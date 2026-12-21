@@ -170,38 +170,90 @@ test('Broadcast skips base cut on throws to an empty bag while keeping contested
   t.diagnostic(`${contestedThrows} contested base cuts kept, ${emptyThrows} empty-base throws kept on High Home`)
 })
 
-test('Broadcast pitch camera sits close behind the pitcher and still frames batter, catcher and plate', (t) => {
+test('Broadcast pitch camera frames the pitcher head to cleats with the mound, batter, catcher and plate (#499)', (t) => {
   let pitches = 0
+  let frames = 0
+  let lhh = 0
+  let rhh = 0
   const heights = []
+  let minMoundBack = Infinity
+  let minCleatY = Infinity
+  let maxBatY = -Infinity
   for (const { plays, park } of sample) {
+    const moundBack = new Vector3(0, park.mound + park.moundRadius, 0)
+    const moundFront = new Vector3(0, park.mound - park.moundRadius, 0)
     for (const play of plays) {
       if (!play.pitch) continue
       const { timing, events } = review(play)
       const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
       const batter = play.actors.find((a) => a.id === play.batter)
       const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+      const side = Math.sign(batter.track[0][1][0]) || 1
+      if (side > 0) rhh++
+      else lhh++
+      const contact = timing?.contact ?? events[0]?.at ?? play.ball.at(-1)[0]
       for (const time of [play.deliveryStart ?? -1, 0]) {
         const shot = shotAt('broadcast', time, timing, events, play)
         assert.equal(shot.mode, 'broadcast-pitch')
-        const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
-        const lens = makeCamera(frame, 16 / 9)
-        const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
-        // A standing pitcher (1.85 m) fills at least 60% of the frame height;
-        // before 2026-12-21 he filled about 42%.
-        const height = (at(pitcher, 1.85).y - at(pitcher, 0).y) / 2
-        assert.ok(height > 0.6, `pitcher only ${(100 * height).toFixed(0)}% of frame height`)
-        heights.push(height)
-        // Batter head to feet, catcher and the plate stay inside the frame.
-        for (const p of [at(batter, 2.0), at(batter, 0), at(catcher, 1.2), at(catcher, 0), new Vector3(0, 0.2, 0).project(lens)])
-          assert.ok(Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95, 'out of frame: ' + p.toArray())
-        // The pitcher's body stands to one side of the plate, never in front of it.
-        assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.25)
-        pitches++
+        const pp = playerPose(play, pitcher, time, contact, events, park.base)
+        for (const aspect of [16 / 9, 4 / 3, 1.28]) {
+          const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
+          const lens = makeCamera(frame, aspect)
+          const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
+          // Pitcher remains prominent (~48% of frame height, larger than the
+          // original ~42%) without cropping his cleats or the mound (#499).
+          const height = (at(pitcher, 1.85).y - at(pitcher, 0).y) / 2
+          assert.ok(height > 0.45, `pitcher only ${(100 * height).toFixed(0)}% of frame height`)
+          if (aspect === 16 / 9) heights.push(height)
+
+          // Both cleats on the dirt and the full front-to-back mound circle stay
+          // inside the viewport with comfortable bottom margin.
+          const mBack = moundBack.clone().project(lens)
+          const mFront = moundFront.clone().project(lens)
+          assert.ok(
+            mBack.y > -0.92 && mBack.y < mFront.y && mFront.y < 0,
+            `mound clipped at aspect ${aspect.toFixed(2)}: back=${mBack.y.toFixed(3)}, front=${mFront.y.toFixed(3)}`,
+          )
+          minMoundBack = Math.min(minMoundBack, mBack.y)
+          for (const leg of pp.legs) {
+            const cleat = leg.ankle.clone().setZ(0).project(lens)
+            assert.ok(
+              Math.abs(cleat.x) < 0.9 && cleat.y > -0.82 && cleat.y < 0.9,
+              `pitcher cleat near/out of frame at aspect ${aspect.toFixed(2)}: ${cleat.toArray()}`,
+            )
+            minCleatY = Math.min(minCleatY, cleat.y)
+          }
+          const pHead = at(pitcher, 1.85)
+          assert.ok(Math.abs(pHead.x) < 0.9 && pHead.y < 0.9, `pitcher head out of frame: ${pHead.toArray()}`)
+
+          // Batter (head to feet, plus raised bat clearance), catcher and plate stay inside.
+          const batTop = at(batter, 2.35)
+          maxBatY = Math.max(maxBatY, batTop.y)
+          for (const p of [
+            at(batter, 2.0),
+            batTop,
+            at(batter, 0),
+            at(catcher, 1.2),
+            at(catcher, 0),
+            new Vector3(0, 0.2, 0).project(lens),
+          ]) {
+            assert.ok(
+              Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95,
+              `out of frame at aspect ${aspect.toFixed(2)}: ${p.toArray()}`,
+            )
+          }
+          // The pitcher's body stands to one side of the plate, never in front of it.
+          assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.25)
+          frames++
+        }
       }
+      pitches++
     }
   }
-  assert.ok(pitches > 0, 'need pitches')
-  t.diagnostic(`${pitches} pitch frames, pitcher ${(100 * Math.min(...heights)).toFixed(0)}-${(100 * Math.max(...heights)).toFixed(0)}% of frame height`)
+  assert.ok(pitches > 0 && lhh > 0 && rhh > 0, `need both LHH and RHH pitches (lhh=${lhh}, rhh=${rhh})`)
+  t.diagnostic(
+    `${pitches} pitches (${lhh} LHH, ${rhh} RHH), ${frames} frames, pitcher ${(100 * Math.min(...heights)).toFixed(0)}-${(100 * Math.max(...heights)).toFixed(0)}% height, mound back min y=${minMoundBack.toFixed(3)}, cleat min y=${minCleatY.toFixed(3)}, bat max y=${maxBatY.toFixed(3)}`,
+  )
 })
 
 test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {

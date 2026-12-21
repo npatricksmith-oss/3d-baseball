@@ -425,11 +425,13 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
 }
 
 // Broadcast center-field pitch camera (Camera 4). Before 2026-12-21 it sat at
-// (4.55, 52, 4.35) with a 7.25 deg vertical lens; it now sits closer to the
-// mound with a slightly longer lens so the pitcher fills more of the frame.
-export const PITCH_CAM = Object.freeze({ x: 3.1, y: 41, z: 3.75 })
-export const PITCH_AIM = Object.freeze({ x: 0.42, y: 9.6, z: 1.0 })
-export const PITCH_FOV = 6.9
+// (4.55, 52, 4.35) with a 7.25 deg lens; moving in to (3.1, 41, 3.75) at 6.9
+// deg cropped the pitcher's legs and mound (#499). This sits partway back with
+// a slightly wider lens so the pitcher stays large while his feet and the whole
+// dirt mound remain in view.
+export const PITCH_CAM = Object.freeze({ x: 3.5, y: 45, z: 3.6 })
+export const PITCH_AIM = Object.freeze({ x: 0.25, y: 10.6, z: 0.6 })
+export const PITCH_FOV = 8.0
 
 // Broadcast High Home lens after contact (vertical degrees). It was 34 at
 // contact, 15.5 tightest and 31 open for hits, up to 58.
@@ -486,10 +488,9 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
   // --- 1A. Broadcast: Center Field pitch camera (Camera 4) ---
   if (mode === 'broadcast-pitch') {
     // Classic MLB center-field telephoto over the pitcher's shoulder framing
-    // pitcher, batter, catcher, and strike zone cleanly for both LHH and RHH.
-    // Nathan (2026-12-21) asked for the camera closer to the pitcher: the
-    // mount sits nearer the mound so the pitcher is the large figure in the
-    // foreground and the batter, catcher and plate fill the frame beyond him.
+    // pitcher (head to cleats on the mound), batter, catcher, and strike zone
+    // cleanly for both LHH and RHH. Sits closer than the original (4.55, 52)
+    // mount without cropping the pitcher's feet or the mound (#499).
     position.set(PITCH_CAM.x * side, PITCH_CAM.y, PITCH_CAM.z)
     target.set(PITCH_AIM.x * side, PITCH_AIM.y, PITCH_AIM.z)
     fov = PITCH_FOV * fit
