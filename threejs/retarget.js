@@ -150,11 +150,12 @@ export function retarget(skeleton, style, far) {
   const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style.build, side, far))
   const trunk = limb(rest, 'pelvis', 'neck_01', new V(1, 0, 0))
   const neck = limb(rest, 'neck_01', 'head', new V(1, 0, 0))
-  return (p, pivot, caps, cuffs, hipTilt) => {
+  return (p, pivot, caps, cuffs, hipTilt, hipPitch) => {
     // Solve absolute frames first. The forearm and shin can change length
     // without passing nonuniform scale on to the hands, feet or equipment.
     pose.Root = facing(p.hips).setPosition(p.pelvis)
     pose.pelvis = facing(p.hips)
+      .multiply(new M().makeRotationX(hipPitch))
       .multiply(new M().makeRotationZ(-hipTilt))
       .scale(new V(style.build, 1, style.build))
       .setPosition(p.pelvis)

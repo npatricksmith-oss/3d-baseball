@@ -17,7 +17,7 @@ was accessible for this pass. I sampled two sections, 00:20–02:30 and
 | [01:02–01:13](https://www.youtube.com/watch?v=W91jlBOD2-0&t=62s) | The grey hitter keeps his hands by his face. His knee tucks before the turn. A low angle behind home gives way to a high view moving across the infield toward two converging defenders. | Game view cuts up from behind home after contact and follows the ball into the field. |
 | [01:46–01:54](https://www.youtube.com/watch?v=W91jlBOD2-0&t=106s) | High hands, much flatter barrel and a bouncing front heel from the other box. | A heel tap pivots around the toe while the barrel rolls above the hands. |
 | [02:11–02:19](https://www.youtube.com/watch?v=W91jlBOD2-0&t=131s) | Lower hands, more upright barrel, knee to belt height. A high angle down the line keeps the catcher and runner in view before panning to right. | Different starting grip heights, knee lifts and follow-through into the first steps. |
-| [03:45–03:49](https://www.youtube.com/watch?v=W91jlBOD2-0&t=225s) | Rear close-up of the batter exploding out of the box with deep forward torso lean (~35–40°), low hips, rear shin pushing behind along the torso line, and strong opposite-arm drive. | Deep acceleration lean out of the box and from leads/ready stances, easing to about 20° at top speed. It first eased to 10–12°, which the owner found too upright on 2026-12-19. See [Feet on the ground](#feet-on-the-ground). |
+| [03:45–03:49](https://www.youtube.com/watch?v=W91jlBOD2-0&t=225s) | Rear close-up of the batter exploding out of the box with deep forward torso lean (~35–40°), low hips, rear shin pushing behind along the torso line, and strong opposite-arm drive. | Deep acceleration lean out of the box and from leads/ready stances, easing to about 23° at top speed. It first eased to 10–12°, which the owner found too upright on 2026-12-19. See [Feet on the ground](#feet-on-the-ground). |
 | [06:00–06:08](https://www.youtube.com/watch?v=W91jlBOD2-0&t=360s) | Infielders break from their crouched ready stance toward a grounder down the line while the batter accelerates out of the box; arms widen slightly for balance as defenders decelerate into the play. | Low-hip break out of the ready stance, braking arm relaxation/balance flare, and safe lateral arm clamping on sharp turns. |
 | [08:27–08:33](https://www.youtube.com/watch?v=W91jlBOD2-0&t=507s) | After a sharp pivot the shot down first shows the defender with glove up as the runner comes into frame. | The last feed opens wide and closes on the bag and approaching runner. |
 | [08:30–08:36](https://www.youtube.com/watch?v=W91jlBOD2-0&t=510s) | Batter sprints through first base with high heel recovery, crosses the bag upright, then decelerates into shorter steps while leaning back before turning to walk back. | Braking lean-back during deceleration and shorter braking steps into a base. |
@@ -98,7 +98,7 @@ them is copied into the viewer.
 | [A shortstop fielding a grounder and throwing to first](https://www.youtube.com/watch?v=9KsStpFQyjA) | He fields with his feet wide and his hips low. He gathers over the back leg, takes a long stride, pushes off the back leg and finishes over a braced front leg. | A fielder scooping on the move takes long planted strides and lifts each shoe clear to the next print. A fielder with time to set his feet sits back over the rear leg, then drives his hips toward the target and up onto the front leg. |
 | [A crow-hop throw](https://www.youtube.com/watch?v=QpRxubqEXdw), [an infielder fielding and throwing](https://www.youtube.com/watch?v=IhcGhE6LssE) | Watched as whole clips for the same gather over the back leg and drive onto the front. | The same rule as above. A throw on the run keeps its running steps. |
 | Show 26 baserunning: [one](https://www.youtube.com/watch?v=7iAWcMSuyDw) (a runner going to first, 0:20.6–0:23), [two](https://www.youtube.com/watch?v=aoQjYkeiUFA), [three](https://www.youtube.com/watch?v=xLAjr7iw3DU) | Watched to see how far behind the runner the game leaves each foot. | Compared with the viewer's batter running to first. |
-| [A full game's baserunning highlights](https://www.youtube.com/watch?v=ekU-vKjm6yE), a runner at full speed from the side at [2:24–2:27](https://www.youtube.com/watch?v=ekU-vKjm6yE&t=144s) and a runner rounding third at [3:45–3:48](https://www.youtube.com/watch?v=ekU-vKjm6yE&t=225s). The owner sent this one after seeing the first pass. | At full speed the chest stays well ahead of the hips and the head ahead of the chest. The legs split wide from front to back. The pushing leg trails long behind with the foot coming up high, and the other leg reaches out ahead, close to straight, before the foot comes back to land. The arms swing through a big arc. Rounding third the runner leans hard into the turn and keeps his strides long and low. | A runner at speed leans about 20° and more while he is still gaining speed. His legs open front to back: the pushing foot trails farther behind the hips with the heel up, the knee drives forward to about 70° instead of pumping up to 80°, and the foot reaches about half a metre ahead before it lands. |
+| [A full game's baserunning highlights](https://www.youtube.com/watch?v=ekU-vKjm6yE), a runner at full speed from the side at [2:24–2:27](https://www.youtube.com/watch?v=ekU-vKjm6yE&t=144s) and a runner rounding third at [3:45–3:48](https://www.youtube.com/watch?v=ekU-vKjm6yE&t=225s). The owner sent this one after seeing the first pass. | At full speed the chest stays well ahead of the hips and the head ahead of the chest. The legs split wide from front to back. The pushing leg trails long behind with the foot coming up high, and the other leg reaches out ahead, close to straight, before the foot comes back to land. The arms swing through a big arc. Rounding third the runner leans hard into the turn and keeps his strides long and low. | A runner at full speed leans about 23° and more while he is still gaining speed. His legs open front to back: the pushing foot trails farther behind the hips with the heel up, the knee drives forward to about 70° instead of pumping up to 80°, and the foot reaches about half a metre ahead before it lands. |
 
 After the first pass the owner still saw runners "quite upright" with legs
 that "chop up and down instead of driving the body forward". Side by side
@@ -150,6 +150,25 @@ and his elbow closes to about 60° in front and opens to about 120°
 behind. These are still short of the clips, where the foot trails close
 to a metre. The viewer's legs are held to their own length, and the
 recorded runner covers less ground per step than Witt does.
+
+On a home run trot the cleat lands under the belt. The heel rolls up
+as the hips pass the planted toe, and the leg trails behind as the
+opposite knee comes through. At 4.8 m/s the line from halfway between
+the ankles to the hips averages about 23° forward of vertical, up from
+6°. The rear elbow swings behind the belt as the opposite hand comes up.
+
+In this [side view of a treadmill runner](https://github.com/zzzhushi/running-gait-analysis/blob/14cb02910007fcbabc70a5585e2206a0d3e3fca7/docs/validation/assets/overstride-timebase-male_side-frame-120.png)
+the shoulder stays just ahead of the hip. Use the picture as a visual
+guide to posture. In the viewer the torso leans about 14° at a trot
+and 20° at a sprint. The pelvis tilts forward with the lower back.
+The belt sits higher at the back, with the jersey hem and both trouser
+seams moving with it. The runner straightens as he brakes. A walk to
+first keeps its easy jog.
+
+Fielders use the same stride, arm swing and belt position while chasing
+the ball. As they turn to face the ball, they shorten the arm swing and
+settle the belt before the glove reaches across the knees. The pickup,
+catch and throw still use their own foot placements and timing.
 
 One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The

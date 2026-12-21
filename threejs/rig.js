@@ -200,10 +200,13 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     if (glove) glove(p, p.arms[gloveArm])
     const belt = p.legs[1].hip.clone().sub(p.legs[0].hip)
     const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y))
-    const wrists = applyPose(p, pivot, caps, cuffs, hipTilt)
+    // Carry some of the runner's forward lean through the pelvis. Both
+    // levels of detail and the tucked uniform follow the same pitch.
+    const hipPitch = 0.15 * (p.stride ?? 0)
+    const wrists = applyPose(p, pivot, caps, cuffs, hipTilt, hipPitch)
     if (wear) {
       detail(t, pixelsPerMetre)
-      wear(p, pivot, caps, wrists, hipTilt)
+      wear(p, pivot, caps, wrists, hipTilt, hipPitch)
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -225,10 +228,14 @@ function equipment(rig, style, kit, actor, catcher, mirror) {
   const head = headgear(rig, style, kit, !actor.fielding, catcher)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
-  return (p, pivot, caps, wrists, hipTilt) => {
+  waist.name = 'waist'
+  return (p, pivot, caps, wrists, hipTilt, hipPitch) => {
     head(p, pivot)
+    // The belt sits above the hip joints. Let the rear rise with the
+    // lower back so the jersey and both trouser panels stay together.
     waist.position.copy(p.pelvis)
-    waist.rotation.set(hipTilt, 0, -p.hips, 'ZYX')
+    waist.position.z += 0.035 * (p.stride ?? 0) * style.stature
+    waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
     waist.scale.set(style.build, style.build * 0.96, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)
