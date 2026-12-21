@@ -77,7 +77,7 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
       for (let time = timing.contact + 0.25; time <= play.duration; time += 0.15) {
         const shot = shotAt('broadcast', time, timing, events, play)
         assert.ok(
-          ['broadcast-high', 'broadcast-base', 'broadcast-coach'].includes(shot.mode),
+          ['broadcast-high', 'broadcast-base'].includes(shot.mode),
           `unexpected Broadcast mode ${shot.mode}`,
         )
         if (shot.mode === 'broadcast-base') sawBaseCut = true
@@ -103,6 +103,32 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
   t.diagnostic(
     `${batted} batted balls, ${highHomeFrames} High Home frames, ${baseCutPlays} base-cut plays, ${uncaughtBatted} uncaught`,
   )
+})
+
+test('Broadcast does not cut to a runner or coach close-up when there is no play on him (#470)', (t) => {
+  let signPlays = 0
+  let signFrames = 0
+  for (const { plays } of sample) {
+    for (const play of plays) {
+      if (!play.homeDecisions?.length) continue
+      const { timing, events } = review(play)
+      signPlays++
+      for (const sign of play.homeDecisions) {
+        for (let dt = 0; dt <= 1.2; dt += 0.05) {
+          const time = Math.min(play.duration, sign.at + dt)
+          const shot = shotAt('broadcast', time, timing, events, play)
+          assert.notEqual(
+            shot.mode,
+            'broadcast-coach',
+            `unexpected runner/coach close-up cut at t=${time.toFixed(2)} on "${play.summary}"`,
+          )
+          signFrames++
+        }
+      }
+    }
+  }
+  assert.ok(signPlays > 0, 'need plays with third-base coach signs')
+  t.diagnostic(`${signPlays} plays with coach signs, ${signFrames} frames checked`)
 })
 
 test('Broadcast pitch camera sits close behind the pitcher and still frames batter, catcher and plate', (t) => {
