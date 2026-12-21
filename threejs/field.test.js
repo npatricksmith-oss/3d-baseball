@@ -385,11 +385,13 @@ test('first and third base dirt cutouts stop at the chalk', () => {
   }
 })
 
-test('home dirt has straight sides in foul territory and a flat back', () => {
-  const rim = dirtRim(0, 0.216, 3.9624)
-  const foul = rim.filter(({ x, y }) => y < Math.abs(x))
-  assert.equal(foul.length, 4)
-  const back = foul.filter(p => p.y === Math.min(...rim.map(q => q.y)))
-  assert.equal(back.length, 2)
-  assert.ok(back.every(p => p.y < -3 && Math.abs(p.x) > 2))
+test('home plate keeps a full circle of dirt on both sides of the foul lines', () => {
+  const center = 0.216
+  const radius = 3.9624
+  const rim = dirtRim(0, center, radius)
+  for (const { x, y } of rim) assert.ok(Math.abs(Math.hypot(x, y - center) - radius) < 1e-9)
+  for (const sign of [-1, 1]) {
+    assert.ok(rim.some(p => sign * p.x > radius * 0.99))
+    assert.ok(rim.some(p => sign * (p.y - center) > radius * 0.99))
+  }
 })

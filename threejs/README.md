@@ -568,6 +568,5 @@ pitching rubber to both foul lines. The grass begins two feet inside the
 first-base line and three feet inside the other baselines, matching the
 simulator’s playing surface.
 
-The round cuts at first and third stop at the chalk. Straight dirt edges
-frame the batter’s boxes and the area behind the catcher. These visual
-edges leave the simulator’s surface calculations unchanged.
+The round cuts at first and third stop at the chalk. Home plate keeps its
+full dirt circle. These visual changes leave the simulator’s surface calculations unchanged.

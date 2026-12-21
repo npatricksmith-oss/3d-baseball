@@ -184,18 +184,12 @@ export function infieldLayout({ base, rubber, dirt }) {
 // Use one outline for the turf paint, the ground opening and the detailed
 // dirt mesh. At first and third the diameter lies on the foul line.
 export function dirtRim(x, y, r) {
-  const home = y === HOME_CENTER_Y
-  const start = home || x > 0 ? 8 : x < 0 ? 56 : 0
-  const count = home ? 17 : x ? 33 : 64
+  const start = x > 0 ? 8 : x < 0 ? 56 : 0
+  const count = x === 0 ? 64 : 33
   const rim = []
   for (let i = 0; i < count; i++) {
     const angle = (start + i) * Math.PI / 32
     rim.push(new T.Vector2(x + r * Math.cos(angle), y + r * Math.sin(angle)))
-  }
-  if (home) {
-    // Straight sides around the batter's boxes and a flat back behind the catcher.
-    for (const [u, v] of [[-0.8, 0], [-0.55, -0.9], [0.55, -0.9], [0.8, 0]])
-      rim.push(new T.Vector2(u * r, y + v * r))
   }
   return rim
 }
