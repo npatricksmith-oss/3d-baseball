@@ -625,16 +625,17 @@ fn steal_touch(
         return;
     };
     if holding_ball {
-        if base == 1 {
-            if let Some(batter) = sp.batter_runner.take() {
-                st.outs += 1;
-                ev.push(Event::RunnerOut {
-                    runner: batter,
-                    base: 1,
-                    kind: OutKind::Strikeout,
-                });
-                steal_settle(st, ev);
-            }
+        if base != 1 {
+            return;
+        }
+        if let Some(batter) = sp.batter_runner.take() {
+            st.outs += 1;
+            ev.push(Event::RunnerOut {
+                runner: batter,
+                base: 1,
+                kind: OutKind::Strikeout,
+            });
+            steal_settle(st, ev);
         }
         return;
     }
