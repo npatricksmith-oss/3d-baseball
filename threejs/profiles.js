@@ -53,6 +53,11 @@ const stances = [
   },
 ]
 
+function playerIndex(actor) {
+  const team = (actor.id >> 8) & 1
+  return actor.playerId ?? ((actor.id & 127) + 5 * team + (actor.fielding ? 3 : 0))
+}
+
 export function profile(actor) {
   if (actor.umpire) {
     const role = actor.umpireRole ?? (actor.id & 3)
@@ -80,7 +85,7 @@ export function profile(actor) {
   }
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
-  const index = actor.playerId ?? (slot + 5 * team + (actor.fielding ? 3 : 0))
+  const index = playerIndex(actor)
   const face = (actor.playerId ?? (index + 2 * team)) % looks.length
   const [skin, hair, beard, jaw, build, stature] = looks[face]
   const pitcher = Boolean(actor.fielding && slot === 1)
@@ -105,5 +110,36 @@ export function profile(actor) {
     stance: stances[index % stances.length],
     // Two pitchers and a quicker move with men on base.
     delivery: team ? 'rocker' : 'high-set',
+  }
+}
+
+// Surface proportions are independent of the eight heads. The joint
+// targets still use stature and build so a change of kit or muscle mass
+// never moves a grip, the pocket of the glove, or a planted foot.
+// These are ratios to the existing frame, read once when a rig is made.
+const shapes = [
+  // neck, chest, depth, waist, hips, upper arm, thigh, calf
+  [0.94, 0.95, 0.89, 0.88, 0.94, 0.91, 0.93, 0.94],
+  [1.08, 1.07, 1.06, 0.91, 0.98, 1.12, 1.01, 1.02],
+  [1.12, 1.06, 1.12, 1.11, 1.07, 1.09, 1.10, 1.05],
+  [0.99, 0.97, 0.97, 0.97, 1.06, 0.98, 1.14, 1.12],
+  [1.02, 1.01, 1.01, 1.00, 1.02, 1.04, 1.05, 0.98],
+]
+
+export function physique(actor) {
+  const seed = playerIndex(actor)
+  const a = shapes[seed % shapes.length]
+  const b = shapes[(Math.floor(seed / shapes.length) + 2) % shapes.length]
+  const mix = 0.12 + 0.24 * ((seed * 13) % 17) / 16
+  const ratio = (key, i) => {
+    if (actor.umpire) return 1
+    const value = actor.physique?.[key]
+    if (Number.isFinite(value)) return Math.max(0.88, Math.min(1.14, value))
+    return a[i] + (b[i] - a[i]) * mix
+  }
+  return {
+    neck: ratio('neck', 0), chest: ratio('chest', 1), depth: ratio('depth', 2),
+    waist: ratio('waist', 3), hips: ratio('hips', 4), arm: ratio('arm', 5),
+    thigh: ratio('thigh', 6), calf: ratio('calf', 7),
   }
 }

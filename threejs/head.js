@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three'
+import { Color, Group, Vector3 } from 'three'
 import { part } from './shapes.js'
 
 export function headgear(parent, style, kit, hitter, catcher) {
@@ -12,21 +12,27 @@ export function headgear(parent, style, kit, hitter, catcher) {
       const plateMask = Boolean(style.plateUmpire)
       const shell = hitter || catcher
       const crown = shell || umpire ? kit.dark : kit.primary
+      const panels = [
+        [0.038, 0.127, 0.112, 0.007],
+        [0.048, 0.13, 0.114, 0.006],
+        [0.06, 0.132, 0.116, 0.006],
+        [0.083, 0.134, 0.116, 0.005],
+        [0.103, 0.132, 0.114, 0.004],
+        [0.12, 0.126, 0.11, 0.002],
+        [0.133, 0.114, 0.102],
+        [0.145, 0.098, 0.089],
+        [0.155, 0.079, 0.071],
+        [0.164, 0.055, 0.051],
+        [0.17, 0.029, 0.028],
+      ]
+      const cloth = new Color(crown)
       loft(
-        crown,
-        [
-          [0.038, 0.127, 0.112, 0.007],
-          [0.048, 0.13, 0.114, 0.006],
-          [0.06, 0.132, 0.116, 0.006],
-          [0.083, 0.134, 0.116, 0.005],
-          [0.103, 0.132, 0.114, 0.004],
-          [0.12, 0.126, 0.11, 0.002],
-          [0.133, 0.114, 0.102],
-          [0.145, 0.098, 0.089],
-          [0.155, 0.079, 0.071],
-          [0.164, 0.055, 0.051],
-          [0.17, 0.029, 0.028],
-        ],
+        shell ? crown : ({ x, y, z }) => {
+          const a = Math.atan2(y, x)
+          const band = z < 0.055 ? 0.72 : 1
+          return cloth.clone().multiplyScalar(band * (0.92 + 0.08 * Math.cos(6 * a)))
+        },
+        panels,
         40,
         (v, a) => {
           if (shell) return
@@ -35,14 +41,19 @@ export function headgear(parent, style, kit, hitter, catcher) {
           v.y -= dart * Math.sin(a)
         },
       )
-      for (const s of [-1, 1]) {
-        seam(kit.dark, 0.0016, [
-          [0, 0, 0.17],
-          [0.018, s * 0.07, 0.155],
-          [0.033, s * 0.102, 0.126],
-          [0.04, s * 0.114, 0.062],
-        ])
-        for (const x of [-0.048, 0.058]) oval(kit.dark, x, s * 0.1, 0.113, 0.006, 0.005, 0.006)
+      if (!shell) {
+        // Sew the six panels to the actual crown profile.
+        const thread = cloth.clone().multiplyScalar(0.56)
+        for (let k = 0; k < 6; k++) {
+          const a = k * Math.PI / 3
+          const path = panels.map(([z, depth, width, x = 0]) =>
+            [x + depth * Math.cos(a), width * Math.sin(a), z])
+          path.push([0, 0, 0.171])
+          seam(thread, 0.00145, path)
+          const eye = a + Math.PI / 6
+          if (Math.cos(eye) > -0.8)
+            oval(kit.dark, 0.13 * Math.cos(eye), 0.112 * Math.sin(eye), 0.113, 0.005, 0.005, 0.005)
+        }
       }
       oval(umpire ? '#262b33' : kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
       if (!catcher) {
@@ -62,10 +73,20 @@ export function headgear(parent, style, kit, hitter, catcher) {
             ],
             40,
             (v) => {
-              v.z -= 2.35 * v.y ** 2 + 0.06 * (-v.x - 0.13)
+              v.z -= 2.35 * v.y ** 2 + 0.132 * (-v.x - 0.13)
             },
           )
         if (!umpire) {
+          // Parallel stitching follows the turned-down visor.
+          for (const distance of [0.004, 0.011]) {
+            const stitch = Array.from({ length: 19 }, (_, i) => {
+              const a = (i - 9) * Math.PI / 18
+              const x = billX - (billDepth - distance) * Math.cos(a)
+              const y = (0.096 - distance) * Math.sin(a)
+              return [x, y, 0.057 - 2.35 * y * y - 0.132 * (-x - 0.13)]
+            })
+            seam(new Color(kit.primary).multiplyScalar(0.58), 0.0012, stitch)
+          }
           // A small original diamond mark.
           seam(
             '#fff6db',

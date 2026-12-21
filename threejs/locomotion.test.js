@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Vector3 as V } from 'three'
 import { locomotion } from './locomotion.js'
-import { forward, point } from './motion.js'
+import { across, forward, point } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { playerPose } from './defense.js'
 import { moverMotion, sideChangePlan, sideChangePose } from './side-change.js'
@@ -102,4 +102,30 @@ test('side changes match root velocity, lock studs and clear each dugout tread',
   }
   assert.ok(planted && stairs)
   ctx.diagnostic(`${frames} frames, ${planted} planted pairs, ${stairs} stair contacts`)
+})
+
+test('the mitt takes a shorter arc and settles after the feet on either side', () => {
+  for (const gloveArm of [0, 1]) for (const speed of [1.5, 4.5]) {
+    for (let playerId = 1; playerId <= 8; playerId++) {
+      const actor = { id: 5, playerId, fielding: true, throwingSide: gloveArm ? -1 : 1 }
+      const mover = { actor, gloveArm, from: new V(), to: new V(-speed * 3.24, 0, 0),
+        speed, depart: 0, arrive: 4, finalFacing: 1.7 }
+      const direction = forward(moverMotion(mover, 0).course)
+      const paths = [[], []]
+      for (let frame = 60; frame < 180; frame++) {
+        const pose = sideChangePose(mover, frame / 60)
+        pose.arms.forEach(({ hand }, i) => paths[i].push(hand.clone().sub(pose.pelvis).dot(direction)))
+      }
+      const travel = paths.map(samples => Math.max(...samples) - Math.min(...samples))
+      assert.ok(travel[gloveArm] > 0.15 && travel[gloveArm] < travel[1 - gloveArm])
+      const width = dt => {
+        const t = mover.arrive + dt
+        assert.ok(moverMotion(mover, t).position.distanceTo(mover.to) < 1e-8)
+        const pose = sideChangePose(mover, t)
+        return Math.abs(pose.arms[gloveArm].hand.clone().sub(pose.pelvis).dot(across(pose.chest)))
+      }
+      const gathered = width(0.3)
+      assert.ok(gathered < width(0) - 0.04 && gathered < width(0.9) - 0.08)
+    }
+  }
 })

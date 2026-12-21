@@ -1,6 +1,7 @@
 import {
   Color,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Skeleton,
   MeshStandardMaterial,
@@ -8,6 +9,7 @@ import {
   TextureLoader,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { ease } from './axes.js'
 import { fieldKit } from './distance.js'
 import { undershirtColor } from './uniform.js'
 
@@ -41,6 +43,39 @@ const faces = [
   ['#cd997c', 0.29, 0.61, -0.08, 0.74],
   ['#cd997c', 0.84, 0, 0.17, 0.18],
 ]
+
+// The GLB uses metres with Y up. Bake the soft shadow under the
+// bill, the eye sockets and the neck into the shared bind geometry.
+// This follows the face shapes without another shadow map or draw.
+function faceLight(geometry) {
+  if (geometry.attributes.color) return
+  const { position, normal } = geometry.attributes
+  const light = new Float32Array(position.count * 3)
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i)
+    const front = ease(z, 0.047, 0.105)
+    const brim = ease(y, 1.596, 1.677) * (0.16 + 0.41 * front)
+    const orbit = Math.exp(-(((y - 1.64) / 0.016) ** 2 + ((x - 0.032) / 0.024) ** 2))
+    const jaw = (1 - ease(y, 1.502, 1.55)) * (1 - ease(z, 0.087, 0.137))
+    const shade = (1 - brim) * (1 - 0.21 * orbit * front) * (1 - 0.36 * jaw)
+    const bounce = Math.max(0, -normal.getY(i))
+    light.set([shade, shade * (1 - 0.049 * bounce), shade * (1 - 0.081 * bounce)], i * 3)
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(light, 3))
+}
+
+// Shade the part of the arm that emerges from the sleeve. Keep a
+// softer transition across the biceps when the elbow is bent.
+function sleeveLight(geometry) {
+  if (geometry.attributes.color) return
+  const { position } = geometry.attributes
+  const colors = new Float32Array(3 * position.count)
+  for (let i = 0; i < position.count; i++) {
+    const shade = 1 - 0.52 * ease(position.getY(i), 1.229, 1.314)
+    colors.fill(shade, 3 * i, 3 * i + 3)
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+}
 
 export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // All primitives bind to a single named hierarchy. Clone that hierarchy
@@ -82,22 +117,25 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // chosen hair colour and use a lighter mask for the finer brow hairs.
   const hair = new Color(style.hair)
   const plain = surface(tint)
-  const undershirt = surface(undershirtColor(kit, style.pitcher))
+  const undershirt = surface(undershirtColor(kit, style.pitcher), null, { vertexColors: true })
+  const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
   const batting = surface('#f2eee2')
+  for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
   const materials = {
-    Face: skin,
-    FaceLow: plain,
+    Face: surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }),
+    FaceLow: surface(tint, null, { vertexColors: true }),
     Hair: surface(hair.clone().multiplyScalar(40), maps.hair, {
       alphaTest: 0.45,
       side: DoubleSide,
     }),
-    Eyes: surface(0xffffff, maps.eyes, { roughness: 0.31 }),
+    Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24, vertexColors: true }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
     Shirt: surface(kit.primary),
     Leggings: surface(kit.pants),
   }
   for (const [i, side] of ['l', 'r'].entries()) {
-    materials['Arm_' + side] = style.sleeves & (1 << i) ? undershirt : skin
+    sleeveLight(pieces['Arm_' + side].geometry)
+    materials['Arm_' + side] = style.sleeves & (1 << i) ? undershirt : bare
     materials['Hand_' + side] = hitter ? batting : skin
     materials['Hand_' + side + 'Low'] = hitter ? batting : plain
   }

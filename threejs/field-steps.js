@@ -1,4 +1,5 @@
-import { across, angle, bagDistance, clamp, ease, lerp, point, stepTurn, turn } from './motion.js'
+import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
+import { soleHeight, studShift } from './legs.js'
 
 // Set a print at each recorded force and on the glove side at
 // release. Share the same step when the bag touch is only a few
@@ -190,6 +191,9 @@ function plan(event, pose, base) {
       run,
       low,
       drive,
+      push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
+        !event.diving && !event.riseAt
+        ? 0.414 * plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
       outfield,
       near,
       early,
@@ -258,7 +262,16 @@ export function pickupSteps(event, t, sample, split, base) {
       )
       const a = list[i],
         b = list[i + 1]
-      if (!b || t <= a.off) return { ankle: a.ankle, toe: a.toe, heel: 0 }
+      // Roll over the ball of the rear foot as the hips move toward
+      // the brace. The front studs hold their original world position.
+      // A shortened support interval also shortens the push.
+      const push = a.push * ease(a.off - a.land, 0.04, 0.13)
+      if (!b || t <= a.off) {
+        const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off)
+        if (!heel) return { ankle: a.ankle, toe: a.toe, heel: 0 }
+        const ankle = a.ankle.clone().addScaledVector(forward(a.toe), studShift(heel))
+        return { ankle: ankle.setZ(soleHeight(heel)), toe: a.toe, heel }
+      }
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
       const travel = ease(u, 0, 1)
       const run = lerp(a.run, b.run, travel)
@@ -308,6 +321,14 @@ export function pickupSteps(event, t, sample, split, base) {
       // the dirt even when a deep crouch has pitched its toe down.
       const here = (print) => Math.hypot(ankle.x - print.ankle.x, ankle.y - print.ankle.y)
       const clear = Math.min(0.3 * Math.min(here(a), here(b)), 0.05 + 0.07 * run) * shift
+      // Carry the same toe-off angle into the airborne arc. Fade the
+      // pivot offset only after evaluating clearance from the print.
+      if (push && u < 0.48) {
+        const residual = push * (1 - ease(u, 0, 0.48))
+        ankle.addScaledVector(forward(a.toe), studShift(residual))
+        ankle.z += soleHeight(residual) - soleHeight(0)
+        return { ankle, toe, heel: heel + residual, clear }
+      }
       return { ankle, toe, heel, clear }
     },
   }

@@ -44,6 +44,20 @@ const prints = new WeakMap()
 // the step on the way into a jog, or a quick change of direction.
 const walking = (speed) => 1 - ease(speed, 1.54, 2.59)
 
+// A hitter who has run through first can walk back briskly. Once he
+// has turned toward the bag, keep the longer support and rolling heel
+// until he actually breaks into a jog. Keep the sprint and pivot clock.
+function walkWeight(speed, track, at, box, base) {
+  if (!box || speed <= 1.54 || speed >= 2.64) return walking(speed)
+  const along = t => {
+    const p = poseAt(track, t).position
+    return (p.x + p.y) / Math.SQRT2
+  }
+  const here = along(at)
+  const returning = ease(here - base, 0.2, 0.75) * ease(here - along(at + 0.16), 0.06, 0.21)
+  return lerp(walking(speed), 1 - ease(speed, 2.19, 2.64), returning)
+}
+
 // On either side of the ball, settle into the same stride between
 // the first hard push and the braking steps.
 const runningStride = (speed, drive) =>
@@ -566,7 +580,7 @@ export function gait(
   // A runner crossing the walking speed range in a sudden stop still
   // has a running foot in the air. Finish the step before changing gait.
   const walk =
-    walking(speed) *
+    walkWeight(speed, track, t, box, base) *
     ease(speed, 0.19, 1.06) *
     (1 - shuffle) *
     (1 - ease(Math.abs(drive), 0.48, 0.91))
@@ -591,9 +605,14 @@ export function gait(
   const support = Math.min(beat, contact?.hold ?? beat)
   const loaded = Math.sin(Math.PI * clamp(age / (0.78 * support), 0, 1)) ** 2
   const absorb = sprint * 0.024 * loaded
+  // On a brisk walk the supporting leg keeps extending until just
+  // before the other heel lands. Delay the crest without moving that
+  // contact or adding flight. Compress as the heel accepts the load.
+  const brisk = walk * ease(speed, 1.64, 2.06)
+  const supportWave = Math.cos(2 * Math.PI * (phase - 0.123 - 0.105 * brisk))
   const bob = lerp(
     sprint * (0.008 - 0.026 * Math.cos(2 * Math.PI * (phase - 0.18))) - absorb,
-    -0.019 * Math.cos(2 * Math.PI * (phase - 0.123)) - 0.013,
+    -(0.019 + 0.006 * brisk) * supportWave - 0.013,
     walkStep,
   )
 
@@ -602,7 +621,7 @@ export function gait(
     const speed = velocity(at)
     const pivot = base || cover ? turnRate(track, at, cover) : 0
     const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
-    const slow = walking(landing) * ease(speed, 0.16, 0.8) * (1 - sideways(at, speed))
+    const slow = walkWeight(landing, track, at, box, base) * ease(speed, 0.16, 0.8) * (1 - sideways(at, speed))
     const slowSupport = 0.26 + 0.132 * (1 - ease(landing, 1.1, 2.64)) + 0.174 * slow
     // Steps on and beside a base, through a sharp turn, and across a
     // jump in the recording that no legs could make keep their own timing.
@@ -1302,6 +1321,11 @@ export function runningArm(shoulder, heading, side, run, style) {
     Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.38 * accelArm)
   const reach = side * swing * (effort + 0.123 * run.walk)
   const front = Math.max(0, side * wristBeat) * effort
+  // Carry an easy jog with a folded elbow, a narrower backswing and
+  // a loose wrist. Keep the arm drive on a hard break and let the
+  // elbows come out again for balance on the way into a stop.
+  const relaxed = (1 - shuffle) * (1 - ease(Math.abs(drive), 0.12, 0.65)) * (1 - run.brake)
+  const jog = relaxed * run.weights.jog * (1 - run.walk) * (1 - 0.7 * run.stride)
   const tilt = bank * (1 - shuffle) + 0.044 * run.balance + (run.roll ?? 0)
   const check = run.brake * (1 - shuffle) * (1 - ease(speed, 3.5, 6))
   const flare =
@@ -1309,7 +1333,7 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.042 * check +
     0.055 * braking +
     0.135 * Math.abs(tilt) +
-    0.006 * run.walk +
+    0.006 * run.walk - 0.014 * jog +
     0.086 * Math.max(0, style.build - 1) +
     0.009 * pace * (1 - effort)
   const length = 0.34 * style.stature
@@ -1323,12 +1347,12 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.24 -
     0.075 * sprintDrive +
     0.24 * shuffle +
-    0.155 * run.walk +
+    0.155 * run.walk - 0.114 * jog - 0.12 * jog * reach +
     (0.79 + 0.025 * sprintDrive + flare) * reach
   const fore =
     carry * (0.72 * side * swing - 0.14) +
     0.51 +
-    0.695 * effort -
+    0.695 * effort + jog * (0.323 - 0.13 * side * wristBeat) -
     0.38 * run.walk +
     (0.94 + 0.355 * sprintDrive) * side * wristBeat * (effort + 0.149 * run.walk) +
     // In a lead the arms hang loose in front of the thighs, a little
@@ -1337,6 +1361,9 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.432 * check
   // Behind the hip the hand swings a little wide of the seat.
   const behind = Math.max(0, -side * wristBeat) * sprintDrive
+  // At speed the upper arm drives back past the ribs. The hand
+  // crosses in toward the sternum as it rises, then sweeps out again.
+  const cross = (0.024 * run.weights.sprint + 0.06 * jog) * front * (1 - shuffle)
   const along = forward(heading)
   const wide = across(heading)
   const segment = (from, angle, out) => {
@@ -1352,7 +1379,7 @@ export function runningArm(shoulder, heading, side, run, style) {
   const hand = segment(
     elbow,
     fore,
-    side * (0.041 + flare - 0.163 * front + 0.04 * behind - 0.057 * shuffle) -
+    side * (0.041 + flare - 0.163 * front + 0.04 * behind - cross - 0.057 * shuffle) -
       tilt * (0.42 - 0.77 * front),
   )
   return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import test from 'node:test'
-import { Color, Group, Matrix4, SRGBColorSpace } from 'three'
+import { Color, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
 import { fieldKit } from './distance.js'
-import { profile } from './profiles.js'
+import { physique, profile } from './profiles.js'
 import { playerRig } from './rig.js'
+import { sideChangePose } from './side-change.js'
 import { kits, undershirtColor } from './uniform.js'
 
 const dir = 'public/models/'
@@ -219,4 +220,85 @@ test('skinned uniforms have finite pattern coordinates and share mipmapped fabri
     move.dispose()
   }
   assert.equal(fabrics.size, 3)
+})
+
+test('jersey folds follow the shoulders on reverse seeks without shifting the hem', () => {
+  const world = new Group()
+  const actor = { id: 5, fielding: true }
+  const mover = { actor, gloveArm: 0, from: new Vector3(), to: new Vector3(-14, 0, 0),
+    speed: 4.5, depart: 0, arrive: 4, finalFacing: 1.7 }
+  const move = playerRig(world, source, actor, 1, 0)
+  let jersey
+  world.traverse(part => {
+    if (part.skeleton?.bones.length === 4 && part.morphTargetInfluences?.length) jersey = part
+  })
+  assert.ok(jersey)
+  const { attributes, morphAttributes } = jersey.geometry
+  assert.equal(morphAttributes.position.length, 2)
+  for (const [i, shape] of morphAttributes.position.entries()) {
+    assert.ok(morphAttributes.normal[i].array.every(Number.isFinite))
+    assert.ok(shape.array.every(Number.isFinite))
+    let folded = 0
+    for (let j = 0; j < shape.count; j++) {
+      const point = new Vector3().fromBufferAttribute(attributes.position, j)
+      const shift = point.distanceTo(new Vector3().fromBufferAttribute(shape, j))
+      if (point.z <= 0.09 || Math.abs(point.y) < 0.1) assert.equal(shift, 0)
+      if (shift > 0.003) folded++
+    }
+    assert.ok(folded > 0)
+  }
+  function sample(t) {
+    move(sideChangePose(mover, t), t)
+    const weights = [...jersey.morphTargetInfluences]
+    assert.ok(weights.every(w => w >= 0 && w <= 1))
+    return weights
+  }
+  const stride = sample(1)
+  assert.notDeepEqual(sample(4.3), stride)
+  assert.deepEqual(sample(1), stride)
+  move.dispose()
+})
+
+test('one player keeps his proportions across roles, independently of face selection', () => {
+  const builds = new Map()
+  for (let playerId = 0; playerId < 80; playerId++) {
+    const defender = { playerId, id: 5, fielding: true }
+    const body = physique(defender)
+    assert.deepEqual(physique({ playerId, id: 257, fielding: false }), body)
+    assert.ok(Object.values(body).every(x => x >= 0.88 && x <= 1.14))
+    const { face } = profile(defender)
+    if (!builds.has(face)) builds.set(face, new Set())
+    builds.get(face).add(body.chest / body.waist)
+  }
+  for (const tapers of builds.values()) assert.ok(tapers.size > 2)
+})
+
+test('changing muscle and waist size changes the silhouette without moving contact bones', () => {
+  const actor = { id: 5, fielding: true, playerId: 18 }
+  const mover = { actor, gloveArm: 0, from: new Vector3(), to: new Vector3(-14, 0, 0),
+    speed: 4.5, depart: 0, arrive: 4, finalFacing: 1.7 }
+  function measure(scale, far) {
+    const world = new Group()
+    const shape = Object.fromEntries(Object.keys(physique(actor)).map(key => [key, scale]))
+    const move = playerRig(world, source, { ...actor, physique: shape }, 1, 0, far)
+    const markers = []
+    const radii = []
+    for (const t of [1.2, 4.2, 1.2]) {
+      move(sideChangePose(mover, t), t)
+      world.updateMatrixWorld()
+      const bone = name => world.getObjectByName(name)
+      for (const name of ['hand_l', 'hand_r', 'foot_l', 'foot_r', 'head', 'mitt'])
+        markers.push(bone(name).getWorldPosition(new Vector3()))
+      for (const name of ['spine_03', 'upperarm_l', 'thigh_l'])
+        radii.push(Math.abs(bone(name).matrixWorld.determinant()))
+      if (!far) radii.push(bone('waist').scale.x)
+    }
+    move.dispose()
+    return { markers, radii }
+  }
+  for (const far of [false, true]) {
+    const lean = measure(0.92, far), strong = measure(1.1, far)
+    lean.markers.forEach((p, i) => assert.ok(p.distanceTo(strong.markers[i]) < 1e-6))
+    lean.radii.forEach((r, i) => assert.ok(r > 0 && strong.radii[i] > r))
+  }
 })
