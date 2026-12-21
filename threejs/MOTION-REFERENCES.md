@@ -256,7 +256,7 @@ viewer draws it as recorded. Parts of the brief need the simulation to
 change first. Each has an issue:
 
 - The leads from first (3.1 m) and second (4.1 m) are inside the brief's
-  ranges. The lead from third (2.1 m) is about a metre short, and the
+  ranges. The lead from third (2.1 m) is one to two metres short, and the
   runner on second stands on the base line, not behind it on an arc
   ([#486](https://github.com/npatricksmith-oss/3d-baseball/issues/486)).
 - The secondary lead is the same move from every base. The runner is still
