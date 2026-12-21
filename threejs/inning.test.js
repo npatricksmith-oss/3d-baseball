@@ -1,4 +1,4 @@
-import { playerPose } from './defense.js'
+import { catcherQuiet, playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
@@ -53,6 +53,7 @@ let recordings
 function matching(description, predicate) {
   recordings ??= [
     ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
+    [49, 7], [55, 6], [71, 1],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -474,6 +475,8 @@ checkPlays('catchers shift over planted feet and set the mitt before release',
     for (let t = -2.4; t < -0.2; t += 0.1) {
       const p = pose(t)
       offsets.push(p.pelvis.x)
+      // The feet re-set while the pitcher gets ready, then stay planted.
+      if (t < catcherQuiet) continue
       for (const [i, leg] of p.legs.entries())
         assert.ok(leg.ankle.distanceTo(set.legs[i].ankle) < 0.001)
     }
@@ -494,7 +497,8 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
     const player = { ...actor, playerId }
     const event = { ...events[0], actor: player }
     const pose = (t) => playerPose(play, player, t, at, event)
-    const stance = pose(-2.4)
+    // Compare the settled stance, after his feet stop re-setting.
+    const stance = pose(catcherQuiet)
     const load = pose(throwAt - 0.142)
     return {
       height: stance.pelvis.z,

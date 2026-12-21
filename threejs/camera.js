@@ -412,6 +412,31 @@ export function shotAt(view, t, timing, events, play) {
   return { mode: 'broadcast-high', index: 0 }
 }
 
+// Broadcast center-field pitch camera (Camera 4). Before 2026-12-21 it sat at
+// (4.55, 52, 4.35) with a 7.25 deg vertical lens; it now sits closer to the
+// mound with a slightly longer lens so the pitcher fills more of the frame.
+export const PITCH_CAM = Object.freeze({ x: 3.1, y: 41, z: 3.75 })
+export const PITCH_AIM = Object.freeze({ x: 0.42, y: 9.6, z: 1.0 })
+export const PITCH_FOV = 6.9
+
+// Broadcast High Home lens after contact (vertical degrees). It was 34 at
+// contact, 15.5 tightest and 31 open for hits, up to 58.
+export const HIGH_FOV = Object.freeze({ contact: 25, tight: 13.5, open: 23, max: 40 })
+
+// The High Home camera stops turning this far (radians) either side of the
+// line to second base; PAN_KNEE is where it starts to slow.
+export const PAN_LIMIT = (20 * Math.PI) / 180
+const PAN_KNEE = (12 * Math.PI) / 180
+
+// Smooth, monotonic limit on the pan bearing: unchanged inside the knee,
+// easing into PAN_LIMIT and never past it.
+export function panLimit(bearing) {
+  const a = Math.abs(bearing)
+  if (a <= PAN_KNEE) return bearing
+  const room = PAN_LIMIT - PAN_KNEE
+  return Math.sign(bearing) * (PAN_KNEE + room * Math.tanh((a - PAN_KNEE) / room))
+}
+
 // Action cam before contact: a raised, longer lens from behind home plate.
 // The lens is only as wide as needed for both corner bags to fit across the
 // frame, and the view tilts down so second base sits near the top edge and the
@@ -450,9 +475,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
   if (mode === 'broadcast-pitch') {
     // Classic MLB center-field telephoto over the pitcher's shoulder framing
     // pitcher, batter, catcher, and strike zone cleanly for both LHH and RHH.
-    position.set(4.55 * side, 52, 4.35)
-    target.set(0.36 * side, 10.6, 0.84)
-    fov = 7.25 * fit
+    // Nathan (2026-12-21) asked for the camera closer to the pitcher: the
+    // mount sits nearer the mound so the pitcher is the large figure in the
+    // foreground and the batter, catcher and plate fill the frame beyond him.
+    position.set(PITCH_CAM.x * side, PITCH_CAM.y, PITCH_CAM.z)
+    target.set(PITCH_AIM.x * side, PITCH_AIM.y, PITCH_AIM.z)
+    fov = PITCH_FOV * fit
     return { position, target, fov }
   }
 
@@ -510,8 +538,9 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     const headAngle = Math.atan2(2.1 - position.z, gHoriz)
     const ballAngle = Math.atan2(liveBall.z - position.z, bHoriz)
 
-    // Base broadcast zoom: starts medium-wide right after contact, tightens smoothly
-    // like an MLB broadcast telephoto on outfield catches, and opens up for hits/runners.
+    // Base broadcast zoom: starts close right after contact (Nathan 2026-12-21:
+    // "zoom in after ball is hit"), tightens further like an MLB broadcast
+    // telephoto on outfield catches, and opens up a little for hits/runners.
     const postContact = ease(t, contact + 0.22, contact + 1.35)
     const distZoom = ease(gHoriz, 36, 128)
     const catchTighten =
@@ -519,29 +548,43 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
         ? ease(t, activeEvent.at - 1.3, activeEvent.at - 0.05) *
           (1 - (activeEvent.throwAt == null ? 0 : ease(t, activeEvent.throwAt - 0.25, activeEvent.throwAt + 0.3)))
         : 0
-    let baseFov = lerp(34, 15.5, postContact * (0.4 + 0.4 * distZoom + 0.2 * catchTighten))
+    let baseFov = lerp(HIGH_FOV.contact, HIGH_FOV.tight, postContact * (0.4 + 0.4 * distZoom + 0.2 * catchTighten))
     if (analysis.isHit || elsewhere > 0.2) {
-      baseFov = lerp(baseFov, 31, Math.max(analysis.isHit ? 0.55 : 0, elsewhere * 0.78))
+      baseFov = lerp(baseFov, HIGH_FOV.open, Math.max(analysis.isHit ? 0.55 : 0, elsewhere * 0.78))
     }
 
-    // Check vertical and horizontal spread between the live ball and the ground anchor.
+    // Check vertical spread between the live ball and the ground anchor.
     const lowAngle = feetAngle
     const highAngle = Math.max(headAngle, ballAngle)
     const vSpan = Math.max(0, highAngle - lowAngle)
     const neededVertFov = ((vSpan + 0.085) * 180) / Math.PI / 0.72
 
-    const gBearing = Math.atan2(ground.x - position.x, ground.y - position.y)
-    const bBearing = Math.atan2(liveBall.x - position.x, liveBall.y - position.y)
-    const hDiff = Math.abs(bBearing - gBearing)
+    // Aim horizontally between ground anchor and ball, but stop the pan at a
+    // fixed bearing toward each corner (Nathan 2026-12-21). Past that point the
+    // ball and fielder move across the frame instead of the camera turning to
+    // keep them centered, so the shot never swings round into the side stands.
+    const aimHoriz = ground.clone().lerp(new V(liveBall.x, liveBall.y, 0.9), 0.32)
+    const bearingOf = (p) => Math.atan2(p.x - position.x, p.y - position.y)
+    const aimBearing = panLimit(bearingOf(aimHoriz))
+    const aimDist = Math.max(8, Math.hypot(aimHoriz.x - position.x, aimHoriz.y - position.y))
+    aimHoriz.set(
+      position.x + aimDist * Math.sin(aimBearing),
+      position.y + aimDist * Math.cos(aimBearing),
+      0.9,
+    )
+
+    // Open the lens only as far as needed to hold the fielder and the ball once
+    // the pan has stopped; past HIGH_FOV.max the ball may leave the frame edge.
+    const hDiff = Math.max(
+      Math.abs(bearingOf(ground) - aimBearing),
+      Math.abs(bearingOf(liveBall) - aimBearing),
+    )
     const neededHorizFov =
-      (2 * Math.atan(Math.tan(Math.min(0.8, hDiff * 0.72 + 0.06)) / Math.max(0.6, aspect)) * 180) /
+      (2 * Math.atan(Math.tan(Math.min(0.8, hDiff / 0.82 + 0.03)) / Math.max(0.6, aspect)) * 180) /
       Math.PI
 
-    fov = clamp(Math.max(baseFov * fit, neededVertFov, neededHorizFov), 15, 58)
+    fov = clamp(Math.max(baseFov * fit, neededVertFov, neededHorizFov), HIGH_FOV.tight - 1.5, HIGH_FOV.max)
 
-    // Keep horizontal aim smoothly centered between ground anchor and ball.
-    const aimHoriz = ground.clone().lerp(new V(liveBall.x, liveBall.y, 0.9), 0.32)
-    const aimDist = Math.max(8, Math.hypot(aimHoriz.x - position.x, aimHoriz.y - position.y))
     // Anchor pitch downward toward the field; only raise as much as needed to keep
     // a high fly ball cleanly inside the upper third of the frame.
     const halfFovRad = (fov * Math.PI) / 360

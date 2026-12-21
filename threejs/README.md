@@ -51,7 +51,7 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact (close behind the pitcher, so he is the large figure in front and the batter, catcher and plate show past him), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -59,12 +59,21 @@ has loaded.
     to the base camera.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
-  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
+  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
 
 The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
+
+The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
+smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
+(3 in Birds-eye) so it does not disappear. The glint fades out as the ball
+grows and is never wider than a ball of 2 pixels or more. In flight the
+ball leaves a short white trail: ball-wide at the ball, narrowing and
+fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
+shows it after contact and on throws. Stands and Birds-eye also show it on
+the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
 
 ## Weather
 
@@ -176,7 +185,13 @@ leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
-Before release the catcher shifts his weight over planted feet and sets
+In his crouch the catcher leans his chest forward over his knees, about
+21 degrees from upright, with his heels a little off the dirt. While the
+pitcher gets ready he re-sets his feet: two to five short steps of 3 to
+7 cm, one foot at a time, each lifting the shoe about 3 cm. Each pitch
+has its own steps, and the same pitch always shows the same ones. The
+feet stop 1.27 s before release, before the pitcher lifts his leg.
+Then he shifts his weight over planted feet and sets
 his mitt. Replays omit the called location, so the viewer estimates a
 target near the zone from where the pitch arrives. Catchers vary in
 crouch depth, foot spacing and how high they draw back the throwing
@@ -355,6 +370,10 @@ slot when a hitter becomes a runner.
 Look for the glance down, shift onto the back leg, tapping front heel
 and changing rear elbow. The barrel rolls around the hands in two axes.
 Compare the hands on 31 with the compact waggle on 7.
+The hitter stays almost still while he waits (Nathan, 2026-12-21): before
+the load his shoulders and hands move less than 4 cm, and the barrel moves
+less than 16 cm at a slow rhythm. `WAGGLE` and `SLOW` in `swing.js` set
+the size and speed. `motion.test.js` checks every setup in the reel.
 The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
@@ -480,6 +499,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
   and sleeve every millisecond.
+- `checked-swing.test.js` follows eight saved swings the hitter started
+  and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
+  boxes: four where he stays at the plate and four where the pitch is ball
+  four. After the bat stops his hips may not open further, his back foot
+  stays down, his front foot only steps back, both hands stay on the bat,
+  and he is back in his stance 0.6 s later. Given first base, he lets go
+  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  its shoe check on the same four walks. The game produces a held-up
+  swing about once every other game, and a walk on one about once in nine,
+  so the plays are kept. To reproduce the fixture, export whole games 8,
+  10, 13, 20, 21, 29 and 35 with `three_replay --stdout SEED --whole-game`
+  at `ffaa28ec` and keep the pitches whose bat track ends before the
+  second time in `pitch.swing` (8 / 61, 10 / 101, 13 / 128 and 208,
+  20 / 228, 21 / 43, 29 / 97, 35 / 53), in arrays keyed by seed.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array

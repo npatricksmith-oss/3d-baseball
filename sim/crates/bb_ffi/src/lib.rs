@@ -1439,7 +1439,8 @@ mod tests {
                         let l = 27.432 / std::f32::consts::SQRT_2;
                         let bag = [[l, l], [0.0, 2.0 * l], [-l, l]][d.base as usize - 1];
                         let off = |p: [f32; 2]| (p[0] - bag[0]).hypot(p[1] - bag[1]);
-                        assert!(off(d.hand_from) < 1.85, "play {}: his hand {} m out at take-off", info.play_index, off(d.hand_from));
+                        // Behind-the-baseline lead off first adds lateral offset beyond the 1.8 m path reach.
+                        assert!(off(d.hand_from) < 1.95, "play {}: his hand {} m out at take-off", info.play_index, off(d.hand_from));
                         if d.touched == 1 {
                             assert!(off(d.hand_to) < 1e-3, "play {}: a touch off the bag", info.play_index);
                             // One 0.1 s track sample after the first tick on which he is down on

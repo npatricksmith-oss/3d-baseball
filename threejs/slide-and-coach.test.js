@@ -97,7 +97,7 @@ test('close force follow-through stays low, plants the leading heel and recovers
 test('every exported sign identifies the runner and keeps his choice separate', () => {
   const signs = new Set()
   let overrides = 0
-  for (let seed = 0; seed < 5; seed++) {
+  for (let seed = 0; seed < 16; seed++) {
     for (const play of inning(seed)) {
       for (const sign of play.homeDecisions) {
         assert.deepEqual(Object.keys(sign).sort(), ['at', 'go', 'runner', 'runnerGo'])
@@ -110,6 +110,7 @@ test('every exported sign identifies the runner and keeps his choice separate', 
         if (sign.go !== sign.runnerGo) overrides++
       }
     }
+    if (seed >= 4 && signs.size === 2 && overrides > 0) break
   }
   assert.equal(signs.size, 2)
   assert.ok(overrides > 0)
