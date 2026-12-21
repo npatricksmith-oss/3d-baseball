@@ -223,6 +223,53 @@ side a leg passing through the other looks like a leg passing behind it.
 Then run the 35-game check of the shoes (`runner-clearance.test.js`):
 the shins can be clear while a toe still clips the other heel.
 
+## Leading off and moving on the pitch
+
+The owner's brief of December 21 describes what a runner on base does on
+every pitch: a still **primary lead** while the pitcher holds the ball, a
+**secondary lead** as the pitch is thrown, then a different move for each
+way the pitch ends. He sent two coaching videos with it,
+[How to Take a Lead From First Base](https://www.youtube.com/watch?v=yHhqjPTkLeE&t=2s)
+(Ultimate Baseball Training) and
+[Primary and Secondary Leads](https://www.youtube.com/watch?v=4_1yyhAaT_8)
+(Ripken Baseball). The poses below follow his written brief. The videos
+could not be played in the build environment, so no frames were sampled
+from them.
+
+Before this pass every runner stood in one upright stance with his
+forearms held out, whichever base he was on. He turned up the line a third
+of a second before the pitch reached the plate, and after a taken pitch he
+walked back to his base with his back to the infield.
+
+| The brief | In the Three.js viewer |
+| --- | --- |
+| Primary lead: a low, balanced half-squat. Feet wider than the shoulders, knees bent, hips hinged, arms relaxed and a little bent in front of the thighs, chest to the infield, head turned to the pitcher. | The runner sits lower with his feet about three quarters of a metre apart and both flat. His arms hang in front of his thighs with a small bend. His chest stays to the infield and his head follows the ball in the pitcher's hand. |
+| First base: taut and coiled, chest square. Second base: the loosest and most upright, chest angled to home. Third base: chest to the infield, a quiet walking lead down the line. | Each base has its own stance. From first he sits lowest and square to the line. From second he stands a little taller with his chest turned toward home. From third he turns partly down the line and takes narrower walked steps as the pitch is thrown. |
+| From second the head swivels to check the middle infielders, then locks on the pitcher. | As he walks out to his lead from second he looks over the shoulder nearer third for the shortstop, then watches the pitcher. |
+| Secondary lead: side shuffles with the hips and head level, feet never crossing, landing wide as the ball reaches the hitting zone. | The foot nearer the next base stays in front. The hips keep one height through the shuffle. That front foot lands as the pitch arrives, with the feet wide. |
+| Pitch taken: brake, shuffle back and return without turning the back to the infield, watching the catcher. | He keeps his chest to the infield all the way back and side-steps to his base. His head follows the ball into the catcher's mitt. |
+| Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
+| Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
+
+The simulation still decides where the runner is at each moment, and the
+viewer draws it as recorded. Parts of the brief need the simulation to
+change first:
+
+- The lead is the same length whatever the base asks for (3.1 m from
+  first, 4.1 m from second, 2.1 m from third), and the runner on second
+  stands on the base line, not behind it on an arc.
+- The secondary lead is the same move from every base. The runner is still
+  travelling at about 3 m/s when the pitch arrives, so his back foot has to
+  keep following. A real runner has landed and stopped by then.
+- After a taken pitch the runner on third returns in foul ground, not a
+  step inside the line.
+- A foul ball ends the recording at the call, so no walk back is drawn.
+- There is no freeze on a line drive, no contact play from third, and no
+  wild pitch or passed ball.
+- A runner who goes back to tag up stands on the bag as he arrived, and
+  turns to go when the ball is caught. The low sprinter's stance facing the
+  next base is not drawn yet.
+
 ## A pitch he takes, and first base on balls
 
 The owner's recording of December 20 (seed 95791, the fifth pitch, ball

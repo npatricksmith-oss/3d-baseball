@@ -161,6 +161,11 @@ const LEAD_TOE = 0.17
 const STANCE_SPEED = 0.02
 const FEET_APART = 0.32
 const QUICK_STEP = 0.19
+// Half the gap between the shoes of a runner who has stopped between the
+// bags to watch the ball, and how far he sits and leans while he waits.
+const WATCH_STANCE = 0.27
+export const WATCH_SINK = 0.09
+const WATCH_LEAN = 0.1
 const leadStance = (speed) => LEAD_STANCE - STANCE_SPEED * Math.min(speed, 3.5)
 const SHUFFLE_SPEED = 3.1
 const RUN_SPEED = 3.45
@@ -168,14 +173,15 @@ const RUN_SPEED = 3.45
 // - open: how far the chest turns from square toward the next base, rad.
 // - sink: how far the hips drop from standing, as a share of stature.
 // - lean: how far the neck is ahead of the hips, as a share of stature.
-// - walk: how much of the move during the pitch is walked, not shuffled.
-//   A walked step faces `turn` radians more toward the next base.
+// - turn: how much farther he turns toward the next base while he moves
+//   off with the pitch, rad. His shoes turn half as far.
 // First is taut and square, ready to dive back. Second is the loosest and
-// tallest, with the chest opened to home. Third walks down the line.
+// tallest, with the chest opened to home. Third turns down the line as he
+// goes, then lands square.
 export const LEADS = [
-  { open: 0, sink: 0.16, lean: 0.27, walk: 0, turn: 0 },
-  { open: 0.3, sink: 0.115, lean: 0.21, walk: 0, turn: 0 },
-  { open: 0.1, sink: 0.14, lean: 0.24, walk: 0.55, turn: 0.6 },
+  { open: 0, sink: 0.16, lean: 0.27, turn: 0 },
+  { open: 0.3, sink: 0.115, lean: 0.21, turn: 0 },
+  { open: 0.1, sink: 0.14, lean: 0.24, turn: 0.6 },
 ]
 const plans = new WeakMap()
 
@@ -457,12 +463,24 @@ export function gait(
         ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
         : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4))
   const shuffle = sideways(t, speed)
-  // From third he walks down the line as the pitcher goes home, then
-  // lands wide and square as the pitch reaches the plate.
-  const walked = (at) =>
-    plan && !stealing && plan.style.walk
-      ? ease(at, plan.goAt + 0.05, plan.goAt + 0.4) * (1 - ease(at, leadUntil - 0.3, leadUntil - 0.04))
+  // From third he turns partly down the line as the pitcher goes home,
+  // then lands wide and square as the pitch reaches the plate.
+  const turned = (at) =>
+    plan && !stealing && plan.style.turn
+      ? plan.style.turn *
+        ease(at, plan.goAt + 0.05, plan.goAt + 0.4) *
+        (1 - ease(at, leadUntil - 0.3, leadUntil - 0.04))
       : 0
+  // Once he has left his lead, a runner who stops between the bags to see
+  // whether a ball is caught or gets through waits ready to go either way:
+  // feet apart, knees bent, chest toward the ball.
+  const watching = (at) =>
+    plan && !stealing && Number.isFinite(breakAt)
+      ? ease(at, breakAt + 0.4, breakAt + 0.9) *
+        (1 - ease(velocity(at), 0.25, 1.2)) *
+        ease(Math.min(bagDistance(center(at), base), Math.hypot(center(at).x, center(at).y)), 1, 1.8)
+      : 0
+  const watch = watching(t)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
   const drive = driveAt(t)
@@ -587,14 +605,14 @@ export function gait(
       mid = end
     const facing = direction(mid)
     const settling = velocity(mid)
-    const walkedStep = walked(mid)
-    const lead = sideways(mid, settling) * (1 - (plan?.style.walk ?? 0) * walkedStep)
+    const lead = sideways(mid, settling)
     let toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5))
     // In his lead the shoes stay square to the line whichever way he
     // moves along it, the one nearer the next base opened a little more.
     if (lead)
-      toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open, lead)
-    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.108 * pivot
+      toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open + 0.5 * turned(mid), lead)
+    const width =
+      lerp(lerp(0.159, 0.082, ease(settling, 0.5, 5)), WATCH_STANCE * stature, watching(mid)) + 0.108 * pivot
     const straighten = base
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
       : 1 - pivot
@@ -1076,7 +1094,7 @@ export function gait(
   // instead of popping upright out of a lead or ready stance.
   const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
   // Where the chest points in the lead.
-  const stance = plan ? plan.face + plan.style.open + plan.style.turn * walked(t) : heading
+  const stance = plan ? plan.face + plan.style.open + turned(t) : heading
   const stand =
     (1 - ease(speed, 1.82, 4.62)) *
     (1 - shuffle) *
@@ -1093,6 +1111,7 @@ export function gait(
     // Where the body faces: to the infield in a lead, up the line once he runs.
     face: plan ? stance + (heading - stance) * (1 - shuffle) : heading,
     lead: plan && { ...plan.style, from: plan.from, breakAt, until: leadUntil, goAt: plan.goAt, setAt: plan.setAt },
+    watch,
     speed,
     pace,
     sprint,
@@ -1203,7 +1222,7 @@ export function runningTorso(heading, run, stature) {
   // up through the push. A trunk held at one angle reads as a plank.
   const nod = 0.014 * sprint * (1 - shuffle) * Math.cos(2 * Math.PI * (run.phase - 0.15))
   const lean = clamp(
-    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + nod) * stature,
+    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + nod) * stature,
     -0.22 * stature,
     0.38 * stature,
   )

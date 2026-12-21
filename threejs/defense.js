@@ -16,7 +16,12 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, runningArm, runningTorso } from './gait.js'
+import { gait, runningArm, runningTorso, WATCH_SINK } from './gait.js'
+
+// How far a runner waiting between the bags turns his chest to the ball.
+const WATCH_TURN = 0.8
+// How far a runner on second turns his head to find the shortstop.
+const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { divingStop, diveStep, diveBack, feetFirst } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -293,7 +298,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
-    : run.face
+    : // Waiting between the bags, he turns his chest part of the way to the ball.
+      run.face + clamp(turn(run.face, angle(towards), 1) - run.face, -WATCH_TURN, WATCH_TURN) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
   const beat = -run.swing * pace * (1 - throwMove) * (1 - (dive?.weight ?? 0))
@@ -329,7 +335,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const toss = flip ? throwMove * (1 - ease(release, 0.042, 0.291)) : 0
   // A runner in his lead sits into a half-squat, by how much is his base's.
   const squat = !actor.fielding && run.lead ? run.lead.sink * style.stature : 0.135
-  const sink = 0.126 * toss + squat * ready + 0.444 * catcher + 0.39 * low + bend
+  const watch = actor.fielding ? 0 : (run.watch ?? 0)
+  const sink =
+    0.126 * toss + squat * ready + WATCH_SINK * style.stature * watch + 0.444 * catcher + 0.39 * low + bend
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -590,10 +598,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const distance = Math.hypot(sight.x, sight.y)
   const bearing = angle(sight) - heading
   const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
-  const head =
+  let head =
     heading +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+  // The pitcher has his back to a runner on second. As he takes his lead
+  // the runner looks over the shoulder nearer third for the shortstop,
+  // then watches the pitcher.
+  let check = 0
+  if (!actor.fielding && run.lead?.from === 2) {
+    const to = Math.min(run.lead.setAt + 0.25, run.lead.goAt - 0.3)
+    const from = Math.max(actor.track[0][0] + 0.5, to - 1)
+    check = ease(t, from, from + 0.22) * (1 - ease(t, to - 0.25, to)) * ease(to - from, 0.45, 0.6)
+    const shortstop = check ? play.actors.find((a) => a.fielding && (a.id & 127) === 6) : null
+    if (shortstop) {
+      const bearing = angle(poseAt(shortstop.track, t).position.sub(neck)) - heading
+      const round = bearing - 2 * Math.PI * Math.floor(bearing / (2 * Math.PI))
+      head += (heading + clamp(round, 0.6, SHORTSTOP_CHECK) - head) * check
+    } else check = 0
+  }
   // Settle on the incoming height before the catch. The next recorded
   // ball sample can be over a metre higher as it switches to the holder.
   // Follow the hands back up smoothly and look out at the throw.
@@ -607,7 +630,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Keep a runner's eyes up when a relay passes close behind him.
   const look = actor.fielding
     ? ballLook
-    : lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6))
+    : lerp(lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6)), -0.05, check)
 
   function legPose(side, step) {
     const glove = side !== throwingSide
