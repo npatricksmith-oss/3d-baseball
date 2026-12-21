@@ -239,6 +239,12 @@ function relayEvent(event) {
   return adjusted
 }
 
+// Roll the wrist outward as the catcher presents the target. The arm
+// solver mirrors this rotation for the opposite glove hand.
+export function gloveRoll(catcher, hold) {
+  return -0.47 + 1.71 * catcher + 0.31 * hold
+}
+
 export function playerPose(play, actor, t, contact, events, base) {
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
@@ -1250,7 +1256,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // toward the flight before closing, including on the left-handed throw.
   const glove = {
     angle: heading,
-    roll: -0.47 - 0.77 * catcher + 0.31 * hold,
+    roll: gloveRoll(catcher, hold),
     hinge: 0.09 + 0.83 * catcher + 0.419 * hold,
     deviation: 0,
     weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022, 0.347)),
