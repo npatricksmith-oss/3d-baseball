@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
+import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, thirdCoach } from './third-coach.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
@@ -90,11 +91,11 @@ export function createScene(canvas, data, athlete) {
     far.scene.add(ground)
     renderer.autoClear = false
   }
-  const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
+  const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 20, 16), '#fffdf2')
   ball.castShadow = true
   ball.material.emissive.setHex(0x48453c)
   // A high fly can project to less than a pixel. Draw a small soft
-  // glint behind the actual sphere in the high game camera only.
+  // glint behind the actual sphere only while the ball is that small.
   const halo = document.createElement('canvas')
   halo.width = halo.height = 32
   const ctx = halo.getContext('2d')
@@ -140,14 +141,30 @@ export function createScene(canvas, data, athlete) {
       ])
   })
   wood.rotation.y = Math.PI / 2
-  const trail = new T.Line(
-    new T.BufferGeometry().setFromPoints(Array.from({ length: 32 }, () => new T.Vector3())),
-    new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
+  // A camera-facing ribbon behind the ball in flight: ball-wide at the
+  // ball, narrowing and fading to nothing over the last TRAIL_SPAN s.
+  const trailCount = 20
+  const trailGeometry = new T.BufferGeometry()
+  trailGeometry.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(trailCount * 6), 3))
+  const fade = []
+  for (let i = 0; i < trailCount; i++) {
+    const { alpha } = trailShape(i / (trailCount - 1))
+    fade.push(1, 0.98, 0.9, alpha, 1, 0.98, 0.9, alpha)
+  }
+  trailGeometry.setAttribute('color', new T.Float32BufferAttribute(fade, 4))
+  const strip = []
+  for (let i = 0; i < trailCount - 1; i++) {
+    const a = 2 * i
+    strip.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  trailGeometry.setIndex(strip)
+  const trail = new T.Mesh(
+    trailGeometry,
+    new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }),
   )
-  const fade = Array.from({ length: 32 }, (_, i) => [1, 0.98, 0.86, 0.88 * (i / 31) ** 1.5])
-  trail.geometry.setAttribute('color', new T.Float32BufferAttribute(fade.flat(), 4))
   trail.frustumCulled = false
   world.add(trail)
+  const trailPoints = Array.from({ length: trailCount }, () => new T.Vector3())
   const rigs = new Map()
   let active = new Set()
   let lastUniforms
@@ -193,13 +210,6 @@ export function createScene(canvas, data, athlete) {
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
     ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
-    const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
-    const points = trail.geometry.attributes.position
-    for (let i = 0; i < points.count; i++) {
-      const v = ballAt(play.ball, Math.max(trailStart, t - (points.count - i - 1) * 0.004))
-      points.setXYZ(i, v.x, v.y, v.z)
-    }
-    points.needsUpdate = true
     ball.visible = t >= play.ball[0][0] && t <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
     // A runner returning to a base can outlast a stationary hitter's bat track.
@@ -219,11 +229,8 @@ export function createScene(canvas, data, athlete) {
       bat.quaternion.copy(drawnBat.rotation)
     }
     const shot = shotAt(view, t, timing, sequence, play)
-    trail.visible =
-      ball.visible &&
-      !!timing &&
-      t >= timing.contact &&
-      !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
+    const flight = ballFlight(play, t, { timing, events: sequence })
+    trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, ball: ball.position, park: data.park,
     })
@@ -238,14 +245,25 @@ export function createScene(canvas, data, athlete) {
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     scene.fog.near = wideView ? 140 : 68
     scene.fog.far = wideView ? 420 : 262
-    const showGlint =
-      ball.visible &&
-      (shot.mode === 'birds-eye' ||
-        ((shot.mode === 'action' || shot.mode === 'broadcast-high' || shot.mode.startsWith('stands-')) &&
-          trail.visible))
-    glint.visible = showGlint
-    const glintPx = shot.mode === 'birds-eye' ? 8.5 : 6.5
-    glint.scale.setScalar((glintPx * fovScale) / height)
+    if (trail.visible) {
+      const span = Math.min(TRAIL_SPAN, t - flight.start)
+      for (let i = 0; i < trailCount; i++) {
+        const at = t - span * (1 - i / (trailCount - 1))
+        trailPoints[i].copy(i === trailCount - 1 ? ball.position : ballAt(play.ball, at))
+      }
+      // Keep the head at least 1.5 px wide so a far ball still leaves a streak.
+      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / height)
+      const points = trail.geometry.attributes.position
+      trailRibbon(trailPoints, main.position, head, points)
+      points.needsUpdate = true
+    }
+    const glintRule = ballGlint(
+      ballPixels(main.position.distanceTo(ball.position), fovScale, height),
+      shot.mode === 'birds-eye',
+    )
+    glint.visible = ball.visible && glintRule.opacity > 0.01 && (shot.mode === 'birds-eye' || !!flight)
+    glint.material.opacity = glintRule.opacity
+    glint.scale.setScalar((glintRule.px * fovScale) / height)
     shadows.begin()
     const visible = new Set()
     for (const actor of [...play.actors, thirdCoach(play)]) {
