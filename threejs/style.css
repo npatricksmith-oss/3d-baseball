@@ -265,7 +265,7 @@ p {
   }
 }
 
-canvas, #scoreboard {
+canvas, #scoreboard, #line-score {
   grid-area: 2 / 1;
 }
 #scoreboard {
@@ -753,4 +753,55 @@ canvas, #scoreboard {
 }
 #flag-toast a {
   color: var(--gold);
+}
+
+/* The line score between halves (#281). */
+#line-score {
+  z-index: 2;
+  place-self: center;
+  max-width: 96vw;
+  overflow-x: auto;
+  padding: 14px 18px 12px;
+  background: #0c1a27fa;
+  border-radius: 9px;
+  font: 600 clamp(12px, 1.5vw, 17px)/1.6 system-ui, sans-serif;
+}
+#line-score[hidden] {
+  display: none;
+}
+#line-score > strong {
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#line-score table {
+  margin: 8px 0 6px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#line-score th, #line-score td {
+  min-width: 1.8em;
+  padding: 2px 5px;
+  text-align: center;
+}
+#line-score thead th {
+  color: #9db0c2;
+  font-weight: 500;
+}
+#line-score tbody th {
+  min-width: 3.2em;
+  text-align: left;
+}
+#line-score .total {
+  border-left: 1px solid #ffffff44;
+  color: var(--gold);
+}
+#line-score .unplayed {
+  color: var(--gold);
+}
+#line-score .note {
+  margin: 0;
+  color: #9db0c2;
+  font-weight: 500;
+  font-size: 0.85em;
 }

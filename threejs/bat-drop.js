@@ -1,0 +1,236 @@
+import { Quaternion, Vector3 as V } from 'three'
+import { ease, lerp } from './axes.js'
+import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { batAt } from './tracks.js'
+
+// Matches the lofted bat mesh in scene.js: local +X runs from knob (0) to tip (0.8636).
+export const BAT_PROFILE = [
+  [0, 0.022],
+  [0.012, 0.025],
+  [0.021, 0.014],
+  [0.34, 0.014],
+  [0.48, 0.019],
+  [0.65, 0.032],
+  [0.85, 0.034],
+  [0.8636, 0.03],
+]
+export const BAT_COM = 0.56
+// Lying flat on the dirt touching both the knob rim (0.012, r=0.025) and barrel (0.65, r=0.032).
+export const REST_PITCH = Math.asin((0.032 - 0.025) / (0.65 - 0.012))
+export const REST_COM_Z = 0.025 + (BAT_COM - 0.012) * Math.sin(REST_PITCH)
+
+const GRAVITY = 9.81
+const SKIP_FRACTION = 0.14
+const BOUNCE_HORIZONTAL_SCALE = 0.62
+const X_AXIS = new V(1, 0, 0)
+const Y_AXIS = new V(0, 1, 0)
+const Z_AXIS = new V(0, 0, 1)
+
+// When the recording first moves the batter off his spot in the box.
+export function leaves(track) {
+  if (!track?.length) return null
+  const [x, y] = track[0][1]
+  const i = track.findIndex(([, at]) => at[0] !== x || at[1] !== y)
+  return i > 0 ? track[i - 1][0] : null
+}
+
+// Shared release time for both scene.js (loose bat) and swing.js (opening hands).
+// Returns null when the batter stays in the box.
+export function batReleaseTime(timing, track) {
+  if (!timing) return null
+  const went = leaves(track)
+  if (went == null) return null
+  return timing.take ? Math.max(timing.finish, went) : timing.finish
+}
+
+// Lowest height (world Z) across every loft station of the bat mesh.
+export function lowestBatPoint(center, rotation) {
+  const axis = X_AXIS.clone().applyQuaternion(rotation).normalize()
+  const perp = Math.sqrt(Math.max(0, 1 - axis.z * axis.z))
+  let lowest = Infinity
+  for (const [station, radius] of BAT_PROFILE) {
+    const z = center.z + (station - BAT_COM) * axis.z - radius * perp
+    if (z < lowest) lowest = z
+  }
+  return lowest
+}
+
+function validVector(v) {
+  return !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)
+}
+
+function validQuat(q) {
+  return (
+    !!q &&
+    Number.isFinite(q.x) &&
+    Number.isFinite(q.y) &&
+    Number.isFinite(q.z) &&
+    Number.isFinite(q.w) &&
+    q.lengthSq() > 1e-8
+  )
+}
+
+function restQuaternion(yaw, pitch = REST_PITCH) {
+  const qPitch = new Quaternion().setFromAxisAngle(Y_AXIS, -pitch)
+  return new Quaternion().setFromAxisAngle(Z_AXIS, yaw).multiply(qPitch)
+}
+
+// Plan a pure, seek-safe bat release for a play. Returns null if the batter
+// never leaves the box (or the play has no bat track).
+export function batDrop(play, actor, timing) {
+  if (!play?.bat?.length || !timing || !actor?.track?.length) return null
+  const at = batReleaseTime(timing, actor.track)
+  if (at == null) return null
+
+  const kind = timing.take ? 'walk' : 'swing'
+  const sampleAt = Math.min(at, timing.finish)
+  const boxSide = Math.sign(actor.track[0][1][0]) || -1
+  const raw = applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
+
+  let startRot, startCenter
+  if (validVector(raw?.position) && validQuat(raw?.rotation)) {
+    startRot = raw.rotation.clone().normalize()
+    const axis = X_AXIS.clone().applyQuaternion(startRot)
+    startCenter = raw.position.clone().addScaledVector(axis, BAT_COM)
+  } else {
+    // Guard against a corrupted finish pose so playback stays finite and visible.
+    startRot = restQuaternion(boxSide < 0 ? Math.PI : 0, 0.35)
+    startCenter = new V(boxSide * 0.85, 0, 1.2)
+  }
+
+  // Keep a bad below-ground finish pose out of the dirt from the first frame.
+  const startLow = lowestBatPoint(startCenter, startRot)
+  if (startLow < 0) startCenter.z -= startLow
+
+  const startAxis = X_AXIS.clone().applyQuaternion(startRot)
+  const startYaw =
+    Math.hypot(startAxis.x, startAxis.y) > 1e-4
+      ? Math.atan2(startAxis.y, startAxis.x)
+      : boxSide < 0
+        ? Math.PI
+        : 0
+
+  // Swings drop in foul ground beside the batter's own box.
+  // Walks and hit-by-pitches toss gently toward the batting team's dugout
+  // (top half: visitors on third-base side -X; bottom half: home on first-base side +X).
+  let targetX, targetY, vz0, slideDuration, yawDrift
+  if (kind === 'walk') {
+    const dugoutSide = play.pitch?.before?.top === false ? 1 : play.pitch?.before?.top === true ? -1 : boxSide
+    targetX = dugoutSide * 2.15
+    // Keep the toss slightly in front of the plate so it clears the catcher and umpire.
+    targetY = 0.55
+    vz0 = 1.2
+    slideDuration = 0.24
+    yawDrift = dugoutSide * 0.45
+  } else {
+    targetX = boxSide * 1.65
+    targetY = -0.25
+    vz0 = 0.2
+    slideDuration = 0.18
+    yawDrift = -boxSide * 0.4
+  }
+
+  const dropHeight = Math.max(0, startCenter.z - REST_COM_Z)
+  const disc = Math.max(0, vz0 * vz0 + 2 * GRAVITY * dropHeight)
+  const flightDuration = dropHeight > 0 || vz0 > 0 ? (vz0 + Math.sqrt(disc)) / GRAVITY : 0
+  const impactSpeed = Math.max(0, GRAVITY * flightDuration - vz0)
+  const skipSpeed = SKIP_FRACTION * impactSpeed
+  const skipDuration = (2 * skipSpeed) / GRAVITY
+  const restDuration = flightDuration + skipDuration + slideDuration
+
+  // Normalize horizontal ground speed so position and horizontal velocity are
+  // continuous across flight, bounce and damped slide.
+  const travelSpan =
+    flightDuration +
+    BOUNCE_HORIZONTAL_SCALE * skipDuration +
+    0.5 * BOUNCE_HORIZONTAL_SCALE * slideDuration
+  const vxAir = travelSpan > 1e-6 ? (targetX - startCenter.x) / travelSpan : 0
+  const vyAir = travelSpan > 1e-6 ? (targetY - startCenter.y) / travelSpan : 0
+
+  const landRot = restQuaternion(startYaw + yawDrift * 0.85, REST_PITCH)
+  const restRot = restQuaternion(startYaw + yawDrift, REST_PITCH)
+
+  return {
+    at,
+    sampleAt,
+    kind,
+    startCenter,
+    startRot,
+    landRot,
+    restRot,
+    startYaw,
+    yawDrift,
+    targetX,
+    targetY,
+    vz0,
+    skipSpeed,
+    vxAir,
+    vyAir,
+    flightDuration,
+    skipDuration,
+    slideDuration,
+    restDuration,
+  }
+}
+
+function horizontalOffset(drop, dt) {
+  const { flightDuration, skipDuration, slideDuration, vxAir, vyAir } = drop
+  if (dt <= flightDuration) return [vxAir * dt, vyAir * dt]
+  const afterAir = dt - flightDuration
+  if (afterAir <= skipDuration) {
+    const k = flightDuration + BOUNCE_HORIZONTAL_SCALE * afterAir
+    return [vxAir * k, vyAir * k]
+  }
+  const afterSkip = Math.min(slideDuration, afterAir - skipDuration)
+  const decel = slideDuration > 1e-6 ? afterSkip - (afterSkip * afterSkip) / (2 * slideDuration) : 0
+  const k = flightDuration + BOUNCE_HORIZONTAL_SCALE * (skipDuration + decel)
+  return [vxAir * k, vyAir * k]
+}
+
+// Pose of the released bat ({ position: knob, rotation }) at replay time `t`.
+// Returns null before `drop.at`.
+export function batPose(drop, t) {
+  if (!drop || t < drop.at) return null
+  const dt = t - drop.at
+  const { flightDuration, skipDuration, slideDuration, restDuration } = drop
+
+  const center = new V()
+  const rotation = new Quaternion()
+
+  if (dt >= restDuration) {
+    center.set(drop.targetX, drop.targetY, REST_COM_Z)
+    rotation.copy(drop.restRot)
+  } else {
+    const [dx, dy] = horizontalOffset(drop, dt)
+    center.x = drop.startCenter.x + dx
+    center.y = drop.startCenter.y + dy
+    if (dt <= flightDuration) {
+      center.z = drop.startCenter.z + drop.vz0 * dt - 0.5 * GRAVITY * dt * dt
+      const u = flightDuration > 1e-6 ? ease(dt / flightDuration, 0, 1) : 1
+      rotation.slerpQuaternions(drop.startRot, drop.landRot, u)
+    } else if (dt <= flightDuration + skipDuration) {
+      const air = dt - flightDuration
+      center.z = REST_COM_Z + drop.skipSpeed * air - 0.5 * GRAVITY * air * air
+      const u = skipDuration > 1e-6 ? air / skipDuration : 1
+      const pitch = REST_PITCH + 0.045 * Math.sin(Math.PI * u)
+      const yaw = drop.startYaw + drop.yawDrift * lerp(0.85, 0.96, u)
+      rotation.copy(restQuaternion(yaw, pitch))
+    } else {
+      const slide = dt - flightDuration - skipDuration
+      const u = slideDuration > 1e-6 ? ease(slide / slideDuration, 0, 1) : 1
+      center.z = REST_COM_Z
+      const yaw = drop.startYaw + drop.yawDrift * lerp(0.96, 1, u)
+      rotation.copy(restQuaternion(yaw, REST_PITCH))
+    }
+  }
+
+  // Never let any loft station dip below the dirt surface.
+  const low = lowestBatPoint(center, rotation)
+  if (low < 0) center.z -= low
+
+  const axis = X_AXIS.clone().applyQuaternion(rotation)
+  return {
+    position: center.clone().addScaledVector(axis, -BAT_COM),
+    rotation,
+  }
+}

@@ -2,7 +2,8 @@ import { profile } from './profiles.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { scoreboard } from './scoreboard.js'
-import { battingLines, clubGame, discoverLeagues, divisions, matchesResult, uniformsFor } from './league.js'
+import { battingLines, clubGame, discoverLeagues, divisions, gameLabels, matchesResult, uniformsFor } from './league.js'
+import { cardRows } from './linescore.js'
 
 test('each division keeps the league tiebreak order, even for the same division name', () => {
   const clubs = [
@@ -96,4 +97,16 @@ test('league players keep their numbers and appearance across fielding and batti
   assert.equal(away.primary, visitor.primary)
   assert.equal(home.primary, host.home)
   assert.equal(home.numeral, host.primary)
+})
+
+test('a league game labels its line score with the nicknames the league sends', () => {
+  const teams = new Map([
+    [3, { id: 3, code: 'AAA', city: 'Alpha', nickname: 'Anchors' }],
+    [9, { id: 9, code: 'BBB', city: 'Beta', nickname: 'Bells' }],
+  ])
+  const labels = gameLabels(teams, { away: 3, home: 9 })
+  assert.deepEqual(labels, { codes: ['AAA', 'BBB'], names: ['Anchors', 'Bells'] })
+  const lineScore = { runs: [[1], []], total: [1, 0], hits: [2, 0], errors: [0, 0], final: false }
+  const { rows } = cardRows({ pitch: { lineScore } }, labels.names)
+  assert.deepEqual(rows.map((row) => row.code), ['Anchors', 'Bells'])
 })

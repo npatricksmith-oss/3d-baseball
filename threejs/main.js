@@ -4,6 +4,7 @@ import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
+import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { scoreboard } from './scoreboard.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
@@ -30,10 +31,15 @@ async function loadReplay() {
 async function start() {
   const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
   const render = createScene(document.querySelector('canvas'), exhibition, athlete)
-  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes
-  function loadGame(recording, codes, kits) {
+  const card = lineScoreCard(byId('line-score'))
+  // The play whose card has been shown (and dismissed) on this pass.
+  let cardDone = -1
+  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
+  function loadGame(recording, codes, kits, names) {
+    card.hide()
     uniforms = kits
     gameCodes = codes
+    gameNames = names
     data = recording
     list.replaceChildren()
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
@@ -83,11 +89,15 @@ async function start() {
     if (resume) run(true)
   }
   function seek(at) {
+    card.hide()
+    cardDone = -1
     t = Math.max(startTime, Math.min(play.duration, at))
     elapsed = t
     run(false)
   }
   function select() {
+    card.hide()
+    cardDone = -1
     play = finishRunners(data.plays[list.value], data.park.base)
     info = review(play)
     startTime = play.deliveryStart ?? setupStart
@@ -115,16 +125,39 @@ async function start() {
   function advance(now) {
     const dt = Math.max(0, now - last)
     last = now
-    if (running) {
+    // The line score holds the replay still for five real seconds, whatever the speed.
+    if (card.visible) {
+      if (card.tick(dt, running)) endCard()
+    } else if (running) {
       elapsed += (dt * rate) / 1000
       t = Math.min(play.duration, elapsed)
       if (inning) {
-        const action = advancePitch(data.plays, list.selectedIndex, elapsed)
-        if (action === 'next') jump(list.selectedIndex + 1)
+        const index = list.selectedIndex
+        let action = advancePitch(data.plays, index, elapsed)
+        if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
+          card.show(play, gameNames, running)
+          return dt
+        }
+        // The card has taken the place of the usual pause before the next batter.
+        if (action === 'hold' && cardDone === index) action = 'next'
+        if (action === 'next') jump(index + 1)
         if (action === 'stop') run(false)
       } else if (atEnd()) run(false)
     }
     return dt
+  }
+  // Close the card (time up or Enter) and let the replay go on to the next half.
+  // Enter goes there at once, playing, even if the card was paused; the final card just closes.
+  function endCard(enter) {
+    const index = list.selectedIndex
+    cardDone = index
+    card.hide()
+    last = performance.now()
+    const next = enter && inning ? nextAfterCard(data.plays, index) : null
+    if (next != null) {
+      jump(next)
+      run(true)
+    } else schedule()
   }
   function highlightCue() {
     const list = byId('cues')
@@ -158,7 +191,7 @@ async function start() {
   }
   list.onchange = select
   toggle.onclick = () => {
-    if (atEnd()) {
+    if (atEnd() && !card.visible) {
       if (inning) jump(0)
       else seek(startTime)
     }
@@ -174,9 +207,9 @@ async function start() {
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
-  function watch(recording, codes, kits) {
+  function watch(recording, codes, kits, names) {
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
-    loadGame(recording, codes, kits)
+    loadGame(recording, codes, kits, names)
     view.value = 'broadcast'
     select()
   }
@@ -193,6 +226,11 @@ async function start() {
   }
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
+    if (card.visible && event.key === 'Enter') {
+      endCard(true)
+      event.preventDefault()
+      return
+    }
     // Ctrl+Left / Ctrl+Right step to the previous / next play (#367; Alt+Left is the browser's Back).
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
     if (event.ctrlKey && step && !event.altKey && !event.metaKey && !event.shiftKey) {

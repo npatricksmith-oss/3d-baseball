@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import test from 'node:test'
-import { Group, Matrix4 } from 'three'
+import { Color, Group, Matrix4, SRGBColorSpace } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
+import { fieldKit } from './distance.js'
 import { profile } from './profiles.js'
-import { kits } from './uniform.js'
+import { playerRig } from './rig.js'
+import { kits, undershirtColor } from './uniform.js'
 
 const dir = 'public/models/'
 const bytes = readFileSync(dir + 'athlete.glb')
@@ -90,4 +92,103 @@ test('hair stays visible when the face switches detail in either direction', () 
     assert.equal(group.getObjectByName('FaceLow').visible, density < 190)
     assert.equal(group.getObjectByName('Hair').visible, true)
   }
+})
+
+function isWhiteOrGray(color) {
+  const { r, g, b } = new Color(color).getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace)
+  const srgb = [r, g, b].map((v) => Math.round(v * 255))
+  const brightness = (299 * srgb[0] + 587 * srgb[1] + 114 * srgb[2]) / 1000
+  const spread = Math.max(...srgb) - Math.min(...srgb)
+  return brightness >= 180 || (brightness >= 100 && spread <= 24)
+}
+
+test('pitchers always wear zero or two matching sleeves while non-pitchers still vary', () => {
+  const seenPitcherSleeves = new Set()
+  for (const team of [0, 1]) {
+    const id = (team << 8) | 1
+    for (const actor of [
+      { id, fielding: true },
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((playerId) => ({ id, fielding: true, playerId })),
+    ]) {
+      const style = profile(actor)
+      assert.equal(style.pitcher, true)
+      assert.ok(style.sleeves === 0 || style.sleeves === 3, `unexpected sleeves ${style.sleeves}`)
+      seenPitcherSleeves.add(style.sleeves)
+      const group = new Group()
+      dressAthlete(group, source, style, kits[team], false, 0)
+      assert.equal(group.getObjectByName('Arm_l').material, group.getObjectByName('Arm_r').material)
+    }
+  }
+  assert.deepEqual([...seenPitcherSleeves].sort(), [0, 3])
+  const fielderSleeves = new Set(
+    [2, 3, 4, 5, 6, 7, 8, 9].map((slot) => profile({ id: slot, fielding: true }).sleeves),
+  )
+  assert.deepEqual([...fielderSleeves].sort(), [0, 1, 2, 3])
+})
+
+test('pitchers never get a white or gray undershirt on close, far, or long-sleeve cuff meshes', () => {
+  for (const kit of kits) assert.equal(undershirtColor(kit, true), kit.dark)
+  for (const badDark of ['#ffffff', '#f4f1e7', '#dadfe2', '#b0b0b0', '#888888']) {
+    const colorPrimary = undershirtColor({ primary: '#194887', trim: '#81d1f2', dark: badDark, pants: '#dadfe2' }, true)
+    assert.equal(colorPrimary, '#194887')
+    assert.equal(isWhiteOrGray(colorPrimary), false)
+    const lightKit = { primary: '#f0efea', trim: '#68b7d8', dark: badDark, pants: '#f0efea' }
+    const fallback = undershirtColor(lightKit, true)
+    assert.equal(isWhiteOrGray(fallback), false)
+
+    const pitcherStyle = profile({ id: 257, fielding: true, playerId: 3 })
+    assert.equal(pitcherStyle.sleeves, 3)
+
+    const closeGroup = new Group()
+    dressAthlete(closeGroup, source, pitcherStyle, lightKit, false, 0)
+    for (const side of ['Arm_l', 'Arm_r']) {
+      assert.equal(isWhiteOrGray(closeGroup.getObjectByName(side).material.color), false)
+    }
+
+    const farMesh = source.scene.getObjectByName('Field').clone()
+    fieldKit(farMesh, pitcherStyle, lightKit, false)
+    const panels = source.scene.getObjectByName('Field').geometry.attributes._panel
+    const colors = farMesh.geometry.attributes.color
+    let checkedArmVerts = 0
+    for (let i = 0; i < panels.count; i++) {
+      const panel = panels.getX(i)
+      if (panel !== 4 && panel !== 5) continue
+      const c = new Color().fromBufferAttribute(colors, i)
+      assert.equal(isWhiteOrGray(c), false)
+      checkedArmVerts++
+    }
+    assert.ok(checkedArmVerts > 0, 'expected far-mesh arm vertices to check')
+  }
+
+  // Long-sleeved home league pitcher must use the dark undershirt color on forearm cuffs, not white home jersey color.
+  const homeKit = { primary: '#f0efea', trim: '#68b7d8', dark: '#9f172c', pants: '#f0efea' }
+  const world = new Group()
+  playerRig(world, source, { id: 257, fielding: true, playerId: 3 }, 1, 0, false, [kits[0], homeKit])
+  const darkExpected = new Color(homeKit.dark)
+  const whiteJersey = new Color(homeKit.primary)
+  const checkedCuffs = []
+  world.traverse((obj) => {
+    if (!obj.isMesh || obj.isSkinnedMesh || obj.name || !obj.geometry.attributes.color) return
+    const pos = obj.geometry.attributes.position
+    const col = obj.geometry.attributes.color
+    if (pos.count === 0) return
+    let minZ = Infinity
+    let maxZ = -Infinity
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i)
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+    }
+    if (minZ < -0.02 && maxZ < 0.07) {
+      for (let i = 0; i < col.count; i++) {
+        const c = new Color().fromBufferAttribute(col, i)
+        const distDark = Math.hypot(c.r - darkExpected.r, c.g - darkExpected.g, c.b - darkExpected.b)
+        const distWhite = Math.hypot(c.r - whiteJersey.r, c.g - whiteJersey.g, c.b - whiteJersey.b)
+        assert.ok(distDark < 0.001, `expected dark cuff color, got #${c.getHexString()}`)
+        assert.ok(distWhite > 0.1, 'cuff should not use white home jersey color')
+      }
+      checkedCuffs.push(obj)
+    }
+  })
+  assert.equal(checkedCuffs.length, 2, 'expected both pitcher forearm cuffs to be checked')
 })
