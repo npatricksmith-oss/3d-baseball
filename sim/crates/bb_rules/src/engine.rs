@@ -118,7 +118,7 @@ fn step_position(st: &mut RulesState, p: &RunnerPosition) -> Vec<Event> {
     }
     lp.last_t = lp.last_t.max(p.t);
     lp.sampled = true;
-    let Some(i) = lp.runners.iter().position(|r| r.runner == p.runner && on_paths(r)) else { return ev };
+    let Some(i) = lp.runners.iter().position(|r| r.runner == p.runner && on_paths(lp, r)) else { return ev };
     let r = &mut lp.runners[i];
     if r.start_base == 0 && r.at == 1 && r.last_base == 1 && r.on_base.is_none() && r.overrun != Overrun::Ended {
         if line_dist(p.x, p.y) > attempt_m {
@@ -156,7 +156,7 @@ fn step_position(st: &mut RulesState, p: &RunnerPosition) -> Vec<Event> {
 /// path progress `s`, and a runner whose position is known at `t` (rules-spec §5.5).
 fn pass_at_sample(lp: &LivePlay, i: usize, t: f64, s: f64, margin: f64) -> Option<(usize, usize)> {
     for (j, o) in lp.runners.iter().enumerate() {
-        if j == i || !on_paths(o) {
+        if j == i || !on_paths(lp, o) {
             continue;
         }
         let so = match (o.on_base, o.sample) {
@@ -179,10 +179,24 @@ fn returning(r: &RunnerState) -> bool {
     r.scored_at.is_some() && r.retouch_required && !r.retouched
 }
 
+/// A runner who left before the first touch of a deflected fly, touched home before the catch,
+/// and has touched an earlier base on the way back while the ball is still uncaught and ungrounded
+/// (rules-spec §5.3, §5.5). Checking `r.at < 4` keeps a runner who touched home and left toward
+/// the dugout off the base paths unless he actually touches an earlier base.
+fn returning_pre_catch(lp: &LivePlay, r: &RunnerState) -> bool {
+    !lp.grounded
+        && !lp.caught
+        && r.scored_at.is_some()
+        && r.early_leave == EarlyLeave::OffAtFirstTouch
+        && lp.first_touch.is_some()
+        && r.at < 4
+}
+
 /// A runner who can pass or be passed (rules-spec §5.5): not out, and not home, unless he is
-/// returning from a pending home touch.
-fn on_paths(r: &RunnerState) -> bool {
-    !r.out && (r.scored_at.is_none() || returning(r))
+/// returning from a pending home touch (after a catch, or back on an earlier base before the
+/// catch on a deflected fly).
+fn on_paths(lp: &LivePlay, r: &RunnerState) -> bool {
+    !r.out && (r.scored_at.is_none() || returning(r) || returning_pre_catch(lp, r))
 }
 
 /// A pass counts once the batted ball is fair or caught; while it is in doubt the pass is held
@@ -198,7 +212,7 @@ fn passing_judged(lp: &LivePlay) -> bool {
 /// first following runner (in runner order) he has fallen behind.
 fn passed_on_touch(lp: &LivePlay, i: usize, b: Base) -> Option<(usize, usize)> {
     let si = lp.runners[i].start_base;
-    let others = || lp.runners.iter().enumerate().filter(|&(j, o)| j != i && on_paths(o));
+    let others = || lp.runners.iter().enumerate().filter(|&(j, o)| j != i && on_paths(lp, o));
     // A preceding runner `o` is behind base `o.at + 1`, so behind `b` when b > o.at.
     if let Some((j, _)) = others().find(|(_, o)| si < o.start_base && b > o.at) {
         return Some((i, j));
@@ -1363,10 +1377,10 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
     let retouch_before_catch_window = !lp.grounded && !lp.caught;
     let Some(r) = lp.runners.iter_mut().find(|r| r.runner == agent && !r.out) else { return };
     let retouch = base == r.start_base && r.retouch_required && !r.retouched && first_touch.map(|ft| t >= ft).unwrap_or(false);
-    let retouch_pending = retouch_before_catch_window
-        && base == r.start_base
+    let returning_before_catch = retouch_before_catch_window
         && r.early_leave == EarlyLeave::OffAtFirstTouch
         && first_touch.is_some_and(|ft| t >= ft);
+    let retouch_pending = returning_before_catch && base == r.start_base;
     if r.scored_at.is_some() {
         if retouch_pending {
             // Keep the pending run until a catch actually happens; if the fly drops, it stands.
@@ -1389,9 +1403,10 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
             return;
         }
         if !retouch {
-            // On his way back to retouch (rules-spec §5.3) he is at this base now, and can pass
-            // or be passed (§5.5); his pending run stands until he retouches.
-            if returning(r) && base < 4 {
+            // On his way back to retouch (rules-spec §5.3), after the catch or on a deflected fly
+            // before it, he is at this base now and can pass or be passed (§5.5); his pending run
+            // stands until he retouches on a caught fly.
+            if (returning(r) || returning_before_catch) && base < 4 {
                 r.at = base;
                 r.on_base = Some(base);
                 judge_touch_passes(st, t, agent, base, ev);

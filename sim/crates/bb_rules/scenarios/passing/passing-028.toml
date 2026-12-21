@@ -1,0 +1,93 @@
+id = "passing-028"
+title = "Deflected fly drops fair: runner from first touches home and retreats to second pre-catch behind the batter-runner on third; the batter-runner is out for passing him and the pending run still scores"
+rules = ["OBR 5.09(b)(5)", "OBR 5.09(b)(9) comment", "rules-spec 5.3", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["passing", "tagup", "deflection", "runs"]
+[initial]
+inning = 6
+outs = 0
+bases = { first = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 1.5
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 3.0
+what = "Fielder"
+pos = [20.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.1
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 3.2
+agent = "A.3"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 3.4
+agent = "A.4"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 3.45
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.6
+agent = "A.3"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 3.7
+agent = "A.4"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.3"
+base = 3
+expect_no_events = [{ event = "RunnerPassed" }]
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.3"
+base = 2
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "BallTouched"
+t = 4.2
+what = "Ground"
+pos = [22.0, 81.0]
+expect_events = [
+  { event = "FairFoulDecided", fair = true },
+  { event = "RunnerPassed", runner = "A.4", passed = "A.3" },
+  { event = "RunnerOut", runner = "A.4", base = 4, kind = "Tag" },
+]
+[[step]]
+fact = "GloveSecured"
+t = 4.8
+fielder = "H.CF"
+pos = [22.0, 81.0]
+[[step]]
+fact = "PlayEndCheck"
+t = 7.0
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+[expect]
+outs = 1
+score = [1, 0]
+bases = {}
+play = "Dead"

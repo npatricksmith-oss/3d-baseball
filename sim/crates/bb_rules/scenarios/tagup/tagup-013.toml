@@ -1,0 +1,95 @@
+id = "tagup-013"
+title = "Deflected fly drops: runner from second touches home, retreats through third pre-catch, and leaves third; run still stands without misplacing him"
+rules = ["OBR 5.09(b)(5)", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["tagup", "deflection", "runs"]
+[initial]
+inning = 6
+outs = 1
+bases = { first = "A.1", second = "A.2" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 2.0
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 2.0
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 3.6
+what = "Fielder"
+pos = [20.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.7
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.75
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.2"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.1"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 4.1
+agent = "A.2"
+base = 3
+expect_no_events = [{ event = "RulesWarning" }, { event = "RunnerPassed" }]
+[[step]]
+fact = "BaseLeft"
+t = 4.2
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BallTouched"
+t = 4.3
+what = "Ground"
+pos = [22.0, 81.0]
+[[step]]
+fact = "GloveSecured"
+t = 4.8
+fielder = "H.CF"
+pos = [22.0, 81.0]
+[[step]]
+fact = "BaseTouched"
+t = 5.0
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 6.0
+agent = "H.2B"
+base = 2
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut", runner = "A.2" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 8.0
+expect_events = [{ event = "RunScored", runner = "A.2" }]
+expect_no_events = [{ event = "RulesWarning" }]
+[expect]
+outs = 1
+score = [1, 0]
+bases = { first = "A.4", third = "A.1" }
+play = "Dead"
