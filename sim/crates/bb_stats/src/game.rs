@@ -393,10 +393,17 @@ pub fn game_book_v2(bytes: &[u8]) -> Result<GameBook, LogError> {
     read_book(bytes, BookScorer::V2)
 }
 
+/// Verify versioned caches made before swings without a plate crossing
+/// counted as chases. The change shipped while scorer 9 was still in use.
+pub fn game_book_v9(bytes: &[u8]) -> Result<GameBook, LogError> {
+    read_book(bytes, BookScorer::V9)
+}
+
 enum BookScorer {
     Current(ScorerOptions),
     V1,
     V2,
+    V9,
 }
 
 fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
@@ -526,7 +533,12 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
         let ruling = match scorer {
             BookScorer::V1 | BookScorer::V2 => crate::scorer_v1::score_play(*play, before.1),
-            BookScorer::Current(options) => scorer::score_play_with_options(*play, before.1, options),
+            BookScorer::V9 => {
+                scorer::score_play_with_options(*play, before.1, ScorerOptions::default())
+            }
+            BookScorer::Current(options) => {
+                scorer::score_play_with_options(*play, before.1, options)
+            }
         };
         if !matches!(scorer, BookScorer::V1) {
             r.charged.replace_on_choice(*play, ruling);
@@ -573,6 +585,13 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     let called = outcome == ev::PitchOutcome::CalledStrike;
                     let strike = !matches!(outcome, ev::PitchOutcome::Ball | ev::PitchOutcome::HitByPitch);
                     let zone = p.in_zone == Some(true);
+                    // Older books required an explicit out-of-zone PitchCrossed.
+                    // Today every swing outside the recorded zone is a chase.
+                    let chase = p.swung
+                        && match p.in_zone {
+                            Some(inside) => !inside,
+                            None => matches!(scorer, BookScorer::Current(_)),
+                        };
                     let dms = (p.speed * 10.0).round() as u32;
                     if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
                         for l in r.book.sides[s].batters[i].lines.iter_mut().zip(bat_in).filter_map(|(l, on)| on.then_some(l)) {
@@ -581,7 +600,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                             l.whiffs += whiff as u32;
                             l.zone += zone as u32;
                             l.zone_swings += (zone && p.swung) as u32;
-                            l.chases += (!zone && p.swung) as u32;
+                            l.chases += chase as u32;
                             l.called += called as u32;
                         }
                     }
@@ -592,7 +611,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                         l.whiffs += whiff as u32;
                         l.zone += zone as u32;
                         l.zone_swings += (zone && p.swung) as u32;
-                        l.chases += (!zone && p.swung) as u32;
+                        l.chases += chase as u32;
                         l.called += called as u32;
                         l.fbv_n += p.fastball as u32;
                         l.fbv_dms += if p.fastball { dms } else { 0 };
