@@ -113,7 +113,7 @@ test('Broadcast overhead shots angle downward toward the field and keep players 
   t.diagnostic(`${highFlies} high flies (${noCatchHigh} uncaught), ${framesChecked} frames checked`)
 })
 
-test('explicit side and follow inspection views remain unchanged', () => {
+test('explicit side and follow inspection views remain unchanged', (t) => {
   let tested = 0
   for (const { plays, park } of sample) {
     for (const play of plays) {
@@ -126,8 +126,8 @@ test('explicit side and follow inspection views remain unchanged', () => {
       const frame = framing(play, t, { mode: 'follow' }, 16 / 9, events, { base: park.base, ball })
       assert.deepEqual(frame.target, ball)
       tested++
-      break
     }
   }
   assert.ok(tested, 'need batted balls to verify inspection cameras')
+  t.diagnostic(`${tested} batted balls checked`)
 })
