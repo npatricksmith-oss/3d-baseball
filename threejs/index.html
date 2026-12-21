@@ -149,7 +149,20 @@
         </div>
       </form>
     </dialog>
-    <p role="alert">Loading replay…</p>
+    <aside id="save-warning" role="status" hidden>
+      <span id="save-warning-text"></span>
+      <button type="button" id="save-warning-dismiss">Dismiss</button>
+    </aside>
+    <div id="replay-alert" role="alert">
+      <strong id="replay-alert-title">Loading replay…</strong>
+      <ul id="replay-alert-details" hidden></ul>
+      <div id="replay-alert-actions" hidden>
+        <input id="replay-file" type="file" accept=".json,application/json" hidden />
+        <button type="button" id="replay-pick">Choose recording…</button>
+        <button type="button" id="replay-retry">Retry</button>
+        <button type="button" id="replay-dismiss" hidden>Keep current game</button>
+      </div>
+    </div>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

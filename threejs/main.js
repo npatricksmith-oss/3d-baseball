@@ -15,6 +15,7 @@ import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
+import { parseReplayText, validateReplay } from './validate.js'
 
 const byId = (id) => document.getElementById(id)
 const list = byId('plays'),
@@ -24,19 +25,133 @@ const speed = byId('speed'),
   view = byId('view'),
   zoneToggle = byId('zone-toggle'),
   clock = byId('clock')
-const status = document.querySelector('[role=alert]')
+const status = byId('replay-alert'),
+  alertTitle = byId('replay-alert-title'),
+  alertDetails = byId('replay-alert-details'),
+  alertActions = byId('replay-alert-actions'),
+  fileInput = byId('replay-file'),
+  pickButton = byId('replay-pick'),
+  retryButton = byId('replay-retry'),
+  dismissAlertButton = byId('replay-dismiss'),
+  warningBar = byId('save-warning'),
+  warningText = byId('save-warning-text'),
+  warningDismiss = byId('save-warning-dismiss')
 
-async function loadReplay() {
-  const response = await fetch('./replay.json')
-  if (!response.ok) throw new Error('Run npm run export to generate the replay.')
-  const data = await response.json()
-  if (!data.plays?.length) throw new Error('This replay contains no plays.')
-  return data
+function showLoading(message = 'Loading replay…') {
+  status.hidden = false
+  status.classList.remove('is-error')
+  alertTitle.textContent = message
+  alertDetails.hidden = true
+  alertDetails.replaceChildren()
+  alertActions.hidden = true
+  dismissAlertButton.hidden = true
 }
 
-async function start() {
-  const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
+function showError(title, details = [], { canDismiss = false } = {}) {
+  status.hidden = false
+  status.classList.add('is-error')
+  alertTitle.textContent = title
+  alertDetails.replaceChildren(
+    ...details.map((text) => {
+      const li = document.createElement('li')
+      li.textContent = text
+      return li
+    }),
+  )
+  alertDetails.hidden = details.length === 0
+  alertActions.hidden = false
+  dismissAlertButton.hidden = !canDismiss
+}
+
+function hideAlert() {
+  status.hidden = true
+  status.classList.remove('is-error')
+  alertDetails.replaceChildren()
+  alertDetails.hidden = true
+  alertActions.hidden = true
+  dismissAlertButton.hidden = true
+}
+
+function showWarnings(warnings = []) {
+  if (!warnings.length) {
+    warningBar.hidden = true
+    warningText.textContent = ''
+    return
+  }
+  warningText.textContent = warnings.join(' ')
+  warningBar.hidden = false
+}
+
+warningDismiss.onclick = () => {
+  warningBar.hidden = true
+}
+dismissAlertButton.onclick = () => hideAlert()
+pickButton.onclick = () => {
+  fileInput.value = ''
+  fileInput.click()
+}
+
+let onPickedRecording = null
+let onRetryLoad = null
+let viewerReady = false
+
+retryButton.onclick = () => onRetryLoad?.()
+fileInput.onchange = async () => {
+  const file = fileInput.files?.[0]
+  if (!file) return
+  showLoading(`Checking ${file.name}…`)
+  try {
+    const text = await file.text()
+    const result = await parseReplayText(text)
+    if (!result.ok) {
+      showError(`Could not open "${file.name}".`, result.errors, { canDismiss: viewerReady })
+      return
+    }
+    hideAlert()
+    onPickedRecording?.(result.data, result.warnings)
+  } catch {
+    showError(
+      `Could not read "${file.name}".`,
+      ['The file could not be read from disk. Try choosing another recording.'],
+      { canDismiss: viewerReady },
+    )
+  }
+}
+
+async function loadReplay() {
+  let response
+  try {
+    response = await fetch('./replay.json')
+  } catch {
+    const error = new Error('Could not reach the replay file.')
+    error.details = ['Check that the viewer is running, retry, or choose a recording file from disk.']
+    throw error
+  }
+  if (!response.ok) {
+    const error = new Error('The replay file is missing or unreadable.')
+    error.details = [`Server returned status ${response.status} for replay.json. Run npm run export, retry, or choose another recording.`]
+    throw error
+  }
+  const text = await response.text()
+  const result = await parseReplayText(text)
+  if (!result.ok) {
+    const error = new Error('This replay recording cannot be played.')
+    error.details = result.errors
+    throw error
+  }
+  return result
+}
+
+async function start(initial = null) {
+  showLoading('Loading replay…')
+  const [loaded, athlete] = await Promise.all([
+    initial ? Promise.resolve(initial) : loadReplay(),
+    loadAthlete(),
+  ])
+  const exhibition = loaded.data
+  const exhibitionWarnings = loaded.warnings
   const render = createScene(document.querySelector('canvas'), exhibition, athlete)
+  viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
@@ -47,18 +162,21 @@ async function start() {
     schedule()
   }
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
-  function loadGame(recording, codes, kits, names) {
+  function loadGame(recording, codes, kits, names, warnings = []) {
     card.hide()
     uniforms = kits
     gameCodes = codes
     gameNames = names
     data = recording
+    showWarnings(warnings)
     weather = gameWeather(data.park)
     const row = byId('weather')
     row.textContent = weather?.label ?? ''
     row.hidden = !weather
     list.replaceChildren()
-    byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
+    byId('seed').textContent = codes
+      ? 'Day ' + data.day + ' · ' + codes.join(' @ ')
+      : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
     board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base)
@@ -69,10 +187,12 @@ async function start() {
       let pitches = 0
       data.plays.forEach(({ pitch }, i) => {
         const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
-        const title = `Inning ${pitch.before.inning} · ${action} · ${pitch.batter}`
+        const batter = pitch.batter || 'Batter'
+        const inningLabel = pitch.before?.inning ?? '?'
+        const title = `Inning ${inningLabel} · ${action} · ${batter}`
         list.add(new Option(title, i))
       })
-    } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
+    } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
     if (!inning && example >= 0) list.selectedIndex = example
   }
@@ -259,15 +379,21 @@ async function start() {
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
-  function watch(recording, codes, kits, names) {
+  async function watch(recording, codes, kits, names) {
+    const check = await validateReplay(recording)
+    if (!check.ok) {
+      showError('This league recording cannot be played.', check.errors, { canDismiss: true })
+      return
+    }
+    hideAlert()
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
-    loadGame(recording, codes, kits, names)
+    loadGame(recording, codes, kits, names, check.warnings)
     view.value = 'broadcast'
     select()
   }
   function backToExhibition() {
     if (!pausedExhibition) return
-    loadGame(exhibition)
+    loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
     speed.value = pausedExhibition.speed
@@ -275,6 +401,12 @@ async function start() {
     select()
     seek(pausedExhibition.t)
     pausedExhibition = null
+  }
+  onPickedRecording = (recording, warnings) => {
+    run(false)
+    pausedExhibition = null
+    loadGame(recording, undefined, undefined, undefined, warnings)
+    select()
   }
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
@@ -317,7 +449,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
-  loadGame(exhibition)
+  loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
   // With `label`, only when that play in this game has the same name.
@@ -367,9 +499,15 @@ async function start() {
     snapshot,
     pause: () => run(false),
   })
-  status.hidden = true
+  hideAlert()
 }
 
-start().catch((error) => {
-  status.textContent = error.message
-})
+function boot(initial = null) {
+  start(initial).catch((error) => {
+    showError(error.message || 'Could not load replay.', error.details ?? [], { canDismiss: false })
+  })
+}
+
+onRetryLoad = () => boot()
+onPickedRecording = (recording, warnings) => boot({ ok: true, data: recording, warnings })
+boot()
