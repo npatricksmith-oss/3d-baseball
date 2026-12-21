@@ -29,8 +29,7 @@ function makeDataTexture(pixels, width, height, colorSpace = T.NoColorSpace) {
 // grooves align with the grounds crew's pattern and stay crisp when mipmapped.
 function rakeWave(kind, u, v) {
   if (kind === 'home') {
-    const r = Math.hypot(u, v)
-    return 0.65 * Math.sin(r * 26) + 0.35 * Math.sin((u * 0.7 + v * 0.7) * 19)
+    return 0.65 * Math.sin(v * 26) + 0.35 * Math.sin((u * 0.7 + v * 0.7) * 19)
   }
   if (kind === 'mound') {
     return 0.7 * Math.sin(u * 30) + 0.3 * Math.sin((v * 20 + u * 8))
@@ -40,7 +39,7 @@ function rakeWave(kind, u, v) {
   return 0.75 * Math.sin(across * 28) + 0.25 * Math.sin(along * 12)
 }
 
-// Close-up dirt sits in the same circles as the low-resolution field map.
+// Close-up dirt sits in the same outlines as the low-resolution field map.
 // Paint once, in metres, so the wear stays still as the camera moves.
 // Returns paired albedo, bump, and roughness maps aligned pixel-for-pixel.
 export function dirtMaps(kind, radius, rubber = 0) {
@@ -115,10 +114,11 @@ export function dirtMaps(kind, radius, rubber = 0) {
 
   // Paint gentle rake bands under cleat wear so dragged spikes break them up.
   if (kind === 'home') {
-    for (let r = 0.6; r < radius * 0.94; r += 0.24) {
+    for (let y = -radius; y < radius; y += 0.24) {
       ctx.beginPath()
-      ctx.arc(0, 0, r, 0, Math.PI * 2)
-      ctx.strokeStyle = Math.round(r / 0.24) % 2 ? earth : dust
+      ctx.moveTo(-radius, y)
+      ctx.lineTo(radius, y)
+      ctx.strokeStyle = Math.round(y / 0.24) % 2 ? earth : dust
       ctx.globalAlpha = 0.045
       ctx.lineWidth = 0.1
       ctx.stroke()
