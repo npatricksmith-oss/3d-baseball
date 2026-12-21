@@ -131,6 +131,45 @@ test('Broadcast does not cut to a runner or coach close-up when there is no play
   t.diagnostic(`${signPlays} plays with coach signs, ${signFrames} frames checked`)
 })
 
+test('Broadcast skips base cut on throws to an empty bag while keeping contested base plays', (t) => {
+  let emptyThrows = 0
+  let contestedThrows = 0
+  for (const { plays } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      for (let i = 1; i < events.length; i++) {
+        const e = events[i]
+        const prev = events[i - 1]
+        if (!e.bag || prev?.throwAt == null) continue
+        if (e.tags?.length || (play.pivotSlide && e.actor.id === play.pivotSlide.fielder)) continue
+        const bag = e.bag.clone().setZ(0)
+        const contested = play.actors.some((r) => {
+          if (r.fielding) return false
+          const p = poseAt(r.track, e.at).position.setZ(0)
+          const toBag = bag.clone().sub(p)
+          const d = toBag.length()
+          if (d <= 3.0) return true
+          const p0 = poseAt(r.track, e.at - 0.25).position.setZ(0)
+          const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+          return d <= 18 && closing >= 2.0
+        })
+        const shot = shotAt('broadcast', e.at, timing, events, play)
+        if (contested) {
+          assert.deepEqual(shot, { mode: 'broadcast-base', index: i }, `expected base cut on "${play.summary}"`)
+          contestedThrows++
+        } else {
+          assert.equal(shot.mode, 'broadcast-high', `expected High Home on empty-base throw in "${play.summary}"`)
+          emptyThrows++
+        }
+      }
+    }
+  }
+  assert.ok(emptyThrows > 0, 'need throws to an empty base')
+  assert.ok(contestedThrows > 0, 'need contested throws to a base')
+  t.diagnostic(`${contestedThrows} contested base cuts kept, ${emptyThrows} empty-base throws kept on High Home`)
+})
+
 test('Broadcast pitch camera sits close behind the pitcher and still frames batter, catcher and plate', (t) => {
   let pitches = 0
   const heights = []
