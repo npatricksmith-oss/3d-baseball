@@ -323,19 +323,37 @@ canvas, #scoreboard, #line-score, #runner-inset {
   gap: 8px;
 }
 #scoreboard .bases-diamond {
-  width: 34px;
-  height: 25px;
+  width: 36px;
+  height: 28px;
   flex-shrink: 0;
   display: block;
 }
+#scoreboard .bases-diamond .basepaths {
+  fill: none;
+  stroke: #ffffff2e;
+  stroke-width: 1;
+}
 #scoreboard .bases-diamond .base {
-  fill: transparent;
+  fill: #0c1a27;
   stroke: #ffffff80;
   stroke-width: 1.5;
 }
 #scoreboard .bases-diamond .base.occupied {
   fill: var(--gold);
   stroke: var(--gold);
+}
+#scoreboard .bases-diamond .runner-dot {
+  fill: #ffffff;
+  stroke: #0c1a27;
+  stroke-width: 1;
+}
+#scoreboard .bases-diamond .runner-dot.out {
+  fill: #e85d5d;
+  stroke: #ffffff;
+}
+#scoreboard .bases-diamond .runner-dot.scored {
+  fill: #5bd68a;
+  stroke: #0c1a27;
 }
 #steps button:disabled {
   opacity: 0.45;

@@ -80,10 +80,12 @@
     <aside id="scoreboard" hidden aria-label="Scoreboard">
       <strong></strong>
       <div class="score-status">
-        <svg class="bases-diamond" viewBox="0 0 38 28" role="img" aria-label="Bases empty">
-          <rect class="base" data-base="1" x="14.5" y="3.5" width="9" height="9" transform="rotate(45 19 8)" />
-          <rect class="base" data-base="0" x="23.5" y="12.5" width="9" height="9" transform="rotate(45 28 17)" />
-          <rect class="base" data-base="2" x="5.5" y="12.5" width="9" height="9" transform="rotate(45 10 17)" />
+        <svg class="bases-diamond" viewBox="0 0 38 30" role="img" aria-label="Bases empty">
+          <polygon class="basepaths" points="19,7 28,16 19,25 10,16" />
+          <rect class="base" data-base="1" x="14.5" y="2.5" width="9" height="9" transform="rotate(45 19 7)" />
+          <rect class="base" data-base="0" x="23.5" y="11.5" width="9" height="9" transform="rotate(45 28 16)" />
+          <rect class="base" data-base="2" x="5.5" y="11.5" width="9" height="9" transform="rotate(45 10 16)" />
+          <g class="runner-dots"></g>
         </svg>
         <span class="score-count"></span>
       </div>
