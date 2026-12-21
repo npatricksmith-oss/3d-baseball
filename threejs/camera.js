@@ -74,15 +74,17 @@ export function shotAt(view, t, timing, events) {
   }
   if (view !== 'broadcast') return { mode: view, index: 0 }
   if (!timing || t < timing.contact + 0.19) return { mode: 'duel' }
+  // Stay overhead on the field after contact instead of cutting to the
+  // batter's side view (#404) or tilting up to chase the ball (#403).
   if (t < Math.min(timing.finish + 0.63, (events[0]?.at ?? Infinity) - 0.37))
-    return { mode: 'side' }
+    return { mode: 'field' }
   for (const [i, event] of events.entries()) {
     // Avoid a one-frame wide cut between a throw and its receiver.
     const from = i ? events[i - 1].throwAt : timing.finish + 0.63
-    if (event.at - from > 1.93 && t < event.at - 1.25) return { mode: 'follow' }
+    if (event.at - from > 1.93 && t < event.at - 1.25) return { mode: 'field' }
     if (t <= cutAt(events, i)) return { mode: 'fielder', index: i }
   }
-  return { mode: events.length ? 'field' : 'follow' }
+  return { mode: 'field' }
 }
 
 export function framing(play, t, shot, aspect, events, { base = 27.432, ball } = {}) {

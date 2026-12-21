@@ -49,6 +49,12 @@ has loaded.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
+- **Broadcast** holds **Center field** through contact, then cuts to the
+  overhead **Infield** view angled down across the field during flight
+  (including fouls, home runs, and long throw gaps) instead of cutting to
+  **Batter** or tilting up with **Follow ball**. It still cuts to fielders
+  for catches, throws, and tags, and **Batter** and **Follow ball** remain
+  available as inspection views.
 - **Center field** keeps the pitcher and plate together. **Home plate** looks
   out toward the mound. **Catcher** shows the target and the rise after the
   swing. **Infield** shows the whole defense. **Follow ball** tracks the ball.
