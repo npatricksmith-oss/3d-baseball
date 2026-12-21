@@ -904,12 +904,15 @@ export function park(parent, p) {
     const angle = i * Math.PI * 4 / trees.count
     const radius = 144 + random() * 12
     const width = 4 + random() * 3
-    const height = 7 + random() * (Math.cos(angle) > 0.98 ? 1 : 7)
+    // Mature groves rise above the bleachers, tapering to 7–8 m behind the pitcher.
+    const clearance = T.MathUtils.smoothstep(1 - Math.cos(angle), 0.02, 0.08)
+    const grove = 0.5 + 0.3 * Math.sin(13 * angle) + 0.2 * Math.cos(21 * angle)
+    const height = T.MathUtils.lerp(7 + random(), 15 + 6 * grove + 5 * random(), clearance)
     const hue = 0.29 + random() * 0.14
     for (let layer = 0; layer < 2; layer++) {
-      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.28 + layer * 0.34))
+      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.4 + layer * 0.34))
       shape.rotation.z = random() * Math.PI
-      shape.scale.set(width - layer, width - layer, height * (0.55 - layer * 0.17))
+      shape.scale.set(width - layer, width - layer, height * (0.41 - layer * 0.15))
       shape.updateMatrix()
       trees.setMatrixAt(2 * i + layer, shape.matrix)
       trees.setColorAt(2 * i + layer, new T.Color().setHSL(hue, 0.44, 0.17 + layer * 0.06))
