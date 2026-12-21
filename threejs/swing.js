@@ -31,6 +31,11 @@ export function swingTiming(play) {
 // No pitch or bat samples precede release. In the labelled setup only, roll
 // the barrel about the hands. At and after the first knot read the reel as-is.
 export const setupStart = -2.4
+// A hitter waiting in the box is almost still: the barrel moves a little,
+// slowly, and the hands and shoulders stay quiet (Nathan, 2026-12-21).
+// WAGGLE scales the stance's bat rhythm and SLOW its speed.
+const WAGGLE = 0.3
+const SLOW = 0.5
 export function swingBat(play, actor, t) {
   if (!play.bat.length || t > play.bat.at(-1)[0]) return null
   const bat = batAt(play.bat, t)
@@ -38,18 +43,19 @@ export function swingBat(play, actor, t) {
   const { stance } = profile(actor)
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const weight = 1 - ease(t, -0.59, 0)
-  const rhythm = t * stance.rate
-  const tip = (stance.rake + Math.sin(rhythm) * stance.tip) * weight
+  const rhythm = t * stance.rate * SLOW
+  const sway = WAGGLE * weight
+  const tip = stance.rake * weight + Math.sin(rhythm) * stance.tip * sway
   const grip = new V(0.127, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
   // Tilt back over the shoulder, then roll around the hands. The offset
   // between these rhythms gives the barrel an oval path in setup.
-  const roll = 0.124 * Math.cos(rhythm) * weight
+  const roll = 0.124 * Math.cos(rhythm) * sway
   bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(1, 0, 0), tip))
   bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(0, mirror, 0), roll))
   bat.position.copy(grip).sub(new V(0.127, 0, 0).applyQuaternion(bat.rotation))
-  bat.position.x -= mirror * (0.049 + 0.014 * Math.sin(rhythm)) * weight
-  bat.position.y += (0.032 * Math.sin(rhythm * 0.5) - 0.036) * weight
-  bat.position.z += (stance.hands + 0.024 * Math.cos(rhythm * 0.5)) * weight
+  bat.position.x -= mirror * (0.049 * weight + 0.014 * Math.sin(rhythm) * sway)
+  bat.position.y += 0.032 * Math.sin(rhythm * 0.5) * sway - 0.036 * weight
+  bat.position.z += stance.hands * weight + 0.024 * Math.cos(rhythm * 0.5) * sway
   return bat
 }
 
@@ -190,7 +196,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const { root, heading, pace, bank, bob, swing } = run
   const { stance, stature, build } = style
   const setup = 1 - ease(t, -0.5, 0)
-  const settle = Math.sin(stance.rate * 0.5 * t) * setup
+  // His body rides the slow setup rhythm by only a centimetre or so.
+  const settle = Math.sin(stance.rate * 0.5 * t) * setup * WAGGLE
   const tap = stance.tap * (0.5 * setup + 0.5 * settle)
   const checkPlate = (1 - ease(t, -2.32, -1.68)) * (0.48 - stance.tap)
   // Every hitter gathers as the pitch comes, the same way whether he

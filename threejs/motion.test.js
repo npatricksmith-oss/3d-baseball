@@ -172,27 +172,65 @@ test('setup waggles clear the helmet while both hands stay on the grip', () => {
   }
 })
 
-test('batters keep their shoulders still while waggling the bat in setup', () => {
+// A hitter waiting in the box is almost still (Nathan, 2026-12-21). Over
+// every setup window before the load, the shoulders and hands move only a
+// couple of centimetres, and the barrel moves a little, slowly, but never
+// freezes. Chest yaw does not change at all.
+test('batters stand almost still in setup, with a small, slow bat rhythm', (t) => {
+  const range = (points) => {
+    const lo = points[0].clone()
+    const hi = points[0].clone()
+    for (const p of points) {
+      lo.min(p)
+      hi.max(p)
+    }
+    return hi.sub(lo).length()
+  }
+  let setups = 0
+  const worst = { shoulder: 0, hand: 0, barrel: 0, speed: 0 }
   for (const p of plays) {
     const actor = batter(p)
     const { timing } = review(p)
+    if (!timing || !p.bat.length) continue
+    setups++
+    const shoulders = [[], []]
+    const hands = [[], []]
+    const barrels = []
     let minChest = Infinity
     let maxChest = -Infinity
-    let minTip = Infinity
-    let maxTip = -Infinity
-    for (let i = -288; i <= -60; i++) {
-      const t = i / 120
-      const s = swingPose(p, actor, t, timing)
-      const bat = swingBat(p, actor, t)
+    let speed = 0
+    // The bat eases onto its first recorded sample from -0.59 s on.
+    for (let i = Math.ceil(setupStart * 120); i <= -72; i++) {
+      const at = i / 120
+      const s = swingPose(p, actor, at, timing)
+      const bat = swingBat(p, actor, at)
       const barrel = bat.position.clone().add(new V(0.8636, 0, 0).applyQuaternion(bat.rotation))
+      if (barrels.length) speed = Math.max(speed, barrel.distanceTo(barrels.at(-1)) * 120)
+      barrels.push(barrel)
+      for (const [j, arm] of s.arms.entries()) {
+        shoulders[j].push(arm.shoulder.clone())
+        hands[j].push(arm.hand.clone())
+      }
       minChest = Math.min(minChest, s.chest)
       maxChest = Math.max(maxChest, s.chest)
-      minTip = Math.min(minTip, barrel.z)
-      maxTip = Math.max(maxTip, barrel.z)
     }
-    assert.ok(maxChest - minChest < 1e-6, `chest yaw drifted ${maxChest - minChest} rad during setup`)
-    assert.ok(maxTip - minTip > 0.05, `bat barrel stayed too still (${maxTip - minTip} m) during setup`)
+    const where = `play ${p.index}`
+    assert.ok(maxChest - minChest < 1e-6, `${where}: chest yaw drifted ${maxChest - minChest} rad during setup`)
+    const shoulder = Math.max(...shoulders.map(range))
+    const hand = Math.max(...hands.map(range))
+    const barrel = range(barrels)
+    assert.ok(shoulder < 0.04, `${where}: shoulders moved ${shoulder.toFixed(3)} m during setup`)
+    assert.ok(hand < 0.04, `${where}: hands moved ${hand.toFixed(3)} m during setup`)
+    assert.ok(barrel < 0.16, `${where}: barrel moved ${barrel.toFixed(3)} m during setup`)
+    assert.ok(speed < 0.3, `${where}: barrel moved at ${speed.toFixed(2)} m/s during setup`)
+    assert.ok(barrel > 0.02, `${where}: barrel froze (${barrel.toFixed(3)} m) during setup`)
+    worst.shoulder = Math.max(worst.shoulder, shoulder)
+    worst.hand = Math.max(worst.hand, hand)
+    worst.barrel = Math.max(worst.barrel, barrel)
+    worst.speed = Math.max(worst.speed, speed)
   }
+  assert.ok(setups, 'no at-bat setups found')
+  t.diagnostic(`${setups} setups; most movement ${JSON.stringify(worst, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v))}`)
 })
 
 test('the windup lifts above the belt and transfers weight before the recovery step', () => {
