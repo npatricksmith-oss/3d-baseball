@@ -1,0 +1,38 @@
+id = "pitch-009"
+title = "Body contact in the zone without a swing at 3-2: Strikeout"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["pitch"]
+
+[initial]
+inning = 1
+count = [3, 2]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = true
+bounced = false
+[[step]]
+fact = "BallTouched"
+t = 0.40
+what = "Batter"
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [
+  { event = "PitchResult", call = "CalledStrike", balls = 3, strikes = 3 },
+  { event = "PlateAppearanceEnded", batter = "A.1", result = "Strikeout" }
+]
+
+[expect]
+balls = 0
+strikes = 0
+outs = 1
+batter = "A.2"
+bases = {}

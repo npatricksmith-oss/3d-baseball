@@ -1,0 +1,33 @@
+id = "count-005"
+title = "Ball outside at 0-0: 1-0"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["count"]
+
+[initial]
+inning = 1
+count = [0, 0]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = false
+bounced = false
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [
+  { event = "PitchResult", call = "Ball", balls = 1, strikes = 0 }
+]
+
+[expect]
+balls = 1
+strikes = 0
+outs = 0
+batter = "A.1"
+bases = {}

@@ -1,0 +1,34 @@
+id = "count-028"
+title = "Swing and miss at 3-2: Strikeout"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["count"]
+
+[initial]
+inning = 1
+count = [3, 2]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = false
+bounced = false
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = true
+expect_events = [
+  { event = "PitchResult", call = "SwingingStrike", balls = 3, strikes = 3 },
+  { event = "PlateAppearanceEnded", batter = "A.1", result = "Strikeout" }
+]
+
+[expect]
+balls = 0
+strikes = 0
+outs = 1
+batter = "A.2"
+bases = {}
