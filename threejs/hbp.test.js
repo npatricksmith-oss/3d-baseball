@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 as V } from 'three'
+import { Quaternion, Vector3 as V } from 'three'
 import { batDrop, batPose } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { soleHeight } from './legs.js'
@@ -10,18 +10,64 @@ import { review } from './review.js'
 import { swingBat, swingPose } from './swing.js'
 
 const flat = soleHeight(0)
-const zonesSeen = new Set()
-const boxesSeen = new Set()
-let checked = 0
+const sampleSeeds = Array.from({ length: 15 }, (_, i) => i + 1)
+const flipY = new Quaternion(0, 1, 0, 0)
+let sample
+
+function loadSample() {
+  if (sample) return sample
+  const hbps = []
+  const ordinary = []
+  for (const seed of sampleSeeds) {
+    const { park, plays } = wholeGame(seed)
+    for (const play of plays) {
+      const pitch = play.pitch
+      if (!pitch || pitch.swing) continue
+      const label = `seed ${seed} play ${play.index}`
+      if (pitch.hitBatter || pitch.call === 'HitByPitch') {
+        hbps.push({ play, base: park.base, label })
+      } else if (pitch.call === 'Ball') {
+        ordinary.push({ play, label })
+      }
+    }
+  }
+  sample = { hbps, ordinary }
+  return sample
+}
+
+function mirrorAcrossX(play) {
+  const flipVec = ([x, y, z]) => [-x, y, z]
+  const flipQuat = ([qx, qy, qz, qw]) => {
+    const q = new Quaternion(qx, -qy, -qz, qw).multiply(flipY)
+    return [q.x, q.y, q.z, q.w]
+  }
+  return {
+    ...play,
+    ball: play.ball.map(([t, p, v]) => [t, flipVec(p), v ? flipVec(v) : v]),
+    bat: play.bat.map(([t, p, q]) => [t, flipVec(p), flipQuat(q)]),
+    actors: play.actors.map((a) => ({
+      ...a,
+      track: a.track.map(([t, p, yaw]) => [t, flipVec(p), -yaw]),
+    })),
+  }
+}
+
+function withZone(play, zone) {
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  const { stature } = profile(hitter)
+  const frac = zone === 'low' ? 0.3 : zone === 'mid' ? 0.58 : 0.86
+  const z = frac * stature
+  return {
+    ...play,
+    ball: play.ball.map(([t, [x, y], v]) => [t, [x, y, z], v ? [v[0], v[1], 0] : v]),
+  }
+}
 
 function checkHbpPlay(play, base, label) {
   const { batting } = review(play)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const info = hbpInfo(play, hitter, batting)
   assert.ok(info, label + ' recognized as HBP')
-  zonesSeen.add(info.zone)
-  boxesSeen.add(hitter.track[0][1][0] < 0 ? 'R' : 'L')
-  checked++
 
   const pose = (t) => swingPose(play, hitter, t, batting, base)
   const stance = pose(0)
@@ -92,33 +138,43 @@ function checkHbpPlay(play, base, label) {
   const peak = pose(info.at + 0.08)
   pose(info.went + 0.2)
   assert.deepEqual(pose(info.at + 0.08), peak)
+  return info
 }
 
 test('hit-by-pitch batters flinch, turn away, keep hands on the bat, and recover across games', () => {
-  for (let seed = 1; seed <= 15; seed++) {
-    const { park, plays } = wholeGame(seed)
-    for (const play of plays) {
-      if (!play.pitch?.hitBatter && play.pitch?.call !== 'HitByPitch') continue
-      if (play.pitch.swing) continue
-      checkHbpPlay(play, park.base, `seed ${seed} play ${play.index}`)
-    }
+  const { hbps } = loadSample()
+  assert.ok(hbps.length > 0, 'no non-swing HBPs found across sampled games')
+  for (const { play, base, label } of hbps) {
+    checkHbpPlay(play, base, label)
   }
-  assert.ok(checked >= 4, 'expected at least 4 HBPs across seeds 1-15, found ' + checked)
-  assert.ok(zonesSeen.has('low') && zonesSeen.has('mid'), 'expected both low and mid HBP zones')
-  assert.ok(boxesSeen.has('R') && boxesSeen.has('L'), 'expected both batter boxes')
 })
 
-test('high hit-by-pitch ducks away and keeps ordinary pitches unchanged', () => {
-  const { park, plays } = wholeGame(3)
-  const base = plays.find((p) => p.pitch?.call === 'HitByPitch')
-  const ordinary = plays.find((p) => p.pitch?.call === 'Ball' && !p.pitch.swing)
-  assert.ok(base && ordinary)
-  const high = {
-    ...base,
-    ball: base.ball.map(([t, p]) => [t, [p[0], p[1], Math.max(p[2], 1.58)]]),
+test('synthetic hit-by-pitch variants cover all zones and both batter boxes, and ordinary balls stay unchanged', () => {
+  const { hbps, ordinary } = loadSample()
+  assert.ok(hbps.length > 0, 'no non-swing HBP found to build synthetic variants')
+  assert.ok(ordinary.length > 0, 'no ordinary non-swing balls found across sampled games')
+
+  const template = hbps[0]
+  const zonesSeen = new Set()
+  const boxesSeen = new Set()
+  for (const [boxLabel, variantPlay] of [
+    ['original', template.play],
+    ['mirrored', mirrorAcrossX(template.play)],
+  ]) {
+    const hitter = variantPlay.actors.find((a) => a.id === variantPlay.batter)
+    boxesSeen.add(hitter.track[0][1][0] < 0 ? 'R' : 'L')
+    for (const zone of ['low', 'mid', 'high']) {
+      const info = checkHbpPlay(withZone(variantPlay, zone), template.base, `synthetic ${boxLabel} ${zone} HBP`)
+      assert.equal(info.zone, zone, `synthetic ${boxLabel} ${zone} classified as ${info.zone}`)
+      zonesSeen.add(info.zone)
+    }
   }
-  checkHbpPlay(high, park.base, 'synthetic high HBP')
-  const { batting } = review(ordinary)
-  const hitter = ordinary.actors.find((a) => a.id === ordinary.batter)
-  assert.equal(hbpInfo(ordinary, hitter, batting), null)
+  assert.deepEqual([...zonesSeen].sort(), ['high', 'low', 'mid'])
+  assert.deepEqual([...boxesSeen].sort(), ['L', 'R'])
+
+  for (const { play, label } of ordinary) {
+    const { batting } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    assert.equal(hbpInfo(play, hitter, batting), null, label + ' should not trigger HBP reaction')
+  }
 })
