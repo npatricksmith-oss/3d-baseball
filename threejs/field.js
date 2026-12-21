@@ -812,6 +812,62 @@ export function fenceMaterials() {
   return [wallMat, railMat]
 }
 
+// Follow the recorded curve and leave the middle 60 metres unlettered.
+export function parkSigns({ name, fence, heights, height }) {
+  const signs = []
+  for (const [left, right, label, color] of [
+    [-57, -44, 'FOXGLOVE MILL', '#823426'],
+    [30, 49, name, '#143449'],
+    [52, 63, 'PINE & POST', '#225343'],
+  ]) {
+    if (!label) continue
+    const points = fence.map(([x, y], i) => ({ x, y, z: heights?.[i] ?? height }))
+      .filter(({ x }) => x >= left && x <= right)
+    if (points.length < 2) continue
+    const top = Math.min(2.45, ...points.map(p => p.z - 0.3))
+    if (top < 1) continue
+    const positions = [], uv = [], indices = []
+    let length = 0
+    for (const [i, { x, y }] of points.entries()) {
+      if (i) {
+        length += Math.hypot(x - points[i - 1].x, y - points[i - 1].y)
+        const j = 2 * i
+        indices.push(j - 2, j, j + 1, j - 2, j + 1, j - 1)
+      }
+      // Offset the paint slightly toward home to avoid flickering on the pads.
+      const k = 1 - 0.025 / Math.hypot(x, y)
+      positions.push(x * k, y * k, 0.4, x * k, y * k, top)
+      uv.push(length, 0, length, 1)
+    }
+    for (let i = 0; i < uv.length; i += 2) uv[i] /= length
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    signs.push({ geometry, label, color, aspect: length / (top - 0.4) })
+  }
+  return signs
+}
+
+function signTexture({ label, color, aspect }) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = Math.round(canvas.width / aspect)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.strokeStyle = '#dfb96a'
+  ctx.lineWidth = 3
+  ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12)
+  ctx.fillStyle = '#fff4d9'
+  ctx.font = `bold ${Math.round(canvas.height * 0.82)}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2, canvas.width - 48)
+  return configureCanvasTexture(canvas, T.SRGBColorSpace)
+}
+
 export function park(parent, p) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
@@ -825,21 +881,39 @@ export function park(parent, p) {
     -0.06,
   )
   outer.receiveShadow = true
-  // A low tree line beyond the fence, drawn in one call.
-  const trees = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardMaterial({ roughness: 0.96, metalness: 0.0 }),
-    160,
-  )
-  const tree = new T.Object3D()
-  for (let i = 0; i < trees.count; i++) {
-    const angle = (i * 2 * Math.PI) / trees.count
-    const radius = 150 + 6 * Math.cos(i * 5)
-    tree.position.set(radius * Math.sin(angle), radius * Math.cos(angle), 2)
-    tree.scale.set(6, 6, 7 + 3 * Math.sin(i * 7))
-    tree.updateMatrix()
-    trees.setMatrixAt(i, tree.matrix)
-    trees.setColorAt(i, new T.Color(i % 2 ? '#1c513e' : '#286347'))
+  // Overlap broad hills behind the trees, keeping the centre-field dip low.
+  const random = seededRandom(271)
+  const shape = new T.Object3D()
+  const hills = new T.InstancedMesh(new T.SphereGeometry(1, 24, 12),
+    new T.MeshStandardMaterial({ roughness: 1 }), 16)
+  for (let i = 0; i < hills.count; i++) {
+    const angle = (i + 0.5) * Math.PI / 8
+    shape.position.set(205 * Math.sin(angle), 205 * Math.cos(angle), -3)
+    shape.rotation.z = -angle
+    shape.scale.set(66, 36, 12 + Math.abs(Math.sin(angle)) * (14 + random() * 15))
+    shape.updateMatrix()
+    hills.setMatrixAt(i, shape.matrix)
+    hills.setColorAt(i, new T.Color().setHSL(0.39, 0.2, 0.25 + random() * 0.08))
+  }
+  parent.add(hills)
+
+  // Two overlapping crowns per tree share one draw call.
+  const trees = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1),
+    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 320)
+  for (let i = 0; i < trees.count / 2; i++) {
+    const angle = i * Math.PI * 4 / trees.count
+    const radius = 144 + random() * 12
+    const width = 4 + random() * 3
+    const height = 7 + random() * (Math.cos(angle) > 0.98 ? 1 : 7)
+    const hue = 0.29 + random() * 0.14
+    for (let layer = 0; layer < 2; layer++) {
+      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.28 + layer * 0.34))
+      shape.rotation.z = random() * Math.PI
+      shape.scale.set(width - layer, width - layer, height * (0.55 - layer * 0.17))
+      shape.updateMatrix()
+      trees.setMatrixAt(2 * i + layer, shape.matrix)
+      trees.setColorAt(2 * i + layer, new T.Color().setHSL(hue, 0.44, 0.17 + layer * 0.06))
+    }
   }
   parent.add(trees)
   const d = p.base / Math.SQRT2
@@ -922,6 +996,9 @@ export function park(parent, p) {
   const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
   fenceMesh.castShadow = fenceMesh.receiveShadow = true
   parent.add(fenceMesh)
+  for (const sign of parkSigns(p)) {
+    stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
+  }
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends

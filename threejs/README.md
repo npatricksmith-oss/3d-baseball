@@ -548,3 +548,10 @@ the report are in metres, with one micrometre allowed for rounding.
   samples for runner 262's approach to second on 50 / 202. On the return
   to first after a foul (26 / 147), runner 8 lifts his toe early in the
   turn to clear the edge of the bag at 3.119 s.
+
+### Outfield scenery
+
+The viewer paints the recorded park name in right field and fictional sponsor
+signs down both lines. Older recordings without a park name omit that panel.
+The central 60 metres stay free of lettering, with lower trees and hills
+behind centre field to keep the pitch visible.
