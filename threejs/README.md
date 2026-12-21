@@ -116,9 +116,11 @@ The viewer picks it from the exhibition's park number (`--park`). League Hub
 games are still drawn in the exhibition's park and city until each club's own
 park is drawn (#266). Cedar Hollow and older recordings have none.
 The city is drawn first through a long lens that matches the camera, then
-the park over it. Seen from behind home, no landmark goes behind the score
-box at the owner's usual window sizes; `node --test skyline.test.js` checks
-that for every city. See [City skylines](../docs/park-visuals.md#city-skylines).
+the park over it. Seen from behind home at eye level, no landmark goes behind
+the score box at the owner's usual window sizes; `node --test skyline.test.js`
+checks that for every city from a fixed low camera behind the catcher. The
+Action cam now tilts down at the infield during the pitch, so it shows little
+or none of the city until it follows a ball into the outfield. See [City skylines](../docs/park-visuals.md#city-skylines).
 
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.
