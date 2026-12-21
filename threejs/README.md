@@ -447,6 +447,32 @@ punched forward by the base umpire or the umpire nearest a caught fly), and
 pickoffs, starting at the exact instant a runner reaches home plate). Active
 calls also show in the replay status bar.
 
+## Dugouts, benches and side changes
+
+Both sunken dugouts (`dugouts.js`, home on the first-base side and visitors on
+the third-base side) follow each park's recorded foul-wall openings with steps,
+rear and end walls, roof fascia, protective rails and wooden benches. Each side
+seats its lineup players whenever they are not on the field or walking off it,
+plus four reserves wearing numbers unused by the starters, and a manager
+standing at the plate-near end under the roof. Dugout figures wear team caps
+and bare hands and cast no shadows under the roof.
+
+Both benches turn their heads to follow the live ball and react smoothly once a
+play's outcome unfolds (without spoiling it early): leaning forward during balls
+in play, sitting up or standing to cheer and clap on hits, home runs, runs
+scored, strikeouts and big defensive outs, and slumping when a play goes against
+them. Both the first-base and third-base coaches stand in their boxes on the
+batting side.
+
+Between half-innings (`side-change.js`), players and both base coaches walk or
+jog off and onto the field on the replay clock (starting behind the five-second
+line-score card and inspectable with the **Change sides** cue). The leadoff
+hitter waits in the dugout until a quarter-second after both his own fielding
+figure and the outgoing catcher reach the dugout before walking from the on-deck
+circle with his bat, and any incoming fielder (including the incoming catcher)
+who was batting or on base waits until his exit clears the dugout first—so no
+player is ever duplicated across the field or benches.
+
 ## Replay boundaries
 
 The existing `three_replay` example in `bb_game` writes the park and six
@@ -525,6 +551,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   hits and caught flies), exact-instant safe calls at home plate, zero missed
   or extra fielding outs across real simulated games, and lower-body anatomical
   joint limits across standing, set crouch, movement and all five signal poses.
+- `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
+  Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
+  rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,
+  roof clearance and anatomical leg joints, the first-base coach, and dense
+  change-of-sides sweeps verifying coaches walk and neither the leadoff hitter
+  nor catcher (nor any `playerId`) is ever duplicated across the field or bench.
 - `recorded.test.js` scans the reels and an inning for the actions it checks.
   For example, it tests each short force at first and each full diving stop.
   It uses the recorded touch and catch times, and reports missing examples.

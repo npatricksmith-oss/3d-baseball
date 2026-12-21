@@ -2,6 +2,7 @@ import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
+import { buildDugouts, dugoutSpecs } from './dugouts.js'
 
 const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
@@ -963,9 +964,29 @@ export function park(parent, p) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
   outerGrain.repeat.set(90, 90)
+  // Leave the playing-surface footprint open so sunken dugout pits stay visible below z = 0.
+  const outerShape = new T.Shape([
+    new T.Vector2(-500, -500),
+    new T.Vector2(500, -500),
+    new T.Vector2(500, 500),
+    new T.Vector2(-500, 500),
+  ])
+  outerShape.holes.push(
+    new T.Path([
+      new T.Vector2(-99.5, -29.5),
+      new T.Vector2(-99.5, 169.5),
+      new T.Vector2(99.5, 169.5),
+      new T.Vector2(99.5, -29.5),
+    ]),
+  )
+  const outerGeometry = new T.ShapeGeometry(outerShape)
+  const outerUv = outerGeometry.getAttribute('uv')
+  for (let i = 0; i < outerUv.count; i++) {
+    outerUv.setXY(i, (outerUv.getX(i) + 500) / 1000, (outerUv.getY(i) + 500) / 1000)
+  }
   const outer = stdMesh(
     parent,
-    new T.PlaneGeometry(1000, 1000),
+    outerGeometry,
     { color: '#447b41', roughness: 0.94, metalness: 0.0, bumpMap: outerGrain, bumpScale: 0.14 },
     0,
     0,
@@ -1018,6 +1039,7 @@ export function park(parent, p) {
   ]
   playingSurface(parent, p, bases, grain)
   backstop(parent, p)
+  buildDugouts(parent, p)
   stands(parent, p)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
@@ -1205,6 +1227,10 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   patch(0, p.mound, p.moundRadius, dirtMaps('mound', p.moundRadius, p.rubber - p.mound))
   const scuffs = dirtMaps('base', p.cut)
   for (const [x, y] of bases) patch(x, y, p.cut, scuffs)
+  for (const dugout of dugoutSpecs(p)) {
+    if (!dugout) continue
+    shape.holes.push(new T.Path(dugout.pitCorners.map(([x, y]) => new T.Vector2(x, y))))
+  }
   const turfTex = turfTextures(p)
   const ground = stdMesh(
     parent,

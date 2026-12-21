@@ -84,6 +84,8 @@ export function profile(actor) {
   const face = (actor.playerId ?? (index + 2 * team)) % looks.length
   const [skin, hair, beard, jaw, build, stature] = looks[face]
   const pitcher = Boolean(actor.fielding && slot === 1)
+  const manager = Boolean(actor.manager)
+  const bench = Boolean(actor.bench)
   return {
     face,
     skin,
@@ -94,10 +96,12 @@ export function profile(actor) {
     stature,
     team,
     pitcher,
+    manager,
+    bench,
     number: actor.number ?? (((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1),
-    sleeves: pitcher ? (index & 2 ? 3 : 0) : index % 4,
-    guard: index % 3 === 0,
-    socks: index % 3 !== 1,
+    sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : index % 4,
+    guard: manager || bench ? false : index % 3 === 0,
+    socks: manager ? false : index % 3 !== 1,
     stance: stances[index % stances.length],
     // Two pitchers and a quicker move with men on base.
     delivery: team ? 'rocker' : 'high-set',
