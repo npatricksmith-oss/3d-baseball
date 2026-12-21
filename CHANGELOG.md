@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #536 · Moved the grandstand seating closer behind home plate, directly behind both dugout roofs, and snugly along the foul lines and outfield fence to match real ballpark proportions.
 - 2026-12-21 · #532 · Players shift their weight as they move and take the dugout steps one at a time, with more natural uniforms, gloves and shadows.
 - 2026-12-21 · #535 · Waited until the pitch reaches the plate or bat to show pitch speed (and pitch type once exported), and displayed exit speed and launch angle on batted balls at contact.
 - 2026-12-21 · #526 · On a deflected fly ball, a runner who touches home after the first fielder touch and retreats to an earlier base before the catch is now tracked at that base for passing checks while keeping his pending run if the ball drops.
