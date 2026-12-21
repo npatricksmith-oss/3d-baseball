@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #516 · Stopped the Broadcast camera from cutting to a base runner and third-base coach close-up when there is no play on the runner.
 - 2026-12-21 · #498 · Batters keep their shoes apart leaving the box, and runners move their legs more smoothly through sharp turns.
 - 2026-12-21 · #513 · Add six unlit stadium field light towers around the ballpark rim so they are visible during day games.
 - 2026-12-21 · #512 · GitHub now commits collected changelog updates straight to main after each merge instead of keeping a rolling changelog pull request open.
