@@ -9,6 +9,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { fieldKit } from './distance.js'
+import { undershirtColor } from './uniform.js'
 
 // One download for the whole roster. The UV maps live beside the GLB so
 // players share the same skin, eye and hair textures across both teams.
@@ -81,7 +82,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // chosen hair colour and use a lighter mask for the finer brow hairs.
   const hair = new Color(style.hair)
   const plain = surface(tint)
-  const undershirt = surface(kit.dark)
+  const undershirt = surface(undershirtColor(kit, style.pitcher))
   const batting = surface('#f2eee2')
   const materials = {
     Face: skin,

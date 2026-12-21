@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, MeshLambertMaterial } from 'three'
 import { part } from './shapes.js'
+import { undershirtColor } from './uniform.js'
 
 // Keep the actual weighted silhouette at infield scale. The exported Field
 // mesh has one attribute per uniform panel and a cap bound to the head.
@@ -7,13 +8,14 @@ import { part } from './shapes.js'
 const fieldMaterial = new MeshLambertMaterial({ vertexColors: true })
 export function fieldKit(player, style, kit, hitter) {
   const { pants, dark, primary } = kit
+  const undershirt = undershirtColor(kit, style.pitcher)
   const palette = [
     primary,
     pants,
-    dark,
+    style.pitcher ? undershirt : dark,
     style.skin,
-    style.sleeves & 1 ? dark : style.skin,
-    style.sleeves & 2 ? dark : style.skin,
+    style.sleeves & 1 ? undershirt : style.skin,
+    style.sleeves & 2 ? undershirt : style.skin,
     hitter ? '#f2eee2' : style.skin,
     style.socks ? dark : pants,
     hitter ? dark : primary,

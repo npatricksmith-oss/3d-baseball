@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Vector2, Vector3 } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, SRGBColorSpace, Vector2, Vector3 } from 'three'
 import { ease } from './motion.js'
 import { garment, part } from './shapes.js'
 
@@ -7,6 +7,20 @@ export const kits = [
   { primary: '#b52d29', trim: '#ffb448', dark: '#281f31', pants: '#dadfe2' },
 ]
 const ivory = '#fff9e9'
+
+// Pitchers may not wear white or gray exposed undershirts (OBR 3.03(c)).
+function isWhiteOrGray(color) {
+  const { r, g, b } = new Color(color).getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace)
+  const srgb = [r, g, b].map((v) => Math.round(v * 255))
+  const brightness = (299 * srgb[0] + 587 * srgb[1] + 114 * srgb[2]) / 1000
+  const spread = Math.max(...srgb) - Math.min(...srgb)
+  return brightness >= 180 || (brightness >= 100 && spread <= 24)
+}
+
+export function undershirtColor(kit, pitcher = false) {
+  if (!pitcher || !isWhiteOrGray(kit.dark)) return kit.dark
+  return !isWhiteOrGray(kit.primary) ? kit.primary : '#18202c'
+}
 
 // Gather the jersey into the belt. Each fold wraps only partway around
 // the waist, climbing diagonally toward the ribs. Keep the placket clear.
@@ -274,7 +288,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       })
       seam(kit.trim, 0.003, panel)
     }
-    loft(kit.dark, [
+    loft(undershirtColor(kit, style.pitcher), [
       [0.529, 0.112, 0.132],
       [0.573, 0.085, 0.101],
     ])
