@@ -253,22 +253,30 @@ walked back to his base with his back to the infield.
 
 The simulation still decides where the runner is at each moment, and the
 viewer draws it as recorded. Parts of the brief need the simulation to
-change first:
+change first. Each has an issue:
 
-- The lead is the same length whatever the base asks for (3.1 m from
-  first, 4.1 m from second, 2.1 m from third), and the runner on second
-  stands on the base line, not behind it on an arc.
+- The leads from first (3.1 m) and second (4.1 m) are inside the brief's
+  ranges. The lead from third (2.1 m) is about a metre short, and the
+  runner on second stands on the base line, not behind it on an arc
+  ([#486](https://github.com/npatricksmith-oss/3d-baseball/issues/486)).
 - The secondary lead is the same move from every base. The runner is still
   travelling at about 3 m/s when the pitch arrives, so his back foot has to
-  keep following. A real runner has landed and stopped by then.
+  keep following. A real runner has landed by then. From third he
+  side-steps, where the brief asks for a walking lead
+  ([#487](https://github.com/npatricksmith-oss/3d-baseball/issues/487)).
 - After a taken pitch the runner on third returns in foul ground, not a
-  step inside the line.
-- A foul ball ends the recording at the call, so no walk back is drawn.
-- There is no freeze on a line drive, no contact play from third, and no
-  wild pitch or passed ball.
+  step inside the line
+  ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
+- A foul ball ends the recording at the call, so no walk back is drawn
+  ([#489](https://github.com/npatricksmith-oss/3d-baseball/issues/489)).
+- There is no freeze on a line drive and no contact play from third
+  ([#490](https://github.com/npatricksmith-oss/3d-baseball/issues/490)),
+  and no wild pitch or passed ball
+  ([#491](https://github.com/npatricksmith-oss/3d-baseball/issues/491)).
 - A runner who goes back to tag up stands on the bag as he arrived, and
   turns to go when the ball is caught. The low sprinter's stance facing the
-  next base is not drawn yet.
+  next base is not drawn yet
+  ([#492](https://github.com/npatricksmith-oss/3d-baseball/issues/492)).
 
 ## A pitch he takes, and first base on balls
 
