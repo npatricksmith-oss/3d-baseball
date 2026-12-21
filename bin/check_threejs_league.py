@@ -91,7 +91,7 @@ def walkthrough(page, session, saves):
     expect(page.locator("#league")).to_be_visible()
     assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
     print("League appeared after two real 409 responses and lock release.")
-    page.select_option("#view", "field")
+    page.select_option("#view", "birds-eye")
     # The viewer writes the slider from requestAnimationFrame. Wait for
     # the seek to render before recording its exact value for restoration.
     clock = page.locator("#clock")

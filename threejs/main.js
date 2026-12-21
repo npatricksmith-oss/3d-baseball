@@ -7,6 +7,7 @@ import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { scoreboard } from './scoreboard.js'
+import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
 import { review } from './review.js'
@@ -106,11 +107,6 @@ async function start() {
     if (inning) controls(list.selectedIndex)
     time.max = play.duration
     byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
-    for (const option of view.options) {
-      if (option.value === 'fielder') option.disabled = !info.events.length
-      if (option.value === 'receiver') option.disabled = info.events.length < 2
-    }
-    if (view.selectedOptions[0].disabled) view.value = 'broadcast'
     byId('cues').replaceChildren(
       ...info.cues.map(({ name, t }) => {
         const button = document.createElement('button')
@@ -271,8 +267,9 @@ async function start() {
     run(false)
     list.selectedIndex = link.play
     select()
-    if (link.camera && [...view.options].some((o) => o.value === link.camera && !o.disabled))
-      view.value = link.camera
+    const targetView = link.camera && resolveView(link.camera)
+    if (targetView && [...view.options].some((o) => o.value === targetView && !o.disabled))
+      view.value = targetView
     if (link.t != null) seek(link.t)
     return true
   }
