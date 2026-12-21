@@ -1,4 +1,4 @@
-import { matching, overruns, reels, relays, scoringDoubles } from './movement-fixtures.js'
+import { matching, overruns, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
 import { exportReplay, savedPlays } from './replay-fixtures.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -122,26 +122,42 @@ function shoeBottom(mesh) {
   return bottom
 }
 
-test('a walk keeps a rendered stud on the dirt through the weight transfer', () => {
-  for (const play of overruns(plays)) {
-    const actor = play.actors.find((a) => a.id === play.batter)
-    const timing = swingTiming(play)
-    const pose = (t) => swingPose(play, actor, t, timing, park.base)
-    const world = new Group()
-    const move = playerRig(world, athlete, actor, pose(0).mirror)
-    const shoes = world.getObjectsByProperty('name', 'cleat')
-    let both = 0
-    for (let i = 0; i <= 120; i++) {
-      const t = play.duration - 3.57 + i / 144
-      move(pose(t), t)
-      world.updateMatrixWorld()
-      const soles = shoes.map(shoeBottom)
-      const low = Math.min(...soles)
-      assert.ok(low >= -1e-6 && low < 0.003, 'walk at ' + t + ' bottom ' + low)
-      if (Math.max(...soles) < 0.003) both++
-    }
-    assert.ok(both >= 10)
+function walkBack(play) {
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const timing = swingTiming(play)
+  const pose = (t) => swingPose(play, actor, t, timing, park.base)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, pose(0).mirror)
+  const shoes = world.getObjectsByProperty('name', 'cleat')
+  const where = `play ${play.index} (${play.summary})`
+  // The walk back to first, starting half a second after he turns.
+  const walk = turnaround(actor) + 0.5
+  let both = 0
+  for (let i = 0; i <= 120; i++) {
+    const t = walk + i / 144
+    move(pose(t), t)
+    world.updateMatrixWorld()
+    const soles = shoes.map(shoeBottom)
+    const low = Math.min(...soles)
+    assert.ok(low >= -1e-6 && low < 0.003, `a stud stays on the dirt, ${where} at ${t.toFixed(3)} s, bottom ${low}`)
+    if (Math.max(...soles) < 0.003) both++
   }
+  assert.ok(both >= 10, `both feet share the weight, ${where}: ${both} frames`)
+}
+
+test('a walk keeps a rendered stud on the dirt through the weight transfer', () => {
+  for (const play of overruns(plays)) walkBack(play)
+})
+
+// Found while widening the sample for issue #302: on some walks back
+// (game 108's single to left, for one) the trailing foot lifts the moment
+// the other lands, so both feet are down for only about 0.02 s at a
+// change of feet. Reported to the owner; this runs every walk back in
+// the sampled games without failing the suite until that is decided.
+test('every walk back in the sampled games keeps both feet down through the weight transfer', {
+  todo: 'some walks back hand the weight over almost instantly (issue #302 report)',
+}, () => {
+  for (const play of walkBacks()) walkBack(play)
 })
 
 test('the actual cleat rolls over the toe on a back-foot pivot and a pitching push-off', () => {
