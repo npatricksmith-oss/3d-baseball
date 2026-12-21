@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { fenceGeometry, foulGeometry } from './field.js'
-import { standOutline } from './stands.js'
+import { fieldLights, lightTowerPositions, standOutline } from './stands.js'
 import { exportReplay } from './replay-fixtures.js'
 
 function near(x, y) {
@@ -75,5 +75,46 @@ test('the rendered boundary follows all exported fields, including the dugout ga
       for (const [a, b] of [rim[i - 1], rim[i]])
         assert.ok((u - x) * (b - y) - (w - y) * (a - x) > 0, `park ${id}, edge ${i}`)
     }
+  }
+})
+
+test('stadium light towers stand behind the seats, aim inward, and stay unlit during day games', () => {
+  for (const id of [...Array(30).keys(), 255]) {
+    const { park } = exportReplay(1, null, id === 255 ? undefined : id)
+    const rim = standOutline(park)
+    const placements = lightTowerPositions(park)
+    assert.equal(placements.length, 6)
+    for (const pos of placements) {
+      // Every tower must sit well outside the inner stand rim.
+      const minDistToRim = Math.min(...rim.map(([rx, ry]) => Math.hypot(pos.x - rx, pos.y - ry)))
+      assert.ok(minDistToRim > 12, `park ${id}, tower ${pos.bearingDeg} too close to rim: ${minDistToRim}`)
+    }
+
+    const dayLights = fieldLights(park)
+    dayLights.updateMatrixWorld(true)
+    assert.equal(dayLights.children.length, 6)
+    let lenses = 0
+    const target = new T.Vector3(0, park.rubber + 6, 0)
+    const lensNormal = new T.Vector3()
+    const lensPos = new T.Vector3()
+    const toTarget = new T.Vector3()
+    dayLights.traverse((obj) => {
+      if (!obj.userData?.isLightLens) return
+      lenses++
+      assert.equal(obj.material.emissiveIntensity, 0)
+      lensNormal.set(0, 1, 0).transformDirection(obj.matrixWorld)
+      obj.getWorldPosition(lensPos)
+      toTarget.subVectors(target, lensPos).normalize()
+      assert.ok(lensNormal.dot(toTarget) > 0.9, `lens not aimed at infield in park ${id}`)
+      assert.ok(lensNormal.z < 0, `lens not pitched downward in park ${id}`)
+    })
+    assert.equal(lenses, 6 * 28)
+
+    const nightLights = fieldLights(park, { lit: true })
+    let nightLit = 0
+    nightLights.traverse((obj) => {
+      if (obj.userData?.isLightLens && obj.material.emissiveIntensity > 0) nightLit++
+    })
+    assert.equal(nightLit, 6 * 28)
   }
 })
