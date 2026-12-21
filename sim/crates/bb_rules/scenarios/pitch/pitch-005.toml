@@ -1,0 +1,34 @@
+id = "pitch-005"
+title = "Bounced pitch taken in the zone at 3-2: Walk"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["pitch"]
+
+[initial]
+inning = 1
+count = [3, 2]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = true
+bounced = true
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [
+  { event = "PitchResult", call = "Ball", balls = 4, strikes = 2 },
+  { event = "PlateAppearanceEnded", batter = "A.1", result = "Walk" }
+]
+
+[expect]
+balls = 0
+strikes = 0
+outs = 0
+batter = "A.2"
+bases = { first = "A.1" }
