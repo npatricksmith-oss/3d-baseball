@@ -166,6 +166,12 @@ leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
+Before release the catcher shifts his weight over planted feet and sets
+his mitt. Replays omit the called location, so the viewer estimates a
+target near the zone from where the pitch arrives. Catchers vary in
+crouch depth, foot spacing and how high they draw back the throwing
+hand. League players keep their style across teams.
+
 On an ordinary pitch the catcher stays in his crouch and reaches for
 the ball with his mitt. Try the first pitch of seed 23, inning 1, in
 **Catcher** view to see him take a low swinging strike.
