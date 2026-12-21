@@ -166,19 +166,46 @@ function makePatterns(ctx) {
   return { grass, grassBump, skin, skinBump, track, trackBump }
 }
 
-// Match bb_physics::Field::dirt_at. The 95 ft circle meets each foul
-// line at x = ±y, so y² + (y - rubber)² = dirt².
+// Match bb_physics::Field::dirt_at in fair ground. The 95 ft circle meets
+// each foul line at x = ±y, so y² + (y - rubber)² = dirt².
+//
+// In foul ground the skin goes on past first and third base. The dirt
+// strip 3 ft outside each foul line (the base path, and the running lane
+// of OBR Appendix 1) continues out to the 95 ft arc, and the arc crosses
+// the foul line to meet it. The strip edge is the line y = x - k with
+// k = pathHalf · √2, so x² + (x - k - rubber)² = dirt². The simulation
+// still has grass on that strip past the bags. Only a ball that passed
+// the bag fair and then rolled foul bounces there, and the two surfaces
+// differ little.
 export function infieldLayout({ base, rubber, dirt }) {
   const foot = 0.3048
-  const end = (rubber + Math.sqrt(2 * dirt ** 2 - rubber ** 2)) / 2
+  const pathHalf = 3 * foot
+  const crossing = (k) => {
+    const x = (k + rubber + Math.sqrt(2 * dirt ** 2 - (k + rubber) ** 2)) / 2
+    return Math.atan2(x - k - rubber, x)
+  }
   return {
-    angle: Math.atan2(end - rubber, end),
-    pathHalf: 3 * foot,
+    angle: crossing(0),
+    foulAngle: crossing(pathHalf * Math.SQRT2),
+    pathHalf,
     // Coordinates along the first and third base lines, starting at home.
     grassStart: 3 * foot,
     firstBaseInset: 2 * foot,
     grassEnd: base - 3 * foot,
   }
+}
+
+// The outer edge of the infield skin, counterclockwise from behind home.
+// The foul-side edge runs 3 ft outside each foul line from behind home,
+// past the bag, to the 95 ft arc. The arc closes the skin in the outfield.
+export function skinOutline(p, steps = 96) {
+  const { foulAngle, pathHalf } = infieldLayout(p)
+  const outline = [[0, -pathHalf * Math.SQRT2]]
+  for (let i = 0; i <= steps; i++) {
+    const a = foulAngle + (Math.PI - 2 * foulAngle) * i / steps
+    outline.push([p.dirt * Math.cos(a), p.rubber + p.dirt * Math.sin(a)])
+  }
+  return outline
 }
 
 // Use one outline for the turf paint, the ground opening and the detailed
@@ -298,18 +325,12 @@ function turfTextures(p) {
   stampPattern(bctx, patterns.grassBump, 9, 0.55)
 
   const d = p.base / Math.SQRT2
-  const { angle, pathHalf, grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
-  const offset = pathHalf / Math.SQRT2
+  const { grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
 
+  const skin = skinOutline(p)
   function skinPath(c) {
     c.beginPath()
-    c.moveTo(0, -2 * offset)
-    c.lineTo(d + offset, d - offset)
-    // Return to the chalk at the bag.
-    c.lineTo(d, d)
-    c.arc(0, p.rubber, p.dirt, angle, Math.PI - angle)
-    c.lineTo(-d, d)
-    c.lineTo(-d - offset, d - offset)
+    for (const [x, y] of skin) c.lineTo(x, y)
     c.closePath()
   }
 
