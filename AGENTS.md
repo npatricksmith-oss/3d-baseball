@@ -6,7 +6,7 @@
 
 **Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment, how to reopen it and any pictures (stored on the `play-report-pictures` branch). He reads your comments in the viewer's **Reports** window, so write them in plain words. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
 
-**Replies to Nathan (owner, 2026-12-20).** Put stats, test counts, and background first, and end each chat reply or status message with a short **Action items** (or **Bottom line**) section containing the most important info and next steps, so Nathan doesn't have to pick through details to see what moves the project forward. Rule 8 still applies to PR bodies (plain words first, details after).
+**Replies to Nathan (owner, 2026-12-20).** Put stats, test counts, and background first, and end each chat reply or status message with a short **Action items** (or **Bottom line**) section containing the most important info and next steps, so Nathan doesn't have to pick through details to see what moves the project forward. For project status summaries, lead with a short **Summary** bullet list of counts, group details in the middle (for example **Actively in Progress**, **CI Runs Currently Running**, **Open PRs Ready for Review**, and **Just Merged**), and finish with a short **Bottom line** section listing the main takeaway and numbered next steps. Rule 8 still applies to PR bodies (plain words first, details after).
 
 ## Branching & Git Workflow
 
