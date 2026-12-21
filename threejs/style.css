@@ -265,8 +265,33 @@ p {
   }
 }
 
-canvas, #scoreboard, #line-score {
+canvas, #scoreboard, #line-score, #runner-inset {
   grid-area: 2 / 1;
+}
+#runner-inset {
+  place-self: end start;
+  pointer-events: none;
+  outline: 2px solid var(--ink);
+  box-shadow: 0 3px 12px #00162670;
+  position: relative;
+}
+#runner-inset::before {
+  content: attr(aria-label);
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--ink);
+  color: var(--gold);
+  padding: 2px 7px;
+  font: 800 clamp(9px, 1.1vw, 13px)/1.25 system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+@media (max-width: 559px) {
+  #runner-inset::before {
+    top: auto;
+    bottom: 100%;
+  }
 }
 #scoreboard {
   z-index: 1;

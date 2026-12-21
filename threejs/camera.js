@@ -44,6 +44,40 @@ function leadRunner(play) {
     .sort((a, b) => a.track[0][1][0] - b.track[0][1][0])[0]
 }
 
+const runnerCameras = [null, [-4, 35, 6], [3, 14, 7], [3, 10, 6]]
+
+// Keep one subject through the pitch, even while he breaks for the next
+// base. Short highlight reels have tracks but no pre-pitch scorecard.
+export function runnerInset(play, t, shot, base, width, height) {
+  if (shot.mode !== 'broadcast-pitch') return null
+  const bases = play.pitch?.before?.bases
+  const id = bases?.findLast((id) => id != null)
+  const runner = bases
+    ? play.actors.find((a) => !a.fielding && a.id === id && a.id !== play.batter)
+    : leadRunner(play)
+  if (!runner) return null
+
+  const d = base / Math.SQRT2
+  const start = bases ? bases.indexOf(id) + 1 : clamp(2 - Math.round(runner.track[0][1][0] / d), 1, 3)
+  const bag = new V((2 - start) * d, start === 2 ? 2 * d : d, 0)
+  // Fixed elevated angles across each lead. Keep the bag in the shot for
+  // a short lead, then pan with the runner instead of zooming out on a steal.
+  const position = new V(...runnerCameras[start])
+  const target = actorRoot(play, runner, t, base).setZ(0)
+  const back = bag.sub(target).multiplyScalar(0.5).clampLength(0, 1.2)
+  target.add(back).setZ(0.92)
+  const fov = 2 * Math.atan(1.55 / position.distanceTo(target)) * 180 / Math.PI
+
+  // The scoreboard occupies the upper left and can wrap on a phone.
+  const portrait = width < 560 && height > width
+  const w = Math.floor(Math.min(340, width * (portrait ? 0.4 : 0.27), height * 0.52))
+  const h = Math.round(w / 1.9)
+  if (h < 32) return null
+  const x = width - w - 12
+  const y = width < 560 ? 12 : height - h - 12
+  return { position, target, fov, start, x, y, w, h }
+}
+
 // Smooth the tracked ball over a short symmetric window without bleeding
 // across contact, keeping seeks deterministic in either direction.
 function smoothBall(play, t, span = 0.22, minTime = -Infinity) {

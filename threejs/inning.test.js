@@ -1,6 +1,6 @@
 import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
-import { framing, shotAt } from './camera.js'
+import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { scoreboard } from './scoreboard.js'
@@ -217,6 +217,16 @@ checkPlays('the catcher carries the ball from glove to throwing hand until relea
   assert.equal(exchange(throwAt), null)
 })
 
+checkPlays('the runner inset gives way to the steal and returns on a backward seek', steal, (play) => {
+  const { events, timing } = review(play)
+  const inset = (t) => runnerInset(play, t, shotAt('broadcast', t, timing, events, play), 27.432, 1280, 580)
+  const before = inset(events[0].at - 0.01)
+  assert.ok(before)
+  assert.equal(inset(events[0].at), null)
+  assert.equal(inset(events[1].at), null)
+  assert.deepEqual(inset(events[0].at - 0.01), before)
+})
+
 checkPlays('Broadcast follows a strikeout and caught stealing through the tag and on reverse seeks',
   (p) => steal(p) && p.pitch.call === 'SwingingStrike' && p.pitch.before.strikes === 2 &&
     !p.pitch.after.bases.includes(p.pitch.before.bases[0]),
@@ -319,6 +329,8 @@ checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
     assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
     const release = play.ball[0][0]
     assert.equal(cues[2].t, release)
+    const shot = shotAt('broadcast', release, null, events, play)
+    assert.equal(runnerInset(play, release, shot, 27.432, 1280, 580), null)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const pose = playerPose(play, pitcher, release, events[0].at, events)
     assert.ok(pose.arms[1 - pose.gloveArm].hand.distanceTo(ballAt(play.ball, release)) < 0.001)
