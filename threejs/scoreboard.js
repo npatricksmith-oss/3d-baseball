@@ -118,7 +118,16 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const [score, count, matchup, result] = board.children
+  const scoreText = score.querySelector?.('.bug-sr-score') ?? score
+  const awayCode = score.querySelector?.('.bug-team.away .team-code') ?? null
+  const awayScore = score.querySelector?.('.bug-team.away .team-score') ?? null
+  const homeCode = score.querySelector?.('.bug-team.home .team-code') ?? null
+  const homeScore = score.querySelector?.('.bug-team.home .team-score') ?? null
+  const inningEl = count.querySelector?.('.bug-inning') ?? null
+  const outsEl = count.querySelector?.('.bug-outs') ?? null
+  const outDots = outsEl ? [...outsEl.querySelectorAll('.out-dot')] : []
   const countText = count.querySelector?.('.score-count') ?? count
+  const hasBugLayout = Boolean(awayScore && homeScore && inningEl)
   const diamond = board.querySelector?.('.bases-diamond') ?? null
   const runnerLayer = diamond?.querySelector?.('.runner-dots') ?? null
   let previous
@@ -133,7 +142,20 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     previous = state
     const { top, inning, outs, balls, strikes, bases } = state
     const half = codes && done && i === plays.length - 1 ? 'Final' : `${top ? '▲' : '▼'} ${inning}`
-    score.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
+    scoreText.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
+    if (hasBugLayout) {
+      awayCode.textContent = away
+      awayScore.textContent = String(state.score[0])
+      homeCode.textContent = home
+      homeScore.textContent = String(state.score[1])
+      inningEl.textContent = half
+      if (outsEl) {
+        outsEl.setAttribute('aria-label', `${outs} ${outs === 1 ? 'out' : 'outs'}`)
+        for (let k = 0; k < outDots.length; k++) {
+          outDots[k].classList.toggle('active', k < outs)
+        }
+      }
+    }
     const { occupied, label } = baseOccupancy(bases)
     if (diamond) {
       for (const rect of diamond.querySelectorAll('.base')) {
@@ -145,7 +167,9 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
         renderRunnerDots(runnerLayer, runnerDots(play, 0, done, baseDist))
       }
     }
-    countText.textContent = `${balls}–${strikes}   ·   ${outs} out   ·   ${label}`
+    countText.textContent = hasBugLayout
+      ? `${balls}–${strikes}`
+      : `${balls}–${strikes}   ·   ${outs} out   ·   ${label}`
     matchup.textContent = batter + ' vs ' + pitcher
     result.textContent = 'Last  ·  ' + caption(plays[done ? i : i - 1])
   }
