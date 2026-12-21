@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { framing, resolveView, shotAt } from './camera.js'
+import { framing, resolveView, runnerInset, shotAt } from './camera.js'
+import { playerPose } from './defense.js'
 import { exportReplay } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -102,6 +103,88 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
   t.diagnostic(
     `${batted} batted balls, ${highHomeFrames} High Home frames, ${baseCutPlays} base-cut plays, ${uncaughtBatted} uncaught`,
   )
+})
+
+test('Broadcast keeps the lead runner in the inset only during the pitch', (t) => {
+  let empty = 0, multiple = 0, reels = 0, frames = 0, cuts = 0
+  const seen = new Set()
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const insetAt = (time, view = 'broadcast', w = 1280, h = 580) =>
+        runnerInset(play, time, shotAt(view, time, timing, events, play), park.base, w, h)
+      const runners = play.actors.filter((a) => !a.fielding && a.id !== play.batter)
+      if (!runners.length) {
+        assert.equal(insetAt(0), null)
+        empty++
+        continue
+      }
+      if (play.pitch?.call === 'Pickoff') {
+        assert.equal(insetAt(0), null)
+        continue
+      }
+      for (const view of ['action', 'birds-eye', 'stands-home', 'stands-lf', 'stands-rf'])
+        assert.equal(insetAt(0, view), null)
+      const lead = runners.sort((a, b) => a.track[0][1][0] - b.track[0][1][0])[0]
+      if (runners.length > 1) multiple++
+      if (!play.pitch) reels++
+      const release = insetAt(0)
+      if (play.pitch) assert.equal(release.start, play.pitch.before.bases.indexOf(lead.id) + 1)
+      seen.add(release.start)
+      if (timing) {
+        assert.equal(insetAt(timing.contact + 0.25), null)
+        cuts++
+      }
+      const contact = timing?.contact ?? events[0]?.at ?? play.ball.at(-1)[0]
+      for (const time of [play.deliveryStart ?? -1, 0, contact - 0.01]) {
+        const pose = playerPose(play, lead, time, contact, events, park.base)
+        for (const [width, height] of [[1280, 580], [390, 612]]) {
+          const inset = insetAt(time, 'broadcast', width, height)
+          const { x, y, w, h } = inset
+          assert.ok(x > width / 2 && x + w <= width && y >= 0 && y + h <= height)
+          assert.ok(width < 560 ? y + h < height / 2 : y > height / 2)
+          const lens = makeCamera(inset, w / h)
+          const helmet = pose.neck.clone().add(new Vector3(0, 0, 0.35))
+          for (const point of [helmet, ...pose.legs.map((leg) => leg.ankle)]) {
+            const p = point.clone().project(lens)
+            assert.ok(Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95 && Math.abs(p.z) < 1,
+              'runner out of frame at ' + time + ': ' + p.toArray())
+          }
+          frames++
+        }
+      }
+      assert.deepEqual(insetAt(0), release)
+    }
+  }
+  assert.deepEqual(seen, new Set([1, 2, 3]))
+  assert.ok(empty && multiple && reels && frames && cuts)
+  t.diagnostic(`${frames} frames, ${multiple} multiple runners, ${reels} highlights, ${cuts} cuts, ${empty} empty`)
+})
+
+test('the first baseman does not screen the runner taking his lead', (t) => {
+  let checked = 0
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      const bases = play.pitch?.before.bases
+      if (bases?.[0] == null || bases[1] != null || bases[2] != null || play.pitch.call === 'Pickoff') continue
+      const runner = play.actors.find((a) => a.id === bases[0])
+      const first = play.actors.find((a) => a.fielding && (a.id & 127) === 3)
+      const { timing, events } = review(play)
+      for (let time = play.deliveryStart; time <= 0; time += 0.1) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        const inset = runnerInset(play, time, shot, park.base, 1280, 580)
+        const lens = makeCamera(inset, inset.w / inset.h)
+        const chest = (actor) => poseAt(actor.track, time).position.setZ(1.2).project(lens)
+        const a = chest(first), b = chest(runner)
+        // When the defender is in front, allow about a torso's width.
+        if (a.z < b.z && Math.abs(a.y - b.y) < 0.75)
+          assert.ok(Math.abs(a.x - b.x) > 0.12, 'first baseman blocks the lead at ' + time)
+        checked++
+      }
+    }
+  }
+  assert.ok(checked > 0)
+  t.diagnostic(checked + ' frames with a lone runner at first')
 })
 
 test('Action cam starts slightly above behind catcher, glides smoothly, and zooms closer on fly catches than on hits', (t) => {

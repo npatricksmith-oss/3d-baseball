@@ -34,13 +34,32 @@ export function leaves(track) {
   return i > 0 ? track[i - 1][0] : null
 }
 
+// A hitter who holds up his swing brings the bat back the way it came
+// and steps back into his stance, ready for the next pitch. He waits
+// until the pitch is by him (CHECK_HOLD), then takes CHECK_BACK. Seconds.
+const CHECK_HOLD = 0.08
+const CHECK_BACK = 0.5
+
+// Where the swing's own clock stands at time `t` of the play. A swing
+// runs on with the play. A take is over when the bat's track ends. A
+// checked swing stops there too, then runs back to where it started.
+// scene.js (the bat) and swing.js (the hitter) read the same clock.
+export function swingClock(timing, t) {
+  const { finish, take, checked } = timing
+  if (t <= finish || !(take || checked)) return t
+  if (take) return finish
+  return finish * (1 - ease(t, finish + CHECK_HOLD, finish + CHECK_HOLD + CHECK_BACK))
+}
+
 // Shared release time for both scene.js (loose bat) and swing.js (opening hands).
 // Returns null when the batter stays in the box.
 export function batReleaseTime(timing, track) {
   if (!timing) return null
   const went = leaves(track)
   if (went == null) return null
-  return timing.take ? Math.max(timing.finish, went) : timing.finish
+  // A hitter who took the pitch or held up his swing keeps his bat until
+  // he goes. One running out a swing lets go as he finishes it.
+  return timing.take || timing.checked ? Math.max(timing.finish, went) : timing.finish
 }
 
 // Lowest height (world Z) across every loft station of the bat mesh.
@@ -82,8 +101,8 @@ export function batDrop(play, actor, timing) {
   const at = batReleaseTime(timing, actor.track)
   if (at == null) return null
 
-  const kind = timing.take ? 'walk' : 'swing'
-  const sampleAt = Math.min(at, timing.finish)
+  const kind = timing.take || timing.checked ? 'walk' : 'swing'
+  const sampleAt = swingClock(timing, at)
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
   const raw = applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
 

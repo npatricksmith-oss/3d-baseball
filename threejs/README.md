@@ -52,6 +52,11 @@ has loaded.
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+    When a runner is on base, a live inset follows his lead during the pitch.
+    With several runners on, it shows the one closest to home and labels his
+    starting base. The inset moves to the lower right on narrow screens and
+    disappears when Broadcast cuts away from the pitch. Pickoffs go straight
+    to the base camera.
   - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
@@ -473,6 +478,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
   and sleeve every millisecond.
+- `checked-swing.test.js` follows eight saved swings the hitter started
+  and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
+  boxes: four where he stays at the plate and four where the pitch is ball
+  four. After the bat stops his hips may not open further, his back foot
+  stays down, his front foot only steps back, both hands stay on the bat,
+  and he is back in his stance 0.6 s later. Given first base, he lets go
+  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  its shoe check on the same four walks. The game produces a held-up
+  swing about once every other game, and a walk on one about once in nine,
+  so the plays are kept. To reproduce the fixture, export whole games 8,
+  10, 13, 20, 21, 29 and 35 with `three_replay --stdout SEED --whole-game`
+  at `ffaa28ec` and keep the pitches whose bat track ends before the
+  second time in `pitch.swing` (8 / 61, 10 / 101, 13 / 128 and 208,
+  20 / 228, 21 / 43, 29 / 97, 35 / 53), in arrays keyed by seed.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array

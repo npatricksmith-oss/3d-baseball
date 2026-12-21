@@ -1,0 +1,37 @@
+id = "pitch-011"
+title = "Swing takes precedence over zone on body contact at 1-1: 1-2"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["pitch"]
+
+[initial]
+inning = 1
+count = [1, 1]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = true
+bounced = false
+[[step]]
+fact = "BallTouched"
+t = 0.40
+what = "Batter"
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = true
+expect_events = [
+  { event = "PitchResult", call = "SwingingStrike", balls = 1, strikes = 2 }
+]
+
+[expect]
+balls = 1
+strikes = 2
+outs = 0
+batter = "A.1"
+bases = {}
