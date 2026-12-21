@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #522 · Show managers, reserves, and active bench players reacting to the play in both dugouts, and walk players and coaches on and off the field between half-innings without duplicating the leadoff hitter or catcher.
 - 2026-12-21 · #520 · Players shift their weight with each stride, fielders plant earlier on set throws, and pitchers wind up with the bases empty and brake over the front leg.
 - 2026-12-21 · #519 · Kept the Broadcast camera on High Home instead of cutting to a base when a throw arrives with no runner approaching that bag.
 - 2026-12-21 · #515 · Added four umpires to the Three.js viewer who move with the play, turn to the action, and signal strikes, fouls, fair balls near the line, outs, and safe calls.
