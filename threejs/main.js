@@ -6,6 +6,7 @@ import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
+import { gameWeather } from './weather.js'
 import { scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
@@ -36,13 +37,17 @@ async function start() {
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
-  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
+  let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
   function loadGame(recording, codes, kits, names) {
     card.hide()
     uniforms = kits
     gameCodes = codes
     gameNames = names
     data = recording
+    weather = gameWeather(data.park)
+    const row = byId('weather')
+    row.textContent = weather?.label ?? ''
+    row.hidden = !weather
     list.replaceChildren()
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
     inning = !!data.plays[0].pitch
@@ -183,7 +188,7 @@ async function start() {
       : t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
     highlightCue()
-    render(play, t, view.value, info, running, dt, uniforms)
+    render(play, t, view.value, info, running, dt, uniforms, weather)
     if (running) schedule()
   }
   list.onchange = select
@@ -276,7 +281,7 @@ async function start() {
   // A JPEG of the current view, drawn now so the picture is complete.
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
-    render(play, t, view.value, info, false, 0, uniforms)
+    render(play, t, view.value, info, false, 0, uniforms, weather)
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
     copy.width = Math.round(canvas.width * scale)

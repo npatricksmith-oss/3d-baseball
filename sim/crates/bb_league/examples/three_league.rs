@@ -154,7 +154,12 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     let mut game = league
         .replay_today(club)
         .ok_or("Cannot reconstruct this game.")?;
-    let park = export::park(&game);
+    let mut park = export::park(&game);
+    // Legacy games can use fallback conditions for reconstruction. Only
+    // display weather actually saved with the game.
+    if g.weather.is_none() {
+        park.as_object_mut().unwrap().remove("weather");
+    }
     let plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
     let result = game.finish();
     if !result.complete
@@ -345,6 +350,11 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     assert_eq!(park["id"], result.home);
     assert_eq!(park["name"], site.name);
     assert_eq!(park["elevationFt"], site.elevation_ft);
+    let weather = result.weather.unwrap();
+    assert_eq!(park["weather"]["tempF"], weather.temp_f);
+    assert_eq!(park["weather"]["windMph"], weather.wind_mph);
+    assert_eq!(park["weather"]["towardDeg"], weather.toward_deg);
+    assert_eq!(park["weather"]["rain"], weather.rain);
     let tops = park["heights"].as_array().unwrap();
     let fence = park["fence"].as_array().unwrap();
     assert!(!fence.is_empty());

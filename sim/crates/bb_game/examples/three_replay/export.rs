@@ -214,6 +214,7 @@ fn foul_walls(f: &Field) -> Vec<Value> {
 // Four subdivisions of each original panel also keep near-pole chords short.
 pub fn park(game: &Game) -> Value {
     let site = bb_game::park::get(game.park_index());
+    let weather = game.weather();
     let field = game.field();
     const HALF: i32 = 192;
     let (fence, heights): (Vec<_>, Vec<_>) = (-HALF..=HALF)
@@ -228,7 +229,11 @@ pub fn park(game: &Game) -> Value {
         .unzip();
     json!({
         "id": site.index, "name": site.name, "wallColor": site.colors[0],
-        "foulWalls": foul_walls(field), "elevationFt": game.weather().elevation_ft,
+        "foulWalls": foul_walls(field), "elevationFt": weather.elevation_ft,
+        "weather": {
+            "tempF": weather.temp_f, "rain": weather.rain,
+            "windMph": weather.wind_mph, "towardDeg": weather.toward_deg
+        },
         "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
         "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
