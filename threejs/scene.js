@@ -3,7 +3,7 @@ import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { coachPose, thirdCoach } from './third-coach.js'
 import { fieldingAt } from './tags.js'
-import { framing, shotAt } from './camera.js'
+import { framing, runnerInset, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
@@ -15,6 +15,20 @@ import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
 
+// Both lenses use the same sim-to-render transform and posed players.
+function aim(camera, frustum, { position, target, fov }, aspect) {
+  camera.position.set(position.x, position.z, -position.y)
+  camera.lookAt(target.x, target.z, -target.y)
+  camera.aspect = aspect
+  camera.fov = fov
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  )
+  return 2 * Math.tan((fov * Math.PI) / 360)
+}
+
 export function createScene(canvas, data, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
@@ -23,6 +37,8 @@ export function createScene(canvas, data, athlete) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
+  const closeup = camera.clone()
+  const insetFrame = document.getElementById('runner-inset')
   const scene = new T.Scene()
   const sky = new T.Color('#aae0f8')
   scene.background = sky
@@ -40,6 +56,14 @@ export function createScene(canvas, data, athlete) {
   const motionShadow = detailShadow.clone()
   motionShadow.mapSize.set(512, 512)
   motionShadow.normalBias = 0.012
+  const sunOffset = new T.Vector3(-43, 62, 32)
+  function focusShadow(shadow, target, radius) {
+    sun.shadow = shadow
+    Object.assign(shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
+    shadow.camera.updateProjectionMatrix()
+    sun.target.position.set(target.x, 0, -target.y)
+    sun.position.copy(sun.target.position).add(sunOffset)
+  }
   const fill = new T.DirectionalLight(0xbcdcff, 1.05)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
@@ -132,7 +156,7 @@ export function createScene(canvas, data, athlete) {
   const shadows = contactShadows(world, count + 1)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
-  const projection = new T.Matrix4()
+  const closeFrustum = new T.Frustum()
   const maxRatio = renderer.getPixelRatio()
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
@@ -165,7 +189,6 @@ export function createScene(canvas, data, athlete) {
     if (!width || !height) return
     renderer.getSize(size)
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
-    camera.aspect = width / height
     const fieldTime = Math.min(t, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
@@ -201,23 +224,13 @@ export function createScene(canvas, data, athlete) {
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
-    const { position, target, fov } = framing(
-      play,
-      fieldTime,
-      shot,
-      camera.aspect,
-      sequence,
-      { base: data.park.base, ball: ball.position, park: data.park },
-    )
-    camera.position.set(position.x, position.z, -position.y)
-    camera.lookAt(target.x, target.z, -target.y)
-    camera.fov = fov
-    camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    )
-    const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
+    const main = framing(play, fieldTime, shot, width / height, sequence, {
+      base: data.park.base, ball: ball.position, park: data.park,
+    })
+    const { target, fov } = main
+    const fovScale = aim(camera, frustum, main, width / height)
+    const inset = runnerInset(play, fieldTime, shot, data.park.base, width, height)
+    const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
     const wideView =
       shot.mode === 'birds-eye' ||
       shot.mode === 'broadcast-high' ||
@@ -252,19 +265,23 @@ export function createScene(canvas, data, athlete) {
       }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
-      if (!frustum.intersectsSphere(bounds)) continue
+      const inMain = frustum.intersectsSphere(bounds)
+      const inCloseup = inset && closeFrustum.intersectsSphere(bounds)
+      if (!inMain && !inCloseup) continue
       for (const leg of pose.legs) fitToBase(leg, data.park.base)
       shadows.draw(pose)
       // At roughly a tenth of frame height, switch to the lighter
       // silhouette with the same joints. Keep detail stable across seeks.
-      const span = camera.position.distanceTo(bounds.center) * fovScale
-      const far = span > 16.5
+      const span = inMain ? camera.position.distanceTo(bounds.center) * fovScale : Infinity
+      const closeSpan = inCloseup ? closeup.position.distanceTo(bounds.center) * closeScale : Infinity
+      const far = Math.min(span, closeSpan) > 16.5
       const key = [actor.id, actor.playerId, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
         rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far, uniforms))
       const move = rigs.get(key)
       visible.add(move)
-      move(pose, t, (height * ratio) / span)
+      const pixels = Math.max(height / span, inCloseup ? inset.h / closeSpan : 0)
+      move(pose, t, pixels * ratio)
     }
     // Detach unused skeletons. Even hidden trees would otherwise update
     // their world matrices for every player seen earlier in the reel.
@@ -272,7 +289,6 @@ export function createScene(canvas, data, athlete) {
     active = visible
     shadows.end()
     // Keep the shadow map concentrated around the action in close views.
-    sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
     const radius =
       {
         'broadcast-pitch': 16,
@@ -285,10 +301,7 @@ export function createScene(canvas, data, athlete) {
         'stands-rf': 68,
         'birds-eye': 78,
       }[shot.mode] ?? 16
-    Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
-    sun.shadow.camera.updateProjectionMatrix()
-    sun.target.position.set(target.x, 0, -target.y)
-    sun.position.copy(sun.target.position).add(new T.Vector3(-43, 62, 32))
+    focusShadow(ratio < 0.9 ? motionShadow : detailShadow, target, radius)
     if (far) {
       far.camera.position.copy(camera.position)
       far.camera.quaternion.copy(camera.quaternion)
@@ -299,5 +312,23 @@ export function createScene(canvas, data, athlete) {
       renderer.clearDepth()
     }
     renderer.render(scene, camera)
+
+    insetFrame.hidden = !inset
+    if (!inset) return
+    const { x, y, w, h, start } = inset
+    insetFrame.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][start] + ' base')
+    Object.assign(insetFrame.style, {
+      width: w + 'px', height: h + 'px', marginLeft: x + 'px', marginBottom: y + 'px',
+    })
+    // Draw into the same canvas so captured play reports include the runner.
+    // The pitch shadow map is centred on home and doesn't reach second.
+    focusShadow(motionShadow, inset.target, 6)
+    renderer.setViewport(x, y, w, h)
+    renderer.setScissor(x, y, w, h)
+    renderer.setScissorTest(true)
+    if (far) renderer.clearDepth()
+    renderer.render(scene, closeup)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, width, height)
   }
 }
