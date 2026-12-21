@@ -1,0 +1,34 @@
+id = "count-025"
+title = "Ball outside at 3-1: Walk"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["count"]
+
+[initial]
+inning = 1
+count = [3, 1]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = false
+bounced = false
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [
+  { event = "PitchResult", call = "Ball", balls = 4, strikes = 1 },
+  { event = "PlateAppearanceEnded", batter = "A.1", result = "Walk" }
+]
+
+[expect]
+balls = 0
+strikes = 0
+outs = 0
+batter = "A.2"
+bases = { first = "A.1" }

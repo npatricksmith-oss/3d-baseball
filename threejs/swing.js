@@ -1,5 +1,5 @@
 import { battingArms } from './bat-arm.js'
-import { batReleaseTime, leaves } from './bat-drop.js'
+import { batReleaseTime, leaves, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
@@ -89,13 +89,13 @@ function elbowAt(shoulder, hand, pole, stature) {
 }
 
 const up = new V(0, 0, 1)
-const releaseEnd = 0.31
+const releaseEnd = 0.38
 // A hitter bends into his run as his legs push him out of the box, not
 // before: he is fully down once he has gone about this far toward
 // first, in metres. The hand-over from his finish lasts at most this
 // long after the bat's last sample, in seconds.
-const BEND_OVER = 1.2
-const handover = 0.6
+const BEND_OVER = 0.78
+const handover = 0.65
 // From the +X box the front foot's first step toward first skims this
 // high, in metres, and bows this far out to its own side on the way, so
 // that it comes round the leg that has just crossed over.
@@ -103,6 +103,9 @@ const LEAD_LIFT = 0.1
 const LEAD_OUT = 0.25
 // How far out the same foot bows when he is walking to a base he was given.
 const LEAD_OUT_EASY = 0.12
+// How high a hitter who held up his swing lifts his front foot to step
+// back into his stance, in metres.
+const STEP_BACK = 0.07
 // From the +X box his front foot spins open (BOX_OPEN). On a base he
 // was given it takes this long, in seconds, from when he starts.
 const OPEN_S = 0.3
@@ -125,7 +128,11 @@ function letGo(last, chest, neck, arm, side) {
   const out = across(chest).multiplyScalar(side)
   function arc(a, b, reach, width, height) {
     const length = MathUtils.lerp(a.length(), b.length(), release)
-    const through = forward(chest).multiplyScalar(reach).addScaledVector(out, width).setZ(height)
+    const through = forward(chest)
+      .multiplyScalar(reach)
+      .addScaledVector(out, width)
+      .setZ(height)
+      .normalize()
     return rotate(a)
       .normalize()
       .multiplyScalar((1 - release) ** 2)
@@ -164,28 +171,52 @@ export function swingPose(play, actor, t, timing, base) {
 
 // Solve in a common space with the batter on +X, then mirror the whole rig.
 function pose(play, actor, t, timing, base, last, planning = false) {
-  const { launch, contact, finish, take } = timing
+  const { launch, contact, finish, take, checked } = timing
+  // He has no swing to finish and run out: he never offered at the pitch,
+  // or he started and held up. He keeps his bat and his place in the box.
+  const kept = take || checked
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
   const style = profile(actor)
   // A hitter who took the pitch has no swing to finish. Given first base
   // (ball four, hit by the pitch), he stands as the take left him until
   // the recording sends him, then turns and jogs down the line upright.
-  // The swing's own clock stops with his bat; `t` is still the play's.
-  const went = take ? leaves(actor.track) : null
-  const dropAt = take && went != null ? Math.max(finish, went) : finish
+  // One who held up his swing is back in his stance by then.
+  // The swing's own clock stops with his bat; `now` is still the play's.
+  const went = kept ? leaves(actor.track) : null
+  const dropAt = kept && went != null ? Math.max(finish, went) : finish
   const now = t
-  if (take) t = Math.min(t, finish)
+  t = swingClock(timing, t)
+  // Every hitter gathers as the pitch comes, the same way whether he
+  // will swing or not. On a take he then settles back into his stance
+  // with his bat, which is back where it started just before its track
+  // ends. A swing would have launched about 0.18 s before the ball got
+  // to the catcher.
+  const loadAt = (at) =>
+    take
+      ? ease(at, 0, play.ball.at(-1)[0] - 0.27) * (1 - ease(at, finish - 0.2, finish - 0.02))
+      : ease(at, 0, launch - 0.09)
+  const strideAt = (at) => ease(at, launch - 0.13, launch - 0.012)
+  // Where his front foot stands, from his spot in the box: in his stance,
+  // or out where his stride put it.
+  const leadSpot = (at) =>
+    new V(
+      MathUtils.lerp(style.stance.open, 0.035, strideAt(at)),
+      MathUtils.lerp(style.stance.width - 0.065 * loadAt(at), 0.47, strideAt(at)),
+      0.092,
+    )
   // His first step leaves the ground as he starts and lands a walking
   // step later. A hitter running a ball out is already landing his.
   const start = local(poseAt(actor.track, 0).position)
-  // Where his front foot is planted: where his stride put it, or where
-  // his stance has it when he took the pitch.
+  // Where his front foot is planted when he goes.
   const plant = start
     .clone()
-    .add(take ? new V(style.stance.open, style.stance.width, 0.092) : new V(0.035, 0.47, 0.092))
-  const run = gait(actor, now, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
-    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !take, plant,
+    .add(kept ? leadSpot(swingClock(timing, went ?? finish)) : new V(0.035, 0.47, 0.092))
+  // A hitter who stays in the box has no running step to take. His feet
+  // stay with his swing, however long the play runs on.
+  const afoot = kept && went == null ? Math.min(now, finish) : now
+  const run = gait(actor, afoot, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
+    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant,
   })
   const { root, heading, pace, bank, bob, swing } = run
   const { stance, stature, build } = style
@@ -193,20 +224,14 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const settle = Math.sin(stance.rate * 0.5 * t) * setup
   const tap = stance.tap * (0.5 * setup + 0.5 * settle)
   const checkPlate = (1 - ease(t, -2.32, -1.68)) * (0.48 - stance.tap)
-  // Every hitter gathers as the pitch comes, the same way whether he
-  // will swing or not. On a take he then settles back into his stance
-  // with his bat, which is back where it started just before its track
-  // ends. A swing would have launched about 0.18 s before the ball got
-  // to the catcher.
-  const load = take
-    ? ease(t, 0, play.ball.at(-1)[0] - 0.27) * (1 - ease(t, finish - 0.2, finish - 0.02))
-    : ease(t, 0, launch - 0.09)
-  const stride = ease(t, launch - 0.13, launch - 0.012)
+  const load = loadAt(t)
+  const stride = strideAt(t)
   const turn = ease(t, launch - 0.035, contact + 0.06)
   const unwind = ease(t, Math.max(launch + 0.025, contact - 0.105), contact + 0.092)
-  const rise = ease(t, contact, finish)
-  const exit = !take
-    ? ease(t, finish - 0.09, finish + 0.19)
+  // A checked swing never gets as far as the finish.
+  const rise = checked ? 0 : ease(t, contact, finish)
+  const exit = !kept
+    ? ease(t, finish - 0.06, finish + 0.28)
     : went == null
       ? 0
       : ease(now, went - 0.1, went + 0.5)
@@ -239,7 +264,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       (0.105 * high - 0.255 * low * ease(unwind, 0.02, 0.4)) * stepIn +
       0.37 * rise,
     heading + (-(0.2 + 0.09 * run.sprint) * swing * pace + bank * 0.48),
-    take ? exit : ease(t, finish - 0.026, finish + 0.245),
+    kept ? exit : ease(t, finish - 0.04, finish + 0.38),
   )
   const coil = angleMix(chest, hipTurn, 1) - chest
   const hbp = hbpMotion(hbpInfo(play, actor, timing), now)
@@ -249,13 +274,13 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       : chest + Math.sign(coil) * (0.83 + 0.21 * Math.tanh((Math.abs(coil) - 0.83) / 0.21))) +
     (hbp?.hipYaw ?? 0)
   const torsoTurn = chest + (hbp?.chestYaw ?? 0)
-  // Drive low out of the box, then rise as the first strides lengthen.
-  // A hitter who runs the ball out gets low as he gets going. His hips
-  // sink and his chest comes forward with the ground he has covered, so
-  // the legs are already pushing him toward first while he bends.
+  // Drive athletically out of the box, then rise as the first strides lengthen.
+  // A hitter who runs the ball out sinks slightly and leans with the ground he
+  // covers without folding over at the waist; runningTorso carries most of the
+  // forward acceleration lean alongside the pitched pelvis.
   // He comes back past the box when he scores: only the start counts.
   const gone = root.clone().sub(start).setZ(0).length()
-  const drive = take
+  const drive = kept
     ? 0
     : run.box
       ? ease(gone, 0.05, BEND_OVER) *
@@ -275,7 +300,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
           0.07 * low * stepIn -
           stance.sink * (1 - stride) * crouch +
           0.02 * settle -
-          0.088 * drive -
+          0.038 * drive -
           0.08 * load * crouch +
           0.035 * stride +
           0.045 * rise +
@@ -291,8 +316,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
         0.51 * stature - 0.045 * turn + 0.075 * rise,
       ).lerp(runningTorso(heading, run, stature), exit),
     )
-  neck.addScaledVector(forward(heading), 0.16 * drive)
-  neck.z -= 0.065 * drive
+  neck.addScaledVector(forward(heading), 0.032 * drive)
+  neck.z -= 0.011 * drive
   if (hbp) {
     pelvis.add(hbp.pelvisShift)
     neck.add(hbp.neckShift)
@@ -302,7 +327,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     neck.lerp(pelvis.clone().add(offset.setLength(0.52 * stature)), exit)
   }
   const bat = applyHbpBat(
-    swingBat(play, actor, take && went != null && now <= dropAt ? Math.min(now, finish) : now),
+    // He holds his bat until he lets it go on his way to first.
+    swingBat(play, actor, kept && (went == null || now <= dropAt) ? t : now),
     hbp,
     actor,
     mirror,
@@ -411,15 +437,11 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     let heel = lead ? 0 : turn * 0.61
     const ankle = start.clone()
     if (lead) {
-      ankle.add(
-        new V(
-          MathUtils.lerp(stance.open, 0.035, stride),
-          MathUtils.lerp(stance.width - 0.065 * load, 0.47, stride),
-          // The stride's lift belongs to a swing. A take keeps the foot down.
-          0.092 +
-            (take ? 0 : stance.lift * Math.sin(Math.PI * ease(t, launch - 0.21, launch - 0.012))),
-        ),
-      )
+      ankle.add(leadSpot(t))
+      // The stride's lift belongs to a swing. A take keeps the foot down,
+      // and a hitter stepping back after holding up only clears the dirt.
+      const high = now > finish ? Math.min(stance.lift, STEP_BACK) : stance.lift
+      if (!take) ankle.z += high * Math.sin(Math.PI * ease(t, launch - 0.21, launch - 0.012))
       // Rock over the toe without moving its contact point.
       if (tap) {
         heel = tap
@@ -431,13 +453,13 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       ankle.add(new V(-0.13, -0.3, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
       ankle.addScaledVector(forward(toe), -0.13 * Math.cos(heel) + 0.092 * Math.sin(heel))
     }
-    if (lead && mirror === 1 && (take ? went != null : run.box)) {
+    if (lead && mirror === 1 && (kept ? went != null : run.box)) {
       // From the +X box first base is behind his front shoulder. As the
       // swing comes round, or as he turns to go to a base he was given,
       // his front foot spins open on its heel until it points up the
       // line. Left pointing at the plate it lies across the path of the
       // back foot, which is about to come past it.
-      const open = take ? ease(now, went, went + OPEN_S) : ease(t, contact, finish)
+      const open = kept ? ease(now, went, went + OPEN_S) : ease(t, contact, finish)
       toe = angleMix(toe, BOX_OPEN, open)
     }
     if (lead && step.initial && t > finish && run.box) {
@@ -454,7 +476,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     if (step.initial) {
       // A hitter who takes the pitch and stays in the box has no first
       // step to start: his feet stay where his stance put them.
-      const travel = take && went == null ? 0 : step.travel
+      const travel = kept && went == null ? 0 : step.travel
       const lift = Math.sin(Math.PI * travel)
       const from = ankle.clone()
       ankle.lerp(step.ankle, travel)
@@ -473,10 +495,10 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       // A hitter walking out of the +X box brings his front foot round
       // the outside of the one that has just stepped, as he does when he
       // runs, only less far.
-      if (lead && mirror === 1 && take) ankle.addScaledVector(across(heading), LEAD_OUT_EASY * lift)
+      if (lead && mirror === 1 && kept) ankle.addScaledVector(across(heading), LEAD_OUT_EASY * lift)
       // His front foot was planted on the far side of the other leg. It
       // comes round behind that leg to its own side, not under that hip.
-      if (lead && mirror === 1 && !take) ankle.addScaledVector(across(heading), LEAD_OUT * lift * lift)
+      if (lead && mirror === 1 && !kept) ankle.addScaledVector(across(heading), LEAD_OUT * lift * lift)
       // Clear the first print as the lead shoe comes across out of the box.
       // The back foot's crossover stays low: he is falling toward first,
       // not marching.
@@ -484,12 +506,12 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       // From the +X box the lead shoe has nothing to step over, and a
       // high knee would come up into the thigh above it. It leaves the
       // ground at once and then skims low.
-      const skim = lead && mirror === 1 && !take
+      const skim = lead && mirror === 1 && !kept
       ankle.z += skim
         ? LEAD_LIFT * Math.sqrt(lift)
-        : (take ? 0.07 : lead ? 0.3 : run.box || mirror === 1 ? 0.12 : 0.25) * lift
+        : (kept ? 0.07 : lead ? 0.17 : run.box || mirror === 1 ? 0.12 : 0.25) * lift
       toe = angleMix(toe, step.toe, travel)
-      heel = heel * (1 - travel) + lift * (take ? 0.4 : 0.69)
+      heel = heel * (1 - travel) + lift * (kept ? 0.4 : 0.69)
     } else {
       ankle.copy(step.ankle)
       toe = step.toe
@@ -507,7 +529,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     if (!bat) {
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = ease(now - dropAt, lead ? 0.036 : 0, lead ? releaseEnd : 0.292)
+      const release = ease(now - dropAt, lead ? 0.036 : 0, lead ? releaseEnd : 0.35)
       arm.release = release
       // Open the fingers as the bat leaves the palm, then relax into the run.
       arm.open = 0.35 + 0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
@@ -566,6 +588,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     neck,
     hips,
     stride: run.stride * exit,
+    hipPitch: run.hipPitch * exit,
     chest: torsoTurn,
     legs,
     arms,
@@ -576,7 +599,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
           1.27 - 0.81 * checkPlate + 0.037 * settle - 0.23 * turn + 0.61 * rise,
         ),
         heading + bank * 1.35,
-        !take
+        !kept
           ? ease(t, finish + 0.04, finish + 0.38)
           : went == null
             ? 0

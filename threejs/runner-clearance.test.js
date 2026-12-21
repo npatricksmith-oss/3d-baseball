@@ -8,6 +8,7 @@ import { BufferGeometry, Euler, Group, Matrix4, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bagPenetration } from './cleat.js'
 import { playerRig } from './rig.js'
+import { checkedSwings } from './replay-fixtures.js'
 import { savedRunningPlays } from './running-fixtures.js'
 import { setupStart } from './swing.js'
 
@@ -462,6 +463,16 @@ test('saved running clips cover the bag turns, returns and scoring routes', (t) 
     'return to first', 'tag up from third', 'first through second',
     'solo home run', 'wide double', 'overrun',
   ]) assert.ok(checked.has(action), 'no saved example of ' + action)
+})
+
+// A hitter who held up his swing on ball four once ran a first step on
+// the spot and put a toe through his other heel.
+test('a hitter given first base after holding up his swing keeps his shoes apart', (t) => {
+  const { park } = JSON.parse(readFileSync('public/replay.json'))
+  const given = checkedSwings.filter((p) => p.actors.find((a) => a.id === p.batter).track.length > 1)
+  const boxes = new Set(given.map((p) => Math.sign(p.actors.find((a) => a.id === p.batter).track[0][1][0])))
+  assert.deepEqual([...boxes].sort(), [-1, 1], 'no saved example from each box')
+  checkClips(t, 'held-up swings', given, park.base)
 })
 
 for (let seed = 1; seed <= 35; seed++) {

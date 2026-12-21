@@ -68,6 +68,7 @@
       <button type="button" id="shot-cancel">Cancel</button>
     </aside>
     <canvas aria-label="Baseball play in 3D"></canvas>
+    <aside id="runner-inset" hidden></aside>
     <aside id="league-upgrade" hidden>
       <strong>Reopen the launcher to use League</strong>
       <div role="status">
@@ -77,17 +78,33 @@
       <button type="button">Keep watching this game</button>
     </aside>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
-      <strong></strong>
-      <div class="score-status">
-        <svg class="bases-diamond" viewBox="0 0 38 28" role="img" aria-label="Bases empty">
-          <rect class="base" data-base="1" x="14.5" y="3.5" width="9" height="9" transform="rotate(45 19 8)" />
-          <rect class="base" data-base="0" x="23.5" y="12.5" width="9" height="9" transform="rotate(45 28 17)" />
-          <rect class="base" data-base="2" x="5.5" y="12.5" width="9" height="9" transform="rotate(45 10 17)" />
-        </svg>
-        <span class="score-count"></span>
+      <div class="bug-teams">
+        <div class="bug-team away"><span class="team-code"></span><span class="team-score"></span></div>
+        <div class="bug-team home"><span class="team-code"></span><span class="team-score"></span></div>
+        <strong class="bug-sr-score"></strong>
       </div>
-      <div></div>
-      <div></div>
+      <div class="bug-state">
+        <div class="bug-inning-outs">
+          <span class="bug-inning"></span>
+          <span class="bug-outs" role="img" aria-label="0 outs">
+            <span class="out-dot"></span>
+            <span class="out-dot"></span>
+          </span>
+        </div>
+        <div class="score-status">
+          <svg class="bases-diamond" viewBox="0 0 38 30" role="img" aria-label="Bases empty">
+            <polygon class="basepaths" points="19,7 28,16 19,25 10,16" />
+            <rect class="base" data-base="1" x="14.5" y="2.5" width="9" height="9" transform="rotate(45 19 7)" />
+            <rect class="base" data-base="0" x="23.5" y="11.5" width="9" height="9" transform="rotate(45 28 16)" />
+            <rect class="base" data-base="2" x="5.5" y="11.5" width="9" height="9" transform="rotate(45 10 16)" />
+            <g class="runner-dots"></g>
+          </svg>
+          <span class="score-count"></span>
+        </div>
+      </div>
+      <div class="bug-matchup"></div>
+      <div class="last-play"></div>
+      <div id="weather" hidden></div>
     </aside>
     <aside id="line-score" hidden aria-label="Line score"></aside>
     <main aria-label="Replay controls">

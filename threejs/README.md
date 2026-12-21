@@ -52,6 +52,11 @@ has loaded.
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+    When a runner is on base, a live inset follows his lead during the pitch.
+    With several runners on, it shows the one closest to home and labels his
+    starting base. The inset moves to the lower right on narrow screens and
+    disappears when Broadcast cuts away from the pitch. Pickoffs go straight
+    to the base camera.
   - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
@@ -60,6 +65,31 @@ The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
+
+## Weather
+
+In an inning or whole game, the row under the score shows temperature and
+mean wind. Read left and right from home plate in every camera. “In from
+right” means the wind blows from right field toward home. The row adds
+rain when present and elevation at 3,000 feet or higher.
+
+Switch to **Game view** to see three flags in left-center. They hang in
+calm air and stream downwind in a breeze. Rain and flags move with the
+replay clock, so you can pause or rewind them. League replays use the saved
+game's conditions. Older recordings without weather omit the row and
+effects, even when they include park elevation.
+
+Exhibitions default to 70°F and calm. To try a rainy first inning, run
+
+```sh
+npm run export -- 7 --weather-seed 39 --inning 1
+npx vite
+```
+
+The optional weather seed selects midsummer conditions for the simulation
+(day 110). Put `--park 27` before `--weather-seed` to try Denver instead of
+the reference park's Boston climate. To try wind out to left in Boston,
+use weather seed 380.
 
 ## Choose a ballpark
 
@@ -469,6 +499,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   after a taken pitch with his chest to the infield, the turn up the line
   only after the ball is hit, and the waiting stance of a runner who stops
   between two bases.
+- `checked-swing.test.js` follows eight saved swings the hitter started
+  and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
+  boxes: four where he stays at the plate and four where the pitch is ball
+  four. After the bat stops his hips may not open further, his back foot
+  stays down, his front foot only steps back, both hands stay on the bat,
+  and he is back in his stance 0.6 s later. Given first base, he lets go
+  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  its shoe check on the same four walks. The game produces a held-up
+  swing about once every other game, and a walk on one about once in nine,
+  so the plays are kept. To reproduce the fixture, export whole games 8,
+  10, 13, 20, 21, 29 and 35 with `three_replay --stdout SEED --whole-game`
+  at `ffaa28ec` and keep the pitches whose bat track ends before the
+  second time in `pitch.swing` (8 / 61, 10 / 101, 13 / 128 and 208,
+  20 / 228, 21 / 43, 29 / 97, 35 / 53), in arrays keyed by seed.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array
@@ -565,3 +609,13 @@ Older recordings without a park name omit the name panel.
 The central 60 metres stay free of lettering, with lower trees and hills
 behind centre field to keep the pitch visible. Taller groves rise above the
 stands toward the foul lines, varying in height from 15 to 26 metres.
+
+### Infield dirt
+
+The outer edge follows the recorded dirt radius from the centre of the
+pitching rubber to both foul lines. The grass begins two feet inside the
+first-base line and three feet inside the other baselines, matching the
+simulator’s playing surface.
+
+The round cuts at first and third stop at the chalk. Home plate keeps its
+full dirt circle. These visual changes leave the simulator’s surface calculations unchanged.

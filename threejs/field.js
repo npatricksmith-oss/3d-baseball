@@ -3,6 +3,7 @@ import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
 
+const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
 const WALL_TILE_WIDTH = WALL_PAD_WIDTH * 2
 const WALL_PAD_HEIGHT = 2.3
@@ -165,6 +166,34 @@ function makePatterns(ctx) {
   return { grass, grassBump, skin, skinBump, track, trackBump }
 }
 
+// Match bb_physics::Field::dirt_at. The 95 ft circle meets each foul
+// line at x = ±y, so y² + (y - rubber)² = dirt².
+export function infieldLayout({ base, rubber, dirt }) {
+  const foot = 0.3048
+  const end = (rubber + Math.sqrt(2 * dirt ** 2 - rubber ** 2)) / 2
+  return {
+    angle: Math.atan2(end - rubber, end),
+    pathHalf: 3 * foot,
+    // Coordinates along the first and third base lines, starting at home.
+    grassStart: 3 * foot,
+    firstBaseInset: 2 * foot,
+    grassEnd: base - 3 * foot,
+  }
+}
+
+// Use one outline for the turf paint, the ground opening and the detailed
+// dirt mesh. At first and third the diameter lies on the foul line.
+export function dirtRim(x, y, r) {
+  const start = x > 0 ? 8 : x < 0 ? 56 : 0
+  const count = x === 0 ? 64 : 33
+  const rim = []
+  for (let i = 0; i < count; i++) {
+    const angle = (start + i) * Math.PI / 32
+    rim.push(new T.Vector2(x + r * Math.cos(angle), y + r * Math.sin(angle)))
+  }
+  return rim
+}
+
 function turfTextures(p) {
   if (typeof document === 'undefined') return { map: null, bumpMap: null, roughnessMap: null }
   const mapCanvas = document.createElement('canvas')
@@ -187,14 +216,15 @@ function turfTextures(p) {
   const darkStripeRough = 'rgb(244,244,244)'
   const lightStripeRough = 'rgb(192,192,192)'
 
-  function circlePath(c, x, y, r) {
+  function patchPath(c, x, y, r) {
     c.beginPath()
-    c.arc(x, y, r, 0, Math.PI * 2)
+    for (const point of dirtRim(x, y, r)) c.lineTo(point.x, point.y)
+    c.closePath()
   }
 
-  function circle(c, x, y, r, color) {
+  function fillPatch(c, x, y, r, color) {
     c.fillStyle = color
-    circlePath(c, x, y, r)
+    patchPath(c, x, y, r)
     c.fill()
   }
 
@@ -268,20 +298,24 @@ function turfTextures(p) {
   stampPattern(bctx, patterns.grassBump, 9, 0.55)
 
   const d = p.base / Math.SQRT2
-  const half = p.base / 2 - 0.9
+  const { angle, pathHalf, grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
+  const offset = pathHalf / Math.SQRT2
 
   function skinPath(c) {
     c.beginPath()
-    c.moveTo(0, -2)
-    c.lineTo(d + 2, d)
-    c.arc(0, p.rubber, p.dirt, 0.56, Math.PI - 0.56)
-    c.lineTo(-d - 2, d)
+    c.moveTo(0, -2 * offset)
+    c.lineTo(d + offset, d - offset)
+    // Return to the chalk at the bag.
+    c.lineTo(d, d)
+    c.arc(0, p.rubber, p.dirt, angle, Math.PI - angle)
+    c.lineTo(-d, d)
+    c.lineTo(-d - offset, d - offset)
     c.closePath()
   }
 
   function turfLipStroke(c, x, y, r, mode = 'map') {
     c.save()
-    circlePath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
+    patchPath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
     c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
     c.lineWidth = mode === 'bump' ? 0.36 : 0.32
     c.stroke()
@@ -308,8 +342,8 @@ function turfTextures(p) {
   }
   turfLipStroke(ctx, 0, 2 * d, p.cut, 'map')
   turfLipStroke(bctx, 0, 2 * d, p.cut, 'bump')
-  turfLipStroke(ctx, 0, 0.216, p.homeRadius, 'map')
-  turfLipStroke(bctx, 0, 0.216, p.homeRadius, 'bump')
+  turfLipStroke(ctx, 0, HOME_CENTER_Y, p.homeRadius, 'map')
+  turfLipStroke(bctx, 0, HOME_CENTER_Y, p.homeRadius, 'bump')
 
   // Fill infield skin across albedo, roughness, and bump.
   for (const [c, fill] of [
@@ -425,10 +459,9 @@ function turfTextures(p) {
   // Infield grass diamond with tighter checkerboard stripes and crisp edge lip.
   function diamondPath(c) {
     c.save()
-    c.translate(0, d)
     c.rotate(Math.PI / 4)
     c.beginPath()
-    c.rect(-half, -half, half * 2, half * 2)
+    c.rect(grassStart, firstBaseInset, grassEnd - grassStart, grassEnd - firstBaseInset)
     c.restore()
   }
   diamondPath(ctx)
@@ -478,16 +511,16 @@ function turfTextures(p) {
     c.restore()
   }
 
-  // Paint plain clay rims over the circular cutouts so dirt disks blend seamlessly into clay.
-  function cutCircle(x, y, r) {
-    circle(ctx, x, y, r, dirt)
-    circle(rctx, x, y, r, clayRough)
-    circle(bctx, x, y, r, 'rgb(128,128,128)')
+  // Match the clay at the edge of each detailed patch.
+  function cutPatch(x, y, r) {
+    fillPatch(ctx, x, y, r, dirt)
+    fillPatch(rctx, x, y, r, clayRough)
+    fillPatch(bctx, x, y, r, 'rgb(128,128,128)')
   }
-  for (const x of [-d, d]) cutCircle(x, d, p.cut)
-  cutCircle(0, 2 * d, p.cut)
-  cutCircle(0, 0.216, p.homeRadius)
-  cutCircle(0, p.mound, p.moundRadius)
+  for (const x of [-d, d]) cutPatch(x, d, p.cut)
+  cutPatch(0, 2 * d, p.cut)
+  cutPatch(0, HOME_CENTER_Y, p.homeRadius)
+  cutPatch(0, p.mound, p.moundRadius)
 
   // Warning track: coarse crushed cinder with curved roller lanes & grass edge lip.
   function fencePath(c) {
@@ -1117,20 +1150,19 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
     new T.Vector2(100, -30),
   ])
   function patch(x, y, radius, maps) {
-    const circle = new T.CircleGeometry(radius, 64).translate(x, y, 0)
-    const vertices = circle.getAttribute('position')
-    const rim = []
-    // Skip the centre and the repeated first point.
-    for (let i = 1; i < vertices.count - 1; i++)
-      rim.push(new T.Vector2(vertices.getX(i), vertices.getY(i)))
+    const rim = dirtRim(x, y, radius)
     shape.holes.push(new T.Path(rim))
+    const geometry = new T.ShapeGeometry(new T.Shape(rim))
+    const uv = geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, 0.5 + (uv.getX(i) - x) / (2 * radius), 0.5 + (uv.getY(i) - y) / (2 * radius))
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
     detail.repeat.setScalar(2 * radius * repeats)
     const disk = stdMesh(
       parent,
-      circle,
+      geometry,
       {
         color: 'white',
         map: maps.map,
@@ -1148,7 +1180,7 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
     )
     disk.receiveShadow = true
   }
-  patch(0, 0.216, p.homeRadius, dirtMaps('home', p.homeRadius))
+  patch(0, HOME_CENTER_Y, p.homeRadius, dirtMaps('home', p.homeRadius))
   patch(0, p.mound, p.moundRadius, dirtMaps('mound', p.moundRadius, p.rubber - p.mound))
   const scuffs = dirtMaps('base', p.cut)
   for (const [x, y] of bases) patch(x, y, p.cut, scuffs)

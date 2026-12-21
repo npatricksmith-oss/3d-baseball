@@ -27,7 +27,7 @@ test('each of the 30 home clubs has its own city, and other parks have none', ()
 })
 
 // The score box in the top-left corner, from style.css: its margin,
-// padding, widest size and font. Five lines covers a wrapped last play.
+// padding, widest size and font. Allow a wrapped last play and the weather row.
 function scoreBox(width) {
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
   const rule = css.match(/\n#scoreboard \{([^}]*)\}/)[1]
@@ -45,7 +45,7 @@ function scoreBox(width) {
     left: margin,
     top: margin,
     right: margin + Math.min(maxWidth, (maxVw / 100) * width),
-    bottom: margin + 2 * padY + 5 * lineHeight * font,
+    bottom: margin + 2 * padY + 5 * lineHeight * font + 25 + 6,
   }
 }
 

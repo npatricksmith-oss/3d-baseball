@@ -1,5 +1,5 @@
 //! Export an exhibition from the same BBTL timelines consumed by the native client.
-use bb_game::{game::Game, park, timeline};
+use bb_game::{game::Game, park, timeline, weather::Conditions};
 use bb_schema::tl;
 use serde_json::{Value, json};
 use std::{error::Error, fs, io::Write};
@@ -26,7 +26,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         park::REFERENCE
     };
-    let mut game = Game::with_park(seed, true, &Default::default(), Default::default(), index);
+    let weather = if args.next_if(|a| a == "--weather-seed").is_some() {
+        let seed = args.next().ok_or("missing weather seed")?.parse::<u64>()?;
+        // Midsummer, using Boston's climate for the reference park (docs/hud.md).
+        let climate = if index == park::REFERENCE { 0 } else { index };
+        Conditions::seeded(seed, climate, 110)
+    } else {
+        Conditions::default()
+    };
+    let mut game = Game::with_park(seed, true, &Default::default(), weather, index);
     let plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -40,7 +48,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected SEED [--park ID] [--inning N [top|bottom|both] | --whole-game]".into(),
+                "expected SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
+                    .into(),
             );
         }
     };
@@ -54,6 +63,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         fs::write("public/replay.json", replay)?;
     }
     Ok(())
+}
+
+#[test]
+fn exports_game_weather_including_calm_and_rain() {
+    for weather in [
+        Conditions::default(),
+        Conditions {
+            temp_f: 63,
+            wind_mph: 12,
+            toward_deg: 225,
+            rain: true,
+            ..Default::default()
+        },
+    ] {
+        let game = Game::with_weather(1, true, &Default::default(), weather);
+        let p = export::park(&game);
+        assert_eq!(p["weather"]["tempF"], weather.temp_f);
+        assert_eq!(p["weather"]["windMph"], weather.wind_mph);
+        assert_eq!(p["weather"]["towardDeg"], weather.toward_deg);
+        assert_eq!(p["weather"]["rain"], weather.rain);
+    }
 }
 
 #[test]

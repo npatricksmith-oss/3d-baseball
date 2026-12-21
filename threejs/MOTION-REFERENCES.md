@@ -115,6 +115,15 @@ puts a standing runner straight into a jog, as on a walk-in after a hit
 batter or the trot after a home run, no push from the ground could
 explain it and the stride does not pretend to make one.
 
+A runner getting up from a dive back to first steps onto the bag. That
+foot is set down on top of the bag from above, and the other foot stays
+up while it swings in beside the bag and then comes straight down. Aimed
+at the dirt under the bag, the first foot came in below the bag's top and
+through its side, and the fit to the bag snapped it up 9 mm in a single
+frame. That showed once leads started behind the baseline (#422) and the
+dive came at the bag from a new direction: the shoe check failed on
+pickoffs in games 7, 15, 23, 30 and 35.
+
 ## Running at full speed and out of the box
 
 On 2026-12-20 the owner watched the running again and said three things:
@@ -193,6 +202,18 @@ first steps stay low, with the foot coming up toward the seat only as he
 gathers speed. Judge this from a camera that stays put. A camera that
 follows him hides how far he has travelled, and any run then looks like
 running on the spot.
+
+A follow-up pass on 2026-12-20 smoothed the swing-finish into the first
+ten steps alongside the simulator's slower, momentum-building runner
+starts. The bat-release arc now uses a normalised Bezier midpoint and
+hands off to running arms over a longer window while chest unwind eases
+steadily out of the follow-through. Rather than dropping deeply at the
+hips and folding forward over a level belt, the pelvis now pitches
+forward with the torso during acceleration (`hipPitch`), torso lean
+builds smoothly without waist folding, opposite-arm drive engages on the
+first steps out of the box, and the crossover step times off ground
+covered (`0.32 m`) with a calmer initial launch cadence so the opening
+steps open cleanly into the full sprint stride.
 
 The owner flagged a left-handed hitter on a hit whose legs passed
 through each other (play report #114). It was every left-handed hitter
@@ -300,6 +321,30 @@ Awarded bases).
 The bat still disappears when its recorded track ends, a moment after the
 pitch is caught, so on a walk his hands let go of a bat that is no longer
 drawn (the bat-drop item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
+
+## A swing he starts and holds up
+
+About once every other game a hitter starts his swing and stops it. The
+game brakes his bat before the moment the swing was timed to meet the
+ball, and the bat's recorded track ends there, 0.04 to 0.09 s after the
+swing began. The viewer used to play this as a full swing. When the pitch
+was ball four the hitter spun through a finish, flung the bat aside as if
+he had hit the ball and ran a first step on the spot, and one shoe went
+through his other heel (game 13, [#419](https://github.com/npatricksmith-oss/3d-baseball/issues/419)).
+
+A hitter who holds up has strode, and his hips have begun to open with
+his hands still back. He holds that while the pitch goes by. Then he
+brings the bat back the way it came, steps back with his front foot just
+clear of the dirt, and is in his stance again about 0.6 s after the bat
+stopped. If he stays at the plate he waits there with the bat up. The
+game sends a hitter to first on ball four 0.7 s or more after the bat
+stopped, and from his stance he then does what any hitter given first
+base does (the section above): hands down, the bat tossed toward his
+dugout, a walking first step and an upright jog.
+
+No film was used for this one. The way back is the recorded start of
+the swing run in reverse, so the hands, hips and front foot return
+together and nothing has to be invented for the bat.
 
 ## Pitching delivery
 
