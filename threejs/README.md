@@ -552,7 +552,11 @@ the report are in metres, with one micrometre allowed for rounding.
 ### Outfield scenery
 
 The viewer paints the recorded park name in right field and fictional sponsor
-signs down both lines. Older recordings without a park name omit that panel.
+signs down both lines. Each club’s signs draw on the real neighbourhoods,
+landmarks and trades around its skyline. For example, New York’s Harlem Yard
+features Bronx Bagels while Bridgeview features Red Hook Cargo. Cedar Hollow
+and recordings without a known park ID use Foxglove Mill and Pine & Post.
+Older recordings without a park name omit the name panel.
 The central 60 metres stay free of lettering, with lower trees and hills
 behind centre field to keep the pitch visible. Taller groves rise above the
 stands toward the foul lines, varying in height from 15 to 26 metres.

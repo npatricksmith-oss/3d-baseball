@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { skylineCities } from './skyline.js'
 import {
   baseGeometry,
   baseTextures,
@@ -331,4 +332,21 @@ test('park lettering clears the centre sightline and stays below sloping rails',
     }
   }
   assert.equal(parkSigns({ fence, height: 3 }).length, 2)
+})
+
+test('each skyline has its own pair of local sponsors, with fictional signs for older parks', () => {
+  const fence = Array.from({ length: 141 }, (_, i) => [i - 70, 110])
+  const sponsors = id => parkSigns({ id, fence, height: 3 }).map(sign => sign.label)
+  const fallback = sponsors(255)
+  assert.deepEqual(sponsors(undefined), fallback)
+  assert.deepEqual(sponsors(-1), fallback)
+  const labels = new Set(fallback)
+  for (let id = 0; id < skylineCities; id++) {
+    const pair = sponsors(id)
+    assert.equal(pair.length, 2)
+    for (const label of pair) {
+      assert.ok(label.trim() && !labels.has(label), label)
+      labels.add(label)
+    }
+  }
 })

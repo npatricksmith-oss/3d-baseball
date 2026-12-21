@@ -812,13 +812,50 @@ export function fenceMaterials() {
   return [wallMat, railMat]
 }
 
+// Invented sponsors rooted in the neighbourhoods and landmarks in
+// docs/research/city-skylines. Same park ID order as skyline.js.
+const localSponsors = [
+  ['Back Bay Bakes', 'Fenway Press'], // Boston
+  ['Harlem River Ink', 'Bronx Bagels'], // New York Skyliners
+  ['Toronto Island Ice', 'Spadina Tea'], // Toronto
+  ['Locust Point Rope', 'Patapsco Crab'], // Baltimore
+  ['Davis Isles Sail', 'Ybor Roast'], // Tampa
+  ['Bridgeport Iron', 'South Side Pie'], // Chicago Smokestacks
+  ['Cuyahoga Steel', 'Erie Perch'], // Cleveland
+  ['Motor City Gear', 'Elmwood Ink'], // Detroit
+  ['KC Stockyard BBQ', 'Kaw River Hay'], // Kansas City
+  ['North Loop Flour', 'Mill City Rye'], // Minneapolis
+  ['Anaheim Citrus', 'Santa Ana Ice'], // Anaheim
+  ['EaDo Freight', 'Bayou City Gas'], // Houston
+  ['Trinity Groves Co.', 'Dallas Denim'], // Dallas
+  ['SoDo Coffee', 'Puget Sails'], // Seattle
+  ['Jack London Wharf', 'East Bay Oak'], // Oakland
+  ['Broad St. Pretzels', 'Philly Hoagies'], // Philadelphia
+  ['Red Hook Cargo', 'Brooklyn Rye'], // New York Empires
+  ['Grant Park Peaches', 'ATL Rail'], // Atlanta
+  ['Anacostia Oars', 'Potomac Ink'], // Washington
+  ['Little Havana Café', 'Biscayne Dive'], // Miami
+  ['Lincoln Park Pies', 'North Ave Sail'], // Chicago Gales
+  ['Queen City Chili', 'Ohio River Tow'], // Cincinnati
+  ['Allegheny Iron', 'Steel City Ink'], // Pittsburgh
+  ['Soulard Spice', 'Arch City Brick'], // St. Louis
+  ['Bay View Curds', 'MKE Malt'], // Milwaukee
+  ['Bunker Hill Film', 'LA Sunset Ink'], // Los Angeles
+  ['Camelback Citrus', 'Papago Clay'], // Phoenix
+  ['Five Points Jazz', 'Mile High Ski'], // Denver
+  ['San Diego Sails', 'Coronado Surf'], // San Diego
+  ['China Basin Boats', 'SF Fog Roast'], // San Francisco
+]
+
 // Follow the recorded curve and leave the middle 60 metres unlettered.
-export function parkSigns({ name, fence, heights, height }) {
+export function parkSigns({ id, name, fence, heights, height }) {
+  const [leftSponsor, rightSponsor] = (Number.isInteger(id) && localSponsors[id]) ||
+    ['Foxglove Mill', 'Pine & Post']
   const signs = []
   for (const [left, right, label, color] of [
-    [-57, -44, 'FOXGLOVE MILL', '#823426'],
+    [-57, -44, leftSponsor, '#823426'],
     [30, 49, name, '#143449'],
-    [52, 63, 'PINE & POST', '#225343'],
+    [52, 63, rightSponsor, '#225343'],
   ]) {
     if (!label) continue
     const points = fence.map(([x, y], i) => ({ x, y, z: heights?.[i] ?? height }))
