@@ -268,6 +268,42 @@ test('the first baseman does not screen the runner taking his lead', (t) => {
   t.diagnostic(checked + ' frames with a lone runner at first')
 })
 
+// Nathan, 2026-12-21: a longer lens from a few feet higher, tilted down so
+// the frame holds the infield from third to first base and ends past second.
+test('Action cam pitch view fits the infield bags and leaves out the outfield', () => {
+  let checked = 0
+  for (const { plays, park } of sample) {
+    const d = park.base / Math.SQRT2
+    const backY = Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+    const cf = Math.max(...park.fence.map(([, y]) => y))
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      for (const aspect of [16 / 9, 2.5, 2.9]) {
+        const frame = framing(play, 0, shotAt('action', 0, timing, events, play), aspect, events, {
+          base: park.base,
+          park,
+        })
+        checked++
+        assert.ok(frame.fov < 50, `fov ${frame.fov} is as wide as the old lens`)
+        assert.ok(frame.position.z > 3, 'camera is raised above the old 2 m')
+        assert.ok(frame.position.y > backY + 1, 'camera stays in front of the backstop')
+        const camera = makeCamera(frame, aspect)
+        for (const bag of [new Vector3(d, d, 0), new Vector3(-d, d, 0)]) {
+          const p = bag.project(camera)
+          assert.ok(Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98, `corner bag at ${p.toArray()}`)
+        }
+        const second = new Vector3(0, 2 * d, 0).project(camera)
+        assert.ok(second.y > 0.3 && second.y < 0.95, `second base at ${second.y}`)
+        // The view tilts down: the center-field wall is at or past the top edge.
+        const wall = new Vector3(0, cf, 0).project(camera).y
+        assert.ok(wall > 0.85, `wall at ${wall} aspect ${aspect} fov ${frame.fov}`)
+        assert.ok(pitchDegrees(frame) < -10, 'camera tilts down at the infield')
+      }
+    }
+  }
+  assert.ok(checked > 0, 'need plays to check')
+})
+
 test('Action cam starts slightly above behind catcher, glides smoothly, and zooms closer on fly catches than on hits', (t) => {
   const flyDistances = []
   const hitDistances = []

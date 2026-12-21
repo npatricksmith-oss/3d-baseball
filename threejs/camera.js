@@ -437,13 +437,27 @@ export function panLimit(bearing) {
   return Math.sign(bearing) * (PAN_KNEE + room * Math.tanh((a - PAN_KNEE) / room))
 }
 
-// Starting behind-the-catcher slightly-above vantage for Action cam.
-function actionStartFrame(side, fit) {
-  return {
-    position: new V(-0.18 * side, -4.45 * fit, 2.02),
-    target: new V(0.14 * side, 18.0, 2.15),
-    fov: 50,
-  }
+// Action cam before contact: a raised, longer lens from behind home plate.
+// The lens is only as wide as needed for both corner bags to fit across the
+// frame, and the view tilts down so second base sits near the top edge and the
+// outfield stays out of the picture. The camera always stays in front of the
+// backstop.
+const ACTION_HEIGHT = 4.0
+const ACTION_BACK = 12
+const ACTION_SECOND_BASE_ROW = 0.74
+
+function actionStartFrame(side, aspect, { base, backY }) {
+  const d = base / Math.SQRT2
+  const y = Math.max(-ACTION_BACK, backY + 1.6)
+  const position = new V(-0.3 * side, y, ACTION_HEIGHT)
+  // Half-width tangent that puts first and third base at 90% of the frame.
+  const across = d / (d - y) / 0.9
+  const fov = clamp((2 * Math.atan(across / aspect) * 180) / Math.PI, 24, 62)
+  const half = (fov * Math.PI) / 360
+  const second = Math.atan2(ACTION_HEIGHT, 2 * d - y)
+  const pitch = second + Math.atan(ACTION_SECOND_BASE_ROW * Math.tan(half))
+  const target = new V(0, y + 30 * Math.cos(pitch), ACTION_HEIGHT - 30 * Math.sin(pitch))
+  return { position, target, fov }
 }
 
 // Compute camera framing (position, target, fov) in simulation coordinates (+X RF, +Y CF, +Z up).
@@ -667,7 +681,7 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
 
   // --- 2. Action cam: behind catcher slightly above -> smooth dynamic field follow ---
   if (mode === 'action-pitch' || mode === 'action') {
-    const start = actionStartFrame(side, fit)
+    const start = actionStartFrame(side, aspect, metrics)
     if (mode === 'action-pitch' || !play.ball?.length) return start
 
     const analysis = analyzePlay(play, events)

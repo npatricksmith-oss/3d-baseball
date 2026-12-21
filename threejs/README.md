@@ -57,7 +57,7 @@ has loaded.
     starting base. The inset moves to the lower right on narrow screens and
     disappears when Broadcast cuts away from the pitch. Pickoffs go straight
     to the base camera.
-  - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
+  - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
 
@@ -125,9 +125,11 @@ The viewer picks it from the exhibition's park number (`--park`). League Hub
 games are still drawn in the exhibition's park and city until each club's own
 park is drawn (#266). Cedar Hollow and older recordings have none.
 The city is drawn first through a long lens that matches the camera, then
-the park over it. Seen from behind home, no landmark goes behind the score
-box at the owner's usual window sizes; `node --test skyline.test.js` checks
-that for every city. See [City skylines](../docs/park-visuals.md#city-skylines).
+the park over it. Seen from behind home at eye level, no landmark goes behind
+the score box at the owner's usual window sizes; `node --test skyline.test.js`
+checks that for every city from a fixed low camera behind the catcher. The
+Action cam now tilts down at the infield during the pitch, so it shows little
+or none of the city until it follows a ball into the outfield. See [City skylines](../docs/park-visuals.md#city-skylines).
 
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.

@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as T from 'three'
-import { framing } from './camera.js'
 import { cityElements, kindOf, skylineCities, skylineGeometry } from './skyline.js'
 
 const clubs = [...Array(skylineCities).keys()]
@@ -55,13 +54,17 @@ function scoreBox(width) {
 // bar above it and the controls below (217 px together).
 const pages = [[1280, 690], [1280, 800], [1720, 1330], [3440, 1330], [1920, 1080], [1366, 768]]
 
+// A level eye-height look out from just behind the catcher: the old Action
+// cam pitch view, which the city layouts were tuned for. The Action cam now
+// tilts down at the infield (Nathan, 2026-12-21), so it no longer shows the
+// city during the pitch, but a look out from behind home still must not put
+// a landmark behind the score box.
 function behindHome(width, height, side) {
-  const play = { batter: 1, actors: [{ id: 1, track: [[0, [side * 0.6, 0, 0]]] }], bat: [] }
-  const { position, target, fov } = framing(play, 0, { mode: 'action' }, width / height, [])
-  const camera = new T.PerspectiveCamera(fov, width / height, 1, 1e5)
+  const fit = Math.max(1, 1.28 / (width / height))
+  const camera = new T.PerspectiveCamera(50, width / height, 1, 1e5)
   camera.up.set(0, 0, 1)
-  camera.position.copy(position)
-  camera.lookAt(target)
+  camera.position.set(-0.18 * side, -4.45 * fit, 2.02)
+  camera.lookAt(0.14 * side, 18, 2.15)
   camera.updateMatrixWorld()
   return camera
 }
