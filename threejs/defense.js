@@ -348,16 +348,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const squat = role === 2 ? ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2 : 0
   const rock = catcher && (1 - ease(t, -0.85, -0.12)) *
     Math.sin((3.6 + 0.4 * squat) * t + squat + (play.index ?? 0) * 1.7)
-  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured } =
-    phases(event, t)
-  // The replay stores a held ball at belt height on the route. After
-  // the gather, fieldingAt carries it in the closed glove instead.
-  const hold = secured * (1 - returning)
-  const jog = ease(speed, 1.55, 2.65)
+  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured } = phases(
+    event,
+    t,
+  )
   // A running leap, unlike a jump off the bag, can draw the lead
   // knee up and leave the other cleat trailing under the hips.
   const jump = event && !event.bag ? ease(event.height / style.stature, 2.3, 2.56) : 0
   const leap = high * jump
+  // The replay stores a held ball at belt height on the route. After
+  // the gather, fieldingAt carries it in the closed glove instead.
+  const hold = secured * (1 - returning)
+  const jog = ease(speed, 1.55, 2.65)
   // Present the web before a chest-high throw or fly arrives. The
   // empty hand comes up later. Leave dives, stretches, grounders,
   // tags and the catcher at the plate on their own contact solves.
