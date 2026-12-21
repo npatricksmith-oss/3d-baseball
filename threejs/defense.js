@@ -18,7 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
-import { divingStop, diveStep, diveBack, feetFirst } from './field-slide.js'
+import { divingStop, diveStep, diveBack, feetFirst, slideIn } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -203,6 +203,13 @@ export function playerPose(play, actor, t, contact, events, base) {
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
   if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
+  // A slide into second or third on a ball in play. A runner forced out on
+  // the pivot is drawn by that slide alone.
+  if (play.pivotSlide?.runner !== actor.id) {
+    for (const slide of play.slides ?? []) {
+      if (slide.runner === actor.id) feetFirst(pose, actor, slideIn(actor, slide), t, profile(actor))
+    }
+  }
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose

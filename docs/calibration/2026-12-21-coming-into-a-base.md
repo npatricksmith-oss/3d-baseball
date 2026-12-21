@@ -1,0 +1,129 @@
+# Coming into second and third: brake or slide (issue #119)
+
+## What was wrong
+
+A runner who meant to stop at second or third ran onto the bag at full speed
+and was still from the next tick: about 8 m/s to rest in 1/60 s. He took his
+look for the next base on the bag, so he had to arrive at speed to keep that
+choice. His time of arrival was that of a man who runs through the base.
+
+In 30 whole games (seeds 1–30) on main `ed04ae48`, runner tracks lost speed
+faster than 12 m/s² between two 0.1 s samples 454 times at second and 248
+times at third. The simulation made no slide on a ball in play.
+
+## What changed
+
+The model is in [agent-models §6.2](../agent-models.md), "Coming into a base".
+In short:
+
+- **Nothing on him.** He brakes onto the bag on his feet and steps on it at
+  walking speed. He touches about 0.9 s later than before.
+- **A play may be made on him, or he may yet go on.** He keeps his speed and
+  takes his look 0.42 s short of the bag. If he stays, he slides feet first.
+  His foot touches about 0.02 s later than a run through, and he is up 0.6 s
+  after his body stops on the bag.
+- **Ball still in the air.** No play can be made on him yet. If he would not
+  go on, or the runner ahead has not cleared the next base, he brakes in. He
+  does not slide on a foul fly, a pop out or a home run.
+
+A steal, a pickoff return, a dive back, first base and home keep their models.
+
+## Numbers
+
+All runs use the locked release build. "Before" is main `ed04ae48` (its sim
+code is the same as `ca247752`). The second value in brackets is the second
+seed set.
+
+**The two 300-game sets** (`sim-cli games --n 300`, `--seed 0` [`--seed 1000`]):
+
+| Measure | Before | After |
+|:---|:---|:---|
+| Runs per team-game | 3.54 [3.42] | 3.59 [3.29] |
+| PA per team-game | 37.9 [38.1] | 38.2 [37.8] |
+| Pitches per game | 280 [280] | 282 [279] |
+| K% | 19.0% [19.5%] | 19.1% [19.4%] |
+| BB% | 11.9% [12.0%] | 11.9% [12.1%] |
+| HR/PA | 2.44% [2.33%] | 2.45% [2.26%] |
+| Reached on BIP | 28.2% [28.0%] | 28.5% [27.9%] |
+| GB hit / FC / 2+ outs | .237 / .055 / .071 [.226 / .058 / .072] | .239 / .055 / .072 [.227 / .060 / .072] |
+| LD / FB / PU hit | .608 / .067 / .001 [.616 / .075 / .000] | .609 / .069 / .001 [.610 / .074 / .000] |
+| SB / CS | 407 / 88 [393 / 96] | 406 / 89 [389 / 99] |
+| Extra-inning games / walk-offs | 35 / 33 [39 / 26] | 36 / 31 [38 / 28] |
+| Rules warnings | 0 [0] | 0 [0] |
+
+Runs moved up in one set and down in the other. The two sets differ from
+each other by 0.1–0.2 runs, so this is not a clear effect either way.
+
+**Extra bases** (`--example extra_base_rates 300 <first seed>`, first seeds 0
+[1,000,003,000]; chances, taken, thrown out):
+
+| Chance | Before | After |
+|:---|:---|:---|
+| First to third on a single | 1062, 281, 28 = 26.5% [1022, 251, 19 = 24.6%] | 1111, 222, 23 = 20.0% [1017, 178, 21 = 17.5%] |
+| Second to home on a single | 624, 365, 6 = 58.5% [619, 355, 11 = 57.4%] | 653, 387, 4 = 59.3% [629, 347, 7 = 55.2%] |
+| First to home on a double | 231, 84, 1 = 36.4% [216, 52, 0 = 24.1%] | 229, 72, 1 = 31.4% [205, 37, 2 = 18.0%] |
+
+**This is the cost.** First to third on a single falls by about 7 points, and
+it was already under MLB (about 28%). First to home on a double falls by
+about 5 points. Second to home does not change. Outs on the bases do not
+change (hits, seed 0: batter tagged out 43 → 37, other runners 35 → 28).
+
+The cause: he can no longer decide on the bag at full speed. He commits about
+0.4 s earlier with a less sure read, and a runner who stops must start again
+from rest.
+
+**Times** (`--example base_times 300 0`, mean seconds from contact):
+
+| Run | Before | After |
+|:---|:---|:---|
+| Batter to second on a double | 8.57 | 8.91 |
+| First to second (stays) on a single | 3.71 | 4.04 |
+| First to third on a single | 7.35 | 7.95 |
+| Second to home on a single | 7.15 | 7.17 |
+| Batter to first on a single | 4.53 | 4.53 |
+
+**Stops and slides in 30 whole games** (seeds 1–30, the same measure as
+above): hard stops at second 454 → 77, at third 248 → 10. Slides: 0 → 252
+(8.4 a game). The 87 hard stops left at second and third are:
+
+- 50 steals (and bases taken on defensive indifference);
+- 23 runners going back to a base at a run, which this change does not touch;
+- 11 losses of speed on the turn at third with no stop;
+- 2 runners who eased in, saw a throw, hurried, and stepped on the bag at
+  less than slide speed (5 m/s);
+- 1 runner stopped by the home-run call before his trot.
+
+Of the 252 slides, the ball was within 4 m of the bag by the touch in 45,
+within 1 s after it in 3, later in 12 and never in 192. Most of the 192 are
+runners forced to the next base on an infield ball that is thrown somewhere
+else. A real runner also slides there when a force is possible. No slide is
+left on a foul ball, a pop out or a home run. Before the rule for a ball
+still in the air there were 46 of those in the same 30 games.
+
+## Versions I measured and did not keep
+
+First to third on a single in the seed-0 probe (before: 281 of 1062 taken,
+28 out):
+
+| Version | Taken | Out |
+|:---|:---|:---|
+| One look at the braking point (6.7 m out), no second look | 212 of 1110 | 22 |
+| The same, with a second look when he has braked to turning speed | 232 of 1078 | 41 |
+| He watches the ball all through his braking and can change his mind | 242 of 1094 | 64 |
+| **Kept:** he looks 0.42 s out, then stays or goes | 222 of 1111 | 23 |
+
+The versions that keep more extra bases do it with late changes of mind, and
+those put many more runners out.
+
+## What is open
+
+- **A turn past second and third.** A real runner with a ball in the
+  outfield rounds the bag by a few steps, reads the play and comes back. The
+  simulation has this turn at first base only. Built for second and third, it
+  would give back the late look without the dead stop, and most of the lost
+  extra bases with it.
+- **Or re-fit the go thresholds** for first to third to the MLB rate.
+- A steal still ends with a stop on the bag (its slide is drawn by the
+  viewer). A runner going back to his base at a run still stops dead on it.
+- A runner who eases in and then sees a throw can slide late, a step from
+  the bag. This is rare (2 of 327 slides in an earlier count).

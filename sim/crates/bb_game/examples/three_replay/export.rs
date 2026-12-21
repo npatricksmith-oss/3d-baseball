@@ -97,6 +97,21 @@ pub fn replay(
     })
 }
 
+/// Runners' slides into second or third on a live play: when each left his feet, touched
+/// the bag with his foot, came to a stop and was up again. A slide cut short by an out or
+/// the end of the play has no touch.
+pub fn slides(step: &PitchStep) -> Value {
+    step.viz
+        .runner_slides
+        .iter()
+        .map(|s| {
+            json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
+                "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
+                "end": s.t_end as f32, "up": s.t_up as f32})
+        })
+        .collect()
+}
+
 pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
     // The timeline's possession markers come from these same lists. Join
     // base touches and tags before rounding the simulation clock to timeline seconds.

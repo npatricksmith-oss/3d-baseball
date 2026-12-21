@@ -7,6 +7,7 @@ import { fitToBase } from './motion.js'
 import { coachBox, coachPose, signAt, thirdCoach } from './third-coach.js'
 import { review } from './review.js'
 import { inning } from './inning-fixture.js'
+import { wholeGame } from './replay-fixtures.js'
 import { poseAt } from './tracks.js'
 
 const base = 27.432
@@ -94,11 +95,85 @@ test('close force follow-through stays low, plants the leading heel and recovers
   assert.ok(checked)
 })
 
+// Issue #119: a runner who stays at second or third on a close play slides
+// in. The export gives the slide (play.slides); the viewer puts him down.
+test('a runner sliding into second or third goes down feet first, facing the bag, and is up on time', () => {
+  let checked = 0
+  const bags = { 2: new V(0, 2 * d, 0), 3: new V(-d, d, 0) }
+  const from = { 2: new V(d, d, 0), 3: new V(0, 2 * d, 0) }
+  for (const baseNo of [2, 3]) {
+    const bag = bags[baseNo]
+    const dir = bag.clone().sub(from[baseNo]).normalize()
+    // Running at 8 m/s, off his feet 3.4 m out, body on the bag 0.5 s later.
+    const [start, at, end, up] = [3, 3.43, 3.5, 4.1]
+    const track = [[0, from[baseNo].toArray(), 0]]
+    for (let i = 0; i <= 10; i++) {
+      const u = i / 10
+      const left = 3.4 * (1 - u) ** 1.5
+      track.push([start + (end - start) * u, bag.clone().addScaledVector(dir, -left).toArray(), 0])
+    }
+    track.push([end + 3, bag.toArray(), 0])
+    const runner = { id: 3, fielding: false, track }
+    const play = { ball: [[0, [0, 0, 0], [0, 0, 0]]], duration: end + 3, actors: [runner] }
+    const pose = (t) => playerPose(play, runner, t, 0.3, [], base)
+    const [running, standing] = [pose(start - 0.5), pose(up + 0.4)]
+    play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
+    assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
+    assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    const touch = pose(at)
+    assert.ok(touch.pelvis.z < 0.3, `seat ${touch.pelvis.z.toFixed(2)} m up at the touch`)
+    // His seat trails on the side he came from, and his leading foot is at the bag.
+    assert.ok(touch.pelvis.clone().sub(bag).dot(dir) < -0.6)
+    for (const leg of touch.legs) fitToBase(leg, base)
+    assert.ok(touch.legs.some(({ ankle }) => ankle.clone().setZ(0).distanceTo(bag) < 0.15),
+      'the leading foot is on the bag at the touch')
+    const down = pose(end)
+    assert.ok(down.pelvis.z < 0.3 && down.pelvis.clone().sub(bag).dot(dir) < -0.6)
+    checked++
+  }
+  assert.ok(checked)
+})
+
+// Found by what happens in them: every slide in these whole games.
+test('every exported slide is drawn low at its touch and names a runner on his way to that base', () => {
+  let slides = 0
+  let touched = 0
+  let stopped = 0
+  const bags = { 2: new V(0, 2 * d, 0), 3: new V(-d, d, 0) }
+  for (const seed of [1, 2]) {
+    for (const play of wholeGame(seed).plays) {
+      for (const slide of play.slides ?? []) {
+        slides++
+        const runner = play.actors.find((a) => !a.fielding && a.id === slide.runner)
+        assert.ok(runner, 'the slide names a runner in the play')
+        assert.ok(bags[slide.base], `a slide into base ${slide.base}`)
+        assert.ok(slide.start < slide.end && Math.abs(slide.up - slide.end - 0.6) < 1e-3)
+        if (slide.at == null) continue
+        touched++
+        assert.ok(slide.start < slide.at && slide.at <= slide.end + 1e-3)
+        const { timing, events } = review(play)
+        const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
+        assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
+        // The track has a sample every 0.1 s: he is at rest on the bag by the next one,
+        // unless the play ended (the third out elsewhere) with his foot on the bag.
+        if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue
+        stopped++
+        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(bags[slide.base]) < 0.05)
+      }
+    }
+  }
+  assert.ok(slides >= 5 && touched >= 5 && stopped >= 5,
+    `${slides} slides, ${touched} touched the bag, ${stopped} stopped on it`)
+})
+
 test('every exported sign identifies the runner and keeps his choice separate', () => {
   const signs = new Set()
   let overrides = 0
-  for (let seed = 0; seed < 5; seed++) {
-    for (const play of inning(seed)) {
+  // Whole games, as many as it takes to see both signs and a runner going
+  // against one: which games have them changes with the game.
+  for (let seed = 1; seed <= 12; seed++) {
+    if (seed > 2 && signs.size === 2 && overrides > 0) break
+    for (const play of wholeGame(seed).plays) {
       for (const sign of play.homeDecisions) {
         assert.deepEqual(Object.keys(sign).sort(), ['at', 'go', 'runner', 'runnerGo'])
         assert.ok(play.actors.some((a) => !a.fielding && a.id === sign.runner))

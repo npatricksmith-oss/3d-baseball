@@ -140,6 +140,7 @@ fn pitch_replay(
         &game.rosters,
         step.viz.pivot_slide,
     );
+    p["slides"] = slides(step);
     let name = |id| game.rosters.player(id).unwrap().full_name();
     let rec = &step.record;
     // The landing estimate in rec.call can be reversed on the field.
