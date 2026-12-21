@@ -371,14 +371,14 @@ function turfTextures(p) {
   for (const [c, fill] of [
     [ctx, dirt],
     [rctx, clayRough],
-    [bctx, 'rgb(122,122,122)'],
+    [bctx, 'rgb(128,128,128)'],
   ]) {
     skinPath(c)
     c.fillStyle = fill
     c.fill()
   }
 
-  // Detail strictly inside the infield skin: concentric rake arcs, moisture
+  // Detail strictly inside the infield skin: isotropic soil grit, moisture
   // variation, subtle worn basepaths, and ready-position infielder scuff spots.
   function decorateSkin(c, mode) {
     c.save()
@@ -388,21 +388,6 @@ function turfTextures(p) {
       stampPattern(c, patterns.skin, 12, 0.85)
     } else if (mode === 'bump') {
       stampPattern(c, patterns.skinBump, 9, 0.55)
-    }
-
-    // Concentric drag-rake arcs centered on the rubber.
-    for (let r = 18; r < p.dirt + 0.5; r += 0.78) {
-      c.beginPath()
-      c.arc(0, p.rubber, r, 0.25, Math.PI - 0.25)
-      if (mode === 'map') {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(78, 44, 32, 0.085)' : 'rgba(238, 198, 148, 0.085)'
-      } else if (mode === 'rough') {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(204,204,204,0.22)' : 'rgba(244,244,244,0.22)'
-      } else {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(84,84,84,0.34)' : 'rgba(176,176,176,0.34)'
-      }
-      c.lineWidth = 0.32
-      c.stroke()
     }
 
     // Moisture/loam blotches: damp darker clay is smoother, dry dusty patches rougher.
