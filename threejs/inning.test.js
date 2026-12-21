@@ -451,3 +451,49 @@ test('uncaught fouls stop the play even with a runner going or a recorded pickup
   assert.ok(runners, 'no runner going on a foul')
   assert.ok(pickups, 'no recorded pickup on a foul')
 })
+
+checkPlays('catchers shift over planted feet and set the mitt before release',
+  (play) => play.catches[0]?.receive, (play) => {
+    const { events } = review(play)
+    const { actor, at } = events[0]
+    const pose = (t) => playerPose(play, actor, t, at, events)
+    const set = pose(-0.12)
+    const offsets = []
+    for (let t = -2.4; t < -0.2; t += 0.1) {
+      const p = pose(t)
+      offsets.push(p.pelvis.x)
+      for (const [i, leg] of p.legs.entries())
+        assert.ok(leg.ankle.distanceTo(set.legs[i].ankle) < 0.001)
+    }
+    const travel = Math.max(...offsets) - Math.min(...offsets)
+    assert.ok(travel > 0.04 && travel < 0.09)
+    assert.ok(set.pelvis.distanceTo(pose(0).pelvis) < 0.001)
+    const pitch = ballAt(play.ball, at)
+    const mitt = set.arms[set.gloveArm].hand
+    if (Math.abs(pitch.x) > 0.12) assert.ok(mitt.x * Math.sign(pitch.x) > 0.04)
+    if (pitch.z < 0.8) assert.ok(mitt.z < set.neck.z - 0.12)
+    assert.deepEqual(pose(-0.12), set)
+  })
+
+checkPlays('catchers of the same build can crouch and load a throw differently', steal, (play) => {
+  const { events } = review(play)
+  const { actor, at, throwAt } = events[0]
+  function style(playerId) {
+    const player = { ...actor, playerId }
+    const event = { ...events[0], actor: player }
+    const pose = (t) => playerPose(play, player, t, at, event)
+    const stance = pose(-2.4)
+    const load = pose(throwAt - 0.142)
+    return {
+      height: stance.pelvis.z,
+      width: stance.legs[0].ankle.distanceTo(stance.legs[1].ankle),
+      hand: load.arms[1 - load.gloveArm].hand.z - load.neck.z,
+    }
+  }
+  // Profiles repeat every eight players. Compare the same body proportions.
+  const tall = style(5)
+  const deep = style(29)
+  assert.ok(tall.height > deep.height + 0.03)
+  assert.ok(tall.width < deep.width - 0.05)
+  assert.ok(tall.hand > deep.hand + 0.02)
+})
