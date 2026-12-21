@@ -358,12 +358,13 @@ function runnerAtBag(play, event) {
 }
 
 // Choose a shot purely from the play clock so forward/reverse seeks are identical.
-export function shotAt(view, t, timing, events, play) {
+export function shotAt(view, t, timing, events, play, sideChange = null) {
   const resolved = resolveView(view) ?? 'broadcast'
   if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
+  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: 0 }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
@@ -492,6 +493,14 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     position.set(PITCH_CAM.x * side, PITCH_CAM.y, PITCH_CAM.z)
     target.set(PITCH_AIM.x * side, PITCH_AIM.y, PITCH_AIM.z)
     fov = PITCH_FOV * fit
+    return { position, target, fov }
+  }
+
+  // --- 1A'. Broadcast: Half-inning side-change wide infield view ---
+  if (mode === 'broadcast-change') {
+    position.set(0, metrics.backY - 8.5, 16.5)
+    target.set(0, 14.0, 0.5)
+    fov = clamp(46 * fit, 36, 62)
     return { position, target, fov }
   }
 

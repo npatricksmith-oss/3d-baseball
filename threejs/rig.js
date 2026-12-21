@@ -169,7 +169,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   const style = profile(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
-  const hitter = !actor.fielding && !actor.umpire
+  const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
   const rig = new Group()
   world.add(rig)
   rig.scale.x = mirror
@@ -189,6 +189,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
       ? fieldMitt(rig, style.team)
       : mitt(rig, catcher, style.team)
   const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror)
+  if (actor.bench || actor.manager) {
+    // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
+    rig.traverse((obj) => {
+      if (obj.isMesh) obj.castShadow = false
+    })
+  }
   function move(p, t, pixelsPerMetre = Infinity) {
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)

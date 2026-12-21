@@ -12,6 +12,7 @@ import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
+import { isSideChange, sideChangePlan } from './side-change.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
 
@@ -77,6 +78,8 @@ async function start() {
   }
   let play,
     startTime,
+    maxTime,
+    sideChange = null,
     info,
     signals = [],
     t,
@@ -96,7 +99,7 @@ async function start() {
     schedule()
   }
   function atEnd() {
-    return t >= play.duration && (!inning || list.selectedIndex === data.plays.length - 1)
+    return t >= maxTime && (!inning || list.selectedIndex === data.plays.length - 1)
   }
   function jump(index) {
     const resume = running
@@ -107,7 +110,7 @@ async function start() {
   function seek(at) {
     card.hide()
     cardDone = -1
-    t = Math.max(startTime, Math.min(play.duration, at))
+    t = Math.max(startTime, Math.min(maxTime, at))
     elapsed = t
     run(false)
   }
@@ -115,15 +118,21 @@ async function start() {
     card.hide()
     cardDone = -1
     play = finishRunners(data.plays[list.value], data.park.base)
+    const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
+    sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     info = review(play)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
+    maxTime = sideChange ? play.duration + sideChange.duration : play.duration
     time.min = startTime
     if (inning) controls(list.selectedIndex)
-    time.max = play.duration
+    time.max = maxTime
     byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
+    const cueItems = sideChange
+      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      : info.cues
     byId('cues').replaceChildren(
-      ...info.cues.map(({ name, t }) => {
+      ...cueItems.map(({ name, t }) => {
         const button = document.createElement('button')
         button.textContent = name
         if (name === 'Contact') button.id = 'contact'
@@ -138,22 +147,35 @@ async function start() {
     const dt = Math.max(0, now - last)
     last = now
     // The line score holds the replay still for five real seconds, whatever the speed.
+    // On a side change, players and coaches begin walking off/on behind the card.
     if (card.visible) {
+      if (sideChange && running) {
+        elapsed += (dt * rate) / 1000
+        t = Math.min(maxTime, elapsed)
+      }
       if (card.tick(dt, running)) endCard()
     } else if (running) {
       elapsed += (dt * rate) / 1000
-      t = Math.min(play.duration, elapsed)
+      t = Math.min(maxTime, elapsed)
       if (inning) {
         const index = list.selectedIndex
-        let action = advancePitch(data.plays, index, elapsed)
-        if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
-          card.show(play, gameNames, running)
-          return dt
+        if (sideChange) {
+          if (elapsed >= play.duration && cardFor(data.plays, index) && cardDone !== index) {
+            card.show(play, gameNames, running)
+            return dt
+          }
+          if (elapsed >= maxTime) jump(index + 1)
+        } else {
+          let action = advancePitch(data.plays, index, elapsed)
+          if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
+            card.show(play, gameNames, running)
+            return dt
+          }
+          // The card has taken the place of the usual pause before the next batter.
+          if (action === 'hold' && cardDone === index) action = 'next'
+          if (action === 'next') jump(index + 1)
+          if (action === 'stop') run(false)
         }
-        // The card has taken the place of the usual pause before the next batter.
-        if (action === 'hold' && cardDone === index) action = 'next'
-        if (action === 'next') jump(index + 1)
-        if (action === 'stop') run(false)
       } else if (atEnd()) run(false)
     }
     return dt
@@ -173,7 +195,10 @@ async function start() {
   }
   function highlightCue() {
     const list = byId('cues')
-    const index = info.cues.findLastIndex((c) => t >= c.t - 1e-7)
+    const cueItems = sideChange
+      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      : info.cues
+    const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
     if (!active || active.getAttribute('aria-current') === 'step') return
     list.querySelector('[aria-current]')?.removeAttribute('aria-current')
@@ -190,18 +215,24 @@ async function start() {
     clock.textContent = t.toFixed(3) + ' s'
     time.style.setProperty(
       '--progress',
-      (100 * (t - startTime)) / (play.duration - startTime) + '%',
+      (100 * (t - startTime)) / (maxTime - startTime) + '%',
     )
-    const sign = signAt(play, t)
-    const call = activeCall(signals, t)
-    byId('phase').textContent = sign
-      ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
-      : call
-        ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
-        : t < 0 ? 'Animated setup' : 'Rust replay'
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
+    const changing = Boolean(sideChange && t > play.duration)
+    const sign = changing ? null : signAt(play, t)
+    const call = changing ? null : activeCall(signals, t)
+    byId('phase').textContent = changing
+      ? 'Changing sides'
+      : sign
+        ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
+        : call
+          ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
+          : t < 0 ? 'Animated setup' : 'Rust replay'
+    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), Math.min(t, play.duration))
     highlightCue()
-    render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible)
+    render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
+      plays: data.plays,
+      sideChange,
+    })
     if (running) schedule()
   }
   list.onchange = select
@@ -300,7 +331,10 @@ async function start() {
   // A JPEG of the current view, drawn now so the picture is complete.
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
-    render(play, t, view.value, info, false, 0, uniforms, weather)
+    render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
+      plays: data.plays,
+      sideChange,
+    })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
     copy.width = Math.round(canvas.width * scale)
