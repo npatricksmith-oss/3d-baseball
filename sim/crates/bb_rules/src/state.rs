@@ -119,6 +119,11 @@ pub struct StealPlay {
     pub pa_over: bool,
     /// OBR 9.07(d,g): a failed double steal or an undefended advance.
     pub fielders_choice: bool,
+    /// Uncaught third strike (OBR 5.05(a)(2)): the batter is alive running to first base.
+    pub batter_runner: Option<AgentId>,
+    /// Runners who touched home while an uncaught third strike was pending at first
+    /// (OBR 5.08(a): no run counts if the batter-runner is retired for the third out at first).
+    pub runs_pending: [Option<AgentId>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

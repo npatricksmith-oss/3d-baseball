@@ -39,6 +39,24 @@ export function overruns(plays) {
   })
 }
 
+// Hitters who run through first on a single, stop and walk back. Several
+// games, so the checks see both boxes and more than one pace.
+const walkBackPools = new Map()
+export function walkBacks(...seeds) {
+  if (!seeds.length) seeds = [1, 2, 3, 97, 108]
+  const key = seeds.join()
+  if (!walkBackPools.has(key)) walkBackPools.set(key, overruns(reels(...seeds)))
+  return walkBackPools.get(key)
+}
+
+// Where a runner who went through first stops and turns back: the farthest
+// point of his route down the line.
+export function turnaround(actor) {
+  let far = actor.track[0]
+  for (const knot of actor.track) if (knot[1][0] + knot[1][1] > far[1][0] + far[1][1]) far = knot
+  return far[0]
+}
+
 export function arrival(actor, bag) {
   const knot = actor.track.find(([t, [x, y]]) => t > 1 && Math.hypot(x - bag.x, y - bag.y) < 0.22)
   if (!knot) throw new Error('The route does not reach the expected base')

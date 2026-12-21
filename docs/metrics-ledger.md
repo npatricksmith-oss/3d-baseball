@@ -304,6 +304,26 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-20 (uncaught third strike, PR #406, #353 / #236)
+
+Compared `2c48b31f` to `agy/issue-353-uncaught-third-strike` (bounced strike 3 when first base is unoccupied or there are two outs becomes a live race to first base; catcher waits briefly for the first baseman covering the bag, capped at `t_touch - est_flight_s`). Both sets use the locked release CLI on Cedar Hollow with 300 games per CLI seed.
+
+| Measure | Seed 0 | Seed 1000 |
+|:---|:---|:---|
+| Runs per team-game | 3.54 → 3.54 | 3.41 → 3.41 |
+| PA per team-game | 37.9 → 37.9 | 38.1 → 38.1 |
+| Pitches per game | 280 → 280 | 280 → 280 |
+| K% | 19.0% → 19.0% | 19.5% → 19.5% |
+| BB% | 11.9% → 11.9% | 12.0% → 12.0% |
+| HR/PA | 2.44% → 2.44% | 2.33% → 2.33% |
+| Reached on BIP | 28.2% → 28.2% | 28.0% → 28.0% |
+| GB / LD hits | .237 / .608 → .237 / .608 | .227 / .614 → .227 / .614 |
+| Non-HR FB / PU hits | .067 / .001 → .067 / .001 | .075 / .000 → .075 / .000 |
+| SB / CS | 408 / 88 → 408 / 88 | 392 / 96 → 392 / 96 |
+| Rules warnings | 0 → 0 | 0 → 0 |
+
+Once the catcher held his throw until the first baseman could reach first, bounced strike threes in these two sets were retired cleanly 2–3 (for example, 1 in 40 games in `bb_game`'s test), so macro totals matched the baseline. Reaching first safely on wild throws and unblocked balls will become more frequent once catcher receiving/blocking and muffs (#353) are added.
+
 ### 2026-12-20 (club parks on current main, PR #84 including #91)
 
 Compared `9fa6a8ff` to `ffe1ea14` (same simulator as `1423f550`), now with the slide and coaching changes in both builds. Both sets use the locked release CLI on Cedar Hollow with 300 games per CLI seed. The larger [park study](calibration/2026-12-20-club-parks.md) stays on the earlier player behavior so every field uses matching conditions.
