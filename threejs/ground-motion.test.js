@@ -201,3 +201,24 @@ test('the rear heel rises over fixed front studs before either throwing hand rel
     assert.ok(shoe(0).ankle.z > shoe(-0.03).ankle.z)
   }
 })
+
+test('a set outfield throw trails the cleat behind the hip and lands on the planned print', () => {
+  for (const side of [-1, 1]) {
+    const actor = { track: [[0, [0, 0, 0]], [3, [0, 0, 0]]] }
+    function step(outfield, speed) {
+      const event = { actor, at: 1, throwAt: 1.9, target: forward(0), height: 1 }
+      const sample = () => ({
+        outfield, throwingSide: side, speed, low: 0, heading: 0, hips: 0, pelvis: new V(0, 0, 0.9),
+      })
+      return dt => pickupSteps(event, event.throwAt + dt, sample).foot(side, sample().pelvis, 0).ankle
+    }
+    const set = step(true, 0)
+    const running = step(true, 5)
+    const peak = set(0.15)
+    assert.ok(peak.x > 0.34 && peak.z > 0.55)
+    assert.ok(peak.z > running(0.15).z + 0.12)
+    assert.ok(set(0.33).distanceTo(set(0.36)) < 1e-8)
+    assert.ok(set(0.33).z < 0.1)
+    assert.deepEqual(set(0.15), peak)
+  }
+})

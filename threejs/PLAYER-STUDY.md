@@ -5,7 +5,7 @@ both arms swung like empty hands. Up close, the glove had a round back,
 the collar stood away from the neck and the shoulders formed a shelf.
 The jersey turned with the chest but the creases at the waist stayed put.
 
-I stepped through short sequences from these six recordings. Times are
+I stepped through short sequences from these eight recordings. Times are
 elapsed video times. The shapes and movement in the viewer are original.
 The game still uses the [shared skinned athlete](./ASSETS.md). It ships
 no samples, likenesses or animation clips from these videos.
@@ -40,6 +40,30 @@ turn and walk back. Even a brisk return needs a rolling heel and time to
 rise over the supporting foot. The walk uses the direction back down the
 line as well as speed to keep this step distinct from a jog.
 
+## The transfer from glove to hand
+
+In [Atlanta and Miami, 20:18–20:22](https://www.youtube.com/watch?v=bpMXFUKR8Lc&t=1218s)
+the outfielder brakes near the wall. His hips stay low as the glove rises.
+Both hands come up together before he separates them, strides and throws.
+The rear shoe comes up and around as his torso goes forward. Compare the
+quicker return in [Atlanta and Cleveland, 1:38–1:41](https://www.youtube.com/watch?v=UGqCeA6FxXc&t=98s).
+Even from the wide camera you can see the receiver adjusting his feet.
+
+The old transfer pulled one hand to the other for an instant. The fingers
+could remain open until the throw began. In a clean overhand exchange the
+hands now share a moving target relative to the chest. The fielder turns
+his head toward the throw, rolls the web inward and closes his fingers
+around the ball. The glove peels away as the arms separate. A delayed
+return leaves the hands together lower on the shirt until the stride.
+An outfielder with a firm front foot can trail the rear cleat farther
+behind the hip before landing on the same print.
+
+For inspection, sample `fieldingAt` in `tags.js`. This is the pose and
+ball the scene draws during possession. The handoff in `exchange.js`
+uses the elapsed time from catch to release and the height of the pickup.
+The original contact paths still handle underhand feeds, catcher throws,
+dives, tags, bag plays and exchanges shorter than 420 ms.
+
 ## Following a throw from the feet
 
 The [long-toss review](https://pmc.ncbi.nlm.nih.gov/articles/PMC8137765/)
@@ -62,14 +86,22 @@ belt and chest turn fastest and when the hand moves fastest.
 
 ## Player builds
 
-The eight base looks still set height and the joint frame. Previously one
-width controlled most of the silhouette. Now `physique(actor)` in
-`profiles.js` blends two of five sets of proportions using the player ID.
-With no ID it falls back to the same team, role and slot used for the look.
-The viewer picks the proportions once when it creates the rig.
+League players can share one of eight faces without sharing height or
+shoulder width. In `profiles.js`, `profile(actor)` maps a player ID to two
+independent frame dimensions. They remain stable across roles and teams.
+Without an ID the viewer keeps the exhibition frame for the team, role
+and slot. These dimensions are illustrative. No real measurements are
+inferred from the roster.
 
-An actor can supply any subset of `physique` fields. Each scales one
-dimension of the base frame, limited to 0.88 through 1.14. For example,
+The optional `physique.stature` (0.96–1.06) and `physique.build`
+(0.92–1.13) scale the joint frame used for stride, reach and clothing.
+They are ratios to the base model, not measurements in metres. Set them
+consistently on every appearance of a player. The eight surface dimensions
+below adjust the silhouette independently. The viewer blends two of five
+sets of surface proportions when it creates the rig.
+
+An actor can override any subset of the surface dimensions in `physique`.
+These multipliers range from 0.88 through 1.14. For example,
 `physique: { chest: 1.07, depth: 1.05, waist: 0.94 }` widens the chest,
 adds depth and narrows the waist. The other fields are `neck`, `hips`,
 `arm`, `thigh` and `calf`. Unspecified dimensions keep their generated

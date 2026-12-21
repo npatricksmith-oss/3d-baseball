@@ -1,0 +1,81 @@
+import { Vector3 } from 'three'
+import { across, angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
+import { profile } from './profiles.js'
+
+// A clean pickup allows both hands to travel with the chest. A tag,
+// dive, force, catcher exchange or rushed feed has a different constraint.
+export function canGather(event) {
+  return (event.actor.id & 127) > 2 && event.throwAt - event.at >= 0.42 &&
+    event.releaseHeight >= 1.25 && !!event.target && !event.receive && !event.diving && !event.riseAt &&
+    !event.bag && !event.tags?.length && !event.touches?.length
+}
+
+// Keep the bend outside the shirt as the hand moves across the body.
+// Rebuild the pole from this frame so seeking never depends on the last elbow.
+function guide(arm, target, weight, chest, side, length) {
+  const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
+  const outside = point(new Vector3(), chest, side * 0.74, -0.47, -0.81).normalize()
+  pole.lerp(outside, weight)
+  arm.hand.lerp(target, weight)
+  arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
+}
+
+export function gatherBall(pose, event, t) {
+  const dt = t - event.at
+  const span = event.throwAt - event.at
+  const side = pose.gloveArm ? -1 : 1
+  const mitt = pose.arms[pose.gloveArm]
+  const hand = pose.arms[1 - pose.gloveArm]
+  const low = 1 - ease(event.height, 0.3, 1.25)
+  const outfield = (event.actor.id & 127) >= 7
+  const meet = Math.min(span * 0.35, outfield ? 0.34 : 0.285)
+  const split = meet + Math.min(0.046, span * 0.055)
+  const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : 0.25)))
+  const separate = ease(dt, Math.max(split, leave - 0.245), leave)
+  // Pick up the target before the shoulders finish coming around. Use
+  // the same signed turn from the incoming direction through the pivot.
+  if (event.facing) {
+    const start = angle(event.facing)
+    const yaw = turn(start, angle(event.target), 1) - start
+    const lead = ease(dt, 0.035, meet + 0.06) * (1 - ease(dt, meet + 0.06, span - 0.035))
+    const offset = turn(pose.chest, pose.head, 1) - pose.chest
+    const remaining = 1 - ease(dt, Math.max(span - 0.73, 0.05), span - 0.08)
+    const aim = clamp(offset + 0.55 * remaining * yaw, -1.08, 1.08)
+    pose.head += lead * (aim - offset)
+  }
+  // Close the fingers while they are in the pocket. Keep the grip
+  // through separation until the release animation takes it over.
+  const grip = ease(dt, meet - Math.min(0.084, 0.33 * meet), meet)
+  hand.ballGrip = Math.max(hand.ballGrip ?? 0, grip * (1 - ease(dt, span - 0.12, span)))
+  const gather = ease(dt, 0.012, Math.min(0.154, meet * 0.72)) * (1 - separate)
+  if (gather > 0) {
+    const { stature } = profile(event.actor)
+    const rise = ease(dt, 0.035, split + 0.042)
+    // On a delayed return, keep the hands together and settle them
+    // toward the belt until the stride begins.
+    const wait = ease(dt, split, split + 0.24) * ease(leave - split, 0.29, 0.61)
+    const depth = 0.296 + 0.071 * Math.sin(Math.PI * rise) - 0.048 * wait
+    const height = lerp(-0.135 - 0.448 * low, -0.155, rise) - 0.091 * wait
+    const pocket = point(pose.neck, pose.chest, side * lerp(-0.094, 0.034, rise),
+      depth * stature, height * stature)
+    const length = 0.343 * stature
+    // Roll the pocket toward the bare wrist before the grip closes.
+    const roll = ease(dt, 0.022, 0.78 * meet) * (1 - separate)
+    pose.glove.turn = lerp(pose.glove.turn ?? 0, 0, roll)
+    pose.glove.roll = lerp(pose.glove.roll, 0.19, roll)
+    pose.glove.hinge = lerp(pose.glove.hinge, 0.53, roll)
+    guide(mitt, pocket, gather, pose.chest, -side, length)
+    const cover = ease(dt, 0.03, meet - 0.029)
+    const palm = mitt.hand.clone().addScaledVector(across(pose.chest), side * 0.117 * (1 - cover))
+    palm.z += 0.085 * (1 - cover)
+    // Once the ball belongs to the fingers, peel the web back around
+    // the ball radius so the fingertips can clear the leather.
+    const peel = ease(dt, meet, split + 0.025) * (1 - separate)
+    palm.addScaledVector(across(pose.chest), side * 0.063 * peel)
+    guide(hand, palm, gather, pose.chest, side, length)
+    pose.glove.close *= 1 - 0.77 * ease(dt, meet - 0.041, split) * (1 - separate)
+    hand.roll = lerp(hand.roll ?? 0, -0.93, gather)
+    hand.hinge = lerp(hand.hinge ?? 0, 0.18, gather)
+  }
+  return dt < meet ? mitt.hand : hand.hand
+}

@@ -431,9 +431,9 @@ size, so pausing alone no longer changes them. The detailed rig shows eyes
 and brows at 128 pixels per metre and individual fingers at 190. Wide views
 keep the simpler field mesh.
 
-The 53-joint model keeps eight base looks. Two players with the same
-face and height can have different chest depth, waist, hips and limb
-sizes. A league player keeps these proportions by player ID across roles.
+The 53-joint model keeps eight faces. A league player's height and
+frame width vary independently of the face. Chest depth, waist, hips and
+limb sizes can also vary. A league player keeps these proportions by player ID across roles.
 Without an ID, the viewer uses the team, role and roster slot. See the
 [player study](./PLAYER-STUDY.md#player-builds) for individual overrides.
 
@@ -455,10 +455,15 @@ braces. The belt turns first, the chest follows and the hand comes through
 last. The glove arm draws in and drops as the back foot comes through. Compare a jog on ball four with the longer arm drive on
 a hit and the heel-to-toe walk back after running through first.
 
+Pause after a clean pickup and follow the hands as the player rises.
+He turns toward his target while drawing the ball in. The fingers wrap
+around the ball inside the glove before the arms separate. The rear leg
+swings farther back on a planted outfield return.
+
 Between innings, watch the glove travel in a shorter arc than the bare
 hand. The feet stop first, then the glove swings in toward the belt and
 drops back to the hip. The [player study](./PLAYER-STUDY.md) shows how
-six videos informed the arm swing, posture and uniform details.
+eight videos informed the arm swing, posture and uniform details.
 
 The [gameplay study](./MOTION-REFERENCES.md) includes the requested
 MLB The Show 26 footage, timestamps and notes on how the movements
@@ -643,8 +648,8 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   cleat must stay on the bag through the recovery, sampled at 120 Hz.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
-  and sleeve every millisecond. A second test puts every build of
-  runner on each of those dives, with and without an elbow guard, and
+  and sleeve every millisecond. A second test puts each of the eight exhibition
+  frames on each of those dives, with and without an elbow guard, and
   the mitt on each of the first baseman’s hands: the leather must be on
   the arm at the tag and clear of it in each of the 12 ms before.
 - `lead.test.js` finds every runner who holds a lead in whole games 1–3

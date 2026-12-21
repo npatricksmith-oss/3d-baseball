@@ -715,10 +715,10 @@ test('the rendered mitt first touches the diving arm at the recorded tag', () =>
 
 // Where the leather lands depends on the runner's body and on which
 // hand wears the mitt. The plays above have whoever happened to be on
-// first. Put every build the viewer draws on each of them, with and
+// first. Put all eight exhibition frames on each of them, with and
 // without an elbow guard, and give the first baseman each hand in turn.
 // The mitt comes down about 7 mm in each of the last milliseconds.
-test('the mitt meets every build of runner at the tag, on either hand', () => {
+test('the mitt meets every exhibition build at the tag, on either hand', () => {
   const safe = (p) => p.dive.touch <= p.catches[0].tags[0].at
   assert.ok(dives.some(safe), 'no dive that beat the tag')
   assert.ok(dives.some((p) => !safe(p)), 'no tag that beat the dive')
@@ -727,13 +727,16 @@ test('the mitt meets every build of runner at the tag, on either hand', () => {
   for (const recorded of dives) {
     const first = review(recorded).events[0].actor.id
     for (const throws of [-1, 1]) {
-      // `playerId` picks the look: eight builds, a guard on every third.
-      // Two of every three cover each build with a guard and without.
+      // Exercise the original eight joint frames with both guard
+      // choices even though league IDs now span a continuous range.
       for (let playerId = 0; playerId < 24; playerId++) {
         if (playerId % 3 === 2) continue
         const play = structuredClone(recorded)
         play.actors.find((a) => a.id === first).throwingSide = throws
-        play.actors.find((a) => a.id === play.dive.runner).playerId = playerId
+        const actor = play.actors.find((a) => a.id === play.dive.runner)
+        const { build: width, stature: height } = profile({ id: playerId % 8 })
+        actor.playerId = playerId
+        actor.physique = { build: width, stature: height }
         const { contact, tag, runner, gloveArm } = tagContact(play)
         const { build, stature, guard } = profile(runner)
         builds.add(`${build} ${stature} ${guard}`)

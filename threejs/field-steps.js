@@ -193,7 +193,7 @@ function plan(event, pose, base) {
       drive,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
-        ? 0.414 * plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
+        ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
       outfield,
       near,
       early,
@@ -265,7 +265,7 @@ export function pickupSteps(event, t, sample, split, base) {
       // Roll over the ball of the rear foot as the hips move toward
       // the brace. The front studs hold their original world position.
       // A shortened support interval also shortens the push.
-      const push = a.push * ease(a.off - a.land, 0.04, 0.13)
+      const push = 0.414 * a.push * ease(a.off - a.land, 0.04, 0.13)
       if (!b || t <= a.off) {
         const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off)
         if (!heel) return { ankle: a.ankle, toe: a.toe, heel: 0 }
@@ -313,8 +313,22 @@ export function pickupSteps(event, t, sample, split, base) {
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
+      // After a set outfield return the trailing leg counterbalances
+      // the trunk. The heel follows the throw, then swings out and
+      // down to the original print. Leave running feeds and bags alone.
+      const finish = a.outfield && a.push
+        ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
+          ease(t - event.throwAt, -0.033, 0.156) * (1 - ease(t, event.throwAt + 0.156, b.land)) *
+          ease(u, 0, 0.29)
+        : 0
+      if (finish) {
+        const aim = angle(event.target)
+        ankle.addScaledVector(forward(aim), -0.22 * finish)
+        ankle.addScaledVector(across(aim), side * 0.096 * finish)
+        ankle.z += 0.196 * finish
+      }
       const toe = stepTurn(a.toe, b.toe, u, travel)
-      const heel =
+      const heel = 0.264 * finish +
         (a.drive ? 0.722 + 0.25 * run : 0.365 + 0.73 * run) * recovery * shift * (1 - 0.67 * low)
       // Come down onto the next print, and lift away from the last one,
       // along a slope. A shoe that is still travelling fast is clear of

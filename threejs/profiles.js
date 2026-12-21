@@ -58,6 +58,17 @@ function playerIndex(actor) {
   return actor.playerId ?? ((actor.id & 127) + 5 * team + (actor.fielding ? 3 : 0))
 }
 
+// Mix the ID before taking either dimension. Neighbouring player IDs
+// (and IDs eight apart with the same face) need unrelated silhouettes.
+// Keep joint lengths and shoulder widths inside the fitted rig's range.
+function frameRatio(value, id, fallback, salt, low, high) {
+  if (Number.isFinite(value)) return Math.max(low, Math.min(high, value))
+  if (id == null) return fallback
+  let bits = Math.imul(id ^ salt, 0x9e3779b1)
+  bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b) >>> 0
+  return low + (high - low) * (bits / 0x100000000)
+}
+
 export function profile(actor) {
   if (actor.umpire) {
     const role = actor.umpireRole ?? (actor.id & 3)
@@ -87,7 +98,9 @@ export function profile(actor) {
   const team = (actor.id >> 8) & 1
   const index = playerIndex(actor)
   const face = (actor.playerId ?? (index + 2 * team)) % looks.length
-  const [skin, hair, beard, jaw, build, stature] = looks[face]
+  const [skin, hair, beard, jaw, width, height] = looks[face]
+  const build = frameRatio(actor.physique?.build, actor.playerId, width, 0x7b57, 0.92, 1.13)
+  const stature = frameRatio(actor.physique?.stature, actor.playerId, height, 0x1df3, 0.96, 1.06)
   const pitcher = Boolean(actor.fielding && slot === 1)
   const manager = Boolean(actor.manager)
   const bench = Boolean(actor.bench)

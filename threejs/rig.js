@@ -121,11 +121,11 @@ function armModel(rig, style, kit, side, hitter) {
       [0.252, 0.085, 0.082],
       [0.286, 0.091, 0.086],
       [0.318, 0.092, 0.086],
-      [0.349, 0.086, 0.081],
-      [0.381, 0.072, 0.069],
-      [0.402, 0.049, 0.046],
-      [0.415, 0.024, 0.022],
-      [0.417, 0.011, 0.01],
+      [0.342, 0.086, 0.081],
+      [0.362, 0.074, 0.069],
+      [0.382, 0.051, 0.046],
+      [0.394, 0.024, 0.022],
+      [0.397, 0.011, 0.01],
     ], 24, (v, a) => {
       const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
       v.x += fold * Math.cos(a)
@@ -224,7 +224,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // Keep the helmet centre used by bat clearance and the mask.
     const helmet = hitter || catcher || style.plateUmpire
     pivot.z += helmet ? 0.052 : 0.03
-    if (!helmet) pivot.addScaledVector(forward(p.head), 0.022)
+    if (!helmet) {
+      pivot.addScaledVector(forward(p.head), 0.022)
+      // Carry the skull above the collar along the spine as the
+      // fielder bends. Leave the helmet, mask and bat clearances alone.
+      if (actor.fielding) pivot.addScaledVector(p.neck.clone().sub(p.pelvis), 0.047)
+    }
     // The deltoid lies just below the neck. The seam moves with the cap
     // of the shoulder even when the throwing elbow rises above it.
     const caps = p.arms.map((arm) => shoulderCap(p, arm))
