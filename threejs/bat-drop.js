@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { ease, lerp } from './axes.js'
+import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { batAt } from './tracks.js'
 
 // Matches the lofted bat mesh in scene.js: local +X runs from knob (0) to tip (0.8636).
@@ -83,8 +84,8 @@ export function batDrop(play, actor, timing) {
 
   const kind = timing.take ? 'walk' : 'swing'
   const sampleAt = Math.min(at, timing.finish)
-  const raw = batAt(play.bat, sampleAt)
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
+  const raw = applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
 
   let startRot, startCenter
   if (validVector(raw?.position) && validQuat(raw?.rotation)) {
