@@ -368,6 +368,10 @@ slot when a hitter becomes a runner.
 Look for the glance down, shift onto the back leg, tapping front heel
 and changing rear elbow. The barrel rolls around the hands in two axes.
 Compare the hands on 31 with the compact waggle on 7.
+The hitter stays almost still while he waits (Nathan, 2026-12-21): before
+the load his shoulders and hands move less than 4 cm, and the barrel moves
+less than 16 cm at a slow rhythm. `WAGGLE` and `SLOW` in `swing.js` set
+the size and speed. `motion.test.js` checks every setup in the reel.
 The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
