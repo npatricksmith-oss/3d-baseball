@@ -117,9 +117,16 @@ class Update(unittest.TestCase):
         self.assertIn("fast-forward", app.update())
         self.assertFalse((self.root / "game").read_text() == "updated")
 
-    def test_other_branch_and_other_folder_do_not_update(self):
+    def test_other_branch_goes_back_to_main_and_other_folder_does_not_update(self):
         git(self.root, "switch", "-qc", "feature")
+        (self.root / "game").write_text("unsaved")
         self.assertIn("not on main", app.update())
+        self.assertEqual((self.root / "game").read_text(), "unsaved")
+        git(self.root, "commit", "-qam", "Agent's job")
+        # Exactly the text that makes the launcher restart on main's code.
+        self.assertEqual(app.update(), app.UPDATED)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+        self.assertEqual((self.root / "game").read_text(), "updated")
         with patch.object(unreal, "ROOT", self.origin):
             self.assertIn("without updating", app.update())
 

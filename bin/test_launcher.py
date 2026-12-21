@@ -88,13 +88,78 @@ class Update(unittest.TestCase):
         self.assertEqual(local.read_text(), "keep")
         self.assertEqual((self.root / "game").read_text(), "original")
 
-    def test_wrong_branch_and_offline(self):
-        git(self.root, "switch", "-qc", "feature")
-        self.assertIn("not on main", app.update())
-        git(self.root, "switch", "-q", "main")
+    def test_offline(self):
         git(self.root, "remote", "set-url", "origin", str(self.root / "offline"))
         self.assertIn("Couldn't update", app.update())
         self.assertEqual((self.root / "game").read_text(), "original")
+
+    def leave_on_branch(self):
+        """An agent's finished job: a branch with its own commit, nothing unsaved."""
+        git(self.root, "switch", "-qc", "feature")
+        (self.root / "game").write_text("agent's job")
+        git(self.root, "commit", "-qam", "Agent's job")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def test_clean_folder_on_a_branch_goes_back_to_main(self):
+        job = self.leave_on_branch()
+        self.assertIn("Updated", app.update())
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), git(self.origin, "rev-parse", "HEAD"))
+        self.assertEqual((self.root / "game").read_text(), "updated")
+        self.assertEqual(git(self.root, "rev-parse", "feature"), job)
+        self.assertIn("up to date", app.update())
+
+    def test_branch_with_the_same_files_as_main_needs_no_restart(self):
+        self.assertIn("Updated", app.update())
+        git(self.root, "switch", "-qc", "feature")
+        self.assertIn("up to date", app.update())
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+
+    def test_offline_still_goes_back_to_main(self):
+        self.leave_on_branch()
+        git(self.root, "remote", "set-url", "origin", str(self.root / "offline"))
+        self.assertIn("Updated", app.update())
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+        self.assertEqual((self.root / "game").read_text(), "original")
+        self.assertIn("Couldn't update", app.update())
+
+    def test_unsaved_work_on_a_branch_is_left_alone(self):
+        job = self.leave_on_branch()
+        for name, staged in (("game", False), ("new file", False), ("new file", True)):
+            (self.root / name).write_text("unsaved")
+            if staged:
+                git(self.root, "add", name)
+            message = app.update()
+            self.assertIn("not on main", message)
+            self.assertIn("local changes", message)
+            self.assertEqual(git(self.root, "branch", "--show-current"), "feature")
+            self.assertEqual(git(self.root, "rev-parse", "HEAD"), job)
+            self.assertEqual((self.root / name).read_text(), "unsaved")
+            git(self.root, "reset", "-q", "--hard")
+            git(self.root, "clean", "-qfd")
+
+    def test_commits_on_no_branch_are_left_alone(self):
+        git(self.root, "switch", "-q", "--detach")
+        self.assertIn("Updated", app.update())  # Nothing here that main does not already have.
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+        git(self.root, "switch", "-q", "--detach")
+        (self.root / "game").write_text("stray")
+        git(self.root, "commit", "-qam", "Stray commit")
+        stray = git(self.root, "rev-parse", "HEAD")
+        (self.origin / "game").write_text("newer")
+        git(self.origin, "commit", "-qam", "Newer version")
+        self.assertIn("on no branch", app.update())
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), stray)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "")
+
+    def test_own_commits_on_main_keep_the_branch_in_place(self):
+        (self.root / "mine").write_text("x")
+        git(self.root, "add", "mine")
+        git(self.root, "commit", "-qm", "Local commit on main")
+        job = self.leave_on_branch()
+        self.assertIn("fast-forward", app.update())
+        self.assertEqual(git(self.root, "branch", "--show-current"), "feature")
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), job)
 
 
 class Launch(unittest.TestCase):

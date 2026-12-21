@@ -16,10 +16,14 @@ This adds **3D Baseball (Three.js)** next to **3D Baseball** in Activities. Remo
 reinstall. If either name belongs to a different shortcut or a symbolic link, it stops and
 leaves both alone.
 
+The installer also turns on a check that keeps this folder on `main` for the launchers
+([The project folder stays on main](#the-project-folder-stays-on-main)).
+
 ## Daily use
 
-1. Open **3D Baseball (Three.js)**. It checks for updates first. It moves a clean `main` copy straight
-   forward and otherwise says why it kept your version. After a successful update,
+1. Open **3D Baseball (Three.js)**. It checks for updates first. If the main copy was left on
+   another branch with nothing unsaved, it goes back to `main`. Then `main` moves straight
+   forward. Otherwise the launcher says why it kept your version. After a successful update,
    the launcher restarts once to load the new code before opening a game.
 2. Leave the seed blank for a new random game, or type a seed. Under **Watch**, choose the six-play
    reel, one inning (both halves, top or bottom) or the whole game. Inning and whole-game replays
@@ -203,7 +207,35 @@ From a terminal: `3d-baseball-remote [HOST] [--seed N] --reel | --whole-game | -
 The game laptop updates itself as usual before each game. The shortcut needs a terminal program the
 desktop can start. If nothing opens, run `3d-baseball-remote` in a terminal instead.
 
+## The project folder stays on main
+
+Both launchers, and `3d-baseball-remote` from another laptop, play whatever the main copy
+(`~/Projects/3D Baseball`) has checked out. Agents therefore work in folders of their own
+([AGENTS.md](../AGENTS.md) rule 2), and two guards keep the main copy on `main`:
+
+- **Before each game** the launcher looks at the main copy. A clean copy on another branch, or on
+  no branch, goes back to `main` and then updates. This works offline too, with the `main` this
+  laptop last fetched. The branch and its commits are kept. The launcher leaves the copy alone
+  and says why if it finds unsaved changes or new files, a merge or rebase in progress, commits
+  that are on no branch, or a local `main` with commits of its own.
+- **A commit check** refuses any commit made in the main copy and prints how to make a work
+  folder. Switching the main copy to another branch prints a warning with the way back. Work
+  folders made with `git worktree add` are unaffected. `git commit --no-verify` skips the check,
+  so it catches slips and is not a lock.
+
+`bin/install_launcher.sh` turns the commit check on and `--uninstall` turns it off. The check
+is `bin/project_folder_guard.sh`. Git keeps its hooks inside `.git`, which is never pushed, so
+the check is on only where the installer has run. A cloud agent's fresh clone is unaffected.
+The installer copies the check into `.git/hooks`, so it keeps working when the main copy is
+switched to an older branch that lacks the file. Run the installer again after the check itself
+changes. If `.git/hooks/pre-commit` or `post-checkout` already holds something else, the
+installer stops and leaves it alone.
+
 ## Tests
+
+`python3 bin/test_project_folder_guard.py` checks the commit check in a throwaway copy: refused
+commits, the warning, untouched work folders, a branch older than the check, someone else's hook,
+and the installer turning it on only for a real install. `python3 bin/test_launcher.py` covers the return to `main`.
 
 `python3 bin/test_threejs_remote.py` checks the other-laptop script against a stand-in for SSH: what it
 asks the game laptop to run, the forwarded port, refused input, a busy port, a lost connection and
