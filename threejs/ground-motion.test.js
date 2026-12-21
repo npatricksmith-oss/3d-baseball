@@ -6,6 +6,9 @@ import { delivery } from './delivery.js'
 import { pickupSteps } from './field-steps.js'
 import { soleHeight, studShift } from './legs.js'
 import { forward } from './motion.js'
+import { playerPose } from './defense.js'
+import { followThrough, motionConfig, spring, weightShift } from './kinetics.js'
+import { groundDistance } from './tracks.js'
 
 test('each stroke reverses from the belt out to the wrist, including the approach to a catch', () => {
   for (const speed of [1.45, 4.8, 8]) {
@@ -19,7 +22,7 @@ test('each stroke reverses from the belt out to the wrist, including the approac
       })
       const peak = key => frames.findIndex((f, i) =>
         i && f[key] > frames[i - 1][key] && f[key] > frames[i + 1]?.[key])
-      const order = ['hipBeat', 'chestBeat', 'swing', 'wristBeat'].map(peak)
+      const order = ['hipBeat', 'chestBeat', 'shoulderBeat', 'swing', 'wristBeat'].map(peak)
       assert.ok(order[0] > 0 && order.every((p, i) => !i || p > order[i - 1]), String(order))
     }
   }
@@ -110,4 +113,70 @@ test('the pitcher brakes over the plant, turns hips before chest and hits the re
       assert.ok(at(0).arms[1 - lead].hand.distanceTo(release) < 1e-6)
     }
   }
+})
+
+test('a spring reaches both keys at rest and settles after follow-through', () => {
+  const { damping } = motionConfig
+  try {
+    for (const ratio of [0.7, 1, 1.4]) {
+      motionConfig.damping = 2 * Math.sqrt(motionConfig.stiffness) * ratio
+      const frames = Array.from({ length: 301 }, (_, i) => spring(i / 1000, 0, 0.3))
+      assert.equal(frames[0], 0)
+      assert.equal(frames.at(-1), 1)
+      assert.ok(frames.every((x, i) => !i || x >= frames[i - 1]))
+      const middle = frames[130] - frames[129]
+      assert.ok(frames[1] < middle / 20 && 1 - frames.at(-2) < middle / 20)
+    }
+  } finally {
+    motionConfig.damping = damping
+  }
+  assert.equal(followThrough(0), 0)
+  assert.ok(followThrough(0.25) > 0.8)
+  assert.equal(followThrough(0.6), 0)
+})
+
+test('stride phase tracks metres through a speed change and ignores vertical travel', () => {
+  const actor = { track: [[0, [0, 0, 0]], [1.1, [-3.3, 0, 8]], [3, [-16.6, 0, 0]]] }
+  const at = t => gait(actor, t, 0)
+  const before = at(1.09)
+  const knot = at(1.1)
+  const after = at(1.11)
+  assert.equal(before.beat, after.beat)
+  assert.ok(Math.abs((after.phase - knot.phase) / (knot.phase - before.phase) - 7 / 3) < 1e-6)
+  assert.equal(groundDistance(actor.track, 1.1), 3.3)
+  assert.deepEqual(at(1.09).foot(1), before.foot(1))
+})
+
+test('a break and a cut load the legs early, then the stopped shoes hold their prints', () => {
+  const actor = {
+    id: 6, fielding: true,
+    track: [[0, [9, 0, 0]], [1, [9, 0, 0]], [2, [3, 0, 0]], [3, [3, 6, 0]], [4, [3, 6, 0]]],
+  }
+  const play = { actors: [actor], ball: [[0, [0, 0, 0], [0, 0, 0]]] }
+  const pose = t => playerPose(play, actor, t, 0, [], 27.432)
+  const ready = pose(0.5)
+  const load = pose(0.85)
+  assert.ok(ready.pelvis.z - load.pelvis.z > 0.02)
+  assert.ok(load.neck.x < ready.neck.x && load.hipPitch > ready.hipPitch)
+  const cut = weightShift(t => new V(Math.max(0, 2 - t), Math.max(0, t - 2), 0).multiplyScalar(6), 1.85)
+  assert.ok(cut.dip > 0.02 && cut.tilt.y > 0 && cut.tilt.x > 0)
+  const stopped = pose(3.6)
+  for (const t of [4, 3.8, 3.7])
+    pose(t).legs.forEach((leg, i) => {
+      assert.ok(leg.ankle.distanceTo(stopped.legs[i].ankle) < 1e-8)
+      assert.equal(leg.heel, 0)
+    })
+  assert.deepEqual(pose(0.85), load)
+})
+
+test('sampling a run without the plant foot cannot change the crossover landing', () => {
+  const actor = { track: [[0, [1, 0, 0]], [0.5, [1, 0, 0]], [1.5, [4, 3, 0]]] }
+  const plant = new V(1.035, 0.47, 0.092)
+  const landing = (runner, anchor) =>
+    gait(runner, 0.7, 0.7, { base: 27.432, plant: anchor }).foot(-1).ankle
+  const expected = landing(structuredClone(actor), plant)
+  const preview = landing(actor)
+  assert.ok(preview.distanceTo(expected) > 0.1)
+  assert.deepEqual(landing(actor, plant), expected)
+  assert.deepEqual(landing(actor), preview)
 })

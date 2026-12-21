@@ -15,20 +15,24 @@ import {
 } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { cleatRise } from './cleat.js'
-import { approachTrack, poseAt } from './tracks.js'
+import { phaseLag, weightShift } from './kinetics.js'
+import { approachTrack, groundDistance, poseAt } from './tracks.js'
 
 // One step is pi radians. Lead with the belt, then reverse the chest
 // and upper arms in turn. Delay most at the ends of the stroke so the
 // elbows still pass the hips when the legs cross. Keep the wrist trailing.
-function stroke(angle, run, wristLag) {
+function stroke(angle, run, beat) {
   const hipBeat = Math.cos(angle)
-  const lag = Math.PI * run * hipBeat ** 2
-  const arm = angle - 0.11 * lag
+  // Compress the chain into the current half-stride. At sprint cadence
+  // there is only time for part of a throwing windup's separation.
+  const lag = Math.PI * Math.min(0.32, phaseLag() / beat)
+  const delay = lag * run * hipBeat ** 2
   return {
     hipBeat,
-    chestBeat: Math.cos(angle - 0.065 * lag),
-    swing: Math.cos(arm),
-    wristBeat: Math.cos(arm - wristLag),
+    chestBeat: Math.cos(angle - 0.25 * delay),
+    shoulderBeat: Math.cos(angle - 0.34 * delay),
+    swing: Math.cos(angle - 0.44 * delay),
+    wristBeat: Math.cos(angle - 0.44 * delay - 0.24 * lag),
   }
 }
 
@@ -46,7 +50,7 @@ const runningStride = (speed, drive) =>
 
 function speedAt(track, t) {
   const before = poseAt(track, t - 0.102).position
-  return before.distanceTo(poseAt(track, t + 0.102).position) / 0.204
+  return before.sub(poseAt(track, t + 0.102).position).setZ(0).length() / 0.204
 }
 
 // Fit a support interval over each bag the runner actually crosses.
@@ -464,7 +468,7 @@ export function gait(
     v.x *= mirror
     return v
   }
-  const velocity = (at) => center(at - 0.102).distanceTo(center(at + 0.102)) / 0.204
+  const velocity = (at) => center(at - 0.102).sub(center(at + 0.102)).setZ(0).length() / 0.204
   const speed = velocity(t)
   // The recorded change of speed, in m/s². The legs have to produce it.
   // A runner the game stops dead on a bag would need far more than a
@@ -535,7 +539,25 @@ export function gait(
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
   const beat = steps[index + 1] - steps[index]
-  const phase = index + Number(rightFirst) + clamp((t - steps[index]) / beat, -1, 1)
+  // The procedural equivalent of clip playback speed is metres per
+  // second divided by metres per step. Preserve the scheduled contacts
+  // and use the event clock for pivots, push-off and the last settling step.
+  const progress = (start, end, recovery = false) => {
+    const elapsed = (t - start) / (end - start)
+    if (cover || elapsed <= 0 || elapsed >= 1) return elapsed
+    const origin = groundDistance(track, start)
+    const span = groundDistance(track, end) - origin
+    // Retain the planned flight over a raised bag and the double
+    // support of a walk. Abrupt recorded stops also need a full step.
+    const speed = span / (end - start)
+    const landing = base ? ease(bagDistance(center(end), base), 0.6, 1.5) : 1
+    const moving = landing * ease(speed, recovery ? 2.6 : 1.4, recovery ? 4.2 : 2.5) *
+      ease(Math.min(velocity(start), velocity(end)), 0.4, 1.8)
+    if (!moving) return elapsed
+    return lerp(elapsed, (groundDistance(track, t) - origin) / span, moving)
+  }
+  const phase = index + Number(rightFirst) + clamp(progress(steps[index], steps[index + 1]), -1, 1)
+  const shift = weightShift(center, t)
   // The heel settles before the hips pass above the supporting shoe.
   // Let the belt tip and the weight travel over that side. Keep both
   // the replay root and the supporting studs in their recorded places.
@@ -550,7 +572,7 @@ export function gait(
   const beats = stroke(
     Math.PI * (phase + 0.21 - 0.219 * walk),
     Math.max(run, 0.46 * walk),
-    Math.PI * (0.067 - 0.021 * walk),
+    beat,
   )
   const walkStep = Math.min(1, 1.5 * walk)
   const balance =
@@ -827,10 +849,21 @@ export function gait(
 
   function spacedPrint(j, side) {
     if (!base) return footprint(j, side)
-    if (!prints.has(steps)) prints.set(steps, [])
-    const cached = prints.get(steps)
-    if (!cached[j]) cached[j] = planPrint(j, side)
-    const print = cached[j]
+    // A preview can sample the same schedule without the batter's
+    // planted shoe. Its first landing must not replace the actual one.
+    let cached = prints.get(steps)
+    if (
+      !cached ||
+      cached.stature !== stature ||
+      cached.opening !== opening ||
+      cached.cover !== cover ||
+      cached.x !== plant?.x ||
+      cached.y !== plant?.y
+    ) {
+      cached = { stature, opening, cover, x: plant?.x, y: plant?.y, list: [] }
+      prints.set(steps, cached)
+    }
+    const print = (cached.list[j] ??= planPrint(j, side))
     return { ...print, ankle: print.ankle.clone() }
   }
 
@@ -920,10 +953,14 @@ export function gait(
         ? Math.max(first - 0.21, next - 0.27) - 0.107 * ease(-side * opening, 0.88, 2.79)
         : next - (box && lead ? BOX_SWING : hit ? 0.21 : EASY_SWING) - 0.107 * ease(-side * opening, 0.88, 2.79)
       : steps[i] + from.hold
-    const u = clamp((t - off) / (next - off), 0, 1)
+    const u = clamp(initial ? (t - off) / (next - off) : progress(off, next, true), 0, 1)
     const travel = ease(u, 0, 1)
     if (initial) return { ...to, initial, travel, heel: 0, off }
 
+    // At rest both scheduled prints coincide. Hold the exact support
+    // instead of evaluating another recovery arc through the stationary foot.
+    if (!from.speed && !to.speed && from.toe === to.toe && from.ankle.equals(to.ankle))
+      return { ...from, heel: 0 }
     if (u === 0) {
       const support = (t - steps[i]) / from.hold
       // The heel comes up as the hips pass ahead of the planted studs,
@@ -1187,6 +1224,8 @@ export function gait(
   const hipPitch = 0.15 * stride + 0.23 * drivePitch * (1 - stride)
   return {
     box,
+    beat,
+    shift,
     stand,
     phase,
     walk,
@@ -1218,8 +1257,8 @@ export function gait(
 // Pickup steps count from mid-stance instead of heel strike. Blend
 // the poses, since the two phase angles may straddle a full turn.
 export function matchFieldSteps(run, { phase, weight }) {
-  const beats = stroke(phase + Math.PI * 0.5, ease(run.speed, 1.76, 4.2), Math.PI * 0.067)
-  for (const key of ['hipBeat', 'chestBeat', 'swing', 'wristBeat'])
+  const beats = stroke(phase + Math.PI * 0.5, ease(run.speed, 1.76, 4.2), run.beat)
+  for (const key of ['hipBeat', 'chestBeat', 'shoulderBeat', 'swing', 'wristBeat'])
     run[key] = lerp(run[key], beats[key], weight)
   const down = Math.cos(2 * phase)
   run.bob = lerp(run.bob, run.sprint * (0.003 - 0.022 * down), weight)

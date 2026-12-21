@@ -1,3 +1,4 @@
+import { curve, followThrough, motionConfig, phaseLag, spring } from './kinetics.js'
 import { legTarget, soleHeight } from './legs.js'
 import { Vector3 as V } from 'three'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
@@ -21,38 +22,6 @@ const rad = Math.PI / 180
 // at the shoulder and elbow, so the elbow stays near shoulder height, the
 // forearm lays back and the hand whips through.
 
-// Keys are [time, ...values]. Between keys the curve is a cubic with
-// tangents from the neighbouring keys, flattened at turning points.
-function curve(t, keys) {
-  const n = keys.length
-  if (t <= keys[0][0]) return keys[0].slice(1)
-  if (t >= keys[n - 1][0]) return keys[n - 1].slice(1)
-  let i = 1
-  while (keys[i][0] <= t) i++
-  const a = keys[i - 1],
-    b = keys[i]
-  const h = b[0] - a[0],
-    u = (t - a[0]) / h
-  const slope = (k, j) => {
-    const p = keys[k - 1],
-      q = keys[k],
-      r = keys[k + 1]
-    if (!p || !r) return 0
-    if ((q[j] - p[j]) * (r[j] - q[j]) <= 0) return 0
-    return (r[j] - p[j]) / (r[0] - p[0])
-  }
-  const h00 = 2 * u ** 3 - 3 * u * u + 1,
-    h10 = u ** 3 - 2 * u * u + u,
-    h01 = -2 * u ** 3 + 3 * u * u,
-    h11 = u ** 3 - u * u
-  return a
-    .slice(1)
-    .map(
-      (_, j) =>
-        h00 * a[j + 1] + h10 * h * slope(i - 1, j + 1) + h01 * b[j + 1] + h11 * h * slope(i, j + 1),
-    )
-}
-
 // With empty bases both styles rock back. Keep the individual knee lifts.
 function timing(style, stretch) {
   // With men on he shortens the lift toward a slide step.
@@ -69,7 +38,7 @@ const pelvisKeys = [
   [-0.3, 0.02, 0.52, 0.795],
   // Build speed before the plant, then brake through release as the leg firms.
   [-0.22, 0.03, 0.704, 0.755],
-  [-0.14, 0.04, 0.912, 0.735],
+  [-0.14, 0.04, 0.912, 0.739],
   [-0.07, 0.07, 1.065, 0.825],
   [0, 0.1, 1.15, 0.914],
   [0.08, 0.1, 1.21, 0.885],
@@ -288,15 +257,28 @@ function body(play, actor, t, style, stretch) {
   const e = early(m)
   const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys]))
   const hips = heading(curve(t, [...e.hips, ...hipKeys])[0])
-  const chest = heading(curve(t, [...e.chest, ...chestKeys])[0])
+  // These keys already have 50 ms of separation. Fade additional lag
+  // before release, where the hand and the ball have a shared constraint.
+  const lag = phaseLag()
+  const free = ease(t, m.hold, -0.28) * (1 - ease(t, -0.26, -0.135))
+  const chestTime = t - (lag - 0.05) * free
+  const turns = [...e.chest, ...chestKeys]
+  const chest = heading(curve(chestTime, turns)[0])
+  const shoulderTurn = heading(curve(chestTime - 0.2 * lag * free, turns)[0])
+  const load = spring(t, m.hold, -0.47) * (1 - ease(t, -0.47, -0.25))
+  pelvis.z -= 0.021 * s * load
   const [lean, over] = curve(t, [...e.tilt, ...tiltKeys]).map((d) => d * rad)
-  const spine = point(new V(), home, -hand * Math.sin(over), Math.sin(lean), Math.cos(lean) * Math.cos(over))
+  const spine = point(
+    new V(), home, -hand * Math.sin(over),
+    Math.sin(lean) + 0.038 * load * motionConfig.leanFactor,
+    Math.cos(lean) * Math.cos(over),
+  )
   const neck = pelvis.clone().addScaledVector(spine.normalize(), 0.52 * s)
-  return { release, hand, at, heading, m, e, pelvis, hips, chest, neck }
+  return { release, hand, at, heading, m, e, pelvis, hips, chest, shoulderTurn, neck }
 }
 
 function shoulders(b, style) {
-  const axes = trunk(b.pelvis, b.neck, b.chest, b.hand)
+  const axes = trunk(b.pelvis, b.neck, b.shoulderTurn, b.hand)
   const at = (sign) =>
     b.neck
       .clone()
@@ -320,7 +302,16 @@ function place(b, style, shift, amount) {
 function throwingArm(b, style, t) {
   const sh = shoulders(b, style)
   const upper = 0.35 * style.stature
-  const fk = limb(sh.throwing, sh.axes, 1, curve(t, throwKeys(b.m.split)), upper, upper)
+  // Keep layback and extension independent of the upper arm. Catch up
+  // before the release knot, trail across the body once the trunk slows.
+  const keys = throwKeys(b.m.split)
+  const angles = curve(t, keys)
+  const trail = phaseLag() * 0.18 * (1 - ease(t, -0.2, -0.12) + ease(t, 0.045, 0.16))
+  const [, , rotation, bend] = curve(t - trail, keys)
+  angles[1] += 4 * followThrough(t)
+  angles[2] = rotation
+  angles[3] = bend
+  const fk = limb(sh.throwing, sh.axes, 1, angles, upper, upper)
   const reach = fk.hand
     .clone()
     .sub(sh.throwing)
@@ -377,7 +368,7 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     [0.4, -14],
     [0.8, 0],
   ])[0]
-  pose.head = lerp(pose.head, heading(look), weight)
+  pose.head = lerp(pose.head, heading(look - 3 * followThrough(t)), weight)
   pose.look = lerp(pose.look, -0.065 - 0.18 * ease(t, 0, 0.31) + 0.14 * ease(t, 0.31, 0.8), weight)
 
   const lifted = ease(t, m.lift, m.top) * (1 - ease(t, m.hold, -0.14))
@@ -534,8 +525,9 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     if (throwing) {
       // Keep the index and middle finger on the seams through the release
       // knot. Turn the palm toward home, then let it roll over and down.
+      arm.followThrough = followThrough(t) * weight
       arm.open = lerp(arm.open, ease(t, 0, 0.117), weight)
-      arm.ballGrip = 1 - ease(t, 0, 0.117)
+      arm.ballGrip = 1 - spring(t, 0, 0.117)
       arm.thumbLift = 0.24 * ease(t, -0.054, -0.013) * (1 - ease(t, 0.005, 0.039))
       arm.roll =
         (1.025 * ease(t, -0.156, -0.005) + 0.422 * ease(t, 0.004, 0.118)) *

@@ -67,3 +67,25 @@ export function batAt(track, t) {
     rotation: new Quaternion(...a[2]).slerp(new Quaternion(...b[2]), u),
   }
 }
+
+// Integrate horizontal speed once per immutable route. Use path length,
+// not displacement: reversing direction must not rewind the stride.
+const distances = new WeakMap()
+export function groundDistance(track, t) {
+  if (!distances.has(track)) {
+    const metres = new Map()
+    let total = 0
+    for (const [i, key] of track.entries()) {
+      const [x, y] = key[1]
+      if (i && key[0] > track[i - 1][0]) {
+        const [px, py] = track[i - 1][1]
+        total += Math.hypot(x - px, y - py)
+      }
+      metres.set(key, total)
+    }
+    distances.set(track, metres)
+  }
+  const metres = distances.get(track)
+  const [a, b, u] = interval(track, t)
+  return metres.get(a) + u * (metres.get(b) - metres.get(a))
+}
