@@ -464,6 +464,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
   and sleeve every millisecond.
+- `checked-swing.test.js` follows eight saved swings the hitter started
+  and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
+  boxes: four where he stays at the plate and four where the pitch is ball
+  four. After the bat stops his hips may not open further, his back foot
+  stays down, his front foot only steps back, both hands stay on the bat,
+  and he is back in his stance 0.6 s later. Given first base, he lets go
+  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  its shoe check on the same four walks. The game produces a held-up
+  swing about once every other game, and a walk on one about once in nine,
+  so the plays are kept. To reproduce the fixture, export whole games 8,
+  10, 13, 20, 21, 29 and 35 with `three_replay --stdout SEED --whole-game`
+  at `ffaa28ec` and keep the pitches whose bat track ends before the
+  second time in `pitch.swing` (8 / 61, 10 / 101, 13 / 128 and 208,
+  20 / 228, 21 / 43, 29 / 97, 35 / 53), in arrays keyed by seed.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array

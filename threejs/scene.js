@@ -9,7 +9,7 @@ import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
-import { batDrop, batPose } from './bat-drop.js'
+import { batDrop, batPose, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
 import { skyline } from './skyline.js'
@@ -173,10 +173,11 @@ export function createScene(canvas, data, athlete) {
     ball.visible = t >= play.ball[0][0] && t <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
     // A runner returning to a base can outlast a stationary hitter's bat track.
-    const hitterTime = play.pitch && hitter.track.length === 1 && batting
+    // A hitter who held up his swing is still bringing the bat back.
+    const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
       ? Math.min(t, batting.finish) : t
     const drop = batting && batDrop(play, hitter, batting)
-    const heldAt = drop?.kind === 'walk' ? Math.min(hitterTime, batting.finish) : hitterTime
+    const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = batting && hbpInfo(play, hitter, batting)
     const mirror = Math.sign(hitter.track[0][1][0]) || 1
     const drawnBat =

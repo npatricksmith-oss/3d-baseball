@@ -246,6 +246,30 @@ The bat still disappears when its recorded track ends, a moment after the
 pitch is caught, so on a walk his hands let go of a bat that is no longer
 drawn (the bat-drop item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
 
+## A swing he starts and holds up
+
+About once every other game a hitter starts his swing and stops it. The
+game brakes his bat before the moment the swing was timed to meet the
+ball, and the bat's recorded track ends there, 0.04 to 0.09 s after the
+swing began. The viewer used to play this as a full swing. When the pitch
+was ball four the hitter spun through a finish, flung the bat aside as if
+he had hit the ball and ran a first step on the spot, and one shoe went
+through his other heel (game 13, [#419](https://github.com/npatricksmith-oss/3d-baseball/issues/419)).
+
+A hitter who holds up has strode, and his hips have begun to open with
+his hands still back. He holds that while the pitch goes by. Then he
+brings the bat back the way it came, steps back with his front foot just
+clear of the dirt, and is in his stance again about 0.6 s after the bat
+stopped. If he stays at the plate he waits there with the bat up. The
+game sends a hitter to first on ball four 0.7 s or more after the bat
+stopped, and from his stance he then does what any hitter given first
+base does (the section above): hands down, the bat tossed toward his
+dugout, a walking first step and an upright jog.
+
+No film was used for this one. The way back is the recorded start of
+the swing run in reverse, so the hands, hips and front foot return
+together and nothing has to be invented for the bat.
+
 ## Pitching delivery
 
 [PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in
