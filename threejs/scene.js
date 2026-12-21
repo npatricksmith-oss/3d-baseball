@@ -12,6 +12,7 @@ import { playerPose } from './defense.js'
 import { batDrop, batPose } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
+import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
 
 export function createScene(canvas, data, athlete) {
@@ -23,7 +24,8 @@ export function createScene(canvas, data, athlete) {
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const scene = new T.Scene()
-  scene.background = new T.Color('#aae0f8')
+  const sky = new T.Color('#aae0f8')
+  scene.background = sky
   scene.fog = new T.Fog(scene.background, 68, 262)
   scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
   const sun = new T.DirectionalLight(0xfff2de, 2.63)
@@ -46,6 +48,7 @@ export function createScene(canvas, data, athlete) {
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
+  const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
   const city = skyline(data.park.id)
@@ -134,7 +137,11 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather) => {
+    drawWeather(weather, t)
+    sky.set(weather?.rain ? '#aebdc9' : '#aae0f8')
+    scene.fog.color.copy(sky)
+    sun.intensity = weather?.rain ? 1.45 : 2.63
     if (lastUniforms !== uniforms) {
       for (const move of rigs.values()) move.dispose()
       rigs.clear()
