@@ -36,9 +36,10 @@ def formatting(sim):
     return counts
 
 
-def clippy(sim):
+def clippy(sim, build):
     result = subprocess.run(
-        ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--message-format=json"],
+        ["cargo", "clippy", "--target-dir", build, "--workspace", "--all-targets",
+         "--locked", "--message-format=json"],
         cwd=sim, stdout=subprocess.PIPE, text=True,
     )
     # Cargo can report the same source location for both a library and its tests.
@@ -62,16 +63,18 @@ def clippy(sim):
 def measure(sim, label):
     print(f"Checking {label}", flush=True)
     fmt = formatting(sim)
-    lints = clippy(sim)
+    # Cargo can reuse another revision's diagnostics when source mtimes
+    # predate its last build. Give each measurement a fresh target.
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "sim/target")).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target) as build:
+        lints = clippy(sim, build)
     print(f"{label} has {fmt.total()} formatting line changes in {len(fmt)} files"
           f" and {lints.total()} compiler and Clippy warnings.", flush=True)
     return fmt + lints
 
 
 def main(base):
-    # Share dependency builds. Keep the base sources out of the working tree.
-    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "sim/target")).resolve()
-    os.environ["CARGO_TARGET_DIR"] = str(target)
     archive = subprocess.check_output(
         ["git", "archive", "--format=tar", base, "sim", "analysis/oracle/golden"], cwd=ROOT,
     )
