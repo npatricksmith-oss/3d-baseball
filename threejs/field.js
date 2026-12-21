@@ -165,6 +165,21 @@ function makePatterns(ctx) {
   return { grass, grassBump, skin, skinBump, track, trackBump }
 }
 
+// Match bb_physics::Field::dirt_at. The 95 ft circle meets each foul
+// line at x = ±y, so y² + (y - rubber)² = dirt².
+export function infieldLayout({ base, rubber, dirt }) {
+  const foot = 0.3048
+  const end = (rubber + Math.sqrt(2 * dirt ** 2 - rubber ** 2)) / 2
+  return {
+    angle: Math.atan2(end - rubber, end),
+    pathHalf: 3 * foot,
+    // Coordinates along the first and third base lines, starting at home.
+    grassStart: 3 * foot,
+    firstBaseInset: 2 * foot,
+    grassEnd: base - 3 * foot,
+  }
+}
+
 function turfTextures(p) {
   if (typeof document === 'undefined') return { map: null, bumpMap: null, roughnessMap: null }
   const mapCanvas = document.createElement('canvas')
@@ -268,14 +283,18 @@ function turfTextures(p) {
   stampPattern(bctx, patterns.grassBump, 9, 0.55)
 
   const d = p.base / Math.SQRT2
-  const half = p.base / 2 - 0.9
+  const { angle, pathHalf, grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
+  const offset = pathHalf / Math.SQRT2
 
   function skinPath(c) {
     c.beginPath()
-    c.moveTo(0, -2)
-    c.lineTo(d + 2, d)
-    c.arc(0, p.rubber, p.dirt, 0.56, Math.PI - 0.56)
-    c.lineTo(-d - 2, d)
+    c.moveTo(0, -2 * offset)
+    c.lineTo(d + offset, d - offset)
+    // Step back onto the chalk inside each circular base cutout.
+    c.lineTo(d, d)
+    c.arc(0, p.rubber, p.dirt, angle, Math.PI - angle)
+    c.lineTo(-d, d)
+    c.lineTo(-d - offset, d - offset)
     c.closePath()
   }
 
@@ -425,10 +444,9 @@ function turfTextures(p) {
   // Infield grass diamond with tighter checkerboard stripes and crisp edge lip.
   function diamondPath(c) {
     c.save()
-    c.translate(0, d)
     c.rotate(Math.PI / 4)
     c.beginPath()
-    c.rect(-half, -half, half * 2, half * 2)
+    c.rect(grassStart, firstBaseInset, grassEnd - grassStart, grassEnd - firstBaseInset)
     c.restore()
   }
   diamondPath(ctx)

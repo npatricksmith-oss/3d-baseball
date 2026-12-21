@@ -9,6 +9,7 @@ import {
   fenceGeometry,
   fenceMaterials,
   groundGrainTexture,
+  infieldLayout,
   markings,
   parkSigns,
   rubberGrainTexture,
@@ -349,4 +350,27 @@ test('each skyline has its own pair of local sponsors, with fictional signs for 
       labels.add(label)
     }
   }
+})
+
+test('the outer dirt arc meets both foul lines beyond the bags', () => {
+  const base = 27.432
+  for (const [rubber, dirt] of [[18.5166, 28.956], [18.1, 27], [19, 30]]) {
+    const { angle } = infieldLayout({ base, rubber, dirt })
+    for (const a of [angle, Math.PI - angle]) {
+      const x = dirt * Math.cos(a)
+      const y = rubber + dirt * Math.sin(a)
+      assert.ok(Math.abs(Math.abs(x) - y) < 1e-9)
+      assert.ok(Math.hypot(x, y) > base)
+    }
+  }
+})
+
+test('the first-base grass starts two feet in and the other edges three feet in', () => {
+  const foot = 0.3048
+  const base = 90 * foot
+  const layout = infieldLayout({ base, rubber: 60.75 * foot, dirt: 95 * foot })
+  assert.equal(layout.firstBaseInset, 2 * foot)
+  assert.equal(layout.pathHalf, 3 * foot)
+  assert.equal(layout.grassStart, 3 * foot)
+  assert.equal(layout.grassEnd, base - 3 * foot)
 })

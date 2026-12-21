@@ -560,3 +560,10 @@ Older recordings without a park name omit the name panel.
 The central 60 metres stay free of lettering, with lower trees and hills
 behind centre field to keep the pitch visible. Taller groves rise above the
 stands toward the foul lines, varying in height from 15 to 26 metres.
+
+### Infield dirt
+
+The outer edge follows the recorded dirt radius from the centre of the
+pitching rubber to both foul lines. The grass begins two feet inside the
+first-base line and three feet inside the other baselines, matching the
+simulator’s playing surface.
