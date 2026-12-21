@@ -34,7 +34,7 @@ use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{GameRecord, League};
 use crate::statbook::{Book, Level, PastSeason, month_of};
-use bb_stats::game::{game_book, game_book_v1, game_book_v2};
+use bb_stats::game::{game_book, game_book_v1, game_book_v2, game_book_v9};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -88,14 +88,14 @@ fn checksum<'a>(
 }
 
 /// The checksum of a book as it would be stored.
-fn book_checksum(season: i32, level: Level, book: &Book) -> [u8; 32] {
+fn book_checksum(format: CacheFormat, season: i32, level: Level, book: &Book) -> [u8; 32] {
     let rows: Vec<(PlayerId, TeamId, Vec<u8>)> = book
         .keys()
         .into_iter()
         .map(|(id, t)| (id, t, book.row(id, t)))
         .collect();
     checksum(
-        CURRENT,
+        format,
         season,
         level as u8,
         book.games,
@@ -105,7 +105,14 @@ fn book_checksum(season: i32, level: Level, book: &Book) -> [u8; 32] {
 }
 
 fn write_sum(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
-    conn.execute("INSERT OR REPLACE INTO cache_stat_sum VALUES (?1, ?2, ?3)", params![season, level as u8, book_checksum(season, level, book).to_vec()])?;
+    conn.execute(
+        "INSERT OR REPLACE INTO cache_stat_sum VALUES (?1, ?2, ?3)",
+        params![
+            season,
+            level as u8,
+            book_checksum(CURRENT, season, level, book).to_vec()
+        ],
+    )?;
     Ok(())
 }
 
@@ -376,6 +383,7 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
         };
         // A layout 1 cache must match the original scorer throughout. Even the
         // run environment can change when a double is rescored as a single.
+        let mut before_chase_change = None;
         let mut legacy = (schema_version == 1)
             .then(|| rebuild_with(conn, season, game_book_v1))
             .transpose()?;
@@ -401,27 +409,48 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 CacheFormat::V1
             } else if schema_version == 2
                 && let (Some((games, bytes)), Some(sum)) = (&env, &sum)
-                && sum.as_slice()
-                    == checksum(
-                        CacheFormat::V2,
-                        season,
-                        level as u8,
-                        *games,
-                        bytes,
-                        have.iter()
-                            .map(|(&(id, team), row)| (id, team, row.as_slice())),
-                    )
             {
-                if legacy.is_none() {
-                    legacy = Some(rebuild_with(conn, season, game_book_v2)?);
-                }
-                CacheFormat::V2
+                use CacheFormat::{V2, Versioned};
+                [CURRENT, V2, Versioned(9), Versioned(8), Versioned(7)]
+                    .into_iter()
+                    .find(|&format| {
+                        sum.as_slice()
+                            == checksum(
+                                format,
+                                season,
+                                level as u8,
+                                *games,
+                                bytes,
+                                have.iter()
+                                    .map(|(&(id, team), row)| (id, team, row.as_slice())),
+                            )
+                    })
+                    .unwrap_or(CURRENT)
             } else {
                 CURRENT
             };
+            let current = &made[level as usize];
             let book = match format {
-                CacheFormat::Versioned(_) => &made[level as usize],
-                _ => &legacy.as_ref().unwrap()[level as usize],
+                CacheFormat::V1 | CacheFormat::V2 => {
+                    if legacy.is_none() {
+                        legacy = Some(rebuild_with(conn, season, game_book_v2)?);
+                    }
+                    &legacy.as_ref().unwrap()[level as usize]
+                }
+                // Scorer 9 wrote both conventions. Require one complete reconstruction
+                // per level, never a choice between the two for individual rows.
+                CacheFormat::Versioned(9)
+                    if sum.as_deref() == Some(&book_checksum(format, season, level, current)) =>
+                {
+                    current
+                }
+                CacheFormat::Versioned(7..=9) => {
+                    if before_chase_change.is_none() {
+                        before_chase_change = Some(rebuild_with(conn, season, game_book_v9)?);
+                    }
+                    &before_chase_change.as_ref().unwrap()[level as usize]
+                }
+                CacheFormat::Versioned(_) => current,
             };
             if book.games == 0 && have.is_empty() && env.is_none() && sum.is_none() {
                 continue;
@@ -430,7 +459,7 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 faults.push(format!("the save has statistics for season {season} ({}) and no game of it: {} player rows{}", level.name(), have.len(), if env.is_some() { " and a run environment" } else { "" }));
                 continue;
             }
-            if schema_version == 1 && book != &made[level as usize] {
+            if schema_version == 1 && book != current {
                 needs_migration = true;
             }
             let want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book
@@ -448,28 +477,16 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             if env != Some((book.games, book.env_row())) {
                 faults.push(format!("the run environment of season {season} ({}) is not what the logs give", level.name()));
             }
-            let matches_sum = |format| {
-                let expected = checksum(
-                    format,
-                    season,
-                    level as u8,
-                    book.games,
-                    &book.env_row(),
-                    want.iter()
-                        .map(|(&(id, team), row)| (id, team, row.as_slice())),
-                );
-                sum.as_deref() == Some(&expected[..])
-            };
-            // Layout 2 saves written by scorers 7 and 8 can have the same
-            // statistics as scorer 9. Accept that checksum only on the full reconstruction
-            // above. Cache loading still requires the current scorer.
-            if !matches_sum(format)
-                && !(schema_version == 2
-                    && matches!(format, CacheFormat::Versioned(_))
-                    && [7, 8]
-                        .into_iter()
-                        .any(|v| matches_sum(CacheFormat::Versioned(v))))
-            {
+            let expected = checksum(
+                format,
+                season,
+                level as u8,
+                book.games,
+                &book.env_row(),
+                want.iter()
+                    .map(|(&(id, team), row)| (id, team, row.as_slice())),
+            );
+            if sum.as_deref() != Some(&expected) {
                 faults.push(format!("the checksum of the statistics of season {season} ({}) is not that of what the logs give", level.name()));
             }
         }
@@ -662,9 +679,78 @@ mod tests {
 
     #[test]
     fn layout_two_verifies_older_scorers_but_never_loads_their_caches() {
-        for version in [7, 8] {
+        for version in [7, 8, 9] {
             check_versioned_cache(version);
         }
+    }
+
+    #[test]
+    fn swings_without_a_crossing_change_both_lines_but_never_mix_scorers() {
+        let path = temp("chases");
+        let bytes = include_bytes!("../tests/fixtures/league-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        let (save, _) = Save::open(&path).unwrap();
+        let conn = save.conn();
+        let current = rebuild(conn, 1).unwrap();
+        let original = rebuild_with(conn, 1, game_book_v1).unwrap();
+        let mut missing = 0;
+        for level in Level::ALL {
+            let i = level as usize;
+            let (bat, pit, _) = current[i].totals();
+            let (old_bat, old_pit, _) = original[i].totals();
+            assert_eq!(bat.swings, bat.zone_swings + bat.chases);
+            assert_eq!(pit.swings, pit.zone_swings + pit.chases);
+            assert_eq!(bat.chases, pit.chases);
+            assert_eq!(old_bat.chases, old_pit.chases);
+            assert_eq!(bat.swings, old_bat.swings);
+            assert_eq!(pit.swings, old_pit.swings);
+            assert_eq!(bat.zone_swings, old_bat.zone_swings);
+            assert_eq!(pit.zone_swings, old_pit.zone_swings);
+            if bat.chases == old_bat.chases {
+                continue;
+            }
+            missing += bat.chases - old_bat.chases;
+
+            // The same logs were upgraded before and after the chase rule
+            // changed. Both were written as scorer 9, including the splits.
+            let store = |format, book: &Book| {
+                write_book(conn, 1, level, book).unwrap();
+                let sum = book_checksum(format, 1, level, book);
+                conn.execute(
+                    "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = ?2",
+                    params![sum, level as u8],
+                )
+                .unwrap();
+            };
+            for format in [CacheFormat::V2, CacheFormat::Versioned(9)] {
+                store(format, &original[i]);
+                assert!(save.verify().unwrap().faults.is_empty());
+                assert!(
+                    load_checked(conn, 1, level, current[i].games, true)
+                        .unwrap()
+                        .is_none()
+                );
+            }
+            store(CacheFormat::Versioned(9), &current[i]);
+            assert!(save.verify().unwrap().faults.is_empty());
+
+            // Even a matching checksum cannot excuse old pitching lines
+            // paired with current batting lines.
+            let mut mixed = current[i].clone();
+            mixed.pit.clone_from(&original[i].pit);
+            mixed.pit_split.clone_from(&original[i].pit_split);
+            store(CacheFormat::Versioned(9), &mixed);
+            let faults = save.verify().unwrap().faults;
+            assert!(
+                faults.iter().any(|f| f.contains("player rows differ")),
+                "{faults:?}"
+            );
+            write_book(conn, 1, level, &current[i]).unwrap();
+        }
+        assert!(
+            missing > 0,
+            "fixture needs a swing without a plate crossing"
+        );
     }
 
     fn check_versioned_cache(version: u16) {

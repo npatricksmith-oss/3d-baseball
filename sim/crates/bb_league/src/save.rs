@@ -1836,17 +1836,35 @@ mod tests {
         let original = std::fs::read(&path).unwrap();
         {
             let (reader, _) = Save::open_read_only(&path).unwrap();
-            let report = reader.verify().unwrap();
-            assert_eq!(report.games, 4);
-            assert_eq!(report.faults, Vec::<String>::new());
+            // The original books omit a chase on a swing with no plate crossing.
+            // Only a clean history AND cache can return NeedsMigration.
+            assert!(matches!(
+                reader.verify(),
+                Err(SaveError::NeedsMigration { found: 1 })
+            ));
         }
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert!(!path.with_extension("pre-v2.bbl").exists());
 
-        Connection::open(&path).unwrap().execute("UPDATE cache_stat_sum SET sum = zeroblob(32) WHERE level = 0", []).unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "UPDATE cache_stat_sum SET sum = zeroblob(32) WHERE level = 0",
+                [],
+            )
+            .unwrap();
+        let damaged = std::fs::read(&path).unwrap();
         let (reader, _) = Save::open_read_only(&path).unwrap();
-        let faults = reader.verify().unwrap().faults;
-        assert!(faults.len() == 1 && faults[0].contains("checksum"), "{faults:?}");
+        let report = reader.verify().unwrap();
+        assert_eq!(report.games, 4);
+        let faults = report.faults;
+        assert!(
+            faults.len() == 1 && faults[0].contains("checksum"),
+            "{faults:?}"
+        );
+        drop(reader);
+        assert!(std::fs::read(&path).unwrap() == damaged);
+        assert!(!path.with_extension("pre-v2.bbl").exists());
     }
 
     fn force_third_save(name: &str) -> std::path::PathBuf {
