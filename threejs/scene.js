@@ -40,6 +40,7 @@ export function createScene(canvas, data, athlete) {
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
+  const scoreboard = document.getElementById('scoreboard')
   const scene = new T.Scene()
   const sky = new T.Color('#aae0f8')
   scene.background = sky
@@ -237,7 +238,10 @@ export function createScene(canvas, data, athlete) {
     })
     const { target, fov } = main
     const fovScale = aim(camera, frustum, main, width / height)
-    const inset = runnerInset(play, fieldTime, shot, data.park.base, width, height)
+    const scoreBottom = scoreboard && !scoreboard.hidden
+      ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
+      : 0
+    const inset = runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom)
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
     const wideView =
       shot.mode === 'birds-eye' ||

@@ -221,9 +221,16 @@ test('Broadcast keeps the lead runner in the inset only during the pitch', (t) =
         const pose = playerPose(play, lead, time, contact, events, park.base)
         for (const [width, height] of [[1280, 580], [390, 612]]) {
           const inset = insetAt(time, 'broadcast', width, height)
-          const { x, y, w, h } = inset
-          assert.ok(x > width / 2 && x + w <= width && y >= 0 && y + h <= height)
-          assert.ok(width < 560 ? y + h < height / 2 : y > height / 2)
+          const { x, y, w, h, start } = inset
+          assert.ok(x >= 0 && x + w <= width && y >= 0 && y + h <= height)
+          if (start === 1) {
+            assert.ok(x < width / 2, '1st base inset should be on the left')
+            if (width < 560) assert.ok(y + h < height / 2)
+            else assert.ok(y + h <= height - 150, '1st base inset should sit below the scoreboard')
+          } else {
+            assert.ok(x > width / 2, `${start} base inset should be on the right`)
+            assert.ok(width < 560 ? y + h < height / 2 : y > height / 2)
+          }
           const lens = makeCamera(inset, w / h)
           const helmet = pose.neck.clone().add(new Vector3(0, 0, 0.35))
           for (const point of [helmet, ...pose.legs.map((leg) => leg.ankle)]) {

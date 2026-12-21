@@ -48,7 +48,7 @@ const runnerCameras = [null, [-4, 35, 6], [3, 14, 7], [3, 10, 6]]
 
 // Keep one subject through the pitch, even while he breaks for the next
 // base. Short highlight reels have tracks but no pre-pitch scorecard.
-export function runnerInset(play, t, shot, base, width, height) {
+export function runnerInset(play, t, shot, base, width, height, scoreBottom = 0) {
   if (shot.mode !== 'broadcast-pitch') return null
   const bases = play.pitch?.before?.bases
   const id = bases?.findLast((id) => id != null)
@@ -68,13 +68,16 @@ export function runnerInset(play, t, shot, base, width, height) {
   target.add(back).setZ(0.92)
   const fov = 2 * Math.atan(1.55 / position.distanceTo(target)) * 180 / Math.PI
 
-  // The scoreboard occupies the upper left and can wrap on a phone.
+  // First base sits to the pitcher's left, so put its inset on the left
+  // below the scoreboard. Second and third stay on the right.
   const portrait = width < 560 && height > width
   const w = Math.floor(Math.min(340, width * (portrait ? 0.4 : 0.27), height * 0.52))
   const h = Math.round(w / 1.9)
   if (h < 32) return null
-  const x = width - w - 12
-  const y = width < 560 ? 12 : height - h - 12
+  const onLeft = start === 1
+  const x = onLeft ? 12 : width - w - 12
+  const topGap = onLeft ? (scoreBottom > 0 ? Math.ceil(scoreBottom) + 12 : 160) : 12
+  const y = width < 560 ? 12 : Math.max(12, Math.round(height - h - topGap))
   return { position, target, fov, start, x, y, w, h }
 }
 
