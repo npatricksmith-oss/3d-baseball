@@ -115,6 +115,15 @@ puts a standing runner straight into a jog, as on a walk-in after a hit
 batter or the trot after a home run, no push from the ground could
 explain it and the stride does not pretend to make one.
 
+A runner getting up from a dive back to first steps onto the bag. That
+foot is set down on top of the bag from above, and the other foot stays
+up while it swings in beside the bag and then comes straight down. Aimed
+at the dirt under the bag, the first foot came in below the bag's top and
+through its side, and the fit to the bag snapped it up 9 mm in a single
+frame. That showed once leads started behind the baseline (#422) and the
+dive came at the bag from a new direction: the shoe check failed on
+pickoffs in games 7, 15, 23, 30 and 35.
+
 ## Running at full speed and out of the box
 
 On 2026-12-20 the owner watched the running again and said three things:
