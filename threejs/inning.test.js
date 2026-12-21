@@ -52,7 +52,7 @@ const possessionInnings = [[1, 2], [9, 2], [7, 1], [103, 1], [201, 3], [201, 4],
 let recordings
 function matching(description, predicate) {
   recordings ??= [
-    ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13],
+    ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -136,7 +136,12 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   }
   const runner = play.actors.find((a) => a.id === runnerId)
   const point = at(tag.at)
-  assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
+  if (play.dive?.runner === runnerId) {
+    // A runner diving back reaches for the bag. The glove tags his outstretched arm,
+    // which can be well away from his body, so measure to that elbow.
+    const dive = playerPose(play, runner, tag.at, event.at, [event])
+    assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+  } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
   assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
@@ -351,10 +356,18 @@ test('First step follows the final fair ruling and skips caught and uncaught fou
   }
 })
 
+// The pitch dies on the ground at least half a metre short of the catcher. A low
+// catch also ends near the ground, but at the catcher's own spot.
+function inTheDirt(play) {
+  const [, [, y, z]] = play.ball.at(-1)
+  const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+  return z < 0.04 && y > poseAt(catcher.track, play.ball.at(-1)[0]).position.y + 0.5
+}
+
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
   for (const call of ['Ball', 'SwingingStrike']) {
     for (const { play } of matching(call + ' in the dirt',
-      (p) => p.pitch.call === call && p.ball.at(-1)[1][1] > 0 && p.ball.at(-1)[1][2] < 0.04 &&
+      (p) => p.pitch.call === call && inTheDirt(p) &&
         (call === 'Ball' || p.pitch.before.strikes === 2))) {
       if (call === 'SwingingStrike')
         assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)
