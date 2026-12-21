@@ -194,6 +194,18 @@ gathers speed. Judge this from a camera that stays put. A camera that
 follows him hides how far he has travelled, and any run then looks like
 running on the spot.
 
+A follow-up pass on 2026-12-20 smoothed the swing-finish into the first
+ten steps alongside the simulator's slower, momentum-building runner
+starts. The bat-release arc now uses a normalised Bezier midpoint and
+hands off to running arms over a longer window while chest unwind eases
+steadily out of the follow-through. Rather than dropping deeply at the
+hips and folding forward over a level belt, the pelvis now pitches
+forward with the torso during acceleration (`hipPitch`), torso lean
+builds smoothly without waist folding, opposite-arm drive engages on the
+first steps out of the box, and the crossover step times off ground
+covered (`0.32 m`) with a calmer initial launch cadence so the opening
+steps open cleanly into the full sprint stride.
+
 The owner flagged a left-handed hitter on a hit whose legs passed
 through each other (play report #114). It was every left-handed hitter
 who left the box, running or walking. First base is behind his front

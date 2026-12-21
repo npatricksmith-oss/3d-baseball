@@ -53,6 +53,7 @@ let recordings
 function matching(description, predicate) {
   recordings ??= [
     ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13],
+    [49, 7], [55, 6], [71, 1],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -136,7 +137,9 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   }
   const runner = play.actors.find((a) => a.id === runnerId)
   const point = at(tag.at)
-  assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
+  // A head-first dive reaches ahead of the recorded body track; the mitt targets the extended arm.
+  const limit = play.dive?.runner === runnerId ? 0.3 : 0.24
+  assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < limit)
   assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)

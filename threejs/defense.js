@@ -315,7 +315,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   // Shorten the arm swing and settle the belt as the fielder squares
   // to the ball, before the glove has to reach across the knees.
-  if (actor.fielding) run.stride *= moving * (1 - ready) * (1 - ease(faceBall, 0, 0.5))
+  if (actor.fielding) {
+    const settle = moving * (1 - ready) * (1 - ease(faceBall, 0, 0.5))
+    run.stride *= settle
+    run.hipPitch *= settle
+  } else {
+    run.hipPitch *= moving
+  }
   const balance = run.balance * (actor.fielding ? moving : 1)
   const accelSink = 0.045 * Math.max(0, run.drive) * moving
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
@@ -1157,6 +1163,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     neck,
     hips,
     stride: run.stride,
+    hipPitch: run.hipPitch,
     chest,
     head,
     look,
