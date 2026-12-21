@@ -1,7 +1,80 @@
 # Change log
 
-One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
+GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #513 · Add six unlit stadium field light towers around the ballpark rim so they are visible during day games.
+- 2026-12-21 · #512 · GitHub now commits collected changelog updates straight to main after each merge instead of keeping a rolling changelog pull request open.
+- 2026-12-21 · #511 · Place the runner picture-in-picture box on the left side below the scoreboard when showing a runner on first base.
+- 2026-12-21 · #445 · Runners now hold a low, wide lead with their eyes on the pitcher, look different at first, second and third, side-step with the pitch and back to the base without turning their backs, and wait ready when they stop to watch a fly ball.
+- 2026-12-21 · #481 · The Action cam now starts higher and farther back with a narrower lens, tilted down so the picture holds the infield from third base to first base and out to second base.
+- 2026-12-21 · #493 · On pickoff throws to first, the first baseman's mitt again meets the diving runner's arm at the moment of the recorded tag, for every build of runner and with the mitt on either hand.
+- 2026-12-21 · #479 · The Broadcast camera now comes closer to the pitcher during the pitch, zooms in after the hit, and stops turning at a set point when the ball goes to left or right field.
+- 2026-12-21 · #484 · Batters now stand almost still in the box before the pitch, with only a small, slow movement of the bat.
+- 2026-12-21 · #483 · The catcher now leans his chest forward over his knees, stays on the balls of his feet and re-sets his feet with small steps while the pitcher gets ready.
+- 2026-12-21 · #482 · The infield dirt now runs 3 ft into foul ground past first and third base, out to the 95 ft arc, as in a major league park.
+- 2026-12-21 · #480 · The ball now shows at its true size, with a short fading motion trail in flight that Action cam and Broadcast leave off during the pitch.
+- 2026-12-21 · #443 · Smoothed the batter's transition from swing finish through leaving the box into the first ten steps, and updated baserunners to start slower and build momentum up to full speed.
+- 2026-12-21 · #494 · Redesigned the scoreboard into a modern MLB-style scorebug with stacked team scores, visual out dots, and a clearer count and matchup layout.
+- 2026-12-21 · #485 · Added live moving runner dots to the scoreboard base diamond for leads, turns, returns, outs, and scores.
+- 2026-12-21 · #461 · New rules tests check every starting count and when a batter can run after an uncaught third strike.
+- 2026-12-21 · #450 · A hitter who starts his swing and holds up now stops, brings the bat back and steps back into his stance (and on ball four then walks to first) instead of playing a full swing, and the viewer's 35-game shoe check passes on main again.
+- 2026-12-21 · #462 · Broadcast now shows a live close-up of the lead runner during the pitch.
+- 2026-12-21 · #455 · The score panel now shows game weather, and the recorded wind moves the flags and rain on the field.
+- 2026-12-21 · #454 · The infield dirt curves to both foul lines and the round cuts at first and third stop at the chalk.
+- 2026-12-21 · #452 · Catchers shift their weight, show a glove target before the pitch and vary their crouch and throwing motion.
+- 2026-12-21 · #449 · Overhauled the Three.js viewer cameras into four angles: dynamic MLB-style Broadcast, smooth Action cam, three Stands spectator seats, and a static whole-field Birds-eye view.
+- 2026-12-21 · #457 · Two viewer tests that failed on main now check pickoff tags on diving runners and pitches in the dirt correctly.
+- 2026-12-21 · #456 · Batters' shoulders now stay still during the setup bat waggle, so the motion comes from the arms, hands, and bat.
+- 2026-12-21 · #447 · The space bar in the viewer now pauses as well as plays, also after you click a button or choose a camera or play.
+- 2026-12-21 · #451 · Each club park now has signs inspired by its city, with taller trees and rolling hills beyond the stands.
+- 2026-12-21 · #448 · Added a broadcast-style bases diamond overlay to the scoreboard showing runners on first, second, and third.
+- 2026-12-21 · #446 · In the Flag this play dialog, pressing Ctrl+Enter (or Cmd+Enter) now saves and sends the report.
+- 2026-12-20 · #430 · The project folder on Nathan's laptop now stays on main: agents work in their own folders, the launcher puts the folder back on main before each game, and commits made in that folder are refused.
+- 2026-12-20 · #429 · The agent rules no longer mention the retired work-in-progress board.
+- 2026-12-20 · #428 · Agents now claim work by opening a draft pull request instead of posting on the issue #21 board.
+- 2026-12-20 · #425 · The two Markdown task lists were deleted; GitHub Issues is now the one place to see open simulation, league and Three.js tasks.
+- 2026-12-20 · #422 · Runners leading off first base now stand slightly behind the baseline toward right field so they stay clear of the first baseman both while held on and at pitch release.
+- 2026-12-20 · #395 · Rust checks now catch new warnings and build errors even when file timestamps stay the same.
+- 2026-12-20 · #421 · Fielders and baserunners push off farther behind their hips, keeping their backs straighter and their belts at the waist.
+- 2026-12-20 · #424 · Added the preferred status-summary layout (counts up top, grouped lists, and a short bottom line) to the agent reply instructions in `AGENTS.md`.
+- 2026-12-20 · #423 · Updated hit-by-pitch animation tests to find matching plays across games and use synthetic variants for zone and handedness coverage instead of depending on fixed game seeds.
+- 2026-12-20 · #417 · First basemen now hold runners from the infield corner of first base instead of standing in the runner's path toward second.
+- 2026-12-20 · #418 · Fixed live runner paths jumping sideways between bases when rounding decisions change mid-leg, when diving back off a wide path, or when reversing direction while cutting in toward a base.
+- 2026-12-20 · #386 · The viewer's tests now find the plays they check by what happens in them, so they no longer break when the sim's results shift.
+- 2026-12-20 · #406 · A batter now runs to first base on a bounced third strike when first base is open or there are two outs, with the catcher recovering and throwing to first under official rules.
+- 2026-12-20 · #416 · Added procedural textures and shading to the Three.js field, including mowing grain, raked dirt with cleat marks, powdery chalk, a beveled rubber home plate, pebbled bases, and padded outfield wall panels.
+- 2026-12-20 · #414 · Broadcast view now cuts to the overhead field camera after contact and stays angled down at the players instead of cutting to the batter starting to run or tilting up into the sky after the ball.
+- 2026-12-20 · #415 · Fielders covering a base to turn a double play or relay now catch the ball angled between the incoming throw and their next target (or square to the throw if it arrives wide on the throwing side) instead of facing sideways or away from the play.
+- 2026-12-20 · #413 · Pitchers now wear either no undershirt sleeves or both sleeves, never a single sleeve or a white or gray undershirt.
+- 2026-12-20 · #405 · A batter hit by a pitch now flinches, turns away from the ball, and reacts to where he was struck before heading to first.
+- 2026-12-20 · #420 · Added a rule in AGENTS.md asking agents to put action items and key information at the bottom of replies to Nathan.
+- 2026-12-20 · #398 · The batter now opens his hands and drops or tosses the bat onto the dirt instead of making it vanish after a swing, walk, or hit by pitch.
+- 2026-12-20 · #379 · The Three.js viewer now shows a line score card between half-innings (and at the end of the game) with club names, runs by inning, hits, errors, extra innings and an X for a home half that was never played, for five seconds or until Enter.
+- 2026-12-20 · #377 · When a fly ball bounces off a fielder before being caught, runners can now leave their base on that first touch instead of waiting for the catch.
+- 2026-12-20 · #87 · Fielders now take time to transfer the ball after a tag and pass up throws they can no longer make.
+- 2026-12-20 · #394 · Runners lean into turns with their legs and keep their knees lower on a home run trot.
+- 2026-12-20 · #64 · Play calls now explain forces and later tags, and saved seasons refresh with corrected hits, fielder’s choices, RBI and pitching charges.
+- 2026-12-20 · #396 · Pitchers keep their hair when the viewer reduces detail during a pitch.
+- 2026-12-20 · #378 · Each home club's ballpark in the Three.js viewer now shows its own city skyline beyond the outfield, kept clear of the score box when you watch from behind home plate.
+- 2026-12-20 · #383 · After stretching for a throw at first, the receiver steps off the bag toward the throw to leave room for the runner.
+- 2026-12-20 · #380 · A new test checks that exactly one outfielder backs up the infield on hard grounders through either side.
+- 2026-12-20 · #376 · Keep a fielder's arms in front of and clear of his legs when he bends down to field a ground ball.
+- 2026-12-20 · #366 · A hitter who takes a pitch keeps both feet on the ground, a hitter who walks stands up and jogs to first, a left-handed hitter's legs no longer pass through each other on his way out of the box, and a home-run hitter no longer stops dead before his trot.
+- 2026-12-20 · #103 · You can now play the browser game from another laptop: a small script signs in to the game laptop, starts a game there and opens it in the browser in front of you.
+- 2026-12-20 · #381 · Runners slow down after outs and slide feet first into second on more double-play attempts.
+- 2026-12-20 · #375 · In the Three.js viewer, Ctrl+Left and Ctrl+Right now go to the previous and next play.
+- 2026-12-20 · #373 · The Flag play window now closes as soon as you send a report, and a notice over the game confirms it was sent.
+- 2026-12-20 · #116 · Moved all open tasks from the Markdown task lists into 249 labeled GitHub Issues organized by milestone, and turned the task files into slim indexes linking to each issue.
+- 2026-12-20 · #115 · A Reports window in the viewer lists your play reports, so you can go to the moment, edit the note, add pictures and comments, and close them without leaving the game.
+- 2026-12-20 · #113 · Fielders now lift their shoes clear of the ground instead of dragging a foot along the turf when getting up from a dive.
+- 2026-12-20 · #112 · Agents must now claim a task on issue #21 and open a draft pull request before writing code, then re-check open pull requests to avoid duplicate work.
+- 2026-12-20 · #110 · You can flag a moment while watching a game and write a note; it is saved and sent to GitHub as an issue for the agents to read.
+- 2026-12-20 · #102 · Added agent rules and GitHub labels so Claude, Codex, and Antigravity check active pull requests and announce tasks early with draft PRs.
+- 2026-12-20 · #101 · A hitter leaving the box now bends and gets low as his legs push him toward first instead of crouching before he moves, his first steps stay low, and in the recording the bat travels with him as he goes.
+- 2026-12-20 · #84 · Each club now plays in its own ballpark, and Three.js replays show the home field’s walls and dugouts.
+- 2026-12-20 · #99 · Runners and fielders now push off a nearly straight back leg, kick the heel up and swing their arms from hip to chin, and a hitter leaving the box crosses his back foot over and leans toward first steadily instead of snapping into a sprint.
+- 2026-12-20 · #100 · Added a shared cloud workspace setup file so new sessions start with the project's Rust toolchain, crates, and Three.js viewer packages ready.
+- 2026-12-20 · #96 · GitHub checks each PR for a plain-English changelog sentence and collects merged changes in one running update.
 - 2026-12-20 · #91 · Runners slide through close forces at second and can cost the defense the throw to first, while the third-base coach gives a visible sign the runner can follow or wave off.
 - 2026-12-20 · #93 · Runners and fielders in the browser viewer now push off the ground and run leaning forward with their legs driving front to back; a runner's legs no longer stretch as he leads off; no shoe is dragged along the dirt; and a fielder shifts his weight from the back leg to the front as he throws.
 - 2026-12-20 · #92 · The task lists now lead with Nathan's five review items from December 19: play comments, feet that push the ground, momentum, visible ball spin and bounces, and better-looking players and field.
