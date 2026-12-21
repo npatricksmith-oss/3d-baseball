@@ -144,7 +144,14 @@ function plan(event, pose, base) {
     }
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
-      land = Math.max(land, throwAt - 0.097)
+      // A set throw used to plant at most 97 ms before release,
+      // after peak hip speed. Brace before the shoulders open. Keep
+      // the short step on hurried feeds, pivots and running throws.
+      const time = throwAt - event.at
+      const set = event.bag || event.touches?.length || event.diving
+        ? 0
+        : plant * ease(time, 0.42, 0.62)
+      land = lerp(Math.max(land, throwAt - 0.097), throwAt - 0.14, set)
     }
     if (throwStep && i === releaseIndex + 1) {
       land = lerp(throwAt + 0.17, throwAt + 0.329, plant)

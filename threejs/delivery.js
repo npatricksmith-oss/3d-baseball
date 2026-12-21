@@ -53,14 +53,12 @@ function curve(t, keys) {
     )
 }
 
-// The early part depends on the kind of delivery: a full windup with a rock
-// step, a set with the hands at the chest, or the quicker stretch with men on.
+// With empty bases both styles rock back. Keep the individual knee lifts.
 function timing(style, stretch) {
   // With men on he shortens the lift toward a slide step.
   if (stretch) return { mode: 'stretch', lift: -0.98, top: -0.66, hold: -0.62, knee: 0.42, split: -0.5 }
-  // The full windup carries a slightly higher kick than the set.
-  const mode = style.delivery === 'rocker' ? 'windup' : 'set'
-  return { mode, lift: -1.22, top: -0.82, hold: -0.64, knee: mode === 'windup' ? 1.32 : 1.11, split: -0.55 }
+  const knee = style.delivery === 'rocker' ? 1.32 : 1.11
+  return { mode: 'windup', lift: -1.22, top: -0.82, hold: -0.64, knee, split: -0.55 }
 }
 
 // From the end of the balance point to the finish, shared by every kind.
@@ -69,9 +67,10 @@ const pelvisKeys = [
   [-0.5, 0.0, 0.16, 0.875],
   [-0.4, 0.01, 0.33, 0.835],
   [-0.3, 0.02, 0.52, 0.795],
-  [-0.22, 0.03, 0.715, 0.755],
-  [-0.14, 0.04, 0.88, 0.735],
-  [-0.07, 0.07, 0.99, 0.825],
+  // Build speed before the plant, then brake through release as the leg firms.
+  [-0.22, 0.03, 0.704, 0.755],
+  [-0.14, 0.04, 0.912, 0.735],
+  [-0.07, 0.07, 1.065, 0.825],
   [0, 0.1, 1.15, 0.914],
   [0.08, 0.1, 1.21, 0.885],
   [0.2, 0.1, 1.21, 0.86],
@@ -87,8 +86,8 @@ const hipKeys = [
   [-0.26, 82],
   [-0.2, 70],
   [-0.14, 46],
-  [-0.08, 26],
-  [-0.03, 7],
+  [-0.08, 24],
+  [-0.03, 8],
   [0, 0],
   [0.08, -17],
   [0.2, -26],
@@ -98,7 +97,7 @@ const hipKeys = [
 ]
 const chestKeys = [
   [-0.36, 103],
-  [-0.2, 100],
+  [-0.2, 103],
   [-0.14, 93],
   [-0.09, 47],
   [-0.05, 25],
@@ -195,7 +194,7 @@ const gloveKeys = (split) => [
 // The early keys for each kind of delivery, up to the balance point.
 function early({ mode, lift, top, hold, knee: k }) {
   const windup = mode === 'windup'
-  const stretch = mode === 'stretch'
+  const stretch = !windup
   const set = -2.3
   // From the windup he faces the plate, feet together, and rocks back.
   const pelvis = windup
@@ -205,7 +204,7 @@ function early({ mode, lift, top, hold, knee: k }) {
         [-1.7, 0, -0.13, 0.895],
         [-1.45, 0.01, -0.06, 0.9],
       ]
-    : [[set, 0, stretch ? 0.17 : 0.15, 0.9]]
+    : [[set, 0, 0.17, 0.9]]
   pelvis.push([lift, 0.01, stretch ? 0.15 : 0.08, 0.9], [top, 0, -0.01, 0.915], [hold, 0, 0.03, 0.905])
   const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[set, 86]]
   hips.push([lift, 88], [top, 100], [hold, 100])
