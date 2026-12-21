@@ -40,7 +40,9 @@ function reception(ball, actor, at, base) {
 function addThrow(event, ball, i) {
   if (i < 0 || !ball[i + 1]) return
   event.throwAt = ball[i][0]
-  event.target = ballAt(ball, ball[i + 1][0]).sub(ballAt(ball, event.throwAt))
+  const release = ballAt(ball, event.throwAt)
+  event.releaseHeight = release.z
+  event.target = ballAt(ball, ball[i + 1][0]).sub(release)
 }
 
 function recordedEvents(play, defenders) {

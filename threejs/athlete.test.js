@@ -302,3 +302,27 @@ test('changing muscle and waist size changes the silhouette without moving conta
     lean.radii.forEach((r, i) => assert.ok(r > 0 && strong.radii[i] > r))
   }
 })
+
+test('league players keep their individual frames when they change roles or teams', () => {
+  const faces = new Map()
+  for (let playerId = 0; playerId < 128; playerId++) {
+    const { face, stature, build } = profile({ id: 5, playerId, fielding: true })
+    const runner = profile({ id: 257, playerId })
+    assert.equal(runner.face, face)
+    assert.equal(runner.build, build)
+    assert.equal(runner.stature, stature)
+    assert.ok(stature >= 0.96 && stature <= 1.06 && build >= 0.92 && build <= 1.13)
+    if (!faces.has(face)) faces.set(face, { heights: new Set(), widths: new Set() })
+    const { heights, widths } = faces.get(face)
+    heights.add(stature.toFixed(2))
+    widths.add(build.toFixed(2))
+  }
+  for (const { heights, widths } of faces.values()) {
+    assert.ok(heights.size >= 4 && widths.size >= 4)
+  }
+  const actor = { id: 5, playerId: 0, fielding: true }
+  const tall = profile({ ...actor, physique: { stature: 2, build: NaN } })
+  assert.equal(tall.stature, 1.06)
+  assert.equal(tall.build, profile(actor).build)
+  assert.equal(profile({ ...actor, physique: { build: 0 } }).build, 0.92)
+})

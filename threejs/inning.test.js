@@ -494,7 +494,7 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
   const { events } = review(play)
   const { actor, at, throwAt } = events[0]
   function style(playerId) {
-    const player = { ...actor, playerId }
+    const player = { ...actor, playerId, physique: { build: 0.92, stature: 0.96 } }
     const event = { ...events[0], actor: player }
     const pose = (t) => playerPose(play, player, t, at, event)
     // Compare the settled stance, after his feet stop re-setting.
@@ -506,7 +506,7 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
       hand: load.arms[1 - load.gloveArm].hand.z - load.neck.z,
     }
   }
-  // Profiles repeat every eight players. Compare the same body proportions.
+  // Hold the frame fixed so only the catching style changes.
   const tall = style(5)
   const deep = style(29)
   assert.ok(tall.height > deep.height + 0.03)

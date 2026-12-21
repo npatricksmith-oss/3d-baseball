@@ -485,7 +485,12 @@ function shapeJersey(geometry, body) {
     const back = ease(x, 0.053, 0.121)
     const shape = (0.012 * back - 0.015 * front) * contour + 0.004 * front * sternum * upper
     const flank = 1 - 0.047 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
-    p.setXYZ(i, x * depth + shape, y * width * flank, z)
+    // Slope from the trapezius into the sleeve instead of a level
+    // shelf. Lower the opening at the throat, including the piping.
+    const shoulder = ease(side, 0.087, 0.226) * ease(z, 0.406, 0.525)
+    const throat = ease(z, 0.455, 0.553) * (1 - ease(side, 0.045, 0.105))
+    const drop = 0.021 * shoulder + throat * (0.006 + 0.017 * front)
+    p.setXYZ(i, x * depth + shape, y * width * flank, z - drop)
   }
   geometry.computeVertexNormals()
 }

@@ -1,3 +1,4 @@
+import { canGather, gatherBall } from './exchange.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
@@ -27,6 +28,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
   sweep(play, event, t, pose, base)
   const glove = pose.arms[pose.gloveArm].hand
   if (throwAt == null) return { actor, pose, ball: glove }
+  if (canGather(event)) return { actor, pose, ball: gatherBall(pose, event, t) }
 
   // Gather after the last tag. On a quick throw leave enough time for
   // the bare hand to wind up and meet the recorded release point.
