@@ -18,6 +18,28 @@ no samples, likenesses or animation clips from these videos.
 | [Los Angeles and New York, 0:32–0:36](https://www.youtube.com/watch?v=a6cpVa0ulvI&t=32s) | The pitcher looks up and widens his stance before his hands come together. The line from neck to sleeve slopes down. Pinstripes change direction across the folds above the belt. | The head leads the turn between innings. The glove-side shoulder hangs lower at rest. The collar follows the neck and the sleeve turns under at the cuff. The two sides of the shirt compress separately. |
 | [Los Angeles and Philadelphia, 0:41–0:44](https://www.youtube.com/watch?v=V0KYpJqPmd4&t=41s) | The pitcher walks with the mitt outside his thigh. His stance widens and his feet settle. The glove swings inward toward the belt, then drops again. | On arrival between innings the knees soften, then the hands come in and relax. The glove has a narrow wrist strap, four raised leather finger sections and a laced web. Its angle changes as the wrist turns. |
 
+## Fielding and running during a play
+
+In the [throw to second at 2:18–2:20](https://www.youtube.com/watch?v=V0KYpJqPmd4&t=138s),
+the catcher plants wide and pulls his glove arm in. The infielder gets low
+to receive the ball, then moves away with the glove still coming up.
+The [replay at 2:26–2:29](https://www.youtube.com/watch?v=V0KYpJqPmd4&t=146s)
+shows how far the runner pitches forward to leave first.
+
+In the viewer, look for a fly to the outfield followed by a return throw.
+The receiving fielder presents the glove early and brings up his bare hand
+a little later. The elbow gives on contact. On overhand throws the lead
+arm tucks near the ribs while the throwing arm accelerates, then drops as
+the rear foot comes through. Dives, tags and reaches across a bag retain
+their own contact poses. The recorded flight and possession times stay put.
+
+Compare the arm swing on a walk to first with the sprint on a single.
+At a jog the elbow stays closer to the ribs and the forearm folds up.
+At a sprint the hand moves inward as it rises. Watch a hitter overrun first,
+turn and walk back. Even a brisk return needs a rolling heel and time to
+rise over the supporting foot. The walk uses the direction back down the
+line as well as speed to keep this step distinct from a jog.
+
 ## Other movement references
 
 | Recording | Observation and application |
@@ -41,7 +63,7 @@ keep the lighter field mesh. The folds are a small set of shapes, so the
 cloth cannot bunch freely at the elbow or react to contact with a glove.
 The face still uses the existing expressions and skin maps.
 
-After exporting a replay, run `node --test athlete.test.js locomotion.test.js`
-from this directory. The checks cover both glove hands, the stop, reverse
+After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js gait.test.js`
+from this directory. The checks cover both glove hands, catches, throws, the walk back, reverse
 seeks, shoe placement on steps, and pose agreement at 30, 60 and 120 Hz.
 These rates sample the same movement and do not measure GPU throughput.

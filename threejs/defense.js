@@ -333,6 +333,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // knee up and leave the other cleat trailing under the hips.
   const jump = event && !event.bag ? ease(event.height / style.stature, 2.3, 2.56) : 0
   const leap = high * jump
+  // Present the web before a chest-high throw or fly arrives. The
+  // empty hand comes up later. Leave dives, stretches, grounders,
+  // tags and the catcher at the plate on their own contact solves.
+  const receive = role > 2 && event && !event.bag && !event.receive &&
+    !event.diving && !event.riseAt && !event.reachOnly && !event.tags?.length
+    ? ease(event.height, 0.68, 1.24) : 0
+  const present = receive * ease(dt, -0.71, -0.27) * (1 - ease(dt, -0.028, 0.023))
+  const cushion = receive * ease(dt, 0, 0.103) * (1 - ease(dt, 0.103, 0.257)) * (1 - throwMove)
   const ready = lerp(
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
@@ -987,6 +995,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         catcher,
       )
     }
+    if (present) {
+      const height = clamp(event.height - neck.z - 0.14, -0.43, 0.018)
+      const ready = glove
+        ? facing(neck, side * 0.245, 0.366, height)
+        : facing(neck, side * 0.181, 0.237, -0.271)
+      hand.lerp(ready, present * (glove ? 1 : 0.68 * ease(dt, -0.56, -0.33)))
+    }
     if (field) {
       const target = glove
         ? pocket
@@ -1032,6 +1047,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const space = 1 - ease(hand.distanceTo(shoulder), 0.155, 0.346)
       const clear = neck.clone().sub(pelvis).cross(across(chest)).normalize()
       hand.addScaledVector(clear, 0.148 * space * pass)
+    }
+    // Give with the incoming ball as the elbow flexes. The ball is
+    // attached to the web after contact. Gather it toward the ribs
+    // before the transfer, even on a fly that ends the inning.
+    if (receive && dt > 0) {
+      if (glove) {
+        hand.addScaledVector(front, -0.071 * cushion)
+        hand.z -= 0.044 * cushion
+      }
+      const gather = event.terminal ? receive * ease(dt, 0.06, 0.46) :
+        cushion * (glove ? 0 : 0.66)
+      hand.lerp(facing(neck, side * 0.106, 0.322, -0.21), gather)
     }
     if (dive) hand.lerp(glove ? dive.web : dive.brace, dive.weight)
     if (field || slide || dive) {
@@ -1087,6 +1114,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
             -0.08 + 0.099 * lead - 0.201 * tuck,
           )
         : throwPath(release, anchor, aim, coil, flip, outfield, style.stature)
+      // Fold the lead elbow into the ribs as the throwing elbow
+      // comes through. Then let the glove drop past the belt as the
+      // back foot steps through. The throwing hand owns release.
+      if (glove && !flip && role > 2 && !event.diving && !event.tags?.length) {
+        const pull = ease(release, -0.21, -0.027) * (1 - ease(release, 0.086, 0.295))
+        const drop = ease(release, 0.066, 0.31)
+        target.addScaledVector(front, -0.053 * pull)
+        target.z += 0.117 * pull - 0.132 * drop
+        target.addScaledVector(across(heading), side * (0.069 * drop - 0.024 * pull))
+      }
       hand.lerp(target, throwMove)
       if (!glove && !flip) hand.addScaledVector(across(heading), -side * 0.034 * finish)
       if (glove && cradle) {

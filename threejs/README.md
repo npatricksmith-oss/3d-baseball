@@ -444,6 +444,11 @@ on both shoes. The viewer blends idle, walk, jog and sprint by speed on the
 replay clock. The original recorded path and event times still determine
 where the player goes and when the bat, ball and glove meet.
 
+On a fly ball, look for the glove rising before the ball arrives. Watch
+the lead arm tuck in during an overhand throw, then fall as the back foot
+comes through. Compare a jog on ball four with the longer arm drive on
+a hit and the heel-to-toe walk back after running through first.
+
 Between innings, watch the glove travel in a shorter arc than the bare
 hand. The feet stop first, then the glove swings in toward the belt and
 drops back to the hip. The [player study](./PLAYER-STUDY.md) shows how
