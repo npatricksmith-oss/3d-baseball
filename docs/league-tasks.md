@@ -2,7 +2,7 @@
 
 **GitHub Issues is the source of truth for open items** ([`league` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Aleague) · [M7 milestone](https://github.com/npatricksmith-oss/3d-baseball/milestones)).
 
-[Task list](../TASKS.md) · Updated 2026-12-20
+[All open issues](https://github.com/npatricksmith-oss/3d-baseball/issues) · Updated 2026-12-20
 
 PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) for coverage and M6 dependencies.
 

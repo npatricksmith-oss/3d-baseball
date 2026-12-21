@@ -6,7 +6,7 @@
 
 Three.js is the game's client for now. The owner paused Unreal on December 18. Use the [older plan](PLAN.md#12-presentation-unreal-engine-5) for the look we want. Work on the browser version here, leaving `client/` alone.
 
-This file is a slim index linking each task to its GitHub issue. [TASKS.md](TASKS.md) indexes the simulation and league issues.
+This file is a slim index linking each task to its GitHub issue. Simulation and league tasks are the [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim) and the [`league` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Aleague).
 
 `[~]` partly done (remaining work is on the issue) · `[ ]` not started
 
@@ -177,21 +177,21 @@ See [how to watch](threejs/README.md) and [how to launch and save](docs/threejs-
 
 ## What the view needs from the game
 
-These stay in [TASKS.md](TASKS.md). The browser follows the recorded play, even when a saved example exposes a game problem.
+These are [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim). The browser follows the recorded play, even when a saved example exposes a game problem.
 
-- [A4 and throwing notes A–D](TASKS.md#priority-a-not-done) — Throw choices, individual arms, time to set, across-body penalties and deep-throw accuracy.
-- [A5–A9](TASKS.md#priority-a-not-done) — Dive and slide timing, pivot avoidance, delivery length, leads, pickoffs and steal jumps.
-- [A17 and B5](TASKS.md#owner-backlog) — Error rulings, putouts, assists and a check of fielder's choice before displaying the totals.
-- [B1, B2 and C2](TASKS.md#priority-b-and-c) — Roster measurements, name and country pools, orders by pitcher hand, development and aging.
-- [Runners §1](TASKS.md#open-sim-work-in-order) — Fly reads, retouches, braking, rounding first, extra bases, rundown advances and the coach's send on 7855/83.
-- [Fielding §2](TASKS.md#2-fielding) — Follow a loose ball, pick a route and catch height, judge walls and dives, and decide who chases and who covers.
-- [Throws §3](TASKS.md#3-throws-and-judgment-owner-2026-11-15) — Cut calls, relay assignments, tags, transfer times, double-play choices and throws behind runners.
-- [Saved decisions](TASKS.md#owners-items-first-2026-12-11) — Check doubling off a runner (3647/26 and 68), feeding the pitcher (47638/0), tagging or throwing to second (5593/56) and throwing to third (7855/44).
-- [December 17 reports](TASKS.md#owners-items-first-2026-12-11) — Cancel steals on a hit batter (219, first inning, pitch index 16) and allow time after a tag before throwing (32/13 and 30/7).
+- A4 and throwing notes A–D ([#179](https://github.com/npatricksmith-oss/3d-baseball/issues/179), [#183](https://github.com/npatricksmith-oss/3d-baseball/issues/183)) — Throw choices, individual arms, time to set, across-body penalties and deep-throw accuracy.
+- A5–A9 ([#180](https://github.com/npatricksmith-oss/3d-baseball/issues/180), [#181](https://github.com/npatricksmith-oss/3d-baseball/issues/181)) — Dive and slide timing, pivot avoidance, delivery length, leads, pickoffs and steal jumps.
+- A17 and B5 ([#182](https://github.com/npatricksmith-oss/3d-baseball/issues/182), [#187](https://github.com/npatricksmith-oss/3d-baseball/issues/187)) — Error rulings, putouts, assists and a check of fielder's choice before displaying the totals.
+- B1, B2 and C2 ([#184](https://github.com/npatricksmith-oss/3d-baseball/issues/184), [#185](https://github.com/npatricksmith-oss/3d-baseball/issues/185), [#188](https://github.com/npatricksmith-oss/3d-baseball/issues/188)) — Roster measurements, name and country pools, orders by pitcher hand, development and aging.
+- Runners ([#122](https://github.com/npatricksmith-oss/3d-baseball/issues/122) to [#138](https://github.com/npatricksmith-oss/3d-baseball/issues/138)) — Fly reads, retouches, braking, rounding first, extra bases, rundown advances and the coach's send on 7855/83.
+- Fielding ([#139](https://github.com/npatricksmith-oss/3d-baseball/issues/139) to [#152](https://github.com/npatricksmith-oss/3d-baseball/issues/152)) — Follow a loose ball, pick a route and catch height, judge walls and dives, and decide who chases and who covers.
+- Throws ([#153](https://github.com/npatricksmith-oss/3d-baseball/issues/153) to [#165](https://github.com/npatricksmith-oss/3d-baseball/issues/165)) — Cut calls, relay assignments, tags, transfer times, double-play choices and throws behind runners.
+- Saved decisions ([#121](https://github.com/npatricksmith-oss/3d-baseball/issues/121), [#152](https://github.com/npatricksmith-oss/3d-baseball/issues/152)) — Check doubling off a runner (3647/26 and 68), feeding the pitcher (47638/0), tagging or throwing to second (5593/56) and throwing to third (7855/44).
+- [December 17 reports](observations.md#added-2026-12-17) — Cancel steals on a hit batter (219, first inning, pitch index 16) and allow time after a tag before throwing (32/13 and 30/7).
 - [ ] [#308](https://github.com/npatricksmith-oss/3d-baseball/issues/308) Sim bug: Fielders arrive at full run on grounders and stand still to throw (`owner-first`, `sim`)
 - [ ] [#309](https://github.com/npatricksmith-oss/3d-baseball/issues/309) Sim bug: Recorded path can jump a standing runner sideways/back to jog speed (`owner-first`, `sim`)
-- [Reviews §5](TASKS.md#5-review-findings-still-open) — Give the view actual calls, captions, base touches and dead-ball boundaries.
-- [Owner rulings §6](TASKS.md#6-queued-by-owner-rulings) — Match mound, dirt and warning track to the field and account for wall awareness. Sound also needs ground and wall contacts.
-- [Older items §7](TASKS.md#open-sim-work-in-order) — Evasion and deflections, catcher blocks, foul tips, bunts, balks, interference, appeals and umpire signals.
-- [M6](TASKS.md#later-milestones) — Supply legal choices, elapsed time, warm-ups, fatigue, substitutions, what each player saw and why a play made the highlights.
-- [M7 and league build](TASKS.md#league-build) — Supply club parks and weather, scouting reports, league saves and transactions, player histories and complete relief and fielding lines.
+- Review findings ([#170](https://github.com/npatricksmith-oss/3d-baseball/issues/170) to [#174](https://github.com/npatricksmith-oss/3d-baseball/issues/174)) — Give the view actual calls, captions, base touches and dead-ball boundaries.
+- Owner rulings ([#175](https://github.com/npatricksmith-oss/3d-baseball/issues/175) to [#178](https://github.com/npatricksmith-oss/3d-baseball/issues/178)) — Match mound, dirt and warning track to the field and account for wall awareness. Sound also needs ground and wall contacts.
+- [Older items](docs/simulation-backlog.md) — Evasion and deflections, catcher blocks, foul tips, bunts, balks, interference, appeals and umpire signals.
+- M6 ([#196](https://github.com/npatricksmith-oss/3d-baseball/issues/196) to [#199](https://github.com/npatricksmith-oss/3d-baseball/issues/199)) — Supply legal choices, elapsed time, warm-ups, fatigue, substitutions, what each player saw and why a play made the highlights.
+- M7 and league build ([#200](https://github.com/npatricksmith-oss/3d-baseball/issues/200), [#117](https://github.com/npatricksmith-oss/3d-baseball/issues/117), [league work](docs/league-tasks.md)) — Supply club parks and weather, scouting reports, league saves and transactions, player histories and complete relief and fielding lines.

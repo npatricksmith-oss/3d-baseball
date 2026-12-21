@@ -73,7 +73,7 @@ Commands ran from the repository root unless noted. Build/probe executables stay
 - Python pool/phrase-length and uniform-endpoint calculations: longest family nine bytes; conservative caption bound 89 bytes; all used index endpoints valid. Direct schema consistency assertions checked new ids, vtable offsets, getters, argument fields, builders, and verifiers: passed.
 - `git archive 6264c50 sim/schemas sim/crates/bb_schema/src/generated | tar -x -C /tmp/rosters-review-schema`; `bash /tmp/rosters-review-schema/sim/schemas/gen.sh`: failed with `Error: failed to get the Podman version`. `toolbox run -c fedora-toolbox-45 flatc --version` failed likewise. `podman --version` reported a stale pause-process pid and inability to change `/run/user/1000/libpod` on the read-only filesystem. No installed host `flatc` was available. The regeneration attempt touched only the temporary archive; committed generated code was untouched.
 - In `sim`, `cargo run --release -q -p bb_cli -- game --seed 7`: passed; printed 18 named batting lines and totals, final score 5–2, 79 PA, 223 pitches. Output: `/tmp/rosters-review-cli.log`.
-- `git diff --check 328e51b..6264c50` and final `git diff --check`: passed. HEAD stayed at `6264c50`. `CLAUDE.md` and `TASKS.md` acquired external edits during the review and were left untouched.
+- `git diff --check 328e51b..6264c50` and final `git diff --check`: passed. HEAD stayed at `6264c50`. `CLAUDE.md` and TASKS.md acquired external edits during the review and were left untouched.
 
 ## Resolution
 

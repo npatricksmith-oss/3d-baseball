@@ -125,7 +125,7 @@ pub const TOP_HALF_Z: f64 = 0.797_884_560_802_865_4;
 /// release-speed scatter. The leaderboard mean is divided by 1 + [`TOP_HALF_Z`] × 3%
 /// (`ThrowNoise::SPEED_REL`, unsourced: a smaller real scatter makes the divisor smaller;
 /// agent-models §10, "Arm strength by position"; extra-base-race note §9). Infielders keep the
-/// leaderboard mean (their selection is not yet measured; TASKS.md).
+/// leaderboard mean (their selection is not yet measured; issue #125).
 pub fn arm_strength_50_mps(pos: usize) -> f64 {
     let statcast = ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, bb_math::units::mph_to_mps);
     if pos >= 6 { statcast / (1.0 + TOP_HALF_Z * bb_agents::motor::ThrowNoise::SPEED_REL) } else { statcast }
@@ -525,7 +525,7 @@ mod attr_tests {
         assert!(lb(3) < lb(2) && lb(2) < lb(4) && lb(4) < lb(5) && lb(5) < lb(6) && lb(6) < lb(7) && lb(7) < lb(8));
         assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(6) < arm(7) && arm(7) < arm(8));
         // Review P3-2: the outfield still out-throws short at grade 50 (CF 87.5 > SS 86.1 mph;
-        // LF 85.4 is under it until the infield's own selection is measured, TASKS.md).
+        // LF 85.4 is under it until the infield's own selection is measured, issue #125).
         assert!(arm(7) > arm(5) && arm(8) > arm(5));
         // A grade-50 `with_throwing` leaves the positional mean alone (grade 50 = 37.0 generic).
         assert!((FielderAttrs::average(8).with_throwing(50.0, 50.0, 50.0).arm - arm(8)).abs() < 1e-12);

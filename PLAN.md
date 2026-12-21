@@ -1,7 +1,7 @@
 # 3D Physics-Based Baseball Management Game: Master Plan
 
 **Last updated:** 2026-10-31
-**Status:** Implementation. M0 (except the Unreal spike), M1, and M2 are done; M3 mechanisms are done with calibration open; the M4 walking skeleton plays full AI-vs-AI games in the CLI. Live status: [TASKS.md](TASKS.md).
+**Status:** Implementation. M0 (except the Unreal spike), M1, and M2 are done; M3 mechanisms are done with calibration open; the M4 walking skeleton plays full AI-vs-AI games in the CLI. Live status: [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues).
 **Sources:** [brainstorming note (2026-10-26)](./2026-10-26--physics-based-baseball-game__note.docx) · [Pass 1, Gemini](./docs/archive/PLAN-pass1-gemini.md) · [Pass 2, Claude](./docs/archive/PLAN-pass2-claude.md)
 
 This is the single living plan. It merges Passes 1 and 2 and the owner's answers. The archived passes are kept for history only. Where they disagree with this file, this file wins.
@@ -397,17 +397,17 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 
 | Milestone | Scope | Exit gate |
 | :--- | :--- | :--- |
-| **M0: Foundations** | Cargo workspace and schemas (§15), keyed RNG (`sim/crates/bb_math/src/rng.rs`), deterministic event log (`sim/crates/bb_schema/src/log.rs`), and the [Unreal spike](docs/unreal-spike.md). | Deterministic event-log hash across runs. The offscreen spike passed; the desktop portion of §3.3 and formal D6 sign-off are tracked in [TASKS.md](TASKS.md). |
+| **M0: Foundations** | Cargo workspace and schemas (§15), keyed RNG (`sim/crates/bb_math/src/rng.rs`), deterministic event log (`sim/crates/bb_schema/src/log.rs`), and the [Unreal spike](docs/unreal-spike.md). | Deterministic event-log hash across runs. The offscreen spike passed; the desktop portion of §3.3 and formal D6 sign-off were tracked in the [November task list](docs/archive/TASKS-history-2026-11.md) (Unreal is paused). |
 | **M1: Pitch flight** | RK4 flight (`FlightEnv::step`), pitch shapes and aim solve (`sim/crates/bb_physics/src/pitch.rs`), release noise (`motor::execute_release`), and Rerun pitch/tunnel views (`sim/crates/bb_cli/src/pitch_lab.rs`). | Tier A pitch goldens; fastball and slider visibly share early flight. |
 | **M2: Bat and contact** | Swing, swept contact, impulse collision and batted-ball flight. Timing, placement and reach sweeps are in `sim/crates/bb_game/tests/cage_m2.rs`; the [M2 contact map](docs/m2-contact-map.md) is a historical baseline. | Tier A collision tests; early pulls, late goes opposite field, undercut gives backspin, overcut gives topspin, and off-barrel contact is weak. |
-| **M3: Batter vs pitcher** | Hypothesis-bank perception, swing/take, check swing, heuristic pitch selection and adaptation (`sim/crates/bb_game/src/pa.rs`); CLI cage, sensitivity and archetype reports. | Keep distinct archetype profiles, monotonicity, rough Tier B plate-appearance bands and the performance budget. [TASKS.md](TASKS.md) tracks composure, dead attributes and calibration gaps. |
+| **M3: Batter vs pitcher** | Hypothesis-bank perception, swing/take, check swing, heuristic pitch selection and adaptation (`sim/crates/bb_game/src/pa.rs`); CLI cage, sensitivity and archetype reports. | Keep distinct archetype profiles, monotonicity, rough Tier B plate-appearance bands and the performance budget. [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim) track composure ([#332](https://github.com/npatricksmith-oss/3d-baseball/issues/332)), dead attributes and calibration gaps. |
 | **M4: Walking skeleton + Unreal client** | Full spectator games in the CLI and Unreal (`Game::step_pitch`, `ABbDirector::RequestNext`); fielding, running and rules feed the event-sourced box score (`bb_stats::box_score`). | End-to-end play; accounting over 1,000 games; owner judges watchability. See the [park](docs/park-visuals.md), [players](docs/player-visuals.md) and [HUD](docs/hud.md). |
-| **M5: Deepen the field** | Bounces, rolls and wall caroms use `bb_physics::ground::batted_path`. `bb_game::live` handles fielding, relays, cutoffs, leads and tag-ups. [TASKS.md](TASKS.md) tracks the mound, surface layout, catcher, running and rules work. | 10,000 balls in play, no stuck states; routine-play success above threshold; error and extra-base rates in envelope |
+| **M5: Deepen the field** | Bounces, rolls and wall caroms use `bb_physics::ground::batted_path`. `bb_game::live` handles fielding, relays, cutoffs, leads and tag-ups. [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim) track the mound, surface layout, catcher, running and rules work. | 10,000 balls in play, no stuck states; routine-play success above threshold; error and extra-base rates in envelope |
 | **M6: Live management** (primary experience) | Command API; human manager HUD; AI manager; pacing modes; fatigue; bullpen warm-ups; substitutions; causal explanations; first learned-belief tables | Human-vs-AI game is fun to manage; A/B sims show each tactic changes outcomes in the expected direction |
 | **M7: League** (spec: docs/league-spec.md, build steps B0–B9) | Generator, schedules, parametric parks, recovery, saves, standings, leaderboards, parallel seasons, per-league belief tables | Full season playable; managed live games interleave with instant background days |
 | **M8: Presentation** | Characters, Motion Matching, IK, broadcast camera director, replays, audio | Owner's quality bar |
 
-**Deferred past M8:** seam-shifted wake, human-umpire mode and framing, further gameplay effects of swing styles, evolving mechanics, scouting inferred from behavior, injuries, online human-vs-human play (authoritative host streaming timelines). Wind and weather are priority A11 in [TASKS.md](TASKS.md).
+**Deferred past M8:** seam-shifted wake, human-umpire mode and framing, further gameplay effects of swing styles, evolving mechanics, scouting inferred from behavior, injuries, online human-vs-human play (authoritative host streaming timelines). Wind and weather are priority A11 ([#264](https://github.com/npatricksmith-oss/3d-baseball/issues/264), [#273](https://github.com/npatricksmith-oss/3d-baseball/issues/273)).
 
 ---
 
@@ -450,7 +450,7 @@ The `bb_agents` ↛ `bb_world` dependency rule makes D1's belief/world split a *
 ## 16. AI-Driven Development Workflow
 
 - **Every change must be checkable headlessly:** unit, golden, property, and snapshot tests; CLI distribution reports; scripted Unreal screenshots for visual checks.
-- **[TASKS.md](TASKS.md) is the live to-do list.** Update it at the end of every work session.
+- **[GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) is the live to-do list.** Close an issue with `Fixes #<N>` in the pull request that finishes it.
 - **This decision log is binding.** Reopening a decided item requires the owner.
 - **Specs before code** for the risky subsystems (§19). Implementation then follows the spec, and tests come from the spec's golden cases.
 - **Small milestones with explicit exit gates.** The owner reviews at gates, not line by line.
@@ -474,7 +474,7 @@ The `bb_agents` ↛ `bb_world` dependency rule makes D1's belief/world split a *
 
 ## 18. Open Questions
 
-See [TASKS.md](TASKS.md) for pending decisions and checks.
+See [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) for pending decisions and checks (label `needs-decision`).
 
 ## 19. Specifications
 

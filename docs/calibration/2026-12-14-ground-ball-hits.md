@@ -4,7 +4,7 @@ First-pass measurement and diagnosis on branch `agy/ground-ball-hits` from `orig
 
 ## 1. Summary
 
-1. **The `.308` headline gap in `TASKS.md:65` is stale and already closed on `main`.** Standard 300-game runs on `29372529` give a ground-ball hit rate (`LA < 10°`, `classify_bip`) of **`.241` on `--seed 0` and `.241` on `--seed 1000`**, slightly *below* MLB 2024's `.245` (`calibration-targets.md` target `~.240`, envelope `.200–.280`). The `.308` line in `TASKS.md:65` dates from `2026-11-17` (`1326c1d1`); five physical/fielding updates landed since then (Brosnan/McNitt ground ploughing `2026-12-02`, viewing-time glove muffs `2026-12-05`, pitcher chest-start glove `2026-12-06`, infielder `0.15 s` reaction `2026-12-08`, ground air drag and grass `μ_r = 0.10` `2026-12-13`, and outfield `0.20 s` reaction `2026-12-13`).
+1. **The `.308` headline gap in TASKS.md:65 is stale and already closed on `main`.** Standard 300-game runs on `29372529` give a ground-ball hit rate (`LA < 10°`, `classify_bip`) of **`.241` on `--seed 0` and `.241` on `--seed 1000`**, slightly *below* MLB 2024's `.245` (`calibration-targets.md` target `~.240`, envelope `.200–.280`). The `.308` line in TASKS.md:65 dates from `2026-11-17` (`1326c1d1`); five physical/fielding updates landed since then (Brosnan/McNitt ground ploughing `2026-12-02`, viewing-time glove muffs `2026-12-05`, pitcher chest-start glove `2026-12-06`, infielder `0.15 s` reaction `2026-12-08`, ground air drag and grass `μ_r = 0.10` `2026-12-13`, and outfield `0.20 s` reaction `2026-12-13`).
 2. **However, `.241` is right for the wrong reasons — four opposing gaps cancel out:**
    - **Too many infield hits (`8.8–8.9%` of GBs vs MLB `~5–6%` [est]):** `28%` of all IFHs (`68/241` in 100 games = **`2.5%` of all ground balls**) are throws that `1B` secures **at or before** the batter touches first base (`0.20–0.59 s` early in traced plays), yet no force out is recorded because `receiver_reads` (`live.rs:9512–9514`) pulls `1B` off the bag. Another `29%` (`71/241`, `70` no-throw) are diving stops followed by `DIVE_GETUP_S = 1.5 s`.
    - **Wrong spray direction (`+2.5 to +3.5 pp`):** Only `31.6%` of sim grounders are pulled `≥ 20°` (MLB `52%`), and `21.1%` go up the middle `±8°` (MLB `11%`). Against Savant 2024 pull-shaded infielders, pull GBs (`≥ 20°`) hit only `.170` (`Pull-mid +8..+20°`: `.098`), while opposite-field GBs hit `.377` (`-20..-8°`) to `.500` (`-50..-30°`). On MLB's direction mix, sim GB BA is already ~`.205–.215`.
@@ -160,7 +160,7 @@ Nothing in `sim/`. Per the task brief, changing `receiver_reads` alone would mov
 
 ## 5. What to try next (in order)
 
-1. **Close/update the stale `TASKS.md:65` entry** (`Ground-ball hits .308 against .245.`) and replace it with the real sub-component gaps (IFH vs through-the-infield split and `1B` step-offs).
+1. **Close/update the stale TASKS.md:65 entry** (`Ground-ball hits .308 against .245.`) and replace it with the real sub-component gaps (IFH vs through-the-infield split and `1B` step-offs).
 2. **Fix `receiver_reads` (`live.rs:9512–9514`) on force throws to a bag** (after checking with the owner, as it will drop runs by ~0.2 and expose the through-the-infield deficit):
    - Use the set-on-bag stretch radius (`BAG_REACH_FRAC * (RECEIVE_REACH + BAG_STRETCH_GAIN_M) ≈ 1.89 m`, height-adjusted) when `force_pending_at(to_base)` is true.
    - Stop letting an un-weighed noisy `read_at` pull `1B` off first base when `catch_at` is inside reach — e.g. step off only once `read_at`'s uncertainty shrinks near arrival, or test `catch_at` alone until late in flight, while keeping `a_throw_passing_beyond_reach_of_the_bag_draws_the_receiver_off_it` (`live.rs:15924`) passing.
@@ -175,4 +175,4 @@ Nothing in `sim/`. Per the task brief, changing `receiver_reads` alone would mov
 ## 6. What could not be done
 
 - **Direct Savant CSV reweighting (`analysis/statcast/gb_hit_direction_mix.py` and `pitcher_gb_by_speed.py`):** raw weekly Savant CSVs are not committed to the repo and this unattended sandbox has no network access, so MLB cell comparisons rely on the Savant 2024/2025 tables already published in `docs/calibration/` and `docs/reviews/`.
-- **`TASKS.md` was not edited** to avoid merge conflicts on a shared root tracker (`AGENTS.md` rule 5).
+- **TASKS.md was not edited** to avoid merge conflicts on a shared root tracker (`AGENTS.md` rule 5).

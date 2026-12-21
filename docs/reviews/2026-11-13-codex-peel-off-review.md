@@ -41,7 +41,7 @@ The bounce check is evaluated only inside `assign_backups`, which production cal
 
 ## Verification
 
-Repository source, tests, specs, and `TASKS.md` were left unchanged. The only review output is this file. Temporary baseline archives, logs, and standalone probe harnesses were placed under `/tmp`; Cargo targets and probe binaries stayed under this checkout's `sim/target`.
+Repository source, tests, specs, and TASKS.md were left unchanged. The only review output is this file. Temporary baseline archives, logs, and standalone probe harnesses were placed under `/tmp`; Cargo targets and probe binaries stayed under this checkout's `sim/target`.
 
 Commands ran with `export PATH=$HOME/.cargo/bin:$PATH`. The initial workspace build failed because Zig attempted to write its cache outside the sandbox. Retried successfully with `ZIG_GLOBAL_CACHE_DIR=/tmp/peel-zig-cache` and `ZIG_LOCAL_CACHE_DIR=/tmp/peel-zig-local`.
 

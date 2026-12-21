@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Check the working docs for drift: TASKS.md size, dead links, dead anchors,
-dead backticked repo paths.
+"""Check the working docs for drift: dead links, dead anchors, dead backticked
+repo paths.
 
 Run from any checkout:  python3 bin/check-docs.py [--all]
 Exit 0 when clean; exit 1 with one `file:line: message` per problem.
@@ -10,7 +10,6 @@ docs/reviews/ and docs/archive/ (dated records). Never entered: .claude, .git,
 sim/target, client/Saved, client/Intermediate, client/Binaries.
 
 Checks
-- TASKS.md at most TASKS_MAX_BYTES.
 - `[text](path)` / `[text](path#anchor)` / `[text](#anchor)`: target must exist
   (relative to the linking file); `#Lnn` / `#Lnn-Lmm` anchors on any target are
   line anchors and not checked; other anchors on .md targets must match a heading
@@ -28,7 +27,6 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-TASKS_MAX_BYTES = 30 * 1024
 SKIP_DIRS = {".claude", ".git"}
 SKIP_PREFIXES = ("sim/target", "client/Saved", "client/Intermediate", "client/Binaries")
 # Generated, git-ignored output: paths into these may legitimately be absent.
@@ -108,12 +106,6 @@ def check(root, include_dated=False):
             except OSError:
                 cache[path] = set()
         return cache[path]
-
-    tasks = root / "TASKS.md"
-    if tasks.is_file() and tasks.stat().st_size > TASKS_MAX_BYTES:
-        problems.append(
-            f"TASKS.md:1: {tasks.stat().st_size} bytes exceeds the cap of {TASKS_MAX_BYTES}"
-        )
 
     for f in collect_files(root, include_dated):
         rel = f.relative_to(root).as_posix()

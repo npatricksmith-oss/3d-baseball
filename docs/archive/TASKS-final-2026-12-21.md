@@ -1,12 +1,14 @@
 # Task List
 
+> **Archived 2026-12-21.** This was the project's top-level task list. It was removed because [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) holds every task in it. Kept so that older notes and their links still work. Do not update it.
+
 **GitHub Issues is the source of truth for open tasks** ([browse all open issues](https://github.com/npatricksmith-oss/3d-baseball/issues) · [milestones](https://github.com/npatricksmith-oss/3d-baseball/milestones) · [WIP board #21](https://github.com/npatricksmith-oss/3d-baseball/issues/21)).
 
-Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in [THREEJS-TASKS.md](THREEJS-TASKS.md).
+Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in [THREEJS-TASKS.md](../../THREEJS-TASKS.md).
 
 **Last updated:** 2026-12-20
 
-[Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
+[Design](../../PLAN.md) · [Owner’s checklist](../../observations.md) · [Metrics](../metrics-ledger.md) · [Archived handoffs](TASKS-history-2026-11.md)
 
 This file is a slim index linking each task to its GitHub issue. Manage status, discussion, and sub-items on GitHub, and close tasks with `Fixes #<N>` in your PR. Keep this file under 30 KB.
 
@@ -16,9 +18,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-19)
 
-The [league menu](THREEJS-TASKS.md#managing-a-game-and-the-league) is the next major Three.js milestone. Keep Unreal paused. For the simulation, start with the [owner’s saved plays](#owners-items-first-2026-12-11), then revisit outfielder reads and [plate discipline](docs/calibration/2026-12-01-plate-discipline-remeasure.md).
+The [league menu](../../THREEJS-TASKS.md#managing-a-game-and-the-league) is the next major Three.js milestone. Keep Unreal paused. For the simulation, start with the [owner’s saved plays](#owners-items-first-2026-12-11), then revisit outfielder reads and [plate discipline](../calibration/2026-12-01-plate-discipline-remeasure.md).
 
-See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the double-play measurements, pending motion reviews and branding shortlist.
+See the [December 12 handoff](TASKS-history-2026-12.md) for the double-play measurements, pending motion reviews and branding shortlist.
 
 ---
 
@@ -26,13 +28,13 @@ See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the dou
 
 - [~] [#117](https://github.com/npatricksmith-oss/3d-baseball/issues/117) League 2-season test findings: scoring, reliever usage, stats & rotation (`league`, `sim`)
 - [~] [#118](https://github.com/npatricksmith-oss/3d-baseball/issues/118) Unreal (paused): B9 Unreal screens (Unreal — paused) (`sim`, `unreal-paused`)
-- League inputs for the view include player height and build, name and country pools, scouting reports (Dec 16 in observations.md), saved games, transactions and player histories. See [league work](docs/league-tasks.md).
+- League inputs for the view include player height and build, name and country pools, scouting reports (Dec 16 in observations.md), saved games, transactions and player histories. See [league work](../league-tasks.md).
 
 ---
 
 ## Owner's review (2026-12-19)
 
-The owner watched a whole game in the browser. His five items are at the top of [THREEJS-TASKS.md](THREEJS-TASKS.md#owners-review-2026-12-19-do-these-first). Two need the game itself:
+The owner watched a whole game in the browser. His five items are at the top of [THREEJS-TASKS.md](../../THREEJS-TASKS.md#owners-review-2026-12-19-do-these-first). Two need the game itself:
 
 - [ ] [#119](https://github.com/npatricksmith-oss/3d-baseball/issues/119) Owner review (sim): Runner stops dead at a base instead of braking or sliding (`owner-first`, `sim`)
 - [ ] [#120](https://github.com/npatricksmith-oss/3d-baseball/issues/120) Owner review (sim): Write ball spin (spin_radps) to three_replay recording (`owner-first`, `sim`)
@@ -42,9 +44,9 @@ The owner watched a whole game in the browser. His five items are at the top of 
 ## Owner's items first (2026-12-11)
 
 - [ ] [#121](https://github.com/npatricksmith-oss/3d-baseball/issues/121) Owner's saved plays (7855/44, 91, 92, 3, 198) and bat-drop follow-ups (`owner-first`, `sim`)
-- See [the owner's reports](observations.md#added-2026-12-17) for the tag-to-throw timing problem. PR #67 fixed steals on a hit batter.
+- See [the owner's reports](../../observations.md#added-2026-12-17) for the tag-to-throw timing problem. PR #67 fixed steals on a hit batter.
 - Other throw decisions to check in observations.md include 3647/26 and 68, 47638/0 and 5593/56.
-- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s. → THREEJS-TASKS.md
+- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](../reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](../reviews/2026-12-06-codex-stretch-review.md) review P3s. → THREEJS-TASKS.md
 
 ---
 
@@ -52,7 +54,7 @@ The owner watched a whole game in the browser. His five items are at the top of 
 
 One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row and a review.
 
-### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
+### 1. Runners (agent-models §6.3–§6.4; [decision-model note](../calibration/2026-11-15-runner-decision-model.md))
 
 - [~] [#122](https://github.com/npatricksmith-oss/3d-baseball/issues/122) The runner's start (Q27; agent-models §6.1) (`sim`)
 - [~] [#123](https://github.com/npatricksmith-oss/3d-baseball/issues/123) R2 grounders (runner-race note §9–10): exchange 0.93 s (Q117) (`sim`)
@@ -123,7 +125,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] [#172](https://github.com/npatricksmith-oss/3d-baseball/issues/172) Unreal (paused): -BbBaseMapCheck fails on main (seed 7, plays 156 and 183) (`sim`, `unreal-paused`)
 - [ ] [#173](https://github.com/npatricksmith-oss/3d-baseball/issues/173) Codex live-play review, P2s: a caromed throw can stay live past dead territory; a dive… (`sim`)
 - [ ] [#174](https://github.com/npatricksmith-oss/3d-baseball/issues/174) Infield review P3-2/3/6/7; spin-belief test near its limit (`sim`)
-- Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft (Unreal — paused); six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md). → THREEJS-TASKS.md
+- Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft (Unreal — paused); six older test gaps ([test-gaps review](../reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](../reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md). → THREEJS-TASKS.md
 
 ### 6. Queued by owner rulings
 
@@ -134,17 +136,17 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 7. Older open items (from 2026-10-31 to 11-12; spot-checked against the code 2026-11-23)
 
-[Older simulation work](docs/simulation-backlog.md) lists the remaining rules, player models, research and calibration checks.
+[Older simulation work](../simulation-backlog.md) lists the remaining rules, player models, research and calibration checks.
 
 ---
 
 ## Owner backlog
 
-[observations.md](observations.md) is the list and its boxes are the status. Only detail that is not there is kept here. His priorities are A, B, C; `[W..]` are the old wishlist numbers.
+[observations.md](../../observations.md) is the list and its boxes are the status. Only detail that is not there is kept here. His priorities are A, B, C; `[W..]` are the old wishlist numbers.
 
 **Not seen moving by the owner yet** (built and checked in stills only): the delivery and the catcher, the swing, catches and throws in the field, the slide and the dive, the umpires, coaches and benches, and the HUD's panels. His first watch is the check on how they flow. → THREEJS-TASKS.md
 
-**His to overrule if he likes** (each is recorded in [park-visuals](docs/park-visuals.md), [player-visuals](docs/player-visuals.md) or [hud](docs/hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size (Nathan, 2026-12-15, replacing the earlier 11.7 cm `BallDrawnScale`): the ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `BbDirector.h`, no enlargement). To keep it readable it has a thin white motion trail while it is in play after contact and on throws (none on the pitch); do not add an on-screen size floor or an enlargement back without asking. → THREEJS-TASKS.md
+**His to overrule if he likes** (each is recorded in [park-visuals](../park-visuals.md), [player-visuals](../player-visuals.md) or [hud](../hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size (Nathan, 2026-12-15, replacing the earlier 11.7 cm `BallDrawnScale`): the ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `BbDirector.h`, no enlargement). To keep it readable it has a thin white motion trail while it is in play after contact and on throws (none on the pitch); do not add an on-screen size floor or an enlargement back without asking. → THREEJS-TASKS.md
 
 ### Priority A, not done
 
@@ -187,7 +189,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] [#200](https://github.com/npatricksmith-oss/3d-baseball/issues/200) M7 milestone: League and season (more parks and run-factor check 0.85–1.15) (`league`, `sim`)
 - [ ] [#201](https://github.com/npatricksmith-oss/3d-baseball/issues/201) M8 milestone: Presentation polish and sound (Q123 ruled) (`later`, `threejs`)
 
-Exit gates: [PLAN.md §14](PLAN.md#14-roadmap).
+Exit gates: [PLAN.md §14](../../PLAN.md#14-roadmap).
 
 ---
 

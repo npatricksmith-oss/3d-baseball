@@ -61,12 +61,6 @@ class Check(unittest.TestCase):
     def test_external_skipped(self):
         self.assertEqual(run({"A.md": "[x](https://example.com/a#b) [m](mailto:a@b.c)\n"}), [])
 
-    def test_tasks_cap(self):
-        self.assertEqual(run({"TASKS.md": "x" * cd.TASKS_MAX_BYTES}), [])
-        p = run({"TASKS.md": "x" * (cd.TASKS_MAX_BYTES + 1)})
-        self.assertEqual(len(p), 1)
-        self.assertIn("exceeds", p[0])
-
     def test_dated_only_with_all(self):
         files = {"docs/reviews/r.md": "[x](gone.md)\n"}
         self.assertEqual(run(files), [])

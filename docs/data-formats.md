@@ -653,7 +653,7 @@ Checks, for a pitch traveling −Y:
 
 ### 9.3 Tilt (clock face)
 
-Tilt is the clock-hand direction of **m̂** **as seen from behind the pitcher** (the pitcher's perspective), with 12:00 = pure backspin. A right-handed four-seamer is about 1:00; a left-handed one about 11:00. [E: this is the common public usage and agrees with §9.2; R8 in TASKS.md tracks the real-sample check.]
+Tilt is the clock-hand direction of **m̂** **as seen from behind the pitcher** (the pitcher's perspective), with 12:00 = pure backspin. A right-handed four-seamer is about 1:00; a left-handed one about 11:00. [E: this is the common public usage and agrees with §9.2; R8, [#338](https://github.com/npatricksmith-oss/3d-baseball/issues/338), tracks the real-sample check.]
 
 ```
 tilt_hours = ((spin_axis_deg − 180) / 30) mod 12      # 0 is shown as 12

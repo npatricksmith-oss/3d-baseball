@@ -105,7 +105,7 @@ The probe copy and its target are left in the gitignored `sim/target/review-prob
 
 ## Resolution
 
-Fixed on `work/runner-every-pitch` (after merging main 1b09f1a; conflicts in `BbDirector.cpp` and `TASKS.md` kept both sides):
+Fixed on `work/runner-every-pitch` (after merging main 1b09f1a; conflicts in `BbDirector.cpp` and TASKS.md kept both sides):
 
 - **P2-1 fixed.** `game.rs` chooses each lead once, before the pitch, and hands it to the live play (`RunnerStartParams::sizes`); the second `lead_sizes` call in `start_runners` is no longer reached from a game. One function (`runner_speed_mps`, replaceable with `Game::with_runner_speed`) feeds both the lead choice and `RunnerIn.speed`. Tests: the hit-versus-missed comparison now also runs with every runner at 7.4 m/s (your `RV_SLOW` case) and checks the first knot is where he stood; `the_live_play_starts_runners_from_the_leads_it_is_handed` in `live.rs`. With equal speeds the games are unchanged.
 - **P2-2 fixed.** The client ends a runner's lead when his take ends: an awarded runner (one who ends the clip more than 10 m from where he stood) at the moment his shuffle has stopped, every other runner never (he walks back facing the plate). A foul tip is a take. Frames looked at: a walk with a runner on first (seed 4 play 146: shuffle, stop, he turns and jogs to second facing his path) and a take with runners on first and second (seed 1 play 108: shuffle, stop, walk back facing the plate). Added `-BbCamAt=x/y/z -BbCamLook=x/y/z` (a fixed camera) for the look. No foul-tip play was rendered; it takes the same path as a take.

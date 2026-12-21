@@ -1,6 +1,6 @@
 # Unreal spike (M0.8) and client v0: result, 2026-11-11
 
-**Result: every check that could be run unattended passes.** Unreal Engine 5.8.4 (Epic's precompiled Linux build) runs on Fedora with 14 GiB of RAM and the Radeon RX 6700S, loads the Rust sim through the C ABI, and plays full AI-vs-AI games with capsule players, rendered offscreen. The game subsequently ran in a desktop window and the owner watched the spectator build. The editor’s desktop play loop and formal D6 sign-off are tracked in [TASKS.md](../TASKS.md).
+**Result: every check that could be run unattended passes.** Unreal Engine 5.8.4 (Epic's precompiled Linux build) runs on Fedora with 14 GiB of RAM and the Radeon RX 6700S, loads the Rust sim through the C ABI, and plays full AI-vs-AI games with capsule players, rendered offscreen. The game subsequently ran in a desktop window and the owner watched the spectator build. The editor’s desktop play loop and formal D6 sign-off were tracked in the [November task list](archive/TASKS-history-2026-11.md). Unreal is paused.
 
 ![Pitch view](img/client-v0-pitch.jpg)
 ![Ball in play](img/client-v0-play.jpg)

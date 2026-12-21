@@ -28,7 +28,7 @@ Findings:
 
 ### P2-1. The `-dirty` stamp is set by files that do not affect the build
 
-`stamp-commit.sh:23-28` runs `git status --porcelain` over the whole worktree. Any change anywhere counts: an edited `TASKS.md`, a review file, and above all a new `saved-plays/*.toml`. Saving plays is the owner's normal loop.
+`stamp-commit.sh:23-28` runs `git status --porcelain` over the whole worktree. Any change anywhere counts: an edited TASKS.md, a review file, and above all a new `saved-plays/*.toml`. Saving plays is the owner's normal loop.
 
 Failure scenario: the owner saves a play. The new `.toml` and `.timeline` are untracked, so the next build is stamped `<sha>-dirty`, and every save made with that build records `commit = "<sha>-dirty"`. `<sha>-dirty` names no state anyone can check out. D9 keeps the commit "so the client shows it exactly as seen", and the commit is also what a refused save tells the owner to build.
 
@@ -132,7 +132,7 @@ Commit 94133ea (Sonnet 5.5):
 - **P3-6:** `-BbSavedPlayCheckFile=` is parsed by `SavedPlayArgument` (now taking the option name); an empty value logs `BB_SAVED_PLAY_CHECK_FILE REFUSED no file given` and exits 1.
 - **P3-8:** `docs/hud.md` says "no pitch is requested"; the stray line in `docs/data-formats.md` is gone; AGENTS.md says the check-file option also exits 1 when no file is given.
 
-Ran: the stamp script in a throwaway repository (clean → `ab94a9c`; untracked `REVIEW-X.md`, `TASKS.md`, `saved-plays/x.toml` at the top → clean; file under `client/Saved` → clean; edit under `client/Source` → `-dirty`, reverted → clean; untracked file under `sim/crates` → `-dirty`; file under `sim/target` → clean). Editor target build (succeeded). `-BbSavedPlayCheck`: PASS commit=94133ea (no `-dirty`, with the untracked `REVIEW-*.md` files present), cases=39, exit 0. `-BbSavedPlayCheckFile= -game`: the "no file given" message, exit 1. Not run: the dialog with a person at the keyboard, and `-BbSaveAtHandoff` (it writes into `saved-plays/`), so P3-2 is checked by reading only.
+Ran: the stamp script in a throwaway repository (clean → `ab94a9c`; untracked `REVIEW-X.md`, TASKS.md, `saved-plays/x.toml` at the top → clean; file under `client/Saved` → clean; edit under `client/Source` → `-dirty`, reverted → clean; untracked file under `sim/crates` → `-dirty`; file under `sim/target` → clean). Editor target build (succeeded). `-BbSavedPlayCheck`: PASS commit=94133ea (no `-dirty`, with the untracked `REVIEW-*.md` files present), cases=39, exit 0. `-BbSavedPlayCheckFile= -game`: the "no file given" message, exit 1. Not run: the dialog with a person at the keyboard, and `-BbSaveAtHandoff` (it writes into `saved-plays/`), so P3-2 is checked by reading only.
 
 ## Resolution
 

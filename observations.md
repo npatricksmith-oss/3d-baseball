@@ -2,7 +2,7 @@
 
 Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in THREEJS-TASKS.md.
 
-The owner's list of what he has seen and wants, with where each stands. Open and partial items are tracked in [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues); completed `[x]` entries are kept here as history. [TASKS.md](TASKS.md) indexes sim and league work, and [THREEJS-TASKS.md](THREEJS-TASKS.md) indexes Three.js work.
+The owner's list of what he has seen and wants, with where each stands. Open and partial items are tracked in [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues); completed `[x]` entries are kept here as history. Sim and league work are the `sim` and `league` issues, and [THREEJS-TASKS.md](THREEJS-TASKS.md) indexes Three.js work.
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 

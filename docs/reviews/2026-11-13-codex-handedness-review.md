@@ -6,7 +6,7 @@ Reviewed `3de5572..bdf19e9` (`claude/a1-173226`) after reading `CLAUDE.md`, the 
 
 ## P3 — The documented matchup shares do not follow the hand tables or measured games
 
-**Locations:** `docs/data-formats.md:100`; `docs/calibration/2026-11-13-handedness.md:32`; repeated in `TASKS.md:16`.
+**Locations:** `docs/data-formats.md:100`; `docs/calibration/2026-11-13-handedness.md:32`; repeated in TASKS.md:16.
 
 The specification says about **42%** of appearances against a right-handed pitcher are from the left side, but its own position-player tables imply **45.0875%**: 32.4% fixed left plus 12.6875% switch. Including the pitcher equally in a nine-player lineup gives **45.92%**, rather than explaining the discrepancy. These are lineup expectations; realized PA weighting can vary.
 

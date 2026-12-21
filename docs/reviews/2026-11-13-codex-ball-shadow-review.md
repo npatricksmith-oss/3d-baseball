@@ -16,7 +16,7 @@ This is a measured size-calibration risk; owner rejection of the new appearance 
 
 ## P3 — The documented minimum size and screen share are applied before height shrink
 
-**Location:** `docs/unreal-spike.md:54`, `TASKS.md:344`, and `client/Source/BaseballClient/BbDirector.h:298–300`; implementation at `BbDirector.cpp:1327–1328`.
+**Location:** `docs/unreal-spike.md:54`, TASKS.md:344, and `client/Source/BaseballClient/BbDirector.h:298–300`; implementation at `BbDirector.cpp:1327–1328`.
 
 The descriptions say “at least 15 cm” and “at least 1%” (about 16 px). The implementation multiplies `max(0.15, ViewM * 0.01)` by `Climb` afterward. At 30 m height the nominal screen share is **0.55%**, about **8.8 px**, and the nominal physical floor is **8.25 cm**. For example, the requested pitch-camera calculation at 30 m yields an across dimension of **11.22 cm**, below 15 cm. That elevated pitch-camera example is a mathematical probe, not the normal broadcast camera selection after contact.
 
@@ -69,7 +69,7 @@ The apparent-size formula uses slant distance, whereas perspective magnification
 - Read the installed Unreal 5.8.4 `RotationTranslationMatrix.h`, `GenericPlatformMath.cpp`, `CameraComponent.cpp`, `CameraStackTypes.cpp`, and `BaseEngine.ini`. The camera's reference aspect ratio is 1.777778. Although the engine defaults to MaintainYFOV, its nonlegacy projection converts the horizontal FOV using that reference aspect ratio; at 1600×900 the horizontal FOV is therefore the requested 42°/8.5°. The legacy projection switch defaults to false; no project override was found.
 - Ran independent Python 3 calculations through shell heredocs, without creating probe files. Used `f = 800 / tan(FOV/2)` (**2084.0713 px** follow, **10765.3003 px** pitch), the code's size/stretch formulas, and perspective division in a camera basis. Projected 16,384 points around each ellipse to obtain the tabulated bounding dimensions, including off-axis aim at 30 m height. Checked yaw alignment, zero distance, zero/tiny elevation, vertical viewing, and overhead off-center viewing; all checked size values were finite. The thickness can add up to approximately 0.16 px vertically in the pitch view; tabulated footprints omit it.
 - Inspected the pre-existing seed-7 PNGs `shot_13.png`, `shot_16.png`, and `shot_19.png` and their PNG dimensions (**888×500**). The visible cue and inherited log command match the documented screenshot scenario; the log reports a seven-play, 84-second run. These are existing artifacts, not a fresh reproduction or owner acceptance test. Approximately 5 px across at that resolution is consistent with the high-ball calculation; the cue grows again as the ball descends.
-- Did not build or launch Unreal, or run sim tests: this review verifies the rendering formulas and control flow, with existing images as supporting evidence. No fresh runtime assertion of every camera/reset path is claimed. Only this review file was written; source, tests, specs, and `TASKS.md` were left unchanged.
+- Did not build or launch Unreal, or run sim tests: this review verifies the rendering formulas and control flow, with existing images as supporting evidence. No fresh runtime assertion of every camera/reset path is claimed. Only this review file was written; source, tests, specs, and TASKS.md were left unchanged.
 
 ## Resolution
 
@@ -84,4 +84,4 @@ Both findings fixed on 2026-11-13.
   | Pitch camera, at home | 11.8 × 1.4 | 16.0 × 5.5 | 11.8 × 3.4 | 39.2 × 4.6 |
 
   In the near infield the shadow now has about two-thirds of the rejected disc's area and is narrower. At the pitch camera the 15 cm floor governs, so the width is unchanged and only the height grows. Deep flies stay far larger than the rejected disc, which A15 needs. Re-checked in headless seed-7 shots after a rebuild: the shadow still shows under the fly to the right-field corner (shots 14 and 17). The owner has not yet judged the size in a window, and a single constant changes it.
-- **P3 (fixed).** The header, `docs/unreal-spike.md` and `TASKS.md` now say that the 15 cm floor and the view share hold with the ball on the ground, and that the climb's shrink applies after both. The code comment on the view share also says that slant distance stands in for camera-space depth.
+- **P3 (fixed).** The header, `docs/unreal-spike.md` and TASKS.md now say that the 15 cm floor and the view share hold with the ball on the ground, and that the climb's shrink applies after both. The code comment on the view share also says that slant distance stands in for camera-space depth.
