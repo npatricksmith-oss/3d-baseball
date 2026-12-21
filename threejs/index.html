@@ -32,18 +32,13 @@
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
-        <option value="game">Game view</option>
-        <option value="duel">Center field</option>
-        <option value="side">Batter</option>
-        <option value="portrait">Batter close-up</option>
-        <option value="runner">Lead runner</option>
-        <option value="pitcher">Pitcher</option>
-        <option value="catcher">Catcher</option>
-        <option value="fielder">Fielder</option>
-        <option value="receiver">Receiver</option>
-        <option value="plate">Home plate</option>
-        <option value="follow">Follow ball</option>
-        <option value="field">Infield</option>
+        <option value="action">Action cam</option>
+        <optgroup label="Stands">
+          <option value="stands-lf">Stands · Left field side</option>
+          <option value="stands-home">Stands · Behind home</option>
+          <option value="stands-rf">Stands · Right field side</option>
+        </optgroup>
+        <option value="birds-eye">Birds-eye view</option>
       </select>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
@@ -73,6 +68,7 @@
       <button type="button" id="shot-cancel">Cancel</button>
     </aside>
     <canvas aria-label="Baseball play in 3D"></canvas>
+    <aside id="runner-inset" hidden></aside>
     <aside id="league-upgrade" hidden>
       <strong>Reopen the launcher to use League</strong>
       <div role="status">
@@ -82,7 +78,18 @@
       <button type="button">Keep watching this game</button>
     </aside>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
-      <strong></strong><div></div><div></div><div></div>
+      <strong></strong>
+      <div class="score-status">
+        <svg class="bases-diamond" viewBox="0 0 38 28" role="img" aria-label="Bases empty">
+          <rect class="base" data-base="1" x="14.5" y="3.5" width="9" height="9" transform="rotate(45 19 8)" />
+          <rect class="base" data-base="0" x="23.5" y="12.5" width="9" height="9" transform="rotate(45 28 17)" />
+          <rect class="base" data-base="2" x="5.5" y="12.5" width="9" height="9" transform="rotate(45 10 17)" />
+        </svg>
+        <span class="score-count"></span>
+      </div>
+      <div></div>
+      <div class="last-play"></div>
+      <div id="weather" hidden></div>
     </aside>
     <aside id="line-score" hidden aria-label="Line score"></aside>
     <main aria-label="Replay controls">

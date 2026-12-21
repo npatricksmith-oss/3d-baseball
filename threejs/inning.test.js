@@ -1,6 +1,6 @@
 import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
-import { framing, shotAt } from './camera.js'
+import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { scoreboard } from './scoreboard.js'
@@ -52,7 +52,7 @@ const possessionInnings = [[1, 2], [9, 2], [7, 1], [103, 1], [201, 3], [201, 4],
 let recordings
 function matching(description, predicate) {
   recordings ??= [
-    ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13],
+    ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -87,7 +87,7 @@ for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
       assert.ok(batting.finish <= play.duration)
       assert.ok(cues.some((c) => c.name === (call === 'SwingingStrike' ? 'Swing' : 'Take')))
       assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
-      assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
+      assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
       if (call === 'HitByPitch') {
         assert.equal(play.pitch.hitBatter, true)
         assert.equal(events.length, 0)
@@ -136,7 +136,12 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   }
   const runner = play.actors.find((a) => a.id === runnerId)
   const point = at(tag.at)
-  assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
+  if (play.dive?.runner === runnerId) {
+    // A runner diving back reaches for the bag. The glove tags his outstretched arm,
+    // which can be well away from his body, so measure to that elbow.
+    const dive = playerPose(play, runner, tag.at, event.at, [event])
+    assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+  } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
   assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
@@ -212,18 +217,28 @@ checkPlays('the catcher carries the ball from glove to throwing hand until relea
   assert.equal(exchange(throwAt), null)
 })
 
+checkPlays('the runner inset gives way to the steal and returns on a backward seek', steal, (play) => {
+  const { events, timing } = review(play)
+  const inset = (t) => runnerInset(play, t, shotAt('broadcast', t, timing, events, play), 27.432, 1280, 580)
+  const before = inset(events[0].at - 0.01)
+  assert.ok(before)
+  assert.equal(inset(events[0].at), null)
+  assert.equal(inset(events[1].at), null)
+  assert.deepEqual(inset(events[0].at - 0.01), before)
+})
+
 checkPlays('Broadcast follows a strikeout and caught stealing through the tag and on reverse seeks',
   (p) => steal(p) && p.pitch.call === 'SwingingStrike' && p.pitch.before.strikes === 2 &&
     !p.pitch.after.bases.includes(p.pitch.before.bases[0]),
   (play) => {
     const { events, timing } = review(play)
     const [catcher, receiver] = events
-    const shot = (t) => shotAt('broadcast', t, timing, events)
+    const shot = (t) => shotAt('broadcast', t, timing, events, play)
     assert.equal(timing, null)
     assert.equal(play.pitch.after.outs - play.pitch.before.outs, 2)
     assert.match(play.summary, /Strikeout swinging.*caught stealing/)
-    assert.deepEqual(shot(catcher.throwAt), { mode: 'fielder', index: 0 })
-    assert.deepEqual(shot(receiver.at), { mode: 'fielder', index: 1 })
+    assert.equal(shot(catcher.throwAt).mode, 'broadcast-high')
+    assert.deepEqual(shot(receiver.at), { mode: 'broadcast-base', index: 1 })
     const runner = play.actors.find((a) => a.id === play.pitch.before.bases[0])
     const tag = checkTag(play, receiver, runner.id)
     assert.ok(runner.track.some(([t]) => t === tag))
@@ -234,22 +249,20 @@ checkPlays('Broadcast follows a strikeout and caught stealing through the tag an
     assert.ok(tag > receiver.at)
     assert.deepEqual(shot(tag), shot(receiver.at))
     assert.deepEqual(shot(play.duration), shot(receiver.at))
-    assert.equal(shot(catcher.at - 0.01).mode, 'duel')
-    assert.equal(shotAt('duel', tag, timing, events).mode, 'duel')
+    assert.equal(shot(catcher.at - 0.01).mode, 'broadcast-pitch')
+    assert.equal(shotAt('birds-eye', tag, timing, events, play).mode, 'birds-eye')
   })
 
-checkPlays('Game view leaves the box for a steal and Follow ball tracks the tagging glove', steal, (play) => {
+checkPlays('Action cam leaves behind-catcher smoothly on a steal and tracks the tagging glove', steal, (play) => {
   const { events, timing } = review(play)
   const [catcher, receiver] = events
   const tag = receiver.tags[0].at
-  const game = (t) => shotAt('game', t, timing, events)
-  assert.deepEqual(game(catcher.throwAt), { mode: 'fielder', index: 0 })
-  assert.deepEqual(game(tag), { mode: 'fielder', index: 1 })
-  assert.equal(game(catcher.at - 0.01).mode, 'box')
+  const before = framing(play, catcher.at - 0.01, shotAt('action', catcher.at - 0.01, timing, events, play), 16 / 9, events)
   const { ball } = fieldingAt(play, events, tag, catcher.at)
-  const { target } = framing(play, tag, { mode: 'follow' }, 16 / 9, events, { ball })
-  assert.deepEqual(target, ball)
-  assert.ok(target.distanceTo(ballAt(play.ball, tag)) > 0.1)
+  const atTag = framing(play, tag, shotAt('action', tag, timing, events, play), 16 / 9, events, { ball })
+  assert.ok(before.position.y < -2.5 && before.position.z > 1.8)
+  assert.ok(atTag.position.y > before.position.y + 4)
+  assert.ok(ball.distanceTo(ballAt(play.ball, tag)) > 0.1)
 })
 
 function checkTags(title, matches, check) {
@@ -263,7 +276,8 @@ function checkTags(title, matches, check) {
       for (const recorded of caught.tags) {
         assert.ok(play.pitch.before.bases.includes(recorded.runner))
         const tag = checkTag(play, event, recorded.runner, recorded)
-        assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: j })
+        const shot = shotAt('broadcast', tag, timing, events, play)
+        assert.deepEqual({ mode: shot.mode, index: shot.index }, { mode: 'broadcast-base', index: j })
         check({ play, events, timing, event, tag, j })
       }
     }
@@ -291,10 +305,8 @@ checkPlays('a rundown tags the runner on the first baseman’s second catch only
     assert.equal(events[1].base, 1)
     assert.deepEqual(events.map((e) => e.tags.length), [0, 0, 0, 1])
     const tag = checkTag(play, events[3], play.pitch.before.bases[0])
-    for (const view of ['broadcast', 'receiver']) {
-      assert.equal(shotAt(view, tag, timing, events).index, 3)
-      assert.equal(shotAt(view, events[1].at, timing, events).index, 1)
-    }
+    assert.deepEqual(shotAt('broadcast', tag, timing, events, play), { mode: 'broadcast-base', index: 3 })
+    assert.deepEqual(shotAt('broadcast', events[1].at, timing, events, play), { mode: 'broadcast-base', index: 1 })
   })
 
 checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
@@ -317,6 +329,8 @@ checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
     assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
     const release = play.ball[0][0]
     assert.equal(cues[2].t, release)
+    const shot = shotAt('broadcast', release, null, events, play)
+    assert.equal(runnerInset(play, release, shot, 27.432, 1280, 580), null)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const pose = playerPose(play, pitcher, release, events[0].at, events)
     assert.ok(pose.arms[1 - pose.gloveArm].hand.distanceTo(ballAt(play.ball, release)) < 0.001)
@@ -337,7 +351,7 @@ test('a pickoff receiver can tag a returning runner without a catcher exchange',
   }
   const { events, timing } = review(play)
   const tag = checkTag(play, events[0], 2)
-  assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 0 })
+  assert.deepEqual(shotAt('broadcast', tag, timing, events, play), { mode: 'broadcast-base', index: 0 })
 })
 
 test('First step follows the final fair ruling and skips caught and uncaught fouls', () => {
@@ -351,10 +365,18 @@ test('First step follows the final fair ruling and skips caught and uncaught fou
   }
 })
 
+// The pitch dies on the ground at least half a metre short of the catcher. A low
+// catch also ends near the ground, but at the catcher's own spot.
+function inTheDirt(play) {
+  const [, [, y, z]] = play.ball.at(-1)
+  const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+  return z < 0.04 && y > poseAt(catcher.track, play.ball.at(-1)[0]).position.y + 0.5
+}
+
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
   for (const call of ['Ball', 'SwingingStrike']) {
     for (const { play } of matching(call + ' in the dirt',
-      (p) => p.pitch.call === call && p.ball.at(-1)[1][1] > 0 && p.ball.at(-1)[1][2] < 0.04 &&
+      (p) => p.pitch.call === call && inTheDirt(p) &&
         (call === 'Ball' || p.pitch.before.strikes === 2))) {
       if (call === 'SwingingStrike')
         assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)
@@ -388,7 +410,7 @@ checkPlays('body contact ends the visible play even with recorded catches, a thr
     assert.deepEqual(events, [])
     assert.equal(fieldingAt(play, events, (play.catches[0].at + play.catches[0].throwAt) / 2, ballEnd), null)
     assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
-    assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
+    assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
   })
 
 test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead of crediting a steal', () => {
@@ -440,4 +462,50 @@ test('uncaught fouls stop the play even with a runner going or a recorded pickup
   }
   assert.ok(runners, 'no runner going on a foul')
   assert.ok(pickups, 'no recorded pickup on a foul')
+})
+
+checkPlays('catchers shift over planted feet and set the mitt before release',
+  (play) => play.catches[0]?.receive, (play) => {
+    const { events } = review(play)
+    const { actor, at } = events[0]
+    const pose = (t) => playerPose(play, actor, t, at, events)
+    const set = pose(-0.12)
+    const offsets = []
+    for (let t = -2.4; t < -0.2; t += 0.1) {
+      const p = pose(t)
+      offsets.push(p.pelvis.x)
+      for (const [i, leg] of p.legs.entries())
+        assert.ok(leg.ankle.distanceTo(set.legs[i].ankle) < 0.001)
+    }
+    const travel = Math.max(...offsets) - Math.min(...offsets)
+    assert.ok(travel > 0.04 && travel < 0.09)
+    assert.ok(set.pelvis.distanceTo(pose(0).pelvis) < 0.001)
+    const pitch = ballAt(play.ball, at)
+    const mitt = set.arms[set.gloveArm].hand
+    if (Math.abs(pitch.x) > 0.12) assert.ok(mitt.x * Math.sign(pitch.x) > 0.04)
+    if (pitch.z < 0.8) assert.ok(mitt.z < set.neck.z - 0.12)
+    assert.deepEqual(pose(-0.12), set)
+  })
+
+checkPlays('catchers of the same build can crouch and load a throw differently', steal, (play) => {
+  const { events } = review(play)
+  const { actor, at, throwAt } = events[0]
+  function style(playerId) {
+    const player = { ...actor, playerId }
+    const event = { ...events[0], actor: player }
+    const pose = (t) => playerPose(play, player, t, at, event)
+    const stance = pose(-2.4)
+    const load = pose(throwAt - 0.142)
+    return {
+      height: stance.pelvis.z,
+      width: stance.legs[0].ankle.distanceTo(stance.legs[1].ankle),
+      hand: load.arms[1 - load.gloveArm].hand.z - load.neck.z,
+    }
+  }
+  // Profiles repeat every eight players. Compare the same body proportions.
+  const tall = style(5)
+  const deep = style(29)
+  assert.ok(tall.height > deep.height + 0.03)
+  assert.ok(tall.width < deep.width - 0.05)
+  assert.ok(tall.hand > deep.hand + 0.02)
 })
