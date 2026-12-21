@@ -14,6 +14,9 @@ function seededRandom(initialSeed) {
 function makeDataTexture(pixels, width, height, colorSpace = T.NoColorSpace) {
   const texture = new T.DataTexture(pixels, width, height, T.RGBAFormat)
   texture.colorSpace = colorSpace
+  // CanvasTexture defaults to flipY = true; match it so top-to-bottom pixel
+  // rows align with the painted albedo map and Node fallback at every UV.
+  texture.flipY = true
   texture.magFilter = T.LinearFilter
   texture.minFilter = T.LinearMipmapLinearFilter
   texture.generateMipmaps = true

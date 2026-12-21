@@ -202,3 +202,113 @@ test('dirtMaps stays canvas-free in Node and fades smoothly to shared clay at th
   }
 })
 
+function sampleTex(texture, u, v, data) {
+  const w = texture.image.width
+  const h = texture.image.height
+  const px = Math.min(w - 1, Math.max(0, Math.floor(u * w)))
+  const py = Math.min(h - 1, Math.max(0, Math.floor((texture.flipY ? 1 - v : v) * h)))
+  const i = 4 * (py * w + px)
+  return data[i]
+}
+
+test('dirtMaps aligns map, bumpMap, and roughnessMap vertically on the mound', () => {
+  // Node fallback path: all three textures must share flipY and identical vertical correlation.
+  const nodeMaps = dirtMaps('mound', 2.7, 0.4)
+  assert.equal(nodeMaps.map.flipY, true)
+  assert.equal(nodeMaps.bumpMap.flipY, true)
+  assert.equal(nodeMaps.roughnessMap.flipY, true)
+  for (const [u, v] of [[0.5, 0.62], [0.5, 0.25], [0.38, 0.45]]) {
+    const baseAlbedo = sampleTex(nodeMaps.map, 0, 0, nodeMaps.map.image.data)
+    const baseRough = sampleTex(nodeMaps.roughnessMap, 0, 0, nodeMaps.roughnessMap.image.data)
+    const dAlbedo = sampleTex(nodeMaps.map, u, v, nodeMaps.map.image.data) - baseAlbedo
+    const dBump = sampleTex(nodeMaps.bumpMap, u, v, nodeMaps.bumpMap.image.data) - 128
+    const dRough = sampleTex(nodeMaps.roughnessMap, u, v, nodeMaps.roughnessMap.image.data) - baseRough
+    assert.equal(Math.sign(dBump), Math.sign(dAlbedo))
+    assert.equal(Math.sign(dRough), Math.sign(dAlbedo))
+  }
+
+  // Browser canvas path: paint an asymmetric dark rubber/wear band near +v (UV v ~ 0.65)
+  // and bright dust near -v (UV v ~ 0.25) and confirm bump/roughness match map at those UVs.
+  const prevDocument = globalThis.document
+  let capturedPixels
+  const baseClay = { r: 0, g: 0, b: 0 }
+  new T.Color(clay).getRGB(baseClay, T.SRGBColorSpace)
+  const r0 = Math.round(baseClay.r * 255)
+  const g0 = Math.round(baseClay.g * 255)
+  const b0 = Math.round(baseClay.b * 255)
+  const noop = () => {}
+  globalThis.document = {
+    createElement() {
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            fillStyle: '',
+            globalAlpha: 1,
+            lineWidth: 1,
+            strokeStyle: '',
+            save: noop,
+            restore: noop,
+            translate: noop,
+            scale: noop,
+            rotate: noop,
+            beginPath: noop,
+            moveTo: noop,
+            lineTo: noop,
+            arc: noop,
+            stroke: noop,
+            fillRect: noop,
+            createRadialGradient: () => ({ addColorStop: noop }),
+            getImageData(_x, _y, w, h) {
+              const data = new Uint8ClampedArray(4 * w * h)
+              for (let y = 0; y < h; y++) {
+                // Simulate top-half dark damp rubber strip (+y world, top rows) and bottom-half bright dry dust.
+                const topDark = y < h * 0.42 && y > h * 0.25
+                const bottomDust = y > h * 0.66 && y < h * 0.82
+                const dr = topDark ? -65 : bottomDust ? 48 : 0
+                for (let x = 0; x < w; x++) {
+                  const i = 4 * (y * w + x)
+                  data[i] = Math.min(255, Math.max(0, r0 + dr))
+                  data[i + 1] = Math.min(255, Math.max(0, g0 + dr))
+                  data[i + 2] = Math.min(255, Math.max(0, b0 + dr))
+                  data[i + 3] = 255
+                }
+              }
+              return { data }
+            },
+            putImageData(image) {
+              capturedPixels = image.data
+            },
+          }
+        },
+      }
+      return canvas
+    },
+  }
+  try {
+    const maps = dirtMaps('mound', 2.7, 0.4)
+    assert.equal(maps.map.flipY, true)
+    assert.equal(maps.bumpMap.flipY, true)
+    assert.equal(maps.roughnessMap.flipY, true)
+    assert.ok(capturedPixels)
+
+    const topUv = 0.66 // top-half rubber band (row ~ 0.34 * h)
+    const botUv = 0.26 // bottom-half bright dust (row ~ 0.74 * h)
+    const topAlbedo = sampleTex(maps.map, 0.5, topUv, capturedPixels)
+    const botAlbedo = sampleTex(maps.map, 0.5, botUv, capturedPixels)
+    const topBump = sampleTex(maps.bumpMap, 0.5, topUv, maps.bumpMap.image.data)
+    const botBump = sampleTex(maps.bumpMap, 0.5, botUv, maps.bumpMap.image.data)
+    const topRough = sampleTex(maps.roughnessMap, 0.5, topUv, maps.roughnessMap.image.data)
+    const botRough = sampleTex(maps.roughnessMap, 0.5, botUv, maps.roughnessMap.image.data)
+
+    assert.ok(topAlbedo < botAlbedo, `expected top darker than bottom: ${topAlbedo} vs ${botAlbedo}`)
+    assert.ok(topBump < 128 && botBump > 128, `expected recessed top & raised bottom bump: ${topBump} vs ${botBump}`)
+    assert.ok(topRough < botRough, `expected smoother top & rougher bottom: ${topRough} vs ${botRough}`)
+  } finally {
+    if (prevDocument === undefined) delete globalThis.document
+    else globalThis.document = prevDocument
+  }
+})
+
+
