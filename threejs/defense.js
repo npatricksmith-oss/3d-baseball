@@ -303,8 +303,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
-    : // Waiting between the bags, he turns his chest part of the way to the ball.
-      run.face + clamp(turn(run.face, angle(towards), 1) - run.face, -WATCH_TURN, WATCH_TURN) * (run.watch ?? 0)
+    : // Waiting between the bags, he turns his chest part of the way to the
+      // ball: most for a ball level with his shoulder, and not at all for
+      // one straight behind him, where a turn either way is as far.
+      run.face + WATCH_TURN * Math.sin(angle(towards) - run.face) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
   const beat = -run.swing * pace * (1 - throwMove) * (1 - (dive?.weight ?? 0))

@@ -67,13 +67,18 @@ const feet = (pose) => pose.legs.map((leg) => leg.ankle)
 
 test('a runner holds his lead in a low wide stance with his arms hanging in front of him', () => {
   const height = [0, [], [], []]
+  let settled = 0
   for (const lead of some(leads, 'runner holding a lead')) {
     const t = (lead.set + lead.goes) / 2
     const pose = lead.pose(t)
     const [left, right] = feet(pose)
     const facing = forward(pose.chest)
     assert.ok(left.distanceTo(right) > 0.62 * lead.stature, 'his feet are no wider than his shoulders' + lead.where(t))
-    for (const ankle of [left, right]) assert.ok(ankle.z < flat + 0.005, 'a foot is off the ground' + lead.where(t))
+    // The last step out to a lead he holds only for a moment is still landing.
+    if (lead.held > 1) {
+      for (const ankle of [left, right]) assert.ok(ankle.z < flat + 0.005, 'a foot is off the ground' + lead.where(t))
+      settled++
+    }
     assert.ok(pose.pelvis.z < 0.84 * lead.stature, 'he stands tall' + lead.where(t))
     assert.ok(facing.dot(lead.inward) > Math.cos(0.5), 'his chest is not to the infield' + lead.where(t))
     assert.ok(right.clone().sub(left).dot(lead.along) > 0, 'the foot nearer the next base is not his right' + lead.where(t))
@@ -87,6 +92,7 @@ test('a runner holds his lead in a low wide stance with his arms hanging in fron
   }
   const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length
   for (const from of [1, 2, 3]) assert.ok(height[from].length, 'no runner leads from base ' + from)
+  assert.ok(settled, 'no runner holds his lead for more than a second')
   // The pitcher has his back to second, so that lead is the loosest. The
   // lead from first, with the pickoff a step away, is the lowest.
   assert.ok(mean(height[2]) > mean(height[3]) + 0.01 && mean(height[3]) > mean(height[1]) + 0.01,
@@ -182,6 +188,13 @@ test('a runner who stops between the bases to watch a ball waits low with his fe
     }
   }
   for (const { lead, from, to } of some(waits, 'runner who stops between the bases after the ball is hit')) {
+    // He turns toward the ball, and away again to go, without snapping round.
+    let before = lead.pose(from - 0.5).chest
+    for (let t = from - 0.5; t <= Math.min(to + 0.5, lead.last); t += 1 / 60) {
+      const { chest } = lead.pose(t)
+      assert.ok(Math.abs(wrap(chest - before)) < 0.3, 'his chest jumps round in one frame' + lead.where(t))
+      before = chest
+    }
     // He turns his feet to go before the recording moves him.
     for (let t = from + 0.6; t <= to - 1; t += 0.1) {
       const pose = lead.pose(t)
