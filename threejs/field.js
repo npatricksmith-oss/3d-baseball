@@ -1,3 +1,4 @@
+import { moundMesh } from './mound.js'
 import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -322,8 +323,8 @@ function turfTextures(p) {
     c.fillRect((-100 * 256) / meterSize, (-30 * 256) / meterSize, (200 * 256) / meterSize, (200 * 256) / meterSize)
     c.restore()
   }
-  stampPattern(ctx, patterns.grass, 10, 0.85)
-  stampPattern(bctx, patterns.grassBump, 9, 0.55)
+  stampPattern(ctx, patterns.grass, 9, 0.95)
+  stampPattern(bctx, patterns.grassBump, 8, 0.68)
 
   const d = p.base / Math.SQRT2
   const { grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
@@ -337,9 +338,9 @@ function turfTextures(p) {
 
   function turfLipStroke(c, x, y, r, mode = 'map') {
     c.save()
-    patchPath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
-    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
-    c.lineWidth = mode === 'bump' ? 0.36 : 0.32
+    patchPath(c, x, y, r + (mode === 'bump' ? 0.10 : 0.09))
+    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.4)'
+    c.lineWidth = mode === 'bump' ? 0.2 : 0.18
     c.stroke()
     c.restore()
   }
@@ -387,7 +388,7 @@ function turfTextures(p) {
     if (mode === 'map') {
       stampPattern(c, patterns.skin, 12, 0.85)
     } else if (mode === 'bump') {
-      stampPattern(c, patterns.skinBump, 9, 0.55)
+      stampPattern(c, patterns.skinBump, 8, 0.68)
     }
 
     // Moisture/loam blotches: damp darker clay is smoother, dry dusty patches rougher.
@@ -541,7 +542,7 @@ function turfTextures(p) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   fencePath(ctx)
-  ctx.strokeStyle = 'rgba(26, 48, 24, 0.52)'
+  ctx.strokeStyle = 'rgba(26, 48, 24, 0.4)'
   ctx.lineWidth = 9.6
   ctx.stroke()
   fencePath(ctx)
@@ -549,6 +550,11 @@ function turfTextures(p) {
   ctx.lineWidth = 9
   ctx.stroke()
   fencePath(ctx)
+  // Match aggregate scale in color and relief. CanvasPattern otherwise
+  // interprets a single grit texel as a full metre in field coordinates.
+  for (const pattern of [patterns.track, patterns.trackBump]) {
+    pattern.setTransform(new DOMMatrix().scale(.065))
+  }
   ctx.strokeStyle = patterns.track
   ctx.lineWidth = 8.9
   ctx.stroke()
@@ -927,6 +933,23 @@ export function parkSigns({ id, name, fence, heights, height }) {
   return signs
 }
 
+// Read the measured fence at each pole and straightaway center. Place
+// the numbers just inside the poles so the yellow uprights stay clear.
+export function distanceMarkers({ fence, heights, height }) {
+  const last = fence.length - 1
+  const middle = fence.reduce((best, p, i) => Math.abs(p[0]) < Math.abs(fence[best][0]) ? i : best, 0)
+  const inset = Math.min(9, Math.floor(last / 8))
+  return [[0, inset], [middle, middle], [last, last - inset]].map(([measure, at]) => {
+    const [x, y] = fence[at]
+    const [x0, y0] = fence[Math.max(0, at - 1)]
+    const [x1, y1] = fence[Math.min(last, at + 1)]
+    const yaw = Math.atan2(y1 - y0, x1 - x0)
+    const h = Math.min(1.25, (heights?.[at] ?? height) * .58)
+    const feet = Math.round(Math.hypot(...fence[measure]) / .3048)
+    return { x: x + .06 * Math.sin(yaw), y: y - .06 * Math.cos(yaw), yaw, h, feet }
+  })
+}
+
 function signTexture({ label, color, aspect }) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -945,7 +968,7 @@ function signTexture({ label, color, aspect }) {
   return configureCanvasTexture(canvas, T.SRGBColorSpace)
 }
 
-export function park(parent, p) {
+export function park(parent, p, fraction) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
   outerGrain.repeat.set(90, 90)
@@ -1025,7 +1048,7 @@ export function park(parent, p) {
   playingSurface(parent, p, bases, grain)
   backstop(parent, p)
   buildDugouts(parent, p)
-  stands(parent, p)
+  const updateCrowd = stands(parent, p, fraction)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
   const chalk = stdMesh(parent, markings(poles), {
@@ -1075,11 +1098,11 @@ export function park(parent, p) {
   }
   const rubber = stdMesh(
     parent,
-    new RoundedBoxGeometry(0.61, 0.15, 0.03, 1, 0.008),
+    new RoundedBoxGeometry(0.6096, 0.1524, 0.03, 1, 0.006),
     { color: '#ded6c7', bumpMap: rubberBump, bumpScale: 0.18, roughness: 0.72, metalness: 0.0 },
     0,
     p.rubber,
-    0.015,
+    0.254 - 0.012,
   )
   rubber.castShadow = rubber.receiveShadow = true
   for (const [x, y] of poles) {
@@ -1097,9 +1120,16 @@ export function park(parent, p) {
   const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
   fenceMesh.castShadow = fenceMesh.receiveShadow = true
   parent.add(fenceMesh)
+  for (const { x, y, yaw, h, feet } of distanceMarkers(p)) {
+    const map = signTexture({ label: String(feet), color: '#112e32', aspect: 2.25 })
+    const panel = stdMesh(parent, new T.PlaneGeometry(2.25 * h, h), { map, roughness: 1 }, x, y, .85 * h)
+    panel.rotation.set(Math.PI / 2, 0, yaw, 'ZYX')
+    panel.name = 'fence-distance'
+  }
   for (const sign of parkSigns(p)) {
     stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
   }
+  return updateCrowd
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends
@@ -1180,10 +1210,10 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   function patch(x, y, radius, maps) {
     const rim = dirtRim(x, y, radius)
     shape.holes.push(new T.Path(rim))
-    const geometry = new T.ShapeGeometry(new T.Shape(rim))
+    const geometry = y === p.mound && x === 0 ? moundMesh(p) : new T.ShapeGeometry(new T.Shape(rim))
     const uv = geometry.getAttribute('uv')
     for (let i = 0; i < uv.count; i++)
-      uv.setXY(i, 0.5 + (uv.getX(i) - x) / (2 * radius), 0.5 + (uv.getY(i) - y) / (2 * radius))
+      uv.setXY(i, 0.5 + (geometry.attributes.position.getX(i) - x) / (2 * radius), 0.5 + (geometry.attributes.position.getY(i) - y) / (2 * radius))
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)

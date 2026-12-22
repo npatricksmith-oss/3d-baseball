@@ -41,6 +41,7 @@ main {
   gap: 12px;
 }
 header {
+  flex-wrap: wrap;
   justify-content: space-between;
   box-shadow: 0 5px 18px #00162630;
   z-index: 1;
@@ -69,6 +70,7 @@ header {
   border-left: 1px solid #44505d;
 }
 #plays {
+  min-width: 135px;
   flex: 1;
   max-width: 510px;
   margin-left: auto;
@@ -1075,4 +1077,20 @@ canvas, #scoreboard, #line-score, #runner-inset {
   color: #9db0c2;
   font-weight: 500;
   font-size: 0.85em;
+}
+
+#scoreboard .team-hits {
+  color: #b6d7df;
+  font-size: .8em;
+  font-variant-numeric: tabular-nums;
+  min-width: 2.3em;
+  text-align: right;
+}
+#scoreboard .team-score { margin-left: auto; }
+
+#volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
+#mute { min-width: 72px; }
+@media (max-width: 680px) {
+  .row:has(#volume) { flex-wrap: wrap; }
+  #volume { width: 55px; }
 }

@@ -1,3 +1,4 @@
+import { scoreFrame, scoreHistory } from './park-board.js'
 import { poseAt } from './tracks.js'
 
 // Show the game's counts and bases verbatim, including across a half change.
@@ -256,19 +257,24 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   const diamond = board.querySelector?.('.bases-diamond') ?? null
   const runnerLayer = diamond?.querySelector?.('.runner-dots') ?? null
   const pitchEl = board.querySelector?.('.bug-pitch') ?? null
+  const history = scoreHistory(plays)
+  const hitLabels = board.querySelectorAll?.('.team-hits') ?? []
   let previous
-  return (i, done, t = null, info = null) => {
+  return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
     const { before, batter, pitcher } = play.pitch
-    const state = done ? play.pitch.after : before
+    const state = scoreFrame(play, done, t, signals)
+    done = state === play.pitch.after
     if (runnerLayer && t != null) {
       renderRunnerDots(runnerLayer, runnerDots(play, t, done, baseDist))
     }
     if (pitchEl && t != null) {
       renderPitchReadout(pitchEl, pitchReadout(play, t, info))
     }
-    if (previous === state) return
-    previous = state
+    if (previous?.i === i && previous.state.outs === state.outs && previous.done === done) return previous
+    const totals = history[i + Number(done)]
+    previous = { ...totals, state, i, done, teams: [away, home], result: caption(plays[done ? i : i - 1]) }
+    hitLabels.forEach((el, side) => { el.textContent = (totals.hits[side] ?? '–') + ' H' })
     const { top, inning, outs, balls, strikes, bases } = state
     const half = codes && done && i === plays.length - 1 ? 'Final' : `${top ? '▲' : '▼'} ${inning}`
     scoreText.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
@@ -303,6 +309,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       ? `${balls}–${strikes}`
       : `${balls}–${strikes}   ·   ${outs} out   ·   ${label}`
     matchup.textContent = batter + ' vs ' + pitcher
-    result.textContent = 'Last  ·  ' + caption(plays[done ? i : i - 1])
+    result.textContent = 'Last  ·  ' + previous.result
+    return previous
   }
 }
