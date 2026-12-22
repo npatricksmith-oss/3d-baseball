@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { flyCallAt } from './events.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { stealSlide } from './field-slide.js'
 import { moundHeight } from './mound.js'
@@ -153,10 +154,6 @@ const voiceFallbacks = {
   'fielder/take_it': null,
 }
 const VOICE_GAIN = 0.9
-const FLY_CALL_MIN_HANG = 2.5
-const FLY_CALL_AFTER_CONTACT = 1.2
-const FLY_CALL_BEFORE_CATCH = 2.2
-const FLY_CALL_MIN_BEFORE_CATCH = 0.8
 const FLY_ANSWER_DELAY = 0.45
 const FLY_ANSWER_RANGE = 20
 
@@ -269,15 +266,11 @@ export function voiceCues(play, info, park, sfxCues = null) {
   // Fielders calling each other off on a long fly or pop-up caught in the air (docs/sound.md §2).
   if (contact != null && pitch?.call !== 'Foul' && pitch?.call !== 'FoulTip') {
     const first = events.find((e) => !e.receive && !e.reachOnly)
-    const hang = first ? first.at - contact : 0
-    if (first?.caughtInAir && hang >= FLY_CALL_MIN_HANG && (first.point?.z ?? 0) >= 0.3) {
+    const callAt = flyCallAt(first, contact)
+    if (callAt != null) {
       const sfx = sfxCues ?? impacts(play, info, park)
       const bounced = sfx.some((c) => c.kind.startsWith('bounce_') && c.at < first.at)
       if (!bounced) {
-        const callAt = Math.min(
-          Math.max(contact + FLY_CALL_AFTER_CONTACT, first.at - FLY_CALL_BEFORE_CATCH),
-          first.at - FLY_CALL_MIN_BEFORE_CATCH,
-        )
         add('fielder/i_got_it', callAt)
         const catchPt = first.point
         const caller = first.actor
