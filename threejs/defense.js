@@ -522,7 +522,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Let the glove-side hip and shoulder lead a long stretch. Staying
   // square here would pull the back shoe off the bag or lengthen the
   // spine to reach a wide throw.
-  const extend = event?.bag ? throwingSide * stretch : 0
+  // Unwind the stretch as the back foot leaves first. A catch that
+  // ends the recording otherwise holds the reaching twist forever.
+  const recover = split?.stepThrough ? ease(dt, 0.08, 0.46) : 0
+  const extend = event?.bag ? throwingSide * stretch * (1 - recover) : 0
   const lag = phaseLag()
   const finish = throwMove * (1 - toss) * followThrough(release)
   const hips =
@@ -703,9 +706,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pelvis.copy(caught.pelvis)
       neck.copy(caught.neck)
     }
-    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, 0.46), 0.5)
-    pelvis.lerp(settled.setZ(0.91 * style.stature), u)
-    neck.lerp(settled.setZ(1.42 * style.stature).addScaledVector(front, 0.12), u)
+    // Load the glove-side leg until the back foot lands, then share
+    // the load. The glove-side print stays where it received the ball.
+    const share = 0.3 + 0.16 * ease(dt, 0.33, 0.58)
+    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, 0.46), share)
+    // Rise over both prints once the trailing cleat is on the dirt.
+    const rise = 0.047 * ease(dt, 0.34, 0.58)
+    pelvis.lerp(settled.setZ((0.91 + rise) * style.stature), u)
+    neck.lerp(settled.setZ((1.42 + rise) * style.stature).addScaledVector(front, 0.12), u)
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
@@ -907,7 +915,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const backToe = lerp(Math.PI / 2, 0.83, ease(event.stretchDistance, 1.91, 2.06))
       toe = turn(
         toe,
-        pivot ? pivot.toe : incoming + side * (glove ? 0.39 : backToe),
+        pivot ? pivot.toe : incoming + side * (glove ? 0.39 : lerp(backToe, 0.17, recover)),
         stance,
       )
     }
@@ -963,7 +971,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel,
       hips,
       0.443 * style.stature,
-      side * (0.089 - 0.065 * run.walk * (1 - held) + 0.14 * catcher + (glove ? 0 : 0.184 * stretch)),
+      side * lerp(
+        0.089 - 0.065 * run.walk * (1 - held) + 0.14 * catcher + (glove ? 0 : 0.184 * stretch),
+        0.015,
+        recover,
+      ),
       clear,
     )
   }
@@ -1112,6 +1124,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const gather = event.terminal ? receive * ease(dt, 0.06, 0.46) :
         cushion * (glove ? 0 : 0.66)
       hand.lerp(facing(neck, side * 0.106, 0.322, -0.21), gather)
+    }
+    if (recover) {
+      const tuck = glove
+        ? facing(neck, side * 0.126, 0.324, -0.23)
+        : facing(neck, side * 0.236, 0.187, -0.415)
+      hand.lerp(tuck, recover)
     }
     if (dive) hand.lerp(glove ? dive.web : dive.brace, dive.weight)
     if (field || slide || dive) {
@@ -1294,6 +1312,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pole.lerp(drive, throwMove)
     }
     if (dive) pole.lerp(facing(new V(), side * 1.115, -0.438, -0.294), dive.weight)
+    if (recover) pole.lerp(facing(new V(), side * 0.29, -0.82, -1.1), recover)
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
     pole.addScaledVector(axis, -axis.dot(pole)).normalize()

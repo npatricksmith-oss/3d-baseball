@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, MeshLambertMaterial } from 'three'
 import { ease } from './axes.js'
+import { cleatWhite } from './cleat.js'
 import { part } from './shapes.js'
 import { undershirtColor } from './uniform.js'
 
@@ -21,6 +22,8 @@ export function fieldKit(player, style, kit, hitter) {
     style.socks ? dark : pants,
     hitter || style.umpire ? dark : primary,
   ].map((shade) => new Color(shade))
+  const boot = new Color(cleatWhite)
+  const sole = new Color(0x595956)
   const original = player.geometry
   const { _panel: panels, ...attributes } = original.attributes
   const colors = new Float32Array(panels.count * 3)
@@ -36,7 +39,11 @@ export function fieldKit(player, style, kit, hitter) {
     if (panel === 1) light = 0.94 - 0.25 * ease(y, 0.78, 1.06) * (1 - ease(x, 0.03, 0.17))
     if (panel === 3) light = 0.98 - 0.32 * ease(y, 1.62, 1.7) - 0.29 * (1 - ease(y, 1.51, 1.59))
     if (panel === 4 || panel === 5) light -= 0.26 * ease(y, 1.21, 1.31)
-    shade.copy(palette[panel]).multiplyScalar(light).toArray(colors, i * 3)
+    // Panel 2 includes both socks and shoes. Keep the white upper and
+    // dark sole visible when switching to the single-draw field mesh.
+    let color = palette[panel]
+    if (panel === 2 && !style.umpire && y < 0.097) color = y < 0.003 ? sole : boot
+    shade.copy(color).multiplyScalar(light).toArray(colors, i * 3)
   }
   const geometry = new BufferGeometry().setIndex(original.index)
   for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute)

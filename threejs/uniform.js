@@ -66,7 +66,7 @@ export function cloth(color, hem, top) {
 // Rest coordinates run up the leg, with zero at the kneecap. Loose
 // fabric gathers above the cuff and on the inside of a bent knee.
 export function trousers(parent, style, kit, side) {
-  const hem = style.socks ? -0.144 : -0.335
+  const hem = style.socks ? -0.144 : -0.378
   function cut({ loft, seam }) {
     const rows = [
       [hem - 0.029, 0.076, 0.07],
@@ -107,14 +107,16 @@ export function trousers(parent, style, kit, side) {
     // build high on the outer thigh and taper back into the seat.
     // Fit the stripe and cloth to the same outline.
     const { thigh, calf, hips, waist } = style.body
-    if (!kit.umpire) for (const row of rows) {
+    for (const row of rows) {
       const z = row[0]
-      const quad = ease(z, 0.025, 0.21) * (1 - ease(z, 0.285, 0.43))
+      const quad = ease(z, 0.025, 0.21) * (1 - ease(z, 0.342, 0.43))
       const knee = 1 - ease(Math.abs(z), 0.02, 0.114)
       const shin = ease(-z, 0.062, 0.18) * (1 - ease(-z, 0.22, 0.34))
       const ankle = ease(-z, 0.20, 0.34)
-      row[1] *= 1 + (thigh - 0.94) * quad + (calf - 0.99) * shin - 0.072 * knee - 0.14 * ankle
-      row[2] *= 1 + (thigh - 0.96) * quad + (calf - 1.01) * shin - 0.11 * knee - 0.15 * ankle
+      // The folded cloth used to add a second layer of bulk over
+      // the quads. Taper both dimensions into a snug knee and cuff.
+      row[1] *= 0.94 + (thigh - 0.93) * quad + (calf - 0.96) * shin - 0.05 * knee - 0.13 * ankle
+      row[2] *= 0.95 + (thigh - 0.95) * quad + (calf - 0.97) * shin - 0.09 * knee - 0.14 * ankle
       row[3] = (row[3] ?? 0) - 0.006 * quad + 0.008 * shin
     }
     // Each circular leg opens into half of a common waist ellipse.
@@ -371,10 +373,6 @@ export function uniform(parent, style, kit, catcher, mirror) {
         [-0.138, -0.142, 0.338],
         [-0.149, -0.064, 0.338],
       ], true)
-      if (style.plateUmpire) {
-        // Subtle inside chest-protector breadth under the pale blue shirt.
-        oval(kit.primary, -0.142, 0, 0.355, 0.036, 0.185, 0.195)
-      }
       return
     }
     // Place piping on the actual folds, not on a straight line through them.
@@ -444,12 +442,13 @@ export function uniform(parent, style, kit, catcher, mirror) {
         [0, s * 0.148, 0.561],
         [-0.153, s * 0.125, 0.424],
       ])
-      oval(kit.dark, -0.045, s * 0.225, 0.478, 0.122, 0.096, 0.103)
+      // A flexible flap over the sleeve follows the shoulder slope.
+      oval(kit.dark, -0.077, s * 0.193, 0.485, 0.061, 0.093, 0.069, 0, -s * 0.38)
     }
-    oval(kit.dark, -0.155, 0, 0.315, 0.053, 0.194, 0.263)
+    oval(kit.dark, -0.155, 0, 0.331, 0.041, 0.175, 0.223)
     for (let i = 0; i < 6; i++) {
-      const z = 0.15 + i * 0.06
-      oval(i === 4 ? kit.primary : '#233343', -0.192, 0, z, 0.032, 0.131 + 0.009 * i, 0.039)
+      const z = 0.17 + i * 0.054
+      oval(i === 4 ? kit.primary : '#233343', -0.181, 0, z, 0.024, 0.121 + 0.008 * i, 0.032)
     }
   }
   // Anchor the hem to the belt. As the arm reaches, let the panel
@@ -459,7 +458,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
     return [tuck, 1 - tuck - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
-  if (!kit.umpire) shapeJersey(body.parent.geometry, style.body)
+  shapeJersey(body.parent.geometry, style.body)
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
   return { hem, body, shoulders: [left, right], waist, folds }
 }
@@ -477,13 +476,16 @@ function shapeJersey(geometry, body) {
     const taper = (1 - rib) * ease(z, 0.088, 0.27)
     const upper = rib * (1 - collar)
     const width = 1 + (body.waist - 1) * taper + (body.chest - 1) * upper
-    const depth = 1 + (body.waist - 1) * taper + (body.depth - 1) * upper
+    // Continue the chest taper almost to the collar. Releasing it at
+    // shoulder height creates a bump behind the neck in profile.
+    const depth = 1 + (body.waist - 1) * taper +
+      (body.depth - 1) * rib * (1 - ease(z, 0.505, 0.566))
     // Subtle paired pectoral and shoulder blade contours under the kit.
     const contour = Math.exp(-(((side - 0.098) / 0.075) ** 2 + ((z - 0.394) / 0.071) ** 2))
     const sternum = 1 - ease(side, 0.005, 0.057)
     const front = ease(-x, 0.04, 0.123)
     const back = ease(x, 0.053, 0.121)
-    const shape = (0.012 * back - 0.015 * front) * contour + 0.004 * front * sternum * upper
+    const shape = (0.007 * back - 0.008 * front) * contour + 0.004 * front * sternum * upper
     const flank = 1 - 0.047 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
     // Slope from the trapezius into the sleeve instead of a level
     // shelf. Lower the opening at the throat, including the piping.

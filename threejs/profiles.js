@@ -80,7 +80,9 @@ export function profile(actor) {
       hair,
       beard,
       jaw,
-      build,
+      // The base crew wear a regular polo. Shoulder spacing followed
+      // the widest player preset on the first-base umpire.
+      build: role === 0 ? build : 0.97 + 0.42 * (build - 1),
       stature,
       team: 0,
       pitcher: false,
@@ -155,4 +157,35 @@ export function physique(actor) {
     waist: ratio('waist', 3), hips: ratio('hips', 4), arm: ratio('arm', 5),
     thigh: ratio('thigh', 6), calf: ratio('calf', 7),
   }
+}
+
+// Fit the surface to the skeleton, leaving the player's frame and
+// authored physique ratios intact. The jersey needs more room across
+// the shoulders than front to back. Keep the same cut at both LODs.
+export function fittedBody(actor) {
+  const body = physique(actor)
+  if (actor.umpire) {
+    // Only the plate umpire has a rigid protector under the polo.
+    // Keep the padding under the fabric so the placket follows it.
+    const plate = (actor.umpireRole ?? (actor.id & 3)) === 0
+    return {
+      neck: 0.92, chest: plate ? 1.03 : 0.87, depth: plate ? 1.06 : 0.81,
+      waist: plate ? 0.95 : 0.88, hips: 0.94, arm: 0.88, thigh: 0.87, calf: 0.93,
+    }
+  }
+  return {
+    neck: 0.91 * body.neck,
+    chest: 0.91 * body.chest,
+    depth: 0.82 * body.depth,
+    waist: 0.86 * body.waist,
+    hips: 0.9 * body.hips,
+    arm: 0.88 * body.arm,
+    thigh: 0.86 * body.thigh,
+    calf: 0.91 * body.calf,
+  }
+}
+
+// The mitt's stop on a dive tag and the visible cuff must agree.
+export function sleeveScale(build, body) {
+  return build * 0.86 * Math.sqrt(body.arm)
 }

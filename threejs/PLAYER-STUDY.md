@@ -135,6 +135,36 @@ The simpler distant mesh shares the same proportions. Compare players
 with the same face in front and side views. The differences should
 remain visible through a jog without changing hand or cleat targets.
 
+The uniform fit in `profiles.js` applies after the individual proportions.
+The cut takes more depth out of the chest than width across the shoulders
+and tapers the seat, sleeves and thighs. The glove on a diving tag uses the
+same sleeve thickness as the visible runner. Base umpires wear a plain polo
+with room for the arms to hang beside the trouser seams. Only the plate
+umpire has the extra chest depth of a protector beneath his shirt.
+
+### Cleats and cuffs
+
+Compare the low collars, broad forefeet and narrower arches in the
+[What Pros Wear cleat photos](https://www.whatproswear.com/baseball/news/what-cleats-do-pro-baseball-players-wear-heres-your-2021-mlb-cleats-report-by-what-pros-wear/).
+The viewer uses original panels in team colours. High socks expose the
+ankle taper. Long trousers gather just above the shoe. At a distance the
+one-piece player mesh keeps the light upper and dark sole. Umpires wear
+black shoes.
+
+In `cleat.js` the sections run from the toe to the heel in millimetres.
+Keep the stud tips and the curved sole on the contact envelope in
+`legs.js`. The bag solver checks the actual shoe triangles. A vertical
+edge on the heel can lift a runner abruptly as he brushes a base. Check
+the shoe from the side during push-off and from behind as he rounds a bag.
+
+### After the stretch at first
+
+Watch a long catch without a relay or tag. The back foot holds the bag
+through the catch. As it steps off, the hips unwind and that toe turns
+toward the throw. The glove foot stays planted. Once the back foot lands,
+the player rises over both feet with his knees tracking over his shoes.
+The ball should travel back toward his chest with the closed glove.
+
 ## Other movement references
 
 | Recording | Observation and application |
