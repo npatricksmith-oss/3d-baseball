@@ -210,9 +210,26 @@ fn val_str(v: &Value) -> String {
 fn setup(init: Option<&Value>) -> RulesState {
     let mut st = RulesState::default_fixture();
     let Some(init) = init else { return st };
-    check_keys(init, &["inning", "half", "outs", "count", "bases", "score", "batter", "innings"], "initial");
+    check_keys(
+        init,
+        &[
+            "inning",
+            "half",
+            "outs",
+            "count",
+            "bases",
+            "score",
+            "batter",
+            "innings",
+            "defer_award_settlement",
+        ],
+        "initial",
+    );
     if let Some(n) = init.get("innings") {
         st.options.innings = n.as_integer().unwrap() as u8;
+    }
+    if let Some(d) = init.get("defer_award_settlement") {
+        st.options.defer_award_settlement = d.as_bool().unwrap();
     }
     st.status = Status::InProgress;
     st.inning = init.get("inning").map(|v| v.as_integer().unwrap() as u8).unwrap_or(1);

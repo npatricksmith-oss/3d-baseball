@@ -177,6 +177,49 @@ pub struct LivePlay {
     pub throws: u8,
     /// The ball is a thrown ball: released by a throw and not secured since (rules-spec §7.2).
     pub throw: Option<ThrowAward>,
+    /// Active dead-ball award awaiting runner trot completion (`PlayEndCheck`) when
+    /// `RulesOptions::defer_award_settlement` is set (rules-spec §5.5, §7.2).
+    pub award: Option<AwardPlay>,
+}
+
+/// Fixed award destinations for surviving runners during a dead-ball trot (rules-spec §7.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AwardPlay {
+    pub kind: AwardKind,
+    /// Ordered award plan (lead runner first), computed when the ball became dead.
+    pub targets: Vec<AwardTarget>,
+}
+
+/// Which dead-ball award is open during a runner trot (rules-spec §7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AwardKind {
+    HomeRun,
+    GroundRuleDouble,
+    ThrowOutOfPlay,
+    CatchCarriedOut,
+}
+
+impl AwardKind {
+    pub(crate) fn pa_result(self) -> PaResult {
+        match self {
+            AwardKind::HomeRun => PaResult::HomeRun,
+            AwardKind::GroundRuleDouble
+            | AwardKind::ThrowOutOfPlay
+            | AwardKind::CatchCarriedOut => PaResult::BattedBall,
+        }
+    }
+}
+
+/// One runner's fixed base award computed when the ball became dead (rules-spec §7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AwardTarget {
+    pub runner: AgentId,
+    pub from_start: Base,
+    /// Awarded base (1–4; 4 = home).
+    pub to: Base,
+    pub cause: AdvanceCause,
+    /// Emit `RunnerAdvanced` only when `to != from_start` (used by throw/carried-catch awards).
+    pub skip_same_base: bool,
 }
 
 /// What a thrown ball out of play would award, fixed at the throw's release (rules-spec §7.2).
@@ -375,11 +418,22 @@ pub struct RulesOptions {
     /// A following runner whose path position exceeds a preceding runner's by more than this
     /// (m) has passed him (rules-spec §5.5) [E].
     pub pass_margin_m: f64,
+    /// Keep the play open after a dead-ball award (`home_run`, `ground_rule_double`,
+    /// `throw_out_of_play`, `catch_carried_out`) so sequential `BaseTouched`, `BaseLeft`, and
+    /// `RunnerPosition` facts during the trot are judged for passing until `PlayEndCheck`
+    /// settles the award (rules-spec §5.5, §7.2). Defaults to `false` so callers that stop at
+    /// `BallTouched { OutOfPlay }` settle immediately.
+    pub defer_award_settlement: bool,
 }
 
 impl Default for RulesOptions {
     fn default() -> Self {
-        Self { innings: 9, overrun_attempt_m: 1.5, pass_margin_m: 0.5 }
+        Self {
+            innings: 9,
+            overrun_attempt_m: 1.5,
+            pass_margin_m: 0.5,
+            defer_award_settlement: false,
+        }
     }
 }
 

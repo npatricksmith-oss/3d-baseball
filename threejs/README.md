@@ -51,7 +51,7 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -100,8 +100,11 @@ pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
 one size whatever the clubs are called: a name too long for its cell is set
 smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
-play and the weather are in the line under the picture. The pitch speed is
-beside the named moments, or in that line on a narrow screen.
+play and the weather are in the line under the picture. Over-the-fence home runs
+show the hitter's full name, distance and exit speed once the ball lands (during
+the trot and after), and bang-bang base outs note the close out at the umpire's
+call (within 0.15 s). The pitch speed is beside the named moments, or in that
+line on a narrow screen.
 
 ## Weather
 

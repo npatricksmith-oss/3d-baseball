@@ -1,16 +1,142 @@
 import { scoreFrame, scoreHistory } from './park-board.js'
 import { poseAt } from './tracks.js'
 
+const M_TO_FT = 3.28084
+const CLOSE_MARGIN_S = 0.15
+const CAPTION_BASES = ['home', '1st', '2nd', '3rd', 'home']
+
+function isOverFenceHomeRun(play) {
+  const summary = play?.summary ?? ''
+  return /\bhome run\b/i.test(summary) && !/inside-the-park/i.test(summary)
+}
+
+function contactTime(play) {
+  if (play?.pitch?.contact != null) return play.pitch.contact
+  if (play?.pitch && play.pitch.contact == null) return null
+  const ball = play?.ball ?? []
+  for (let i = 1; i < ball.length; i++) {
+    if (ball[i][0] === ball[i - 1][0]) return ball[i][0]
+  }
+  return null
+}
+
+// Projected/landing home run distance (ft) from explicit telemetry when
+// present, otherwise the final ball knot's horizontal distance from home.
+function homeRunDistanceFt(play, contactAt) {
+  const p = play?.pitch
+  const explicitFt = p?.distanceFt ?? play?.distanceFt
+  if (Number.isFinite(explicitFt) && explicitFt > 0) return explicitFt
+  const explicitM = p?.projectedDistanceM ?? play?.projectedDistanceM
+  if (Number.isFinite(explicitM) && explicitM > 0) return explicitM * M_TO_FT
+  const ball = play?.ball
+  if (!ball?.length || contactAt == null) return null
+  const last = ball.at(-1)
+  if (!last || last[0] <= contactAt || !last[1]) return null
+  const distM = Math.hypot(last[1][0], last[1][1])
+  return Number.isFinite(distM) && distM >= 50 ? distM * M_TO_FT : null
+}
+
+function homeRunCallAt(play) {
+  if (!isOverFenceHomeRun(play)) return null
+  const contactAt = contactTime(play)
+  const last = play?.ball?.at(-1)
+  if (contactAt == null || !last || last[0] <= contactAt) return null
+  return last[0]
+}
+
+function withFullBatterName(summary, batter) {
+  const full = typeof batter === 'string' ? batter.trim() : ''
+  if (!full) return summary
+  if (summary.toLowerCase().startsWith(full.toLowerCase() + ':')) return summary
+  const match = summary.match(/^([^:]+):\s*(.*)$/)
+  if (!match) return `${full}: ${summary}`
+  const [, prefix, rest] = match
+  if (full.toLowerCase().endsWith(prefix.trim().toLowerCase())) {
+    return `${full}: ${rest}`
+  }
+  return summary
+}
+
+// Identify close base outs from umpire out signals and recorded runner tracks.
+// Matches the simulator's bang-bang threshold (CLOSE_MARGIN_S = 0.15 s).
+function closeOuts(play, signals, baseDist = 27.432) {
+  if (!play || !signals?.length) return []
+  const pitch = play.pitch
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch' || pitch?.call === 'Foul') return []
+  const afterSet = new Set((pitch?.after?.bases ?? []).filter((id) => id != null))
+  const runners = (play.actors ?? []).filter((a) => !a.fielding && a.track?.length >= 2 && !afterSet.has(a.id))
+  if (!runners.length) return []
+  const d = baseDist / Math.SQRT2
+  const bags = [
+    { x: 0, y: 0 },
+    { x: d, y: d },
+    { x: 0, y: 2 * d },
+    { x: -d, y: d },
+    { x: 0, y: 0 },
+  ]
+  const found = []
+  for (const s of signals) {
+    if (s?.kind !== 'out' || !(s.base >= 1 && s.base <= 4) || !Number.isFinite(s.at)) continue
+    const bag = bags[s.base]
+    let best = null
+    for (const r of runners) {
+      const startT = r.track[0][0]
+      const lastT = r.track.at(-1)[0]
+      const sampleT = Math.min(s.at, lastT)
+      const prevT = Math.max(startT, sampleT - 0.1)
+      const dt = sampleT - prevT
+      if (dt < 0.02) continue
+      const pos = poseAt(r.track, sampleT).position
+      const prev = poseAt(r.track, prevT).position
+      const dist = Math.hypot(pos.x - bag.x, pos.y - bag.y)
+      const prevDist = Math.hypot(prev.x - bag.x, prev.y - bag.y)
+      const closingSpd = (prevDist - dist) / dt
+      if (closingSpd < 2 || dist > 2.5) continue
+      // Raw replays can stop a step short of the bag; carry the closing pace up to s.at.
+      const extrapDt = Math.max(0, Math.min(0.25, s.at - sampleT))
+      const remaining = Math.max(0, dist - closingSpd * extrapDt)
+      const margin = remaining / closingSpd
+      if (margin <= CLOSE_MARGIN_S && (!best || margin < best.margin)) {
+        best = { base: s.base, baseName: CAPTION_BASES[s.base], at: s.at, margin }
+      }
+    }
+    if (best) found.push(best)
+  }
+  return found.sort((a, b) => a.at - b.at)
+}
+
 // Show the game's counts and bases verbatim, including across a half change.
 // Flag a contradictory runner result without announcing it as a valid steal.
-function caption(play) {
+// Enrich over-the-fence home runs (hitter, distance, exit speed) and close outs
+// without duplicating details already present in the summary.
+export function caption(play, { signals = null, baseDist = 27.432 } = {}) {
   if (!play) return '—'
-  const { hitBatter, call } = play.pitch
-  if ((!hitBatter && call !== 'HitByPitch') || play.catches?.[0]?.throwAt == null)
-    return play.summary
-  // Older exports appended the steal. New timelines name the base as well.
-  const pitch = play.summary.split(/ · (?:Stolen base|Caught stealing)|, (?:stole|caught stealing) /)[0]
-  return pitch + ' · Dead ball · Recorded runner result conflicts with call'
+  const { hitBatter, call, batter } = play.pitch ?? {}
+  if ((hitBatter || call === 'HitByPitch') && play.catches?.[0]?.throwAt != null) {
+    // Older exports appended the steal. New timelines name the base as well.
+    const pitch = play.summary.split(/ · (?:Stolen base|Caught stealing)|, (?:stole|caught stealing) /)[0]
+    return pitch + ' · Dead ball · Recorded runner result conflicts with call'
+  }
+  if (typeof play.summary !== 'string') return play.summary
+  let text = play.summary
+  if (isOverFenceHomeRun(play)) {
+    text = withFullBatterName(text, batter)
+    const parts = []
+    const contactAt = contactTime(play)
+    if (!/\b\d+\s*ft\b/i.test(text)) {
+      const distFt = homeRunDistanceFt(play, contactAt)
+      if (distFt != null) parts.push(`${Math.round(distFt)} ft`)
+    }
+    if (!/\b\d+\s*mph\b/i.test(text)) {
+      const exit = exitMetrics(play, contactAt)
+      if (exit) parts.push(`${Math.round(exit.mph)} mph exit`)
+    }
+    if (parts.length) text += ' · ' + parts.join(' · ')
+  } else if (signals?.length && !/\bclose (?:out|play)\b/i.test(text)) {
+    const bases = [...new Set(closeOuts(play, signals, baseDist).map((c) => c.baseName))]
+    if (bases.length) text += ` · Close out at ${bases.join(', ')}`
+  }
+  return text
 }
 
 const BASE_NAMES = ['1st', '2nd', '3rd']
@@ -327,6 +453,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   // Measure again once the lettering has loaded.
   globalThis.document?.fonts?.load("700 16px 'Score Box'").then(() => fitNames(board), () => {})
   let previous
+  let previousKey = ''
   return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
     const { before, batter, pitcher } = play.pitch
@@ -337,9 +464,23 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     }
     const thrown = pitchesThrown(plays, counts, i, t, done)
     put('.bug-pitches', 'P: ' + (thrown ?? '–'))
-    if (previous?.i === i && previous.state.outs === state.outs && previous.done === done) return previous
+    const hrAt = t != null ? homeRunCallAt(play) : null
+    const hrCalled = !done && hrAt != null && t >= hrAt - 1e-7
+    const activeClose = !done && t != null && signals?.length
+      ? closeOuts(play, signals, baseDist).findLast((c) => t >= c.at - 1e-7) ?? null
+      : null
+    const callKey = hrCalled ? 'hr' : activeClose ? `close:${activeClose.base}` : ''
+    if (previous?.i === i && previous.state.outs === state.outs && previous.done === done && previousKey === callKey) return previous
+    previousKey = callKey
     const totals = history[i + Number(done)]
-    previous = { ...totals, state, i, done, teams: [away, home], result: caption(plays[done ? i : i - 1]) }
+    const result = done
+      ? caption(plays[i], { signals, baseDist })
+      : hrCalled
+        ? caption(plays[i], { baseDist })
+        : activeClose
+          ? `Close out at ${activeClose.baseName}`
+          : caption(plays[i - 1])
+    previous = { ...totals, state, i, done, teams: [away, home], result }
     const { top, inning, outs, balls, strikes, bases } = state
     // The newest pitch of a live game is its last one only when the game is over.
     const final = codes && done && i === plays.length - 1 && (!live || !!play.pitch.lineScore?.final)

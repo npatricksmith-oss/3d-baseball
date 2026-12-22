@@ -2,6 +2,11 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #582 · Home runs now show the hitter's full name, distance, and exit speed at the call, and bang-bang base outs note the close out as the umpire signals it.
+- 2026-12-22 · #577 · The rules engine can now catch runner passing during home-run trots and other dead-ball base awards when stepped through those trots, and the scorer only credits consecutive legal bases touched before a passing out on a home run.
+- 2026-12-22 · #581 · Action cam now glides smoothly without sudden jumps when coach signs overlap, when a batter runs out a fly or pop out, or on low line outs.
+- 2026-12-22 · #579 · Broadcast now cuts to a low third-base-side camera for plays at first base so the first baseman's front and glove, the throw, the bag, and the runner stay clear of the first-base coach.
+- 2026-12-22 · #574 · Manage a live practice game between two league clubs and change your pitcher between pitches; Watch in 3D works again for league games.
 - 2026-12-22 · #576 · Broadcast now stays focused on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky.
 - 2026-12-22 · #573 · The camera keeps both outfielders in view on a chase and gives you time to see a home run land before following the batter home.
 - 2026-12-22 · #572 · Club names now fit the score box, which has its own lettering and one fixed size, and a home run hitter's dot turns green only when he scores.

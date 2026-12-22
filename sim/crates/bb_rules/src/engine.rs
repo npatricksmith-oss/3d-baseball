@@ -120,7 +120,13 @@ fn step_position(st: &mut RulesState, p: &RunnerPosition) -> Vec<Event> {
     lp.sampled = true;
     let Some(i) = lp.runners.iter().position(|r| r.runner == p.runner && on_paths(lp, r)) else { return ev };
     let r = &mut lp.runners[i];
-    if r.start_base == 0 && r.at == 1 && r.last_base == 1 && r.on_base.is_none() && r.overrun != Overrun::Ended {
+    if lp.award.is_none()
+        && r.start_base == 0
+        && r.at == 1
+        && r.last_base == 1
+        && r.on_base.is_none()
+        && r.overrun != Overrun::Ended
+    {
         if line_dist(p.x, p.y) > attempt_m {
             // Into fair territory toward second: an attempt; the protection is gone for good.
             r.overrun = Overrun::Ended;
@@ -280,6 +286,52 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             ev.push(Event::RulesWarning { code: "time_reversed" });
         }
         lp.last_t = lp.last_t.max(t);
+    }
+    // While a dead-ball award trot is open, only runner touches/exits, play-end settlement, and
+    // timeout are acted on; ball facts, tags, and holding-ball touches are ignored (OBR
+    // 5.06(b)(4); passing stays active per OBR 5.09(b)(9)).
+    if matches!(&st.play, PlayState::Live(lp) if lp.award.is_some()) {
+        match *input {
+            Input::BaseTouched {
+                t,
+                agent,
+                base,
+                holding_ball: false,
+            } => {
+                base_touched(st, t, agent, base, false, &mut ev);
+            }
+            Input::BaseLeft { t, agent, base } => {
+                if let PlayState::Live(lp) = &mut st.play
+                    && let Some(r) = lp.runners.iter_mut().find(|r| r.runner == agent && !r.out)
+                {
+                    if r.on_base == Some(base) {
+                        r.on_base = None;
+                    }
+                    if base == r.start_base && r.left_start_at.is_none() {
+                        r.left_start_at = Some(t);
+                    }
+                }
+            }
+            Input::PlayEndCheck { .. } => end_play(st, &mut ev),
+            Input::PlayTimeout { .. } => {
+                ev.push(Event::RulesWarning {
+                    code: "play_timeout",
+                });
+                end_play(st, &mut ev);
+            }
+            Input::PitchDelivered { .. } => {
+                ev.push(Event::RulesWarning {
+                    code: "pitch_while_live",
+                });
+            }
+            Input::StartGame => {
+                ev.push(Event::RulesWarning {
+                    code: "already_started",
+                });
+            }
+            _ => {}
+        }
+        return ev;
     }
     match *input {
         Input::StartGame => {
@@ -1065,6 +1117,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         sampled: false,
         throws: 0,
         throw: None,
+        award: None,
     }
 }
 
@@ -1187,6 +1240,82 @@ fn live_touch(st: &mut RulesState, t: f64, what: Touch, ev: &mut Vec<Event>) {
     }
 }
 
+fn finish_or_defer_award(st: &mut RulesState, award: AwardPlay, ev: &mut Vec<Event>) {
+    if st.options.defer_award_settlement {
+        if let PlayState::Live(lp) = &mut st.play {
+            lp.fair = FairFoul::Fair;
+            for r in &mut lp.runners {
+                if r.overrun == Overrun::Protected {
+                    r.overrun = Overrun::Ended;
+                }
+            }
+            lp.award = Some(award);
+        }
+        return;
+    }
+    settle_award(st, &award, ev);
+}
+
+fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
+    let PlayState::Live(lp) = st.play.clone() else {
+        return;
+    };
+    st.play = PlayState::Dead;
+    st.bases = [None; 3];
+    let alive = |id: AgentId| lp.runners.iter().any(|r| r.runner == id && !r.out);
+    if award.kind == AwardKind::HomeRun {
+        // Every runner not put out scores exactly once, including any who already touched home
+        // (pending); then the batter. A home run is the exception to the walk-off "only the
+        // needed runs" rule (rules-spec §4.1).
+        let side = st.half.batting();
+        for target in &award.targets {
+            if !alive(target.runner) {
+                continue;
+            }
+            ev.push(Event::RunnerAdvanced {
+                runner: target.runner,
+                from: target.from_start,
+                to: 4,
+                cause: AdvanceCause::Award,
+            });
+            let cell = st.runs_by_inning[side].last_mut().unwrap();
+            *cell = cell.saturating_add(1);
+            ev.push(Event::RunScored {
+                runner: target.runner,
+            });
+        }
+        let [away, home] = st.score();
+        if st.half == Half::Bottom && st.inning >= st.options.innings && home > away {
+            st.walk_off = true;
+        }
+    } else {
+        for target in &award.targets {
+            if !alive(target.runner) {
+                continue;
+            }
+            // A walk-off: the game ended with the winning run; nobody behind him is awarded
+            // anything more (rules-spec §4.1; the batter's credit is the scorer's, OBR 9.06(f)).
+            if st.walk_off {
+                break;
+            }
+            if !target.skip_same_base || target.to != target.from_start {
+                ev.push(Event::RunnerAdvanced {
+                    runner: target.runner,
+                    from: target.from_start,
+                    to: target.to,
+                    cause: target.cause,
+                });
+            }
+            if target.to == 4 {
+                score_run(st, target.runner, ev);
+            } else if target.to >= 1 {
+                st.bases[(target.to - 1) as usize] = Some(target.runner);
+            }
+        }
+    }
+    end_pa(st, award.kind.pa_result(), ev);
+}
+
 fn home_run(st: &mut RulesState, ev: &mut Vec<Event>) {
     let PlayState::Live(_) = st.play else { return };
     ev.push(Event::FairFoulDecided { fair: true });
@@ -1194,51 +1323,101 @@ fn home_run(st: &mut RulesState, ev: &mut Vec<Event>) {
     ev.push(Event::BallDead { reason: DeadBall::HomeRun });
     // Judge any pending pass made before the ball left the park (rules-spec §5.5).
     judge_pending_passes(st, ev);
-    let PlayState::Live(lp) = st.play.clone() else { return };
-    st.play = PlayState::Dead;
-    st.bases = [None; 3];
-    // Every runner not put out scores exactly once, including any who already touched home
-    // (pending); then the batter. A home run is the exception to the walk-off "only the
-    // needed runs" rule (rules-spec §4.1).
+    let PlayState::Live(lp) = &st.play else {
+        return;
+    };
     let mut order: Vec<&RunnerState> = lp.runners.iter().filter(|r| !r.out).collect();
     order.sort_by_key(|r| (r.scored_at.is_none(), core::cmp::Reverse(r.start_base)));
-    let side = st.half.batting();
-    for r in order {
-        ev.push(Event::RunnerAdvanced { runner: r.runner, from: r.start_base, to: 4, cause: AdvanceCause::Award });
-        let cell = st.runs_by_inning[side].last_mut().unwrap();
-        *cell = cell.saturating_add(1);
-        ev.push(Event::RunScored { runner: r.runner });
-    }
-    let [away, home] = st.score();
-    if st.half == Half::Bottom && st.inning >= st.options.innings && home > away {
-        st.walk_off = true;
-    }
-    end_pa(st, PaResult::HomeRun, ev);
+    let targets = order
+        .into_iter()
+        .map(|r| AwardTarget {
+            runner: r.runner,
+            from_start: r.start_base,
+            to: 4,
+            cause: AdvanceCause::Award,
+            skip_same_base: false,
+        })
+        .collect();
+    finish_or_defer_award(
+        st,
+        AwardPlay {
+            kind: AwardKind::HomeRun,
+            targets,
+        },
+        ev,
+    );
 }
 
 fn ground_rule_double(st: &mut RulesState, ev: &mut Vec<Event>) {
-    let PlayState::Live(lp) = st.play.clone() else { return };
-    st.play = PlayState::Dead;
-    ev.push(Event::BallDead { reason: DeadBall::GroundRuleDouble });
+    let PlayState::Live(lp) = &st.play else {
+        return;
+    };
+    ev.push(Event::BallDead {
+        reason: DeadBall::GroundRuleDouble,
+    });
     // Two bases from the time of the pitch (rules-spec §7.2).
     let mut order: Vec<&RunnerState> = lp.runners.iter().filter(|r| !r.out).collect();
     order.sort_by_key(|r| core::cmp::Reverse(r.start_base));
-    st.bases = [None; 3];
-    for r in order {
-        // A walk-off: the game ended with the winning run; nobody behind him is awarded
-        // anything more (rules-spec §4.1; the batter's credit is the scorer's, OBR 9.06(f)).
-        if st.walk_off {
-            break;
+    let targets = order
+        .into_iter()
+        .map(|r| AwardTarget {
+            runner: r.runner,
+            from_start: r.start_base,
+            to: (r.start_base + 2).min(4),
+            cause: AdvanceCause::Award,
+            skip_same_base: false,
+        })
+        .collect();
+    finish_or_defer_award(
+        st,
+        AwardPlay {
+            kind: AwardKind::GroundRuleDouble,
+            targets,
+        },
+        ev,
+    );
+}
+
+/// Build ordered award targets for non-blocking `n`-base dead-ball awards (throw out of play,
+/// catch carried out of play; rules-spec §7.2).
+fn ordered_award_targets(
+    lp: &LivePlay,
+    bases: Base,
+    from_of: impl Fn(&RunnerState) -> Base,
+) -> Vec<AwardTarget> {
+    let mut order: Vec<(&RunnerState, Base)> = lp
+        .runners
+        .iter()
+        .filter(|r| !r.out)
+        .map(|r| (r, from_of(r)))
+        .collect();
+    // Lead runner first (ties: the runner who started ahead).
+    order.sort_by_key(|&(r, b)| (core::cmp::Reverse(b), core::cmp::Reverse(r.start_base)));
+    let mut ahead: Option<Base> = None;
+    let mut targets = Vec::with_capacity(order.len());
+    for (r, from) in order {
+        let mut to = (from + bases).min(4);
+        if let Some(a) = ahead
+            && a < 4
+        {
+            to = to.min(a - 1).max(from);
         }
-        let to = (r.start_base + 2).min(4);
-        ev.push(Event::RunnerAdvanced { runner: r.runner, from: r.start_base, to, cause: AdvanceCause::Award });
-        if to == 4 {
-            score_run(st, r.runner, ev);
+        ahead = Some(to);
+        // A runner who had legally scored before the throw/carry scored on the play.
+        let cause = if from == 4 {
+            AdvanceCause::OnPlay
         } else {
-            st.bases[(to - 1) as usize] = Some(r.runner);
-        }
+            AdvanceCause::Award
+        };
+        targets.push(AwardTarget {
+            runner: r.runner,
+            from_start: r.start_base,
+            to,
+            cause,
+            skip_same_base: true,
+        });
     }
-    end_pa(st, PaResult::BattedBall, ev);
+    targets
 }
 
 /// A thrown ball left the playing field (rules-spec §7.2): two bases from the time of the pitch
@@ -1254,42 +1433,32 @@ fn throw_out_of_play(st: &mut RulesState, ev: &mut Vec<Event>) {
         ev.push(Event::RulesWarning { code: "throw_while_pending" });
         ev.push(Event::FairFoulDecided { fair: true });
         apply_call(st, PitchCall::InPlay, ev);
-    }
-    st.play = PlayState::Dead;
-    let mut order: Vec<(&RunnerState, Base)> = lp
-        .runners
-        .iter()
-        .filter(|r| !r.out)
-        .map(|r| (r, award.from.iter().find(|(id, _)| *id == r.runner).map(|&(_, b)| b).unwrap_or(r.at)))
-        .collect();
-    // Lead runner first (ties: the runner who started ahead).
-    order.sort_by_key(|&(r, b)| (core::cmp::Reverse(b), core::cmp::Reverse(r.start_base)));
-    st.bases = [None; 3];
-    let mut ahead: Option<Base> = None;
-    for (r, from) in order {
-        // A walk-off ends the game at the winning run (rules-spec §4.1), as above.
-        if st.walk_off {
-            break;
-        }
-        let mut to = (from + 2).min(4);
-        if let Some(a) = ahead
-            && a < 4
-        {
-            to = to.min(a - 1).max(from);
-        }
-        ahead = Some(to);
-        if to != r.start_base {
-            // A runner who had legally scored before the throw scored on the play.
-            let cause = if from == 4 { AdvanceCause::OnPlay } else { AdvanceCause::Award };
-            ev.push(Event::RunnerAdvanced { runner: r.runner, from: r.start_base, to, cause });
-        }
-        if to == 4 {
-            score_run(st, r.runner, ev);
-        } else if to >= 1 {
-            st.bases[(to - 1) as usize] = Some(r.runner);
+        if st.options.defer_award_settlement {
+            if let PlayState::Live(live) = &mut st.play {
+                live.fair = FairFoul::Fair;
+            }
+            judge_pending_passes(st, ev);
         }
     }
-    end_pa(st, PaResult::BattedBall, ev);
+    let PlayState::Live(lp) = &st.play else {
+        return;
+    };
+    let targets = ordered_award_targets(lp, 2, |r| {
+        award
+            .from
+            .iter()
+            .find(|(id, _)| *id == r.runner)
+            .map(|&(_, b)| b)
+            .unwrap_or(r.at)
+    });
+    finish_or_defer_award(
+        st,
+        AwardPlay {
+            kind: AwardKind::ThrowOutOfPlay,
+            targets,
+        },
+        ev,
+    );
 }
 
 /// A caught fly, fair or foul, left the field with no throw: the fielder carried it out of
@@ -1297,36 +1466,29 @@ fn throw_out_of_play(st: &mut RulesState, ev: &mut Vec<Event>) {
 /// a retouch holds his own base), lead runner first, none passing the runner ahead [S: OBR
 /// 5.06(b)(3)(C)]. The batter is already out.
 fn catch_carried_out(st: &mut RulesState, ev: &mut Vec<Event>) {
-    let PlayState::Live(lp) = st.play.clone() else { return };
-    ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
-    st.play = PlayState::Dead;
-    let held = |r: &RunnerState| if r.retouch_required && !r.retouched { r.start_base } else if r.scored_at.is_some() { 4 } else { r.at };
-    let mut order: Vec<(&RunnerState, Base)> = lp.runners.iter().filter(|r| !r.out).map(|r| (r, held(r))).collect();
-    order.sort_by_key(|&(r, b)| (core::cmp::Reverse(b), core::cmp::Reverse(r.start_base)));
-    st.bases = [None; 3];
-    let mut ahead: Option<Base> = None;
-    for (r, from) in order {
-        if st.walk_off {
-            break;
+    let PlayState::Live(lp) = &st.play else {
+        return;
+    };
+    ev.push(Event::BallDead {
+        reason: DeadBall::OutOfPlay,
+    });
+    let targets = ordered_award_targets(lp, 1, |r| {
+        if r.retouch_required && !r.retouched {
+            r.start_base
+        } else if r.scored_at.is_some() {
+            4
+        } else {
+            r.at
         }
-        let mut to = (from + 1).min(4);
-        if let Some(a) = ahead
-            && a < 4
-        {
-            to = to.min(a - 1).max(from);
-        }
-        ahead = Some(to);
-        if to != r.start_base {
-            let cause = if from == 4 { AdvanceCause::OnPlay } else { AdvanceCause::Award };
-            ev.push(Event::RunnerAdvanced { runner: r.runner, from: r.start_base, to, cause });
-        }
-        if to == 4 {
-            score_run(st, r.runner, ev);
-        } else if to >= 1 {
-            st.bases[(to - 1) as usize] = Some(r.runner);
-        }
-    }
-    end_pa(st, PaResult::BattedBall, ev);
+    });
+    finish_or_defer_award(
+        st,
+        AwardPlay {
+            kind: AwardKind::CatchCarriedOut,
+            targets,
+        },
+        ev,
+    );
 }
 
 fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut Vec<Event>) {
@@ -1541,9 +1703,17 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
             r.scored_at = Some(t);
             r.on_base = None;
             let id = r.runner;
-            lp.runs_pending.push((t, id));
-            // Nobody can be ahead of a runner at home.
-            try_walk_off(st, ev);
+            let may_score = lp
+                .award
+                .as_ref()
+                .is_none_or(|a| a.targets.iter().any(|x| x.runner == id && x.to == 4));
+            if may_score {
+                lp.runs_pending.push((t, id));
+            }
+            // Nobody can be ahead of a runner at home; hold walk-off until settlement on an award.
+            if lp.award.is_none() {
+                try_walk_off(st, ev);
+            }
             return;
         }
     } else {
@@ -1569,6 +1739,9 @@ fn try_walk_off(st: &mut RulesState, ev: &mut Vec<Event>) {
         return;
     }
     let PlayState::Live(lp) = &st.play else { return };
+    if lp.award.is_some() {
+        return;
+    }
     let [away, home] = st.score();
     let pending = lp.runs_pending.len() as u16;
     if home + pending <= away {
@@ -1695,12 +1868,20 @@ fn third_out(
             st.bases[(r.at - 1) as usize] = Some(r.runner);
         }
     }
-    end_pa_lob(st, PaResult::BattedBall, Some(lob), ev);
+    let pa_result = lp
+        .award
+        .as_ref()
+        .map_or(PaResult::BattedBall, |a| a.kind.pa_result());
+    end_pa_lob(st, pa_result, Some(lob), ev);
 }
 
 /// The play has settled (rules-spec §5.8 item 3): count runs, place runners, next batter.
 fn end_play(st: &mut RulesState, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = st.play.clone() else { return };
+    if let Some(award) = lp.award {
+        settle_award(st, &award, ev);
+        return;
+    }
     if lp.fair == FairFoul::Pending {
         ev.push(Event::RulesWarning { code: "settle_while_pending" });
         return;

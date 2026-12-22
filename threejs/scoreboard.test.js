@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
-import { baseOccupancy, dotsOffBase, nameFit, pitchCounts, pitchReadout, pitchesThrown, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
+import { baseOccupancy, caption, dotsOffBase, nameFit, pitchCounts, pitchReadout, pitchesThrown, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
 import { exportReplay, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
+import { finishRunners } from './runner-finish.js'
+import { poseAt } from './tracks.js'
+import { umpireSignals } from './umpires.js'
 
 test('baseOccupancy reports occupied bases and label in 1st-2nd-3rd order', () => {
   assert.deepEqual(baseOccupancy([]), {
@@ -305,4 +308,167 @@ test('long club names shrink together to fit, and short ones stay full size', ()
   assert.equal(nameFit(100, [60, 90]), 1)
   assert.equal(nameFit(100, [60, 125]), 0.8)
   assert.equal(nameFit(100, [0, 0]), 1)
+})
+
+function expectedExitMph(play, contact) {
+  let outIdx = -1
+  for (let i = 0; i < play.ball.length; i++) {
+    if (play.ball[i][0] <= contact + 1e-5) outIdx = i
+    else break
+  }
+  const [vx, vy, vz] = play.ball[outIdx][2]
+  return Math.round(Math.hypot(vx, vy, vz) * 2.23694)
+}
+
+test('home run captions reveal hitter, distance, and exit speed at the call and scrub back cleanly', () => {
+  let checked = 0
+  for (let seed = 1; seed <= 6; seed++) {
+    const game = wholeGame(seed)
+    const plays = game.plays
+    const box = fakeBoard()
+    const show = scoreboard(plays, box.board, undefined, game.park.base, { strip: box.strip })
+    for (let i = 0; i < plays.length; i++) {
+      const play = plays[i]
+      if (play.pitch.call !== 'InPlay' || !/\bhome run\b/i.test(play.summary) || /inside-the-park/i.test(play.summary)) continue
+      checked++
+      const prevCaption = caption(plays[i - 1])
+      const info = review(play)
+      const signals = umpireSignals(play, info.events, game.park.base)
+      const contact = play.pitch.contact
+      const last = play.ball.at(-1)
+      const expectedDist = Math.round(Math.hypot(last[1][0], last[1][1]) * 3.28084)
+      const expectedMph = expectedExitMph(play, contact)
+
+      // Before the ball clears/lands, do not spoil the home run.
+      assert.equal(show(i, false, Math.max(0, last[0] - 0.1), info, signals).result, prevCaption)
+
+      // Once called (during the trot) and once complete, show full hitter, distance, and exit speed.
+      const atCall = show(i, false, last[0], info, signals).result
+      const atEnd = show(i, true, play.duration, info, signals).result
+      assert.equal(atCall, atEnd)
+      assert.ok(atCall.startsWith(`${play.pitch.batter}: `), `expected full hitter name in "${atCall}"`)
+      assert.ok(atCall.includes(`${expectedDist} ft`), `expected ${expectedDist} ft in "${atCall}"`)
+      assert.ok(atCall.includes(`${expectedMph} mph exit`), `expected ${expectedMph} mph exit in "${atCall}"`)
+      assert.equal(box.last(), 'Last  ·  ' + atCall)
+
+      // Seeking backward hides the call again identically.
+      assert.equal(show(i, false, contact, info, signals).result, prevCaption)
+      assert.equal(show(i, false, last[0] + 1, info, signals).result, atCall)
+    }
+  }
+  assert.ok(checked > 0, 'expected over-the-fence home runs across exported games')
+
+  // Do not duplicate distance or exit speed already present in a summary, or invent fence distance on inside-the-park HRs.
+  const baseHr = {
+    summary: 'Cole Johnson: Home run, 1 run scores · 412 ft · 108 mph',
+    pitch: { call: 'InPlay', contact: 0.4, batter: 'Cole Johnson' },
+    ball: [[0.4, [0, 0, 1], [20, 40, 20]], [4.8, [20, 120, 0.04], [10, 15, -15]]],
+  }
+  assert.equal(caption(baseHr), baseHr.summary)
+  const itp = {
+    summary: 'Smith: Inside-the-park home run to right, 1 run scores',
+    pitch: { call: 'InPlay', contact: 0.4, batter: 'Alex Smith' },
+    ball: [[0.4, [0, 0, 1], [20, 40, 10]], [5.2, [60, 70, 0.5], [1, 1, 0]]],
+  }
+  assert.equal(caption(itp), itp.summary)
+})
+
+test('close outs appear at the umpire call without marking routine outs', () => {
+  const BASE_NAMES = ['home', '1st', '2nd', '3rd', 'home']
+  let closeChecked = 0
+  let routineChecked = 0
+  for (let seed = 1; seed <= 8; seed++) {
+    const game = wholeGame(seed)
+    const plays = game.plays
+    const base = game.park.base
+    const d = base / Math.SQRT2
+    const bags = [{ x: 0, y: 0 }, { x: d, y: d }, { x: 0, y: 2 * d }, { x: -d, y: d }, { x: 0, y: 0 }]
+    const box = fakeBoard()
+    const show = scoreboard(plays, box.board, undefined, base, { strip: box.strip })
+    for (let i = 0; i < plays.length; i++) {
+      const raw = plays[i]
+      if (!raw.pitch || raw.pitch.call === 'Foul' || raw.pitch.hitBatter || raw.pitch.call === 'HitByPitch') continue
+      const finished = finishRunners(raw, base)
+      const info = review(finished)
+      const signals = umpireSignals(finished, info.events, base)
+      const afterSet = new Set((raw.pitch.after?.bases ?? []).filter((id) => id != null))
+      let close = null
+      let clearlyRoutine = false
+      for (const s of signals) {
+        if (s.kind !== 'out' || !(s.base >= 1 && s.base <= 4)) continue
+        const bag = bags[s.base]
+        let minMargin = Infinity
+        for (const r of raw.actors.filter((a) => !a.fielding && a.track?.length >= 2 && !afterSet.has(a.id))) {
+          const sampleT = Math.min(s.at, r.track.at(-1)[0])
+          const prevT = Math.max(r.track[0][0], sampleT - 0.1)
+          const dt = sampleT - prevT
+          if (dt < 0.02) continue
+          const pos = poseAt(r.track, sampleT).position
+          const prev = poseAt(r.track, prevT).position
+          const dist = Math.hypot(pos.x - bag.x, pos.y - bag.y)
+          const prevDist = Math.hypot(prev.x - bag.x, prev.y - bag.y)
+          const closing = (prevDist - dist) / dt
+          if (closing < 2 || dist > 2.5) {
+            minMargin = Math.min(minMargin, dist / Math.max(closing, 2))
+            continue
+          }
+          const extrap = Math.max(0, Math.min(0.25, s.at - sampleT))
+          const margin = Math.max(0, dist - closing * extrap) / closing
+          minMargin = Math.min(minMargin, margin)
+          if (margin <= 0.15 && (!close || s.at < close.at)) close = { at: s.at, baseName: BASE_NAMES[s.base] }
+        }
+        if (minMargin > 0.5) clearlyRoutine = true
+      }
+
+      if (close) {
+        closeChecked++
+        const prevCaption = caption(plays[i - 1])
+        assert.equal(show(i, false, Math.max(0, close.at - 0.05), info, signals).result, prevCaption)
+        const live = show(i, false, close.at, info, signals).result
+        assert.equal(live, `Close out at ${close.baseName}`)
+        assert.equal(box.last(), 'Last  ·  ' + live)
+        // Scrubbing backward reverts to the previous caption.
+        assert.equal(show(i, false, Math.max(0, close.at - 0.05), info, signals).result, prevCaption)
+        const doneText = show(i, true, raw.duration, info, signals).result
+        assert.ok(doneText.startsWith(raw.summary), `expected summary prefix in "${doneText}"`)
+        assert.ok(doneText.includes(`Close out at ${close.baseName}`), `expected close base in "${doneText}"`)
+      } else if (clearlyRoutine && !signals.some((s) => s.kind === 'out' && s.base >= 1 && s.base <= 4 && s.at !== signals[0]?.at)) {
+        routineChecked++
+        assert.equal(caption(raw, { signals, baseDist: base }), raw.summary)
+      }
+    }
+  }
+  assert.ok(closeChecked > 0, 'expected close outs across exported games')
+  assert.ok(routineChecked > 0, 'expected routine base outs across exported games')
+})
+
+test('caption preserves scorer-backed fielder choice, passing, error, and dead-ball conflict text verbatim', () => {
+  let fcChecked = 0
+  for (let seed = 1; seed <= 8; seed++) {
+    for (const play of wholeGame(seed).plays) {
+      if (!/fielder.?s choice/i.test(play.summary ?? '')) continue
+      fcChecked++
+      assert.equal(caption(play), play.summary)
+    }
+  }
+  assert.ok(fcChecked > 0, 'expected fielder’s choice plays across exported games')
+
+  for (const summary of [
+    'Miller: Batter out for passing another runner',
+    'Clark: Reached on an error (ball hit to short)',
+    'Lopez: Reached on a throw out of play, bases awarded (ball hit to third)',
+  ]) {
+    assert.equal(caption({ summary, pitch: { call: 'InPlay' } }), summary)
+  }
+
+  // Contradictory HBP-steal protection runs before any close-out or HR enrichment.
+  const conflict = {
+    summary: 'Swinging strike, caught stealing second',
+    pitch: { call: 'SwingingStrike', hitBatter: true },
+    catches: [{ at: 0.4, throwAt: 0.8 }],
+  }
+  assert.equal(
+    caption(conflict, { signals: [{ at: 1.5, kind: 'out', base: 2 }] }),
+    'Swinging strike · Dead ball · Recorded runner result conflicts with call',
+  )
 })
