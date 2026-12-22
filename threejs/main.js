@@ -17,6 +17,7 @@ import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
+import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
 
 const byId = (id) => document.getElementById(id)
@@ -194,7 +195,14 @@ async function start(initial = null) {
       : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
-    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base)
+    byId('game-info').hidden = !inning
+    const [visitors, hosts] = kits ?? exhibitionKits
+    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base, {
+      strip: byId('game-info'),
+      title: codes ? 'League game · Day ' + data.day : 'Exhibition game',
+      // A home uniform is white: its club color is on the numerals.
+      colors: [visitors.primary, hosts.numeral ?? hosts.primary],
+    })
     controls = inning && inningControls(data.plays, jump)
     if (inning) {
       list.setAttribute('aria-label', 'Choose a play')
@@ -371,6 +379,7 @@ async function start(initial = null) {
           : t < 0 ? 'Animated setup' : 'Rust replay'
     const boardTime = Math.min(t, play.duration)
     const readout = pitchReadout(play, boardTime, info)
+    byId('strip-mph').textContent = readout.text
     const mphEl = byId('mph')
     mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     mphEl.hidden = !mphEl.textContent
@@ -379,7 +388,7 @@ async function start(initial = null) {
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame, reaction: cheering,
+      plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
@@ -496,7 +505,7 @@ async function start(initial = null) {
     const canvas = document.querySelector('canvas')
     updateBoards(Math.min(t, play.duration))
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame, reaction: cheering,
+      plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,

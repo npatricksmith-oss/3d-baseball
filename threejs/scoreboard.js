@@ -100,6 +100,12 @@ export function runnerDots(play, t = 0, done = false, baseDist = 27.432) {
   return dots
 }
 
+// A runner on or leading off a filled base needs no dot as well.
+export function dotsOffBase(dots, bases = []) {
+  return dots.filter((dot) => dot.status !== 'active' ||
+    !DIAMOND_BASES.some((bag, i) => bases[i] === dot.id && Math.hypot(dot.x - bag.x, dot.y - bag.y) < 2.6))
+}
+
 function renderRunnerDots(layer, dots) {
   if (!layer) return
   const doc = layer.ownerDocument ?? globalThis.document
@@ -234,82 +240,114 @@ export function pitchReadout(play, t = 0, info = null) {
   return { visible: true, text, pitchText, exitText, revealAt, contactAt }
 }
 
-function renderPitchReadout(el, readout) {
-  if (!el) return
-  el.hidden = !readout.visible
-  el.textContent = readout.text
+// For each play, the pitches its pitcher had thrown in the game before it.
+// A recording that starts partway through a game cannot know: null.
+export function pitchCounts(plays) {
+  const opening = plays[0]?.pitch?.before
+  if (!opening?.top || opening.inning !== 1 || opening.outs || opening.balls || opening.strikes ||
+      opening.score.some(Boolean) || opening.bases?.some((id) => id != null)) return null
+  const thrown = new Map()
+  return plays.map((play) => {
+    const actor = play.actors?.find((a) => a.fielding && (a.id & 127) === 1)
+    const key = play.pitch.before.top + '/' + (actor?.playerId ?? play.pitch.pitcher)
+    const count = thrown.get(key) ?? 0
+    if (play.pitch.call !== 'Pickoff') thrown.set(key, count + 1)
+    return count
+  })
 }
 
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432) {
+// A pitch counts from the moment it leaves the hand.
+export function pitchesThrown(plays, counts, i, t, done) {
+  if (!counts) return null
+  const { pitch, ball } = plays[i]
+  const released = pitch.call !== 'Pickoff' && (t == null ? done : t >= (ball?.[0]?.[0] ?? 0))
+  return counts[i] + Number(released)
+}
+
+// Dark letters on a pale club color, white on the rest.
+export function clubText(color) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+  return (299 * r + 587 * g + 114 * b) / 1000 > 150 ? '#111111' : '#ffffff'
+}
+
+// `strip`, when given, is the line under the picture: who is batting against
+// whom and the last play. The box itself holds only what a broadcast shows.
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
-  const [score, count, matchup, result] = board.children
-  const scoreText = score.querySelector?.('.bug-sr-score') ?? score
-  const awayCode = score.querySelector?.('.bug-team.away .team-code') ?? null
-  const awayScore = score.querySelector?.('.bug-team.away .team-score') ?? null
-  const homeCode = score.querySelector?.('.bug-team.home .team-code') ?? null
-  const homeScore = score.querySelector?.('.bug-team.home .team-score') ?? null
-  const inningEl = count.querySelector?.('.bug-inning') ?? null
-  const outsEl = count.querySelector?.('.bug-outs') ?? null
+  const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
+  const put = (selector, text) => {
+    const el = find(selector)
+    if (el) el.textContent = text
+    return el
+  }
+  const sides = ['away', 'home']
+  put('.bug-title', title ?? '')
+  sides.forEach((side, i) => {
+    const el = find('.bug-team.' + side)
+    if (!colors || !el) return
+    el.style.setProperty('--club', colors[i])
+    el.style.setProperty('--club-text', clubText(colors[i]))
+  })
+  const outsEl = find('.bug-outs')
   const outDots = outsEl ? [...outsEl.querySelectorAll('.out-dot')] : []
-  const countText = count.querySelector?.('.score-count') ?? count
-  const hasBugLayout = Boolean(awayScore && homeScore && inningEl)
-  const diamond = board.querySelector?.('.bases-diamond') ?? null
-  const runnerLayer = diamond?.querySelector?.('.runner-dots') ?? null
-  const pitchEl = board.querySelector?.('.bug-pitch') ?? null
+  const inningEl = find('.bug-inning')
+  const diamond = find('.bases-diamond')
+  const runnerLayer = find('.runner-dots', diamond)
   const history = scoreHistory(plays)
-  const hitLabels = board.querySelectorAll?.('.team-hits') ?? []
+  const counts = pitchCounts(plays)
+  // Centered in its colored cell, sized apart from it.
+  const cell = (selector, text) => {
+    const el = find(selector)
+    if (!el) return
+    const inner = el.firstElementChild ?? el.appendChild(document.createElement('span'))
+    inner.textContent = text
+    el.classList.toggle('wide', text.length > 1)
+  }
   let previous
   return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
     const { before, batter, pitcher } = play.pitch
     const state = scoreFrame(play, done, t, signals)
     done = state === play.pitch.after
-    if (runnerLayer && t != null) {
-      renderRunnerDots(runnerLayer, runnerDots(play, t, done, baseDist))
+    if (runnerLayer) {
+      renderRunnerDots(runnerLayer, dotsOffBase(runnerDots(play, t ?? 0, done, baseDist), state.bases))
     }
-    if (pitchEl && t != null) {
-      renderPitchReadout(pitchEl, pitchReadout(play, t, info))
-    }
+    const thrown = pitchesThrown(plays, counts, i, t, done)
+    put('.bug-pitches', 'P: ' + (thrown ?? '–'))
     if (previous?.i === i && previous.state.outs === state.outs && previous.done === done) return previous
     const totals = history[i + Number(done)]
     previous = { ...totals, state, i, done, teams: [away, home], result: caption(plays[done ? i : i - 1]) }
-    hitLabels.forEach((el, side) => { el.textContent = (totals.hits[side] ?? '–') + ' H' })
     const { top, inning, outs, balls, strikes, bases } = state
-    const half = codes && done && i === plays.length - 1 ? 'Final' : `${top ? '▲' : '▼'} ${inning}`
-    scoreText.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
-    if (hasBugLayout) {
-      awayCode.textContent = away
-      awayScore.textContent = String(state.score[0])
-      homeCode.textContent = home
-      homeScore.textContent = String(state.score[1])
-      inningEl.textContent = half
-      if (outsEl) {
-        outsEl.setAttribute('aria-label', `${outs} ${outs === 1 ? 'out' : 'outs'}`)
-        for (let k = 0; k < outDots.length; k++) {
-          outDots[k].classList.toggle('active', k < outs)
-        }
-      }
+    const final = codes && done && i === plays.length - 1
+    const { label } = baseOccupancy(bases)
+    // The whole score in words, for screen readers.
+    put('.bug-sr-score', `${final ? 'Final' : `${top ? '▲' : '▼'} ${inning}`}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`)
+    sides.forEach((side, k) => {
+      cell(`.bug-team.${side} .team-code`, [away, home][k])
+      cell(`.bug-team.${side} .team-score`, String(state.score[k]))
+    })
+    if (inningEl) {
+      inningEl.setAttribute('aria-label', final ? 'Final' : `${top ? 'Top' : 'Bottom'} of inning ${inning}`)
+      put('.inning-number', final ? 'F' : String(inning))
+      find('.half-top')?.classList.toggle('active', !final && top)
+      find('.half-bottom')?.classList.toggle('active', !final && !top)
     }
-    const { occupied, label } = baseOccupancy(bases)
+    if (outsEl) {
+      outsEl.setAttribute('aria-label', `${outs} ${outs === 1 ? 'out' : 'outs'}`)
+      outDots.forEach((dot, k) => dot.classList.toggle('active', k < outs))
+    }
     if (diamond) {
-      for (const rect of diamond.querySelectorAll('.base')) {
-        const index = Number(rect.dataset.base)
-        rect.classList.toggle('occupied', Boolean(occupied[index]))
-      }
+      const { occupied } = baseOccupancy(bases)
+      for (const rect of diamond.querySelectorAll('.base'))
+        rect.classList.toggle('occupied', Boolean(occupied[Number(rect.dataset.base)]))
       diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
-      if (runnerLayer && t == null) {
-        renderRunnerDots(runnerLayer, runnerDots(play, 0, done, baseDist))
-      }
     }
-    if (pitchEl && t == null) {
-      renderPitchReadout(pitchEl, pitchReadout(play, 0, info))
+    put('.score-count', `${balls}-${strikes}`)
+    if (strip) {
+      find('.bug-matchup', strip).textContent = batter + ' vs ' + pitcher
+      find('.last-play', strip).textContent = 'Last  ·  ' + previous.result
     }
-    countText.textContent = hasBugLayout
-      ? `${balls}–${strikes}`
-      : `${balls}–${strikes}   ·   ${outs} out   ·   ${label}`
-    matchup.textContent = batter + ' vs ' + pitcher
-    result.textContent = 'Last  ·  ' + previous.result
     return previous
   }
 }

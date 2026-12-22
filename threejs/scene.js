@@ -23,13 +23,15 @@ import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
 import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
+import { createPitchMarker, markAt } from './pitch-marker.js'
 
 // Both lenses use the same sim-to-render transform and posed players.
-function aim(camera, frustum, { position, target, fov }, aspect) {
+function aim(camera, frustum, { position, target, fov, near = 0.1 }, aspect) {
   camera.position.set(position.x, position.z, -position.y)
   camera.lookAt(target.x, target.z, -target.y)
   camera.aspect = aspect
   camera.fov = fov
+  camera.near = near
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(
@@ -70,6 +72,7 @@ function createScene(renderer, canvas, data, athlete) {
   const updateCrowd = park(world, data.park, attendance(data))
   const updateBoard = parkBoard(world, data.park)
   const strikeZone = createStrikeZone(world)
+  const showPitch = createPitchMarker(world)
   const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
@@ -245,6 +248,7 @@ function createScene(renderer, canvas, data, athlete) {
     }
     const shot = shotAt(view, t, timing, sequence, play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
+    showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
@@ -259,6 +263,7 @@ function createScene(renderer, canvas, data, athlete) {
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
     const wideView =
       shot.mode === 'birds-eye' ||
+      shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
       shot.mode.startsWith('stands-')

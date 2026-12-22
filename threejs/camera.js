@@ -424,14 +424,21 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   return { mode: 'broadcast-high', index: 0 }
 }
 
-// Broadcast center-field pitch camera (Camera 4). Before 2026-12-21 it sat at
-// (4.55, 52, 4.35) with a 7.25 deg lens; moving in to (3.1, 41, 3.75) at 6.9
-// deg cropped the pitcher's legs and mound (#499). This sits partway back with
-// a slightly wider lens so the pitcher stays large while his feet and the whole
-// dirt mound remain in view.
-export const PITCH_CAM = Object.freeze({ x: 3.5, y: 45, z: 3.6 })
-export const PITCH_AIM = Object.freeze({ x: 0.25, y: 10.6, z: 0.6 })
-export const PITCH_FOV = 8.0
+// Broadcast center-field pitch camera (Camera 4), laid out on a World Baseball
+// Classic picture Nathan sent (2026-12-22). Solving that picture for the plate,
+// batter's boxes and rubber puts its camera about 130 m from home, 11.7 m up
+// and 5 m to the left-field side, on a 2.1 degree lens. From there the batter,
+// catcher and umpire stand nearly as large as the pitcher. It replaced
+// (3.5, 45, 3.6) at 8 degrees, which changed sides with the batter. Like the
+// real camera this one stays put, so a left-handed hitter stands just above the
+// pitcher's cap.
+export const PITCH_CAM = Object.freeze({ x: -5.26, y: 130, z: 11.66 })
+export const PITCH_AIM = Object.freeze({ x: -0.17, y: 9, z: 0.82 })
+export const PITCH_FOV = 2.09
+// The camera is beyond most center-field fences. Start drawing this far in front
+// of it: past the wall and the stands, and past the men around second base, whose
+// caps would otherwise poke up along the bottom edge. The mound is 9 m farther on.
+export const PITCH_NEAR = 100
 
 // Broadcast High Home lens after contact (vertical degrees). It was 34 at
 // contact, 15.5 tightest and 31 open for hits, up to 58.
@@ -487,14 +494,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
 
   // --- 1A. Broadcast: Center Field pitch camera (Camera 4) ---
   if (mode === 'broadcast-pitch') {
-    // Classic MLB center-field telephoto over the pitcher's shoulder framing
-    // pitcher (head to cleats on the mound), batter, catcher, and strike zone
-    // cleanly for both LHH and RHH. Sits closer than the original (4.55, 52)
-    // mount without cropping the pitcher's feet or the mound (#499).
-    position.set(PITCH_CAM.x * side, PITCH_CAM.y, PITCH_CAM.z)
-    target.set(PITCH_AIM.x * side, PITCH_AIM.y, PITCH_AIM.z)
+    position.set(PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z)
+    target.set(PITCH_AIM.x, PITCH_AIM.y, PITCH_AIM.z)
     fov = PITCH_FOV * fit
-    return { position, target, fov }
+    return { position, target, fov, near: PITCH_NEAR }
   }
 
   // --- 1A'. Broadcast: Half-inning side-change wide infield view ---

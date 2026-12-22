@@ -6,6 +6,7 @@ import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { stealSlide } from './field-slide.js'
 import { ballAt, poseAt } from './tracks.js'
+import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import { fieldingAt } from './tags.js'
 import assert from 'node:assert/strict'
@@ -440,21 +441,22 @@ test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead
       assert.ok(play.catches[0].throwAt)
       assert.deepEqual(review(play).events, [])
 
-      const children = [{}, {}, {}, {}]
-      const show = scoreboard(plays, { children })
+      const box = fakeBoard()
+      const show = scoreboard(plays, box.board, undefined, undefined, { strip: box.strip })
       for (const [i, current] of plays.entries()) {
         for (const done of [false, true]) {
           const state = done ? current.pitch.after : current.pitch.before
           const { top, inning, score, balls, strikes, outs, bases } = state
-          const occupied = ['1st', '2nd', '3rd'].filter((_, j) => bases[j] != null)
           show(i, done)
-          assert.equal(children[0].textContent, `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
-          assert.equal(children[1].textContent, `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`)
+          assert.equal(box.text('.bug-sr-score'), `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
+          assert.equal(box.text('.score-count'), `${balls}-${strikes}`)
+          assert.equal(box.outs(), Math.min(2, outs))
+          assert.deepEqual(box.bases(), [0, 1, 2].map((j) => bases[j] != null))
           const last = done ? current : plays[i - 1]
           if (last === play) {
-            assert.match(children[3].textContent, /Strikeout .*Dead ball.*conflicts/)
-            assert.doesNotMatch(children[3].textContent, /stolen base|stole second|caught stealing/i)
-          } else assert.equal(children[3].textContent, 'Last  ·  ' + (last?.summary ?? '—'))
+            assert.match(box.last(), /Strikeout .*Dead ball.*conflicts/)
+            assert.doesNotMatch(box.last(), /stolen base|stole second|caught stealing/i)
+          } else assert.equal(box.last(), 'Last  ·  ' + (last?.summary ?? '—'))
         }
       }
     }

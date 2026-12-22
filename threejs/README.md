@@ -51,7 +51,7 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact (close behind the pitcher, with his feet and the mound in view, while the batter, catcher and plate show past him), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -64,6 +64,13 @@ has loaded.
     wide (home plate, MLB Official Baseball Rules) and 19.98–39.59 in high
     (27%–53.5% of a standard 6'2" batter, 2026 MLB ABS ratios). Toggle it with
     the **Zone** button next to the Camera menu or the **Z** key.
+    A baseball-sized circle marks where each pitch crossed the plate, on the
+    same plane as the border. It is red for a strike and blue for a ball, by
+    the umpire's call, so a swing, a foul or a ball in play is red wherever it
+    was. It stays up until the pitcher starts his motion to the same hitter's
+    next pitch. A pitch hit or stopped in front of the plate is
+    marked where its line would have crossed. **Zone** and **Z** hide it too
+    (`pitch-marker.js`).
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
@@ -82,12 +89,24 @@ fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
 shows it after contact and on throws. Stands and Birds-eye also show it on
 the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
 
+## Score box
+
+The box at the top left follows the same broadcast picture (`scoreboard.js`):
+a title strip, the badge, each club on its color with its runs, the inning
+between a top and a bottom arrow, the count, the bases, two outs and the
+pitcher's pitch count. Red marks the live half inning, the outs and the
+occupied bases. A white dot follows a runner once he leaves his base. The
+pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
+shows a dash in a recording that starts partway through a game. The matchup, the last
+play and the weather are in the line under the picture. The pitch speed is
+beside the named moments, or in that line on a narrow screen.
+
 ## Weather
 
 Choose **Day** or **Night** beside the camera. This changes the sky, shadows and stadium lights immediately, even when paused. The moving clouds follow replay time. Weather and ball flight stay the same.
 
-In an inning or whole game, the row under the score shows temperature and
-mean wind. Read left and right from home plate in every camera. “In from
+In an inning or whole game, the line under the picture shows temperature and
+mean wind after the matchup and the last play. Read left and right from home plate in every camera. “In from
 right” means the wind blows from right field toward home. The row adds
 rain when present and elevation at 3,000 feet or higher.
 

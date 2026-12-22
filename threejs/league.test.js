@@ -1,6 +1,7 @@
 import { profile } from './profiles.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import { battingLines, clubGame, discoverLeagues, divisions, gameLabels, matchesResult, uniformsFor } from './league.js'
 import { cardRows } from './linescore.js'
@@ -73,14 +74,14 @@ test('only offer My club its game, and never substitute another result', () => {
 test('scoreboard labels league scores in away-home order and keeps the exhibition labels', () => {
   const before = { top: false, inning: 9, outs: 1, balls: 2, strikes: 2, bases: [], score: [1, 1] }
   const play = { pitch: { before, after: { ...before, score: [1, 2] } } }
-  const board = { children: [{}, {}, {}, {}] }
+  const { board, text } = fakeBoard()
   const display = scoreboard([play], board, ['VIS', 'LOC'])
   display(0, false)
-  assert.match(board.children[0].textContent, /▼ 9 +VIS 1 +LOC 1/)
+  assert.match(text('.bug-sr-score'), /▼ 9 +VIS 1 +LOC 1/)
   display(0, true)
-  assert.match(board.children[0].textContent, /Final +VIS 1 +LOC 2/)
+  assert.match(text('.bug-sr-score'), /Final +VIS 1 +LOC 2/)
   scoreboard([play], board)(0, true)
-  assert.match(board.children[0].textContent, /Away 1 +Home 2/)
+  assert.match(text('.bug-sr-score'), /Away 1 +Home 2/)
 })
 
 test('league players keep their numbers and appearance across fielding and batting slots', () => {
