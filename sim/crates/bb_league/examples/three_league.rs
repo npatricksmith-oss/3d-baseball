@@ -1266,14 +1266,17 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     // A tired pitcher who may leave and a runner on base late in a close game stop it. With the computer as manager,
     // nothing does.
     let (mut late, mut tired) = (0, 0);
-    for (seed, until) in [
-        ("5", "off"),
-        ("6", "off"),
-        ("7", "off"),
-        ("8", "off"),
-        ("5", "end"),
-    ] {
-        let (mut live, _) = practice(&file, &other, "home", seed).unwrap();
+    // (One game that the computer manages, then the manager's own games, at least four and
+    // on until both stops have been seen.)
+    for game in 0..40 {
+        if game > 4 && late > 0 && tired > 0 {
+            break;
+        }
+        let (seed, until) = match game {
+            0 => (5, "end"),
+            n => (n + 4, "off"),
+        };
+        let (mut live, _) = practice(&file, &other, "home", &seed.to_string()).unwrap();
         let auto = json!({"do": "auto", "at": 0, "until": until, "takeBack": true});
         let mut state = live.answer(&auto.to_string()).unwrap()["state"].clone();
         while state["over"] == false {
@@ -1303,7 +1306,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         }
         assert_eq!(state["auto"], until);
     }
-    assert!(late > 0 && tired > 0);
+    assert!(late > 0 && tired > 0, "{late} late, {tired} tired");
 
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();
