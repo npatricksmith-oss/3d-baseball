@@ -8,7 +8,7 @@ import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
-import { managerPanel, nextWait } from './manager.js'
+import { managerMoment, managerPanel, nextWait } from './manager.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
@@ -164,10 +164,8 @@ async function start(initial = null) {
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
   const manager = managerPanel(byId('manager'), {
-    // Time takes effect at the newest pitch. If the game already waits there, open at once.
-    waiting: () => atLiveEnd() && !card.visible && !fetching && t >= play.duration,
+    open: openManager,
     play: () => run(true),
-    stop: () => run(false),
   })
   const lighting = byId('lighting')
   lighting.onchange = () => {
@@ -184,8 +182,10 @@ async function start(initial = null) {
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames, clubColors
   // A live game (`live`) grows by one play at a time; a recording has them all.
   let live = null
-  // The game whose next pitch is on its way. Until it is on screen, time waits for its end.
+  // The game whose next pitch is on its way. The menu waits until it is here.
   let fetching = null
+  // The latest moment of the newest live play that has been on screen.
+  let seen = -Infinity
   function playTitle({ pitch }, number, total) {
     const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${number}${total ? '/' + total : ''}`
     return `Inning ${pitch.before?.inning ?? '?'} · ${action} · ${pitch.batter || 'Batter'}`
@@ -206,6 +206,7 @@ async function start(initial = null) {
   function loadGame(recording, codes, kits, names, warnings = [], game = null) {
     live?.end()
     live = game
+    seen = -Infinity
     manager.show(live)
     card.hide()
     uniforms = kits
@@ -279,37 +280,62 @@ async function start(initial = null) {
   function atLiveEnd() {
     return !!live && !live.over && list.selectedIndex === data.plays.length - 1
   }
-  // Before the next pitch the manager may have called time. Then the game waits for him.
-  // Otherwise ask the simulator for one more pitch and show it.
+  // Open the Manager menu now if the ball is not in play. Returns false if it is, or 'soon'
+  // while the simulator still works on the next pitch.
+  function openManager() {
+    if (fetching || live.busy) return 'soon'
+    if (card.visible) return false
+    const newest = data.plays.length - 1
+    const moment = live.takenBack ? 'before' : managerMoment(data.plays[newest], seen)
+    if (!moment || (moment === 'after' && live.over)) return false
+    // Show the moment he manages: the setup of the pitch, the change of sides before it or the end of the play.
+    const changing = moment === 'before' && list.selectedIndex === newest - 1 && sideChange && t >= play.duration
+    if (list.selectedIndex !== newest && !changing) {
+      list.selectedIndex = newest
+      select()
+    }
+    if (moment === 'after') elapsed = t = play.duration
+    run(false)
+    manager.open(moment === 'before')
+    return true
+  }
+  // Ask the simulator for one more pitch and show it. After an order that took the newest
+  // pitch back, the new pitch replaces it.
   function nextLivePitch() {
     const game = live
-    // A pitch on its way is thrown already: time called now comes after it.
     if (game.busy || fetching === game) return
-    if (game.timeCalled) {
-      elapsed = t = play.duration
-      run(false)
-      manager.open()
-      return
-    }
+    const again = game.takenBack
     fetching = game
     game.next().then(async (next) => {
       // The play is checked like any recording before it is shown.
       const check = await validateReplay({ ...data, plays: [next] })
       if (live !== game) return
       if (!check.ok) throw new Error('This pitch cannot be shown.')
-      const index = data.plays.length - 1
-      const watching = list.selectedIndex === index
-      skyStarts.push(skyStarts[index] + data.plays[index].duration)
-      data.plays = [...data.plays, next]
-      list.add(new Option(playTitle(next, pitchTotal()), index + 1))
+      seen = -Infinity
+      const viewed = list.selectedIndex
+      if (again) {
+        data.plays = [...data.plays.slice(0, -1), next]
+        list.options[data.plays.length - 1].textContent = playTitle(next, pitchTotal())
+      } else {
+        skyStarts.push(skyStarts.at(-1) + data.plays.at(-1).duration)
+        data.plays = [...data.plays, next]
+        list.add(new Option(playTitle(next, pitchTotal()), data.plays.length - 1))
+      }
+      const newest = data.plays.length - 1
       setBoard()
       manager.arrived(data.plays)
-      controls(list.selectedIndex)
-      if (!watching) return
+      controls(viewed)
+      if (viewed === newest) {
+        const on = running
+        select()
+        if (on) run(true)
+        return
+      }
+      if (viewed !== newest - 1) return
       sideChange = isSideChange(play, next) ? sideChangePlan(play, next, data.park) : null
       if (!sideChange) {
         const on = running
-        list.selectedIndex = index + 1
+        list.selectedIndex = newest
         select()
         if (on) run(true)
         return
@@ -318,7 +344,7 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-      elapsed = t = play.duration
+      if (!again) elapsed = t = play.duration
       last = performance.now()
       schedule()
     }).catch((error) => {
@@ -338,7 +364,9 @@ async function start(initial = null) {
   function seek(at) {
     card.hide()
     cardDone = -1
-    t = Math.max(startTime, Math.min(maxTime, at))
+    // A pitch that was taken back is never shown.
+    const end = live?.takenBack && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
+    t = Math.max(startTime, Math.min(end, at))
     elapsed = t
     run(false)
   }
@@ -384,6 +412,8 @@ async function start(initial = null) {
     // A change of sides shows its banner instead and never stops the replay.
     if (card.visible) {
       if (card.tick(dt, running)) endCard()
+    } else if (running && live?.takenBack) {
+      nextLivePitch()
     } else if (running) {
       elapsed += (dt * rate) / 1000
       t = Math.min(maxTime, elapsed)
@@ -471,6 +501,12 @@ async function start(initial = null) {
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
+    if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
+      seen = Math.max(seen, t)
+      // Someone moved on to the pitch itself: it is too late to manage it.
+      if (live.early && managerMoment(play, seen) !== 'before') manager.resume()
+    }
+    if (live?.timeCalled) openManager()
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,

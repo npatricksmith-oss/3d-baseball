@@ -192,12 +192,23 @@ impl Game {
     /// Why the pitcher cannot be changed at this decision point, if he cannot.
     pub fn pitcher_must_stay(&self, side: usize) -> Option<&'static str> {
         let owes = self.st.half.batting() != side
+            && !self.mound_open(side)
             && self
                 .st
                 .lineups
                 .as_ref()
                 .is_some_and(|l| !l.sides[side].pitcher_removable());
         owes.then(|| refusal(SubReject::ThreeBatterMinimum))
+    }
+
+    /// A pinch hitter batted for the pitcher, and `side` is now in the field without one.
+    fn mound_open(&self, side: usize) -> bool {
+        self.st.half.batting() != side
+            && self
+                .st
+                .lineups
+                .as_ref()
+                .is_some_and(|l| l.sides[side].open_positions().contains(&1))
     }
 
     /// Bring in `player` from the bullpen before the next pitch. A repeat of an order that is
@@ -212,8 +223,11 @@ impl Game {
         if !self.pen_view(side).iter().any(|p| p.id == player) {
             return Err(refusal(SubReject::PlayerUnavailable));
         }
-        self.substitute(side, &[Sub::PitchingChange { player }])
-            .map_err(refusal)
+        let mut batch = crate::manager::fill_open_places(self, side, Some(player));
+        if !self.mound_open(side) {
+            batch.push(Sub::PitchingChange { player });
+        }
+        self.substitute(side, &batch).map_err(refusal)
     }
 
     fn player(&self, side: usize, id: PlayerId) -> Option<&PlayerSpec> {
@@ -323,6 +337,10 @@ impl Game {
         }
         if self.batter_view().is_none_or(|b| b.id != batter) {
             return Err("That batter is no longer up.");
+        }
+        let batch = crate::manager::fill_open_places(self, side, None);
+        if !batch.is_empty() {
+            self.substitute(side, &batch).map_err(refusal)?;
         }
         let ev = bb_rules::intentional_walk(&mut self.st);
         self.pending_rules.extend(ev.iter().cloned());
@@ -521,6 +539,46 @@ mod tests {
             assert!(g.order_runner(0, 3, bench[2].id).is_err(), "nobody there");
             assert!(g.order_hitter(1, bench[2].id).is_err(), "not at bat");
         });
+    }
+
+    #[test]
+    fn a_pitching_change_works_right_after_a_pinch_hitter_leaves_a_place_open() {
+        // This game has no DH, so the open place may be the pitcher's own.
+        let open = |g: &Game| {
+            let l = &g.st.lineups.as_ref().unwrap().sides[0];
+            g.st.half.batting() == 1
+                && !l.open_positions().is_empty()
+                && g.pitcher_must_stay(0).is_none()
+        };
+        let hits = |g: &Game| {
+            g.st.half.batting() == 0
+                && (g.st.outs, g.st.balls, g.st.strikes) == (2, 0, 0)
+                && g.bench_view(0).len() > 1
+                && g.pen_view(0).len() > 1
+        };
+        let (mut mound, mut other) = (0, 0);
+        at_every(
+            0,
+            |g| open(g) || hits(g),
+            |g| {
+                if hits(g) {
+                    let id = g.bench_view(0)[0].id;
+                    g.order_hitter(0, id).unwrap();
+                    return;
+                }
+                if g.mound_open(0) {
+                    mound += 1;
+                } else {
+                    other += 1;
+                }
+                // Not the one the computer would take.
+                let id = g.pen_view(0).last().unwrap().id;
+                g.order_pitcher(0, id).unwrap();
+                assert_eq!(g.mound_view(0).id, id);
+                assert!(g.pitcher_must_stay(0).is_some(), "he owes three batters");
+            },
+        );
+        assert!(mound > 0 && other > 0, "{mound} {other}");
     }
 
     #[test]

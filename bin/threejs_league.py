@@ -206,6 +206,8 @@ def order(data, jobs):
                 raise LeagueError("Unknown sign.")
         elif type(value) is not int or not 0 <= value < 2**31:
             raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
+    if data.get("takeBack") is True:
+        fields["takeBack"] = True  # The pitch it was made for is computed, but nobody has seen it.
     return game.ask({"do": data["action"], **fields})
 
 
