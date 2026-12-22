@@ -1078,3 +1078,12 @@ canvas, #scoreboard, #line-score, #runner-inset {
   font-weight: 500;
   font-size: 0.85em;
 }
+
+#scoreboard .team-hits {
+  color: #b6d7df;
+  font-size: .8em;
+  font-variant-numeric: tabular-nums;
+  min-width: 2.3em;
+  text-align: right;
+}
+#scoreboard .team-score { margin-left: auto; }

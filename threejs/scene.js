@@ -1,3 +1,4 @@
+import { parkBoard } from './park-board.js'
 import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
@@ -66,6 +67,7 @@ function createScene(renderer, canvas, data, athlete) {
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
+  const updateBoard = parkBoard(world, data.park)
   const strikeZone = createStrikeZone(world)
   const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
@@ -179,6 +181,7 @@ function createScene(renderer, canvas, data, athlete) {
     slowFrames = 0
   const size = new T.Vector2()
   const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    updateBoard(extra?.boardFrame ?? false)
     drawWeather(weather, t)
     lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)
     const playsList = extra?.plays ?? data.plays

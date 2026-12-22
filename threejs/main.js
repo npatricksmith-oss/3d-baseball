@@ -340,6 +340,10 @@ async function start(initial = null) {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }
+  let boardFrame
+  function updateBoards(boardTime) {
+    boardFrame = inning && board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), boardTime, info, signals)
+  }
   function frame(now) {
     pending = null
     const dt = advance(now)
@@ -364,10 +368,10 @@ async function start(initial = null) {
     const mphEl = byId('mph')
     mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     mphEl.hidden = !mphEl.textContent
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), boardTime, info)
+    updateBoards(boardTime)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays,
+      plays: data.plays, boardFrame,
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
@@ -482,8 +486,9 @@ async function start(initial = null) {
   // A JPEG of the current view, drawn now so the picture is complete.
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
+    updateBoards(Math.min(t, play.duration))
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays,
+      plays: data.plays, boardFrame,
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
