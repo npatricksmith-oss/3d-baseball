@@ -534,6 +534,8 @@ canvas, #scoreboard, #line-score, #runner-inset {
 }
 #scoreboard .bases-diamond {
   width: 3.1em;
+  /* Home has no base here, but a runner's dot still travels to it. */
+  overflow: visible;
 }
 #scoreboard .bases-diamond .base {
   fill: none;
