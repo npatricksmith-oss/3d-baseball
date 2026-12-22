@@ -1,0 +1,95 @@
+id = "runs-005"
+title = "Time play with two outs: two runners cross home before the batter is tagged stretching at second"
+rules = ["OBR 5.08"]
+milestone = "M4"
+tags = ["runs", "time-play"]
+
+[initial]
+inning = 5
+outs = 2
+bases = { first = "A.1", second = "A.2" }
+batter = "A.3"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 1.4
+what = "Ground"
+pos = [32.0, 82.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.2
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 3.3
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.4
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 3.5
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 4.0
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.9
+agent = "A.2"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 5.4
+agent = "A.1"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 5.5
+agent = "A.1"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 6.9
+agent = "A.1"
+base = 4
+[[step]]
+fact = "TagContact"
+t = 7.4
+fielder = "H.SS"
+runner = "A.3"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.3", base = 2, kind = "Tag" }, { event = "RunScored", runner = "A.2" }, { event = "RunScored", runner = "A.1" }, { event = "HalfInningEnded", runs = 2 }]
+
+[expect]
+score = [2, 0]
+half = "bottom"
+outs = 0

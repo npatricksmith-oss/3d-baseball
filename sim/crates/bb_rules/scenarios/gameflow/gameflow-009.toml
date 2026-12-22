@@ -1,0 +1,33 @@
+id = "gameflow-009"
+title = "Away team leads after the top of the 9th: bottom of the 9th is played"
+rules = ["OBR 7.01"]
+milestone = "M4"
+tags = ["gameflow"]
+
+[initial]
+inning = 9
+half = "top"
+outs = 2
+count = [0, 2]
+score = [5, 3]
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.4
+in_zone = true
+bounced = false
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [{ event = "HalfInningEnded", runs = 0, left_on_base = 0 }, { event = "HalfInningStarted", inning = 9, half = "bottom" }]
+
+[expect]
+status = "InProgress"
+inning = 9
+half = "bottom"
+outs = 0
+batter = "H.1"

@@ -1,0 +1,79 @@
+id = "tag-010"
+title = "Batter hits safely, takes second, and is tagged out trying to stretch to third while runner scores"
+rules = ["OBR Tag", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["tag", "runs"]
+
+[initial]
+inning = 6
+bases = { second = "A.2" }
+batter = "A.3"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.6
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BallTouched"
+t = 1.4
+what = "Ground"
+pos = [32.0, 78.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.6
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 3.7
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 4.0
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 5.4
+agent = "A.2"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 6.8
+agent = "A.3"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 6.9
+agent = "A.3"
+base = 2
+[[step]]
+fact = "TagContact"
+t = 8.4
+fielder = "H.3B"
+runner = "A.3"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.3", base = 3, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 10.0
+expect_events = [{ event = "RunScored", runner = "A.2" }]
+
+[expect]
+outs = 1
+bases = {}
+score = [1, 0]
+play = "Dead"

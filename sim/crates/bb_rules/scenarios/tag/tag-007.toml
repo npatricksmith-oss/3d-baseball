@@ -1,0 +1,56 @@
+id = "tag-007"
+title = "Batter-runner rounds first past the attempt line and is tagged out heading to second"
+rules = ["OBR Tag", "OBR 5.09(b)(4)", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["tag", "overrun"]
+
+[initial]
+inning = 4
+batter = "A.3"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 1.1
+what = "Ground"
+pos = [25.0, 62.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.3"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 4.0
+agent = "A.3"
+base = 1
+[[step]]
+fact = "RunnerPosition"
+t = 4.2
+runner = "A.3"
+pos = [16.0, 23.0]
+[[step]]
+fact = "RunnerPosition"
+t = 4.3
+runner = "A.3"
+pos = [14.0, 25.0]
+[[step]]
+fact = "TagContact"
+t = 4.5
+fielder = "H.SS"
+runner = "A.3"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.3", base = 2, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.5
+
+[expect]
+outs = 1
+bases = {}
+play = "Dead"

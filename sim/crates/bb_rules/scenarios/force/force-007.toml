@@ -1,0 +1,58 @@
+id = "force-007"
+title = "Runner on second with first empty is not forced at third"
+rules = ["OBR definition 'Force Play'", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["force"]
+
+[initial]
+inning = 3
+outs = 0
+bases = { second = "A.2" }
+batter = "A.3"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [-10.0, 22.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.2
+fielder = "H.3B"
+pos = [-14.0, 20.0]
+[[step]]
+fact = "BaseTouched"
+t = 1.8
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "BaseTouched"
+t = 2.6
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 4.1
+agent = "A.3"
+base = 1
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+
+[expect]
+outs = 0
+bases = { first = "A.3", third = "A.2" }
+play = "Dead"
