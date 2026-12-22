@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #603 · Automatic lineups, active 26-man rosters, farm lineups, batting-order splits, and the startup draft now use each club's scouting reports when scouting fog is on, with Easy, Normal, and Hard difficulty presets scaling scouting accuracy.
 - 2026-12-22 · #626 · A middle infielder now judges whether his partner can reach a ball only by what he can see, and a study of how far infielders dive on the run was added with no change to that reach.
 - 2026-12-22 · #617 · Change your fielders, get automatic stops and bench coach advice, or let the computer manage for a time in a practice game.
 - 2026-12-22 · #616 · Audited the Official Baseball Rules references for throw awards, infielders, and walk-offs, and ended walk-off games immediately once the final forced runner reaches base.
