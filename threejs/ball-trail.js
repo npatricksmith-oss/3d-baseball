@@ -36,9 +36,11 @@ export function trailShown(flight, mode) {
 // The soft glint behind a far ball. `truePx` is the ball's real diameter on
 // screen. The glint keeps a far ball at least `min` px across, fades out as
 // the real ball grows to 2 px, and is never wider than the ball after that.
-export function ballGlint(truePx, birdsEye = false) {
-  const min = birdsEye ? 3 : 2.5
-  const opacity = 1 - smooth((truePx - 1) / (2 - 1))
+export function ballGlint(truePx, birdsEye = false, height = 0) {
+  // At fly-ball heights add a fine dark edge around a white core for cloud crossings.
+  const lift = smooth((height - 5) / 9)
+  const min = (birdsEye ? 3 : 2.5) + 1.75 * lift
+  const opacity = 1 - smooth((truePx - 1 - 2 * lift) / (1 + lift))
   // The bright core of the sprite is about 60% of its width.
   return { px: Math.max(truePx, min) / 0.6, core: Math.max(truePx, min), opacity }
 }

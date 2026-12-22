@@ -239,7 +239,7 @@ function computeSignals(play, events, base) {
   // 1. Pickoffs: base umpire at the bag calls out or safe at the recorded touch/tag.
   if (pitch?.call === 'Pickoff') {
     const before = pitch.before?.bases ?? [null, null, null]
-    const outsAdded = pitch.after ? Math.max(0, pitch.after.outs - pitch.before.outs) : 0
+    const outsAdded = pitch.after ? (pitch.after.top !== pitch.before.top ? 3 - pitch.before.outs : Math.max(0, pitch.after.outs - pitch.before.outs)) : 0
     const tag = events.flatMap((e) => e.tags ?? [])[0]
     const runnerId = play.dive?.runner ?? tag?.runner ?? before.find((id) => id != null)
     const startIdx = runnerId != null ? before.indexOf(runnerId) : -1
@@ -333,8 +333,8 @@ function computeSignals(play, events, base) {
   const runsScored = before && after ? Math.max(0, after.score[battingSide] - before.score[battingSide]) : 0
   const rawOutsAdded =
     before && after
-      ? before.outs === 2 && after.outs === 0
-        ? 1
+      ? after.outs === 0 && (before.inning !== after.inning || before.top !== after.top || before.outs === 2)
+        ? 3 - before.outs
         : Math.max(0, after.outs - before.outs)
       : /\bout\b/i.test(summary)
         ? 1

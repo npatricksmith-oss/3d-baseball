@@ -609,9 +609,13 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     // Anchor pitch downward toward the field; only raise as much as needed to keep
     // a high fly ball cleanly inside the upper third of the frame.
     const halfFovRad = (fov * Math.PI) / 360
-    const minCenterForBall = ballAngle - halfFovRad * 0.76
+    // A high popup can pass above the press box. Account for the fixed pan
+    // when computing its vertical angle in the camera plane.
+    const depth = bHoriz * Math.cos(bearingOf(liveBall) - aimBearing)
+    const elevation = liveBall.z > position.z ? Math.atan2(liveBall.z - position.z, Math.max(1, depth)) : ballAngle
+    const minCenterForBall = elevation - halfFovRad * 0.76
     const idealFieldPitch = feetAngle + 0.35 * Math.min(vSpan, halfFovRad * 0.9)
-    const centerPitch = clamp(Math.max(idealFieldPitch, minCenterForBall), -0.72, -0.02)
+    const centerPitch = clamp(Math.max(idealFieldPitch, minCenterForBall), -0.72, 1.25)
     target.set(aimHoriz.x, aimHoriz.y, Math.max(0, position.z + aimDist * Math.tan(centerPitch)))
     return { position, target, fov }
   }
