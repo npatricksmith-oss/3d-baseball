@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #582 · Home runs now show the hitter's full name, distance, and exit speed at the call, and bang-bang base outs note the close out as the umpire signals it.
 - 2026-12-22 · #577 · The rules engine can now catch runner passing during home-run trots and other dead-ball base awards when stepped through those trots, and the scorer only credits consecutive legal bases touched before a passing out on a home run.
 - 2026-12-22 · #581 · Action cam now glides smoothly without sudden jumps when coach signs overlap, when a batter runs out a fly or pop out, or on low line outs.
 - 2026-12-22 · #579 · Broadcast now cuts to a low third-base-side camera for plays at first base so the first baseman's front and glove, the throw, the bag, and the runner stay clear of the first-base coach.
