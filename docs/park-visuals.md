@@ -215,3 +215,12 @@ The Three.js viewer (`threejs/field.js`, `threejs/dirt.js`) renders the playing 
 - **Outfield wall and backstop.** `fenceGeometry` keeps its exact vertex count, ordering, normals, ruling yellow top band height, and club `wallColor`, adding arc-length UVs and two contiguous material groups (padded vinyl wall and rubberized yellow top rail cap). `wallPadTextures()` adds cushioned vertical/horizontal panel seams, bevel normals, subtle vinyl grain, and matte-vs-satin roughness. The fence casts and receives shadows. Backstop brick and dark padded panels add matching bump and roughness maps while leaving the translucent netting screen unlit.
 - **Still open on #206.** Player cloth, skin, and leather shading are tracked separately from this park/field pass.
 
+
+### Three.js pitching mound
+
+The [2026 official rules, Appendix 3](https://www.baseball.ca/uploads/files/2026%20Rules/2026%20MLB%20Official%20Rules%20-%20EN.pdf#page=172)
+set the 18-foot circle, 10-inch rise, 5-foot by 34-inch table and six-foot
+run at one inch per foot toward home. The shoulders blend into the circular
+edge. The rubber measures 24 by 6 inches. Each cleat and its contact shadow
+follow the local grade. The throwing hand meets the recorded release and
+older ball tracks are kept above the dirt for display.
