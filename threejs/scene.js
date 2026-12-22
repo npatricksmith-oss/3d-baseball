@@ -18,6 +18,7 @@ import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
+import { dirtBallAt } from './catcher.js'
 import { batDrop, batPose, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
@@ -220,20 +221,25 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const playTime = changing ? play.duration : t
+    const playTime = Math.min(t, play.duration)
+    // The catcher holds the pitch for a moment after a short recording ends.
+    const mittTime = changing ? play.duration : t
     const fieldTime = Math.min(playTime, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const fielding = changing ? null : fieldingAt(play, sequence, playTime, contact, data.park.base)
+    const received = sequence[0]?.receive
+    const fielding = changing ? null
+      : fieldingAt(play, sequence, received ? mittTime : playTime, contact, data.park.base)
+    const dirtBall = changing || sequence.length ? null : dirtBallAt(play, null, contact, mittTime)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
     const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
-    const ballPos = fielding?.ball ?? (deflecting
+    const ballPos = fielding?.ball ?? dirtBall ?? (deflecting
       ? hbpBallAt(hbpBall, playTime)
       : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
     ball.position.copy(ballPos)
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
-    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || playTime <= ballEnd)
+    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || Boolean(fielding?.pose.received) || playTime <= ballEnd)
     // A runner returning to a base can outlast a stationary hitter's bat track.
     // A hitter who held up his swing is still bringing the bat back.
     const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
@@ -255,7 +261,7 @@ function createScene(renderer, canvas, data, athlete) {
     const shot = shotAt(view, t, timing, sequence, play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
-    const flight = changing || deflecting ? null : ballFlight(play, playTime, { timing, events: sequence })
+    const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, park: data.park,
@@ -360,8 +366,9 @@ function createScene(renderer, canvas, data, athlete) {
         else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
         else if (actor === fielding?.actor) pose = fielding.pose
         else {
-          const pitcher = actor.fielding && (actor.id & 127) === 1
-          pose = playerPose(play, actor, pitcher ? playTime : fieldTime, contact, sequence, data.park.base)
+          const role = actor.fielding ? actor.id & 127 : 0
+          const clock = role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
+          pose = playerPose(play, actor, clock, contact, sequence, data.park.base)
         }
         drawActor(actor, pose)
       }

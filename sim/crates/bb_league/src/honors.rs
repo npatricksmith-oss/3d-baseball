@@ -700,13 +700,23 @@ mod tests {
     }
 
     /// A Gold Glove goes to a player at the position he played, not at the role he was
-    /// generated with (review finding 8): in league (1, 2, 1), with 430 and 461 promoted,
-    /// player 646 plays only center field and must not win the left-field glove.
+    /// generated with (review finding 8).
     #[test]
     fn gold_gloves_go_by_the_position_played() {
         let mut l = League::new(1, 2, 1).unwrap();
-        l.swap_levels(0, 430, 694).unwrap();
-        l.swap_levels(1, 461, 563).unwrap();
+        for c in 0..2usize {
+            let club = c as TeamId;
+            let up = l
+                .farm_players(club)
+                .into_iter()
+                .find(|id| !l.people[id].player.role.is_pitcher())
+                .unwrap();
+            let down = *l.active[c]
+                .iter()
+                .find(|id| !l.people[id].player.role.is_pitcher())
+                .unwrap();
+            l.swap_levels(club, up, down).unwrap();
+        }
         assert!(l.play_day(1).unwrap());
         let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
         let (_, awards) = decide(1, &l.stats, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 1, &HonorConfig::default());

@@ -1,6 +1,6 @@
 id = "gameflow-007"
 title = "Walk-off single with no outs: the game ends at the winning home touch; only that run counts"
-rules = ["OBR 7.01(g)"]
+rules = ["OBR 7.01(e)(3)"]
 milestone = "M4"
 tags = ["gameflow", "walk-off"]
 [initial]

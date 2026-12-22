@@ -22,8 +22,9 @@
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::Person;
 use crate::game_spec::player_spec;
-use crate::player::PlayerId;
+use crate::player::{PlayerId, TeamId};
 use crate::role::Role;
+use crate::scout::{Lens, View};
 use crate::value::ValueModel;
 use bb_game::spec::TeamSpec;
 use bb_observe::{Bats, Hand};
@@ -147,19 +148,36 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
     Some(Lineup { field, dh, order: order(Hand::Right), vs_left: order(Hand::Left), rotation: starters.iter().map(|s| s.id).collect(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
 }
 
-/// The automatic lineup of a club from its players' truth (a CPU club before the scouting fog
-/// of B7; tests and labs).
-pub fn auto_lineup_of(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], model: &ValueModel) -> Option<Lineup> {
-    let grades: Vec<[f64; ATTR_COUNT]> = club.iter().map(|id| people[id].attrs.grades(people[id].player.role)).collect();
-    let seen: Vec<Seen> = club
+/// The automatic lineup of a club as club `team`'s scouts see its players. With the fog off
+/// this matches [`auto_lineup_of`] identically.
+pub fn auto_lineup_seen(
+    lens: &Lens,
+    team: TeamId,
+    club: &[PlayerId],
+    model: &ValueModel,
+) -> Option<Lineup> {
+    let views: Vec<View<'_>> = club.iter().map(|id| lens.view(team, *id)).collect();
+    let seen: Vec<Seen> = views
         .iter()
-        .zip(&grades)
-        .map(|(id, g)| {
-            let x = &people[id].player;
-            Seen { id: x.id, role: x.role, bats: x.bats, grades: g, pitches: x.arsenal.len(), number: x.number }
+        .map(|v| Seen {
+            id: v.player.id,
+            role: v.player.role,
+            bats: v.player.bats,
+            grades: &v.grades,
+            pitches: v.player.arsenal.len(),
+            number: v.player.number,
         })
         .collect();
     auto_lineup(&seen, model)
+}
+
+/// The automatic lineup of a club from its players' truth (tests and labs).
+pub fn auto_lineup_of(
+    people: &BTreeMap<PlayerId, Person>,
+    club: &[PlayerId],
+    model: &ValueModel,
+) -> Option<Lineup> {
+    auto_lineup_seen(&Lens::truth(people, 0), 0, club, model)
 }
 
 /// Players on the active roster on a game day (league-spec §3.1 item 1), and how many of
@@ -169,29 +187,69 @@ pub const ACTIVE_PITCHERS: usize = 13;
 /// To this age a player's growth depends on his playing time (league-spec §5.2 item 4).
 pub const GROWING_AGE: i32 = 25;
 
-/// The automatic active roster of a club with this lineup (league-spec §5.6 item 6: "its
-/// best by Value within the shape"): the nine of the lineup and the rotation; a second
-/// catcher; then the best pitchers and the best hitters left, to 13 of each. The rest of the
-/// club is its farm. Returned in id order.
-///
-/// Places that do not play go to older players first [C]: a player of [`GROWING_AGE`] or
-/// younger who is not in the lineup or the rotation is taken last, so he plays on the farm
-/// and grows (league-spec §5.2 item 4). `season` gives the ages.
-pub fn auto_active(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], lineup: &Lineup, model: &ValueModel, season: i32) -> Vec<PlayerId> {
-    let mut active: Vec<PlayerId> = lineup.field.iter().copied().chain([lineup.dh]).chain(lineup.rotation.iter().copied()).collect();
-    let value = |id: &PlayerId| people[id].value(model);
-    let growing = |id: &PlayerId| people[id].player.age(season) <= GROWING_AGE;
-    let best_first = |ids: &mut Vec<PlayerId>| ids.sort_by(|a, b| growing(a).cmp(&growing(b)).then(value(b).total_cmp(&value(a))).then(a.cmp(b)));
-    let catchers = |a: &[PlayerId]| a.iter().filter(|id| people[*id].player.role == Role::C).count();
+/// The automatic active roster of a club as club `team`'s scouts see its players (league-spec
+/// §5.6 item 6, §8). With the fog off this matches [`auto_active`] identically.
+pub fn auto_active_seen(
+    lens: &Lens,
+    team: TeamId,
+    club: &[PlayerId],
+    lineup: &Lineup,
+    model: &ValueModel,
+    season: i32,
+) -> Vec<PlayerId> {
+    let mut active: Vec<PlayerId> = lineup
+        .field
+        .iter()
+        .copied()
+        .chain([lineup.dh])
+        .chain(lineup.rotation.iter().copied())
+        .collect();
+    let values: BTreeMap<PlayerId, f64> = club
+        .iter()
+        .copied()
+        .map(|id| {
+            let v = lens.view(team, id);
+            (
+                id,
+                model.value(v.player.role, &v.grades, v.player.arsenal.len()),
+            )
+        })
+        .collect();
+    let role = |id: &PlayerId| lens.player(*id).role;
+    let growing = |id: &PlayerId| lens.player(*id).age(season) <= GROWING_AGE;
+    let best_first = |ids: &mut Vec<PlayerId>| {
+        ids.sort_by(|a, b| {
+            growing(a)
+                .cmp(&growing(b))
+                .then(values[b].total_cmp(&values[a]))
+                .then(a.cmp(b))
+        })
+    };
+    let catchers = |a: &[PlayerId]| a.iter().filter(|id| role(id) == Role::C).count();
     if catchers(&active) < 2 {
-        let mut spare: Vec<PlayerId> = club.iter().copied().filter(|id| people[id].player.role == Role::C && !active.contains(id)).collect();
+        let mut spare: Vec<PlayerId> = club
+            .iter()
+            .copied()
+            .filter(|id| role(id) == Role::C && !active.contains(id))
+            .collect();
         best_first(&mut spare);
         active.extend(spare.first());
     }
     for pitchers in [true, false] {
-        let want = if pitchers { ACTIVE_PITCHERS } else { ACTIVE - ACTIVE_PITCHERS };
-        let have = active.iter().filter(|id| people[*id].player.role.is_pitcher() == pitchers).count();
-        let mut rest: Vec<PlayerId> = club.iter().copied().filter(|id| people[id].player.role.is_pitcher() == pitchers && !active.contains(id)).collect();
+        let want = if pitchers {
+            ACTIVE_PITCHERS
+        } else {
+            ACTIVE - ACTIVE_PITCHERS
+        };
+        let have = active
+            .iter()
+            .filter(|id| role(id).is_pitcher() == pitchers)
+            .count();
+        let mut rest: Vec<PlayerId> = club
+            .iter()
+            .copied()
+            .filter(|id| role(id).is_pitcher() == pitchers && !active.contains(id))
+            .collect();
         best_first(&mut rest);
         active.extend(rest.into_iter().take(want.saturating_sub(have)));
     }
@@ -199,23 +257,78 @@ pub fn auto_active(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], lineu
     active
 }
 
+/// The automatic active roster of a club from its players' truth (league-spec §5.6 item 6:
+/// "its best by Value within the shape"): the nine of the lineup and the rotation; a second
+/// catcher; then the best pitchers and the best hitters left, to 13 of each. The rest of the
+/// club is its farm. Returned in id order.
+///
+/// Places that do not play go to older players first [C]: a player of [`GROWING_AGE`] or
+/// younger who is not in the lineup or the rotation is taken last, so he plays on the farm
+/// and grows (league-spec §5.2 item 4). `season` gives the ages.
+pub fn auto_active(
+    people: &BTreeMap<PlayerId, Person>,
+    club: &[PlayerId],
+    lineup: &Lineup,
+    model: &ValueModel,
+    season: i32,
+) -> Vec<PlayerId> {
+    auto_active_seen(&Lens::truth(people, season), 0, club, lineup, model, season)
+}
+
 impl crate::season::League {
     /// Only for freshly rebuilt clubs. Never overwrite a standing order between
     /// games or on reload. Compute the league weights just once per level.
     pub(crate) fn rank_with_splits(&mut self, clubs: impl Iterator<Item = usize> + Clone, model: &ValueModel) {
+        self.rank_with_splits_for(clubs, model, true);
+    }
+
+    /// Rank standing orders using each club's scouting view blended with level splits.
+    /// Pass `include_played = false` during the offseason after `self.exposure` already
+    /// incorporates the finished season's playing time.
+    pub(crate) fn rank_with_splits_for(
+        &mut self,
+        clubs: impl Iterator<Item = usize> + Clone,
+        model: &ValueModel,
+        include_played: bool,
+    ) {
         use crate::statbook::Level;
-        for (level, lines) in [(Level::Big, &mut self.lineups), (Level::Farm, &mut self.farm.lineups)] {
+        let mut exposure = self.exposure.clone();
+        if include_played {
+            for (id, e) in self.played() {
+                let x = exposure.entry(id).or_default();
+                *x = x.plus(e);
+            }
+        }
+        let lens = Lens::new(
+            &self.people,
+            &self.clubs,
+            exposure,
+            self.seeds.stream(),
+            self.fog,
+            self.season,
+        );
+        for (level, lines) in [
+            (Level::Big, &mut self.lineups),
+            (Level::Farm, &mut self.farm.lineups),
+        ] {
             let book = &self.book.now[level as usize];
             if book.games == 0 { continue; }
             let constants = book.constants();
             for t in clubs.clone() {
                 let line = &mut lines[t];
                 let nine = line.order;
-                let order = |hand| ranked(nine, |id| {
-                    let p = &self.people[&id];
-                    let bat = model.batting(&p.attrs.grades(p.player.role));
-                    book.projected_bat(id, hand, matchup_bat(bat, p.player.bats, hand), &constants)
-                });
+                let order = |hand| {
+                    ranked(nine, |id| {
+                        let v = lens.view(t as TeamId, id);
+                        let bat = model.batting(&v.grades);
+                        book.projected_bat(
+                            id,
+                            hand,
+                            matchup_bat(bat, v.player.bats, hand),
+                            &constants,
+                        )
+                    })
+                };
                 line.order = order(Hand::Right);
                 line.vs_left = order(Hand::Left);
             }
@@ -505,5 +618,135 @@ mod tests {
             }));
             assert!(lines.iter().all(|p| p.pitches <= bb_game::manager::EMERGENCY_PITCHES));
         }
+    }
+
+    #[test]
+    fn scouted_lineup_active_and_splits_follow_lens_and_match_truth_with_fog_off() {
+        use crate::scout::{FogConfig, startup_exposure};
+        let model = ValueModel::first();
+        let seeds = Seeds::new(17);
+        let teams = 6;
+        let s = startup(
+            &seeds,
+            teams,
+            1,
+            &BootConfig::for_teams(teams),
+            &GenConfig::default(),
+            &DevConfig::default(),
+            &model,
+        );
+        let clubs: Vec<Vec<PlayerId>> = s
+            .clubs
+            .iter()
+            .map(|c| c.iter().map(|p| p.player).collect())
+            .collect();
+        let clear = Lens::new(
+            &s.people,
+            &clubs,
+            BTreeMap::new(),
+            seeds.stream(),
+            FogConfig::off(),
+            1,
+        );
+        let zero = Lens::new(
+            &s.people,
+            &clubs,
+            BTreeMap::new(),
+            seeds.stream(),
+            FogConfig::default().scaled(0.0),
+            1,
+        );
+        for (t, ids) in clubs.iter().enumerate() {
+            let truth_l = auto_lineup_of(&s.people, ids, &model).unwrap();
+            assert_eq!(
+                auto_lineup_seen(&clear, t as TeamId, ids, &model).unwrap(),
+                truth_l
+            );
+            assert_eq!(
+                auto_lineup_seen(&zero, t as TeamId, ids, &model).unwrap(),
+                truth_l
+            );
+            let truth_a = auto_active(&s.people, ids, &truth_l, &model, 1);
+            assert_eq!(
+                auto_active_seen(&clear, t as TeamId, ids, &truth_l, &model, 1),
+                truth_a
+            );
+            assert_eq!(
+                auto_active_seen(&zero, t as TeamId, ids, &truth_l, &model, 1),
+                truth_a
+            );
+        }
+
+        // With fog on, clubs make choices from their own scouting views and can disagree.
+        let exposure = startup_exposure(&s.people, &[], 1);
+        let foggy = Lens::new(
+            &s.people,
+            &clubs,
+            exposure,
+            seeds.stream(),
+            FogConfig::default(),
+            1,
+        );
+        let (mut lineup_diffs, mut active_diffs, mut club_disagree) = (0, 0, 0);
+        for (t, ids) in clubs.iter().enumerate() {
+            let truth_l = auto_lineup_of(&s.people, ids, &model).unwrap();
+            let seen_l = auto_lineup_seen(&foggy, t as TeamId, ids, &model).unwrap();
+            let other_team = ((t + 1) % teams as usize) as TeamId;
+            let other_l = auto_lineup_seen(&foggy, other_team, ids, &model).unwrap();
+            // Batting order must be sorted strictly by scouted batting grades, not truth.
+            for hand in [Hand::Right, Hand::Left] {
+                let bat = |id: &PlayerId| {
+                    let v = foggy.view(t as TeamId, *id);
+                    matchup_bat(model.batting(&v.grades), v.player.bats, hand)
+                };
+                assert!(
+                    seen_l
+                        .order_against(hand)
+                        .windows(2)
+                        .all(|w| bat(&w[0]) >= bat(&w[1]))
+                );
+            }
+            if seen_l != truth_l {
+                lineup_diffs += 1;
+            }
+            if seen_l != other_l {
+                club_disagree += 1;
+            }
+            let seen_a = auto_active_seen(&foggy, t as TeamId, ids, &seen_l, &model, 1);
+            let truth_a = auto_active(&s.people, ids, &seen_l, &model, 1);
+            assert_eq!(seen_a.len(), ACTIVE);
+            if seen_a != truth_a {
+                active_diffs += 1;
+            }
+        }
+        assert!(lineup_diffs > 0, "fog did not change any automatic lineup");
+        assert!(
+            club_disagree > 0,
+            "two clubs agreed on every scouted lineup"
+        );
+        assert!(active_diffs > 0, "fog did not change any active 26");
+
+        // Split re-ranking reads scouted batting grades, matching the club's Lens.
+        let mut league = crate::season::League::new(17, 4, 6).unwrap();
+        league.book.now[crate::statbook::Level::Big as usize].games = 1;
+        let expected_lens = league.lens();
+        let nine = league.lineups[0].order;
+        let book = &league.book.now[crate::statbook::Level::Big as usize];
+        let constants = book.constants();
+        let want_order = |hand| {
+            ranked(nine, |id| {
+                let v = expected_lens.view(0, id);
+                book.projected_bat(
+                    id,
+                    hand,
+                    matchup_bat(model.batting(&v.grades), v.player.bats, hand),
+                    &constants,
+                )
+            })
+        };
+        let (want_r, want_l) = (want_order(Hand::Right), want_order(Hand::Left));
+        league.rank_with_splits(std::iter::once(0), &model);
+        assert_eq!(league.lineups[0].order, want_r);
+        assert_eq!(league.lineups[0].vs_left, want_l);
     }
 }

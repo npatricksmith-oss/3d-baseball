@@ -241,21 +241,63 @@ the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
-In his crouch the catcher leans his chest forward over his knees, about
-21 degrees from upright, with his heels a little off the dirt. While the
-pitcher gets ready he re-sets his feet: two to five short steps of 3 to
-7 cm, one foot at a time, each lifting the shoe about 3 cm. Each pitch
-has its own steps, and the same pitch always shows the same ones. The
-feet stop 1.27 s before release, before the pitcher lifts his leg.
-Then he shifts his weight over planted feet and sets
-his mitt. Replays omit the called location, so the viewer estimates a
-target near the zone from where the pitch arrives. Catchers vary in
-crouch depth, foot spacing and how high they draw back the throwing
-hand. League players keep their style across teams.
+### How the catcher works
 
-On an ordinary pitch the catcher stays in his crouch and reaches for
-the ball with his mitt. Try the first pitch of seed 23, inning 1, in
-**Catcher** view to see him take a low swinging strike.
+`catcher.js` draws the catcher from his setup until the ball is thrown back
+or hit. All its numbers are in `CATCHER` at the top of that file.
+
+**Stance.** With nobody on and fewer than two strikes he relaxes. Three
+catchers in four put the glove-side knee on the dirt. The rest sit in a low
+squat with their feet about 48 cm apart. The choice comes from the player's
+id, so he does the same thing in every game. With a man on base or two
+strikes he comes up into a ready crouch: hips about 9 cm (4 in) higher than
+the low squat, feet about 60 cm apart, and the throwing foot 12 cm
+behind the other.
+
+The two stances follow coaching guides for catchers, and the knee follows
+[MLB.com, July 2025](https://www.mlb.com/news/explaining-the-one-knee-down-catching-stance), which counted 96% of pitches
+received on one knee in June 2025. Most big-league catchers now stay on the
+knee with men on too. The viewer brings them up, as Nathan's brief asks.
+
+While the pitcher gets ready he re-sets his feet: two to five short steps
+of 3 to 7 cm, one foot at a time. Each pitch has its own steps, and the same
+pitch always shows the same ones. The feet stop 1.27 s before release,
+before the pitcher lifts his leg. A knee on the dirt stays where it is.
+Catchers vary in crouch depth, foot spacing and how high they draw back
+the throwing hand. League players keep their style across teams.
+
+**Bare hand.** It is a fist with the thumb folded in from the setup until
+the catch. In a relaxed stance it hides behind the shin guard. In the ready
+crouch it hides behind the mitt.
+
+**Mitt.** Replays omit the called location, so the viewer estimates a target
+inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
+the 0.13 s after release, then works up to the ball. It meets the recorded
+ball exactly. His body leans in until the ball is a bent arm's length away,
+so the elbow is never straight on a pitch he catches. The fingers point up
+on high pitches and lie across his body, thumb underneath, on low ones.
+
+| What he does | When |
+| --- | --- |
+| Sways over planted feet, up to 17 cm (7 in) | The ball crosses the front of the plate over it, or up to 10 cm (4 in) off the side |
+| Steps with the near foot, 10 to 34 cm (4 to 13 in), from 0.10 to 0.30 s after release | It crosses more than 10 cm (4 in) off the side |
+| Blocks | It lands before it reaches him, or would reach the mitt under 13 cm (5 in) off the dirt. He starts down 0.25 s before the ball arrives |
+| Frames in full | It crosses from 2 cm (1 in) inside the edge of the zone to 10 cm (4 in) outside |
+| Frames less, fading to nothing | Out to 9 cm (3½ in) inside or 16 cm (6 in) outside |
+
+**Framing.** The mitt starts a little outside or below the ball and carries
+it at most 4.5 cm (1.8 in) toward the zone in 0.08 s. The pocket turns in up
+to 10 degrees at the corners. At the knees the wrist hinges up by up to
+22 degrees. A high pitch comes down by a third as much and never drifts up.
+Then the mitt, head and shoulders hold still for 0.33 s, and he brings the
+ball to his chest and his bare hand to it in 0.26 s. Many recordings of a
+taken pitch end before that, so the viewer lets the catcher finish while
+everyone else waits.
+
+**Blocking.** Both knees go down, the mitt closes the gap between them with
+the bare hand behind it, the shoulders round and the chin tucks. The sim
+stops a pitch where it lands. The viewer adds the hop into the catcher and
+the ball dying in front of him. It changes nothing in the game.
 
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
 base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
@@ -286,7 +328,7 @@ skips any recorded steal on that dead ball. The scoreboard keeps the
 game’s count, outs and bases so they match the next pitch. It flags the
 conflict on older recordings. The current rules cancel the steal even
 when the pitch counts as a swinging strike.
-Pitches that stop in the dirt short of the catcher stay there.
+A pitch that lands short of the catcher hops into him and dies in front.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
 
@@ -462,6 +504,32 @@ Watch the next step at ¼×. With time for a full throw, the fielder
 stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
+
+Over his last steps a fielder turns his chest to where the ball came from,
+steps across to get behind it and bends his knees. The rules for how he
+takes it are at the top of `catch-form.js`, for a player of average size:
+
+| Catch | When |
+| --- | --- |
+| Two hands (the default) | Crossing or drifting back at 4 m/s or less, with the ball within 22 cm of the middle of his chest after his last step across, and no more than 2 m up. |
+| One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
+| Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
+| Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
+
+His glove fingers point up from 0.95 m and down below it. The step across is
+at most 55 cm. A man still crossing at speed, or reaching wide, stays turned
+at most 50° from the ball and looks back at it.
+
+At any base a man taking a throw more than 25 cm off the bag keeps his
+throwing-side foot on it and steps at the throw with the other. His glove
+arm is straight once the throw is about 1.1 m out. For a throw above the
+shoulders he stays taller over a shorter step. When the ball comes in over
+the bag he sets the free foot back under himself instead. At first that is
+on the infield side, clear of the hitter's lane. He comes off the bag only
+when the recorded play moves him off it. The recorded play also decides
+where he stands and how fast he arrives, so a fielder who runs through a
+grounder in the replay still runs through it here.
 
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.

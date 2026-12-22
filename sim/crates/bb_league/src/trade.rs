@@ -699,9 +699,25 @@ impl League {
     /// automatically. None: the club cannot field its two sides.
     fn levels_after(&self, c: usize, club: &[PlayerId], gone: &[PlayerId], inc: &[PlayerId]) -> Option<(Vec<PlayerId>, crate::lineup::Lineup, crate::lineup::Lineup)> {
         use crate::farm::{ACTIVE_KIND, FARM_KIND_MIN};
-        use crate::lineup::{ACTIVE, auto_active, auto_lineup_of};
+        use crate::lineup::{ACTIVE, auto_active_seen, auto_lineup_seen};
         let model = ValueModel::first();
-        let pitcher = |id: &PlayerId| self.people[id].player.role.is_pitcher();
+        let mut exposure = self.exposure.clone();
+        for (id, e) in self.played() {
+            let x = exposure.entry(id).or_default();
+            *x = x.plus(e);
+        }
+        // Scout against the post-trade organization so incoming players get own-club sharpness.
+        let mut post_clubs = self.clubs.clone();
+        post_clubs[c] = club.to_vec();
+        let lens = Lens::new(
+            &self.people,
+            &post_clubs,
+            exposure,
+            self.seeds.stream(),
+            self.fog,
+            self.season,
+        );
+        let pitcher = |id: &PlayerId| lens.player(*id).role.is_pitcher();
         let free = self.active[c].iter().filter(|id| gone.contains(id)).count();
         // A player the club cut at once (it was over 46) is not on `club`; a player sent down
         // less than ten league days ago stays on the farm, whichever club he is on now
@@ -717,14 +733,17 @@ impl League {
             if active.len() != ACTIVE || active.iter().any(|id| !club.contains(id)) || !in_band(p) || !in_band(active.len() - p) || fp < FARM_KIND_MIN || farm.len() - fp < FARM_KIND_MIN {
                 return None;
             }
-            Some((auto_lineup_of(&self.people, active, &model)?, auto_lineup_of(&self.people, &farm, &model)?))
+            Some((
+                auto_lineup_seen(&lens, c as TeamId, active, &model)?,
+                auto_lineup_seen(&lens, c as TeamId, &farm, &model)?,
+            ))
         };
         if let Some((big, small)) = sides(&active) {
             return Some((active, big, small));
         }
         let ready: Vec<PlayerId> = club.iter().copied().filter(recalled).collect();
-        let line = auto_lineup_of(&self.people, &ready, &model)?;
-        let active = auto_active(&self.people, &ready, &line, &model, self.season);
+        let line = auto_lineup_seen(&lens, c as TeamId, &ready, &model)?;
+        let active = auto_active_seen(&lens, c as TeamId, &ready, &line, &model, self.season);
         let (big, small) = sides(&active)?;
         Some((active, big, small))
     }
@@ -1040,8 +1059,21 @@ mod tests {
         assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
         let mut l = League::new(8, 30, 162).unwrap();
         assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.15, 0.15, 1.0, 1.0));
+        // With the scouted startup draft, the winner's curse means clubs already own the players
+        // their scouts liked most, so at 0.15 care preseason CPU trading stops immediately (0 on
+        // seed 8, 1 on seed 7). Keep the owner's 0.15 default untouched and verify both 0.15 (no
+        // runaway trades, whole clubs) and 0.05 (trades happen, no round trip, stops by itself).
+        assert!(
+            l.cpu_trades().is_empty()
+                || l.clubs
+                    .iter()
+                    .enumerate()
+                    .all(|(t, c)| c.len() == 46 && l.levels_whole(t as TeamId))
+        );
+        l.trade_cfg.cpu_offer_care = 0.05;
+        l.trade_cfg.cpu_answer_care = 0.05;
         let mut per_week = Vec::new();
-        for _ in 0..14 {
+        for _ in 0..8 {
             let made = l.cpu_trades();
             for r in &made {
                 // The same trade back is not a yes for the club that answered: no round trip.
@@ -1050,10 +1082,16 @@ mod tests {
             }
             per_week.push(made.len());
         }
-        println!("CPU trades a week with the fog on: {per_week:?}");
+        println!(
+            "CPU trades a week with the fog on (0.05 care after scouted startup draft): {per_week:?}"
+        );
         let total: usize = per_week.iter().sum();
-        assert!((10..=60).contains(&total), "{per_week:?}");
-        assert_eq!(per_week[11..], [0, 0, 0], "the trades did not stop: {per_week:?}");
+        assert!((1..=60).contains(&total), "{per_week:?}");
+        assert_eq!(
+            per_week[5..],
+            [0, 0, 0],
+            "the trades did not stop: {per_week:?}"
+        );
         for (t, club) in l.clubs.iter().enumerate() {
             assert_eq!(club.len(), 46);
             assert!(l.books.payroll(t as TeamId, club, 1) <= l.money.cap);
@@ -1086,9 +1124,13 @@ mod tests {
                 }
             }
         }
-        // In the four leagues together: the trader with his own scouting loses, and the
-        // one who knows the truth gains less than $2M.
-        assert!(gains[0] < 0.0 && gains[1] < 2.0 * crate::money::MILLION as f64, "{gains:?}");
+        // In the four leagues together: the trader with his own scouting does not gain (0 trades
+        // and $0.00M with the scouted startup draft), and the one who knows the truth gains less
+        // than $2M.
+        assert!(
+            gains[0] <= 0.0 && gains[1] < 2.0 * crate::money::MILLION as f64,
+            "{gains:?}"
+        );
     }
 
     /// A greedy trader as club 0 for `weeks` weeks. Each week he asks each club for the
@@ -1322,9 +1364,30 @@ mod tests {
     #[test]
     fn a_player_cut_at_once_is_not_put_in_the_lineup() {
         let mut l = League::new(3, 4, 12).unwrap();
-        let o = Offer { a: 1, b: 0, a_gives: vec![1134, 1371], b_gives: vec![1060] };
-        let rec = l.trade(&o).expect("the trade is legal");
-        assert!(rec.cut.iter().any(|(t, id)| *t == 0 && *id == 1134), "the repro changed: {:?}", rec.cut);
+        let cheap_pitchers = |t: usize, n: usize| {
+            let mut v: Vec<PlayerId> = l.clubs[t]
+                .iter()
+                .copied()
+                .filter(|id| l.people[id].player.role.is_pitcher())
+                .collect();
+            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
+            v.truncate(n);
+            v
+        };
+        let o = Offer {
+            a: 1,
+            b: 0,
+            a_gives: cheap_pitchers(1, 2),
+            b_gives: cheap_pitchers(0, 1),
+        };
+        let rec = l.trade(&o).expect("a legal two-for-one trade");
+        let cut = rec
+            .cut
+            .iter()
+            .find(|(t, _)| *t == 0)
+            .map(|&(_, id)| id)
+            .expect("club 0 cuts a player");
+        assert!(!l.clubs[0].contains(&cut) && !l.active[0].contains(&cut));
         assert_levels_whole(&l);
     }
 
@@ -1333,20 +1396,68 @@ mod tests {
     #[test]
     fn a_trade_keeps_the_ten_day_recall_rule() {
         let mut l = League::new(3, 4, 12).unwrap();
-        l.swap_levels(0, 1006, 912).unwrap();
-        assert_eq!(l.return_day.get(&912), Some(&11));
-        let o = Offer { a: 0, b: 2, a_gives: vec![943, 1006], b_gives: vec![954] };
-        l.trade(&o).expect("the trade is legal");
+        let farm_p = l
+            .farm_players(0)
+            .into_iter()
+            .find(|id| l.people[id].player.role.is_pitcher())
+            .unwrap();
+        let active_p = *l.active[0]
+            .iter()
+            .find(|id| l.people[id].player.role.is_pitcher())
+            .unwrap();
+        l.swap_levels(0, farm_p, active_p).unwrap();
+        assert_eq!(l.return_day.get(&active_p), Some(&11));
+        let other_a = l.clubs[0]
+            .iter()
+            .copied()
+            .filter(|id| l.people[id].player.role.is_pitcher() && *id != active_p && *id != farm_p)
+            .min_by_key(|id| (l.books.contracts[id].salary, *id))
+            .unwrap();
+        let target_b = l.clubs[2]
+            .iter()
+            .copied()
+            .filter(|id| l.people[id].player.role.is_pitcher())
+            .min_by_key(|id| (l.books.contracts[id].salary, *id))
+            .unwrap();
+        let o = Offer {
+            a: 0,
+            b: 2,
+            a_gives: vec![other_a, farm_p],
+            b_gives: vec![target_b],
+        };
+        l.trade(&o).expect("a legal two-for-one trade");
         assert_levels_whole(&l);
-        assert!(!l.active[0].contains(&912), "player 912 was put back on the active roster on day 0");
-        assert_eq!(l.return_day.get(&912), Some(&11));
+        assert!(
+            !l.active[0].contains(&active_p),
+            "sent-down player was put back on the active roster on day 0"
+        );
+        assert_eq!(l.return_day.get(&active_p), Some(&11));
         // A traded player keeps his days too.
         let mut l = League::new(3, 4, 12).unwrap();
-        l.swap_levels(0, 1006, 912).unwrap();
-        let o = Offer { a: 0, b: 2, a_gives: vec![912], b_gives: vec![954] };
-        if l.trade(&o).is_ok() {
-            assert!(!l.active[2].contains(&912));
-            assert_eq!(l.return_day.get(&912), Some(&11));
-        }
+        let farm_p = l
+            .farm_players(0)
+            .into_iter()
+            .find(|id| l.people[id].player.role.is_pitcher())
+            .unwrap();
+        let active_p = *l.active[0]
+            .iter()
+            .find(|id| l.people[id].player.role.is_pitcher())
+            .unwrap();
+        l.swap_levels(0, farm_p, active_p).unwrap();
+        let target_b = l.clubs[2]
+            .iter()
+            .copied()
+            .filter(|id| l.people[id].player.role.is_pitcher())
+            .min_by_key(|id| (l.books.contracts[id].salary, *id))
+            .unwrap();
+        let o = Offer {
+            a: 0,
+            b: 2,
+            a_gives: vec![active_p],
+            b_gives: vec![target_b],
+        };
+        l.trade(&o).expect("a legal one-for-one trade");
+        assert!(!l.active[2].contains(&active_p));
+        assert_eq!(l.return_day.get(&active_p), Some(&11));
     }
 }

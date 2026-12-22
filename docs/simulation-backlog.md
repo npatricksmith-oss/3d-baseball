@@ -15,7 +15,7 @@ Check the code again before starting one.
 - [ ] [#338](https://github.com/npatricksmith-oss/3d-baseball/issues/338) Backlog: R8: Check Savant spin_axis and pfx_x signs on real right- and left-handed… (`later`, `sim`)
 - [ ] [#339](https://github.com/npatricksmith-oss/3d-baseball/issues/339) Backlog: R9: Source angular perception error, velocity Weber fraction and the near-plate… (`later`, `sim`)
 - [ ] [#340](https://github.com/npatricksmith-oss/3d-baseball/issues/340) Backlog: R10: Refresh the calibration spec’s league reference values against the latest… (`later`, `sim`)
-- [ ] [#341](https://github.com/npatricksmith-oss/3d-baseball/issues/341) Backlog: R11: Audit OBR citations and interpretations, including three-batter minimum at… (`later`, `sim`)
+- [ ] [#341](https://github.com/npatricksmith-oss/3d-baseball/issues/341) Backlog: R11: Audit OBR citations and interpretations… (`5.06`/`5.07(e)` verified verbatim and `gameflow-010` walk-off fix + `7.01(e)(3)` updates landed; `5.05`, `5.08`, `5.10`, `7.01`, `9.06(f)–(g)` await 2026 PDF extracts — see [rules-spec.md §16](rules-spec.md#16-r11-obr-citation-audit-2026-12-22)) (`later`, `sim`)
 - [ ] [#342](https://github.com/npatricksmith-oss/3d-baseball/issues/342) Backlog: Compare the flight coefficients to the current Trajectory Calculator spreadsheet… (`later`, `sim`)
 - [ ] [#343](https://github.com/npatricksmith-oss/3d-baseball/issues/343) Backlog: Source the wood-bat COR by contact station and impact speed, baseball inertia… (`later`, `sim`)
 - [ ] [#344](https://github.com/npatricksmith-oss/3d-baseball/issues/344) Backlog: Validate the existing A10 undercut spin sweep against published measurements over… (`later`, `sim`)

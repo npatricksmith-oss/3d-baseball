@@ -50,9 +50,24 @@ impl Sim<'_> {
     /// `None` when no part of it is low enough to dive for, and fast enough not to be walked up
     /// to, in the infield.
     pub(super) fn pass_by(&self, i: usize, path: &BallPath) -> Option<Pass> {
-        const STEP: f64 = 0.03;
         let (fd, start) = self.planning_state(i);
-        let since = fd.must_dive_since.min(start);
+        self.pass_from(&fd, start, fd.must_dive_since.min(start), path)
+    }
+
+    /// [`Self::pass_by`] as a teammate judges it, on the teammate's read `pred`: from `j`'s
+    /// visible position and velocity, at his known speed, laying out from now on or once his
+    /// known reaction time is over (as [`Self::seen_intercept`]). When `j` himself knew that he
+    /// must dive is his own affair and is not used.
+    fn seen_pass(&self, j: usize, pred: &BallPath) -> Option<Pass> {
+        let fd = &self.f[j];
+        let start = self.t.max(self.inp.t_contact + fd.a.reaction);
+        self.pass_from(fd, start, start, pred)
+    }
+
+    /// [`Self::pass_by`] for a body in state `fd` that can start at `start` and lays out from
+    /// `since` on.
+    fn pass_from(&self, fd: &Fielder, start: f64, since: f64, path: &BallPath) -> Option<Pass> {
+        const STEP: f64 = 0.03;
         let mut best: Option<Pass> = None;
         let mut t = start + DT;
         while t <= path.t_end() {
@@ -62,7 +77,7 @@ impl Sim<'_> {
             }
             if b.z <= DIVE_MAX_Z && beyond_reach_over_wall(self.inp.field, b) <= 0.0 {
                 let reach = REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
-                let short = run_gap(self.inp.field, &fd, b, t - start, reach);
+                let short = run_gap(self.inp.field, fd, b, t - start, reach);
                 if best.is_none_or(|p| short < p.short) {
                     best = Some(Pass {
                         t,
@@ -81,7 +96,8 @@ impl Sim<'_> {
     /// might get his glove to it as it passes. He leaves it to an
     /// infielder who by his own estimate fields it in the infield (and is not known to be on
     /// another job). With a force still to be made at second, the middle infielder with the
-    /// worse chance leaves it to his partner and has the bag.
+    /// worse chance leaves it to his partner and has the bag: he judges the two of them alike,
+    /// by what can be seen of each.
     pub(super) fn long_shot(&self, i: usize) -> Option<Pass> {
         #[cfg(test)]
         if tests::NO_KEEP_AFTER.with(|c| c.get()) {
@@ -106,10 +122,10 @@ impl Sim<'_> {
             return None;
         }
         if (i == 3 || i == 5) && self.force_pending_at_second() && free(8 - i) {
-            let theirs = self.pass_by(8 - i, pred);
+            let mine = self.seen_pass(i, pred).map_or(f64::INFINITY, |p| p.short);
+            let theirs = self.seen_pass(8 - i, pred);
             if theirs.is_some_and(|p| {
-                p.might_get(self.t)
-                    && (p.short < pass.short || (p.short == pass.short && 8 - i < i))
+                p.might_get(self.t) && (p.short < mine || (p.short == mine && 8 - i < i))
             }) {
                 return None;
             }

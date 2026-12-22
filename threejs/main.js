@@ -9,6 +9,7 @@ import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
 import { managerMoment, managerPanel, nextWait } from './manager.js'
+import { catcherDone } from './catcher.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
@@ -385,7 +386,8 @@ async function start(initial = null) {
     sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
-    maxTime = sideChange ? play.duration + sideChange.duration : play.duration
+    maxTime = sideChange ? play.duration + sideChange.duration
+      : Math.max(play.duration, catcherDone(play, info.events[0]))
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
@@ -420,7 +422,9 @@ async function start(initial = null) {
       if (inning) {
         const index = list.selectedIndex
         if (atLiveEnd()) {
-          if (elapsed >= play.duration + nextWait(play)) nextLivePitch()
+          // One slow frame may reach the end of the play and of the wait after it.
+          seen = Math.max(seen, t)
+          if (elapsed >= play.duration + nextWait(play) && !(manager.stops() && openManager())) nextLivePitch()
         } else if (sideChange) {
           if (elapsed >= maxTime) jump(index + 1)
         } else {

@@ -2,6 +2,7 @@ import { catcherQuiet, playerPose } from './defense.js'
 import { fieldPlays } from './replay-fixtures.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
+import { STRIKE_ZONE } from './strike-zone.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { stealSlide } from './field-slide.js'
@@ -503,7 +504,10 @@ checkPlays('catchers shift over planted feet and set the mitt before release',
     const pitch = ballAt(play.ball, at)
     const mitt = set.arms[set.gloveArm].hand
     if (Math.abs(pitch.x) > 0.12) assert.ok(mitt.x * Math.sign(pitch.x) > 0.04)
-    if (pitch.z < 0.8) assert.ok(mitt.z < set.neck.z - 0.12)
+    // The target is inside the strike zone, below his chin.
+    assert.ok(mitt.z > STRIKE_ZONE.bottom && mitt.z < STRIKE_ZONE.top)
+    assert.ok(Math.abs(mitt.x) < STRIKE_ZONE.halfWidth)
+    assert.ok(mitt.z < set.neck.z - 0.05)
     assert.deepEqual(pose(-0.12), set)
   })
 

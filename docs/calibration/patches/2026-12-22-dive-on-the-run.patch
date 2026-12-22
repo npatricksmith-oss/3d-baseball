@@ -1,0 +1,217 @@
+diff --git a/sim/crates/bb_game/src/live.rs b/sim/crates/bb_game/src/live.rs
+index e64f23e..6fa3034 100644
+--- a/sim/crates/bb_game/src/live.rs
++++ b/sim/crates/bb_game/src/live.rs
+@@ -21,6 +21,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
+ pub mod choice_trace;
+ pub mod runner_trace;
+ mod holder;
++mod dive_reach;
+ mod keep_after;
+ mod pivot_slide;
+ pub use pivot_slide::PivotSlide;
+@@ -339,13 +340,14 @@ fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
+ /// him to run `typical` m toward it, with doubts `toward` and `side` as in [`reach_chance`]
+ /// (agent-models §6.3, "His doubts"). Within his reach he takes it; past that, on a ball low
+ /// enough to dive for (`low`, at most [`DIVE_MAX_Z`]), a dive gets the glove [`DIVE`] farther,
+-/// and the runner expects it to come up with the ball `RUNNER_DIVE_CATCH_P` of the time.
++/// and the runner expects it to come up with the ball `RUNNER_DIVE_CATCH_P` of the time. The
++/// dive takes the place of his run over that last half second (`dive_reach`).
+ fn runner_reach_chance(typical: f64, d: f64, toward: f64, side: f64, low: bool) -> f64 {
+     let standing = reach_chance(REACH + typical, d, toward, side);
+     if !low {
+         return standing;
+     }
+-    let diving = reach_chance(REACH + DIVE + typical, d, toward, side);
++    let diving = reach_chance(REACH + DIVE.max(typical), d, toward, side);
+     standing + RUNNER_DIVE_CATCH_P * (diving - standing).max(0.0)
+ }
+ 
+@@ -6274,7 +6276,13 @@ impl<'a> Sim<'a> {
+         // The wall he must slow for is part of the plan (Gemini play-area recheck P2-1).
+         let gap = |t: f64, b: Vec3| run_gap(self.inp.field, fd, b, (t - start - wall_delay(self.inp.field, fd, b, REACH * 0.7)).max(0.0), REACH * 0.7);
+         // The dive's extra reach over the standing plan.
++        // (The most it can be, from a stand: running, the dive takes the place of his last
++        // steps, `dive_reach::planned_gap`.)
+         let dive_extra = REACH + 0.6 * DIVE - REACH * 0.7;
++        let dive_gap = |t: f64, b: Vec3| {
++            let run_s = t - start - wall_delay(self.inp.field, fd, b, REACH * 0.7);
++            dive_reach::planned_gap(self.inp.field, fd, b, run_s, 0.6 * DIVE_LUNGE_S)
++        };
+         const STEP: f64 = 0.12;
+         const SUB: u32 = 6;
+         let mut t = self.t + 0.05;
+@@ -6336,7 +6344,7 @@ impl<'a> Sim<'a> {
+                     }
+                     high = high.or(here);
+                 }
+-                if dive.is_none() && b.z <= DIVE_MAX_Z && g - dive_extra <= 0.0 {
++                if dive.is_none() && b.z <= DIVE_MAX_Z && dive_gap(t, b) <= 0.0 {
+                     dive = here;
+                 }
+             }
+@@ -9385,19 +9393,20 @@ impl<'a> Sim<'a> {
+             // passes closest, as standing. Only a chaser, only a batted or loose ball, and
+             // nobody lunges at a slow or resting ball: they walk up and field it.
+             let can_go = |t: f64| t.max(self.inp.t_contact + if i == 0 { PITCHER_RECOVER_S } else { fd.a.reaction });
+-            let ext_at = |t: f64| DIVE * ((t - can_go(fd.must_dive_since)) / DIVE_LUNGE_S).clamp(0.0, 1.0);
+-            let how = |t: f64, h: f64, p: Vec3, zmax: f64| {
++            // `to`: the ball from his body, on the ground; `vel`: how he runs then.
++            let how = |t: f64, to: Vec3, vel: Vec3, p: Vec3, zmax: f64| {
++                let h = m::hypot(to.x, to.y);
+                 if p.z < 0.0 {
+                     None
+                 } else if h <= REACH + STRETCH && p.z <= zmax {
+                     Some(false)
+-                } else if h <= REACH + ext_at(t) && p.z <= DIVE_MAX_Z {
++                } else if p.z <= DIVE_MAX_Z && dive_reach::reaches(to, vel, t - can_go(fd.must_dive_since)) {
+                     Some(true)
+                 } else {
+                     None
+                 }
+             };
+-            let extending = if !standing && !down && receiver.is_none() && fd.role == Role::Chase && bv.norm() > LUNGE_MIN_MPS { how(self.t, horiz, b, zmax) } else { None };
++            let extending = if !standing && !down && receiver.is_none() && fd.role == Role::Chase && bv.norm() > LUNGE_MIN_MPS { how(self.t, b - fd.pos, fd.vel, b, zmax) } else { None };
+             if let Some(dive) = extending {
+                 // An outfielder weighs a dive first: a ball that gets by him rolls to the
+                 // wall. He knows his own hands, and judges the ball by his own read of it
+@@ -9425,10 +9434,10 @@ impl<'a> Sim<'a> {
+                     Ball::Free { path, .. } => path.bounces.iter().any(|x| within(x.0)) || path.walls.iter().any(|x| within(x.0)) || path.t_end() <= t1,
+                     _ => true,
+                 };
+-                let (pn, _) = fielder_step(fd, self.t, self.inp.t_contact);
++                let (pn, vn) = fielder_step(fd, self.t, self.inp.t_contact);
+                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
+                 // Closer next tick, and still his to go for then: wait for it.
+-                if !boundary && hn < horiz && how(t1, hn, bn, zmax_at(bn)).is_some() {
++                if !boundary && hn < horiz && how(t1, bn - pn, vn, bn, zmax_at(bn)).is_some() {
+                     continue;
+                 }
+                 // A stretch must gain him something too: not for a ball he can pick up on
+@@ -9625,9 +9634,9 @@ impl<'a> Sim<'a> {
+         let field = self.inp.field;
+         let (stand, dive) = self.intercept_scan(i, p);
+         // His own path ahead as his movement runs it, against the ball by his read: (t, where
+-        // he is, the ball, its velocity), while the ball is within [`DIVE_READ_M`] of him or
++        // he is, the ball, its velocity, his own), while the ball is within [`DIVE_READ_M`] of him or
+         // still coming closer.
+-        let mut ahead: Vec<(f64, Vec3, Vec3, Vec3)> = Vec::new();
++        let mut ahead: Vec<(f64, Vec3, Vec3, Vec3, Vec3)> = Vec::new();
+         {
+             let mut body = fd.clone();
+             let (mut t, mut prev) = (self.t, f64::INFINITY);
+@@ -9637,13 +9646,13 @@ impl<'a> Sim<'a> {
+                 if h > DIVE_READ_M && h > prev {
+                     break;
+                 }
+-                ahead.push((t, body.pos, b, v));
++                ahead.push((t, body.pos, b, v, body.vel));
+                 prev = h;
+                 (body.pos, body.vel) = fielder_step(&body, t, self.inp.t_contact);
+                 t += DT;
+             }
+         }
+-        let h_of = |e: &(f64, Vec3, Vec3, Vec3)| m::hypot(e.2.x - e.1.x, e.2.y - e.1.y);
++        let h_of = |e: &(f64, Vec3, Vec3, Vec3, Vec3)| m::hypot(e.2.x - e.1.x, e.2.y - e.1.y);
+         // Still up, and his read has it pass within the capture's envelope before it comes
+         // down: a dive for a catch in the air (second review P2-1). Only a dive he can make
+         // nowhere but after the bounce (a short hop) is a dive at a ball on the ground.
+@@ -9652,7 +9661,7 @@ impl<'a> Sim<'a> {
+         let off_wall = matches!(&self.ball, Ball::Free { path, .. } if path.walls.first().is_some_and(|w| w.0 <= self.t));
+         if self.ball_still_up() && !off_wall {
+             let fb = p.first_bounce().map_or(f64::INFINITY, |x| x.0).min(p.walls.first().map_or(f64::INFINITY, |w| w.0));
+-            if ahead.iter().any(|e| e.0 < fb && e.2.z <= DIVE_MAX_Z && h_of(e) <= REACH + DIVE) {
++            if ahead.iter().any(|e| e.0 < fb && e.2.z <= DIVE_MAX_Z && dive_reach::reaches(e.2 - e.1, e.4, DIVE_LUNGE_S)) {
+                 return self.dive_gains(i, DIVE_GETUP_S);
+             }
+         }
+@@ -9662,9 +9671,8 @@ impl<'a> Sim<'a> {
+         // counts it) while the ball is fast enough to lunge at ([`LUNGE_MIN_MPS`]), low enough
+         // and not past a wall; each from where he will be then.
+         let since = fd.must_dive_since.min(self.t).max(self.inp.t_contact + if i == 0 { PITCHER_RECOVER_S } else { fd.a.reaction });
+-        let reach_at = |t: f64| REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
+         // The first approach within reach, at its closest (where the capture lays out).
+-        let can = |e: &(f64, Vec3, Vec3, Vec3)| e.3.norm() > LUNGE_MIN_MPS && e.2.z <= DIVE_MAX_Z && beyond_reach_over_wall(field, e.2) <= 0.0 && h_of(e) <= reach_at(e.0);
++        let can = |e: &(f64, Vec3, Vec3, Vec3, Vec3)| e.3.norm() > LUNGE_MIN_MPS && e.2.z <= DIVE_MAX_Z && beyond_reach_over_wall(field, e.2) <= 0.0 && dive_reach::reaches(e.2 - e.1, e.4, e.0 - since);
+         let pass = ahead.iter().position(can).map(|k0| {
+             let mut k = k0;
+             while k + 1 < ahead.len() && can(&ahead[k + 1]) && h_of(&ahead[k + 1]) < h_of(&ahead[k]) {
+diff --git a/sim/crates/bb_game/src/live/dive_reach.rs b/sim/crates/bb_game/src/live/dive_reach.rs
+new file mode 100644
+index 0000000..542d60a
+--- /dev/null
++++ b/sim/crates/bb_game/src/live/dive_reach.rs
+@@ -0,0 +1,58 @@
++//! How far a dive gets the glove of a man who may be running (agent-models §5.3;
++//! docs/calibration/2026-12-22-dive-on-the-run.md).
++//!
++//! From a set stance the push of a dive carries his body `DIVE` in `DIVE_LUNGE_S`, any way he
++//! likes. A man running that way already goes faster than the push would send him, so laying out
++//! ahead of him adds nothing to his run but his arm: head-first sliders' hands are 0.96 m ahead
++//! of their centre of mass, which goes slower than when they run through (7.63 against 8.42 m/s;
++//! Ficklin, Dapena & Brunfeldt 2016, J Sport Health Sci 5:361, Table 1). To the side he can
++//! still push off.
++use super::*;
++
++/// How fast the push of a dive from a stand carries the body, m/s.
++const PUSH_MPS: f64 = DIVE / DIVE_LUNGE_S;
++/// How fast a running man's push carries him across his run, m/s [E, sourced], at
++/// [`SIDE_PUSH_RUN_MPS`]: eight international rugby players side-stepping in reaction to a
++/// defender left the ground at 2.13 ± 0.47 m/s sideways, having come in at 5.25 ± 0.52 m/s
++/// (Wheeler & Sayers 2010, J Sports Sci Med 9:445, Table 2). A side-step, not a dive.
++const SIDE_PUSH_MPS: f64 = 2.13;
++const SIDE_PUSH_RUN_MPS: f64 = 5.25;
++
++/// Where a dive begun `lunge_s` ago has his body, against where running on would have it, m on
++/// the ground: as near `to` (the ball from his body) as the push allows a man running at `vel`.
++fn layout(to: Vec3, vel: Vec3, lunge_s: f64) -> Vec3 {
++    let s = lunge_s.clamp(0.0, DIVE_LUNGE_S);
++    let to = Vec3::new(to.x, to.y, 0.0);
++    let v = m::hypot(vel.x, vel.y);
++    let side = PUSH_MPS + (SIDE_PUSH_MPS - PUSH_MPS) * (v / SIDE_PUSH_RUN_MPS).min(1.0);
++    let most = side * s;
++    let e = to * (most / to.norm().max(1e-9)).min(1.0);
++    if v < 1e-6 {
++        return e;
++    }
++    let u = Vec3::new(vel.x / v, vel.y / v, 0.0);
++    let ahead = ((PUSH_MPS - v) * s).clamp(0.0, most);
++    if e.dot(u) <= ahead {
++        return e;
++    }
++    // As far ahead as the push adds to his run, and the rest of it across.
++    let across = to - u * to.dot(u);
++    let wide = m::sqrt((most * most - ahead * ahead).max(0.0));
++    u * ahead + across * (wide / across.norm().max(1e-9)).min(1.0)
++}
++
++/// Whether a dive he has had `lunge_s` for gets his glove to a ball `to` from his body.
++pub(super) fn reaches(to: Vec3, vel: Vec3, lunge_s: f64) -> bool {
++    let left = Vec3::new(to.x, to.y, 0.0) - layout(to, vel, lunge_s);
++    left.norm() <= REACH
++}
++
++/// How far short of a ball at `goal` his glove is, m (≤ 0: he gets there), `t` seconds from now,
++/// if he runs at it and takes the last `lunge_s` of that time for a dive or runs all the way,
++/// whichever gets him nearer.
++pub(super) fn planned_gap(field: &Field, fd: &Fielder, goal: Vec3, t: f64, lunge_s: f64) -> f64 {
++    let t = t.max(0.0);
++    let s = lunge_s.min(t);
++    let running = run_gap(field, fd, goal, t, REACH);
++    running.min(run_gap(field, fd, goal, t - s, REACH + PUSH_MPS * s))
++}
+diff --git a/sim/crates/bb_game/src/live/keep_after.rs b/sim/crates/bb_game/src/live/keep_after.rs
+index 1be74e9..29b3681 100644
+--- a/sim/crates/bb_game/src/live/keep_after.rs
++++ b/sim/crates/bb_game/src/live/keep_after.rs
+@@ -61,8 +61,8 @@ impl Sim<'_> {
+                 break;
+             }
+             if b.z <= DIVE_MAX_Z && beyond_reach_over_wall(self.inp.field, b) <= 0.0 {
+-                let reach = REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
+-                let short = run_gap(self.inp.field, &fd, b, t - start, reach);
++                let lunge_s = (t - since).clamp(0.0, DIVE_LUNGE_S);
++                let short = dive_reach::planned_gap(self.inp.field, &fd, b, t - start, lunge_s);
+                 if best.is_none_or(|p| short < p.short) {
+                     best = Some(Pass {
+                         t,

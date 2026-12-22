@@ -2,6 +2,12 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #603 · Automatic lineups, active 26-man rosters, farm lineups, batting-order splits, and the startup draft now use each club's scouting reports when scouting fog is on, with Easy, Normal, and Hard difficulty presets scaling scouting accuracy.
+- 2026-12-22 · #626 · A middle infielder now judges whether his partner can reach a ball only by what he can see, and a study of how far infielders dive on the run was added with no change to that reach.
+- 2026-12-22 · #617 · Change your fielders, get automatic stops and bench coach advice, or let the computer manage for a time in a practice game.
+- 2026-12-22 · #616 · Audited the Official Baseball Rules references for throw awards, infielders, and walk-offs, and ended walk-off games immediately once the final forced runner reaches base.
+- 2026-12-22 · #608 · Catchers now sit in a low or one-knee stance, hide the throwing hand, shift or step to wide pitches, block balls in the dirt and frame borderline pitches with a quiet, still mitt.
+- 2026-12-22 · #607 · Fielders now face the ball and catch routine flies and throws with two hands, fingers up above the waist and down below it, and infielders stretch from the bag for throws.
 - 2026-12-22 · #621 · League Hub tables in Stats, Standings (now including Win% and Diff), and History can now be sorted by clicking column headers, exported safely to CSV, and clicked to open a public player card.
 - 2026-12-22 · #604 · League Hub now has a News tab that filters stories by club, division, or league and a History tab showing transactions, champions, awards, records, current leaders, and the Hall of Fame.
 - 2026-12-22 · #601 · With runners on base, the pitcher now stands upright while he looks in for the sign, then comes set and stops before he lifts his leg.
