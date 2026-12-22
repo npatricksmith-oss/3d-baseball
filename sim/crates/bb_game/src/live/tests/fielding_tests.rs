@@ -469,3 +469,115 @@ fn relay_lead_accounts_for_wind_and_wet_stopping_distance() {
     assert!(lead(0.0, false, 3.0).abs() < 1e-8);
     assert!(lead(0.0, true, 3.0) > 1.0);
 }
+
+// The path past the fence is for the picture only. Exercise both calls through
+// the live rules engine, using crossing times independent of the tick clock.
+#[test]
+fn dead_ball_cut_at_the_fence_after_a_bounce() {
+    let mut fx = fixture(&[]);
+    fx.field.fence_heights = [1.2; 3];
+    let mut inp = input(
+        &fx,
+        vec![RunnerIn {
+            id: fx.st.batter,
+            base: 0,
+            speed: 8.2,
+            tau_s: bb_agents::running::LEAGUE_TAU_S,
+        }],
+    );
+    inp.record = true;
+    let mut checked = 0;
+    for speed in 35..=50 {
+        // A steep descent just short of the wall, already fair.
+        let state = BallState {
+            r: Vec3::new(0.0, fx.field.fence_cf - 12.0, 2.0),
+            v: Vec3::new(0.0, f64::from(speed), -30.0),
+            w: Vec3::ZERO,
+        };
+        let path = batted_path(&fx.env, &fx.field, state, 2.0, |_, _| (0.0, 0.0));
+        if path.bounces.is_empty() || !matches!(path.end(), SegmentEnd::OverFence { .. }) {
+            continue;
+        }
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let exit = path.t_end();
+        let point = path.at(exit).0;
+        sim.ball = Ball::Free {
+            path,
+            next_touch: 0,
+            next_wall: 0,
+            settled_sent: false,
+        };
+        sim.t = exit - 1e-5;
+        sim.ball_facts();
+        assert!(!sim.done);
+        sim.t += DT;
+        sim.ball_facts();
+        check_dead_cut(&sim, exit, point, bb_rules::DeadBall::GroundRuleDouble);
+        assert!(sim.out.beyond.is_some());
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+fn check_dead_cut(sim: &Sim<'_>, exit: f64, point: Vec3, reason: bb_rules::DeadBall) {
+    assert!(sim.done);
+    let calls: Vec<_> = sim
+        .out
+        .events
+        .iter()
+        .filter(|e| matches!(e, Event::BallDead { .. }))
+        .collect();
+    assert_eq!(calls, [&Event::BallDead { reason }]);
+    let mut crosses = 0;
+    for f in &sim.out.facts {
+        if let Input::BallTouched {
+            t,
+            what: Touch::OutOfPlay { x, y, z, .. },
+        } = *f
+        {
+            assert!((t - exit).abs() < 1e-8);
+            assert!((Vec3::new(x, y, z) - point).norm() < 1e-5);
+            crosses += 1;
+        }
+    }
+    assert_eq!(crosses, 1);
+}
+
+#[test]
+fn dead_ball_cut_on_throws_into_the_seats() {
+    let fx = fixture(&[(2, 1)]);
+    for side in [-1.0, 1.0] {
+        for rise in [3.0, 4.0, 5.0] {
+            let mut sim = fielded_by_ss(&fx);
+            let fielder = sim.f[5].id;
+            sim.emit(Input::BallReleasedFromGlove {
+                t: sim.t,
+                fielder,
+                kind: ReleaseKind::Throw,
+                infielder: true,
+            });
+            let state = BallState {
+                r: Vec3::new(side * 15.0, 25.0, 2.5),
+                v: Vec3::new(side, -1.0, 0.0).normalized() * 30.0 + Vec3::new(0.0, 0.0, rise),
+                w: Vec3::ZERO,
+            };
+            sim.launch_throw(state, Vec3::new(side * 40.0, 0.0, 0.0), 1, 2, false);
+            let Ball::Thrown { path, .. } = &sim.ball else {
+                panic!("expected a throw")
+            };
+            let k = *path.last();
+            assert_eq!(path.stop, Some(1));
+            sim.t = k.t - 1e-5;
+            sim.update_thrown();
+            assert!(!sim.done);
+            sim.t += DT;
+            sim.update_thrown();
+            check_dead_cut(&sim, k.t, k.s.r, bb_rules::DeadBall::OutOfPlay);
+            let Ball::Free { path, .. } = &sim.ball else {
+                panic!("missing flight into seats")
+            };
+            assert!(path.t_end() > k.t);
+        }
+    }
+}

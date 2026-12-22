@@ -1087,3 +1087,10 @@ canvas, #scoreboard, #line-score, #runner-inset {
   text-align: right;
 }
 #scoreboard .team-score { margin-left: auto; }
+
+#volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
+#mute { min-width: 72px; }
+@media (max-width: 680px) {
+  .row:has(#volume) { flex-wrap: wrap; }
+  #volume { width: 55px; }
+}

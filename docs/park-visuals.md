@@ -233,3 +233,38 @@ end of the play or a later call. A seek restores the totals from completed
 pitches. Between official half-inning totals the viewer reads hits from the
 recorded scoring caption. Missing earlier hit totals display a dash.
 Highlight reels without pitch records show only the park name on the board.
+
+### Three.js spectators (December 2026)
+
+Attendance varies by game and park. A layer of spectators in the seating
+sections stands and raises arms as the play develops. Others walk along
+the concourse. The replay clock drives movement, so a pause freezes it
+and a rewind restores the same reaction. Contact, deep drives, calls
+and runs draw a response. A close late game amplifies decisive calls.
+The same reaction controls the [crowd sound](sound.md).
+
+### Three.js foul ground and center field (December 2026)
+
+A continuous walkway covers the space between the low wall and the seating
+rim on both lines. The former short cap near each pole left the rest of
+the wall looking like a line on grass. The rim follows the back of each
+pit. The roof covers the full 3.2 m depth to the rear wall and keeps the
+recorded front edge and top height. Trim follows the opening over the
+central stairs. Crossing the front still takes the ball out of play even
+at the stairs. The backstop net, posts, cable and top rail face the field
+so a camera behind the screen can see home clearly.
+
+The dark center-field screen rises 11 m and follows the fence. The stands
+recede behind both 7 m deep bullpens. Each has two lanes with a practice
+mound and plate 60 ft 6 in apart, grass, a padded edge and a bench.
+These fixtures sit outside the playing boundary. The flags stand behind
+the left bullpen and follow recorded wind. Irregular tree crowns and
+distant hills darken when the stadium lights come on.
+
+### Night contrast (December 2026)
+
+The six banks shine more brightly on the playing field and have a soft
+glow around the lamps. Two opposing banks still cast shadows. Beyond
+the seating rim, unlit ground covers the grass that extends outside the
+park. Hills and trees become silhouettes, and the sky, clouds and
+skyline darken. Switching back to Day restores the daytime materials.

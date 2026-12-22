@@ -372,7 +372,11 @@ export function pickupSteps(event, t, sample, split, base) {
       ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace ? 0.39 : 1))
       const out = across(hips).multiplyScalar(side)
       const edge = ankle.clone().sub(pelvis).dot(out)
-      const space = Math.max(0, 0.16 - edge) * lift
+      // A long outfield return turns the hips across the support
+      // leg. Carry the moving shoe a little wider through that turn.
+      // The arc goes to zero at both ends so neither print slides.
+      const lane = a.outfield && event.throwAt != null && b.land > event.at && a.off < event.throwAt ? 0.2 : 0.16
+      const space = Math.max(0, lane - edge) * lift
       ankle.addScaledVector(out, space)
       // A swinging shoe clears the dirt even from a crouch. Skimming
       // it along the ground at a run reads as sliding.

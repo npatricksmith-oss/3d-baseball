@@ -1,8 +1,10 @@
+import { penRecess, stadiumDetails } from './park-details.js'
+import { crowd } from './crowd.js'
 import * as T from 'three'
 
 // A subdued grandstand gives the running silhouettes a continuous
 // background. Rows, aisles, seats and spectators share one repeating map.
-function terraceMap(park) {
+function terraceMap(park, fraction) {
   const seats = new T.Color(park.wallColor ?? '#354e60').lerp(new T.Color('#54738a'), .32)
   const seat = seats.getStyle()
   const trim = seats.lerp(new T.Color('#e9f0f5'), .28).getStyle()
@@ -34,7 +36,7 @@ function terraceMap(park) {
       }
       rect(seat, x + 2, y, 28, 19)
       rect(trim, x + 3, y, 26, 3)
-      if (random() < 0.16) continue
+      if (random() > .76 * fraction) continue
       const cx = x + 16 + random() * 6 - 3
       const top = y - random() * 6
       const shirt = shirts[Math.floor(random() * shirts.length)]
@@ -337,28 +339,6 @@ function buildPoleClosures(park, outline) {
         f0,
       )
     }
-
-    // Close the foul-wall side strip cleanly behind the pole as a flat deck
-    // meeting the stand base wall so low 1.22 m foul walls leave no void or ramp.
-    const foulPanel = side < 0 ? park.foulWalls?.at(-1) : park.foulWalls?.[0]
-    if (foulPanel) {
-      const fx = side < 0 ? foulPanel.from[0] : foulPanel.to[0]
-      const fy = side < 0 ? foulPanel.from[1] : foulPanel.to[1]
-      const dir = new T.Vector2(fx - px, fy - py)
-      const take = Math.min(1, 3.0 / (dir.length() || 1))
-      const sPt = [px + dir.x * take, py + dir.y * take]
-      const sAway = new T.Vector2(sPt[0], sPt[1] - park.rubber).normalize()
-      const sRim = [sPt[0] + sAway.x * FENCE_SETBACK, sPt[1] + sAway.y * FENCE_SETBACK]
-      const hWall = Math.max(1.22, foulPanel.height || 1.22)
-      const a0 = new T.Vector3(startX, startY, hWall)
-      const a1 = new T.Vector3(sPt[0] + sAway.x * 0.14, sPt[1] + sAway.y * 0.14, hWall)
-      const b0 = new T.Vector3(rx, ry, hWall)
-      const b1 = new T.Vector3(sRim[0], sRim[1], hWall)
-      addQuad(capBuf, a0, a1, b1, b0)
-      addQuad(wallBuf, new T.Vector3(a0.x, a0.y, -0.05), new T.Vector3(a1.x, a1.y, -0.05), a1, a0)
-      addQuad(wallBuf, new T.Vector3(a1.x, a1.y, -0.05), new T.Vector3(b1.x, b1.y, -0.05), b1, a1)
-      addQuad(wallBuf, new T.Vector3(b0.x, b0.y, hWall), new T.Vector3(b1.x, b1.y, hWall), new T.Vector3(b1.x, b1.y, 2.44), new T.Vector3(b0.x, b0.y, 2.44))
-    }
   }
 
   group.add(new T.Mesh(makeMergedGeometry(wallBuf), wallMat))
@@ -557,7 +537,7 @@ function latticeMastGeometry(height, baseHalf = 1.15, topHalf = 0.42, bays = 9) 
   return makeMergedGeometry(buf)
 }
 
-export function stands(world, park) {
+export function stands(world, park, fraction = .85) {
   const positions = [],
     uv = [],
     indices = []
@@ -596,14 +576,16 @@ export function stands(world, park) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
-  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(park), alphaTest: 0.48 })))
+  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(park, fraction), alphaTest: 0.48 })))
 
   const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals)
   world.add(frontGroup, aisleGroup)
   world.add(buildPoleClosures(park, outline))
+  stadiumDetails(world, park, outline)
   const { roofGroup, pressGroup } = buildRoofAndPressBox(rim, normals, aisles, park)
   world.add(roofGroup, pressGroup)
   world.add(fieldLights(park))
+  return crowd(world, park, rim, fraction)
 }
 
 const LIGHT_BEARINGS_DEG = [-110, -46, -20, 20, 46, 110]
@@ -672,7 +654,25 @@ export function fieldLights(park, { lit = false } = {}) {
     emissiveIntensity: lit ? 0.8 : 0,
   })
 
+  // A small highlight around each bank makes it read as a light source
+  // even when the individual lamps are smaller than one screen pixel.
+  const pixels = new Uint8Array(64 * 64 * 4)
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const r = Math.hypot(x - 31.5, y - 31.5) / 32
+      const intensity = Math.max(0, 1 - r) ** 3
+      pixels.set([255, 255, 255, Math.round(224 * intensity)], (y * 64 + x) * 4)
+    }
+  }
+  const glow = new T.DataTexture(pixels, 64, 64)
+  glow.magFilter = T.LinearFilter
+  glow.needsUpdate = true
+  const halo = new T.SpriteMaterial({
+    map: glow, color: '#dae9ff', blending: T.AdditiveBlending, depthWrite: false, fog: false,
+  })
+  halo.visible = lit
   group.userData.illuminate = on => {
+    halo.visible = on
     lensMat.emissive.setHex(0xfff1d0)
     lensMat.emissiveIntensity = on ? 1.8 : 0
     beaconMat.emissive.setHex(0xff2a1f)
@@ -746,6 +746,11 @@ export function fieldLights(park, { lit = false } = {}) {
     const pitch = Math.atan2(pos.height, Math.max(pos.distance, 1))
     bank.rotation.x = -pitch
     tower.add(bank)
+    const glare = new T.Sprite(halo)
+    glare.name = 'floodlight-glow'
+    glare.position.y = .55
+    glare.scale.set(20, 13, 1)
+    bank.add(glare)
 
     const backing = new T.Mesh(backingGeom, darkMat)
     backing.position.y = -0.22
@@ -794,11 +799,8 @@ export function fieldLights(park, { lit = false } = {}) {
   return group
 }
 
-// Radial setbacks behind the playing-surface walls (drawn stands only; sim
-// foul-ground physics are unchanged). Real MLB parks seat fans right behind
-// the backstop (48-60 ft from plate) and directly behind the dugout roofs
-// (3.0 m deep in field.js; 3.4 m radial clears all 31 parks since min dot
-// with the outward dugout normal is 0.913 -> 3.10 m perpendicular).
+// Most offsets follow the seating bowl. Above the dugouts the rim
+// follows the actual rear wall so the roof meets it at both ends.
 export const BACKSTOP_SETBACK = 1.0
 export const DUGOUT_SETBACK = 3.4
 export const FENCE_SETBACK = 2.0
@@ -811,14 +813,18 @@ export function standOutline(park) {
     const walls = park.foulWalls
     const outline = [...park.fence, ...walls.map((panel) => panel.to)]
     return outline.map(([x, y], idx) => {
-      let setback = FENCE_SETBACK
+      let setback = FENCE_SETBACK + (idx < nFence ? penRecess([x, y]) : 0)
       if (idx >= nFence) {
         const wi = idx - nFence
         if (wi < walls.length - 1) {
           const prev = walls[wi]
           const next = walls[wi + 1]
-          if (prev.height === 0 || next.height === 0) setback = DUGOUT_SETBACK
-          else if (prev.height > 3.2 || next.height > 3.2) setback = BACKSTOP_SETBACK
+          if (prev.roof || next.roof) {
+            const { from, to } = prev.roof ? prev : next
+            const out = new T.Vector2(from[1] - to[1], to[0] - from[0]).setLength(DUGOUT_SETBACK)
+            return [x + out.x, y + out.y]
+          }
+          if (prev.height > 3.2 || next.height > 3.2) setback = BACKSTOP_SETBACK
         }
       }
       const offset = new T.Vector2(x, y - park.rubber).setLength(setback)

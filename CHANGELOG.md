@@ -2,6 +2,13 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #566 · Night games show a brighter playing field against darker surroundings.
+- 2026-12-22 · #561 · Boundary checks cover throws into the seats and balls that bounce over the outfield fence.
+- 2026-12-22 · #564 · Outfielders leave room between their cleats when turning to throw after a catch.
+- 2026-12-22 · #556 · The dugouts, foul lines and stadium fixtures look cleaner from broadcast and field-level views.
+- 2026-12-22 · #562 · Bounces, slides and impacts sound different across the field and match the timing of the play.
+- 2026-12-22 · #558 · Crowds move and cheer as the game unfolds, with attendance that varies between games.
+- 2026-12-22 · #559 · The outfield scoreboard follows the action and stays in sync when you rewind.
 - 2026-12-22 · #563 · The physics notes explain which measurements support how balls bounce and roll on turf and dirt.
 - 2026-12-22 · #557 · League games show the home club’s field and skyline when you switch parks.
 - 2026-12-22 · #555 · The raised mound, field textures and shading give the diamond and players more depth in wide shots.
