@@ -87,9 +87,9 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
           if (highPos) assert.deepEqual(frame.position, highPos)
           else highPos = frame.position.clone()
           assert.ok(frame.position.y < -20 && frame.position.z > 15)
-          // Always angled downward toward the field rather than tilting into empty sky.
+          // Only tilt up when the live ball is above the press box.
           const pitch = pitchDegrees(frame)
-          assert.ok(pitch < 0, `expected downward Broadcast High Home pitch, got ${pitch.toFixed(1)} deg`)
+          assert.ok(pitch < 0 || ballAt(play.ball, time).z > frame.position.z)
           highHomeFrames++
         }
       }
@@ -716,4 +716,21 @@ test('Birds-eye view is static, covers the entire field and partial CF bleachers
   }
   assert.equal(parksChecked, 31)
   t.diagnostic(`verified static Birds-eye framing across ${parksChecked} parks`)
+})
+
+test('Broadcast keeps high flies above the press box below the top edge', () => {
+  let checked = 0
+  for (const { plays, park } of sample) for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const [t, xyz] of play.ball) {
+      if (xyz[2] <= 20) continue
+      const shot = shotAt('broadcast', t, timing, events, play)
+      if (shot.mode !== 'broadcast-high') continue
+      const frame = framing(play, t, shot, 2, events, { base: park.base, park })
+      const projected = new Vector3(...xyz).project(makeCamera(frame, 2))
+      assert.ok(projected.y < .95, String(projected.y))
+      checked++
+    }
+  }
+  assert.ok(checked > 0)
 })

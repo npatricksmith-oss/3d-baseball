@@ -31,7 +31,7 @@ export function contactShadows(world, count) {
     begin() {
       stamps.count = 0
     },
-    draw({ legs, mirror }) {
+    draw({ legs, mirror, moundLift = 0 }) {
       for (const { ankle, toe, heel, floor = 0 } of legs) {
         // A high heel can still have weight on the toe. Follow the
         // lowest stud and shorten the contact patch as the foot rolls.
@@ -40,7 +40,7 @@ export function contactShadows(world, count) {
         if (near <= 0) continue
         shoe.position.copy(ankle).addScaledVector(forward(toe), 0.052 + 0.065 * Math.sin(heel))
         shoe.position.x *= mirror
-        shoe.position.z = floor + 0.002
+        shoe.position.z = floor + moundLift + 0.002
         shoe.rotation.z = -toe * mirror
         shoe.scale.set((0.56 - 0.21 * Math.abs(Math.sin(heel))) * near, 0.3 * near, 1)
         shoe.updateMatrix()

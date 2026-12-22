@@ -9,7 +9,7 @@ import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
-import { createScene } from './scene.js'
+import { createViewer } from './scene.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
@@ -150,11 +150,15 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
-  const render = createScene(document.querySelector('canvas'), exhibition, athlete)
+  const loadScene = createViewer(document.querySelector('canvas'), athlete)
+  let render
   viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
+  const lighting = byId('lighting')
+  lighting.onchange = schedule
+  let skyStarts
   let zoneOn = true
   function setZone(on) {
     zoneOn = on
@@ -167,7 +171,15 @@ async function start(initial = null) {
     uniforms = kits
     gameCodes = codes
     gameNames = names
+    render = loadScene(recording)
     data = recording
+    byId('seed').title = data.park.name ?? ''
+    let seconds = 0
+    skyStarts = data.plays.map(p => {
+      const start = seconds
+      seconds += p.duration
+      return start
+    })
     showWarnings(warnings)
     weather = gameWeather(data.park)
     const row = byId('weather')
@@ -356,6 +368,8 @@ async function start(initial = null) {
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays,
+      night: lighting.value === 'night',
+      elapsed: skyStarts[list.selectedIndex],
       sideChange,
     })
     if (running) schedule()
@@ -470,6 +484,8 @@ async function start(initial = null) {
     const canvas = document.querySelector('canvas')
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays,
+      night: lighting.value === 'night',
+      elapsed: skyStarts[list.selectedIndex],
       sideChange,
     })
     const scale = Math.min(1, maxWidth / canvas.width)

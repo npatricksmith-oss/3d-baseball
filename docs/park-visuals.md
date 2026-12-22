@@ -12,7 +12,7 @@
 | Q2 | How the art is made | **All in code.** Meshes generated in C++; textures and materials built at startup or by a script. No binary assets committed, no Git LFS. |
 | Q3 | Where the shape comes from | **The sim describes the park.** One park description from the sim; the client builds every visual from it. The reference park and 30 club parks (see “30 parks” below). |
 | Q4 | Size | **Small park, one deck.** Minor-league size: one seating deck, a pressbox behind home, berm or bleachers in the outfield, light towers, a scoreboard, trees and sky beyond. |
-| Q5 | Time of day | **Day now, night later.** One good afternoon look. Light towers are built as geometry now and switched on in a later stage. |
+| Q5 | Time of day | **Three.js Day and Night.** One sun and diffuse sky by day. Six illuminated banks at night, with two casting shadows. Cloud drift follows replay time. |
 | Q6 | Crowd | **Simple seated figures.** Thousands of instanced low-detail figures in varied colours, no animation yet. |
 | Q7 | Playing surface | **Full groundskeeping.** One generated field mesh: true mound height, mown stripes, infield dirt with cut-outs, warning track, chalk lines and boxes, on-deck circles, raised bases and rubber. No 3D grass blades. |
 | Q8 | Identity | **Fictional park, live board.** Distance markers, invented sponsor signs, a batter's eye, an outfield scoreboard showing the real line score from the sim, a backdrop of trees and hills. No real brands or team names. |
@@ -188,7 +188,7 @@ All measurements below are in feet. Distances and wall tops run from the left po
 
 ## City skylines
 
-**Three.js viewer (2026-12-20, #272).** Every club's park shows that club's city beyond the outfield, chosen automatically from the park number in the replay (club 0–29). Exhibitions with `--park` get it; Cedar Hollow (255) and older recordings keep the plain sky. League Hub games are still drawn in the exhibition's park, city included, because the scene is built once from the exhibition; drawing each club's own park (#266) must rebuild the city with it. `threejs/skyline.js` is a port of the Unreal builder described below, with the same 30 tables, shapes, scale and colours, and one unlit mesh of about 2,600 triangles per city. The city stands 1.5 to 13 km out, past the park's 500 m depth range, so the viewer draws it first through a long lens that matches the camera and then draws the park over it. It casts no shadows and needs no per-frame work.
+**Three.js viewer (2026-12-20, #272).** Every club's park shows that club's city beyond the outfield, chosen automatically from the park number in the replay (club 0–29). Exhibitions with `--park` get it; Cedar Hollow (255) and older recordings keep the plain sky. League Hub games and loaded replays rebuild the stadium and skyline from the recording. The three distance signs show feet to the poles and center field. `threejs/skyline.js` is a port of the Unreal builder described below, with the same 30 tables, shapes, scale and colours, and one unlit mesh of about 2,600 triangles per city. The city stands 1.5 to 13 km out, past the park's 500 m depth range, so the viewer draws it first through a long lens that matches the camera and then draws the park over it. It casts no shadows and needs no per-frame work.
 
 **Kept clear of the score box.** From behind home at eye level (the Game view during the pitch until 2026-12-21; the Action cam now tilts down at the infield and shows little or none of the city then, so the test uses that old view as a fixed camera) the score box covers the top-left corner of the picture. On the owner's 1280-wide laptop page it hides anything left of about 25° and higher than about 10° above the horizon, and less near the left edge. To keep every tower, bridge, monument and single peak clear of it, eleven cities turn to the right as a whole (Toronto 3°, Detroit 9°, Philadelphia 6°, Atlanta 10°, Miami 8°, Chicago Gales 10°, Pittsburgh 8°, St. Louis 4°, Los Angeles 3°, Denver 6°, San Francisco 8°), keeping every left-to-right relation, and a few single items move (each city's "As built" note says which). Long mountain ranges and hill lines that span most of the view, such as Denver's Front Range, are the horizon rather than landmarks and may pass behind the box. `threejs/skyline.test.js` checks all 30 cities at six page sizes (the laptop maximised and full screen, the 3440 × 1440 screen maximised and half width, 1920 × 1080 and 1366 × 768) with the box at its widest, five lines tall, and with the hitter in either box. On smaller pages, such as 1024 × 768, some towers still go behind the box.
 
@@ -215,3 +215,12 @@ The Three.js viewer (`threejs/field.js`, `threejs/dirt.js`) renders the playing 
 - **Outfield wall and backstop.** `fenceGeometry` keeps its exact vertex count, ordering, normals, ruling yellow top band height, and club `wallColor`, adding arc-length UVs and two contiguous material groups (padded vinyl wall and rubberized yellow top rail cap). `wallPadTextures()` adds cushioned vertical/horizontal panel seams, bevel normals, subtle vinyl grain, and matte-vs-satin roughness. The fence casts and receives shadows. Backstop brick and dark padded panels add matching bump and roughness maps while leaving the translucent netting screen unlit.
 - **Still open on #206.** Player cloth, skin, and leather shading are tracked separately from this park/field pass.
 
+
+### Three.js pitching mound
+
+The [2026 official rules, Appendix 3](https://www.baseball.ca/uploads/files/2026%20Rules/2026%20MLB%20Official%20Rules%20-%20EN.pdf#page=172)
+set the 18-foot circle, 10-inch rise, 5-foot by 34-inch table and six-foot
+run at one inch per foot toward home. The shoulders blend into the circular
+edge. The rubber measures 24 by 6 inches. Each cleat and its contact shadow
+follow the local grade. The throwing hand meets the recorded release and
+older ball tracks are kept above the dirt for display.
