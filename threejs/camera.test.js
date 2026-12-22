@@ -15,7 +15,7 @@ const defaultReel = JSON.parse(readFileSync('public/replay.json'))
 // Scan exported reels and innings by play shape rather than fixed plays (rule 9).
 const sample = [
   defaultReel,
-  ...[4, 11, 28, 97].map((seed) => exportReplay(seed)),
+  ...[4, 11, 28, 46, 97, 226].map((seed) => exportReplay(seed)),
   exportReplay(1, 1),
   exportReplay(6, 1),
   exportReplay(18, 1),

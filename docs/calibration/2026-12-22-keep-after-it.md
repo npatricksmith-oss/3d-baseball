@@ -55,6 +55,8 @@ Full games: runs 3.55 → 3.34 [3.49 → 3.38], ground-ball hits .235 → .222 [
 
 A dive that did not get the ball was never drawn: the viewer knew only dives that ended with the ball in the glove. The exporter now lists the others (`missedDives`), and the player lays out, stays down and gets up.
 
+The changed games also showed an older drawing fault: on a scoop on the run, the glove arm went through the rising knee in some plays (`defense.js`). The elbow now tucks inside that knee. In 346 pickups from 36 games none goes through. In one play (seed 34, inning 2, play 47) that elbow still moves too fast for one frame.
+
 ## Open
 
 - Infielders dive more often than SIS counts, and ground-ball hits are now about .02 below MLB. The sim's lunge on the run is generous ([reach-and-dive note §5](2026-12-07-reach-and-dive.md), "Dive on the run"). That is the first place to look.

@@ -182,16 +182,17 @@ test('the sliding stop keeps a closed pocket on the low hold and rises once', ()
     assert.equal(events[0].throwAt, undefined)
     const poseAt = (t) => playerPose(p, actor, t, timing.contact, events)
     const pocket = (pose) => pose.arms[pose.gloveArm].hand
-    for (const t of [heldAt + 0.29, riseAt - 0.31, riseAt + 0.24]) {
+    // A longer dive takes longer to gather: up to 0.52 s after the pickup.
+    for (const t of [heldAt + 0.55, riseAt - 0.31, riseAt + 0.24]) {
       const pose = poseAt(t)
       assert.ok(pose.glove.close > 0.6)
       assert.ok(pocket(pose).distanceTo(ballAt(p.ball, t)) < 0.035)
     }
-    const low = poseAt(heldAt + 0.4)
+    const low = poseAt(heldAt + 0.55)
     assert.ok(low.pelvis.z < 0.34)
     assert.ok(low.arms[1 - low.gloveArm].hand.z < 0.15)
     assert.ok(poseAt(riseAt + 0.24).pelvis.z > 0.8)
-    assert.deepEqual(poseAt(heldAt + 0.4), low)
+    assert.deepEqual(poseAt(heldAt + 0.55), low)
   }
 })
 

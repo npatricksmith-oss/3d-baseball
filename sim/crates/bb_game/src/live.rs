@@ -4929,7 +4929,8 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         }
     }
     // (Keeping after a ball he might get he never eases up: `Sim::long_shot`.)
-    let early = fd.role != Role::Chase || fd.after.is_none() && (!fd.t_int.is_finite() || t + eta + EARLY_MARGIN_S < t_goal);
+    let early = fd.role != Role::Chase
+        || fd.after.is_none() && (!fd.t_int.is_finite() || t + eta + EARLY_MARGIN_S < t_goal);
     // Early for a ball in the air, he keeps a margin of his doubt short of where he can stop
     // (agent-models §5.2, arriving under control).
     let margin = if early && fd.role == Role::Chase { ARRIVE_SIGMAS * fd.doubt() } else { 0.0 };
@@ -6422,7 +6423,8 @@ impl<'a> Sim<'a> {
         let every = (REPLAN_FRAC * down).clamp(REPLAN_MIN_S, REPLAN_S);
         let fd = &mut self.f[i];
         (fd.t_int, fd.int_pt, fd.belief, fd.read_at, fd.read_ball, fd.next_plan) = (ti, pt, Some(p), t, ball, t + every);
-        (fd.doubt, fd.doubt_at, fd.doubt_read) = (std::cell::OnceCell::new(), t, doubt_read);    }
+        (fd.doubt, fd.doubt_at, fd.doubt_read) = (std::cell::OnceCell::new(), t, doubt_read);
+    }
 
     /// A chaser's replan from a fresh read: he runs at his own new intercept, and his call
     /// follows the read (`refresh_call`).
