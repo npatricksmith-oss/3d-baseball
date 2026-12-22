@@ -374,6 +374,9 @@ test('change of sides walks players and coaches without ever duplicating the lea
 
     const prevPlay = {
       duration: 4.0,
+      ball: [[0, [0, 18, 1.8], [0, -38, -2]], [0.45, [0, -1, 0.8], [0, -38, -2]]],
+      bat: [[0, [0, 0, 1], [0, 0, 0, 1]]],
+      catches: [],
       batter: 2, // away batting slot 2 (who is also the away catcher, playerId 101!)
       actors: [
         // Away batting (2 runners + batter; batter is playerId 101 = away catcher, runner is playerId 100 = away pitcher)

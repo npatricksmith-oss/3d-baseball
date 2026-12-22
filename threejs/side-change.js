@@ -5,6 +5,8 @@ import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { coachBox, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
+import { umpireBreakPlan } from './umpire-break.js'
+import { review } from './review.js'
 import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
 
 export { moverMotion }
@@ -317,6 +319,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
 
   return {
     duration,
+    umpires: umpireBreakPlan(prevPlay, nextPlay, review(prevPlay).events, movers, duration, base),
     walkUpAt,
     prevBatting,
     prevFielding,

@@ -1,0 +1,114 @@
+// The TV-style banner across the bottom of the picture while the teams change
+// sides (#571). It takes the place of the score box, which main.js hides, and
+// of the line-score card, whose figures it shows (linescore.js).
+import { cardFor, cardRows, cardTitle } from './linescore.js'
+import { startsGame } from './scoreboard.js'
+
+// Time between plays, seconds [E]: the elapsed game time of data-formats.md §2.2.
+// The recording holds only the plays, so the gaps are fixed, not measured.
+export const PITCH_GAP_S = 20
+export const HALF_GAP_S = 120
+
+// Game time from the first pitch to the end of play `i`, in seconds, or null
+// when the recording begins partway through a game.
+export function elapsedGameTime(plays, i) {
+  if (!startsGame(plays)) return null
+  let seconds = 0
+  for (let j = 0; j <= i; j++) {
+    seconds += plays[j].duration
+    if (j < i) seconds += plays[j].pitch.before.top === plays[j + 1].pitch.before.top ? PITCH_GAP_S : HALF_GAP_S
+  }
+  return seconds
+}
+
+// First pitch in minutes after midnight [E]. No game has a scheduled start yet:
+// these two stand in until one does, chosen by the light the game is shown in.
+export const FIRST_PITCH_MIN = { day: 13 * 60 + 5, night: 19 * 60 + 5 }
+
+// The time of day `seconds` into the game: 7:32 PM.
+export function timeOfDay(seconds, firstPitch = FIRST_PITCH_MIN.day) {
+  const minutes = Math.floor(firstPitch + seconds / 60) % (24 * 60)
+  const hour = Math.floor(minutes / 60)
+  return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
+}
+
+// Who bats in the half about to start, the next three hitters with their places
+// in the batting order, and the pitcher they face.
+// They are read from the pitches that follow, so a short recording may know fewer.
+export function dueUp(plays, i, count = 3) {
+  const side = plays[i + 1]?.pitch?.before?.top ? 0 : 1
+  const hitters = []
+  const seen = new Set()
+  for (let j = i + 1; j < plays.length && hitters.length < count; j++) {
+    const { pitch, batter } = plays[j]
+    if ((pitch.before.top ? 0 : 1) !== side || !pitch.batter || seen.has(batter)) continue
+    seen.add(batter)
+    // An agent id ends in the batting-order place, 1 to 9, whoever fills it.
+    hitters.push({ order: batter & 127, name: pitch.batter })
+  }
+  return { side, hitters, pitcher: plays[i + 1]?.pitch?.pitcher ?? '' }
+}
+
+// Everything on the banner after play `i`, or null when it ends no half
+// (or the game, which keeps its own card) or the recording has no line score.
+export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch) {
+  const score = cardFor(plays, i)
+  if (!score || score.final || !plays[i + 1]) return null
+  const { columns, rows } = cardRows(plays[i], codes)
+  const seconds = elapsedGameTime(plays, i)
+  const time = seconds == null ? '' : timeOfDay(seconds, firstPitch)
+  return { title: cardTitle(plays[i]), columns, rows, time, ...dueUp(plays, i) }
+}
+
+export function changeBanner(root) {
+  let shown = null
+  const el = (tag, className, ...children) => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    node.append(...children)
+    return node
+  }
+  return {
+    // Call every frame: `banner` is one object per break, null for none.
+    show(banner, colors) {
+      if (banner === shown) return
+      shown = banner
+      root.hidden = !banner
+      if (!banner) return root.replaceChildren()
+      const table = el('table')
+      const head = table.createTHead().insertRow()
+      head.append(
+        el('th'),
+        ...Array.from({ length: banner.columns }, (_, n) => el('th', 'inning', String(n + 1))),
+        ...['R', 'H', 'E'].map((name) => el('th', 'total', name)),
+      )
+      const body = table.createTBody()
+      banner.rows.forEach((row, k) => {
+        const tr = body.insertRow()
+        const name = el('th', 'club', row.code)
+        name.style.setProperty('--club', colors[k].color)
+        name.style.setProperty('--club-text', colors[k].text)
+        tr.append(
+          name,
+          ...row.cells.map((c) => el('td', 'inning', c)),
+          el('td', 'total runs', row.r),
+          el('td', 'total', row.h),
+          el('td', 'total', row.e),
+        )
+      })
+      const next = el(
+        'div',
+        'due-up',
+        el(
+          'div',
+          'due-head',
+          el('strong', '', 'Due up · ' + banner.rows[banner.side].code),
+          ...(banner.time ? [el('span', 'game-time', banner.time)] : []),
+        ),
+        el('ol', '', ...banner.hitters.map(({ order, name }) => el('li', '', `${order}. ${name}`))),
+      )
+      if (banner.pitcher) next.append(el('span', 'pitching', 'Pitching: ' + banner.pitcher))
+      root.replaceChildren(el('div', 'half', banner.title), table, next)
+    },
+  }
+}

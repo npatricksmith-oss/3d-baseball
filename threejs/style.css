@@ -1068,6 +1068,128 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   color: var(--gold);
 }
 
+/* The banner while the teams change sides (#571), in the score box's lettering. */
+#change-banner {
+  grid-area: 2 / 1;
+  z-index: 1;
+  place-self: end center;
+  display: flex;
+  align-items: stretch;
+  max-width: 96vw;
+  margin-bottom: clamp(8px, 1.8dvh, 22px);
+  font: 700 clamp(11px, min(1.12vw, 2.2dvh), 25px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
+  color: #fff;
+  background: #1b1d20f5;
+  border-top: 0.2em solid var(--gold);
+  box-shadow: 0 4px 18px #000a;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: banner-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#change-banner[hidden] {
+  display: none;
+}
+@keyframes banner-in {
+  from {
+    transform: translateY(60%);
+    opacity: 0;
+    clip-path: inset(0 50%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #change-banner {
+    animation: none;
+  }
+}
+#change-banner .half {
+  display: grid;
+  place-items: center;
+  width: 6.4em;
+  padding: 0 0.7em;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 1.25em;
+  line-height: 1.05;
+  text-align: center;
+}
+#change-banner table {
+  border-collapse: collapse;
+}
+#change-banner th,
+#change-banner td {
+  padding: 0;
+  min-width: 1.65em;
+  height: 1.75em;
+  font-size: 1.2em;
+  text-align: center;
+}
+#change-banner thead th {
+  height: 1.5em;
+  font-size: 0.95em;
+  color: var(--soft);
+}
+#change-banner tbody tr + tr > * {
+  border-top: 1px solid #ffffff30;
+}
+#change-banner tbody .club {
+  max-width: 9em;
+  padding: 0 0.8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  background: var(--club, #253748);
+  color: var(--club-text, #fff);
+}
+#change-banner .total {
+  min-width: 1.9em;
+  background: #ffffff14;
+}
+#change-banner tbody .runs {
+  background: #f7f7f5;
+  color: #111;
+}
+#change-banner .due-up {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4em;
+  min-width: 13em;
+  padding: 0.4em 1.1em;
+}
+#change-banner .due-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.6em;
+  white-space: nowrap;
+}
+#change-banner .due-up strong {
+  color: var(--gold);
+}
+#change-banner ol {
+  display: grid;
+  gap: 0.28em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 1.1em;
+  white-space: nowrap;
+}
+#change-banner .pitching {
+  color: var(--soft);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  #change-banner .inning {
+    display: none;
+  }
+}
+
 /* The line score between halves (#281). */
 #line-score {
   z-index: 2;
@@ -1150,6 +1272,11 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   border: 1px solid #ffffff22;
   border-radius: 9px;
   font: 500 14px/1.45 system-ui, sans-serif;
+}
+/* Between halves the banner has the bottom of the picture and the score box is away. */
+body:has(#change-banner:not([hidden])) #manager {
+  place-self: start;
+  margin-top: 14px;
 }
 #manager[hidden], #manager-panel[hidden] {
   display: none;
