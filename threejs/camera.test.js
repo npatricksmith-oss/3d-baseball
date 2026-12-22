@@ -5,6 +5,7 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { CHANGE_CAMERAS, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
+import { flyCallAt } from './events.js'
 import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -1120,7 +1121,16 @@ test('moving cameras hold the recorded end of a home run, then follow the batter
           const p = ballAt(ball, t).project(makeCamera(frameAt(t), aspect))
           assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1, `${view} lost flight at ${t}`)
         }
-        for (const dt of [0.5, 1, 2, 2.2]) assert.deepEqual(frameAt(end + dt), hold)
+        // The camera settles over the landing instead of stopping dead, then
+        // holds nearly still until the trot.
+        const steady = view === 'broadcast' ? { turn: 0.6, move: 0 } : { turn: 1.8, move: 4 }
+        const direction = (f) => f.target.clone().sub(f.position)
+        for (const dt of [0.5, 1, 2, 2.2]) {
+          const frame = frameAt(end + dt)
+          const turned = (direction(frame).angleTo(direction(hold)) * 180) / Math.PI
+          assert.ok(turned <= steady.turn, `${view} drifted ${turned.toFixed(2)} deg after the landing`)
+          assert.ok(frame.position.distanceTo(hold.position) <= steady.move)
+        }
         assert.notDeepEqual(frameAt(end + 3), hold)
         for (let t = end + 3.7; t <= play.duration; t += 1 / 30) {
           const lens = makeCamera(frameAt(t), aspect)
@@ -1135,4 +1145,93 @@ test('moving cameras hold the recorded end of a home run, then follow the batter
   }
   assert.ok(homers && frames)
   ctx.diagnostic(`${homers} home runs, ${frames} trot frames including shortened tracks`)
+})
+
+// Pan and tilt rates (deg/s) of consecutive 60 Hz frames in one unbroken shot.
+function shotRuns(view, play, park, aspect = 16 / 9) {
+  const { timing, events } = review(play)
+  const runs = []
+  let run = null
+  for (let t = timing.contact + 0.25; t <= play.duration; t += 1 / 60) {
+    const shot = shotAt(view, t, timing, events, play)
+    if (shot.mode !== 'broadcast-high' && shot.mode !== 'action') { run = null; continue }
+    if (!run) runs.push((run = []))
+    const frame = framing(play, t, shot, aspect, events, { base: park.base, park })
+    const d = frame.target.clone().sub(frame.position)
+    const deg = 180 / Math.PI
+    run.push({ t, frame, yaw: Math.atan2(d.x, d.y) * deg, tilt: Math.atan2(d.z, Math.hypot(d.x, d.y)) * deg })
+  }
+  return { runs, timing, events }
+}
+
+test('moving cameras change speed gently on every batted ball, infield to outfield and back', (ctx) => {
+  // Before the planned moves these reached 27,632 and 14,261 deg/s^2: a kick
+  // each time the play passed from one fielder to the next.
+  const limits = { broadcast: { turn: 260, zoom: 60 }, action: { turn: 1300, zoom: 90 } }
+  let returns = 0
+  for (const [view, limit] of Object.entries(limits)) {
+    let worstTurn = 0, worstZoom = 0
+    for (const { plays, park } of sample) for (const play of plays) {
+      if (!review(play).timing) continue
+      const { runs, events } = shotRuns(view, play, park)
+      if ((events[0]?.actor.id & 127) >= 7 && events[0].throwAt != null && events[1]) returns++
+      for (const run of runs) for (let i = 2; i < run.length; i++) {
+        const [a, b, c] = [run[i - 2], run[i - 1], run[i]]
+        const turn = Math.hypot(c.yaw - 2 * b.yaw + a.yaw, c.tilt - 2 * b.tilt + a.tilt) * 3600
+        const zoom = Math.abs(c.frame.fov - b.frame.fov) * 60
+        const where = `on "${play.summary}" at ${c.t.toFixed(2)}`
+        assert.ok(turn < limit.turn, `${view} jolted ${turn.toFixed(0)} deg/s^2 ${where}`)
+        assert.ok(zoom < limit.zoom, `${view} zoomed ${zoom.toFixed(0)} deg/s ${where}`)
+        worstTurn = Math.max(worstTurn, turn)
+        worstZoom = Math.max(worstZoom, zoom)
+      }
+    }
+    ctx.diagnostic(`${view}: worst ${worstTurn.toFixed(0)} deg/s^2, zoom ${worstZoom.toFixed(0)} deg/s`)
+  }
+  assert.ok(returns > 0, 'need outfield plays with a throw back in')
+})
+
+test('Broadcast pans one way with a throw and never swings back', (ctx) => {
+  let throws = 0
+  for (const { plays, park } of sample) for (const play of plays) {
+    if (!review(play).timing) continue
+    const { runs, events } = shotRuns('broadcast', play, park)
+    for (const [i, event] of events.entries()) {
+      const next = events[i + 1]
+      if (event.throwAt == null || !next) continue
+      for (const run of runs) {
+        const flight = run.filter(({ t }) => t >= event.throwAt && t <= next.at)
+        if (flight.length < 10) continue
+        const way = Math.sign(flight.at(-1).yaw - flight[0].yaw)
+        let far = flight[0].yaw
+        for (const { t, yaw } of flight) {
+          if ((yaw - far) * way > 0) far = yaw
+          assert.ok((far - yaw) * way < 1.5, `swung back ${((far - yaw) * way).toFixed(1)} deg on "${play.summary}" at ${t.toFixed(2)}`)
+        }
+        throws++
+      }
+    }
+  }
+  assert.ok(throws > 0, 'need throws covered from High Home')
+  ctx.diagnostic(`${throws} throws`)
+})
+
+test('moving cameras hold a fielder who calls for the ball until he catches it', (ctx) => {
+  let calls = 0
+  for (const view of ['broadcast', 'action']) for (const { plays, park } of sample) for (const play of plays) {
+    const { timing, events } = review(play)
+    const first = events[0]
+    const callAt = timing && flyCallAt(first, timing.contact)
+    if (callAt == null) continue
+    for (let t = callAt; t <= first.at; t += 1 / 30) {
+      const shot = shotAt(view, t, timing, events, play)
+      if (shot.mode === 'broadcast-base') continue
+      const lens = makeCamera(framing(play, t, shot, 16 / 9, events, { base: park.base, park }), 16 / 9)
+      const { x, y } = poseAt(first.actor.track, t).position.setZ(1).project(lens)
+      assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.95, `${view} lost the caller on "${play.summary}" at ${t.toFixed(2)}`)
+    }
+    calls++
+  }
+  assert.ok(calls > 0, 'need fly balls a fielder calls for')
+  ctx.diagnostic(`${calls} called balls`)
 })

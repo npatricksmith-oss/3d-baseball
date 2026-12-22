@@ -509,14 +509,18 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 - Each command carries `expected_play_index`. A command whose index does not match the current decision point is rejected as stale. This prevents a command typed during a replay from landing on the wrong pitch.
 - Some commands are **only legal at certain decision points** (a pitching change between batters, a pinch runner when the runner is on base). The rules engine validates them (`rules-spec.md`, including the three-batter minimum, D17).
 
-**Built so far (2026-12-22): pitching changes in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
+**Built so far (2026-12-22): pitching changes, pinch players, intentional walks and steal signs in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
 
 | Order | Answer |
 | :--- | :--- |
 | `{"do":"next","at":n}` | Plays one action and returns `play` and `state`. A repeat of the last order returns the same play. |
-| `{"do":"pitcher","at":n,"player":id}` | Changes the pitcher and returns `state`, or `error` with the rule that stops it. |
+| `{"do":"pitcher","at":n,"player":id}` | Changes the pitcher. This and the orders below return `state`, or `error` with the reason. |
+| `{"do":"hitter","at":n,"player":id}` | Sends a pinch hitter up for the batter. |
+| `{"do":"runner","at":n,"base":1,"player":id}` | Sends a pinch runner in at that base. |
+| `{"do":"walk","at":n,"batter":id}` | Walks the batter on purpose. It names him, so a repeat never walks the next one. Refused with the bases full. |
+| `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal` or `hold`. |
 
-`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must) and `pen`. The browser reaches this process through the launcher's `POST /league` actions `practice`, `next`, `pitcher` and `end`. Nothing is written to the league file.
+`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen`, `batter`, `runners`, `bench`, `sign`, and `noSteal` and `noWalk` (why not, if not). An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
 
 ### 6.2 Envelope and result
 

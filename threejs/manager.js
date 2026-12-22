@@ -1,4 +1,4 @@
-// Manage a live practice game (PLAN §10, first version: pitching changes).
+// Manage a live practice game (PLAN §10): pitchers, pinch players, walks and steal signs.
 // The simulator decides what is legal. This file sends orders and shows its answers.
 
 // How long the game waits after a pitch before the next one, in seconds. It is
@@ -42,8 +42,9 @@ export function liveGame(ask, token, first) {
       states.push(state)
       return play
     },
-    async changePitcher(player) {
-      states[states.length - 1] = (await send('pitcher', { player })).state
+    // An order between pitches: 'pitcher', 'hitter', 'runner', 'walk' or 'sign'.
+    async order(action, fields) {
+      states[states.length - 1] = (await send(action, fields)).state
     },
     end() {
       if (ended) return
@@ -72,6 +73,13 @@ export function penLine({ role, throws, condition, yesterday }) {
     .concat(yesterday ? 'threw ' + count(yesterday, 'pitch') + ' yesterday' : []).join(' · ')
 }
 
+const baseName = ['', 'first', 'second', 'third']
+
+export function playerLine({ position, bats, bat, speed }) {
+  const side = { L: 'Bats left', R: 'Bats right', S: 'Switch hitter' }[bats]
+  return [position, side, bat, speed].join(' · ')
+}
+
 export function managerPanel(root, { waiting, play, stop }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('call-time'), panel = find('manager-panel')
@@ -98,38 +106,97 @@ export function managerPanel(root, { waiting, play, stop }) {
     if (live) live.timeCalled = false
     label()
   }
-  function draw(message) {
-    const { pitcher, pen, stays, fielding } = live.state
-    const status = node('p', message ?? stays ?? '', 'manager-status')
-    status.setAttribute('role', 'status')
+  // Send an order, then show the new state with `done`, or say why it was refused.
+  async function send(action, fields, done) {
+    const game = live
+    panel.inert = true
+    try {
+      await game.order(action, fields)
+      if (live === game) draw(done)
+    } catch (error) {
+      if (live === game) draw(error.message)
+    } finally {
+      panel.inert = false
+      // The pressed button is gone. Keep the keyboard in the panel.
+      if (live === game && !panel.hidden) panel.querySelector('.primary')?.focus()
+    }
+  }
+  function row(name, about, ...buttons) {
+    const el = node('div', null, 'pen-row')
+    const text = node('div')
+    text.append(node('strong', name), node('small', about))
+    const actions = node('div', null, 'pen-actions')
+    actions.append(...buttons)
+    el.append(text, actions)
+    return el
+  }
+  function named(label, title, click) {
+    const el = action(label, click)
+    el.setAttribute('aria-label', title)
+    return el
+  }
+  function list(rows, empty) {
+    const el = node('div', null, 'pen')
+    el.append(...(rows.length ? rows : [node('div', empty)]))
+    return el
+  }
+  function onBase({ runners }) {
+    return runners.map((r) => node('small', 'On ' + baseName[r.base] + ': ' + r.name + ' · ' + r.speed))
+  }
+  function fieldingOrders({ pitcher, pen, stays, batter, noWalk }) {
     const rows = pen.map((p) => {
-      const row = node('div', null, 'pen-row')
-      const text = node('div')
-      text.append(node('strong', p.name), node('small', penLine(p)))
-      const bring = action('Bring in', async () => {
-        const game = live
-        panel.inert = true
-        try {
-          await game.changePitcher(p.id)
-          if (live === game) draw(p.name + ' is the new pitcher.')
-        } catch (error) {
-          if (live === game) draw(error.message)
-        } finally {
-          panel.inert = false
-        }
-      })
-      bring.setAttribute('aria-label', 'Bring in ' + p.name)
+      const bring = named('Bring in', 'Bring in ' + p.name, () =>
+        send('pitcher', { player: p.id }, p.name + ' is the new pitcher.'))
       bring.disabled = !!stays
-      row.append(text, bring)
-      return row
+      return row(p.name, penLine(p), bring)
     })
-    const list = node('div', null, 'pen')
-    list.append(...(rows.length ? rows : [node('div', 'No pitchers are left in the bullpen.')]))
-    panel.replaceChildren(
-      node('h2', 'Time'),
-      node('div', (fielding ? 'Pitching now: ' : 'Your club is at bat. Your pitcher: ') + pitcherLine(pitcher)),
+    const walk = named('Walk him', 'Walk ' + batter.name + ' on purpose', () =>
+      send('walk', { batter: batter.id }, batter.name + ' goes to first on an intentional walk.'))
+    walk.disabled = !!noWalk
+    walk.title = noWalk ?? 'Give him first base without a pitch'
+    return [
+      node('div', 'Pitching now: ' + pitcherLine(pitcher)),
       node('small', count(pitcher.batters, 'batter') + ' faced · ' + count(pitcher.runs, 'run') + ' while he pitched'),
-      status, list, action('Play ball', () => {
+      row('At bat: ' + batter.name, playerLine(batter), walk),
+      list(rows, 'No pitchers are left in the bullpen.'),
+    ]
+  }
+  function battingOrders({ batter, runners, bench, sign, noSteal }) {
+    const signs = node('div', null, 'signs')
+    signs.setAttribute('role', 'group')
+    signs.setAttribute('aria-label', 'Steal sign')
+    for (const [value, text, done] of [
+      ['free', 'Runners decide', 'Your runners decide when to steal.'],
+      ['steal', 'Steal', 'Your runners go on the next pitch.'],
+      ['hold', 'Hold', 'Your runners do not steal until you change the sign.'],
+    ]) {
+      const button = action(text, () => send('sign', { sign: value }, done))
+      button.setAttribute('aria-pressed', sign === value)
+      if (value === 'steal') {
+        button.disabled = !!noSteal
+        button.title = noSteal ?? 'Go on the next pitch'
+      }
+      signs.append(button)
+    }
+    const rows = bench.map((p) => row(p.name, playerLine(p),
+      named('Bat', p.name + ' bats for ' + batter.name, () =>
+        send('hitter', { player: p.id }, p.name + ' bats for ' + batter.name + '.')),
+      ...runners.map((r) => named('Run ' + ['', '1st', '2nd', '3rd'][r.base], p.name + ' runs for ' + r.name, () =>
+        send('runner', { player: p.id, base: r.base }, p.name + ' runs for ' + r.name + '.')))))
+    return [
+      node('div', 'At bat: ' + batter.name),
+      node('small', playerLine(batter)),
+      signs,
+      list(rows, 'No players are left on your bench.'),
+    ]
+  }
+  function draw(message) {
+    const { state } = live
+    const status = node('p', message ?? (state.fielding ? state.stays : null) ?? '', 'manager-status')
+    status.setAttribute('role', 'status')
+    const [now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
+    panel.replaceChildren(node('h2', 'Time'), now, about, ...onBase(state), status, ...orders,
+      action('Play ball', () => {
         close()
         play()
       }, 'primary'))

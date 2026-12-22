@@ -59,7 +59,7 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     Each change of sides uses the next of four cameras: high behind home, the third-base side,
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
     When a runner is on base, a live inset follows his lead during the pitch.
@@ -650,6 +650,13 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   follows through to the recorded release point. The ball then follows
   the recorded flight again. Try seed 1, inning 2, play index 55 to see
   the shortstop tag a runner and throw to first.
+- The moving Broadcast and Action cameras plan each batted ball once
+  (`camera-path.js`). The shot is about one man at a time: the ball off the
+  bat, the fielder making the play, then each man he throws to, passing
+  between them over the flight of the throw. A fielder who calls for a fly
+  has the camera by the time he calls (`flyCallAt`, the same moment as his
+  voice). The plan is then averaged over about 0.85 s either side of the
+  moment shown, so the camera starts and stops gently and never jumps.
 - Poses and camera cuts depend on the selected time. They require no
   previous frame. The viewer uses a lighter skinned mesh at a distance
   and reduces resolution during slow rendering. Below a playback pixel

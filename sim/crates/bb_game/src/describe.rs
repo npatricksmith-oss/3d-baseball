@@ -84,6 +84,7 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
             }
         }
         PaResult::Walk => "Walk".to_string(),
+        PaResult::IntentionalWalk => "Intentional walk".to_string(),
         PaResult::HitByPitch => "Hit by pitch".to_string(),
         PaResult::HomeRun => "Home run".to_string(),
         PaResult::BattedBall => {

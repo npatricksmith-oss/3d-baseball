@@ -258,7 +258,7 @@ function createScene(renderer, canvas, data, athlete) {
     const flight = changing || deflecting ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
-      base: data.park.base, ball: ball.position, park: data.park,
+      base: data.park.base, park: data.park,
     })
     const { target, fov } = main
     const fovScale = aim(camera, frustum, main, width / height)
