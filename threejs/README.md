@@ -47,7 +47,7 @@ has loaded.
   (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
   between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
   §2.2). A replay that starts partway through a game shows no time. The score box is
-  hidden for that time. The banner stays for the whole change; **Enter** skips to the next
+  hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
   half. After the last out of the game a **line score** card shows the same rows, with an
   X for a last home half that was never batted. It stays up for five real seconds at any
   speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
@@ -59,6 +59,8 @@ has loaded.
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+    Each change of sides uses the next of four cameras: high behind home, the third-base side,
+    center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
