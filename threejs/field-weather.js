@@ -86,10 +86,10 @@ function shower() {
 }
 
 export function fieldWeather(world, park) {
-  // Three poles in left-center, between the recorded fence and the stands.
+  // Three poles in left-center, along the rear bullpen wall, clear of both practice lanes.
   const flags = ['#b32231', '#164888', '#c62736'].map((color, i) => {
     const [x, y] = park.fence[Math.round((park.fence.length - 1) * (0.29 + i * 0.04))]
-    const scale = 1 + 4 / Math.hypot(x, y)
+    const scale = 1 + 7.35 / Math.hypot(x, y)
     const height = i === 1 ? 21 : 19
     const pole = new T.Mesh(new T.CylinderGeometry(0.09, 0.16, height, 8),
       new T.MeshLambertMaterial({ color: '#d7d9d4' }))

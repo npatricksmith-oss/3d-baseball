@@ -242,3 +242,21 @@ the concourse. The replay clock drives movement, so a pause freezes it
 and a rewind restores the same reaction. Contact, deep drives, calls
 and runs draw a response. A close late game amplifies decisive calls.
 The same reaction controls the [crowd sound](sound.md).
+
+### Three.js foul ground and center field (December 2026)
+
+A continuous walkway covers the space between the low wall and the seating
+rim on both lines. The former short cap near each pole left the rest of
+the wall looking like a line on grass. The rim follows the back of each
+pit. The roof covers the full 3.2 m depth to the rear wall and keeps the
+recorded front edge and top height. Trim follows the opening over the
+central stairs. Crossing the front still takes the ball out of play even
+at the stairs. The backstop net, posts, cable and top rail face the field
+so a camera behind the screen can see home clearly.
+
+The dark center-field screen rises 11 m and follows the fence. The stands
+recede behind both 7 m deep bullpens. Each has two lanes with a practice
+mound and plate 60 ft 6 in apart, grass, a padded edge and a bench.
+These fixtures sit outside the playing boundary. The flags stand behind
+the left bullpen and follow recorded wind. Irregular tree crowns and
+distant hills darken when the stadium lights come on.

@@ -51,6 +51,7 @@ export function parkLighting(scene, world, park, dome, city) {
   const ambient = new T.HemisphereLight(0xe4f1ff, 0xffdbba)
   const sun = new T.DirectionalLight(0xfff2de)
   const towers = world.getObjectByName('field-lights')
+  const beyond = ['outer-hills', 'outer-trees'].map(name => world.getObjectByName(name)).filter(Boolean)
   scene.add(ambient, sun, sun.target)
   // Approximate the parallel rays from each distant bank. Two opposing
   // banks cast shadows. All six contribute to gloss on leather and metal.
@@ -93,6 +94,9 @@ export function parkLighting(scene, world, park, dome, city) {
       sun.visible = !night
       for (const light of banks) light.visible = night
       towers.userData.illuminate(night)
+      // The stadium banks point into the park. Let distant vegetation
+      // fall into the blue of the sky beyond the lit seating bowl.
+      for (const mesh of beyond) mesh.material.color.set(night ? '#384765' : '#ffffff')
       if (city) city.material.color.set(night ? '#49597a' : '#ffffff')
     },
     focus(reduced, target, radius) {

@@ -10,11 +10,14 @@ test('switching the sky preserves time and lights every bank with cross shadows'
   const scene = new T.Scene()
   scene.fog = new T.Fog(0)
   const world = new T.Group()
-  world.add(fieldLights(park))
+  const trees = new T.Mesh()
+  trees.name = 'outer-trees'
+  world.add(fieldLights(park), trees)
   const dome = skyDome()
   const lights = parkLighting(scene, world, park, dome)
   for (const night of [false, true, false]) {
     lights.update(night, false, 2.4)
+    assert.equal(trees.material.color.getHex(), night ? 0x384765 : 0xffffff)
     lights.focus(false, { x: 1, y: 21 }, 45)
     const beams = scene.children.filter(o => o.isDirectionalLight && o.visible)
     assert.equal(beams.length, night ? 6 : 1)

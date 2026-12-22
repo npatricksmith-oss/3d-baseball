@@ -3,7 +3,7 @@ import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
-import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM } from './dugouts.js'
+import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM, PIT_DEEP } from './dugouts.js'
 
 const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
@@ -175,10 +175,7 @@ function makePatterns(ctx) {
 // strip 3 ft outside each foul line (the base path, and the running lane
 // of OBR Appendix 1) continues out to the 95 ft arc, and the arc crosses
 // the foul line to meet it. The strip edge is the line y = x - k with
-// k = pathHalf · √2, so x² + (x - k - rubber)² = dirt². The simulation
-// still has grass on that strip past the bags. Only a ball that passed
-// the bag fair and then rolled foul bounces there, and the two surfaces
-// differ little.
+// k = pathHalf · √2, so x² + (x - k - rubber)² = dirt².
 export function infieldLayout({ base, rubber, dirt }) {
   const foot = 0.3048
   const pathHalf = 3 * foot
@@ -964,6 +961,9 @@ function signTexture({ label, color, aspect }) {
   ctx.font = `bold ${Math.round(canvas.height * 0.82)}px sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  ctx.shadowColor = 'rgba(0, 9, 12, .85)'
+  ctx.shadowOffsetY = Math.max(2, .024 * canvas.height)
+  ctx.shadowBlur = 2
   ctx.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2, canvas.width - 48)
   return configureCanvasTexture(canvas, T.SRGBColorSpace)
 }
@@ -1015,13 +1015,16 @@ export function park(parent, p, fraction) {
     hills.setMatrixAt(i, shape.matrix)
     hills.setColorAt(i, new T.Color().setHSL(0.39, 0.2, 0.25 + random() * 0.08))
   }
+  hills.name = 'outer-hills'
   parent.add(hills)
 
-  // Two overlapping crowns per tree share one draw call.
+  // Irregular overlapping crowns share a draw call. Keep the outer
+  // clumps smaller so individual treetops break up the horizon.
+  const layers = 5
   const trees = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1),
-    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 320)
-  for (let i = 0; i < trees.count / 2; i++) {
-    const angle = i * Math.PI * 4 / trees.count
+    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 160 * layers)
+  for (let i = 0; i < trees.count / layers; i++) {
+    const angle = i * Math.PI * 2 * layers / trees.count
     const radius = 144 + random() * 12
     const width = 4 + random() * 3
     // Mature groves rise above the bleachers, tapering to 7–8 m behind the pitcher.
@@ -1029,15 +1032,23 @@ export function park(parent, p, fraction) {
     const grove = 0.5 + 0.3 * Math.sin(13 * angle) + 0.2 * Math.cos(21 * angle)
     const height = T.MathUtils.lerp(7 + random(), 15 + 6 * grove + 5 * random(), clearance)
     const hue = 0.29 + random() * 0.14
-    for (let layer = 0; layer < 2; layer++) {
-      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.4 + layer * 0.34))
+    for (let layer = 0; layer < layers; layer++) {
+      const azimuth = Math.PI / 2 * layer + random() * .5
+      const reach = layer ? width * (.55 + .24 * random()) : 0
+      const size = layer ? .42 + random() * .31 : 1
+      shape.position.set(
+        radius * Math.sin(angle) + reach * Math.sin(azimuth),
+        radius * Math.cos(angle) + reach * Math.cos(azimuth),
+        height * (layer ? .44 + random() * .31 : .38),
+      )
       shape.rotation.z = random() * Math.PI
-      shape.scale.set(width - layer, width - layer, height * (0.41 - layer * 0.15))
+      shape.scale.set(width * size, width * size, height * .5 * size)
       shape.updateMatrix()
-      trees.setMatrixAt(2 * i + layer, shape.matrix)
-      trees.setColorAt(2 * i + layer, new T.Color().setHSL(hue, 0.44, 0.17 + layer * 0.06))
+      trees.setMatrixAt(layers * i + layer, shape.matrix)
+      trees.setColorAt(layers * i + layer, new T.Color().setHSL(hue, .44, .145 + random() * .109))
     }
   }
+  trees.name = 'outer-trees'
   parent.add(trees)
   const d = p.base / Math.SQRT2
   const bases = [
@@ -1310,13 +1321,13 @@ export function foulGeometry(panels) {
       throw new Error('Invalid foul wall.')
     if (height === 0) {
       if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
-      const dx = (3 * (y - v)) / length,
-        dy = (3 * (u - x)) / length
+      const dx = (PIT_DEEP * (y - v)) / length,
+        dy = (PIT_DEEP * (u - x)) / length
       // Leave the centre stairs open above the players' heads. The
       // two front corners still meet the recorded ends of the wall.
       const a = 0.5 - gateHalfWidth(length) / length
       const b = 1 - a
-      const depth = STAIR_HEADROOM / 3
+      const depth = STAIR_HEADROOM / PIT_DEEP
       const start = positions.length / 3
       for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1], [a, 0], [a, depth], [b, depth], [b, 0]]) {
         positions.push(x + (u - x) * s + dx * t, y + (v - y) * s + dy * t, roof)
@@ -1479,7 +1490,7 @@ function backstop(parent, park) {
   })
   if (park.foulWalls) {
     const wall = new T.Mesh(foulGeometry(park.foulWalls), [
-      new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0 }),
+      new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0, side: T.DoubleSide }),
       padMat,
       new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
     ])

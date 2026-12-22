@@ -192,6 +192,16 @@ export function buildDugouts(parent, park) {
     fascia(left, right, STAIR_HEADROOM)
     fascia(right, d.length + pitWall, 0)
 
+    // A light fascia stripe traces the roof edge and turns around the
+    // stair opening. It sits below the exported top of the canopy.
+    const trim = new T.MeshStandardMaterial({ color: '#ced8d5', roughness: .64 })
+    for (const [a, b, depth] of [[0, left, 0], [left, right, STAIR_HEADROOM], [right, d.length, 0]]) {
+      box(a, b, depth - .014, depth, d.roof - .084, d.roof - .041, trim)
+    }
+    for (const x of [left, right]) {
+      box(x - .014, x + .014, 0, STAIR_HEADROOM, d.roof - .084, d.roof - .041, trim)
+    }
+
     // Front support posts standing on the top step.
     const bays = Math.max(2, Math.round(d.length / 4.5))
     const postH = d.roof - ROOF_THICK + STEP_RISE
