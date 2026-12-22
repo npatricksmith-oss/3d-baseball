@@ -48,7 +48,21 @@ pub fn fly_throw(env: &FlightEnv, s0: BallState, t0: f64, t_max: f64) -> Traject
 /// of the playing field (`stop` 1: a wall to carom off or leave over, physics-spec §9.5).
 pub fn fly_throw_in(env: &FlightEnv, field: &crate::ground::Field, s0: BallState, t0: f64, t_max: f64) -> Trajectory {
     let r = env.ball.radius;
-    fly(env, s0, t0, THROW_DT, &[Crossing::ZBelow(r), Crossing::Boundary { field: *field, r }], t_max)
+    fly(
+        env,
+        s0,
+        t0,
+        THROW_DT,
+        &[
+            if field.legacy_hops {
+                Crossing::ZBelow(r)
+            } else {
+                field.turf(r)
+            },
+            Crossing::Boundary { field: *field, r },
+        ],
+        t_max,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

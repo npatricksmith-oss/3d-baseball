@@ -5338,7 +5338,16 @@ impl<'a> Sim<'a> {
             let segments = if vh.norm() > 0.0 {
                 bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius, bb_physics::ground::roll_air(self.inp.env))
             } else {
-                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, drag: 0.0, air: 0.0, t_stop: self.t }]
+                vec![bb_physics::ground::Segment::Roll {
+                    raised: !self.inp.field.legacy_hops,
+                    t0: self.t,
+                    r0: Vec3::new(r.x, r.y, radius),
+                    v0: Vec3::ZERO,
+                    decel: 1.0,
+                    drag: 0.0,
+                    air: 0.0,
+                    t_stop: self.t,
+                }]
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }
