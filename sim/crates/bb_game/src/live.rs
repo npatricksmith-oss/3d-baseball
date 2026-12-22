@@ -16971,7 +16971,8 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
         // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
-        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: -5.0, y: 95.0 } });
+        let what = Touch::Ground { x: -5.0, y: 95.0 };
+        sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
         // The closer deep relay man (2B against RHB for CF x = -5 m) is already on his spot;
         // the runner is past third, jogging home (not moved by this test, so the play stays open).
@@ -17776,7 +17777,8 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
         // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
-        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: -5.0, y: 95.0 } });
+        let what = Touch::Ground { x: -5.0, y: 95.0 };
+        sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
         sim.f[B2].pos = sim.f[B2].target;
         sim.f[1].pos = base_pos(4);
