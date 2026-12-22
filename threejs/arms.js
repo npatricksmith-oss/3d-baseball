@@ -141,16 +141,24 @@ export function catchGrip(event, atCatch, stature) {
   const side = p.gloveArm ? 1 : -1
   const arm = p.arms[p.gloveArm]
   const cap = shoulderCap(p, arm)
-  const incoming = event.incoming.clone().normalize()
-  const up = event.height < 1.03 || incoming.z > 0.58 ? -1 : 1
+  // Fingers up for a ball above the waist, down below it. A ball can
+  // drop almost straight down. The palm never tips back past 55°, so
+  // the fingers can still point up behind it.
+  const flight = event.incoming.clone().normalize()
+  const incoming = flight.clone()
+  const up = event.form?.fingers ?? (event.height < 1.03 ? -1 : 1)
+  const flat = Math.hypot(incoming.x, incoming.y)
+  if (up > 0 && incoming.z > 0.82 && flat > 1e-3)
+    incoming.set((incoming.x / flat) * 0.574, (incoming.y / flat) * 0.574, 0.819)
+  const point = new V(0, 0, up).addScaledVector(incoming, -up * incoming.z).normalize()
   const out = p.arms[1].shoulder.clone().sub(p.arms[0].shoulder).normalize().multiplyScalar(side)
-  let best
-  let score = Infinity
-  function tryGrip(roll, hinge, turn) {
+  function tryGrip(roll, hinge, turn, deviation) {
     const candidate = {
       roll: clamp(roll, -1.59, 1.59),
       hinge: clamp(hinge, -1.13, 1.14),
       turn: clamp(turn, -1.29, 1.29),
+      // A wrist bends about 20° sideways.
+      deviation: clamp(deviation, -0.35, 0.35),
     }
     const test = { ...arm }
     const shoulder = cap.clone()
@@ -161,27 +169,38 @@ export function catchGrip(event, atCatch, stature) {
     const loss =
       1 -
       face.dot(incoming) +
-      0.105 * (1 - up * fingers.z) +
+      // The palm meets the ball first. Then keep the fingers from
+      // pointing the wrong way, and only then tidy up the wrist.
+      5 * Math.max(0, 0.93 - face.dot(flight)) +
+      0.07 * (1 - point.dot(fingers)) +
+      2.5 * Math.max(0, 0.2 - up * fingers.z) ** 2 +
+      0.03 * candidate.deviation ** 2 +
       0.017 * candidate.turn ** 2 +
       0.012 * candidate.roll ** 2 +
       0.018 * candidate.hinge ** 2 +
       6 * Math.max(0, -0.05 - space) ** 2 +
       8 * (event.tags?.length ? 0 : legPenalty(shoulder, test.elbow, test.wrist, p.legs)) +
       32 * cap.distanceToSquared(shoulder)
-    if (loss < score) {
-      best = { roll: candidate.roll, hinge: candidate.hinge, turn: candidate.turn }
-      score = loss
-    }
+    return { ...candidate, loss }
+  }
+  let best
+  const keep = (grip) => {
+    if (!best || grip.loss < best.loss) best = grip
   }
   for (let i = -3; i <= 3; i++)
     for (let j = -2; j <= 2; j++)
-      for (let k = -2; k <= 2; k++) tryGrip(i * 0.53, j * 0.57, k * 0.645)
-  for (const step of [0.286, 0.13, 0.063]) {
-    const { roll, hinge, turn } = best
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++)
-        for (let k = -1; k <= 1; k++) tryGrip(roll + i * step, hinge + j * step, turn + k * step)
-  }
+      for (let k = -2; k <= 2; k++) keep(tryGrip(i * 0.53, j * 0.57, k * 0.645, 0))
+  for (const step of [0.286, 0.13, 0.063])
+    for (let tries = 0; tries < 4; tries++) {
+      const from = best
+      const { roll, hinge, turn, deviation } = from
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++)
+          for (let k = -1; k <= 1; k++)
+            for (const wrist of [-0.6 * step, 0, 0.6 * step])
+              keep(tryGrip(roll + i * step, hinge + j * step, turn + k * step, deviation + wrist))
+      if (best === from) break
+    }
   catches.set(event, best)
   return best
 }

@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Vector3 } from 'three'
+import { shoulderCap, solveArm } from './arms.js'
+import { CATCH, catchForm } from './catch-form.js'
+import { playerPose } from './defense.js'
+import { angle, bagOffset, fitToBase, forward, turn } from './motion.js'
+import { profile } from './profiles.js'
+import { wholeGame } from './replay-fixtures.js'
+import { review } from './review.js'
+import { poseAt } from './tracks.js'
+
+// Every catch, pickup and throw taken in three whole games, as drawn at
+// the instant the ball reaches the glove. Dives, tags and the catcher's
+// pitches have their own poses.
+const degrees = (a) => Math.abs(turn(0, a, 1)) * (180 / Math.PI)
+const catches = []
+for (const seed of [3, 5, 11]) {
+  const { park, plays } = wholeGame(seed)
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const event of events) {
+      if (event.receive || event.reachOnly || event.diving || event.riseAt != null || event.tags.length) continue
+      const at = (dt) => playerPose(play, event.actor, event.at + dt, timing.contact, events, park.base)
+      const pose = at(0)
+      const arm = pose.arms[pose.gloveArm]
+      solveArm(arm, shoulderCap(pose, arm), pose.gloveArm ? 1 : -1, profile(event.actor).stature, pose.glove)
+      const palm = new Vector3(-1, 0, 0).applyMatrix4(pose.glove.frame)
+      const fingers = new Vector3(0, 0, 1).applyMatrix4(pose.glove.frame)
+      catches.push({ name: `game ${seed} play ${play.index}`, event, form: event.form, pose, at, palm, fingers, base: park.base })
+    }
+  }
+}
+const find = (what, test) => {
+  const found = catches.filter(test)
+  assert.ok(found.length, 'no ' + what)
+  return found
+}
+
+test('a fielder faces where the ball came from when he catches it', (t) => {
+  const found = find('catches facing the ball', ({ event, form }) =>
+    !event.bag && (form.kind === 'one' || form.kind === 'two' || form.kind === 'basket'))
+  for (const { name, form, pose } of found) {
+    assert.ok(degrees(pose.glove.angle - form.from) <= CATCH.openRun + 0.01, name + ' body')
+    assert.ok(degrees(pose.chest - form.from) < 48, name + ' chest')
+    assert.ok(degrees(pose.head - form.from) < 30, name + ' eyes')
+  }
+  t.diagnostic(found.length + ' catches')
+})
+
+test('fingers point up above the waist and down below it, with the palm to the ball', (t) => {
+  const found = find('catches of a moving ball', ({ event }) => event.incoming.length() > 0.12)
+  let wrong = 0
+  for (const { name, event, form, palm, fingers } of found) {
+    assert.equal(form.fingers, form.kind === 'basket' || form.height < CATCH.waist ? -1 : 1)
+    assert.ok(palm.angleTo(event.incoming) < 0.6, name + ' palm')
+    if (form.height < CATCH.waist) assert.ok(fingers.z < 0.05, name + ' fingers down')
+    // A ball dropping almost straight down can leave them level.
+    else {
+      assert.ok(fingers.z > -0.25, name + ' fingers up')
+      if (fingers.z < 0) wrong++
+    }
+  }
+  assert.ok(wrong / found.length < 0.02, `${wrong} of ${found.length} turned over`)
+  t.diagnostic(found.length + ' catches')
+})
+
+test('routine catches use two hands, in front of the chest', (t) => {
+  const found = find('two-handed catches', ({ event, form }) => form.kind === 'two' && !event.bag && !event.touches.length)
+  for (const { name, event, form, pose } of found) {
+    const glove = pose.arms[pose.gloveArm].hand
+    const bare = pose.arms[1 - pose.gloveArm].hand
+    assert.ok(bare.distanceTo(glove) < 0.22, name + ' hands apart')
+    // Bent over a grounder his neck is above the glove. Measure from the hips.
+    const from = form.height < CATCH.waist ? pose.pelvis : pose.neck
+    assert.ok(glove.clone().sub(from).dot(forward(pose.chest)) > 0.2, name + ' jammed')
+    if (form.height < 0.35) assert.ok(bare.z > glove.z + 0.05, name + ' hand over the top')
+    if (form.height < 1.5) assert.ok(pose.pelvis.z < 0.9 * profile(event.actor).stature, name + ' knees straight')
+  }
+  t.diagnostic(found.length + ' catches')
+})
+
+test('no basket or over-the-shoulder catch on a routine play', () => {
+  for (const { name, event, form } of catches) {
+    if (form.kind === 'shoulder') {
+      assert.ok(event.caughtInAir && form.speed >= CATCH.shoulderSpeed && form.away > 0.8 * form.speed, name)
+    }
+    if (form.kind === 'basket') {
+      assert.ok(event.caughtInAir && form.speed >= CATCH.basketSpeed && form.height < CATCH.chest, name)
+    }
+  }
+})
+
+// The rare kinds may not come up in three games. Run one fielder into the
+// same fly at different speeds and heights.
+test('running speed, direction and height choose the kind of catch', () => {
+  const kind = ({ velocity = [0, 0], height = 1.5, incoming = [0, -0.6, 0.6], wide = 0, air = true }) => {
+    const at = 4
+    const spot = new Vector3(0, 80, 0)
+    const actor = { id: 8, playerId: 8, fielding: true, physique: { stature: 1, build: 1 }, track: [
+      [at - 2, [-2 * velocity[0], 80 - 2 * velocity[1], 0], 0], [at + 1, [velocity[0], 80 + velocity[1], 0], 0]] }
+    return catchForm({ actor, at, height, point: spot.clone().add(new Vector3(wide, 0, height)),
+      incoming: new Vector3(...incoming), caughtInAir: air, touches: [], tags: [], stretchDistance: 0 })
+  }
+  assert.equal(kind({}).kind, 'two', 'waiting under it')
+  assert.equal(kind({ velocity: [0, 3] }).kind, 'two', 'drifting back')
+  assert.equal(kind({ wide: 0.4 }).kind, 'two', 'a step to one side')
+  assert.equal(kind({ velocity: [0, 7] }).kind, 'shoulder', 'sprinting straight back')
+  assert.equal(kind({ velocity: [6, 4] }).kind, 'one', 'sprinting across')
+  assert.equal(kind({ velocity: [0, -7] }).kind, 'two', 'charging a ball at his chest')
+  assert.equal(kind({ velocity: [0, -6], height: 1.1 }).kind, 'basket', 'charging a sinking fly')
+  assert.equal(kind({ velocity: [0, -2], height: 1.1 }).kind, 'two', 'jogging in on it')
+  assert.equal(kind({ wide: 1 }).kind, 'one', 'outside his shoulders')
+  assert.equal(kind({ height: 2.3 }).kind, 'one', 'over his head')
+  assert.equal(kind({ velocity: [0, 6], height: 0.05, incoming: [0, -1, 0], air: false }).kind, 'chase', 'running a ball down')
+})
+
+test('a man on any base stretches off it with the throwing-side foot down', (t) => {
+  const found = find('stretches', ({ event }) => event.bag && event.throwAt == null && !event.touches.length &&
+    event.stretchDistance > 0.3 && poseAt(event.actor.track, event.at).position.distanceTo(event.bag) < 0.1 &&
+    poseAt(event.actor.track, event.at + 0.6).position.distanceTo(event.bag) < 0.9)
+  let far = 0
+  for (const { name, event, pose, base } of found) {
+    const { stature } = profile(event.actor)
+    for (const leg of pose.legs) fitToBase(leg, base)
+    const back = pose.legs[1 - pose.gloveArm]
+    const lead = pose.legs[pose.gloveArm]
+    assert.ok(back.ankle.clone().setZ(0).distanceTo(event.bag) < 0.22, name + ' off the bag')
+    const step = lead.ankle.clone().sub(back.ankle).setZ(0)
+    assert.ok(step.length() > 0.35, name + ' no stride')
+    if (event.stretchDistance <= CATCH.stretch) continue
+    far++
+    // He stays taller over a shorter step for a throw above his shoulders.
+    assert.ok(step.dot(forward(angle(event.facing))) > (event.height < 1.6 ? 0.6 : 0.45), name + ' stride')
+    const arm = pose.arms[pose.gloveArm]
+    assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.6 * stature, name + ' arm not out')
+    // He stands taller only to reach a throw above his shoulders.
+    if (event.height < 1.6) assert.ok(pose.pelvis.z < 0.92 * stature, name + ' hips high')
+  }
+  assert.ok(far, 'no full stretches')
+  assert.ok(bagOffset(found[0].event.bag.clone(), found[0].base).length() < 1e-6)
+  t.diagnostic(`${found.length} stretches, ${far} at full reach`)
+})
