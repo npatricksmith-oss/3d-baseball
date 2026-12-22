@@ -16970,6 +16970,8 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
+        // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
+        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: -5.0, y: 95.0 } });
         held_at(&mut sim, CF, deep);
         // The closer deep relay man (2B against RHB for CF x = -5 m) is already on his spot;
         // the runner is past third, jogging home (not moved by this test, so the play stays open).
@@ -17103,7 +17105,7 @@ mod tests {
     fn double_cut_set(sim: &mut Sim, at: Vec3) -> usize {
         const R: AgentId = 0x0007;
         sim.t = 5.0;
-        sim.out.facts.push(Input::BallTouched { t: 3.0, what: Touch::Ground { x: 0.0, y: 95.0 } });
+        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: 0.0, y: 95.0 } });
         held_at(sim, CF, at);
         sim.update_relay();
         jobs_become_known(sim);
@@ -17773,6 +17775,8 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
+        // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
+        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: -5.0, y: 95.0 } });
         held_at(&mut sim, CF, deep);
         sim.f[B2].pos = sim.f[B2].target;
         sim.f[1].pos = base_pos(4);
@@ -22198,7 +22202,9 @@ mod tests {
     // of his run, often diving, and the runner, whose read gave a fielder no reach past his arm,
     // was doubled off on 2 (the rule was none); the test ball was moved to 41.5 m/s for a day.
     // His read now counts the dive in its last half second: 1 of 17
-    // (docs/calibration/2026-12-13-last-moment-catches.md).
+    // (docs/calibration/2026-12-13-last-moment-catches.md). Since #596 the fielder throws straight
+    // to the base he left: 13 → 22 of 514, so the same limit is checked on more catches
+    // (docs/calibration/2026-12-22-double-off-after-a-catch.md).
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -22212,7 +22218,7 @@ mod tests {
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
             assert!(((Vec3::new(x, y, 0.0) - lf).dot(h) - beyond).abs() < 1.0, "lands {:.1} m beyond him", (Vec3::new(x, y, 0.0) - lf).dot(h));
             let (mut caught, mut doubled) = (0, 0);
-            for key in 0..24u64 {
+            for key in 0..144u64 {
                 let mut inp = input(&fx, vec![
                     RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
                     RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU },
@@ -22224,11 +22230,11 @@ mod tests {
                 caught += u32::from(out.events.contains(&Event::Catch { fielder: inp.fielders[6] }));
                 doubled += out.events.iter().filter(|e| matches!(e, Event::RunnerOut { runner: R, kind: OutKind::Appeal, .. })).count();
             }
-            assert!(caught >= 16, "{speed} m/s at {la_deg}°: the left fielder caught {caught} of 24");
-            // At most one: MLB runners not going on the pitch are doubled off on about 1% of
+            assert!(caught >= 96, "{speed} m/s at {la_deg}°: the left fielder caught {caught} of 144");
+            // At most one in 17: MLB runners not going on the pitch are doubled off on about 1% of
             // outfield liners caught with them on base (Retrosheet 2024), more on one taken at
             // the end of a run; the short one is caught about 70% of the time, often diving.
-            assert!(doubled <= 1, "{speed} m/s at {la_deg}°: doubled off {doubled} times in {caught} catches");
+            assert!(doubled * 17 <= caught as usize, "{speed} m/s at {la_deg}°: doubled off {doubled} times in {caught} catches");
         }
     }
 

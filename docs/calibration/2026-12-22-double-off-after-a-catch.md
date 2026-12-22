@@ -23,7 +23,9 @@ Runners on base with 0-1 out when an infielder catches a ball hit below 25 degre
 | Shortstop | Second | 19 of 78 (24%) | 17 of 35 (49%) | 23 of 36 (64%) |
 | All infielders | All | 153 of 938 (16%) | 76 of 553 (14%) | 136 of 543 (25%) |
 
-Outfield catches of every kind: 15 of 4,694 before, 24 of 4,686 after.
+Outfield catches of every kind: 15 of 4,694 before, 24 of 4,686 after. The major-league figure for the same number of games is about 17 ([2026-12-13 note](2026-12-13-last-moment-catches.md)), so this is a little high now.
+
+On the short liner to left of `a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches`, the runner is doubled off on 13 of 514 catches before (2.5%) and 22 of 514 after (4.3%): the left fielder now throws straight to first. The test's limit stays at 1 in 17 (5.9%). It is now checked on 144 balls of each kind, because on 24 the count was chance.
 
 The simulator's group is chosen by launch angle and the major-league group by the scorer's label, so the two are not exactly the same balls.
 
