@@ -312,11 +312,14 @@ export function feetFirst(pose, actor, slide, t, style) {
     const leg = pose.legs[i]
     const hip = leg.hip.lerp(point(seat, heading, side * 0.105 * build, 0, 0), weight)
     // Raise the heel on approach so it rides over the bag’s shoulder. With
-    // a reach, the foot is there at the touch, before the body stops.
+    // a reach, the foot is there at the touch, before the body stops, and
+    // comes down partway, then the rest as he gathers himself.
     const land = slide.reach ? at : end
+    const raise = ease(t, land - 0.22, land - 0.1)
+    const settle = 1 - ease(t, land - 0.033, land + 0.067)
     const lift = slide.speed != null
-      ? 0.11 * ease(t, end - 0.22, end - 0.1) * (1 - ease(t, end - 0.033, end + 0.067))
-      : 0.06 * ease(t, land - 0.22, land - 0.1) * (1 - gather)
+      ? 0.11 * raise * settle
+      : raise * (0.06 * (1 - gather) + (slide.reach ? 0.05 * settle : 0))
     const print = i
       ? point(root, heading, 0.04, -0.024, 0.118 + lift)
       : point(seat, heading, -0.285, 0.36 * (1 - gather), 0).setZ(0.105)
