@@ -9515,6 +9515,10 @@ impl<'a> Sim<'a> {
                 fd.t_int = f64::INFINITY;
                 fd.approach = None;
                 fd.setup = 0;
+                // Nor is he in doubt where it comes down: kept, that margin (`fielder_step`)
+                // stopped a man carrying a caught liner metres short of the bag (#596).
+                fd.doubt_read = None;
+                fd.doubt.take();
                 if let Ball::Thrown { to_base, relay, .. } = self.ball {
                     let relay = relay || cutting;
                     // A receiver steps straight to the bag; a relay man stays put. Either goes
@@ -12303,7 +12307,7 @@ impl<'a> Sim<'a> {
     fn rundown_look(&self, k: usize) -> Option<(u8, bool, bool)> {
         let Ball::Held { by } = self.ball else { return None };
         let r = &self.r[k];
-        if r.out || r.scored || r.tag_up || r.retouch || r.overrun != OverrunPhase::None || r.dive.is_some() {
+        if r.out || r.scored || r.tag_up || r.retouch || r.overrun != OverrunPhase::None || r.dive.is_some() || self.owes_retouch(k) {
             return None;
         }
         let lo = (r.s / BASE_L).floor();
@@ -13744,6 +13748,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod doubled_off_tests;
     mod fielding_tests;
     mod keep_after_tests;
     use super::*;
