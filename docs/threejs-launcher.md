@@ -172,6 +172,8 @@ The window closes at once and a notice at the bottom of the game says when the r
 sent, with a link to it. If sending fails, **Try again** brings back your note.
 After sending or cancelling, press **Play** or **Space** to continue from the same moment.
 The viewer restores game sound at your previous volume and keeps it off if you chose **Mute**.
+If the browser interrupts sound just after play resumes, the viewer tries again while the game
+runs. Sounds missed during the interruption stay skipped.
 
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
   `Flagged:`. Later flags in the same game point to that save. A league game is not copied.
