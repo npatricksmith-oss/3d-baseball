@@ -100,8 +100,11 @@ pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
 one size whatever the clubs are called: a name too long for its cell is set
 smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
-play and the weather are in the line under the picture. The pitch speed is
-beside the named moments, or in that line on a narrow screen.
+play and the weather are in the line under the picture. Over-the-fence home runs
+show the hitter's full name, distance and exit speed once the ball lands (during
+the trot and after), and bang-bang base outs note the close out at the umpire's
+call (within 0.15 s). The pitch speed is beside the named moments, or in that
+line on a narrow screen.
 
 ## Weather
 
