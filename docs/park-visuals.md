@@ -268,3 +268,12 @@ glow around the lamps. Two opposing banks still cast shadows. Beyond
 the seating rim, unlit ground covers the grass that extends outside the
 park. Hills and trees become silhouettes, and the sky, clouds and
 skyline darken. Switching back to Day restores the daytime materials.
+
+At night, the two banks that cast shadows supply a larger share of the
+light, with a slightly sharper shadow edge. The four other banks still
+fill the shadows. Each club's skyline shows warm street and bridge lamps,
+lit trusses where there are bridges, and a mix of lit and dark offices.
+These patterns stay fixed to the buildings when the camera moves or the
+replay jumps. They share the city's existing mesh and add no lights to
+the field. Hills and water stay dark. Cedar Hollow and recordings without
+a city keep their rural horizon.
