@@ -2,6 +2,8 @@ import { catcherQuiet, playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
+import { fitToBase } from './motion.js'
+import { stealSlide } from './field-slide.js'
 import { ballAt, poseAt } from './tracks.js'
 import { scoreboard } from './scoreboard.js'
 import { fieldingAt } from './tags.js'
@@ -142,8 +144,15 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     // which can be well away from his body, so measure to that elbow.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
     assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+  } else if (stealSlide(play, runner)) {
+    // A low throw can already be near the shin. Check the actual leg,
+    // including the height of the bag, instead of a minimum sweep.
+    const leg = playerPose(play, runner, tag.at, events[0].at, events).legs[1]
+    fitToBase(leg, 27.432)
+    const gap = point.distanceTo(leg.ankle.clone().lerp(leg.knee, 0.46))
+    assert.ok(gap > 0.14 && gap < 0.21)
   } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
-  assert.ok(point.distanceTo(event.point) > 0.25)
+  if (!stealSlide(play, runner)) assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
   assert.ok(at(event.at).distanceTo(event.point) < 0.001)
@@ -246,7 +255,12 @@ checkPlays('Broadcast follows a strikeout and caught stealing through the tag an
     assert.deepEqual(poseAt(runner.track, tag).position, poseAt(runner.track, play.duration).position)
     const ball = (t) => fieldingAt(play, events, t, catcher.at).ball
     assert.ok(ball((tag + receiver.at) / 2).distanceTo(receiver.point) > 0.1)
-    assert.deepEqual(ball(play.duration), ball(tag))
+    // The fielder lifts the closed glove off the leg after the call.
+    const tagged = ball(tag)
+    const end = fieldingAt(play, events, play.duration, catcher.at)
+    assert.ok(end.ball.z > tagged.z)
+    assert.deepEqual(end.ball, end.pose.arms[end.pose.gloveArm].hand)
+    assert.deepEqual(ball(tag), tagged)
     assert.ok(tag > receiver.at)
     assert.deepEqual(shot(tag), shot(receiver.at))
     assert.deepEqual(shot(play.duration), shot(receiver.at))

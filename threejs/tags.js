@@ -1,7 +1,8 @@
 import { canGather, gatherBall } from './exchange.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
-import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
+import { stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
@@ -56,17 +57,34 @@ function sweep(play, event, t, pose, base) {
     const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
     // Lift the glove again before the diving runner pushes himself up.
     const diving = play.dive?.runner === tag.runner
-    const hold = !diving && end === Infinity && tag.at >= play.ball.at(-1)[0]
+    const runner = play.actors.find((a) => a.id === tag.runner)
+    const slide = end === Infinity && stealSlide(play, runner)
+    const hold = !slide && !diving && end === Infinity && tag.at >= play.ball.at(-1)[0]
     const weight = ease(t, start, tag.at) *
       (hold ? 1 : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
     if (!weight) continue
-    const runner = play.actors.find((a) => a.id === tag.runner)
     const { actor } = event
     const plant = poseAt(actor.track, tag.at).position
     const offset = poseAt(runner.track, tag.at).position.sub(plant)
     const point = poseAt(actor.track, t).position
     let laid
-    if (diving) {
+    if (slide) {
+      // Meet the top of the leading shin, not the centre of the bag.
+      // Aim at the tag-time limb so the web intercepts a moving slide.
+      const leg = playerPose(play, runner, tag.at, event.at, [event], base).legs[1]
+      fitToBase(leg, base)
+      const along = leg.knee.clone().sub(leg.ankle).normalize()
+      const transverse = along.clone().cross(new V(0, 0, 1)).normalize()
+      const normal = transverse.clone().cross(along)
+      laid = { arm: new Matrix4().makeBasis(transverse, along, normal) }
+      point.copy(leg.ankle).lerp(leg.knee, 0.46)
+      // The closed mitt meets a thicker surface over a trouser cuff
+      // than over a high sock. Approach along the moving shin normal.
+      const { build, socks } = profile(runner)
+      const depth = (socks ? 0.166 : 0.187) + 0.055 * (build - 1)
+      point.addScaledVector(normal, depth + 0.23 * Math.tanh(22 * Math.abs(tag.at - t)))
+      offset.copy(point).sub(plant).setZ(0)
+    } else if (diving) {
       laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
       const { target, heading } = laid
       offset.copy(target).sub(plant).setZ(0)

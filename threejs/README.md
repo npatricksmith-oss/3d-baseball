@@ -223,6 +223,13 @@ including on a rundown. On a long tag the fielder steps toward the
 runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
 inning 1, pitch 17 (index 16).
 
+For steals of second or third the viewer recognizes the final glide in
+the recorded route. The export gives its end point and time without a
+slide style, so the runner goes feet first. His heel stops on the recorded
+touch or earlier out. For a single tag with no return throw, the receiver
+sets up alongside the slide, sweeps the closed glove onto the leading
+shin and steps clear. A dive back on a pickoff keeps its own motion.
+
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
 the ball rolls across the line.
@@ -308,6 +315,16 @@ from outside still lifts to clear it, even when the toe points down.
 On a restart, the runner leaves room
 for the swinging toes to pass the supporting cleat. A supporting foot beside
 the bag stays on the dirt.
+
+A force out can end the recorded route a step or two short of first.
+The viewer continues from the last recorded speed. In a close race the
+hitter runs through first before easing off. With time to spare he
+shortens his steps sooner and veers into foul ground. His arms settle
+after his hips slow. The extension leaves the call and replay unchanged.
+On a set catch the first baseman holds the bag through the force,
+lets the glove give and steps off toward his planted foot. He looks
+back toward the mound before his chest turns. A carry or relay follows
+the next recorded play instead.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
