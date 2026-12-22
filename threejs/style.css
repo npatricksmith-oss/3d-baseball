@@ -574,8 +574,12 @@ canvas, #scoreboard, #line-score, #runner-inset {
     flex-wrap: wrap;
     gap: 2px 12px;
   }
+  /* Keep its line when empty, so the picture never changes size mid-pitch. */
   #strip-mph {
-    display: inline;
+    display: block;
+    flex-basis: 100%;
+    min-height: 1.3em;
+    text-align: center;
   }
 }
 #game-info .last-play {
