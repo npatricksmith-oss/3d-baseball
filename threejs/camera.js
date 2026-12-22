@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './motion.js'
 import { standOutline } from './stands.js'
-import { coachBox, signAt } from './third-coach.js'
+import { coachBox } from './third-coach.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
@@ -323,8 +323,9 @@ export function chaseAt(play, { contact, finish }) {
 // Uses smooth ramps everywhere so Action cam never jumps between adjacent frames.
 function actionElsewhereWeight(play, t, focus, events, base) {
   let weight = 0
-  const sign = signAt(play, t)
-  if (sign) {
+  // Take the smooth max over all coach signs so a newer sign replacing an
+  // active one never drops the weight from 0.9 to 0 in a single frame (#431).
+  for (const sign of play.homeDecisions ?? []) {
     const s = ease(t - sign.at, 0, 0.3) * (1 - ease(t - sign.at, 1.05, 1.4))
     weight = Math.max(weight, 0.9 * s)
   }
@@ -354,7 +355,10 @@ function actionElsewhereWeight(play, t, focus, events, base) {
       const active = Math.max(ease(speed, 0.4, 4.2), ease(focusDist, 38, 52))
       const w = active * ease(sep, 12, 28)
       weight = Math.max(weight, w)
-    } else {
+    } else if (!events[0]?.caughtInAir) {
+      // On a fly out or pop out (fair or foul), the batter jogging to first
+      // and braking is not separate baserunning action; pulling toward him
+      // drags the camera off the fielder and snaps back when he stops (#431).
       const w = ease(pos.y, 14, 24) * ease(speed, 1.0, 4.2) * ease(sep, 16, 32)
       weight = Math.max(weight, 0.9 * w)
     }
@@ -883,10 +887,13 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     const wide = clamp(Math.max(hitRamp, elsewhere, stealPlay ? 0.65 : 0), 0, 1)
 
     // Zoom in closer when a fielder is attempting to catch a fly ball (and action isn't elsewhere).
+    // Wait until a high enough flight develops so low line drives don't zoom past the ball (#431).
     const first = events[0]
     let flyZoom = 0
-    if (first && (first.caughtInAir || (analysis.isFly && !analysis.isHit))) {
-      const arrive = ease(t, first.at - 1.75, first.at - 0.12)
+    if (first && analysis.peakZ > 4.2 && (first.caughtInAir || !analysis.isHit)) {
+      const arriveStart = Math.max(first.at - 1.75, moveStart + 0.55)
+      const arriveEnd = Math.max(first.at - 0.12, arriveStart + 0.45)
+      const arrive = ease(t, arriveStart, arriveEnd)
       const afterThrow =
         first.throwAt == null ? 0 : ease(t, first.throwAt - 0.3, first.throwAt + 0.35)
       flyZoom = arrive * (1 - afterThrow) * (1 - 0.75 * elsewhere)

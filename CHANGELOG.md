@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #581 · Action cam now glides smoothly without sudden jumps when coach signs overlap, when a batter runs out a fly or pop out, or on low line outs.
 - 2026-12-22 · #579 · Broadcast now cuts to a low third-base-side camera for plays at first base so the first baseman's front and glove, the throw, the bag, and the runner stay clear of the first-base coach.
 - 2026-12-22 · #574 · Manage a live practice game between two league clubs and change your pitcher between pitches; Watch in 3D works again for league games.
 - 2026-12-22 · #576 · Broadcast now stays focused on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky.

@@ -759,6 +759,76 @@ test('each change of sides shows a different camera, with the infield in the pic
   }
 })
 
+test('Action cam stays smooth across overlapping coach signs, solo fly/pop outs, and low line outs (#431)', (t) => {
+  let multiSignPlays = 0
+  let soloFlyOuts = 0
+  let lineOuts = 0
+  let worstPos = 0
+  let worstAng = 0
+  let worstFov = 0
+  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  for (const { plays, park } of pool) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      const first = events[0]
+      const runnersOn = play.actors.some((a) => !a.fielding && a.id !== play.batter)
+      const isMultiSign = (play.homeDecisions?.length ?? 0) >= 2
+      const isSoloFlyOut = !!(first?.caughtInAir && !runnersOn)
+      let peakZ = 0
+      for (const [at, p] of play.ball) {
+        if (at >= timing.contact && p[2] > peakZ) peakZ = p[2]
+      }
+      const isLineOut = !!(first?.caughtInAir && peakZ <= 4.2)
+      if (!isMultiSign && !isSoloFlyOut && !isLineOut) continue
+      if (isMultiSign) multiSignPlays++
+      if (isSoloFlyOut) soloFlyOuts++
+      if (isLineOut) lineOuts++
+
+      let prev = null
+      const start = timing.contact + (isMultiSign ? 0 : 0.2)
+      for (let time = start; time <= play.duration; time += 1 / 60) {
+        const liveBall = fieldingAt(play, events, time, timing.contact)?.ball ?? ballAt(play.ball, time)
+        const frame = framing(play, time, shotAt('action', time, timing, events, play), 16 / 9, events, {
+          base: park.base,
+          ball: liveBall,
+          park,
+        })
+        const cam = makeCamera(frame, 16 / 9)
+        if (prev && (isMultiSign || time >= timing.contact + 0.6 || isLineOut)) {
+          const dPos = frame.position.distanceTo(prev.position)
+          const dAng = (cam.quaternion.angleTo(prev.cam.quaternion) * 180) / Math.PI
+          const dFov = Math.abs(frame.fov - prev.fov)
+          worstPos = Math.max(worstPos, dPos)
+          worstAng = Math.max(worstAng, dAng)
+          worstFov = Math.max(worstFov, dFov)
+          assert.ok(
+            dPos < 2.2,
+            `Action cam jumped ${dPos.toFixed(2)} m in 1/60 s on "${play.summary}" at t=${time.toFixed(2)}`,
+          )
+          assert.ok(
+            dAng < 3.5,
+            `Action cam whipped ${dAng.toFixed(2)} deg in 1/60 s on "${play.summary}" at t=${time.toFixed(2)}`,
+          )
+          if (isLineOut) {
+            assert.ok(
+              dFov < 3.0,
+              `Action cam zoomed ${dFov.toFixed(2)} deg in 1/60 s on "${play.summary}" at t=${time.toFixed(2)}`,
+            )
+          }
+        }
+        prev = { position: frame.position.clone(), fov: frame.fov, cam }
+      }
+    }
+  }
+  assert.ok(multiSignPlays > 0, 'need plays with multiple coach signs')
+  assert.ok(soloFlyOuts > 0, 'need solo fly outs / pop outs')
+  assert.ok(lineOuts > 0, 'need low line outs')
+  t.diagnostic(
+    `${multiSignPlays} multi-sign, ${soloFlyOuts} solo fly/pop outs, ${lineOuts} line outs; worst dPos=${worstPos.toFixed(2)} m, dAng=${worstAng.toFixed(2)}°, dFov=${worstFov.toFixed(2)}°`,
+  )
+})
+
 test('Stands sub-cameras sit in fixed lower-bowl seats across all 31 parks and frame the game cleanly', (t) => {
   const modes = ['stands-lf', 'stands-home', 'stands-rf']
   let parksChecked = 0
