@@ -11,12 +11,15 @@ Without arguments it opens the GTK window. For terminals and tests:
                       [--save NOTE] [--no-update] [--open]
   threejs_launcher.py --list-saved
   threejs_launcher.py --open-saved NAME [--resimulate]
+  threejs_launcher.py --list-saved-plays
+  threejs_launcher.py --open-saved-play NAME [--resimulate]
   threejs_launcher.py --send-reports
 """
 import base64
 import hashlib
 import http.server
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -108,7 +111,7 @@ def inning_supported(root=None):
 def describe(meta):
     """Short plain words for a game: 'Seed 42, inning 3 (top)'."""
     seed = f"Seed {meta['seed']}"
-    if meta.get("whole_game"):
+    if meta.get("whole_game") or meta.get("mode") == "whole":
         return seed + ", whole game"
     if meta.get("inning"):
         half = meta.get("half", "both")
@@ -352,6 +355,199 @@ def check_saved(game, output=None):
     return replay
 
 
+# ---------------------------------------------------------------- saved plays
+
+PLAY_REPORTS_DIR = "Play reports"
+MAX_SAVED_PLAY_BYTES = 1 << 20  # Individual play records are small JSON files (normally a few KB).
+
+
+def _safe_entry_name(name):
+    return (isinstance(name, str) and bool(name) and not name.startswith(".")
+            and name not in (".", "..") and "/" not in name and "\\" not in name and "\0" not in name)
+
+
+def _saved_play_link(record):
+    return threejs_flags.hash_link({
+        "play": record["play"],
+        "time": round(float(record["time"]), 3),
+        "camera": record.get("camera", ""),
+    })
+
+
+def _valid_saved_play(record):
+    types = {"flagged_at": str, "seed": str, "note": str, "play_label": str, "camera": str,
+             "speed": str, "game_commit": str, "viewer_link": str, "issue_title": str, "issue_body": str}
+    if any(type(record[key]) is not kind for key, kind in types.items() if key in record):
+        return False
+    if not record.get("seed") or parse_seed(record["seed"]) != record["seed"] or not record.get("flagged_at"):
+        return False
+    time.strptime(record["flagged_at"], "%Y-%m-%dT%H:%M:%S%z")
+    note = record.get("note", "")
+    if not note.strip():
+        return False
+    note.encode("utf-8")
+    record.get("play_label", "").encode("utf-8")
+    play = record.get("play")
+    moment = record.get("time")
+    if type(play) is not int or not 0 <= play < 100000:
+        return False
+    if type(moment) not in (int, float) or not math.isfinite(moment):
+        return False
+    if record.get("camera", "") not in ("", *threejs_flags.CAMERAS):
+        return False
+    if record.get("speed", "") not in ("", ".25", ".5", "1", "2"):
+        return False
+    if record.get("mode") is not None and record["mode"] not in ("reel", "inning", "whole"):
+        return False
+    if record.get("inning") is not None:
+        if type(record["inning"]) is not int or (record.get("half") is not None and record["half"] not in HALVES):
+            return False
+        parse_inning(record["inning"])
+    elif record.get("half") is not None and record["half"] not in HALVES:
+        return False
+    saved_game = record.get("saved_game")
+    if saved_game is not None and not _safe_entry_name(saved_game):
+        return False
+    league = record.get("league")
+    if league is not None:
+        if not isinstance(league, dict):
+            return False
+        day = league.get("day")
+        if day is not None and type(day) is not int:
+            return False
+        teams = league.get("teams", "")
+        if type(teams) is not str:
+            return False
+        teams.encode("utf-8")
+    expected_link = _saved_play_link(record)
+    if "viewer_link" in record and record["viewer_link"] != expected_link:
+        return False
+    return True
+
+
+def _read_play_record(reports_fd, name):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=reports_fd), "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_SAVED_PLAY_BYTES:
+            raise LaunchError("This saved play file has changed or is damaged.")
+        data = source.read(MAX_SAVED_PLAY_BYTES + 1)
+    if len(data) != info.st_size:
+        raise LaunchError("This saved play file has changed or is damaged.")
+    record = json.loads(data.decode("utf-8"))
+    if not isinstance(record, dict) or not _valid_saved_play(record):
+        raise LaunchError("This saved play file is not in the expected form.")
+    return dict(record, viewer_link=_saved_play_link(record))
+
+
+def _load_saved_game(folder, name):
+    if not _safe_entry_name(name):
+        raise LaunchError("The saved game name for this play is invalid.")
+    try:
+        with directory(folder) as parent, directory(name, parent) as entry:
+            meta = json.loads(read_file(entry, "game.json"))
+            if not isinstance(meta, dict) or not _valid_metadata(meta):
+                raise LaunchError("The saved game for this play is damaged.")
+            _check_replay(entry, meta)
+            return dict(meta, path=Path(folder) / name)
+    except FileNotFoundError as error:
+        raise LaunchError(
+            "The saved game for this play is missing. Choose Re-simulate with today's code instead."
+        ) from error
+    except LaunchError:
+        raise
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError) as error:
+        raise LaunchError(
+            "The saved game for this play is unreadable or damaged. Choose Re-simulate with today's code instead."
+        ) from error
+
+
+def _saved_play_status(record, saved_games):
+    league = record.get("league")
+    if isinstance(league, dict):
+        return False, "League game — open it from the League Hub for that day."
+    saved_name = record.get("saved_game")
+    if not saved_name:
+        return False, "No saved game archive was kept for this play. You can re-simulate it with today's code."
+    if saved_name not in saved_games:
+        return False, "The saved game for this play is missing or damaged. You can re-simulate it with today's code."
+    return True, ""
+
+
+def list_saved_plays(folder=None):
+    """Newest first. Individual play records saved under Play reports/. Unreadable entries are skipped."""
+    folder = Path(folder or SAVED)
+    plays = []
+    saved_games = {g["path"].name for g in list_saved(folder)}
+    try:
+        with directory(folder) as parent, directory(PLAY_REPORTS_DIR, parent) as reports_fd:
+            names = os.listdir(reports_fd)
+            for name in names:
+                if name.startswith(".") or not name.endswith(".json"):
+                    continue
+                try:
+                    record = _read_play_record(reports_fd, name)
+                except (LaunchError, OSError, ValueError, TypeError, RecursionError, OverflowError):
+                    continue
+                has_saved_game, saved_game_error = _saved_play_status(record, saved_games)
+                plays.append(dict(record, name=name, path=folder / PLAY_REPORTS_DIR / name,
+                                  has_saved_game=has_saved_game, saved_game_error=saved_game_error))
+    except OSError:
+        return []
+    plays.sort(key=lambda p: (p["flagged_at"], p["name"]), reverse=True)
+    return plays
+
+
+def check_saved_play(play, folder=None):
+    """Re-read and validate an individual saved play record without following symlinks."""
+    folder = Path(folder or SAVED)
+    name = play.get("name") if isinstance(play, dict) else None
+    if not _safe_entry_name(name) or not name.endswith(".json"):
+        raise LaunchError("This saved play is missing, unreadable or damaged.")
+    try:
+        with directory(folder) as parent, directory(PLAY_REPORTS_DIR, parent) as reports_fd:
+            record = _read_play_record(reports_fd, name)
+    except FileNotFoundError as error:
+        raise LaunchError(f"Saved play {name!r} is missing, unreadable or damaged.") from error
+    except LaunchError:
+        raise
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError) as error:
+        raise LaunchError(f"Saved play {name!r} can't be read or is damaged.") from error
+    return dict(record, name=name, path=folder / PLAY_REPORTS_DIR / name)
+
+
+def saved_play_title(play):
+    """Date and first line of the note, as shown in the saved-plays list."""
+    try:
+        when = time.strptime(play["flagged_at"][:19], "%Y-%m-%dT%H:%M:%S")
+        label = time.strftime("%b %-d, %Y, %-I:%M %p", when)
+    except (KeyError, ValueError):
+        label = play.get("flagged_at", "")
+    lines = (play.get("note") or "").splitlines()
+    first = lines[0].strip() if lines else ""
+    if len(first) > 80:
+        first = first[:77].rstrip() + "…"
+    return f"{label} · {first}" if first else label
+
+
+def describe_saved_play(play):
+    """Short plain words for a saved play: 'Seed 42, inning 3 (top) · Play 41 · 2.346 s · Action cam'."""
+    league = play.get("league")
+    if isinstance(league, dict):
+        day = f"day {league['day']}" if league.get("day") is not None else "league"
+        teams = league.get("teams") or ""
+        parts = [f"League ({day}{', ' + teams if teams else ''})"]
+    else:
+        parts = [describe(play)]
+    play_label = (play.get("play_label") or "").strip()
+    parts.append(play_label or f"Play {play['play'] + 1}")
+    parts.append(f"{float(play['time']):.3f} s")
+    camera = play.get("camera")
+    if camera:
+        parts.append(threejs_flags.CAMERAS.get(camera, camera))
+    return " · ".join(parts)
+
+
 # ---------------------------------------------------------------- tools
 
 def tool_env():
@@ -440,6 +636,7 @@ class Session:
         self.replay = None
         self.saved_path = None
         self.saved_by_flag = False
+        self.fragment = ""
         self.commit = ""
         self.save_lock = Lock()
         self.cancelled = Event()
@@ -616,7 +813,7 @@ class Session:
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/{self.fragment}"
 
     def open(self):
         if not self.open_browser:
@@ -674,6 +871,46 @@ class Session:
         self.open()
         return self.url
 
+    def open_saved_play(self, play, resimulate=False, folder=None):
+        """Reopen a saved play at its recorded play, moment, and camera."""
+        folder = Path(folder or SAVED)
+        record = check_saved_play(play, folder)
+        league = record.get("league")
+        if league is not None:
+            where = ""
+            if league.get("day") is not None:
+                where = f" (day {league['day']}{', ' + league['teams'] if league.get('teams') else ''})"
+            elif league.get("teams"):
+                where = f" ({league['teams']})"
+            raise LaunchError(
+                f"This saved play came from a league game{where}. "
+                "Open a game, go to the League Hub, and replay that day."
+            )
+        link = record["viewer_link"]
+        self.progress("Opening saved play…")
+        if resimulate:
+            mode = WHOLE if record.get("mode") == "whole" else INNING if record.get("inning") is not None else REEL
+            if mode != REEL and not inning_supported():
+                raise LaunchError("This version of the game can only show the play reel.")
+            self.fragment = link
+            try:
+                return self.new_game(record["seed"], mode, record.get("inning") or 1, record.get("half") or "both")
+            except BaseException:
+                self.fragment = ""
+                raise
+        saved_name = record.get("saved_game")
+        if not saved_name:
+            raise LaunchError(
+                "This saved play doesn't have a saved game archive. Choose Re-simulate with today's code instead."
+            )
+        game = _load_saved_game(folder, saved_name)
+        self.fragment = link
+        try:
+            return self.open_saved(game, resimulate=False)
+        except BaseException:
+            self.fragment = ""
+            raise
+
     def save(self, note):
         with self.save_lock:
             if self.saved_path:
@@ -730,6 +967,7 @@ class Session:
 
     def stop(self):
         self.cancel()
+        self.fragment = ""
         server, self.server = self.server, None
         if server:
             server.shutdown()
@@ -754,6 +992,8 @@ def main_cli(argv):
     parser.add_argument("--open", action="store_true", help="open the default browser")
     parser.add_argument("--list-saved", action="store_true")
     parser.add_argument("--open-saved", metavar="NAME")
+    parser.add_argument("--list-saved-plays", action="store_true")
+    parser.add_argument("--open-saved-play", metavar="NAME")
     parser.add_argument("--resimulate", action="store_true")
     parser.add_argument("--send-reports", action="store_true",
                         help="send flagged plays that could not reach GitHub at the time")
@@ -781,6 +1021,10 @@ def main_cli(argv):
     if args.list_saved:
         for game in list_saved():
             print(f"{game['path'].name}\t{saved_title(game)}\t{describe(game)}")
+        return 0
+    if args.list_saved_plays:
+        for play in list_saved_plays():
+            print(f"{play['name']}\t{saved_play_title(play)}\t{describe_saved_play(play)}")
         return 0
     session = Session(progress=lambda m: print(m, flush=True), open_browser=args.open)
     waiting = False
@@ -811,8 +1055,13 @@ def main_cli(argv):
             if not match:
                 raise LaunchError(f"Saved game {args.open_saved!r} is missing, unreadable or damaged.")
             session.open_saved(match[0], args.resimulate)
+        elif args.open_saved_play is not None:
+            match = [p for p in list_saved_plays() if p["name"] == args.open_saved_play]
+            if not match:
+                raise LaunchError(f"Saved play {args.open_saved_play!r} is missing, unreadable or damaged.")
+            session.open_saved_play(match[0], args.resimulate)
         else:
-            parser.error("choose --serve, --list-saved or --open-saved")
+            parser.error("choose --serve, --list-saved, --open-saved, --list-saved-plays or --open-saved-play")
         if args.save is not None:
             print(f"SAVED {session.save(args.save)}", flush=True)
         waiting = True
@@ -917,6 +1166,9 @@ def _run_gui():
         saved_button = Gtk.Button(label="Open a saved game…")
         saved_button.add_css_class("pill")
         box.append(saved_button)
+        saved_plays_button = Gtk.Button(label="Open a saved play…")
+        saved_plays_button.add_css_class("pill")
+        box.append(saved_plays_button)
 
         # Saved games
         saved_scroll = Gtk.ScrolledWindow(min_content_height=220, max_content_height=320,
@@ -953,6 +1205,7 @@ def _run_gui():
             menu.set_visible(is_menu)
             start_button.set_visible(is_menu)
             saved_button.set_visible(is_menu)
+            saved_plays_button.set_visible(is_menu)
             saved_scroll.set_visible(is_saved)
             back_button.set_visible(is_saved)
             playing.set_visible(is_playing)
@@ -1061,6 +1314,59 @@ def _run_gui():
                 saved_group.add(row)
             show("saved")
 
+        def open_saved_play(play, resimulate):
+            session = Session(progress=say)
+            begin(session, lambda: session.open_saved_play(play, resimulate))
+
+        def show_saved_plays(*_):
+            show("busy")
+            status.set_text("Checking saved plays…")
+            worker(list_saved_plays, display_saved_plays)
+
+        def display_saved_plays(plays, error):
+            if error:
+                to_menu(error)
+                return
+            plays_group = Adw.PreferencesGroup(title="Saved plays")
+            saved_scroll.set_child(plays_group)
+            status.set_text("" if plays else "No saved plays yet. Press Flag play while watching to save a moment.")
+            for play in plays:
+                row = Adw.ExpanderRow(title=GLib.markup_escape_text(saved_play_title(play)),
+                                      subtitle=GLib.markup_escape_text(describe_saved_play(play)))
+                if play.get("league"):
+                    info = Adw.ActionRow(
+                        title="Open from the League Hub",
+                        subtitle=GLib.markup_escape_text(play["saved_game_error"]),
+                        activatable=False,
+                    )
+                    row.add_row(info)
+                else:
+                    if play.get("has_saved_game"):
+                        exact = Adw.ActionRow(
+                            title="Open at this exact moment",
+                            subtitle="Uses the saved replay and the viewer it ran in",
+                            activatable=True,
+                        )
+                        exact.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                        exact.connect("activated", guarded(lambda _r, p=play: open_saved_play(p, False)))
+                        row.add_row(exact)
+                    elif play.get("saved_game_error"):
+                        row.add_row(Adw.ActionRow(
+                            title="Saved replay unavailable",
+                            subtitle=GLib.markup_escape_text(play["saved_game_error"]),
+                            activatable=False,
+                        ))
+                    resim = Adw.ActionRow(
+                        title="Re-simulate with today's code",
+                        subtitle="Plays the same seed again and jumps to this play; it may differ",
+                        activatable=True,
+                    )
+                    resim.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                    resim.connect("activated", guarded(lambda _r, p=play: open_saved_play(p, True)))
+                    row.add_row(resim)
+                plays_group.add(row)
+            show("saved")
+
         def again(*_):
             session = state["session"]
             try:
@@ -1118,6 +1424,7 @@ def _run_gui():
 
         start_button.connect("clicked", guarded(start))
         saved_button.connect("clicked", guarded(show_saved))
+        saved_plays_button.connect("clicked", guarded(show_saved_plays))
         back_button.connect("clicked", guarded(lambda *_: to_menu()))
         again_button.connect("clicked", guarded(again))
         save_button.connect("clicked", guarded(ask_note))
