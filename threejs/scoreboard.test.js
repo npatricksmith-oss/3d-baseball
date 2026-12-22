@@ -1,7 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
-import { baseOccupancy, caption, dotsOffBase, nameFit, pitchCounts, pitchReadout, pitchesThrown, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
+import {
+  baseOccupancy,
+  batterDay,
+  caption,
+  dotsOffBase,
+  dueUp,
+  formatBatterDay,
+  formatMatchup,
+  matchupDetails,
+  nameFit,
+  pitchCounts,
+  pitchReadout,
+  pitchesThrown,
+  runnerDots,
+  scoreboard,
+  worldToDiamond,
+} from './scoreboard.js'
 import { exportReplay, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { finishRunners } from './runner-finish.js'
@@ -471,4 +487,220 @@ test('caption preserves scorer-backed fielder choice, passing, error, and dead-b
     caption(conflict, { signals: [{ at: 1.5, kind: 'out', base: 2 }] }),
     'Swinging strike · Dead ball · Recorded runner result conflicts with call',
   )
+})
+
+test('pitchCounts and pitchesThrown ignore intentional walks and timeouts alongside pickoffs', () => {
+  const base = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
+  const make = (call) => ({
+    ball: [[0.1, [0, 18, 1.8], [0, -35, -1]]],
+    actors: [{ id: 0x181, fielding: true, playerId: 10 }],
+    pitch: { before: base, after: base, call, pitcher: 'P. One', batter: 'B. One' },
+    summary: call,
+  })
+  const plays = [make('Ball'), make('IntentionalWalk'), make('Time'), make('Timeout'), make('Pickoff'), make('CalledStrike')]
+  const counts = pitchCounts(plays)
+  assert.deepEqual(counts, [0, 1, 1, 1, 1, 1])
+  assert.equal(pitchesThrown(plays, counts, 0, 0.09, false), 0)
+  assert.equal(pitchesThrown(plays, counts, 0, 0.1, false), 1)
+  assert.equal(pitchesThrown(plays, counts, 1, 1, true), 1)
+  assert.equal(pitchesThrown(plays, counts, 2, 1, true), 1)
+  assert.equal(pitchesThrown(plays, counts, 4, 1, true), 1)
+  assert.equal(pitchesThrown(plays, counts, 5, 0.1, false), 2)
+})
+
+test('batterDay tracks real and edge-case game lines without spoiling the current play before done', () => {
+  const state = (top, inning, outs, score, bases = [null, null, null]) => ({
+    top, inning, outs, balls: 0, strikes: 0, bases, score,
+  })
+  const play = (batter, name, call, summary, before, after, extra = {}) => ({
+    batter,
+    actors: [{ id: batter, fielding: false, ...extra.actor }],
+    pitch: { before, after, call, batter: name, pitcher: 'P. One', ...extra.pitch },
+    summary,
+  })
+  const plays = [
+    play(1, 'Slugger', 'InPlay', 'Slugger: Home run, 1 run scores', state(true, 1, 0, [0, 0]), state(true, 1, 0, [1, 0])),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Ground-rule double to left', state(true, 2, 0, [1, 0]), state(true, 2, 0, [1, 0])),
+    play(1, 'Slugger', 'Ball', 'Walk, 1 run scores', state(true, 3, 1, [1, 0]), state(true, 3, 1, [2, 0])),
+    play(1, 'Slugger', 'CalledStrike', 'Slugger: Strikeout looking', state(true, 4, 2, [2, 0]), state(false, 4, 0, [2, 0])),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Triple to right, 1 run scores', state(true, 5, 0, [2, 0]), state(true, 5, 0, [3, 0])),
+    play(1, 'Slugger', 'SwingingStrike', 'Hit by pitch', state(true, 6, 0, [3, 0]), state(true, 6, 0, [3, 0]), { pitch: { hitBatter: true } }),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Double play: ground out to short, 1 run scores', state(true, 7, 0, [3, 0]), state(true, 7, 2, [4, 0])),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Reached on an error (ball hit to short)', state(true, 8, 1, [4, 0]), state(true, 8, 1, [4, 0])),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Sacrifice fly to center, 1 run scores', state(true, 9, 0, [4, 0]), state(true, 9, 1, [5, 0])),
+    play(2, 'Rookie', 'Ball', 'Ball, stole second', state(true, 9, 1, [5, 0]), state(true, 9, 1, [5, 0])),
+  ]
+
+  assert.equal(formatBatterDay(null), 'first time up')
+  assert.equal(batterDay(plays, 0, false).text, 'first time up')
+  assert.equal(batterDay(plays, 0, true).text, '1-1, HR, 1 RBI')
+  assert.equal(batterDay(plays, 1, false).text, '1-1, HR, 1 RBI')
+  assert.equal(batterDay(plays, 1, true).text, '2-2, HR, 2B, 1 RBI')
+  assert.equal(batterDay(plays, 2, true).text, '2-2, HR, 2B, 2 RBI, BB')
+  assert.equal(batterDay(plays, 3, true).text, '2-3, HR, 2B, 2 RBI, BB, K')
+  assert.equal(batterDay(plays, 4, true).text, '3-4, HR, 3B, 2B, 3 RBI, BB, K')
+  assert.equal(batterDay(plays, 5, true).text, '3-4, HR, 3B, 2B, 3 RBI, BB, HBP, K')
+  assert.equal(batterDay(plays, 6, true).text, '3-5, HR, 3B, 2B, 3 RBI, BB, HBP, K')
+  assert.equal(batterDay(plays, 7, true).text, '3-6, HR, 3B, 2B, 3 RBI, BB, HBP, K')
+  assert.equal(batterDay(plays, 8, true).text, '3-6, HR, 3B, 2B, 4 RBI, BB, HBP, K')
+  assert.equal(batterDay(plays, 9, true).text, 'first time up')
+  assert.equal(batterDay(plays.slice(1), 0, false), null)
+
+  // Real whole-game scan confirms batterDay stays non-null, monotonic in PA, and never spoils before done.
+  const game = wholeGame(1).plays
+  let completedPas = 0
+  let repeatHitters = 0
+  for (let i = 0; i < game.length; i++) {
+    const before = batterDay(game, i, false)
+    const after = batterDay(game, i, true)
+    assert.ok(before && after)
+    assert.ok(after.pa >= before.pa)
+    if (after.pa > before.pa) completedPas++
+    if (before.pa > 0) repeatHitters++
+  }
+  assert.ok(completedPas > 0 && repeatHitters > 0, `expected real PAs and repeat hitters (${completedPas}, ${repeatHitters})`)
+})
+
+test('matchupDetails, formatMatchup, and dueUp include optional numbers/positions and wrap safely', () => {
+  const plain = {
+    batter: 1,
+    actors: [
+      { id: 1, fielding: false },
+      { id: 0x181, fielding: true },
+    ],
+    pitch: { batter: 'Smith', pitcher: 'Jones', before: { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] } },
+  }
+  assert.equal(formatMatchup(plain), 'Smith vs Jones')
+  assert.deepEqual(matchupDetails(plain), {
+    batter: { name: 'Smith', number: null, position: null },
+    pitcher: { name: 'Jones', number: null, position: null },
+  })
+
+  const detailed = {
+    batter: 3,
+    actors: [
+      { id: 3, fielding: false, number: 24, position: 'SS' },
+      { id: 0x181, fielding: true, number: 31, position: 'P' },
+    ],
+    pitch: { batter: 'Smith', pitcher: 'Jones', before: plain.pitch.before },
+  }
+  assert.equal(formatMatchup(detailed), '#24 SS Smith vs #31 P Jones')
+
+  // Explicit empty string number never formats "#0".
+  assert.equal(formatMatchup({ ...plain, pitch: { ...plain.pitch, batterNumber: '' } }), 'Smith vs Jones')
+
+  const make = (batter, name, top, outsAfter = 0, extra = {}) => ({
+    batter,
+    actors: [{ id: batter, fielding: false, ...extra.actor }],
+    pitch: {
+      batter: name,
+      before: { top, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] },
+      after: { top: outsAfter === 0 && extra.flip ? !top : top, inning: 1, outs: outsAfter, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] },
+      ...extra.pitch,
+    },
+  })
+  const lineup = [
+    make(1, 'Alpha', true),
+    make(2, 'Beta', true, 0, { actor: { number: 7, position: 'CF' } }),
+    make(3, 'Gamma', true),
+    make(4, 'Delta', true, 0, { flip: true }),
+    make(0x101, 'Home One', false),
+    make(0x102, 'Home Two', false),
+  ]
+  const mid = dueUp(lineup, 0, 3, false)
+  assert.equal(mid.side, 0)
+  assert.equal(mid.text, 'Due up: #7 CF Beta, Gamma, Delta')
+  assert.deepEqual(dueUp(lineup, 5, 3, true), { side: 1, hitters: [], text: '' })
+  assert.deepEqual(dueUp(lineup, 99, 3, true), { side: null, hitters: [], text: '' })
+
+  // When a half ends, dueUp looks at the upcoming half's batting side.
+  const nextHalf = dueUp(lineup, 3, 2, true)
+  assert.equal(nextHalf.side, 1)
+  assert.equal(nextHalf.text, 'Due up: Home One, Home Two')
+
+  // Explicit dueUp array on pitch overrides forward scan without spoiling.
+  const explicit = dueUp([{
+    batter: 1,
+    pitch: {
+      before: { top: true },
+      dueUp: [{ order: 2, name: 'Next', number: 12, position: '1B' }, 'Following'],
+    },
+  }], 0, 2, false)
+  assert.equal(explicit.text, 'Due up: #12 1B Next, Following')
+})
+
+test('scoreboard updates optional matchup, batter-day, due-up, comment, replay, and club color slots', () => {
+  const box = fakeBoard()
+  const makeEl = () => {
+    const vars = {}
+    return { hidden: false, textContent: '', vars, style: { setProperty: (k, v) => { vars[k] = v } } }
+  }
+  const extra = {
+    '.bug-batter': makeEl(),
+    '.bug-pitcher': makeEl(),
+    '.bug-batter-day': makeEl(),
+    '.bug-due-up': makeEl(),
+    '.bug-comment': makeEl(),
+    '.bug-replay': makeEl(),
+  }
+  const boardVars = {}
+  const stripVars = {}
+  const board = {
+    style: { setProperty: (k, v) => { boardVars[k] = v } },
+    querySelector: (selector) => extra[selector] ?? box.board.querySelector(selector),
+  }
+  const strip = {
+    style: { setProperty: (k, v) => { stripVars[k] = v } },
+    querySelector: (selector) => box.strip.querySelector(selector),
+  }
+  const before = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
+  const after = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [1, null, null], score: [0, 0] }
+  const plays = [
+    {
+      batter: 1,
+      actors: [
+        { id: 1, fielding: false, number: 24, position: 'SS' },
+        { id: 0x181, fielding: true, number: 31, position: 'P' },
+      ],
+      pitch: { before, after, call: 'InPlay', batter: 'Smith', pitcher: 'Jones' },
+      summary: 'Smith: Single to left',
+    },
+    {
+      batter: 2,
+      actors: [{ id: 2, fielding: false, number: 8, position: 'RF' }],
+      pitch: { before: after, after, call: 'Ball', batter: 'Lee', pitcher: 'Jones' },
+      summary: 'Ball',
+      comment: 'Saved note',
+      replay: true,
+    },
+  ]
+  const show = scoreboard(plays, board, ['BOS', 'NYY'], undefined, {
+    strip, colors: ['#f2c14e', '#0c2340'],
+  })
+
+  const s0 = show(0, false)
+  assert.equal(extra['.bug-batter'].textContent, '#24 SS Smith')
+  assert.equal(extra['.bug-pitcher'].textContent, '#31 P Jones')
+  assert.equal(extra['.bug-batter'].vars['--club'], '#f2c14e')
+  assert.equal(extra['.bug-batter'].vars['--club-text'], '#111111')
+  assert.equal(extra['.bug-pitcher'].vars['--club'], '#0c2340')
+  assert.equal(extra['.bug-pitcher'].vars['--club-text'], '#ffffff')
+  assert.equal(boardVars['--batting-club'], '#f2c14e')
+  assert.equal(stripVars['--fielding-club'], '#0c2340')
+  assert.equal(extra['.bug-batter-day'].textContent, 'first time up')
+  assert.equal(extra['.bug-due-up'].textContent, 'Due up: #8 RF Lee')
+  assert.equal(extra['.bug-comment'].hidden, true)
+  assert.equal(extra['.bug-replay'].hidden, true)
+  assert.equal(box.matchup(), '#24 SS Smith vs #31 P Jones')
+  assert.equal(s0.batterDay.text, 'first time up')
+
+  show(0, true)
+  assert.equal(extra['.bug-batter-day'].textContent, '1-1')
+
+  show(1, false)
+  assert.equal(extra['.bug-comment'].textContent, 'Saved note')
+  assert.equal(extra['.bug-comment'].hidden, false)
+  assert.equal(extra['.bug-replay'].textContent, 'REPLAY')
+  assert.equal(extra['.bug-replay'].hidden, false)
+  assert.equal(extra['.bug-due-up'].hidden, true)
 })

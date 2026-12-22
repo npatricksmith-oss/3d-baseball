@@ -68,7 +68,7 @@ For each play, compare the browser with `bb_timeline_sample` at fixed timestamps
 
 ## Decisions before live play
 
-**Decided 2026-12-22 for the first live game.** A small Rust process holds the game and the launcher talks to it. Each request names the pitch it was made for, so a retry returns the same play. The next pitch is computed only after the wait between pitches, so the manager can still call time. The first order is a pitching change.
+**Decided 2026-12-22 for the first live game.** A small Rust process holds the game and the launcher talks to it. Each request names the pitch it was made for, so a retry returns the same play. The next pitch is computed after the wait between pitches. Until it leaves the pitcher's hand on screen, the manager can still give an order: the pitch is taken back and played again with that order. The first order is a pitching change.
 
 - **Where Rust runs.** Prefer a small native Rust service for the first live game. The current [C interface](../sim/crates/bb_ffi/include/bb_ffi.h) is native. A browser needs a bridge. If offline live games are a priority, evaluate Rust compiled to WebAssembly in a worker against the same recordings, game results, startup time and memory use before choosing.
 - **When the game advances.** Keep one authoritative session and identify each pitch request so retries return the same play. Keep replay history separate from the live cursor. When manager controls arrive, wait for the decision before solving the next pitch.

@@ -116,8 +116,10 @@ count, is not saved, and never changes the league.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, fills
   open positions and makes late defensive changes for yours.
-- Press **Call time** (or **T**) to stop before the next pitch. Give your orders, then press
-  **Play ball**. A note says why when an order is not allowed.
+- Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
+  or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
+  pitch. While the ball is in play, the menu waits and opens when the play is over.
+- Give your orders, then press **Play ball**. A note says why when an order is not allowed.
 - **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
@@ -154,6 +156,8 @@ pauses. Write what the agents should look at and press **Save and send to GitHub
 Ctrl+Enter / Cmd+Enter).
 The window closes at once and a notice at the bottom of the game says when the report is
 sent, with a link to it. If sending fails, **Try again** brings back your note.
+After sending or cancelling, press **Play** or **Space** to continue from the same moment.
+The viewer restores game sound at your previous volume and keeps it off if you chose **Mute**.
 
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
   `Flagged:`. Later flags in the same game point to that save. A league game is not copied.

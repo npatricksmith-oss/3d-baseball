@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-22, infielders keep after a ball (#158, PR #585).** Runs per team-game 3.34 [3.38], K 19.1% [19.2%], BB 11.7% [11.9%], HR/PA 2.41% [2.29%], reached on BIP 26.7% [26.9%], GB hit .222 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. See §3.
+
 **2026-12-22, mound and surface layout (#560, `176e1776`).** Runs per team-game 3.55 [3.49], K 19.1% [19.3%], BB 11.9% [12.0%], HR/PA 2.41% [2.30%], reached on BIP 27.7% [27.3%]. No rules warnings. The second set is 0.01 below the B3.1 floor. See §3.
 
 *2026-12-20, momentum-building runner acceleration (PR #443, `agy/batter-exit-and-runner-accel`, on `d4d6844`). Runs per team-game 3.54 → 3.61 [3.42 → 3.56], K 19.0% → 19.1% [19.5% → 19.2%], BB 11.9% → 12.0% [12.0% → 12.0%], HR/PA 2.44% → 2.47% [2.33% → 2.32%], reached on BIP 28.2% → 27.8% [28.0% → 27.6%], SB/CS 407/88 → 393/107 [393/96 → 372/85], pickoff outs 13 → 12 [14 → 14]. Zero rules warnings in either 300-game set. See §3.*
@@ -307,6 +309,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-22 (infielders keep after a ball, #158, PR #585)
+
+An infielder who might get a ball now runs at it and dives, where he stopped before ([note](calibration/2026-12-22-keep-after-it.md)). Main `d1201ae` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.55 → 3.34 | 3.49 → 3.38 |
+| K% | 19.1 → 19.1 | 19.3 → 19.2 |
+| BB% | 11.9 → 11.7 | 12.0 → 11.9 |
+| HR/PA % | 2.41 → 2.41 | 2.30 → 2.29 |
+| Reached on BIP % | 27.7 → 26.7 | 27.3 → 26.9 |
+| GB hit rate | .235 → .222 | .224 → .217 |
+| LD hit rate | .610 → .602 | .621 → .618 |
+| FB hit rate | .068 → .062 | .072 → .066 |
+| PU hit rate | .003 → .003 | .000 → .001 |
+| PA/team-game | 38.2 → 37.7 | 37.5 → 37.8 |
+| Pitches/game | 283 → 279 | 277 → 278 |
+| Fouls/game | 29.4 → 29.1 | 28.8 → 28.7 |
+
+Dives (`dive_probe`, seeds 1000–1299) 1.7 → 3.1 a game, 49% → 38% caught. Ground-ball hits fall because he now also gets to balls near the end of his full dive, which his plan (0.6 of the dive) had him leave. Both sets move further below B3.1 (3.5 runs). The fall of 0.21 [0.11] is about the size of the difference between seed sets, so its exact size is not settled. Fly-ball hits also fall .006 in both sets; not explained.
+
 
 ### 2026-12-22 (#175, #176, PR #560)
 

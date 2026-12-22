@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { playerPose } from './defense.js'
+import { missedDives } from './events.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
+import { poseAt } from './tracks.js'
 
 function exportGame(seed) {
   const bytes = execFileSync(
@@ -54,14 +56,27 @@ function longestLowSweep(play, event, base) {
 
 test('fielders rising from a dive do not sweep either foot far along the ground', (t) => {
   let count = 0
+  let missed = 0
   let longest = 0
   for (const seed of [1, 2, 3, 4]) {
     const game = exportGame(seed)
     for (const play of game.plays) {
       const info = review(play)
-      for (const event of info.events) {
+      for (const event of [...info.events, ...missedDives(play)]) {
         if (!event.diving || event.riseAt == null) continue
         count++
+        if (event.missed) {
+          missed++
+          // Down on the dirt behind an outstretched glove until he starts to rise.
+          for (const at of [event.at + 0.25, event.at + 0.55]) {
+            const pose = playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
+            const where = `seed ${seed} play #${play.index} ${at.toFixed(2)} s`
+            assert.ok(pose.pelvis.z < 0.55, `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
+            const glove = pose.arms[pose.gloveArm].hand
+            const reach = glove.clone().sub(poseAt(event.actor.track, event.at).position).setZ(0).length()
+            assert.ok(reach > event.offset - 0.35, `${where}: glove ${reach.toFixed(2)} m out, not ${event.offset.toFixed(2)}`)
+          }
+        }
         const { worst, maxLegRatio } = longestLowSweep(play, event, game.park.base)
         longest = Math.max(longest, worst)
         assert.ok(
@@ -78,6 +93,7 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
       }
     }
   }
+  assert.ok(missed > 0, 'no missed dives found in the sampled games')
   assert.ok(count > 0, 'no diving recoveries found in the sampled games')
-  t.diagnostic(`${count} diving recoveries checked; longest low sweep ${longest.toFixed(2)} m`)
+  t.diagnostic(`${count} diving recoveries checked, ${missed} of them missed dives; longest low sweep ${longest.toFixed(2)} m`)
 })

@@ -2,6 +2,18 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #600 · Between half innings of a practice game, "Due up" now lists the next three hitters.
+- 2026-12-22 · #585 · Infielders keep after a ball that they might reach and dive for it, instead of stopping as it goes by.
+- 2026-12-22 · #615 · Added a self-contained game settings module with team selection, playback speed, half-inning break duration, sound controls, safe persistence, and an accessible dialog controller.
+- 2026-12-22 · #613 · Kept each player's own appearance, number, build, and glove hand consistent across substitutions, pitching changes, and side changes without showing the same player on both the bench and field.
+- 2026-12-22 · #614 · Added a self-contained in-game box score module that computes and renders live and final batting, substitute, extra-base, pitching, and line-score tables with Tab/Escape overlay controls.
+- 2026-12-22 · #612 · The scoreboard module now computes each batter's game line, includes supplied uniform numbers and positions in the matchup, tracks who is due up, ignores intentional walks and timeouts in pitch counts, and supports optional saved-comment, replay-label, and club-color display slots.
+- 2026-12-22 · #611 · Added standalone single-play saving and reopening in the launcher so a single play, even from a league game or walk-back pause, can be reopened without the league file.
+- 2026-12-22 · #610 · Umpires in the Three.js viewer now signal dead-ball Time, infield flies, over-the-fence home runs, distinct called strike-three ring-ups, and caught foul tips followed by the strike or out call when the game's ruling calls for them.
+- 2026-12-22 · #606 · Open the Manager menu in a practice game at any time the ball is not in play, also just before a pitch.
+- 2026-12-22 · #609 · Added individual saved plays alongside saved games in the Three.js launcher so you can jump straight back to a flagged moment and camera.
+- 2026-12-22 · #605 · Kept the Broadcast camera on the base cameras during double plays instead of flashing back to the high-home view between bases.
+- 2026-12-22 · #602 · Game sound can recover when you press Play after the browser interrupts or closes audio while you flag a play.
 - 2026-12-22 · #594 · The camera now moves smoothly between the infield and outfield and stays with the fielder most likely to make the play, above all one who calls for the ball.
 - 2026-12-22 · #580 · Call for pinch hitters, pinch runners, intentional walks and steals in a practice game.
 - 2026-12-22 · #597 · Removed the written comparison with The Show 26 and MLB video, because its main problems are fixed.

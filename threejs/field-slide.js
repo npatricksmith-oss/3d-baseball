@@ -15,16 +15,19 @@ export function divingStop(event, t, root, heading, side, stature, ball) {
   if (!weight) return null
   const long = ease(event.offset, 1.65, 2.25)
   const short = 1 - ease(event.offset, 0.69, 1.43)
-  const gather = event.terminal ? 0 : ease(dt, 0.011, 0.299 + 0.216 * long)
-  const plant = event.terminal ? 0 : ease(dt, 0.003, 0.242 + 0.194 * long)
+  // With no ball in the glove he stays laid out, then gathers himself to rise.
+  const rise = event.missed ? ease(t, event.riseAt - 0.8, event.riseAt - 0.3) : null
+  const gather = event.terminal ? 0 : rise ?? ease(dt, 0.011, 0.299 + 0.216 * long)
+  const plant = event.terminal ? 0 : rise ?? ease(dt, 0.003, 0.242 + 0.194 * long)
   const launch = 1 - ease(dt, -0.3, 0.015)
-  const settle = event.terminal ? ease(dt, 0, 0.46) : 0
+  const settle = event.terminal || event.missed ? ease(dt, 0, 0.46) * (1 - plant) : 0
   const web = event.point.clone()
   if (dt < 0) web.add(root).sub(poseAt(event.actor.track, event.at).position)
+  if (event.missed) web.z = lerp(web.z, 0.131, ease(dt, 0, 0.3))
   web.z = Math.max(web.z, 0.131)
   if (gather) {
-    const held = ballAt(ball, event.heldAt)
-    web.lerp(point(root, heading, -side * 0.014, 0, held.z - 0.014), gather)
+    const low = event.missed ? 0.3 : ballAt(ball, event.heldAt).z
+    web.lerp(point(root, heading, -side * 0.014, 0, low - 0.014), gather)
   }
   const extension = (0.57 - 0.134 * short) * stature - 0.098 * settle
   const neck = point(
@@ -75,8 +78,11 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
   const dt = t - event.at
   const riseAt = event.riseAt
   const up = riseAt ? t - riseAt : -10
+  // With no ball to throw he runs off the planted foot sooner.
+  const early = event.missed ? 0.03 : 0
   const weight =
-    ease(dt, -0.51, -0.177) * (1 - (glove ? ease(up, 0.175, 0.361) : ease(up, 0.084, 0.274)))
+    ease(dt, -0.51, -0.177) *
+    (1 - (glove ? ease(up, 0.175 - early, 0.361 - early) : ease(up, 0.084, 0.274)))
   if (!weight) return null
   const extended = !glove || event.offset > 1.7 || event.terminal
   const stand = !glove ? 0 : extended ? ease(up, -0.101, 0.104) : ease(up, -0.22, -0.032)

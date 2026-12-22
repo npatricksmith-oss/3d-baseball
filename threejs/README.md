@@ -46,8 +46,10 @@ has loaded.
   a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
   (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
   between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
-  §2.2). A replay that starts partway through a game shows no time. A live practice
-  game knows only the first of the next hitters, so it shows one. The score box is
+  §2.2). A replay that starts partway through a game shows no time. The hitters
+  come from the pitches that follow, so a pinch hitter has his own name. Where those run out,
+  as in a live practice game, the batting order fills the list (`dueUp`, exported with the
+  line score on the play that ends the half). The score box is
   hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
   half. After the last out of the game a **line score** card shows the same rows, with an
   X for a last home half that was never batted. It stays up for five real seconds at any
