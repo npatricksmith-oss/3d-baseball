@@ -98,6 +98,9 @@ ball leaves a short white trail: ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
 shows it after contact and on throws. Stands and Birds-eye also show it on
 the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
+From bat contact until a catch or pickup, a shadow stays directly under
+the ball. Its edge sharpens near the ground and softens as the ball rises.
+A dark centre keeps pop flies easy to track even in wide shots.
 
 ## Score box
 

@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #597 · Removed the written comparison with The Show 26 and MLB video, because its main problems are fixed.
+- 2026-12-22 · #587 · A hit ball now has a shadow directly beneath it that sharpens near the ground and stays softly visible on pop flies.
 - 2026-12-22 · #593 · The comparison with The Show 26 and MLB video now shows which problems at first base, on steals and on the mound are fixed.
 - 2026-12-22 · #584 · Added 33 scripted baseball-rules test plays so every active rule category meets its target count (250 total) and updated the rules spec and backlog docs to match.
 - 2026-12-22 · #549 · A nine-inning video study identifies where to improve player movement, uniforms and camera framing.
