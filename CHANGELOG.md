@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #626 · A middle infielder now judges whether his partner can reach a ball only by what he can see, and a study of how far infielders dive on the run was added with no change to that reach.
 - 2026-12-22 · #617 · Change your fielders, get automatic stops and bench coach advice, or let the computer manage for a time in a practice game.
 - 2026-12-22 · #616 · Audited the Official Baseball Rules references for throw awards, infielders, and walk-offs, and ended walk-off games immediately once the final forced runner reaches base.
 - 2026-12-22 · #608 · Catchers now sit in a low or one-knee stance, hide the throwing hand, shift or step to wide pitches, block balls in the dirt and frame borderline pitches with a quiet, still mitt.
