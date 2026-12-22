@@ -109,12 +109,25 @@ impl ValueModel {
         weights.iter().map(|(a, k)| (scale * k / 10.0 * (v.grades[a.index()] - v.low[a.index()]) * v.u_max).powi(2) / 3.0).sum()
     }
 
-    /// How far a club goes by a player's results (0 to 1): what it does not know about him
-    /// against that and the noise of his sample. Nothing unknown, no weight on results.
+    /// The weight a club puts on a player's results: the best linear blend given what it
+    /// does not know (`unknown`), how strongly results track Value (`share`), and his
+    /// sample's variance (`noise`). Reduces to `unknown / (unknown + noise)` when `share`
+    /// is 1; nothing unknown (or `share` 0), no weight on results.
     pub fn stat_weight(&self, v: &crate::scout::View) -> f64 {
-        let Some((e, row)) = self.evidence.as_ref().and_then(|e| Some((e, *e.rows.get(&v.player.id)?))) else { return 0.0 };
+        let Some((e, row)) = self
+            .evidence
+            .as_ref()
+            .and_then(|e| Some((e, *e.rows.get(&v.player.id)?)))
+        else {
+            return 0.0;
+        };
         let unknown = self.scout_variance(v) + e.model_var;
-        if unknown > 0.0 { unknown / (unknown + row.noise) } else { 0.0 }
+        let denom = row.share * row.share * unknown + row.noise;
+        if unknown > 0.0 && denom > 0.0 {
+            row.share * unknown / denom
+        } else {
+            0.0
+        }
     }
 
     /// What a player's results say that **this view's** grades do not, in Value runs a
@@ -130,9 +143,9 @@ impl ValueModel {
 
     /// What the statistics add to a player's Value for a club that sees him as `v`
     /// (stats-engine-spec §8.2): its weight on his results times what the results say that
-    /// its own reading does not, within the cap. The club moves from its reading toward the
-    /// results and never past them. A club that knows the truth gets nothing from results
-    /// (while `model_var` is 0).
+    /// its own reading does not, within the cap. When `share` is 1, the club moves from its
+    /// reading toward the results and never past them. A club that knows the truth gets
+    /// nothing from results (while `model_var` is 0).
     pub fn stat_adjust(&self, v: &crate::scout::View) -> f64 {
         let (Some(e), Some(difference)) = (self.evidence.as_ref(), self.stat_difference(v)) else { return 0.0 };
         (self.stat_weight(v) * difference).clamp(-e.cap, e.cap)
@@ -186,5 +199,67 @@ mod tests {
         assert!(m.value(Role::SP, &with(Attr::Command, 60.0), 4) > m.value(Role::RP, &with(Attr::Command, 60.0), 4));
         // Position: the same bat is worth more at shortstop than at first base.
         assert!(m.value(Role::SS, &base, 0) > m.value(Role::B1, &base, 0));
+    }
+
+    #[test]
+    fn stat_weight_uses_optimal_shrinkage_for_weak_fit() {
+        let l = crate::season::League::new(3, 2, 2).unwrap();
+        let id = l.lineups[0].order[0];
+        let v = l.lens().view(crate::scout::PUBLIC, id);
+        let unknown = ValueModel::first().scout_variance(&v);
+        assert!(unknown > 0.0);
+        let model = |share: f64, noise: f64, model_var: f64| {
+            ValueModel::first().with_evidence(
+                [(
+                    id,
+                    StatRow {
+                        played: 1.0,
+                        level: 0.0,
+                        share,
+                        noise,
+                    },
+                )]
+                .into(),
+                model_var,
+                6.0,
+            )
+        };
+
+        // When share is 1, the weight equals unknown / (unknown + noise).
+        let noise = 4.0;
+        let full = model(1.0, noise, 0.0);
+        assert!((full.stat_weight(&v) - unknown / (unknown + noise)).abs() < 1e-12);
+
+        // When share < 1, the weight is share * unknown / (share^2 * unknown + noise).
+        for share in [0.5, 0.75] {
+            let m = model(share, noise, 0.0);
+            let want = share * unknown / (share * share * unknown + noise);
+            assert!((m.stat_weight(&v) - want).abs() < 1e-12, "share {share}");
+            // Expected squared error E[(e - w*(share*e + eps))^2] is strictly lower than
+            // the unweighted-for-share formula unknown / (unknown + noise).
+            let mse = |w: f64| (1.0 - w * share).powi(2) * unknown + w * w * noise;
+            let naive = unknown / (unknown + noise);
+            assert!(
+                mse(want) < mse(naive),
+                "share {share}: {} vs {}",
+                mse(want),
+                mse(naive)
+            );
+            assert!(mse(want) < mse(want - 0.01) && mse(want) < mse(want + 0.01));
+        }
+
+        // High uncertainty with weak fit (share 0.5) can exceed 1.0, approaching 1 / share.
+        let big_u = model(0.5, 1.0, 20.0);
+        let u_total = unknown + 20.0;
+        assert!((big_u.stat_weight(&v) - 0.5 * u_total / (0.25 * u_total + 1.0)).abs() < 1e-12);
+        assert!(big_u.stat_weight(&v) > 1.0 && big_u.stat_weight(&v) < 2.0);
+
+        // Degenerate zero share or zero uncertainty with zero noise never yields NaN.
+        assert_eq!(model(0.0, 0.0, 0.0).stat_weight(&v), 0.0);
+        assert_eq!(model(0.0, noise, 0.0).stat_weight(&v), 0.0);
+        let exact_league =
+            crate::season::League::with_fog(3, 2, 2, crate::scout::FogConfig::off()).unwrap();
+        let exact_v = exact_league.lens().view(crate::scout::PUBLIC, id);
+        assert_eq!(model(0.5, noise, 0.0).stat_weight(&exact_v), 0.0);
     }
 }
