@@ -1,0 +1,44 @@
+id = "tag-011"
+title = "After a caught fly removes the force, a runner leaving first is retired by tag at second"
+rules = ["OBR Tag", "OBR 5.09(b)(6)", "rules-spec 5.3", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["tag", "catch"]
+
+[initial]
+inning = 2
+outs = 0
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "GloveSecured"
+t = 3.8
+fielder = "H.CF"
+pos = [0.0, 92.0]
+expect_events = [{ event = "Catch" }, { event = "RunnerOut", runner = "A.2", base = 0, kind = "FlyOut" }]
+[[step]]
+fact = "BaseLeft"
+t = 3.9
+agent = "A.1"
+base = 1
+[[step]]
+fact = "TagContact"
+t = 5.4
+fielder = "H.2B"
+runner = "A.1"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 7.0
+
+[expect]
+outs = 2
+bases = {}
+play = "Dead"

@@ -1,0 +1,67 @@
+id = "force-009"
+title = "Around-the-horn triple play 5-4-3: consecutive force outs at third, second, and first end the inning"
+rules = ["OBR 5.09(b)(6)", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["force", "triple-play"]
+
+[initial]
+inning = 6
+half = "top"
+outs = 0
+bases = { first = "A.1", second = "A.2", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [-15.0, 20.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.1
+fielder = "H.3B"
+pos = [-18.0, 19.0]
+[[step]]
+fact = "BaseTouched"
+t = 1.4
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.2", base = 3, kind = "Force" }]
+[[step]]
+fact = "BaseTouched"
+t = 2.5
+agent = "H.2B"
+base = 2
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Force" }]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "H.1B"
+base = 1
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.4", base = 1, kind = "Force" }, { event = "HalfInningEnded", runs = 0, left_on_base = 1 }]
+
+[expect]
+half = "bottom"
+inning = 6
+outs = 0
+bases = {}
+score = [0, 0]

@@ -1,0 +1,54 @@
+id = "tag-009"
+title = "Tagging a runner after he has legally touched home plate does not retire him"
+rules = ["OBR Tag", "OBR 5.08", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["tag", "runs"]
+
+[initial]
+inning = 4
+bases = { third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BallTouched"
+t = 1.2
+what = "Ground"
+pos = [18.0, 58.0]
+[[step]]
+fact = "BaseTouched"
+t = 2.6
+agent = "A.3"
+base = 4
+[[step]]
+fact = "TagContact"
+t = 2.8
+fielder = "H.C"
+runner = "A.3"
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.4"
+base = 1
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+
+[expect]
+outs = 0
+bases = { first = "A.4" }
+score = [1, 0]
+play = "Dead"

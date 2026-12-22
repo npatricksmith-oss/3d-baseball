@@ -1,0 +1,39 @@
+id = "catch-006"
+title = "Fair fly deflected by one fielder and secured by a teammate before hitting the ground is a catch"
+rules = ["OBR Catch", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["catch", "deflection"]
+
+[initial]
+inning = 3
+outs = 0
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.8
+what = "Fielder"
+pos = [12.0, 88.0]
+expect_no_events = [{ event = "Catch" }, { event = "FairFoulDecided" }]
+[[step]]
+fact = "GloveSecured"
+t = 4.2
+fielder = "H.RF"
+pos = [22.0, 90.0]
+expect_events = [{ event = "Catch", fielder = "H.RF" }, { event = "FairFoulDecided", fair = "true" }, { event = "RunnerOut", runner = "A.2", base = 0, kind = "FlyOut" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.5
+
+[expect]
+outs = 1
+bases = { first = "A.1" }
+play = "Dead"
+batter = "A.3"

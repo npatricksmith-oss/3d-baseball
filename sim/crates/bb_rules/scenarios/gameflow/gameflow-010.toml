@@ -1,0 +1,49 @@
+id = "gameflow-010"
+title = "Walk-off single in extra innings with one out: game ends when the batter touches first in the bottom of the 11th"
+rules = ["OBR 7.01(g)", "D10"]
+milestone = "M4"
+tags = ["gameflow", "walk-off", "extra-innings"]
+known_gap = "base_touched only re-runs try_walk_off when clearing a missed base, not when a forced runner reaches his base, so the walk-off waits for PlayEndCheck instead of ending at first base"
+
+[initial]
+inning = 11
+half = "bottom"
+outs = 1
+score = [3, 3]
+bases = { third = "H.3" }
+batter = "H.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "H.3"
+base = 3
+[[step]]
+fact = "BallTouched"
+t = 1.4
+what = "Ground"
+pos = [15.0, 58.0]
+[[step]]
+fact = "BaseTouched"
+t = 2.3
+agent = "H.3"
+base = 4
+expect_no_events = [{ event = "GameEnded" }]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "H.4"
+base = 1
+expect_events = [{ event = "RunScored", runner = "H.3" }, { event = "PlateAppearanceEnded", batter = "H.4" }, { event = "GameEnded", away = 3, home = 4, walk_off = "true" }]
+
+[expect]
+status = "Final"
+inning = 11
+half = "bottom"
+score = [3, 4]

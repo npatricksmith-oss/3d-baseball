@@ -1,0 +1,30 @@
+id = "fairfoul-012"
+title = "Ground ball that touches infield foul ground and rolls fair past first base is fair"
+rules = ["OBR Fair Ball", "rules-spec 5.2"]
+milestone = "M4"
+tags = ["fairfoul"]
+
+[initial]
+inning = 1
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 0.75
+what = "Ground"
+pos = [6.0, 4.0]
+expect_no_events = [{ event = "FairFoulDecided" }]
+[[step]]
+fact = "BallPassedBase"
+t = 1.9
+fair = true
+expect_events = [{ event = "FairFoulDecided", fair = "true" }, { event = "PitchResult", call = "InPlay" }]
+
+[expect]
+strikes = 0
+play = "Live"

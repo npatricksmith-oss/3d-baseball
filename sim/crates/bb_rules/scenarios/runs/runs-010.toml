@@ -1,0 +1,31 @@
+id = "runs-010"
+title = "Bases loaded walk forces home the runner from third and keeps the inning alive"
+rules = ["OBR 5.05(b)(1)", "OBR 5.08"]
+milestone = "M4"
+tags = ["runs", "walk"]
+
+[initial]
+inning = 3
+outs = 2
+count = [3, 1]
+bases = { first = "A.1", second = "A.2", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.4
+in_zone = false
+bounced = false
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = false
+expect_events = [{ event = "RunScored", runner = "A.3" }, { event = "PlateAppearanceEnded", batter = "A.4", result = "Walk" }]
+
+[expect]
+outs = 2
+score = [1, 0]
+bases = { first = "A.4", second = "A.1", third = "A.2" }
