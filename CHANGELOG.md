@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #593 · The comparison with The Show 26 and MLB video now shows which problems at first base, on steals and on the mound are fixed.
 - 2026-12-22 · #584 · Added 33 scripted baseball-rules test plays so every active rule category meets its target count (250 total) and updated the rules spec and backlog docs to match.
 - 2026-12-22 · #549 · A nine-inning video study identifies where to improve player movement, uniforms and camera framing.
 - 2026-12-22 · #530 · Runners fold the trailing leg into each stride, fielders stay over grounders and step through their throws, and pitchers follow through over the front foot.
