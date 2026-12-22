@@ -491,8 +491,8 @@ In the current reel on **play 9, Mendoza**, the third baseman fields low at
 1.964 s and throws directly to first at 3.081 s. The first baseman receives
 at 4.314 s. For a double play through second, try seed 97, play 27.
 Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
-For an underhand feed, try seed 48, play 3. The first baseman turns
-on the run and follows through palm up as the pitcher covers first.
+For an underhand feed, try seed 45, play 19. The pitcher turns
+and follows through palm up as he flips it to the first baseman.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.

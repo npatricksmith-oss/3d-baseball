@@ -4936,7 +4936,10 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     }
     if let Some(v) = fd.step_in {
         // Getting set to throw (agent-models §5.5), his feet go to his target: no stop.
-        let a = FielderAttrs { speed: fd.a.speed.min(v), ..fd.a };
+        let a = FielderAttrs {
+            speed: fd.a.speed.min(v),
+            ..fd.a
+        };
         return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
     }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
@@ -6664,8 +6667,18 @@ impl<'a> Sim<'a> {
         let no_control = tests::NO_CONTROL.with(|c| c.get());
         #[cfg(not(test))]
         let no_control = false;
-        let deadline: [Option<f64>; 5] = core::array::from_fn(|b| if i < 6 && !no_control && b > 0 && bases & 1 << b != 0 { self.control_deadline(&st, b as u8) } else { None });
-        let latest = deadline.iter().flatten().copied().fold(f64::NEG_INFINITY, f64::max);
+        let deadline: [Option<f64>; 5] = core::array::from_fn(|b| {
+            if i < 6 && !no_control && b > 0 && bases & 1 << b != 0 {
+                self.control_deadline(&st, b as u8)
+            } else {
+                None
+            }
+        });
+        let latest = deadline
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
         // The take under control: (ready, take point, ball time, arrival speed).
         let mut controlled: Option<(f64, Vec3, f64, f64)> = None;
         // A ball coming at him (at his intercept it is moving toward where he is) he takes in
@@ -6693,7 +6706,15 @@ impl<'a> Sim<'a> {
             let ok = !passed && catch_limit(field, b).is_some_and(|limit| b.z <= limit);
             // No take here can beat the best so far if even arriving set it would not (the throw's
             // length alone): skip the reach estimate.
-            let hopeless = settled && !first && best.is_some_and(|bb| t + each.clone().map(|k| (base_pos(k) - p).norm() / arm).fold(f64::INFINITY, f64::min) >= bb.0 - APPROACH_GAIN_S);
+            let hopeless = settled
+                && !first
+                && best.is_some_and(|bb| {
+                    t + each
+                        .clone()
+                        .map(|k| (base_pos(k) - p).norm() / arm)
+                        .fold(f64::INFINITY, f64::min)
+                        >= bb.0 - APPROACH_GAIN_S
+                });
             if ok && !hopeless {
                 let g = run_gap(field, &st, p, (t - start - wall_delay(field, &st, p, REACH * 0.7)).max(0.0), REACH * 0.7);
                 if g <= 0.0 {
@@ -6722,8 +6743,11 @@ impl<'a> Sim<'a> {
                     // Under control: the first take down to `CONTROL_MPS` that leaves a set throw its
                     // margin; with none, the slowest that does. (Down to it he brakes no further.)
                     if let Some(vc) = vc.map(|vc| if first { v } else { vc })
-                        && controlled.is_none_or(|c| c.3 > CONTROL_MPS && vc < c.3 - CONTROL_STEP_MPS)
-                        && deadline.iter().enumerate().any(|(k, d)| d.is_some_and(|d| t + at_base(p, along * vc, k as u8) <= d))
+                        && controlled
+                            .is_none_or(|c| c.3 > CONTROL_MPS && vc < c.3 - CONTROL_STEP_MPS)
+                        && deadline.iter().enumerate().any(|(k, d)| {
+                            d.is_some_and(|d| t + at_base(p, along * vc, k as u8) <= d)
+                        })
                     {
                         controlled = Some((straight, p, t, vc));
                     }
@@ -6793,7 +6817,9 @@ impl<'a> Sim<'a> {
         }
         // Time in hand goes to his feet, not to an earlier throw. (Already rounding it, he stays on
         // his way through it.)
-        if let Some(c) = controlled.filter(|c| rounding.is_none() && best.is_none_or(|b| b.2 < c.2 && b.3 > c.3 + CONTROL_STEP_MPS)) {
+        if let Some(c) = controlled.filter(|c| {
+            rounding.is_none() && best.is_none_or(|b| b.2 < c.2 && b.3 > c.3 + CONTROL_STEP_MPS)
+        }) {
             best = Some((c.0, c.1, c.2, c.3, None));
             unpaced = false;
         }
@@ -12745,7 +12771,13 @@ impl<'a> Sim<'a> {
             return false;
         }
         let fd = &self.f[by];
-        by < 6 && self.t >= fd.up_at && !fd.catch_received_throw && !fd.took_diving && !fd.pivot && !fd.relayed && m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y) > throwing::TOSS_MAX_M
+        by < 6
+            && self.t >= fd.up_at
+            && !fd.catch_received_throw
+            && !fd.took_diving
+            && !fd.pivot
+            && !fd.relayed
+            && m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y) > throwing::TOSS_MAX_M
     }
 
     /// The time by which an infielder's throw must be ready to leave from a take for base `b`
@@ -12756,14 +12788,20 @@ impl<'a> Sim<'a> {
     /// first must beat the batter by as much too: a double play leaves no time to spare.
     /// None without a runner forced to that base.
     fn control_deadline(&self, st: &Fielder, b: u8) -> Option<f64> {
-        let eta = |start: u8, b: u8| self.r.iter().find(|r| r.start == start && !r.out && !r.scored).map(|r| self.t + runner_eta_to(r.s, b, r.v));
+        let eta = |start: u8, b: u8| {
+            self.r
+                .iter()
+                .find(|r| r.start == start && !r.out && !r.scored)
+                .map(|r| self.t + runner_eta_to(r.s, b, r.v))
+        };
         let own = st.a.transfer + 0.05 + SAFE_MARGIN_S;
         let lead = eta(b - 1, b)? - own;
         if b == 1 || self.st.outs >= 2 {
             return Some(lead);
         }
         let avg = FielderAttrs::average(3);
-        let on = throwing::pivot_s(avg.transfer_quick) + throw_time(THROW_EFFORT * avg.arm, (base_pos(1) - base_pos(b)).norm());
+        let on = throwing::pivot_s(avg.transfer_quick)
+            + throw_time(THROW_EFFORT * avg.arm, (base_pos(1) - base_pos(b)).norm());
         Some(eta(0, 1).map_or(lead, |batter| lead.min(batter - own - on)))
     }
 
@@ -27683,27 +27721,60 @@ mod tests {
     /// One ground ball to the left side, played out with `on_base`: who secured it and when, his
     /// velocity then, his velocity toward the base he threw to as he let it go, and the outs.
     /// `control`: taking it under control and stepping into the throw (agent-models §5.2, §5.5).
-    fn controlled_grounder(v: Vec3, on_base: &[(AgentId, u8)], speed: f64, control: bool) -> Option<(AgentId, f64, Vec3, Option<f64>, u8)> {
+    fn controlled_grounder(
+        v: Vec3,
+        on_base: &[(AgentId, u8)],
+        speed: f64,
+        control: bool,
+    ) -> Option<(AgentId, f64, Vec3, Option<f64>, u8)> {
         let fx = fixture(on_base);
         let tau_s = bb_agents::running::LEAGUE_TAU_S;
-        let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed, tau_s }];
-        runners.extend(on_base.iter().map(|&(id, base)| RunnerIn { id, base, speed, tau_s }));
+        let mut runners = vec![RunnerIn {
+            id: fx.st.batter,
+            base: 0,
+            speed,
+            tau_s,
+        }];
+        runners.extend(on_base.iter().map(|&(id, base)| RunnerIn {
+            id,
+            base,
+            speed,
+            tau_s,
+        }));
         let mut inp = input(&fx, runners);
-        inp.ball = BallState { r: Vec3::new(0.0, 0.6, 0.6), v, w: Vec3::ZERO };
+        inp.ball = BallState {
+            r: Vec3::new(0.0, 0.6, 0.6),
+            v,
+            w: Vec3::ZERO,
+        };
         let mut st = fx.st.clone();
         NO_CONTROL.with(|c| c.set(!control));
-        let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
+        let out = simulate_live(
+            &LiveInput {
+                record: true,
+                ..inp
+            },
+            &mut st,
+        );
         NO_CONTROL.with(|c| c.set(false));
         let &(t, who) = out.secured.first()?;
         let track = &out.actors[(who & 0x7f) as usize - 1].1;
         let vel = |t: f64| {
-            let k = track.iter().rposition(|(tt, _)| *tt <= t + 1e-9).unwrap().max(1);
+            let k = track
+                .iter()
+                .rposition(|(tt, _)| *tt <= t + 1e-9)
+                .unwrap()
+                .max(1);
             (track[k].1 - track[k - 1].1) * (1.0 / (track[k].0 - track[k - 1].0))
         };
-        let let_go = out.scorer_throws.first().filter(|f| f.thrower == who).map(|f| {
-            let to = f.target - f.origin;
-            vel(f.t).dot(Vec3::new(to.x, to.y, 0.0).normalized())
-        });
+        let let_go = out
+            .scorer_throws
+            .first()
+            .filter(|f| f.thrower == who)
+            .map(|f| {
+                let to = f.target - f.origin;
+                vel(f.t).dot(Vec3::new(to.x, to.y, 0.0).normalized())
+            });
         Some((who, t, vel(t), let_go, st.outs))
     }
 
@@ -27718,24 +27789,45 @@ mod tests {
             for ev in [26.0, 30.0, 34.0, 38.0] {
                 let a = f64::from(deg).to_radians();
                 let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
-                let (Some(old), Some(new)) = (controlled_grounder(v, &[], 7.6, false), controlled_grounder(v, &[], 7.6, true)) else { continue };
+                let (Some(old), Some(new)) = (
+                    controlled_grounder(v, &[], 7.6, false),
+                    controlled_grounder(v, &[], 7.6, true),
+                ) else {
+                    continue;
+                };
                 if !(2..=6).contains(&(old.0 & 0x7f)) {
                     continue;
                 }
                 outs = (outs.0 + old.4, outs.1 + new.4);
                 if old.2.norm() > CONTROL_MPS + 1.0 {
                     routine += 1;
-                    slowed += u32::from(new.0 == old.0 && new.2.norm() <= CONTROL_MPS + 0.6 && new.1 >= old.1 - 1e-9);
+                    slowed += u32::from(
+                        new.0 == old.0
+                            && new.2.norm() <= CONTROL_MPS + 0.6
+                            && new.1 >= old.1 - 1e-9,
+                    );
                 }
                 if let Some(along) = new.3 {
                     thrown += 1;
-                    assert!(along > 0.5, "{ev} m/s at {deg} deg: he lets go moving {along:.2} m/s toward his throw");
+                    assert!(
+                        along > 0.5,
+                        "{ev} m/s at {deg} deg: he lets go moving {along:.2} m/s toward his throw"
+                    );
                 }
             }
         }
-        eprintln!("{slowed} of {routine} taken at a run before are under control; {thrown} throws; outs {} -> {}", outs.0, outs.1);
-        assert!(routine >= 10 && thrown >= 20, "{routine} taken at a run, {thrown} throws");
-        assert!(slowed * 2 >= routine, "only {slowed} of {routine} under control");
+        eprintln!(
+            "{slowed} of {routine} taken at a run before are under control; {thrown} throws; outs {} -> {}",
+            outs.0, outs.1
+        );
+        assert!(
+            routine >= 10 && thrown >= 20,
+            "{routine} taken at a run, {thrown} throws"
+        );
+        assert!(
+            slowed * 2 >= routine,
+            "only {slowed} of {routine} under control"
+        );
         assert!(outs.1 >= outs.0, "outs {} -> {}", outs.0, outs.1);
     }
 
@@ -27748,11 +27840,21 @@ mod tests {
             for ev in [12.0, 14.0, 16.0] {
                 let a = f64::from(deg).to_radians();
                 let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
-                let (Some(old), Some(new)) = (controlled_grounder(v, &[], 9.0, false), controlled_grounder(v, &[], 9.0, true)) else { continue };
+                let (Some(old), Some(new)) = (
+                    controlled_grounder(v, &[], 9.0, false),
+                    controlled_grounder(v, &[], 9.0, true),
+                ) else {
+                    continue;
+                };
                 if (3..=6).contains(&(old.0 & 0x7f)) {
                     checked += 1;
                     assert_eq!(new.0, old.0, "{ev} m/s at {deg} deg: another man took it");
-                    assert!((new.1 - old.1).abs() < 1e-9, "{ev} m/s at {deg} deg: taken at {:.3} s, {:.3} s before", new.1, old.1);
+                    assert!(
+                        (new.1 - old.1).abs() < 1e-9,
+                        "{ev} m/s at {deg} deg: taken at {:.3} s, {:.3} s before",
+                        new.1,
+                        old.1
+                    );
                 }
             }
         }
