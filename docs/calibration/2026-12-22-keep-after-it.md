@@ -57,6 +57,10 @@ A dive that did not get the ball was never drawn: the viewer knew only dives tha
 
 The changed games also showed an older drawing fault: on a scoop on the run, the glove arm went through the rising knee in some plays (`defense.js`). The elbow now tucks inside that knee. In 346 pickups from 36 games none goes through. In one play (seed 34, inning 2, play 47) that elbow still moves too fast for one frame.
 
+## After the merge
+
+The automatic review of PR 585 found that, with a force at second, a middle infielder judged his partner's chance with the partner's private dive clock. Now he uses only what he can see (`seen_pass`), and a test holds it. 600 games gave the same statistics as before. Two tests that needed one particular ball now check every matching ball.
+
 ## Open
 
-- Infielders dive more often than SIS counts, and ground-ball hits are now about .02 below MLB. The sim's lunge on the run is generous ([reach-and-dive note §5](2026-12-07-reach-and-dive.md), "Dive on the run"). That is the first place to look.
+- Infielders dive more often than SIS counts, and ground-ball hits are now about .02 below MLB. The sim's lunge on the run is generous ([reach-and-dive note §5](2026-12-07-reach-and-dive.md), "Dive on the run"). *Tried the same day: corrected by itself it almost stops the dives and does not bring ground-ball hits up ([note](2026-12-22-dive-on-the-run.md)). No change.*
