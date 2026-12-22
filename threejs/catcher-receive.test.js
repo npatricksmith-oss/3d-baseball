@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
-import { shoulderCap, solveArm } from './arms.js'
-import { CATCHER, catcherDone, catcherStance, dirtBallAt, readPitch } from './catcher.js'
+import { segmentDistance, shoulderCap, solveArm } from './arms.js'
+import { CATCHER, catcherDone, catcherStance, dirtBallAt, kneels, readPitch } from './catcher.js'
 import { playerPose } from './defense.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -39,12 +39,16 @@ const mitt = (pose) => pose.arms[pose.gloveArm]
 const gloveSide = (pose) => (pose.gloveArm === 0 ? -1 : 1)
 const deg = (a) => (a * 180) / Math.PI
 
-test('he gets low with nobody on, and higher, wider and staggered with a man on or two strikes', () => {
+test('he takes the stance the count, the bases and his own habit call for', () => {
+  let kneeWithMenOn = 0
   const seats = { knee: [], primary: [], secondary: [] }
   for (const { play, actor, pose, stance, name } of pitches) {
     const { strikes, bases } = play.pitch.before
     const pressure = strikes === 2 || bases.some((id) => id != null)
-    assert.equal(stance === 'secondary', pressure, name)
+    // A knee catcher stays down with men on. Two strikes brings him up.
+    const expected = strikes === 2 ? 'secondary' : kneels(actor) ? 'knee' : pressure ? 'secondary' : 'primary'
+    assert.equal(stance, expected, name)
+    if (stance === 'knee' && pressure) kneeWithMenOn++
     const set = pose(-0.1)
     const [left, right] = set.legs
     const { stature } = profile(actor)
@@ -64,16 +68,17 @@ test('he gets low with nobody on, and higher, wider and staggered with a man on 
     }
   }
   some(seats.knee, 'one-knee stance')
+  assert.ok(kneeWithMenOn, 'no catcher on a knee with men on')
   assert.ok(Math.min(...some(seats.secondary, 'ready stance')) > Math.max(...seats.knee, ...seats.primary) + 0.01)
 })
 
 test('the bare hand is a hidden fist from release until the ball is in the mitt', () => {
-  for (const { event, pose, stance, name } of some(received, 'pitch received')) {
+  for (const { play, event, pose, stance, name } of some(received, 'pitch received')) {
     for (let t = 0; t <= event.at; t += event.at / 12) {
       const p = pose(t)
       const { hand, fist } = bare(p)
       assert.equal(fist, 1, `${name}: hand open at ${t}`)
-      if (stance === 'secondary') {
+      if (stance === 'secondary' || play.pitch.before.bases.some((id) => id != null)) {
         // Behind the mitt, along the pitch.
         const gap = mitt(p).hand.clone().sub(hand)
         assert.ok(gap.y > 0.08 && Math.hypot(gap.x, gap.z) < 0.09, `${name}: ${gap.toArray()}`)
@@ -133,6 +138,24 @@ test('he sways to a pitch near the plate and steps to one well off it', () => {
     }
   }
   assert.ok(steps && sways, `${steps} steps, ${sways} sways`)
+})
+
+test('his bare arm goes around his legs, never through them', () => {
+  for (const { play, actor, event, pose, name } of some(received, 'pitch received')) {
+    for (let t = 0; t <= catcherDone(play, event); t += 0.05) {
+      const p = pose(t)
+      // The arm as it is drawn, at its true length.
+      const arm = bare(p)
+      solveArm(arm, shoulderCap(p, arm), p.gloveArm ? -1 : 1, profile(actor).stature, null)
+      const { shoulder, elbow, hand } = arm
+      for (const { hip, knee, ankle } of p.legs)
+        for (const [a, b] of [[hip, knee], [knee, ankle]])
+          for (const [c, d] of [[shoulder.clone().lerp(elbow, 0.4), elbow], [elbow, hand]]) {
+            const gap = segmentDistance(c, d, a, b)
+            assert.ok(gap > 0.07, `${name}: arm ${gap.toFixed(3)} m from the middle of a leg at ${t.toFixed(2)}`)
+          }
+    }
+  }
 })
 
 test('he frames only borderline pitches, a short way toward the zone', () => {
