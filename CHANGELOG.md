@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #613 · Kept each player's own appearance, number, build, and glove hand consistent across substitutions, pitching changes, and side changes without showing the same player on both the bench and field.
 - 2026-12-22 · #614 · Added a self-contained in-game box score module that computes and renders live and final batting, substitute, extra-base, pitching, and line-score tables with Tab/Escape overlay controls.
 - 2026-12-22 · #612 · The scoreboard module now computes each batter's game line, includes supplied uniform numbers and positions in the matchup, tracks who is due up, ignores intentional walks and timeouts in pitch counts, and supports optional saved-comment, replay-label, and club-color display slots.
 - 2026-12-22 · #611 · Added standalone single-play saving and reopening in the launcher so a single play, even from a league game or walk-back pause, can be reopened without the league file.
