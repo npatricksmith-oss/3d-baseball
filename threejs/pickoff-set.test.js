@@ -175,5 +175,6 @@ test('he steps to the base and throws without a jump between frames', () => {
     const gained = ((to.x - from.x) * velocity[0] + (to.y - from.y) * velocity[1]) / along
     assert.ok(gained > 0.25, `he steps ${gained.toFixed(2)} m to the base` + where(p, p.throwAt))
     assert.ok(Math.abs(gaps(stance)[front]) < 0.006, 'he throws before his foot is down' + where(p, p.throwAt))
+    assert.ok(gaps(stance)[1 - front] < 0.03, 'he does not push off his back foot' + where(p, p.throwAt))
   }
 })

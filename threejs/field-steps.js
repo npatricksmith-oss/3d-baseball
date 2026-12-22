@@ -242,6 +242,8 @@ function plan(event, pose, base) {
         off = 0
       } else if (drive) {
         land = 0.38 * throwAt
+        // Push off it until the ball is on its way.
+        off = throwAt - 0.026
         // Along the way he will throw from, side-on to the base.
         toe = event.pickoff.aim + side * 1.15
       }
