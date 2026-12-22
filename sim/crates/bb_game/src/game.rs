@@ -347,8 +347,12 @@ pub struct Game {
     pub(crate) staffs: [crate::bench::Staff; 2],
     /// The AI managers make the common calls for both sides (`crate::manager`).
     pub(crate) manage: bool,
-    /// Sides whose pitching changes a person makes (`crate::orders`).
+    /// Sides a person manages (`crate::orders`).
     pub(crate) person: [bool; 2],
+    /// The steal sign each person's runners have (`crate::orders`).
+    pub(crate) signs: [crate::orders::StealSign; 2],
+    /// The pitch each intentional walk came before. A walk is a log record of its own.
+    pub(crate) walks: Vec<u32>,
 }
 
 impl Game {
@@ -467,6 +471,8 @@ impl Game {
             staffs,
             manage: true,
             person: [false; 2],
+            signs: Default::default(),
+            walks: Vec::new(),
         };
         g.staffs[1].work[0].halves = 1;
         g
@@ -972,7 +978,7 @@ impl Game {
             self.pending_rules.extend(ev);
         }
         let pitcher = ((1 - side as u16) << 8) | 0x81;
-        let log_index = play as usize + self.res.pickoffs.len();
+        let log_index = play as usize + self.res.pickoffs.len() + self.walks.len();
         crate::eventlog::write_action(
             &mut self.writer,
             log_index as u32,
@@ -1081,6 +1087,7 @@ impl Game {
             }
         }
         self.play += 1;
+        self.sign_used(side);
         Some(crate::running::Action::Pitch(PitchStep { play, log_index, outs_before: outs_before as u8, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
     }
 
@@ -1125,7 +1132,16 @@ impl Game {
         let throws = self.res.pickoffs.iter()
             .filter(|p| p.before_pitch < plays || (include_trailing_throws && p.before_pitch == plays))
             .count();
-        self.writer.snapshot(plays as usize + throws, s[0].min(255) as u8, s[1].min(255) as u8)
+        let walks = self
+            .walks
+            .iter()
+            .filter(|&&p| p < plays || (include_trailing_throws && p == plays))
+            .count();
+        self.writer.snapshot(
+            plays as usize + throws + walks,
+            s[0].min(255) as u8,
+            s[1].min(255) as u8,
+        )
     }
 
     /// Close the log and tally the result from the rules events (PLAN §4.3).
@@ -1137,7 +1153,7 @@ impl Game {
                     res.pa += 1;
                     match result {
                         PaResult::Strikeout => res.k += 1,
-                        PaResult::Walk => res.bb += 1,
+                        PaResult::Walk | PaResult::IntentionalWalk => res.bb += 1,
                         PaResult::HitByPitch => res.hbp += 1,
                         PaResult::HomeRun => res.hr += 1,
                         PaResult::BattedBall => res.bip += 1,

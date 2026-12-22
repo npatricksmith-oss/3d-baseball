@@ -114,13 +114,19 @@ Choose **My club** first. On the Hub, under **Manage a practice game**, pick an 
 where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
 count, is not saved, and never changes the league.
 
-- The game goes on by itself, one pitch at a time. You change your pitchers. The computer makes
-  all other choices for both clubs.
-- Press **Call time** (or **T**) to stop before the next pitch. The bullpen list shows each
-  reliever's role, throwing hand, how tired he looks and yesterday's pitches.
-- Press **Bring in** beside a name, then **Play ball**. A note says why when the rules keep your
-  pitcher in: a starter must finish his first batter, and a reliever must face three batters or
-  finish the half-inning.
+- The game goes on by itself, one pitch at a time. The computer manages the other club, fills
+  open positions and makes late defensive changes for yours.
+- Press **Call time** (or **T**) to stop before the next pitch. Give your orders, then press
+  **Play ball**. A note says why when an order is not allowed.
+- **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
+  yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
+  batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
+  put the batter on first without a pitch. You cannot do this with the bases full.
+- **At bat:** press **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
+  **Run 3rd** to send him in as a runner. A player who leaves cannot return.
+- **Steal sign:** **Steal** sends your runners on first and second with the next pitch. **Hold**
+  stops them until you change it. **Runners decide** is the usual state. You cannot give the steal
+  sign with a runner on third.
 - You can go back to an earlier pitch at any time. The game waits at the newest one.
 - **Back to Hub** ends the game. A page reload ends it too.
 

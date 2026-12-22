@@ -159,6 +159,21 @@ function inferredEvents(play, contact, defenders) {
   return events
 }
 
+// When the man under a long fly or pop-up calls for it, or null if nobody does
+// (docs/sound.md §2). His voice and the moving cameras share this moment.
+const FLY_CALL_MIN_HANG = 2.5
+const FLY_CALL_AFTER_CONTACT = 1.2
+const FLY_CALL_BEFORE_CATCH = 2.2
+const FLY_CALL_MIN_BEFORE_CATCH = 0.8
+export function flyCallAt(event, contact) {
+  if (contact == null || !event?.caughtInAir) return null
+  if (event.at - contact < FLY_CALL_MIN_HANG || (event.point?.z ?? 0) < 0.3) return null
+  return Math.min(
+    Math.max(contact + FLY_CALL_AFTER_CONTACT, event.at - FLY_CALL_BEFORE_CATCH),
+    event.at - FLY_CALL_MIN_BEFORE_CATCH,
+  )
+}
+
 export function fieldingEvents(play, contact) {
   // A caught foul stays live (InPlay). An uncaught foul can have a pickup
   // marker, and a strike off the batter can have a whole recorded steal.

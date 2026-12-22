@@ -165,7 +165,7 @@ async function start(initial = null) {
   let cardDone = -1
   const manager = managerPanel(byId('manager'), {
     // Time takes effect at the newest pitch. If the game already waits there, open at once.
-    waiting: () => atLiveEnd() && !card.visible && t >= play.duration,
+    waiting: () => atLiveEnd() && !card.visible && !fetching && t >= play.duration,
     play: () => run(true),
     stop: () => run(false),
   })
@@ -184,6 +184,8 @@ async function start(initial = null) {
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames, clubColors
   // A live game (`live`) grows by one play at a time; a recording has them all.
   let live = null
+  // The game whose next pitch is on its way. Until it is on screen, time waits for its end.
+  let fetching = null
   function playTitle({ pitch }, number, total) {
     const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${number}${total ? '/' + total : ''}`
     return `Inning ${pitch.before?.inning ?? '?'} · ${action} · ${pitch.batter || 'Batter'}`
@@ -281,13 +283,15 @@ async function start(initial = null) {
   // Otherwise ask the simulator for one more pitch and show it.
   function nextLivePitch() {
     const game = live
+    // A pitch on its way is thrown already: time called now comes after it.
+    if (game.busy || fetching === game) return
     if (game.timeCalled) {
       elapsed = t = play.duration
       run(false)
       manager.open()
       return
     }
-    if (game.busy) return
+    fetching = game
     game.next().then(async (next) => {
       // The play is checked like any recording before it is shown.
       const check = await validateReplay({ ...data, plays: [next] })
@@ -321,6 +325,8 @@ async function start(initial = null) {
       if (live !== game) return
       run(false)
       showError('The practice game stopped.', [error.message], { canDismiss: true })
+    }).finally(() => {
+      if (fetching === game) fetching = null
     })
   }
   function jump(index) {

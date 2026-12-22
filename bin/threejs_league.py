@@ -186,6 +186,11 @@ def execute(root, env, args, jobs):
     return json.loads(result.stdout)
 
 
+# What each order to a practice game carries, besides the pitch it was made for.
+ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
+          "walk": ("batter",), "sign": ("sign",), "end": ()}
+
+
 def order(data, jobs):
     """Pass one order to the live practice game. It never touches a save."""
     game = jobs.practice
@@ -194,18 +199,18 @@ def order(data, jobs):
     if data["action"] == "end":
         jobs.end_practice()
         return {}
-    at, player = data.get("at"), data.get("player")
-    if type(at) is not int or not 0 <= at < 2**31:
-        raise LeagueError("Unknown pitch.")
-    if data["action"] == "next":
-        return game.ask({"do": "next", "at": at})
-    if type(player) is not int or not 0 <= player < 2**32:
-        raise LeagueError("Choose a pitcher.")
-    return game.ask({"do": "pitcher", "at": at, "player": player})
+    fields = {key: data.get(key) for key in ("at", *ORDERS[data["action"]])}
+    for key, value in fields.items():
+        if key == "sign":
+            if value not in ("free", "steal", "hold"):
+                raise LeagueError("Unknown sign.")
+        elif type(value) is not int or not 0 <= value < 2**31:
+            raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
+    return game.ask({"do": data["action"], **fields})
 
 
 def request(saves, root, env, data, jobs):
-    if type(data) is dict and data.get("action") in ("next", "pitcher", "end"):
+    if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "club", "watch", "replay", "practice"):

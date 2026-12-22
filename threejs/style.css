@@ -1260,7 +1260,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
 #manager {
   z-index: 2;
   place-self: end start;
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   gap: 8px;
   width: min(390px, calc(100vw - 24px));
   max-height: 86%;
@@ -1289,9 +1291,11 @@ body:has(#change-banner:not([hidden])) #manager {
 }
 #manager-panel {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
+  overflow-y: auto;
 }
 #manager-panel h2 {
   margin: 0;
@@ -1315,7 +1319,8 @@ body:has(#change-banner:not([hidden])) #manager {
 }
 #manager .pen {
   overflow: auto;
-  max-height: min(300px, 32dvh);
+  max-height: 300px;
+  min-height: 60px;
   scrollbar-width: thin;
 }
 #manager .pen-row {
@@ -1326,14 +1331,26 @@ body:has(#change-banner:not([hidden])) #manager {
   padding: 6px 6px 6px 0;
   border-top: 1px solid #ffffff1c;
 }
-#manager .pen-row button {
+#manager .pen-actions, #manager .signs {
+  display: flex;
   flex: none;
+  gap: 6px;
+}
+#manager .signs button {
+  flex: 1;
+}
+#manager .signs [aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
 }
 #manager button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 #manager .primary {
+  position: sticky;
+  bottom: 0;
+  flex: none;
   background: var(--gold);
   color: var(--ink);
 }

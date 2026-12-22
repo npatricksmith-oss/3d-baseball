@@ -479,7 +479,7 @@ Two independent reviews (Antigravity Neon, Codex Astra) said "not OK to merge". 
 | Missing tests: traded player; club against public | Added (section 10). The traded-player test uses books made by hand; a trade played through a real save is section 11 item 13 |
 | No multi-season before-and-after record of the offseason (Astra) | Deferred: section 11 item 13 |
 
-Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" is a choice between two published forms (FanGraphs' library formula uses all walks; Tango's leaves intentional walks out). Tango's is now used, as wOBA already did. The game has no intentional walks, so no number changed.
+Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" is a choice between two published forms (FanGraphs' library formula uses all walks; Tango's leaves intentional walks out). Tango's is now used, as wOBA already did. The game had no intentional walks then, so no number changed. Since 2026-12-22 a person can order one in a practice game, which is not saved.
 
 ---
 
