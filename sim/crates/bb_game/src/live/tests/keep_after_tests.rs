@@ -7,16 +7,23 @@ const SECOND: usize = 3;
 /// past his glove at full stretch, on play `play` (its own reads and glove draws). Found by
 /// sliding the ball sideways until its true path goes by at that distance.
 fn past_second(play: u32, short: f64) -> Sim<'static> {
-    let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
-    let mut inp = input(
-        fx,
-        vec![RunnerIn {
-            id: fx.st.batter,
-            base: 0,
-            speed: 8.2,
-            tau_s: bb_agents::running::LEAGUE_TAU_S,
-        }],
-    );
+    past_second_with(play, short, &[])
+}
+
+/// [`past_second`] with these runners on (id, base).
+fn past_second_with(play: u32, short: f64, on: &[(AgentId, u8)]) -> Sim<'static> {
+    let fx: &'static Fixture = Box::leak(Box::new(fixture(on)));
+    let batter = (fx.st.batter, 0);
+    let runners = std::iter::once(&batter).chain(on).map(|&(id, base)| {
+        let (speed, tau_s) = (8.2, bb_agents::running::LEAGUE_TAU_S);
+        RunnerIn {
+            id,
+            base,
+            speed,
+            tau_s,
+        }
+    });
+    let mut inp = input(fx, runners.collect());
     inp.fattrs = core::array::from_fn(FielderAttrs::average);
     inp.play = play;
     let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
@@ -131,4 +138,39 @@ fn he_leaves_it_to_an_infielder_who_has_it() {
         left += 1;
     }
     assert!(left > 0, "no play had him keeping after it");
+}
+
+/// Codex review of PR 585: with a force at second he weighs his partner's chance by what he can
+/// see of him. When the partner himself knew that he must dive changes nothing for him.
+#[test]
+fn his_partners_private_dive_clock_does_not_change_his_choice() {
+    const SHORT: usize = 5;
+    let (mut goes, mut leaves) = (0, 0);
+    for play in 0..30 {
+        let mut sim = past_second_with(play, 0.3, &[(7, 1)]);
+        assert!(sim.force_pending_at_second());
+        sim.read(SECOND);
+        let belief = sim.f[SECOND].belief.clone().expect("he has read it");
+        let pass = sim.pass_by(SECOND, &belief).expect("it goes by him");
+        // With less than the lunge's time to go, how long a man has known counts: he is near
+        // the ball's line, just short of it, and his partner about as near on the other side.
+        sim.t = pass.t - 0.6 * DIVE_LUNGE_S;
+        for mine in 10..=40 {
+            sim.f[SECOND].pos = Vec3::new(pass.at.x - 0.1 * f64::from(mine), pass.at.y, 0.0);
+            for his in 10..=40 {
+                sim.f[SHORT].pos = Vec3::new(pass.at.x + 0.1 * f64::from(his), pass.at.y, 0.0);
+                let goes_if = |sim: &mut Sim, since: f64| {
+                    sim.f[SHORT].must_dive_since = since;
+                    sim.long_shot(SECOND).is_some()
+                };
+                let fresh = goes_if(&mut sim, f64::INFINITY);
+                let long_known = goes_if(&mut sim, f64::NEG_INFINITY);
+                assert_eq!(fresh, long_known, "play {play}, at {mine} and {his} dm");
+                goes += u32::from(fresh);
+                leaves += u32::from(!fresh);
+            }
+        }
+    }
+    eprintln!("goes {goes}, leaves {leaves}");
+    assert!(goes > 0 && leaves > 0, "goes {goes}, leaves {leaves}");
 }

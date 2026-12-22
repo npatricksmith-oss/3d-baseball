@@ -12,7 +12,9 @@
 //! the true record, the keyed error and the player's playing time (§8 item 8).
 //!
 //! **Fair play (§7.2).** The general managers' code (`gm`, `trade`) gets players only as
-//! [`View`]s from a [`Lens`]; a source-scan test fails if it names a true attribute.
+//! [`View`]s from a [`Lens`]; a source-scan test fails if it names a true attribute or calls
+//! the truth-only lineup/active helpers. Automatic lineups, the active 26, farm lineups,
+//! split re-ranking, and the startup draft also read club scouting views when fog is on.
 
 use crate::attr::{ATTR_COUNT, Attr};
 use crate::bootstrap::Person;
@@ -25,6 +27,39 @@ use std::collections::BTreeMap;
 
 /// The public view (§8 item 6): it sets the asking prices.
 pub const PUBLIC: TeamId = 0xFFFF;
+
+/// Scouting-quality difficulty presets (§7.2 item 2). Scaling uncertainty half-widths keeps
+/// every range honest (`u_max` unchanged) and preserves the 40% own-organization sharpness.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Difficulty {
+    Easy = 0,
+    #[default]
+    Normal = 1,
+    Hard = 2,
+}
+
+impl Difficulty {
+    pub const ALL: [Difficulty; 3] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard];
+
+    pub fn name(self) -> &'static str {
+        ["Easy", "Normal", "Hard"][self as usize]
+    }
+
+    /// Multiplier on scouting half-widths: smaller means sharper scouting.
+    pub fn scouting_scale(self) -> f64 {
+        match self {
+            Difficulty::Easy => 0.5,
+            Difficulty::Normal => 1.0,
+            Difficulty::Hard => 1.5,
+        }
+    }
+
+    /// The league fog configuration for this difficulty level.
+    pub fn fog(self) -> FogConfig {
+        FogConfig::for_difficulty(self)
+    }
+}
 
 /// The fog's numbers [E] (§8 items 2 to 4).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +134,26 @@ impl FogConfig {
 
     pub fn off() -> Self {
         Self { on: false, ..Self::default() }
+    }
+
+    /// Scale every uncertainty half-width by `scale` (clamped at 0 for non-negative finite
+    /// values; `NaN` leaves the config unchanged).
+    pub fn scaled(self, scale: f64) -> Self {
+        let k = if scale.is_nan() { 1.0 } else { scale.max(0.0) };
+        Self {
+            prospect: self.prospect * k,
+            farm: self.farm * k,
+            big: self.big * k,
+            veteran: self.veteran * k,
+            potential_young: self.potential_young * k,
+            potential_peak: self.potential_peak * k,
+            ..self
+        }
+    }
+
+    /// The default fog configuration adjusted for `difficulty` (§7.2 item 2).
+    pub fn for_difficulty(difficulty: Difficulty) -> Self {
+        Self::default().scaled(difficulty.scouting_scale())
     }
 
     /// The half-width of a current grade for a club that is not the player's own (§8 item
@@ -360,8 +415,23 @@ mod tests {
             let code = source.split("#[cfg(test)]").next().unwrap();
             for (n, line) in code.lines().enumerate() {
                 let line = line.split("//").next().unwrap();
-                for banned in ["Person", "Attrs", "Blueprint", ".attrs", ".blueprint", "bootstrap", "truth"] {
-                    assert!(!names(line, banned), "{file}:{}: general-manager code names `{banned}`", n + 1);
+                for banned in [
+                    "Person",
+                    "Attrs",
+                    "Blueprint",
+                    ".attrs",
+                    ".blueprint",
+                    "bootstrap",
+                    "truth",
+                    "auto_lineup_of",
+                    "auto_active",
+                    "farm_lineups",
+                ] {
+                    assert!(
+                        !names(line, banned),
+                        "{file}:{}: general-manager code names `{banned}`",
+                        n + 1
+                    );
                 }
             }
         }
@@ -402,5 +472,99 @@ mod tests {
         assert_eq!(clear.view(3, id).grades, people[&id].attrs.grades(people[&id].player.role));
         assert_eq!(Lens::truth(&people, 1).view(PUBLIC, id).grades, clear.view(3, id).grades);
         assert_eq!(Reading { center: 55.2, half: 5.0 }.show(), "55 (50-60)");
+    }
+
+    /// §7.2 item 2: difficulty presets scale scouting half-widths monotonically while keeping
+    /// the truth inside every range and preserving `own` sharpness and `u_max`.
+    #[test]
+    fn difficulty_scales_scouting_uncertainty_monotonically() {
+        assert_eq!(Difficulty::default(), Difficulty::Normal);
+        assert_eq!(Difficulty::Normal.fog(), FogConfig::default());
+        assert_eq!(
+            FogConfig::from_numbers(true, &|_| None),
+            FogConfig::default()
+        );
+        assert_eq!(FogConfig::from_numbers(false, &|_| None), FogConfig::off());
+
+        let (people, clubs, seed) = people();
+        let levels = [
+            Exposure::default(),
+            Exposure { farm: 1000, big: 0 },
+            Exposure {
+                farm: 1000,
+                big: 1000,
+            },
+            Exposure {
+                farm: 1000,
+                big: 3000,
+            },
+        ];
+        let exposure: BTreeMap<PlayerId, Exposure> = people
+            .keys()
+            .enumerate()
+            .map(|(i, id)| (*id, levels[i % 4]))
+            .collect();
+        let zero = FogConfig::default().scaled(0.0);
+        let lenses: Vec<Lens> = Difficulty::ALL
+            .iter()
+            .map(|d| Lens::new(&people, &clubs, exposure.clone(), seed, d.fog(), 1))
+            .collect();
+        let zero_lens = Lens::new(&people, &clubs, exposure.clone(), seed, zero, 1);
+
+        assert_eq!(FogConfig::default().scaled(-2.0), zero);
+        assert_eq!(FogConfig::default().scaled(f64::NAN), FogConfig::default());
+        for d in Difficulty::ALL {
+            let cfg = d.fog();
+            assert!(cfg.on);
+            assert_eq!(
+                (cfg.own, cfg.u_max),
+                (FogConfig::default().own, FogConfig::default().u_max)
+            );
+        }
+        assert!(Difficulty::Easy.name() != Difficulty::Hard.name());
+
+        for (id, p) in &people {
+            for a in Attr::ALL {
+                let truth = p.attrs.grade(a, p.player.role);
+                let peak = p.blueprint.peak.grade(a, p.player.role);
+                assert_eq!(
+                    zero_lens.reading(1, *id, a),
+                    Reading {
+                        center: truth,
+                        half: 0.0
+                    }
+                );
+                assert_eq!(
+                    zero_lens.potential(1, *id, a),
+                    Reading {
+                        center: peak,
+                        half: 0.0
+                    }
+                );
+                if !a.applies(p.player.role) {
+                    continue;
+                }
+                let r: Vec<Reading> = lenses.iter().map(|l| l.reading(1, *id, a)).collect();
+                let q: Vec<Reading> = lenses.iter().map(|l| l.potential(1, *id, a)).collect();
+                for x in &r {
+                    assert!(x.low() <= truth && truth <= x.high());
+                }
+                for x in &q {
+                    assert!(x.low() <= peak && peak <= x.high());
+                }
+                if !a.measurable() {
+                    assert!(
+                        r[0].half < r[1].half && r[1].half < r[2].half,
+                        "{a:?}: {r:?}"
+                    );
+                } else {
+                    assert!(r.iter().all(|x| x.half == 0.0 && x.center == truth));
+                }
+                assert!(
+                    q[0].half < q[1].half && q[1].half < q[2].half,
+                    "{a:?} potential: {q:?}"
+                );
+            }
+        }
     }
 }
