@@ -6,7 +6,8 @@ import { missedDives } from './events.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
-import { poseAt } from './tracks.js'
+import { turn } from './motion.js'
+import { ballAt, poseAt } from './tracks.js'
 
 function exportGame(seed) {
   const bytes = execFileSync(
@@ -96,4 +97,42 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
   assert.ok(missed > 0, 'no missed dives found in the sampled games')
   assert.ok(count > 0, 'no diving recoveries found in the sampled games')
   t.diagnostic(`${count} diving recoveries checked, ${missed} of them missed dives; longest low sweep ${longest.toFixed(2)} m`)
+})
+
+test('up from a missed dive he turns into his next play, and the glove meets the ball', (t) => {
+  let count = 0
+  for (const seed of [4, 9, 14]) {
+    const { park, plays } = exportGame(seed)
+    for (const play of plays) {
+      if (!missedDives(play).length) continue
+      const { timing, events } = review(play)
+      for (const event of missedDives(play)) {
+        const next = events.find((e) => e.actor === event.actor && e.at > event.at)
+        if (!next) continue
+        count++
+        const where = `seed ${seed} play #${play.index}`
+        const at = (time) => playerPose(play, event.actor, time, timing.contact, events, park.base)
+        let before
+        for (let time = event.riseAt - 0.3; time < Math.min(play.duration, event.riseAt + 1.2); time += 1 / 60) {
+          const pose = at(time)
+          if (before) {
+            const spin = Math.abs(turn(0, pose.chest - before.chest, 1)) * 60
+            assert.ok(spin < 20, `${where} ${time.toFixed(2)} s: chest turning ${spin.toFixed(0)} rad/s`)
+            pose.arms.forEach((arm, i) => {
+              const speed = arm.hand.distanceTo(before.arms[i].hand) * 60
+              assert.ok(speed < 25, `${where} ${time.toFixed(2)} s: hand moving ${speed.toFixed(0)} m/s`)
+              const full = arm.shoulder.distanceTo(arm.elbow) / before.arms[i].shoulder.distanceTo(before.arms[i].elbow)
+              assert.ok(Math.abs(full - 1) < 0.1, `${where} ${time.toFixed(2)} s: upper arm changed length by ${full.toFixed(2)}x`)
+            })
+          }
+          before = pose
+        }
+        const pose = at(next.at)
+        const miss = pose.arms[pose.gloveArm].hand.distanceTo(ballAt(play.ball, next.at))
+        assert.ok(miss < 0.2, `${where}: glove ${miss.toFixed(2)} m from the ball he picks up`)
+      }
+    }
+  }
+  assert.ok(count > 0, 'nobody got up from a missed dive to field the ball')
+  t.diagnostic(`${count} missed dives followed by a pickup`)
 })

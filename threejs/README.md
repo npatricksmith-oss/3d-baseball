@@ -459,6 +459,11 @@ stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
 
+An infielder with time to spare slows into a routine grounder, takes it with
+both hands and steps toward the base as he throws. On a slow roller or a close
+play he still charges it. After a dive that missed, he turns into his next play
+as he gets up, and has the glove down before the ball gets there.
+
 Over his last steps a fielder turns his chest to where the ball came from,
 steps across to get behind it and bends his knees. The rules for how he
 takes it are at the top of `catch-form.js`, for a player of average size:

@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-22, infielders under control (#308, PR #625).** Runs per team-game 3.26 [3.45], K 19.0% [19.1%], BB 11.8% [11.9%], HR/PA 2.33% [2.30%], reached on BIP 26.3% [26.2%], GB hit .213 [.211] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. See §3.
+
 **2026-12-22, infielders keep after a ball (#158, PR #585).** Runs per team-game 3.34 [3.38], K 19.1% [19.2%], BB 11.7% [11.9%], HR/PA 2.41% [2.29%], reached on BIP 26.7% [26.9%], GB hit .222 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. See §3.
 
 **2026-12-22, mound and surface layout (#560, `176e1776`).** Runs per team-game 3.55 [3.49], K 19.1% [19.3%], BB 11.9% [12.0%], HR/PA 2.41% [2.30%], reached on BIP 27.7% [27.3%]. No rules warnings. The second set is 0.01 below the B3.1 floor. See §3.
@@ -309,6 +311,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-22 (infielders under control, #308, PR #625)
+
+An infielder with time to spare slows into a grounder and steps into his throw ([note](calibration/2026-12-22-under-control.md)). Main `234c3e31` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.34 → 3.26 | 3.38 → 3.45 |
+| K% | 19.1 → 19.0 | 19.2 → 19.1 |
+| BB% | 11.7 → 11.8 | 11.9 → 11.9 |
+| HR/PA % | 2.41 → 2.33 | 2.29 → 2.30 |
+| Reached on BIP % | 26.7 → 26.3 | 26.9 → 26.2 |
+| GB hit rate | .222 → .213 | .217 → .211 |
+| GB with two or more outs | .070 → .072 | .069 → .066 |
+| LD hit rate | .602 → .607 | .618 → .599 |
+| FB hit rate | .062 → .064 | .066 → .066 |
+| PU hit rate | .003 → .002 | .001 → .000 |
+| PA/team-game | 37.7 → 37.7 | 37.8 → 38.1 |
+| Pitches/game | 279 → 278 | 278 → 279 |
+| Fouls/game | 29.1 → 29.0 | 28.7 → 28.9 |
+
+The ground-ball drop comes from the step toward the base, not the slowing (the note has both apart). Runs move in opposite directions in the two sets, so no change in scoring is shown.
 
 ### 2026-12-22 (infielders keep after a ball, #158, PR #585)
 
