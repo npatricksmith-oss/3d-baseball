@@ -1,3 +1,4 @@
+import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
@@ -49,34 +50,7 @@ export function createScene(canvas, data, athlete) {
   const insetFrame = document.getElementById('runner-inset')
   const scoreboard = document.getElementById('scoreboard')
   const scene = new T.Scene()
-  const sky = new T.Color('#aae0f8')
-  scene.background = sky
-  scene.fog = new T.Fog(scene.background, 68, 262)
-  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffdbba, 1.23))
-  const sun = new T.DirectionalLight(0xfff2de, 2.63)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.normalBias = 0.005
-  sun.shadow.radius = 1.35
-  sun.shadow.bias = -0.00019
-  sun.shadow.camera.far = 155
-  // Reuse a smaller depth target during reduced-resolution playback.
-  // Keep the full map allocated for a seek back to a detailed pose.
-  const detailShadow = sun.shadow
-  const motionShadow = detailShadow.clone()
-  motionShadow.mapSize.set(512, 512)
-  motionShadow.normalBias = 0.012
-  const sunOffset = new T.Vector3(-43, 62, 32)
-  function focusShadow(shadow, target, radius) {
-    sun.shadow = shadow
-    Object.assign(shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
-    shadow.camera.updateProjectionMatrix()
-    sun.target.position.set(target.x, 0, -target.y)
-    sun.position.copy(sun.target.position).add(sunOffset)
-  }
-  const fill = new T.DirectionalLight(0xc8e1ff, 0.88)
-  fill.position.set(28, 26, -21)
-  scene.add(sun, sun.target, fill)
+  scene.fog = new T.Fog(0x79b2da, 68, 262)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
   const world = new T.Group()
   world.rotation.x = -Math.PI / 2
@@ -87,22 +61,24 @@ export function createScene(canvas, data, athlete) {
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
   const city = skyline(data.park.id)
-  const far = city && {
+  const far = {
     scene: new T.Scene(),
     camera: new T.PerspectiveCamera(43, 1, 40, 40000),
   }
-  if (far) {
-    far.scene.background = scene.background
-    scene.background = null
+  const dome = skyDome()
+  far.scene.add(dome)
+  const lighting = parkLighting(scene, world, data.park, dome, city)
+  renderer.autoClear = false
+  if (city) {
     const ground = new T.Group()
     ground.rotation.x = -Math.PI / 2
     ground.add(city)
     ground.updateMatrixWorld(true)
     far.scene.add(ground)
-    renderer.autoClear = false
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 20, 16), '#fffdf2')
   ball.castShadow = true
+  ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
   // A high fly can project to less than a pixel. Draw a small soft
   // glint behind the actual sphere only while the ball is that small.
@@ -111,13 +87,14 @@ export function createScene(canvas, data, athlete) {
   const ctx = halo.getContext('2d')
   const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
   grad.addColorStop(0, '#fff')
-  grad.addColorStop(0.43, '#fff9dcbb')
-  grad.addColorStop(1, '#fff9dc00')
+  grad.addColorStop(0.52, '#fffef3')
+  grad.addColorStop(0.72, '#132638e6')
+  grad.addColorStop(1, '#13263800')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, 32, 32)
   const glint = new T.Sprite(
     new T.SpriteMaterial({
-      map: new T.CanvasTexture(halo),
+      map: new T.CanvasTexture(halo), fog: false,
       depthWrite: false,
       sizeAttenuation: false,
     }),
@@ -193,9 +170,7 @@ export function createScene(canvas, data, athlete) {
   const size = new T.Vector2()
   return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
     drawWeather(weather, t)
-    sky.set(weather?.rain ? '#aebdc9' : '#aae0f8')
-    scene.fog.color.copy(sky)
-    sun.intensity = weather?.rain ? 1.45 : 2.63
+    lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)
     const playsList = extra?.plays ?? data.plays
     if (playsList !== lastPlays) {
       lastPlays = playsList
@@ -287,7 +262,7 @@ export function createScene(canvas, data, athlete) {
     }
     const glintRule = ballGlint(
       ballPixels(main.position.distanceTo(ball.position), fovScale, height),
-      shot.mode === 'birds-eye',
+      shot.mode === 'birds-eye', ball.position.z,
     )
     glint.visible = ball.visible && glintRule.opacity > 0.01 && (shot.mode === 'birds-eye' || !!flight)
     glint.material.opacity = glintRule.opacity
@@ -380,8 +355,9 @@ export function createScene(canvas, data, athlete) {
         'stands-rf': 68,
         'birds-eye': 78,
       }[shot.mode] ?? 16
-    focusShadow(ratio < 0.9 ? motionShadow : detailShadow, target, radius)
-    if (far) {
+    lighting.focus(ratio < 0.9, target, radius)
+    {
+      renderer.clear()
       far.camera.position.copy(camera.position)
       far.camera.quaternion.copy(camera.quaternion)
       far.camera.fov = fov
@@ -401,11 +377,11 @@ export function createScene(canvas, data, athlete) {
     })
     // Draw into the same canvas so captured play reports include the runner.
     // The pitch shadow map is centred on home and doesn't reach second.
-    focusShadow(motionShadow, inset.target, 6)
+    lighting.focus(true, inset.target, 6)
     renderer.setViewport(x, y, w, h)
     renderer.setScissor(x, y, w, h)
     renderer.setScissorTest(true)
-    if (far) renderer.clearDepth()
+    renderer.clearDepth()
     renderer.render(scene, closeup)
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, width, height)

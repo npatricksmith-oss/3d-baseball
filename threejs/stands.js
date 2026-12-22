@@ -669,6 +669,13 @@ export function fieldLights(park, { lit = false } = {}) {
     emissiveIntensity: lit ? 0.8 : 0,
   })
 
+  group.userData.illuminate = on => {
+    lensMat.emissive.setHex(0xfff1d0)
+    lensMat.emissiveIntensity = on ? 1.8 : 0
+    beaconMat.emissive.setHex(0xff2a1f)
+    beaconMat.emissiveIntensity = on ? .8 : 0
+  }
+
   // Shared geometries across all six towers keep draw cost low.
   const mastHeight = LIGHT_HEIGHT - 2.2
   const latticeGeom = latticeMastGeometry(mastHeight)
