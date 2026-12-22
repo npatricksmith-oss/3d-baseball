@@ -504,21 +504,40 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   // 4. Decisive throw or close play at a base (force at 1st, DP pivot at 2nd, tag at 2nd/3rd/home,
   //    or tag between bases): cut from High Home to the Broadcast Base camera.
   //    Skip throws into an empty base when no runner is close or approaching that bag.
-  for (let i = 0; i < events.length; i++) {
+  //    When consecutive base plays are linked by a throw (e.g. a double play),
+  //    cut straight from the first base camera to the next without flashing High Home.
+  const isBasePlay = (i) => {
     const e = events[i]
+    if (!e) return false
     const prev = i > 0 ? events[i - 1] : null
-    const isBasePlay =
+    return !!(
       e.tags?.length > 0 ||
       (play?.pivotSlide && e.actor.id === play.pivotSlide.fielder) ||
       (e.bag && prev?.throwAt != null && runnerAtBag(play, e))
-    if (!isBasePlay) continue
-    const startCut = prev?.throwAt != null
-      ? Math.max(Math.min(prev.throwAt + 0.16, (prev.throwAt + e.at) / 2), e.at - 0.56)
-      : Math.max(timing.contact + 0.45, e.at - 0.52)
+    )
+  }
+  for (let i = 0; i < events.length; i++) {
+    if (!isBasePlay(i)) continue
+    const e = events[i]
+    const prev = i > 0 ? events[i - 1] : null
+    const chainedPrev = prev?.throwAt != null && isBasePlay(i - 1)
+    const chainedToNextBag = e.throwAt != null && isBasePlay(i + 1) && !!events[i + 1].bag
+    const isPivot = !!(
+      play?.pivotSlide &&
+      e.actor.id === play.pivotSlide.fielder &&
+      e.at <= play.pivotSlide.at &&
+      (e.throwAt ?? Infinity) >= play.pivotSlide.at
+    )
+    const startCut = chainedPrev
+      ? cutAt(events, i - 1)
+      : prev?.throwAt != null
+        ? Math.max(Math.min(prev.throwAt + 0.16, (prev.throwAt + e.at) / 2), e.at - 0.56)
+        : Math.max(timing.contact + 0.45, e.at - 0.52)
     const endCut = cutAt(events, i)
     if (t >= startCut && t <= endCut) {
-      // If the receiver leaves the bag carrying the ball elsewhere (without tagging), return to High Home.
-      if (e.bag && !e.tags?.length && t > e.at + 0.25 &&
+      // If the receiver leaves the bag carrying the ball elsewhere (without tagging,
+      // pivoting a double play, or throwing straight to another base), return to High Home.
+      if (!isPivot && !chainedToNextBag && e.bag && !e.tags?.length && t > e.at + 0.25 &&
           poseAt(e.actor.track, t).position.distanceTo(e.bag) > 2.2) {
         continue
       }
