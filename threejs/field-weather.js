@@ -54,22 +54,29 @@ function shower() {
   geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
   const material = new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { time: { value: 0 }, wind: { value: new T.Vector2() } },
+    uniforms: {
+      time: { value: 0 }, wind: { value: new T.Vector2() },
+      center: { value: new T.Vector3() }, ahead: { value: 0 },
+    },
     vertexShader: `
       uniform float time;
       uniform vec2 wind;
+      uniform vec3 center;
+      uniform float ahead;
       varying float opacity;
       void main() {
-        vec3 eye = vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y);
         vec3 velocity = vec3(wind, -6.0 - 2.0 * position.x);
-        vec3 delta = mod(position * 48.0 + velocity * time - eye + 24.0, 48.0) - 24.0;
+        vec3 delta = mod(position * 48.0 + velocity * time - center + 24.0, 48.0) - 24.0;
         float distanceM = length(delta);
         // The center-field lens sees a narrower, deeper column of rain.
         float farM = clamp(9.0 + 1.2 * projectionMatrix[1][1], 12.0, 24.0);
         float end = float(gl_VertexID % 2);
-        opacity = (0.45 - 0.30 * end) * smoothstep(2.0, 5.0, distanceM)
+        // Keep drops off a lens inside the column.
+        float clear = ahead > 0.0 ? 1.0 : smoothstep(2.0, 5.0, distanceM);
+        float streak = ahead > 0.0 ? 0.019 : min(0.019, 0.14 / projectionMatrix[1][1]);
+        opacity = (0.45 - 0.30 * end) * clear
           * (1.0 - smoothstep(farM * 0.7, farM, distanceM));
-        vec3 p = eye + delta - end * velocity * min(0.019, 0.14 / projectionMatrix[1][1]);
+        vec3 p = center + delta - end * velocity * streak;
         opacity *= smoothstep(0.0, 0.12, p.z);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
@@ -82,6 +89,16 @@ function shower() {
   })
   const rain = new T.LineSegments(geometry, material)
   rain.frustumCulled = false
+  // The column surrounds the lens. The center-field pitch camera draws nothing
+  // close to it, so there the column stands over the mound and the plate.
+  const forward = new T.Vector3()
+  rain.onBeforeRender = (renderer, scene, camera) => {
+    const { center, ahead } = material.uniforms
+    ahead.value = camera.near > 1 ? camera.near + 20 : 0
+    camera.getWorldDirection(forward).multiplyScalar(ahead.value).add(camera.position)
+    center.value.set(forward.x, -forward.z, forward.y)
+    material.uniformsNeedUpdate = true
+  }
   return rain
 }
 

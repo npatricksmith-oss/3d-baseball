@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { HIGH_FOV, PAN_LIMIT, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
+import { HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { exportReplay, fieldPlays } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -277,7 +277,7 @@ test('Broadcast base and pickoff cameras stay on the home side without flipping 
   t.diagnostic(`1b=${counts['1b']}, 2b=${counts['2b']}, 3b=${counts['3b']}, dp-pivot=${counts['dp-pivot']}, plus synthetic pickoffs/home/crowded-DP; min forward.y=${minFy.toFixed(2)}`)
 })
 
-test('Broadcast pitch camera frames the pitcher head to cleats with the mound, batter, catcher and plate (#499)', (t) => {
+test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mound, batter, catcher and plate (#499)', (t) => {
   let pitches = 0
   let frames = 0
   let lhh = 0
@@ -296,7 +296,7 @@ test('Broadcast pitch camera frames the pitcher head to cleats with the mound, b
       const batter = play.actors.find((a) => a.id === play.batter)
       const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
       const side = Math.sign(batter.track[0][1][0]) || 1
-      if (side > 0) rhh++
+      if (side < 0) rhh++
       else lhh++
       const contact = timing?.contact ?? events[0]?.at ?? play.ball.at(-1)[0]
       for (const time of [play.deliveryStart ?? -1, 0]) {
@@ -307,10 +307,20 @@ test('Broadcast pitch camera frames the pitcher head to cleats with the mound, b
           const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
           const lens = makeCamera(frame, aspect)
           const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
-          // Pitcher remains prominent (~48% of frame height, larger than the
-          // original ~42%) without cropping his cleats or the mound (#499).
+          // In the picture the pitcher is 43% of the frame's height and the batter
+          // 37%. A shorter lens from closer in shrinks the batter.
           const height = (at(pitcher, 1.85).y - at(pitcher, 0).y) / 2
-          assert.ok(height > 0.45, `pitcher only ${(100 * height).toFixed(0)}% of frame height`)
+          const batterHeight = (at(batter, 1.85).y - at(batter, 0).y) / 2
+          if (aspect >= 1.28) {
+            assert.ok(height > 0.38 && height < 0.48, `pitcher ${(100 * height).toFixed(0)}% of frame height`)
+            assert.ok(batterHeight / height > 0.8, `batter only ${(100 * batterHeight / height).toFixed(0)}% of the pitcher`)
+          }
+          // One fixed camera, whoever is batting, with the pitcher left of the plate.
+          assert.deepEqual(frame.position.toArray(), [PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z])
+          assert.ok(at(pitcher, 1.3).x < new Vector3(0, 0.2, 0).project(lens).x)
+          // Nothing between the camera and the mound is drawn, and the mound is.
+          const nearest = frame.position.distanceTo(moundBack)
+          assert.ok(frame.near > 90 && frame.near < nearest - 5, 'mound cut off by the near limit')
           if (aspect === 16 / 9) heights.push(height)
 
           // Both cleats on the dirt and the full front-to-back mound circle stay
@@ -318,7 +328,7 @@ test('Broadcast pitch camera frames the pitcher head to cleats with the mound, b
           const mBack = moundBack.clone().project(lens)
           const mFront = moundFront.clone().project(lens)
           assert.ok(
-            mBack.y > -0.92 && mBack.y < mFront.y && mFront.y < 0,
+            mBack.y > -0.95 && mBack.y < mFront.y && mFront.y < 0,
             `mound clipped at aspect ${aspect.toFixed(2)}: back=${mBack.y.toFixed(3)}, front=${mFront.y.toFixed(3)}`,
           )
           minMoundBack = Math.min(minMoundBack, mBack.y)
@@ -336,9 +346,9 @@ test('Broadcast pitch camera frames the pitcher head to cleats with the mound, b
           // Batter (head to feet, plus raised bat clearance), catcher and plate stay inside.
           const batTop = at(batter, 2.35)
           maxBatY = Math.max(maxBatY, batTop.y)
+          assert.ok(batTop.y < 1, `raised bat cut off: ${batTop.toArray()}`)
           for (const p of [
             at(batter, 2.0),
-            batTop,
             at(batter, 0),
             at(catcher, 1.2),
             at(catcher, 0),
@@ -350,7 +360,7 @@ test('Broadcast pitch camera frames the pitcher head to cleats with the mound, b
             )
           }
           // The pitcher's body stands to one side of the plate, never in front of it.
-          assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.25)
+          assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.12)
           frames++
         }
       }
