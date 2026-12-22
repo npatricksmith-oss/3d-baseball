@@ -1,3 +1,9 @@
+/* Shipped with the viewer so the score box looks the same on every machine. */
+@font-face {
+  font-family: 'Score Box';
+  src: url('./fonts/barlow-condensed-700.woff2') format('woff2');
+  font-weight: 700;
+}
 :root {
   color-scheme: dark;
   --gold: #ffca57;
@@ -393,15 +399,14 @@ canvas, #scoreboard, #line-score, #runner-inset {
   }
 }
 /* The score box is drawn in ems from a World Baseball Classic broadcast
-   picture: 24% of the picture's width, a title strip over a two-row panel. */
+   picture: a title strip over a two-row panel. Its size never depends on the
+   club names. A long name is set smaller instead (fitNames in scoreboard.js). */
 #scoreboard {
   --live: #e5202b;
   z-index: 1;
   place-self: start;
-  font: 700 clamp(10px, min(1.06vw, 2.1dvh), 24px)/1 'Roboto Condensed', 'Barlow Condensed',
-    'Bahnschrift', 'Arial Narrow', 'Nimbus Sans Narrow', 'Liberation Sans Narrow', system-ui, sans-serif;
-  font-stretch: condensed;
-  width: 22.8em;
+  font: 700 clamp(10px, min(1.06vw, 2.1dvh), 24px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
+  width: 25.7em;
   margin: clamp(8px, 4.6dvh, 48px) 0 0 clamp(8px, 5.6vw, 110px);
   color: #fff;
   font-variant-numeric: tabular-nums;
@@ -431,7 +436,7 @@ canvas, #scoreboard, #line-score, #runner-inset {
 }
 #scoreboard .bug-panel {
   display: grid;
-  grid-template: repeat(2, 2.45em) / 5.7em 6.1em 2em 8.6em;
+  grid-template: repeat(2, 2.45em) / 5.7em 8.9em 2em 8.6em;
   gap: 1px 0.1em;
   padding: 0.1em;
   background: #1b1d20f5;
@@ -459,12 +464,14 @@ canvas, #scoreboard, #line-score, #runner-inset {
 #scoreboard .team-code {
   flex: 1;
   min-width: 0;
+  padding: 0 0.5em;
   background: var(--club, #253748);
   color: var(--club-text, #fff);
   text-transform: uppercase;
 }
 #scoreboard .team-code span {
-  font-size: 1.65em;
+  font-size: calc(1.6em * var(--fit, 1));
+  white-space: nowrap;
 }
 #scoreboard .team-score {
   width: 1.85em;
