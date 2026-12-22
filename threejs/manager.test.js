@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { liveGame, newPitcher, nextWait, penLine, pitcherLine } from './manager.js'
+import { liveGame, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -16,7 +16,7 @@ test('each order names the pitch it was made for', async () => {
     return answers.shift()
   }, 'key', state(1, 'Starter'))
   assert.deepEqual(await game.next(), { n: 2 })
-  await game.changePitcher(7)
+  await game.order('pitcher', { player: 7 })
   assert.equal(game.state.pitcher.name, 'Reliever')
   assert.equal(game.over, false)
   await game.next()
@@ -33,7 +33,7 @@ test('each order names the pitch it was made for', async () => {
 
 test('a refused order changes nothing and the game can go on', async () => {
   const game = liveGame(async () => { throw new Error('Your pitcher must stay in.') }, 'key', state(1, 'Starter'))
-  await assert.rejects(game.changePitcher(7), /must stay in/)
+  await assert.rejects(game.order('pitcher', { player: 7 }), /must stay in/)
   assert.equal(game.state.pitcher.name, 'Starter')
   assert.equal(game.busy, false)
 })
@@ -61,4 +61,6 @@ test('there is more time before a new batter, and the words fit one or many', ()
   assert.equal(pitcherLine({ name: 'A', pitches: 1, condition: 'Fresh' }), 'A · 1 pitch · Fresh')
   assert.equal(penLine({ role: 'Long', throws: 'L', condition: 'Working', yesterday: 12 }),
     'Long · Left-handed · Working · threw 12 pitches yesterday')
+  assert.equal(playerLine({ position: 'CF', bats: 'S', bat: 'Quick bat', speed: 'Fast' }),
+    'CF · Switch hitter · Quick bat · Fast')
 })

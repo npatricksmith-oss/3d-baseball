@@ -140,6 +140,7 @@ fn call(c: PitchCall) -> ev::PitchOutcome {
 fn pa_result(r: PaResult) -> ev::PaResult {
     match r {
         PaResult::Walk => ev::PaResult::Walk,
+        PaResult::IntentionalWalk => ev::PaResult::IntentionalWalk,
         PaResult::HitByPitch => ev::PaResult::HitByPitch,
         PaResult::Strikeout => ev::PaResult::Strikeout,
         PaResult::HomeRun => ev::PaResult::HomeRun,
