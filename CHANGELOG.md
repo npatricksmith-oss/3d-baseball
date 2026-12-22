@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #562 · Bounces, slides and impacts sound different across the field and match the timing of the play.
 - 2026-12-22 · #558 · Crowds move and cheer as the game unfolds, with attendance that varies between games.
 - 2026-12-22 · #559 · The outfield scoreboard follows the action and stays in sync when you rewind.
 - 2026-12-22 · #563 · The physics notes explain which measurements support how balls bounce and roll on turf and dirt.
