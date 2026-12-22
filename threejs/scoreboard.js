@@ -270,7 +270,7 @@ export function clubText(color) {
   return (299 * r + 587 * g + 114 * b) / 1000 > 150 ? '#111111' : '#ffffff'
 }
 
-// `info`, when given, is the strip under the picture: who is batting against
+// `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
 export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
