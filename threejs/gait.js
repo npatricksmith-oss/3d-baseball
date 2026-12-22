@@ -1269,8 +1269,6 @@ export function gait(
   const hipPitch = 0.15 * stride + 0.23 * drivePitch * (1 - stride)
   return {
     box,
-    runOut,
-    armSpeed: runOut && drive < 0 ? lerp(speed, velocity(t - 0.12), runOut) : speed,
     beat,
     weights,
     shift,
@@ -1285,6 +1283,8 @@ export function gait(
     lead: plan && { ...plan.style, from: plan.from, breakAt, until: leadUntil, goAt: plan.goAt, setAt: plan.setAt },
     watch,
     speed,
+    runOut,
+    armSpeed: runOut && drive < 0 ? lerp(speed, velocity(t - 0.12), runOut) : speed,
     pace,
     sprint,
     // Leave a walk to first, the lead shuffle and a hard stop to

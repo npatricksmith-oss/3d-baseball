@@ -677,6 +677,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         pelvis.copy(neck).sub(spine.setLength(0.59 * style.stature))
     }
   }
+  if (jump) {
+    const loadUp = ease(dt, -0.401, -0.291) * (1 - ease(dt, -0.286, -0.153))
+    const absorb = ease(dt, 0.16, 0.325) * (1 - ease(dt, 0.364, 0.525))
+    const compress = jump * (0.107 * loadUp + 0.085 * absorb)
+    pelvis.z -= compress
+    neck.z -= compress
+  }
   // Shift the belt toward the receiving foot on a short, high reach.
   // Otherwise the leg solver has to pull a planted print back under him.
   if (split?.short && dt <= 0) {
@@ -688,13 +695,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.lerp(load, short)
     const span = neck.clone().sub(pelvis)
     if (span.length() > 0.59 * style.stature) pelvis.copy(neck).sub(span.setLength(0.59 * style.stature))
-  }
-  if (jump) {
-    const loadUp = ease(dt, -0.401, -0.291) * (1 - ease(dt, -0.286, -0.153))
-    const absorb = ease(dt, 0.16, 0.325) * (1 - ease(dt, 0.364, 0.525))
-    const compress = jump * (0.107 * loadUp + 0.085 * absorb)
-    pelvis.z -= compress
-    neck.z -= compress
   }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
