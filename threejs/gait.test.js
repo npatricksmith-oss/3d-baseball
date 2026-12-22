@@ -189,7 +189,10 @@ function walkStep(play) {
   const down = pose(start + 0.066)
   const pass = pose(start + 0.22)
   const up = pose(start + 0.265)
-  const push = pose(start + 0.4)
+  // The push comes later in a slower step, so find it by the raised heel.
+  let off = start + 0.4
+  while (off < start + 0.55 && pose(off).legs[0].heel <= 0.2) off += step
+  const push = pose(off)
   const heading = run(start).heading
   const along = forward(heading)
   const ahead = (a, b) => a.clone().sub(b).dot(along)
