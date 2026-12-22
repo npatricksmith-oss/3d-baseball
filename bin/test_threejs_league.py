@@ -104,6 +104,13 @@ for line in sys.stdin:
             order = {"action": "pitcher", "token": first["token"], "at": 3, "player": 7}
             self.assertEqual(self.post(order)["echo"], {"do": "pitcher", "at": 3, "player": 7})
             self.assertEqual(self.post({**order, "action": "next"})["echo"], {"do": "next", "at": 3})
+            for fields in ({"action": "hitter", "player": 7}, {"action": "runner", "player": 7, "base": 2},
+                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"}):
+                sent = {**fields, "at": 3}
+                echo = self.post({**sent, "token": first["token"], "extra": 1})["echo"]
+                self.assertEqual(echo, {("do" if k == "action" else k): v for k, v in sent.items()})
+                last = list(fields)[-1]
+                self.post({**sent, "token": first["token"], last: "x"}, 409)
             self.assertIn("must stay in", self.post({**order, "player": 9}, 409)["error"])
             for bad in ({"token": "x"}, {"token": None}, {"at": -1}, {"at": "3"}, {"player": None}):
                 self.post({**order, **bad}, 409)

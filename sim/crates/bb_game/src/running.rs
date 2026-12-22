@@ -188,6 +188,7 @@ impl Game {
                         ));
             }
         }
+        self.obey_sign(mask, &mut going, &mut delay);
         if delay {
             going[1] = OnThePitch::Go;
             starts[1] = sh.hop_s;
@@ -508,7 +509,7 @@ impl Game {
         };
         crate::eventlog::write_action(
             &mut self.writer,
-            self.play + self.res.pickoffs.len() as u32,
+            self.play + (self.res.pickoffs.len() + self.walks.len()) as u32,
             self.play,
             pitcher,
             None,

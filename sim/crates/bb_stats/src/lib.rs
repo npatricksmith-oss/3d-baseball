@@ -545,6 +545,12 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                 }
                 EventBody::PlateAppearanceEnded => {
                     let pa = e.body_as_plate_appearance_ended().unwrap();
+                    if pa.result() == ev::PaResult::IntentionalWalk {
+                        // It may be a new pitcher's first act, before he throws a pitch.
+                        let pitcher = ((1 - side as u16) << 8) | 0x81;
+                        let player = who.get(&pitcher).copied().unwrap_or(0);
+                        line_of(&mut b, &mut stints, 1 - side, player, pitcher, score, 0);
+                    }
                     let mut blank = BatterLine::default();
                     let batter_player = who.get(&pa.batter()).copied();
                     let ruling = ruling.expect("PA event exists");

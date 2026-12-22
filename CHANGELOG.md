@@ -2,6 +2,12 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #594 · The camera now moves smoothly between the infield and outfield and stays with the fielder most likely to make the play, above all one who calls for the ball.
+- 2026-12-22 · #580 · Call for pinch hitters, pinch runners, intentional walks and steals in a practice game.
+- 2026-12-22 · #597 · Removed the written comparison with The Show 26 and MLB video, because its main problems are fixed.
+- 2026-12-22 · #587 · A hit ball now has a shadow directly beneath it that sharpens near the ground and stays softly visible on pop flies.
+- 2026-12-22 · #593 · The comparison with The Show 26 and MLB video now shows which problems at first base, on steals and on the mound are fixed.
+- 2026-12-22 · #584 · Added 33 scripted baseball-rules test plays so every active rule category meets its target count (250 total) and updated the rules spec and backlog docs to match.
 - 2026-12-22 · #549 · A nine-inning video study identifies where to improve player movement, uniforms and camera framing.
 - 2026-12-22 · #530 · Runners fold the trailing leg into each stride, fielders stay over grounders and step through their throws, and pitchers follow through over the front foot.
 - 2026-12-22 · #583 · Three simulation tests now scan games for home runs and pickoffs by what happens in the play instead of relying on fixed game seeds.

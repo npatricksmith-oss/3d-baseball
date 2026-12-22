@@ -117,7 +117,7 @@ Before every pitch the state is at a **decision point** (data-formats §6.1): th
 
 `PlateAppearanceStarted` → pitches (§4.4) until a PA-ending result → `PlateAppearanceEnded` → `next_up` advances.
 
-**Intentional walk** [S: OBR 5.05(b)(1), no-pitch IBB]: a command at a decision point awards the batter first base with forced advances (§7.1). No pitches are thrown. The PA ends with `IntentionalWalk`.
+**Intentional walk** [S: OBR 5.05(b)(1), no-pitch IBB]: a command at a decision point awards the batter first base with forced advances (§7.1). No pitches are thrown. The PA ends with `IntentionalWalk`. *Built 2026-12-22 (`bb_rules::intentional_walk`); a person can order it in a practice game, but not with the bases full, because the viewer cannot show a run without a pitch.*
 
 ### 4.4 Judging a pitch
 
@@ -333,7 +333,7 @@ Built in the sim. Rule numbers in this section and §10.4 refer to the [2026 OBR
 
 ## 9. Substitutions and Lineups
 
-**Build state (2026-12-15, M6 sim side).** Built in `bb_rules::subs` (legality, the three-batter minimum, the DH rule, `Substitution` events), applied in the game by `bb_game::bench` and logged in the event log; the scorer reads them (§10.6–§10.7). The AI manager (`bb_game::manager`, agent-models §7) makes every substitution, except that a person can change his own pitcher in a practice game (2026-12-22, `bb_game::orders`); the rest of the command API (data-formats §6) and the legal-command set in `ViewState` are not built yet. Two interim choices [C]:
+**Build state (2026-12-15, M6 sim side).** Built in `bb_rules::subs` (legality, the three-batter minimum, the DH rule, `Substitution` events), applied in the game by `bb_game::bench` and logged in the event log; the scorer reads them (§10.6–§10.7). The AI manager (`bb_game::manager`, agent-models §7) makes every substitution, except that a person makes his own pitching changes and sends his own pinch hitters and runners in a practice game (2026-12-22, `bb_game::orders`); the rest of the command API (data-formats §6) and the legal-command set in `ViewState` are not built yet. Two interim choices [C]:
 
 - **Ids.** A substitute takes over the agent ids of the batting slot and the position he enters (data-formats §2.1 still describes fresh roster-slot ids). A pinch runner therefore stands on the base under the same id, and the engine's bases and batting order need no change. Each `Substitution` event names the player behind those ids from then on; readers map ids to players through the roster in the header and these events.
 - **Logging.** A batch made at a decision point is written at the start of the next pitch's play record, before `PitchReleased` (not as a play of its own), so play indices and the RNG keys of games without substitutions are unchanged.

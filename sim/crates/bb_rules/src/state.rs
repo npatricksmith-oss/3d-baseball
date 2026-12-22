@@ -264,6 +264,8 @@ pub enum PitchCall {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaResult {
     Walk,
+    /// First base awarded on the manager's signal, with no pitches (OBR 5.05(b)(1)).
+    IntentionalWalk,
     HitByPitch,
     Strikeout,
     /// The batter reached or was retired on a batted ball; the scorer classifies it later.

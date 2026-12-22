@@ -218,9 +218,9 @@ pub struct Lineups {
 
 impl Lineups {
     /// Follow the obligations through one step's events (`half` is the half-inning when the
-    /// fact arrived; `pitch`: the fact was a pitch's delivery).
-    pub(crate) fn observe(&mut self, mut fielding: usize, pitch: bool, events: &[Event]) {
-        if pitch {
+    /// fact arrived; `faces_batter`: the fact was a pitch's delivery or an intentional walk).
+    pub(crate) fn observe(&mut self, mut fielding: usize, faces_batter: bool, events: &[Event]) {
+        if faces_batter {
             let ob = &mut self.sides[fielding].ob;
             if ob.reset_pending {
                 ob.reset_pending = false;
@@ -620,6 +620,32 @@ mod tests {
             substitute(&mut st, 1, &[Sub::PitchingChange { player: 110 }]),
             Err(SubReject::PlayerUnavailable)
         );
+    }
+
+    #[test]
+    fn a_reliever_who_opens_a_half_with_an_intentional_walk_owes_two_more_batters() {
+        let mut st = game();
+        strikeout(&mut st);
+        substitute(&mut st, 1, &[Sub::PitchingChange { player: 120 }]).unwrap();
+        for _ in 0..5 {
+            strikeout(&mut st);
+        }
+        assert_eq!(st.half, Half::Top);
+        let change = [Sub::PitchingChange { player: 121 }];
+        assert!(check(&st, 1, &change).is_ok(), "his last half satisfied it");
+        crate::intentional_walk(&mut st);
+        assert_eq!(
+            check(&st, 1, &change).err(),
+            Some(SubReject::ThreeBatterMinimum)
+        );
+        // The walk stays in the count when he then pitches.
+        walk(&mut st);
+        assert_eq!(
+            check(&st, 1, &change).err(),
+            Some(SubReject::ThreeBatterMinimum)
+        );
+        walk(&mut st);
+        assert!(check(&st, 1, &change).is_ok());
     }
 
     #[test]
