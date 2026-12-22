@@ -34,7 +34,9 @@ export function timeOfDay(seconds, firstPitch = FIRST_PITCH_MIN.day) {
 
 // Who bats in the half about to start, the next three hitters with their places
 // in the batting order, and the pitcher they face.
-// They are read from the pitches that follow, so a short recording may know fewer.
+// They are read from the pitches that follow, so a pinch hitter shows under his own name.
+// A live game has only one pitch of the next half, and a short recording or half may have
+// fewer than three hitters. The batting order on the play that ended the half fills the rest.
 export function dueUp(plays, i, count = 3) {
   const side = plays[i + 1]?.pitch?.before?.top ? 0 : 1
   const hitters = []
@@ -45,6 +47,9 @@ export function dueUp(plays, i, count = 3) {
     seen.add(batter)
     // An agent id ends in the batting-order place, 1 to 9, whoever fills it.
     hitters.push({ order: batter & 127, name: pitch.batter })
+  }
+  for (const { order, name } of plays[i].pitch.dueUp ?? []) {
+    if (hitters.length < count && !hitters.some((h) => h.order === order)) hitters.push({ order, name })
   }
   return { side, hitters, pitcher: plays[i + 1]?.pitch?.pitcher ?? '' }
 }
