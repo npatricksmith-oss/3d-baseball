@@ -374,6 +374,25 @@ before release to 0.54 s after it. The back foot lands first. The lead shoe
 then lifts about 16 cm, steps back and takes the weight for the final step.
 A play back to the pitcher shortens this recovery.
 
+With runners on, the pitcher takes the sign before he comes set
+([#595](https://github.com/npatricksmith-oss/3d-baseball/issues/595)).
+Nathan's reference is Mike Scott's
+[Pitching from the Stretch Basics](https://www.youtube.com/watch?v=xXNkgpZGfB4).
+Only its four public still pictures could be opened when this was built, so
+the poses follow the stills and the timing is an estimate [E]. In the stills
+he stands on nearly straight legs both before and in the set. Before the set
+the glove hangs at the front thigh and the bare hand is at or behind his hip.
+In the set both hands are together at the chest.
+[Dan Blewett](https://www.youtube.com/watch?v=mZ9GTYIULfQ) describes the same
+order: hands apart and feet wider for the sign, then one motion to the set.
+
+The hands and front foot move from 1.75 to 1.10 s before the leg lift, and he
+is still from then until the hands start up with the knee. A recording with
+less than 2.6 s before the lift keeps the order in less time. The recording
+marks only one moment, `deliveryStart`, which the simulator calls the full
+stop. The viewer shows the look in and the move to the set after that moment.
+Leads, steals and release times do not change.
+
 ## Comparing the launcher with live baseball
 
 In [Johnmaxmena2’s footage of Hyun-jin Ryu](https://commons.wikimedia.org/wiki/File:Hyun-jin_Ryu_Pitching_motion.webm)

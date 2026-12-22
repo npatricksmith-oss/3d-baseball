@@ -166,8 +166,18 @@ const gloveKeys = (split) => [
   [0.8, 25, 40, 20, 100],
 ]
 
+// With men on he looks in for the sign standing tall, his hands apart, then
+// draws the front foot in as the hands meet and stops until the leg lift.
+// `come` and `stop` bound the move to the set. A recording that starts late
+// keeps the same order in less time. See MOTION-REFERENCES.md.
+function comingSet(play, lift) {
+  const start = Math.min(play.deliveryStart ?? -2.3, lift - 1.3)
+  const pace = Math.min(1, (lift - start) / 2.6)
+  return { come: lift - 1.75 * pace, stop: lift - 1.1 * pace }
+}
+
 // The early keys for each kind of delivery, up to the balance point.
-function early({ mode, lift, top, hold, knee: k }) {
+function early({ mode, lift, top, hold, knee: k }, { come, stop }) {
   const windup = mode === 'windup'
   const stretch = !windup
   const set = -2.3
@@ -179,18 +189,21 @@ function early({ mode, lift, top, hold, knee: k }) {
         [-1.7, 0, -0.13, 0.895],
         [-1.45, 0.01, -0.06, 0.9],
       ]
-    : [[set, 0, 0.17, 0.9]]
+    : [
+        [come, 0, 0.24, 0.972],
+        [stop, 0, 0.17, 0.97],
+      ]
   pelvis.push(
-    [lift, 0.01, stretch ? 0.15 : 0.08, 0.9],
+    stretch ? [lift, 0, 0.17, 0.97] : [lift, 0.01, 0.08, 0.9],
     [top, 0, -0.028, 0.952],
     [hold, 0, 0.051, 0.928],
   )
-  const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[set, 86]]
+  const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[come, 86], [stop, 88]]
   hips.push([lift, 88], [top, 111], [hold, 107])
-  const chest = windup ? [[set, 0], [-1.55, 0], [-1.28, 86]] : [[set, 84]]
+  const chest = windup ? [[set, 0], [-1.55, 0], [-1.28, 86]] : [[come, 84], [stop, 87]]
   chest.push([lift, 87], [top, 118], [hold, 114])
   const tilt = [
-    [set, 3, 0],
+    ...(windup ? [[set, 3, 0]] : [[come, 5, 0], [stop, 2, -2]]),
     [lift, 2, -2],
     [top, 4, -7],
     [hold, -3, -4],
@@ -204,7 +217,9 @@ function early({ mode, lift, top, hold, knee: k }) {
         [lift, -0.11, -0.28, 0.092],
       ]
     : [
-        [set, -0.01, 0.42, 0.092],
+        [come, -0.01, 0.56, 0.092],
+        [(come + stop) / 2, -0.01, 0.49, 0.125],
+        [stop, -0.01, 0.42, 0.092],
         [lift, -0.01, 0.42, 0.092],
       ]
   // The knee comes up to the belt with the shin hanging under it.
@@ -222,7 +237,7 @@ function early({ mode, lift, top, hold, knee: k }) {
         [-1.5, 0.08, -0.07, 0.125],
         [-1.38, 0.03, -0.07, 0.092],
       ]
-    : [[set, 0.03, -0.07, 0.092]]
+    : [[set, 0.02, -0.07, 0.092]]
   return { pelvis, hips, chest, tilt, front, back }
 }
 
@@ -264,15 +279,10 @@ function body(play, actor, t, style, stretch) {
   const at = ([x, y, z]) => point(origin, home, hand * x, y * s, z * s)
   const heading = (deg) => home + hand * deg * rad
   const m = timing(style, stretch)
-  const e = early(m)
-  // In whole games the stretch can start seconds before the lift.
-  // Shift weight onto the rubber, breathe out and settle the glove.
-  // All of this finishes by lift, even when scrubbing backwards.
-  const start = play.deliveryStart ?? -2.3
-  const settle = stretch ? Math.sin(Math.PI * ease(t, start, m.lift)) : 0
+  const sign = comingSet(play, m.lift)
+  const e = early(m, sign)
+  const joined = stretch ? ease(t, sign.come, sign.stop) : 1
   const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys]))
-  pelvis.y += 0.083 * s * settle
-  pelvis.z -= 0.025 * s * settle
   const hips = heading(curve(t, [...e.hips, ...hipKeys])[0])
   // These keys already have 50 ms of separation. Fade additional lag
   // before release, where the hand and the ball have a shared constraint.
@@ -287,11 +297,11 @@ function body(play, actor, t, style, stretch) {
   const [lean, over] = curve(t, [...e.tilt, ...tiltKeys]).map((d) => d * rad)
   const spine = point(
     new V(), home, -hand * Math.sin(over),
-    Math.sin(lean) + 0.038 * load * motionConfig.leanFactor + 0.055 * settle,
+    Math.sin(lean) + 0.038 * load * motionConfig.leanFactor,
     Math.cos(lean) * Math.cos(over),
   )
   const neck = pelvis.clone().addScaledVector(spine.normalize(), 0.52 * s)
-  return { release, hand, at, heading, m, e, settle, pelvis, hips, chest, shoulderTurn, neck }
+  return { release, hand, at, heading, m, e, joined, pelvis, hips, chest, shoulderTurn, neck }
 }
 
 function shoulders(b, style) {
@@ -397,9 +407,11 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   pose.glove.angle = turn(pose.glove.angle, home + hand * (2.45 - 2.24 * stride + 1.8 * drive), weight)
   const finish = ease(t, 0, 0.251)
   const brace = ease(t, -0.17, 0.046)
-  pose.glove.roll = lerp(pose.glove.roll, 0.14 - 1.68 * stride + 0.42 * brace - 0.25 * finish, weight)
-  pose.glove.hinge = lerp(pose.glove.hinge, 0.29 + 0.19 * stride + 0.24 * brace - 0.427 * finish, weight)
-  pose.glove.deviation = lerp(pose.glove.deviation, -0.197 + 0.262 * stride, weight)
+  // Until the hands meet the glove hangs from its wrist as he stands.
+  const held = weight * b.joined
+  pose.glove.roll = lerp(pose.glove.roll, 0.14 - 1.68 * stride + 0.42 * brace - 0.25 * finish, held)
+  pose.glove.hinge = lerp(pose.glove.hinge, 0.29 + 0.19 * stride + 0.24 * brace - 0.427 * finish, held)
+  pose.glove.deviation = lerp(pose.glove.deviation, -0.197 + 0.262 * stride, held)
   pose.glove.close = lerp(pose.glove.close, 0.74 - 0.52 * lifted, weight)
 
   const windup = m.mode === 'windup'
@@ -495,7 +507,7 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   // Bring the joined hands up with the knee. Start them down before
   // the split so the throwing arm can swing down into its backswing.
   const raise = ease(t, m.lift - 0.19, m.top) * (1 - ease(t, m.top, m.split + 0.055))
-  gather.z += s * (windup ? -0.28 + 0.36 * raise : -0.36 + 0.24 * raise + 0.14 * b.settle)
+  gather.z += s * (windup ? -0.28 + 0.36 * raise : -0.3 + 0.18 * raise)
   const free = ease(t, m.split, m.split + 0.09)
   const upper = 0.35 * s
   for (const [i, side] of [-1, 1].entries()) {
@@ -521,11 +533,23 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
       const reach = fk.hand.clone().sub(fk.shoulder)
       fk.shoulder.addScaledVector(reach, 0.03 * ease(reach.length() / s, 0.702, 0.775))
     }
-    const wrist = gather
-      .clone()
-      .addScaledVector(sh.axes.side, (throwing ? 1 : -1) * 0.045)
-      .lerp(fk.hand, free)
-    if (free < 1) pole.lerp(sh.axes.side.clone().multiplyScalar(throwing ? 1 : -1).setZ(-1), 1 - free)
+    const outward = sh.axes.side.clone().multiplyScalar(throwing ? 1 : -1)
+    const wrist = gather.clone().addScaledVector(outward, 0.045)
+    const bend = outward.clone().setZ(-1)
+    if (b.joined < 1) {
+      // The glove hangs by the front thigh and the ball by the back hip.
+      // Both hands come up around the front of the body, not through it.
+      const apart = 1 - b.joined
+      const hang = fk.shoulder
+        .clone()
+        .addScaledVector(sh.axes.up, -0.62 * s)
+        .addScaledVector(outward, 0.09 * s)
+        .addScaledVector(sh.axes.fwd, (throwing ? 0.02 : 0.13) * s)
+      wrist.lerp(hang, apart).addScaledVector(sh.axes.fwd, 0.5 * s * apart * b.joined)
+      bend.lerp(outward.clone().multiplyScalar(0.5).sub(sh.axes.fwd), apart)
+    }
+    wrist.lerp(fk.hand, free)
+    if (free < 1) pole.lerp(bend, 1 - free)
     // Carry each arm with the rib cage through the turn to the ball.
     // A straight interpolation would shrink the shoulders on a half turn.
     if (weight < 1) {
