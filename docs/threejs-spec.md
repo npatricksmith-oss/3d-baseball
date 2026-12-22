@@ -45,9 +45,13 @@ The [master plan](../PLAN.md) governs the game, especially D1–D5, D8–D9 and 
 
 **Time.** Use one clock in seconds with release at zero. Start earlier for the windup with empty bases or the stretch with runners aboard. Follow [Rust’s timeline reader](../sim/crates/bb_ffi/src/lib.rs) for segment boundaries, Hermite interpolation of ball flight, linear player positions, bat samples and possession. On seek, rebuild the frame from the chosen time. Do not integrate motion frame by frame.
 
+**Outfield camera.** When two outfielders chase a rolling ball, Broadcast keeps both in view as the ball leaves the infield. It eases in on the player making the pickup and opens up again for his throw. The recording determines who fields it and where he throws.
+
+**Home runs.** Broadcast and Action cam follow the flight to the last recorded ball position. They hold there for 2.25 seconds, then follow the batter around the bases. Older recordings can end the flight at the wall. A ball that rebounds into play stays with the fielders.
+
 **What the viewer knows.** Start with the saved count and runners. Reveal pitch information at the plate or contact, outs at the umpire’s signals and the result at the call time from `bb_timeline_info`. Keep the [score graphic](hud.md) and stadium board in sync. Reading the final state on load must never spoil the play.
 
-**Look and movement.** Follow the [park](park-visuals.md) and [player](player-visuals.md) designs. Start with afternoon light, striped grass, dirt, chalk, bases and a dark outfield wall. Draw the ball at its real 7.4 cm diameter (Nathan, 2026-12-15; the Unreal client no longer enlarges it) and give it a short fading white trail while it is in play after contact and on throws. Distinguish the visiting Colliers and home Larks at broadcast distance. Match release, contact and glove arrival before adding detail. Later, evaluate the [BASE 05 pitcher](../art/pitcher/README.md) for glTF conversion after checking rig compatibility and redistribution rights. The Unreal import uses the bind pose, so the mesh alone will not supply the delivery.
+**Look and movement.** Follow the [park](park-visuals.md) and [player](player-visuals.md) designs. Start with afternoon light, striped grass, dirt, chalk, bases and a dark outfield wall. Draw the ball at its real 7.4 cm diameter (Nathan, 2026-12-15; the Unreal client no longer enlarges it) and give it a short fading white trail in flight: after contact and on throws in every camera, and on the pitch too except in Action cam and Broadcast (Nathan, 2026-12-21). A far ball keeps a small glint of about 2.5 pixels, never wider than the ball once the ball itself is 2 pixels or more. Distinguish the visiting Colliers and home Larks at broadcast distance. Match release, contact and glove arrival before adding detail. Later, evaluate the [BASE 05 pitcher](../art/pitcher/README.md) for glTF conversion after checking rig compatibility and redistribution rights. The Unreal import uses the bind pose, so the mesh alone will not supply the delivery.
 
 ## How we will check it
 
@@ -63,6 +67,8 @@ Use these recorded plays from seed 10701. Expected results come from the timelin
 For each play, compare the browser with `bb_timeline_sample` at fixed timestamps and immediately around key markers. Proposed tolerance is **1 cm** for sampled ball and player positions, with exact agreement on player IDs, calls and score. Check the same timestamps after seeking and at different playback speeds. Capture the pitch and field views at 720p and 1080p. Target smooth 60 fps at 1080p on the agreed desktop GPU and report measured frame times and hardware with the demo. Cloud software rendering can check correctness but cannot establish that GPU target.
 
 ## Decisions before live play
+
+**Decided 2026-12-22 for the first live game.** A small Rust process holds the game and the launcher talks to it. Each request names the pitch it was made for, so a retry returns the same play. The next pitch is computed only after the wait between pitches, so the manager can still call time. The first order is a pitching change.
 
 - **Where Rust runs.** Prefer a small native Rust service for the first live game. The current [C interface](../sim/crates/bb_ffi/include/bb_ffi.h) is native. A browser needs a bridge. If offline live games are a priority, evaluate Rust compiled to WebAssembly in a worker against the same recordings, game results, startup time and memory use before choosing.
 - **When the game advances.** Keep one authoritative session and identify each pitch request so retries return the same play. Keep replay history separate from the live cursor. When manager controls arrive, wait for the decision before solving the next pitch.

@@ -1,7 +1,7 @@
 import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 import { legTarget, soleHeight } from './legs.js'
-import { across, angle, ease, joint, lerp, point, turn } from './motion.js'
+import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 
 // The replay switches straight from the intercept to a low carry at
 // the fielder’s feet, sometimes two metres back. Keep the glove in front
@@ -233,6 +233,37 @@ export function diveBack(pose, play, t, style) {
   }
 }
 
+// steal::slide_track ends the short running samples with one long glide
+// to the earlier of touch and tag, then an optional stationary sample.
+// The export has no hand/foot flag. Draw feet first, including the trail
+// runner of a double steal, without inferring a slide on an ordinary walk.
+const steals = new WeakMap()
+export function stealSlide(play, actor) {
+  const { pitch } = play
+  if (!actor || actor.fielding || !pitch || pitch.contact != null || pitch.call === 'Pickoff' ||
+      pitch.hitBatter || pitch.call === 'HitByPitch' ||
+      play.dive || play.pivotSlide || play.slides?.some(s => s.runner === actor.id)) return null
+  const from = pitch.before?.bases?.indexOf(actor.id)
+  if (from !== 0 && from !== 1) return null
+  const { track } = actor
+  if (steals.has(track)) return steals.get(track)
+  let slide = null
+  for (let i = track.length - 1; i > 0; i--) {
+    const [end, to] = track[i]
+    const [start, origin] = track[i - 1]
+    const delta = new V(...to).sub(new V(...origin))
+    if (delta.length() < 0.001) continue
+    const tagged = play.catches?.some(c => c.tags?.some(tag => tag.runner === actor.id))
+    if (end - start <= 0.451 && (tagged || end - start >= 0.449) &&
+        delta.length() > 1 && delta.x < 0 && (from ? delta.y < 0 : delta.y > 0)) {
+      slide = { start, end, heading: angle(delta), spot: new V(...to), speed: delta.length() / (end - start) }
+    }
+    break
+  }
+  steals.set(track, slide)
+  return slide
+}
+
 // The recorded track follows the runner through a close force to the bag.
 // As his feet come forward the hips drop behind that point. Keep one heel
 // at second while the other knee folds, then gather over the planted foot.
@@ -245,7 +276,7 @@ export function feetFirst(pose, actor, slide, t, style) {
   // A runner who is safe pops up when the simulation has him up (slide.up).
   // One who was forced out takes the longer recovery.
   const rise = (slide.up ?? end + 1.18) - end
-  const down = ease(t, start, start + 0.32)
+  const down = ease(t, start, slide.speed ? Math.min(start + 0.32, end) : start + 0.32)
   const gather = ease(t, end + 0.27 * rise, end + 0.67 * rise)
   const stand = ease(t, end + 0.56 * rise, end + rise)
   const weight = down * (1 - stand)
@@ -260,6 +291,14 @@ export function feetFirst(pose, actor, slide, t, style) {
   }
   const seat = point(root, heading, -0.075, (-0.83 + 0.53 * gather) * stature,
     0.19 + 0.33 * gather)
+  // The heel stops at the recorded instant. Absorb the last fraction
+  // of a stride at the knee, with the belt settling over the next beat.
+  if (slide.speed) {
+    const span = 0.085
+    const dt = t - end
+    const follow = 1 - Math.max(0, 1 - Math.abs(dt) / span) ** 2
+    seat.addScaledVector(forward(heading), slide.speed * span / 4 * follow * (1 - gather))
+  }
   const lean = -0.61 + 1.14 * gather
   const back = point(new V(), heading, 0, Math.sin(lean), Math.cos(lean))
   const spine = pose.neck.clone().sub(pose.pelvis).lerp(back, weight).setLength(0.52 * stature)
@@ -275,7 +314,9 @@ export function feetFirst(pose, actor, slide, t, style) {
     // Raise the heel on approach so it rides over the bag’s shoulder. With
     // a reach, the foot is there at the touch, before the body stops.
     const land = slide.reach ? at : end
-    const lift = 0.06 * ease(t, land - 0.22, land - 0.1) * (1 - gather)
+    const lift = slide.speed != null
+      ? 0.11 * ease(t, end - 0.22, end - 0.1) * (1 - ease(t, end - 0.033, end + 0.067))
+      : 0.06 * ease(t, land - 0.22, land - 0.1) * (1 - gather)
     const print = i
       ? point(root, heading, 0.04, -0.024, 0.118 + lift)
       : point(seat, heading, -0.285, 0.36 * (1 - gather), 0).setZ(0.105)

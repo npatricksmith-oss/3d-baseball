@@ -1107,12 +1107,21 @@ pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams
         out.push((t, runner_path_pos(base, s)));
     }
     if back && sh.return_mps > 0.0 {
+        let s_peak = s;
+        let mut prev = out.last().map_or_else(|| runner_path_pos(base, s), |p| p.1);
         for _ in 0..MAX_TRACK_SAMPLES {
             if s <= primary + 1e-9 || !s.is_finite() { break; }
             let ds = (sh.return_mps * 0.1).min(s - primary);
             s -= ds;
-            t += ds / sh.return_mps;
-            out.push((t, runner_path_pos(base, s)));
+            let pos = runner_return_pos(base, s, primary, s_peak);
+            let dt = if base == 3 {
+                (pos - prev).norm() / sh.return_mps
+            } else {
+                ds / sh.return_mps
+            };
+            t += dt;
+            out.push((t, pos));
+            prev = pos;
         }
     }
     out
@@ -1127,10 +1136,38 @@ const FIRST_LEAD_END_M: f64 = 12.0;
 
 /// Clearance from the third-base foul line during the lead, m [E].
 const THIRD_LEAD_FOUL_M: f64 = 0.6;
+/// Distance inside the third-base foul line (fair territory) when returning after an unhit
+/// pitch, m [E] (#488: 1–2 ft inside the chalk in the catcher's throwing lane).
+const THIRD_RETURN_FAIR_M: f64 = 0.45;
+/// Distance along the baseline over which a runner on third steps from foul ground into fair
+/// territory (and back to his primary lead at the end of the return), m [E] (#488).
+const THIRD_RETURN_STEP_M: f64 = 1.2;
 /// Distance to blend between the foul-side lead and the line through the bags, m [E].
 const THIRD_LEAD_BLEND_M: f64 = 2.0;
 /// The foul-side route has joined the line this far from third, m [E].
 const THIRD_LEAD_END_M: f64 = 12.0;
+
+fn third_lead_blend(s: f64) -> f64 {
+    let from_third = s - 3.0 * BASE_L;
+    (from_third.min(THIRD_LEAD_END_M - from_third) / THIRD_LEAD_BLEND_M).clamp(0.0, 1.0)
+}
+
+fn runner_return_pos(base: u8, s: f64, primary: f64, s_peak: f64) -> Vec3 {
+    let foul_pos = runner_path_pos(base, s);
+    if base != 3 {
+        return foul_pos;
+    }
+    let dist = s_peak - primary;
+    if dist <= 1e-9 {
+        return foul_pos;
+    }
+    let step = THIRD_RETURN_STEP_M.min(dist * 0.35);
+    let u = ((s_peak - s).min(s - primary) / step).clamp(0.0, 1.0);
+    let cross = u * u * (3.0 - 2.0 * u);
+    let fair = THIRD_RETURN_FAIR_M * third_lead_blend(s) * core::f64::consts::FRAC_1_SQRT_2;
+    let fair_pos = path_pos(s) + Vec3::new(fair, fair, 0.0);
+    foul_pos + (fair_pos - foul_pos) * cross
+}
 
 pub(crate) fn runner_path_pos(start: u8, s: f64) -> Vec3 {
     let on_path = path_pos(s);
@@ -1143,9 +1180,7 @@ pub(crate) fn runner_path_pos(start: u8, s: f64) -> Vec3 {
             on_path + Vec3::new(back, back, 0.0)
         }
         3 => {
-            let from_third = s - 3.0 * BASE_L;
-            let blend = (from_third.min(THIRD_LEAD_END_M - from_third) / THIRD_LEAD_BLEND_M)
-                .clamp(0.0, 1.0);
+            let blend = third_lead_blend(s);
             let foul = THIRD_LEAD_FOUL_M * blend * core::f64::consts::FRAC_1_SQRT_2;
             on_path - Vec3::new(foul, foul, 0.0)
         }
@@ -5321,7 +5356,16 @@ impl<'a> Sim<'a> {
             let segments = if vh.norm() > 0.0 {
                 bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius, bb_physics::ground::roll_air(self.inp.env))
             } else {
-                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, drag: 0.0, air: 0.0, t_stop: self.t }]
+                vec![bb_physics::ground::Segment::Roll {
+                    raised: !self.inp.field.legacy_hops,
+                    t0: self.t,
+                    r0: Vec3::new(r.x, r.y, radius),
+                    v0: Vec3::ZERO,
+                    decel: 1.0,
+                    drag: 0.0,
+                    air: 0.0,
+                    t_stop: self.t,
+                }]
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }
@@ -9299,7 +9343,15 @@ impl<'a> Sim<'a> {
             // next tick's contact is certain to be there and better: the ball touches nothing
             // before then (ground, wall, fence, or coming to rest), and against where the
             // fielder will then be it is closer, still within reach, and at catchable height.
-            if standing && !stretch_take {
+            // Once a gathered roller is within a glove radius of his feet,
+            // getting closer would mean following it between his cleats.
+            // Keep the normal speed, height and glove placement checks.
+            let at_feet = !field.legacy_hops
+                && receiver.is_none()
+                && fd.gather.is_some()
+                && b.z <= RIM
+                && horiz <= RIM;
+            if standing && !stretch_take && !at_feet {
                 let t1 = self.t + DT;
                 let (bn, _) = self.ball_at(t1);
                 let within = |x: f64| x > self.t && x <= t1;
@@ -29259,6 +29311,84 @@ mod tests {
                 "discontinuous step {jump:.4} m across ds={ds} m at s={s:.2}"
             );
             prev = cur;
+        }
+    }
+
+    // Issue #488: on an unhit pitch, a runner on third keeps his lead and secondary lead in foul
+    // ground, then steps 1–2 ft inside the foul line into fair territory on the way back to his
+    // primary lead (without teleporting at either end).
+    #[test]
+    fn third_base_return_steps_inside_foul_line_while_lead_stays_foul() {
+        use bb_agents::running::{OnThePitch::Go, ShuffleParams};
+        let field = Field::default();
+        let sh = ShuffleParams::default();
+        let primary = 3.0 * BASE_L + 3.0;
+        let seen = sh.first_step(Go) + 0.53;
+        let track = take_track(3, primary, &sh, Go, 8.2, RUNNER_TAU, seen, true, &field);
+        let brake = runner_brake(&field);
+        let (gain, v) = sh.motion(Go, seen, 8.2, RUNNER_TAU);
+        let t_stop = seen + v / brake;
+        let s_peak = primary + gain + v * v / (2.0 * brake);
+        let fair_offset = |p: Vec3| (p.x + p.y) * core::f64::consts::FRAC_1_SQRT_2;
+
+        // Lead, secondary lead, and braking stay in foul ground on the exact lead path.
+        let mut lead_samples = 0;
+        for &(t, pos) in track.iter().take_while(|&&(t, _)| t <= t_stop + 1e-9) {
+            lead_samples += 1;
+            let off = fair_offset(pos);
+            assert!(
+                off < -0.59,
+                "t={t:.3}: expected foul-side lead/brake (fair_offset={off:.3} m)"
+            );
+        }
+        assert!(lead_samples > 10, "expected multiple lead/brake samples");
+
+        // Return leg steps inside the foul line (1–2 ft = 0.3048–0.6096 m) into fair territory.
+        let ret: Vec<(f64, Vec3)> = track
+            .iter()
+            .copied()
+            .filter(|&(t, _)| t > t_stop + 1e-9)
+            .collect();
+        assert!(ret.len() > 5, "expected multiple return samples");
+        let max_fair = ret
+            .iter()
+            .map(|&(_, pos)| fair_offset(pos))
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            (max_fair - THIRD_RETURN_FAIR_M).abs() < 1e-6,
+            "return should reach {THIRD_RETURN_FAIR_M:.3} m fair, got {max_fair:.3} m"
+        );
+        assert!(
+            (0.3048..=0.6096).contains(&max_fair),
+            "fair return offset {max_fair:.3} m should be 1–2 ft inside the chalk"
+        );
+        assert!(
+            s_peak > primary + 1.5,
+            "expected substantial shuffle distance before return (dist={:.2} m)",
+            s_peak - primary
+        );
+
+        // Track ends back at the primary lead with no sudden jump or overspeed anywhere.
+        assert!((track.last().unwrap().1 - runner_path_pos(3, primary)).norm() < 1e-9);
+        for w in track.windows(2) {
+            let dt = w[1].0 - w[0].0;
+            let dist = (w[1].1 - w[0].1).norm();
+            if dt > 1e-9 {
+                let speed = dist / dt;
+                assert!(
+                    speed <= sh.speed_mps + 0.05,
+                    "unexpected jump at t={:.3}: {dist:.3} m in {dt:.3} s ({speed:.2} m/s)",
+                    w[1].0
+                );
+                if w[0].0 >= t_stop - 1e-9 {
+                    assert!(
+                        (speed - sh.return_mps).abs() < 0.05,
+                        "return leg speed at t={:.3}: expected ~{:.2} m/s, got {speed:.2} m/s",
+                        w[1].0,
+                        sh.return_mps
+                    );
+                }
+            }
         }
     }
 }

@@ -236,19 +236,9 @@ function walkStep(play) {
 
 test('the walk back rolls from heel to toe and transfers weight over the supporting leg', (t) => {
   let walks = 0
-  for (const play of walkBacks(1, 2, 97, 108)) if (walkStep(play)) walks++
+  for (const play of walkBacks()) if (walkStep(play)) walks++
   assert.ok(walks, 'no walk back to first at a walking pace in the sampled games')
   t.diagnostic(`${walks} walks back checked`)
-})
-
-// Found for issue #302: in game 3 today the left-handed hitters (Hayes,
-// Lewis and Ishikawa) take their only heel-first step out of the turn,
-// under 1 m/s, and land flatter once walking at pace. Reported to the
-// owner; this runs every game 3 walk back without failing the suite.
-test('game 3 walks back roll from heel to toe as well', {
-  todo: 'game 3 left-handed hitters take no heel-first step at walking pace (issue #302 report)',
-}, () => {
-  for (const play of walkBacks(3)) walkStep(play)
 })
 
 test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {

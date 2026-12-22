@@ -4,7 +4,8 @@
 //! deterministic and read only what a manager can see: the score, inning, outs and bases, his
 //! pitcher's pitch count, runs allowed, batters faced and visible tiredness, the three-batter
 //! obligation (D17), and his players' abilities and recent work (league-spec §3.3). The rules
-//! engine checks every batch (`bb_rules::subs`).
+//! engine checks every batch (`bb_rules::subs`). A person can take over a side's pitching
+//! changes (`crate::orders`); the other calls for that side are still made here.
 //!
 //! **In the field**
 //! 1. Fill every place left open by a pinch hitter or runner before the side takes the
@@ -332,6 +333,7 @@ fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
     }
     // 2–3. Only the emergency limit can interrupt a plate appearance.
     if !new_pitcher
+        && !g.person[side]
         && (pa_start || g.staffs[side].on_mound().pitches >= EMERGENCY_PITCHES)
         && l.pitcher_removable()
         && should_pull(g, side)
@@ -393,7 +395,7 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
     if is_pitcher {
         let starter = g.staffs[side].on_mound().starter;
         let relief_left = !pen(g, side).is_empty();
-        if relief_left && (inning >= 7 || (!starter && inning >= 6)) {
+        if relief_left && !g.person[side] && (inning >= 7 || (!starter && inning >= 6)) {
             if let Some(b) = best_bat(&bench) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);

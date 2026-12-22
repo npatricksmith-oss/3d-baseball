@@ -277,6 +277,8 @@ older rows byte-for-byte identical when verifying a save against its logs.
 
 Layout 2 saves written by scorer version 2 used a different checksum. When that checksum matches the stored rows, verification replays the original batting rules with version 2 pitcher charges and checks every row and the run environment against the logs. An intact cache passes verification. A spectator sees current statistics in memory, and the next writable open refreshes the cache without changing the save layout.
 
+Scorer version 10 gives the current chase rule its own cache version. A swing with no recorded plate crossing counts as a chase for the batter and pitcher. Earlier books required a recorded crossing outside the zone. Verification uses the earlier rule for the original layout 1 and 2 books and scorer 7 and 8 caches. Scorer 9 wrote saves under both rules, so each season and level must match one complete set of totals, splits, run environment and checksum. Opening an older save rebuilds its statistics under the current rule.
+
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 
 ### 6.4 Size [measured]

@@ -1,42 +1,207 @@
-import { Euler, Matrix4, Triangle, Vector3 } from 'three'
+import {
+  BufferGeometry,
+  Color,
+  Euler,
+  Float32BufferAttribute,
+  Matrix4,
+  Triangle,
+  Vector3,
+} from 'three'
 import { geometry } from './shapes.js'
 
-const ivory = '#f8f7ed'
+// Cross sections in mm from the tip to the heel. Half-width, underside,
+// top of the midsole, crown and half-opening. The ball of the foot spreads
+// past the arch. The low collar dips below the ankle and rises at the heel.
+// Keep the underside within the roll envelope in legs.js.
+const sections = [
+  [-203, 0, -35, -32, -30, 0],
+  [-198, 21, -39, -31, -24, 0],
+  [-190, 35, -47, -33, -19, 0],
+  [-181, 44, -55, -36, -17, 0],
+  [-158, 54, -72, -48, -15, 0],
+  [-142, 57, -80, -54, -14, 0],
+  [-130, 58, -81, -61, -14, 0],
+  [-114, 58, -81, -62, -10, 0],
+  [-98, 56, -80, -62, -4, 0],
+  [-82, 53, -79, -61, 5, 0],
+  [-66, 50, -78, -58, 17, 0],
+  [-50, 48, -73, -55, 29, 0],
+  [-42, 47, -70, -53, 31, 21],
+  [-29, 46, -68, -52, 16, 33],
+  [-10, 47, -74, -53, 5, 39],
+  [10, 48, -80, -54, 4, 39],
+  [32, 48, -81, -53, 11, 32],
+  [48, 45, -82, -52, 22, 17],
+  [56, 43, -82, -51, 27, 0],
+  [67, 36, -82, -48, 30, 0],
+  [76, 25, -88, -48, 16, 0],
+  [80, 16, -89, -46, 4, 0],
+  [82, 0, -90, -45, -3, 0],
+]
 
-export function drawCleat({ loft, oval, bar }, kit) {
-  // The batter pivots 13 cm ahead of the ankle. Roll the sole up
-  // beyond the studs so the toe box clears the dirt on a heel lift.
-  loft(ivory, [
-    [-0.09, 0.106, 0.06, -0.024],
-    [-0.083, 0.117, 0.066, -0.025],
-    [-0.072, 0.129, 0.071, -0.029],
-    [-0.055, 0.143, 0.067, -0.038],
-    [-0.04, 0.144, 0.062, -0.053],
-  ])
-  loft(kit.dark, [
-    [-0.075, 0.126, 0.071, -0.026],
-    [-0.062, 0.136, 0.074, -0.034],
-    [-0.047, 0.145, 0.073, -0.045],
-    [-0.035, 0.151, 0.071, -0.052],
-    [-0.023, 0.132, 0.068, -0.041],
-    [-0.011, 0.099, 0.064, -0.02],
-    [0.033, 0.067, 0.061, 0.004],
-  ])
-  oval(kit.primary, 0.051, 0, -0.026, 0.047, 0.066, 0.043)
-  for (const sign of [-1, 1]) {
-    bar(kit.trim, [-0.106, sign * 0.065, -0.055], [-0.02, sign * 0.064, -0.019], 0.005, 0.01)
-    bar(kit.primary, [-0.072, sign * 0.07, -0.06], [0.017, sign * 0.065, -0.024], 0.005, 0.009)
-    for (const x of [-0.116, -0.062, 0.042])
-      bar(kit.dark, [x, sign * 0.029, -0.078], [x, sign * 0.029, -0.092], 0.014, 0.01)
+// Sweep one strip on each side. Separate strips give piping and rubber
+// hard edges but keep the shoe in the same draw as its studs and laces.
+function panel(add, color, section) {
+  const points = [],
+    indices = []
+  for (const side of [-1, 1]) {
+    for (const row of sections) {
+      const strip = section(...row)
+      const n = strip.length
+      for (const [j, [y, z]] of strip.entries()) {
+        const i = points.length / 3
+        // Round the heel counter above a narrower outsole. A vertical
+        // sidewall would snap the ankle up as it grazed a rounded bag.
+        const x = row[0]
+        const flare = Math.max(0, 1 - Math.abs(z + 22) / 50)
+        const heel = Math.max(0, x / 82) ** 2
+        const width = 0.88 + 0.19 * flare
+        points.push((x + 15 * heel * flare) / 1000, (side * y * width) / 1000, z / 1000)
+        if (row === sections[0] || !j) continue
+        const a = i - n - 1,
+          b = i - n,
+          c = i - 1
+        if (side === 1) indices.push(a, b, i, a, i, c)
+        else indices.push(a, i, b, a, c, i)
+      }
+    }
   }
-  for (let i = 0; i < 4; i++) {
-    const x = -0.124 + 0.017 * i,
-      z = -0.014 + 0.009 * i
-    bar(ivory, [x, -0.024, z], [x + 0.012, 0.024, z + 0.005], 0.0035)
-    bar(ivory, [x, 0.024, z], [x + 0.012, -0.024, z + 0.005], 0.0035)
-  }
+  const mesh = new BufferGeometry()
+  mesh.setAttribute('position', new Float32BufferAttribute(points, 3))
+  mesh.setIndex(indices)
+  mesh.computeVertexNormals()
+  add(mesh, color)
 }
 
+export const cleatWhite = '#ecebe4'
+
+export function drawCleat({ add, loft, seam }, kit) {
+  const black = kit.umpire
+  const leather = new Color(black ? '#23252a' : cleatWhite)
+  const dye = new Color(black ? '#15171b' : kit.primary)
+  const trim = new Color(black ? '#313339' : kit.trim)
+  const rubber = black ? '#15161a' : '#bbbcb9'
+  const lace = black ? '#101115' : '#fffdf5'
+  const toe = new Color('#a89077')
+  const plate = new Color('#353337')
+  panel(
+    add,
+    ({ x }) => (x < -0.18 && !black ? toe : plate),
+    (x, w, z, rim) => [
+      [0, z],
+      [(x > 56 ? 0.54 : 0.78) * w, z],
+      [0.94 * w, z + 0.22 * (rim - z)],
+    ],
+  )
+  panel(add, rubber, (x, w, z, rim) => [
+    [0.94 * w, z + 0.22 * (rim - z)],
+    [w, z + 0.46 * (rim - z)],
+    [0.985 * w, rim],
+  ])
+  // Inset the side panel between the sole and the laces. The colours
+  // meet on common edges, even where the heel wraps around the back.
+  const dark = new Color(kit.dark)
+  function edge(x, rim, crown) {
+    const u = Math.max(0, (x + 126) / 208)
+    const rise = Math.max(0, (x + 60) / 142)
+    const top = rim + (crown - rim) * (0.22 + 0.51 * rise)
+    return [top - 18 * u, top, top + 3 * u]
+  }
+  const band = (index) => (x, w, z, rim, crown) => {
+    const heights = edge(x, rim, crown)
+    return [
+      [w, heights[index]],
+      [w, heights[index + 1]],
+    ]
+  }
+  const welt = leather.clone().multiplyScalar(0.87)
+  const heel = leather.clone().lerp(dye, 0.36)
+  const quarter = leather.clone().multiplyScalar(0.67)
+  panel(
+    add,
+    ({ x }) => (x > 0.032 ? leather : welt),
+    (x, w, z, rim, crown) => [
+      [0.985 * w, rim],
+      [w, edge(x, rim, crown)[0]],
+    ],
+  )
+  panel(add, dye, band(0))
+  panel(add, trim, band(1))
+  panel(
+    add,
+    ({ x }) => {
+      if (x < -0.142) return leather
+      return x > 0.032 ? heel : quarter
+    },
+    (x, w, z, rim, crown, opening) => {
+      const bottom = edge(x, rim, crown)[2]
+      const lip = opening || 0.4 * w
+      return [
+        [w, bottom],
+        [w * 0.955, bottom + 0.48 * (crown - bottom)],
+        [Math.max(0.77 * w, lip), bottom + 0.83 * (crown - bottom)],
+        [lip, crown],
+      ]
+    },
+  )
+  panel(
+    add,
+    ({ x }) => (x < -0.132 || x > 0.051 ? leather : dark),
+    (x, w, z, rim, crown, opening) => [
+      [opening || 0.4 * w, crown],
+      [0, crown - (opening ? 20 : 0)],
+    ],
+  )
+
+  const collar = sections.filter(([x]) => x >= -50 && x <= 56)
+  for (const side of [-1, 1]) {
+    seam(
+      kit.dark,
+      0.0034,
+      collar.map(([x, , , , h, gap]) => [x / 1000, (side * gap) / 1000, h / 1000]),
+    )
+  }
+  // Lace crossings follow the changing instep slope and tuck into the
+  // leather on each side of the tongue.
+  const throat = sections.filter(([x]) => x >= -130 && x <= -50)
+  for (const side of [-1, 1]) {
+    for (let i = 1; i < throat.length; i++) {
+      const [x, w, , , h] = throat[i - 1]
+      const [end, width, , , top] = throat[i]
+      seam(lace, 0.002, [
+        [x / 1000, side * w * 0.00051, (h - 5) / 1000],
+        [(x + end) / 2000, 0, (h + top + 5 + side * 3) / 2000],
+        [end / 1000, -side * width * 0.00051, (top - 5) / 1000],
+      ])
+    }
+    // Loop back into the knot above the last pair of eyelets.
+    seam(lace, 0.002, [
+      [-0.063, 0, 0.021],
+      [-0.054, side * 0.019, 0.037],
+      [-0.056, side * 0.03, 0.031],
+      [-0.063, side * 0.019, 0.024],
+      [-0.063, 0, 0.023],
+      [-0.078, side * 0.022, 0.016],
+      [-0.086, side * 0.039, -0.005],
+    ])
+    for (const [x, y] of [
+      [-0.12, 0.027],
+      [-0.074, 0.032],
+      [0.006, 0.026],
+      [0.046, 0.026],
+    ]) {
+      loft(
+        '#444347',
+        [
+          [-0.092, 0.01, 0.005, x, side * y],
+          [-0.081, 0.012, 0.009, x, side * y],
+          [-0.075, 0.014, 0.011, x, side * y],
+        ],
+        8,
+      )
+    }
+  }
+}
 // Vertical separation from the rounded top of field.js's 46 x 46 x 9 cm
 // bag. In bag coordinates the top is a square swept by a 26 mm sphere.
 const half = 0.204

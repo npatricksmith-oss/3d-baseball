@@ -129,7 +129,7 @@ export function bagOffset(position, base) {
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
-  if (leg.runner) {
+  if (leg.runner || leg.fitStuds) {
     if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
     const rise = cleatRise(leg, bagOffset(ankle, base))
     // A replay can stop just short of landing. Settle the last millimetre

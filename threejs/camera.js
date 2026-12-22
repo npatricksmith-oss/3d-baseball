@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './motion.js'
 import { standOutline } from './stands.js'
-import { coachBox, gestureStart, signAt } from './third-coach.js'
+import { coachBox, signAt } from './third-coach.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
@@ -48,7 +48,7 @@ const runnerCameras = [null, [-4, 35, 6], [3, 14, 7], [3, 10, 6]]
 
 // Keep one subject through the pitch, even while he breaks for the next
 // base. Short highlight reels have tracks but no pre-pitch scorecard.
-export function runnerInset(play, t, shot, base, width, height) {
+export function runnerInset(play, t, shot, base, width, height, scoreBottom = 0) {
   if (shot.mode !== 'broadcast-pitch') return null
   const bases = play.pitch?.before?.bases
   const id = bases?.findLast((id) => id != null)
@@ -68,13 +68,16 @@ export function runnerInset(play, t, shot, base, width, height) {
   target.add(back).setZ(0.92)
   const fov = 2 * Math.atan(1.55 / position.distanceTo(target)) * 180 / Math.PI
 
-  // The scoreboard occupies the upper left and can wrap on a phone.
+  // First base sits to the pitcher's left, so put its inset on the left
+  // below the scoreboard. Second and third stay on the right.
   const portrait = width < 560 && height > width
   const w = Math.floor(Math.min(340, width * (portrait ? 0.4 : 0.27), height * 0.52))
   const h = Math.round(w / 1.9)
   if (h < 32) return null
-  const x = width - w - 12
-  const y = width < 560 ? 12 : height - h - 12
+  const onLeft = start === 1
+  const x = onLeft ? 12 : width - w - 12
+  const topGap = onLeft ? (scoreBottom > 0 ? Math.ceil(scoreBottom) + 12 : 160) : 12
+  const y = width < 560 ? 12 : Math.max(12, Math.round(height - h - topGap))
   return { position, target, fov, start, x, y, w, h }
 }
 
@@ -98,11 +101,65 @@ function smoothBall(play, t, span = 0.22, minTime = -Infinity) {
   return out
 }
 
+// Today's track ends at the landing. Older home runs stop at the wall.
+// Move both the aim and the point the lens must keep visible, so the dead
+// ball no longer pulls the shot off the batter as he comes around third.
+function followHomeRun(play, t, hitter, base, liveBall, smoothed) {
+  const end = play.ball.at(-1)[0]
+  // Let the trailing samples catch up with the last knot without a snap.
+  smoothed.lerp(liveBall, ease(t - end, -0.24, 0))
+  if (t <= end) return
+  const trot = ease(t - end, 2.25, 3.6)
+  const runner = actorRoot(play, hitter, t, base).setZ(1)
+  liveBall.lerp(runner, trot)
+  smoothed.copy(liveBall)
+}
+
+// Select the two men once, from the pickup. The closest man to the
+// moving ball can change several times while it rolls through the gap.
+function outfieldBackup(play, first, contact) {
+  if (!first || first.caughtInAir || (first.actor.id & 127) < 7 || contact == null) return null
+  const onGround = play.ball.some(([at, p]) => at > contact && at < first.at && p[2] < 0.18)
+  if (!onGround) return null
+  let backup = null
+  let nearest = 27 // within about one base path of the pickup
+  for (const a of play.actors) {
+    if (!a.fielding || (a.id & 127) < 7 || a === first.actor) continue
+    const distance = (t) => poseAt(a.track, t).position.distanceTo(first.point)
+    const gap = distance(first.at)
+    if (gap < nearest && gap < distance(contact)) {
+      nearest = gap
+      backup = a
+    }
+  }
+  return backup
+}
+
+// Peak vertical angle (radians) between the calling fielder's feet and the
+// airborne ball from the High Home press-box mount. When this exceeds what
+// HIGH_FOV.max can frame comfortably, tilting up for the ball drops the
+// fielder off the bottom of the screen, so Broadcast stays on the fielder.
+const POPUP_SPAN_LIMIT = (32 * Math.PI) / 180
+function popupMaxSpan(play, first, contact, camPos) {
+  if (!first?.caughtInAir || contact == null || !play.ball?.length) return 0
+  let maxSpan = 0
+  for (let t = contact + 0.25; t < first.at; t += 0.1) {
+    const b = ballAt(play.ball, t)
+    if (b.z < 10) continue
+    const f = poseAt(first.actor.track, t).position
+    const bHoriz = Math.max(1, Math.hypot(b.x - camPos.x, b.y - camPos.y))
+    const fHoriz = Math.max(1, Math.hypot(f.x - camPos.x, f.y - camPos.y))
+    const span = Math.atan2(b.z - camPos.z, bHoriz) - Math.atan2(-camPos.z, fHoriz)
+    if (span > maxSpan) maxSpan = span
+  }
+  return maxSpan
+}
+
 // Precompute invariant play shape traits once per play (pure from tracks/events).
 const playInfoCache = new WeakMap()
-function analyzePlay(play, events) {
+function analyzePlay(play, events, camPos = { x: 0, y: -27.288, z: 19.8 }) {
   let cached = playInfoCache.get(play)
-  if (cached && cached.eventCount === events.length) return cached
+  if (cached && cached.eventCount === events.length && cached.camY === camPos.y) return cached
   const track = play.ball
   const summary = play.summary || ''
   let contact = null
@@ -132,17 +189,17 @@ function analyzePlay(play, events) {
     }
   }
   const firstEvent = events[0] ?? null
-  const isHomeRun =
-    contact != null &&
-    (/\bhome run\b/i.test(summary) ||
-      (!events.length &&
-        maxRange > 96 &&
-        peakZ > 4 &&
-        (!play.pitch || play.pitch.call === 'InPlay' || play.pitch.fair)))
   const isFoul =
     play.pitch?.call === 'Foul' ||
     (play.pitch?.fair === false && !events.length) ||
     /\bfoul\b/i.test(summary)
+  // A wall carom or inside-the-park homer stays live. Only infer a
+  // fence clearance from distance when the recording lacks a result.
+  const isHomeRun =
+    contact != null && !isFoul && !events.length &&
+    ((/\bhome run\b/i.test(summary) && !/inside-the-park/i.test(summary)) ||
+      (!summary && maxRange > 96 && peakZ > 4 &&
+        (!play.pitch || play.pitch.call === 'InPlay' || play.pitch.fair)))
   const isFly = !!(firstEvent?.caughtInAir || (peakZ > 4.2 && !isHomeRun))
   const beforeOuts = play.pitch?.before?.outs
   const afterOuts = play.pitch?.after?.outs
@@ -155,8 +212,12 @@ function analyzePlay(play, events) {
     !isFoul &&
     !firstEvent?.caughtInAir &&
     (isHomeRun || recordedHit || (!events.length && maxRange > 35) || firstDist > 45)
+  const popupSpan = popupMaxSpan(play, firstEvent, contact, camPos)
   cached = {
     eventCount: events.length,
+    camY: camPos.y,
+    backup: outfieldBackup(play, firstEvent, contact),
+    isHighPopup: popupSpan > POPUP_SPAN_LIMIT,
     contact,
     peakZ,
     maxRange,
@@ -195,9 +256,9 @@ function parkMetrics(park, base = 27.432) {
 function standSeat(park, side) {
   const m = parkMetrics(park)
   if (side === 'home') {
-    // Lower-bowl seats directly behind the backstop: elevated cleanly above
-    // the 3.2 m padded wall, well below press-box High Home.
-    return new V(0, m.backY - 9.8, 8.0)
+    // Lower-bowl seats behind the backstop (3.8 m behind the 1.0 m-setback rim),
+    // elevated cleanly above the 3.2 m padded wall and in front of the canopy.
+    return new V(0, m.backY - 4.8, 8.0)
   }
   const wall = side === 'lf' ? m.lfWall : m.rfWall
   // About 28% down the foul wall past the dugout toward the foul pole:
@@ -336,13 +397,32 @@ function secondaryFocus(play, t, focus, events, base) {
   return total > 1e-4 ? sum.divideScalar(total) : null
 }
 
+// True when any runner is close to the receiving bag or actively closing on it
+// as the throw arrives (so Broadcast skips throws into an empty base).
+function runnerAtBag(play, event) {
+  const bag = event.bag
+  if (!bag || !play?.actors?.length) return false
+  for (const r of play.actors) {
+    if (r.fielding) continue
+    const p = poseAt(r.track, event.at).position.setZ(0)
+    const toBag = bag.clone().setZ(0).sub(p)
+    const d = toBag.length()
+    if (d <= 3.0) return true
+    const p0 = poseAt(r.track, event.at - 0.25).position.setZ(0)
+    const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+    if (d <= 18 && closing >= 2.0) return true
+  }
+  return false
+}
+
 // Choose a shot purely from the play clock so forward/reverse seeks are identical.
-export function shotAt(view, t, timing, events, play) {
+export function shotAt(view, t, timing, events, play, sideChange = null) {
   const resolved = resolveView(view) ?? 'broadcast'
   if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
+  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: 0 }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
@@ -373,13 +453,14 @@ export function shotAt(view, t, timing, events, play) {
 
   // 4. Decisive throw or close play at a base (force at 1st, DP pivot at 2nd, tag at 2nd/3rd/home,
   //    or tag between bases): cut from High Home to the Broadcast Base camera.
+  //    Skip throws into an empty base when no runner is close or approaching that bag.
   for (let i = 0; i < events.length; i++) {
     const e = events[i]
     const prev = i > 0 ? events[i - 1] : null
     const isBasePlay =
-      (e.bag && prev?.throwAt != null) ||
       e.tags?.length > 0 ||
-      (play?.pivotSlide && e.actor.id === play.pivotSlide.fielder)
+      (play?.pivotSlide && e.actor.id === play.pivotSlide.fielder) ||
+      (e.bag && prev?.throwAt != null && runnerAtBag(play, e))
     if (!isBasePlay) continue
     const startCut = prev?.throwAt != null
       ? Math.max(Math.min(prev.throwAt + 0.16, (prev.throwAt + e.at) / 2), e.at - 0.56)
@@ -395,30 +476,67 @@ export function shotAt(view, t, timing, events, play) {
     }
   }
 
-  // 5. Third-base coach stop/send signal: brief MLB broadcast coach + runner cut
-  //    when not interrupting an immediate catch, pickup, or base touch.
-  const sign = play && signAt(play, t)
-  const nearCatch = events.some(
-    (e) =>
-      Math.abs(t - e.at) < 0.45 ||
-      e.touches?.some((tc) => Math.abs(t - tc.at) < 0.45),
-  )
-  if (sign && !nearCatch && t - gestureStart(play, sign) < 0.96) {
-    return { mode: 'broadcast-coach', runner: sign.runner, index: 0 }
-  }
-
-  // 6. Default live batted-ball coverage: Camera 2 (High Home) smoothly panning & zooming
+  // 5. Default live batted-ball coverage: Camera 2 (High Home) smoothly panning & zooming
   //    across the field to follow the ball, fielders, throws, and runners.
+  //    Do not cut to a runner/coach close-up unless there is an active play on the runner (#470).
   return { mode: 'broadcast-high', index: 0 }
 }
 
-// Starting behind-the-catcher slightly-above vantage for Action cam.
-function actionStartFrame(side, fit) {
-  return {
-    position: new V(-0.18 * side, -4.45 * fit, 2.02),
-    target: new V(0.14 * side, 18.0, 2.15),
-    fov: 50,
-  }
+// Broadcast center-field pitch camera (Camera 4), laid out on a World Baseball
+// Classic picture Nathan sent (2026-12-22). Solving that picture for the plate,
+// batter's boxes and rubber puts its camera about 130 m from home, 11.7 m up
+// and 5 m to the left-field side, on a 2.1 degree lens. From there the batter,
+// catcher and umpire stand nearly as large as the pitcher. It replaced
+// (3.5, 45, 3.6) at 8 degrees, which changed sides with the batter. Like the
+// real camera this one stays put, so a left-handed hitter stands just above the
+// pitcher's cap.
+export const PITCH_CAM = Object.freeze({ x: -5.26, y: 130, z: 11.66 })
+export const PITCH_AIM = Object.freeze({ x: -0.17, y: 9, z: 0.82 })
+export const PITCH_FOV = 2.09
+// The camera is beyond most center-field fences. Start drawing this far in front
+// of it: past the wall and the stands, and past the men around second base, whose
+// caps would otherwise poke up along the bottom edge. The mound is 9 m farther on.
+export const PITCH_NEAR = 100
+
+// Broadcast High Home lens after contact (vertical degrees). It was 34 at
+// contact, 15.5 tightest and 31 open for hits, up to 58.
+export const HIGH_FOV = Object.freeze({ contact: 25, tight: 13.5, open: 23, max: 40 })
+
+// The High Home camera stops turning this far (radians) either side of the
+// line to second base; PAN_KNEE is where it starts to slow.
+export const PAN_LIMIT = (20 * Math.PI) / 180
+const PAN_KNEE = (12 * Math.PI) / 180
+
+// Smooth, monotonic limit on the pan bearing: unchanged inside the knee,
+// easing into PAN_LIMIT and never past it.
+export function panLimit(bearing) {
+  const a = Math.abs(bearing)
+  if (a <= PAN_KNEE) return bearing
+  const room = PAN_LIMIT - PAN_KNEE
+  return Math.sign(bearing) * (PAN_KNEE + room * Math.tanh((a - PAN_KNEE) / room))
+}
+
+// Action cam before contact: a raised, longer lens from behind home plate.
+// The lens is only as wide as needed for both corner bags to fit across the
+// frame, and the view tilts down so second base sits near the top edge and the
+// outfield stays out of the picture. The camera always stays in front of the
+// backstop.
+const ACTION_HEIGHT = 4.0
+const ACTION_BACK = 12
+const ACTION_SECOND_BASE_ROW = 0.74
+
+function actionStartFrame(side, aspect, { base, backY }) {
+  const d = base / Math.SQRT2
+  const y = Math.max(-ACTION_BACK, backY + 1.6)
+  const position = new V(-0.3 * side, y, ACTION_HEIGHT)
+  // Half-width tangent that puts first and third base at 90% of the frame.
+  const across = d / (d - y) / 0.9
+  const fov = clamp((2 * Math.atan(across / aspect) * 180) / Math.PI, 24, 62)
+  const half = (fov * Math.PI) / 360
+  const second = Math.atan2(ACTION_HEIGHT, 2 * d - y)
+  const pitch = second + Math.atan(ACTION_SECOND_BASE_ROW * Math.tan(half))
+  const target = new V(0, y + 30 * Math.cos(pitch), ACTION_HEIGHT - 30 * Math.sin(pitch))
+  return { position, target, fov }
 }
 
 // Compute camera framing (position, target, fov) in simulation coordinates (+X RF, +Y CF, +Z up).
@@ -434,46 +552,76 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
 
   // --- 1A. Broadcast: Center Field pitch camera (Camera 4) ---
   if (mode === 'broadcast-pitch') {
-    // Classic MLB center-field telephoto over the pitcher's shoulder framing
-    // pitcher, batter, catcher, and strike zone cleanly for both LHH and RHH.
-    position.set(4.55 * side, 52, 4.35)
-    target.set(0.36 * side, 10.6, 0.84)
-    fov = 7.25 * fit
+    position.set(PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z)
+    target.set(PITCH_AIM.x, PITCH_AIM.y, PITCH_AIM.z)
+    fov = PITCH_FOV * fit
+    return { position, target, fov, near: PITCH_NEAR }
+  }
+
+  // --- 1A'. Broadcast: Half-inning side-change wide infield view ---
+  if (mode === 'broadcast-change') {
+    position.set(0, metrics.backY - 8.5, 16.5)
+    target.set(0, 14.0, 0.5)
+    fov = clamp(46 * fit, 36, 62)
     return { position, target, fov }
   }
 
   // --- 1B. Broadcast: High Home tripod pan & zoom camera (Camera 2) ---
   if (mode === 'broadcast-high') {
-    const analysis = analyzePlay(play, events)
+    // Fixed press-box camera mount centered high behind home plate.
+    position.set(0, metrics.backY - 9.0, 19.8)
+
+    const analysis = analyzePlay(play, events, position)
     const contact = analysis.contact ?? 0
     const liveBall = (ball ?? ballAt(play.ball, t)).clone()
     const sb = smoothBall(play, t, 0.24, contact)
-
-    // Fixed press-box camera mount centered high behind home plate.
-    position.set(0, metrics.backY - 9.0, 19.8)
+    if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, liveBall, sb)
 
     // Determine primary ground anchor (fielder converging on ball, or ball's ground projection).
     const activeIdx = events.findIndex((e, i) => t <= cutAt(events, i))
     const activeEvent = activeIdx >= 0 ? events[activeIdx] : events.at(-1)
     const ground = new V(sb.x, sb.y, 0.9)
 
-    if (analysis.isHomeRun) {
-      // Follow the home run over the fence, linger ~2.2 s on the landing/wall,
-      // then smoothly pan back to the batter trotting around the bases.
-      const wallTime =
-        play.ball.find(([at, p]) => at > contact && Math.hypot(p[0], p[1]) > metrics.cf * 0.85)?.[0] ??
-        play.ball.at(-1)[0]
-      const lingerEnd = wallTime + 2.2
-      const trotBlend = ease(t, lingerEnd, lingerEnd + 1.3)
-      const batterPos = actorRoot(play, hitter, t, base).setZ(1.0)
-      ground.lerp(batterPos, trotBlend)
-    } else if (activeEvent && t >= contact + 0.15) {
+    const pickup = events[0]
+    // On a high fair or foul pop fly, stay on the fielder who called for it
+    // instead of tilting into empty sky and dropping him out the bottom (#569).
+    const popupRelease = pickup?.throwAt ?? Infinity
+    const popup =
+      analysis.isHighPopup && activeEvent === pickup
+        ? ease(t, contact + 0.22, contact + 1.05) * (1 - ease(t, popupRelease - 0.35, popupRelease + 0.15))
+        : 0
+    let chase = 0
+    let tighten = 0
+    let pair = []
+    if (analysis.backup) {
+      // Hold both routes as the ball leaves the infield. Ease onto the
+      // glove, then reopen for the return before the ball leaves his hand.
+      const release = pickup.throwAt ?? Infinity
+      chase = ease(t, contact + 0.4, contact + 1.15) * (1 - ease(t, release - 0.55, release + 0.1))
+      tighten = chase * ease(t, pickup.at - 1.5, pickup.at)
+      if (chase > 0) {
+        const primary = actorRoot(play, pickup.actor, t, base).setZ(1)
+        const other = actorRoot(play, analysis.backup, t, base).setZ(1)
+        pair = [primary, other]
+        const middle = primary.clone().lerp(other, 0.5)
+        ground.lerp(middle, 0.48 * chase).lerp(primary, tighten)
+      }
+    }
+
+    // On a gap hit the pair already guides the shot through release.
+    // Let secondaryFocus lead the throw and ease in the receiver after
+    // the handoff. Switching directly to his position snaps the pan.
+    if (activeEvent && t >= contact + 0.15 && !(analysis.backup && activeEvent === pickup)) {
       const fielderPos = actorRoot(play, activeEvent.actor, t, base).setZ(1.05)
-      const approach = ease(t, activeEvent.at - 1.5, activeEvent.at - 0.1)
+      let approach = Math.max(ease(t, activeEvent.at - 1.5, activeEvent.at - 0.1), popup)
+      if (analysis.backup && activeIdx === 1) {
+        const handoff = cutAt(events, 0)
+        approach *= ease(t, handoff, handoff + 0.35)
+      }
       const afterThrow =
         activeEvent.throwAt == null ? 0 : ease(t, activeEvent.throwAt - 0.15, activeEvent.throwAt + 0.35)
       // Pull ground anchor smoothly onto the converging fielder before the catch/pickup.
-      ground.lerp(fielderPos, 0.65 * approach * (1 - afterThrow))
+      ground.lerp(fielderPos, lerp(0.65, 1.0, popup) * approach * (1 - afterThrow))
       // If throwing to a next receiver, pan smoothly ahead along the throw.
       if (activeEvent.throwAt != null && events[activeIdx + 1]) {
         const nextPos = (events[activeIdx + 1].bag ?? events[activeIdx + 1].point).clone().setZ(1.0)
@@ -482,10 +630,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     }
 
     // If it's a hit or there's runner action elsewhere, blend gently toward the active runner/base.
-    const elsewhere = actionElsewhereWeight(play, t, ground, events, base)
+    const elsewhere = analysis.isHomeRun ? 0 : actionElsewhereWeight(play, t, ground, events, base)
     const secondary = elsewhere > 0.15 ? secondaryFocus(play, t, ground, events, base) : null
-    if (secondary && !analysis.isHomeRun) {
-      ground.lerp(secondary, 0.26 * elsewhere)
+    if (secondary) {
+      ground.lerp(secondary, 0.26 * elsewhere * (1 - chase) * (1 - popup))
     }
 
     // Compute downward-biased pitch and zoom so BOTH the players on the turf AND
@@ -496,44 +644,72 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     const headAngle = Math.atan2(2.1 - position.z, gHoriz)
     const ballAngle = Math.atan2(liveBall.z - position.z, bHoriz)
 
-    // Base broadcast zoom: starts medium-wide right after contact, tightens smoothly
-    // like an MLB broadcast telephoto on outfield catches, and opens up for hits/runners.
+    // Base broadcast zoom: starts close right after contact (Nathan 2026-12-21:
+    // "zoom in after ball is hit"), tightens further like an MLB broadcast
+    // telephoto on outfield catches, and opens up a little for hits/runners.
     const postContact = ease(t, contact + 0.22, contact + 1.35)
     const distZoom = ease(gHoriz, 36, 128)
     const catchTighten =
       activeEvent?.caughtInAir
-        ? ease(t, activeEvent.at - 1.3, activeEvent.at - 0.05) *
+        ? Math.max(ease(t, activeEvent.at - 1.3, activeEvent.at - 0.05), 0.65 * popup) *
           (1 - (activeEvent.throwAt == null ? 0 : ease(t, activeEvent.throwAt - 0.25, activeEvent.throwAt + 0.3)))
         : 0
-    let baseFov = lerp(34, 15.5, postContact * (0.4 + 0.4 * distZoom + 0.2 * catchTighten))
-    if (analysis.isHit || elsewhere > 0.2) {
-      baseFov = lerp(baseFov, 31, Math.max(analysis.isHit ? 0.55 : 0, elsewhere * 0.78))
+    let baseFov = lerp(HIGH_FOV.contact, HIGH_FOV.tight, postContact * (0.4 + 0.4 * distZoom + 0.2 * catchTighten))
+    if (analysis.isHomeRun) {
+      baseFov = lerp(baseFov, HIGH_FOV.tight, postContact)
+    } else if (analysis.isHit || elsewhere > 0.2) {
+      baseFov = lerp(baseFov, HIGH_FOV.open, Math.max(analysis.isHit ? 0.55 : 0, elsewhere * 0.78))
     }
 
-    // Check vertical and horizontal spread between the live ball and the ground anchor.
+    baseFov = lerp(baseFov, HIGH_FOV.tight, tighten)
+
+    // Check vertical spread between the live ball and the ground anchor.
     const lowAngle = feetAngle
-    const highAngle = Math.max(headAngle, ballAngle)
+    const highAngle = lerp(Math.max(headAngle, ballAngle), headAngle, popup)
     const vSpan = Math.max(0, highAngle - lowAngle)
     const neededVertFov = ((vSpan + 0.085) * 180) / Math.PI / 0.72
 
-    const gBearing = Math.atan2(ground.x - position.x, ground.y - position.y)
-    const bBearing = Math.atan2(liveBall.x - position.x, liveBall.y - position.y)
-    const hDiff = Math.abs(bBearing - gBearing)
+    // Aim horizontally between ground anchor and ball, but stop the pan at a
+    // fixed bearing toward each corner (Nathan 2026-12-21). Past that point the
+    // ball and fielder move across the frame instead of the camera turning to
+    // keep them centered, so the shot never swings round into the side stands.
+    const aimHoriz = ground.clone().lerp(new V(liveBall.x, liveBall.y, 0.9), 0.32 * (1 - popup))
+    const bearingOf = (p) => Math.atan2(p.x - position.x, p.y - position.y)
+    const aimBearing = panLimit(bearingOf(aimHoriz))
+    const aimDist = Math.max(8, Math.hypot(aimHoriz.x - position.x, aimHoriz.y - position.y))
+    aimHoriz.set(
+      position.x + aimDist * Math.sin(aimBearing),
+      position.y + aimDist * Math.cos(aimBearing),
+      0.9,
+    )
+
+    // Open the lens only as far as needed to hold the fielder and the ball once
+    // the pan has stopped; past HIGH_FOV.max the ball may leave the frame edge.
+    let hDiff = Math.max(
+      Math.abs(bearingOf(ground) - aimBearing),
+      (1 - popup) * Math.abs(bearingOf(liveBall) - aimBearing),
+    )
+    for (const fielder of pair) {
+      hDiff = Math.max(hDiff, chase * Math.abs(bearingOf(fielder) - aimBearing))
+    }
     const neededHorizFov =
-      (2 * Math.atan(Math.tan(Math.min(0.8, hDiff * 0.72 + 0.06)) / Math.max(0.6, aspect)) * 180) /
+      (2 * Math.atan(Math.tan(Math.min(0.8, hDiff / 0.82 + 0.03)) / Math.max(0.6, aspect)) * 180) /
       Math.PI
 
-    fov = clamp(Math.max(baseFov * fit, neededVertFov, neededHorizFov), 15, 58)
+    fov = clamp(Math.max(baseFov * fit, neededVertFov, neededHorizFov), HIGH_FOV.tight - 1.5, HIGH_FOV.max)
 
-    // Keep horizontal aim smoothly centered between ground anchor and ball.
-    const aimHoriz = ground.clone().lerp(new V(liveBall.x, liveBall.y, 0.9), 0.32)
-    const aimDist = Math.max(8, Math.hypot(aimHoriz.x - position.x, aimHoriz.y - position.y))
     // Anchor pitch downward toward the field; only raise as much as needed to keep
-    // a high fly ball cleanly inside the upper third of the frame.
+    // a high fly ball cleanly inside the upper third of the frame. On a high
+    // pop fly, ease smoothly onto the calling fielder instead.
     const halfFovRad = (fov * Math.PI) / 360
-    const minCenterForBall = ballAngle - halfFovRad * 0.76
+    // A high popup can pass above the press box. Account for the fixed pan
+    // when computing its vertical angle in the camera plane.
+    const depth = bHoriz * Math.cos(bearingOf(liveBall) - aimBearing)
+    const elevation = liveBall.z > position.z ? Math.atan2(liveBall.z - position.z, Math.max(1, depth)) : ballAngle
+    const minCenterForBall = elevation - halfFovRad * 0.76
     const idealFieldPitch = feetAngle + 0.35 * Math.min(vSpan, halfFovRad * 0.9)
-    const centerPitch = clamp(Math.max(idealFieldPitch, minCenterForBall), -0.72, -0.02)
+    const fielderPitch = Math.atan2(1.1 - position.z, gHoriz)
+    const centerPitch = clamp(lerp(Math.max(idealFieldPitch, minCenterForBall), fielderPitch, popup), -0.95, 1.25)
     target.set(aimHoriz.x, aimHoriz.y, Math.max(0, position.z + aimDist * Math.tan(centerPitch)))
     return { position, target, fov }
   }
@@ -576,7 +752,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
           a.id !== event.actor.id &&
           poseAt(a.track, play.pivotSlide.at).position.distanceTo(secondBag) < 3,
       )
-      const offset = crowded ? new V(lane * 1.4, lane * 6.0, 2.3) : new V(5.2, 4.0, 2.0)
+      // Stay on the home side looking across the baseline (+Y) so the shot never flips 180°.
+      const offset = crowded ? new V(-lane * 1.4, -6.0, 2.3) : new V(-5.2, -4.0, 2.0)
       position.copy(target).addScaledVector(offset, fit)
       fov = 34
       return { position, target, fov }
@@ -591,8 +768,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
       const room = 1 + 1.45 * early
 
       if (event.base === 4) {
-        // Play at home plate: MLB Camera 5 (Low First) looking directly across the plate.
-        position.copy(target).addScaledVector(new V(9.5, 4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
+        // Play at home plate: MLB Camera 5 (Low First) from the home side looking across the plate.
+        position.copy(target).addScaledVector(new V(9.5, -4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
       } else if (event.base === 2 || (!event.base && Math.abs(bag.x) < 6 && bag.y > 24)) {
         // Play at 2nd base (steal, force, tag): high infield angle from 1st/3rd side.
         const camSide = event.actor && actorRoot(play, event.actor, t, base).x >= 0 ? -1 : 1
@@ -600,11 +777,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
       } else {
-        // Play at 1st or 3rd base: broadcast foul-line angle showing stretch/tag and runner.
+        // Play at 1st or 3rd base: broadcast foul-line angle from the home side
+        // showing stretch/tag and runner without flipping behind the bag (#466, #472).
         const bSide = Math.sign(bag.x) || 1
         position
           .copy(target)
-          .addScaledVector(new V(bSide * 7.2, 4.6, 2.3 + early * 1.2), Math.max(1, 1.4 / aspect) * room)
+          .addScaledVector(new V(bSide * 7.2, -4.6, 2.3 + early * 1.2), Math.max(1, 1.4 / aspect) * room)
       }
       fov = 32
       return { position, target, fov }
@@ -624,7 +802,7 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
 
   // --- 2. Action cam: behind catcher slightly above -> smooth dynamic field follow ---
   if (mode === 'action-pitch' || mode === 'action') {
-    const start = actionStartFrame(side, fit)
+    const start = actionStartFrame(side, aspect, metrics)
     if (mode === 'action-pitch' || !play.ball?.length) return start
 
     const analysis = analyzePlay(play, events)
@@ -638,6 +816,7 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
 
     const liveBall = (ball ?? ballAt(play.ball, t)).clone()
     const sb = smoothBall(play, t, 0.22, moveStart)
+    if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, liveBall, sb)
 
     // Smoothly blend out from behind-the-catcher after contact (or steal throw) — no hard cut.
     const blendStart = stealPlay ? events[0].at : analysis.contact + 0.04
@@ -688,7 +867,7 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     }
 
     // If there is action elsewhere, bias aim smoothly toward the secondary runner/target base.
-    const secondary = secondaryFocus(play, t, focus, events, base)
+    const secondary = analysis.isHomeRun ? null : secondaryFocus(play, t, focus, events, base)
     if (secondary) {
       focus.x = lerp(focus.x, secondary.x, 0.24 * elsewhere)
       focus.y = lerp(focus.y, secondary.y, 0.24 * elsewhere)

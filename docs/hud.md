@@ -28,8 +28,8 @@ Carried over from the park plan: the lead builds alone in short sessions, shows 
 
 The row below the batter shows temperature and mean wind. Read left and right from home plate, even when the camera is in center field. Wind blowing toward the wall is “out.” Wind blowing toward home is “in,” named for the field it comes from. Rain adds a label and falling streaks. At 3,000 feet and above the row also shows elevation.
 
-In the [Three.js viewer](../threejs/README.md#weather), the row sits below
-the last play. Flags in left-center and rain both follow the recorded mean
+In the [Three.js viewer](../threejs/README.md#weather), the row sits under
+the picture, after the last play. Flags in left-center and rain both follow the recorded mean
 wind. Replays without weather omit the row and effects. The short highlights
 reel has no score panel.
 

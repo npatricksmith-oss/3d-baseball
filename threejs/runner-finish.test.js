@@ -36,7 +36,10 @@ test('force and relay keep the runner moving into a feet-first slide and the bat
     assert.ok(playerPose(q, runner, end, 0.4, [], base).pelvis.z < 0.25)
     const at = t => poseAt(batter.track, t).position
     const early = at(3.5).distanceTo(at(3.7))
-    const late = at(4.2).distanceTo(at(4.4))
+    // A close race carries through first before the steps shorten.
+    const crossing = 3.5 + (d - 17.5) / 5
+    assert.ok(at(crossing).distanceTo({ x: d, y: d, z: 0 }) < 1e-6)
+    const late = at(crossing + 0.8).distanceTo(at(crossing + 1))
     assert.ok(early > 1 && late > 0 && late < early / 2)
     assert.deepEqual(play, original)
   }

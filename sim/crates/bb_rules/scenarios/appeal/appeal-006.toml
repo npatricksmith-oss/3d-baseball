@@ -1,0 +1,64 @@
+id = "appeal-006"
+title = "Runner from second skips third, touches home, and returns to touch third before any following runner scores: appeal at third is denied and the run counts"
+rules = ["OBR 5.09(c)(2)", "rules-spec 5.6"]
+milestone = "M4"
+tags = ["appeal", "missed-base", "correction", "runs"]
+[initial]
+inning = 4
+outs = 0
+bases = { first = "A.1", second = "A.2" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 2.0
+what = "Ground"
+pos = [15.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 4.8
+agent = "A.2"
+base = 4
+expect_no_events = [{ event = "RulesWarning" }]
+[[step]]
+fact = "BaseTouched"
+t = 5.6
+agent = "A.2"
+base = 3
+[[step]]
+fact = "GloveSecured"
+t = 5.8
+fielder = "H.RF"
+pos = [25.0, 85.0]
+[[step]]
+fact = "BaseTouched"
+t = 6.5
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 7.5
+expect_events = [{ event = "RunScored", runner = "A.2" }]
+[expect]
+outs = 0
+score = [1, 0]
+bases = { first = "A.4", second = "A.1" }
+play = "Dead"

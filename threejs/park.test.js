@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { fenceGeometry, foulGeometry } from './field.js'
-import { standOutline } from './stands.js'
+import { distanceMarkers, fenceGeometry, foulGeometry } from './field.js'
+import { fieldLights, lightTowerPositions, standOutline } from './stands.js'
 import { exportReplay } from './replay-fixtures.js'
 
 function near(x, y) {
@@ -24,6 +24,10 @@ test('the rendered boundary follows all exported fields, including the dugout ga
     assert.ok(park.name && !names.has(park.name))
     names.add(park.name)
     const { fence, heights, foulWalls } = park
+    const marks = distanceMarkers(park)
+    assert.deepEqual(marks.map(m => m.feet), [fence[0], fence[fence.length >> 1], fence.at(-1)]
+      .map(p => Math.round(Math.hypot(...p) / .3048)))
+    for (const m of marks) assert.ok(m.h > 0 && Number.isFinite(m.yaw))
     const fenceGeom = fenceGeometry(park)
     const front = fenceGeom.getAttribute('position')
     const uv = fenceGeom.getAttribute('uv')
@@ -54,6 +58,16 @@ test('the rendered boundary follows all exported fields, including the dugout ga
       if (roof) {
         assert.equal(height, 0)
         assert.ok(normal.getZ(j) > 0)
+        // The canopy still covers the bench. A vertical ray through
+        // the middle of the stairs must pass through the roof opening.
+        const mid = new T.Vector3(...from).lerp(new T.Vector3(...to), 0.5)
+        const out = new T.Vector3(from[1] - to[1], to[0] - from[0], 0).normalize()
+        const canopy = new T.Mesh(wall, new T.MeshBasicMaterial())
+        const covered = d => new T.Raycaster(mid.clone().addScaledVector(out, d).setZ(20),
+          new T.Vector3(0, 0, -1)).intersectObject(canopy).length > 0
+        assert.equal(covered(1.2), false)
+        assert.equal(covered(2.6), true)
+        j += 4
         openings++
       } else {
         // Faces, including the net above the backstop, point into play.
@@ -75,5 +89,46 @@ test('the rendered boundary follows all exported fields, including the dugout ga
       for (const [a, b] of [rim[i - 1], rim[i]])
         assert.ok((u - x) * (b - y) - (w - y) * (a - x) > 0, `park ${id}, edge ${i}`)
     }
+  }
+})
+
+test('stadium light towers stand behind the seats, aim inward, and stay unlit during day games', () => {
+  for (const id of [...Array(30).keys(), 255]) {
+    const { park } = exportReplay(1, null, id === 255 ? undefined : id)
+    const rim = standOutline(park)
+    const placements = lightTowerPositions(park)
+    assert.equal(placements.length, 6)
+    for (const pos of placements) {
+      // Every tower must sit well outside the inner stand rim.
+      const minDistToRim = Math.min(...rim.map(([rx, ry]) => Math.hypot(pos.x - rx, pos.y - ry)))
+      assert.ok(minDistToRim > 12, `park ${id}, tower ${pos.bearingDeg} too close to rim: ${minDistToRim}`)
+    }
+
+    const dayLights = fieldLights(park)
+    dayLights.updateMatrixWorld(true)
+    assert.equal(dayLights.children.length, 6)
+    let lenses = 0
+    const target = new T.Vector3(0, park.rubber + 6, 0)
+    const lensNormal = new T.Vector3()
+    const lensPos = new T.Vector3()
+    const toTarget = new T.Vector3()
+    dayLights.traverse((obj) => {
+      if (!obj.userData?.isLightLens) return
+      lenses++
+      assert.equal(obj.material.emissiveIntensity, 0)
+      lensNormal.set(0, 1, 0).transformDirection(obj.matrixWorld)
+      obj.getWorldPosition(lensPos)
+      toTarget.subVectors(target, lensPos).normalize()
+      assert.ok(lensNormal.dot(toTarget) > 0.9, `lens not aimed at infield in park ${id}`)
+      assert.ok(lensNormal.z < 0, `lens not pitched downward in park ${id}`)
+    })
+    assert.equal(lenses, 6 * 28)
+
+    const nightLights = fieldLights(park, { lit: true })
+    let nightLit = 0
+    nightLights.traverse((obj) => {
+      if (obj.userData?.isLightLens && obj.material.emissiveIntensity > 0) nightLit++
+    })
+    assert.equal(nightLit, 6 * 28)
   }
 })

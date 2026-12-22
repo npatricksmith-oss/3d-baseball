@@ -14,8 +14,10 @@ import {
   markings,
   parkSigns,
   rubberGrainTexture,
+  skinOutline,
   wallPadTextures,
 } from './field.js'
+import { exportReplay } from './replay-fixtures.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
 
 function channelStats(texture) {
@@ -363,6 +365,82 @@ test('the outer dirt arc meets both foul lines beyond the bags', () => {
       assert.ok(Math.abs(Math.abs(x) - y) < 1e-9)
       assert.ok(Math.hypot(x, y) > base)
     }
+  }
+})
+
+// Even-odd point-in-polygon test on [x, y] pairs.
+function inside([x, y], outline) {
+  let hit = false
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [xi, yi] = outline[i]
+    const [xj, yj] = outline[j]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit
+  }
+  return hit
+}
+
+function segmentDistance([x, y], [ax, ay], [bx, by]) {
+  const dx = bx - ax
+  const dy = by - ay
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy)
+}
+
+// Along (u) and outside (v) each foul line, in metres from home.
+function foulPoint(side, u, v) {
+  return [side * (u + v) / Math.SQRT2, (u - v) / Math.SQRT2]
+}
+
+test('the skin runs 3 ft into foul ground past first and third base out to the 95 ft arc', () => {
+  const foot = 0.3048
+  const base = 90 * foot
+  for (const [rubber, dirt] of [[60.75 * foot, 95 * foot], [18.1, 27], [19, 30]]) {
+    const p = { base, rubber, dirt }
+    const { angle, foulAngle, pathHalf } = infieldLayout(p)
+    assert.equal(pathHalf, 3 * foot)
+    // The arc ends 3 ft outside each foul line, past where it crosses the line.
+    assert.ok(foulAngle < angle)
+    for (const a of [foulAngle, Math.PI - foulAngle]) {
+      const x = dirt * Math.cos(a)
+      const y = rubber + dirt * Math.sin(a)
+      assert.ok(Math.abs((Math.abs(x) - y) / Math.SQRT2 - pathHalf) < 1e-9)
+    }
+    const outline = skinOutline(p)
+    for (const [x, y] of outline) assert.ok(Math.hypot(x, y - rubber) <= dirt + 1e-9)
+    // Where the arc crosses each foul line, measured along the line.
+    const reach = Math.SQRT2 * dirt * Math.cos(angle)
+    assert.ok(reach > base + 5 * foot)
+    for (const side of [-1, 1]) {
+      // Dirt on both sides of the chalk from home, past the bag, to the arc.
+      for (let u = 2 * foot; u < reach - 1.5 * foot; u += 0.5) {
+        assert.ok(inside(foulPoint(side, u, 1.5 * foot), outline), `foul side ${side} at ${u}`)
+        assert.ok(inside(foulPoint(side, u, -0.5 * foot), outline), `fair side ${side} at ${u}`)
+      }
+      // Grass beyond the 3 ft strip and beyond the arc.
+      for (let u = 2 * foot; u < reach; u += 0.5)
+        assert.ok(!inside(foulPoint(side, u, 4 * foot), outline), `grass ${side} at ${u}`)
+      assert.ok(!inside(foulPoint(side, reach + 2 * foot, 1.5 * foot), outline))
+      assert.ok(!inside(foulPoint(side, reach + 2 * foot, -1.5 * foot), outline))
+    }
+  }
+})
+
+test('every park keeps the foul-ground skin well inside its foul walls', () => {
+  for (const id of [...Array(30).keys(), 255]) {
+    const { park } = exportReplay(1, null, id === 255 ? undefined : id)
+    const outline = skinOutline(park)
+    const { angle } = infieldLayout(park)
+    const reach = Math.SQRT2 * park.dirt * Math.cos(angle)
+    for (const side of [-1, 1])
+      assert.ok(inside(foulPoint(side, park.base + 3, 0.45), outline), `${park.name} past the bag`)
+    assert.ok(park.foulWalls.length)
+    for (const point of outline) {
+      for (const wall of park.foulWalls) {
+        const gap = segmentDistance(point, wall.from, wall.to)
+        assert.ok(gap > 5, `${park.name}: skin ${gap.toFixed(2)} m from a foul wall`)
+      }
+    }
+    assert.ok(reach > park.base, park.name)
   }
 })
 

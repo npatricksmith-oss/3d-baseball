@@ -1,0 +1,74 @@
+id = "appeal-007"
+title = "Runner from second skips third and touches home; once the following runner from first also touches home, returning to touch third does not clear the miss and tagging him retires him on appeal at third"
+rules = ["OBR 5.09(c)(2)", "rules-spec 5.6"]
+milestone = "M4"
+tags = ["appeal", "missed-base", "correction", "tag"]
+[initial]
+inning = 4
+outs = 0
+bases = { first = "A.1", second = "A.2" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 2.0
+what = "Ground"
+pos = [15.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 4.4
+agent = "A.2"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 4.8
+agent = "A.1"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 5.4
+agent = "A.1"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 5.8
+agent = "A.2"
+base = 3
+[[step]]
+fact = "GloveSecured"
+t = 6.0
+fielder = "H.C"
+pos = [0.0, 1.0]
+[[step]]
+fact = "TagContact"
+t = 6.4
+fielder = "H.C"
+runner = "A.2"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.2", base = 3, kind = "Appeal" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 7.5
+expect_events = [{ event = "RunScored", runner = "A.1" }]
+expect_no_events = [{ event = "RunScored", runner = "A.2" }]
+[expect]
+outs = 1
+score = [1, 0]
+bases = { first = "A.4" }
+play = "Dead"

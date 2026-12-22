@@ -349,6 +349,8 @@ pub struct Game {
     pub(crate) staffs: [crate::bench::Staff; 2],
     /// The AI managers make the common calls for both sides (`crate::manager`).
     pub(crate) manage: bool,
+    /// Sides whose pitching changes a person makes (`crate::orders`).
+    pub(crate) person: [bool; 2],
 }
 
 impl Game {
@@ -466,6 +468,7 @@ impl Game {
             mu_ix,
             staffs,
             manage: true,
+            person: [false; 2],
         };
         g.staffs[1].work[0].halves = 1;
         g

@@ -596,16 +596,36 @@ fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortst
 /// baseman reach it, and the play is no longer a single through the infield.
 const PLAY_102_HARDER: f64 = 1.10;
 
-/// The mirror image of play 102, on the shortstop's side (a right-handed batter): the shortstop
-/// goes out and the second baseman covers second. Turned 3° toward the middle (spray −11° to
-/// −8°): the exact mirror bounces differently and the shortstop fields it in the infield.
-/// Turned 4° since the air's drag on a ball on the ground (2026-12-10; struck `PLAY_102_HARDER`
-/// as play 102): at 3° the shortstop now gets to it.
+/// Grounders through the shortstop's side. The raised mound can turn a clean
+/// single into a chase. During a chase his partner still has to cover second.
+/// On a clean single check both jobs from the first call, including the cutoff line.
 #[test]
-fn mirrored_play_102_the_shortstop_goes_out_and_the_second_baseman_covers() {
-    check_ground_single_jobs(&mirrored(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), 4.0), 5, 3, 8);
+fn clean_grounders_through_the_left_side_send_the_shortstop_out() {
+    let mut clean = 0;
+    for pace in [1.05, 1.10, 1.15] {
+        let contact = harder(include_str!("fixtures/a4/51001-102.json"), pace);
+        for turn in [4.0, 5.0, 6.0] {
+            let text = mirrored(&contact, turn);
+            let (ticks, _, by, out) = loose_jobs(&text);
+            if by != 8 || !fielded_in_front(&out) {
+                continue;
+            }
+            if ticks.iter().any(|k| k.job[5] == 1) {
+                for k in ticks.iter().filter(|k| k.job[5] == 1) {
+                    assert_eq!(k.job[3], 12, "second uncovered while the shortstop chases");
+                }
+                check_no_out_back_out(&text, "shortstop chase", false);
+            } else {
+                check_ground_single_jobs(&text, 5, 3, 8);
+                clean += 1;
+            }
+        }
+    }
+    assert!(
+        clean > 0,
+        "no clean ground single through the shortstop's side"
+    );
 }
-
 
 /// Batting id put on first in the variants below (any of the batting side's ids).
 const ON_FIRST: u16 = 5;
@@ -794,25 +814,26 @@ fn fielded_in_front(out: &LiveOutput) -> bool {
     at <= start.x.hypot(start.y)
 }
 
-/// Seed 9 play 9 (frozen from main `312789e`; TASKS case (a)): bottom of the first, none out,
-/// a runner on second, a high chopper off the plate that bounces over the middle and is fielded
-/// by the centre fielder at (−12.5, 81) m. On `312789e` the first baseman went out as the
-/// cutoff home, the second baseman stayed on second, the pitcher covered first and the
-/// shortstop had no job for 3.7 s until the ball was fielded; the runner from second scored.
-/// The left fielder goes for it first and the centre fielder takes it over, so either corner
-/// man may be the cutoff; the rest follows the standard for him (`check_risp_single_jobs`),
-/// with the pitcher behind home.
+/// With a runner on second, choppers from the same contact can now
+/// glance off the mound toward right. Check every single in front of
+/// an outfielder and require coverage of the centre fielder's cutoff.
 #[test]
-fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standard_jobs() {
+fn choppers_with_a_runner_on_second_get_the_standard_jobs() {
     let _old_if = old_if_start();
-    // (Struck 10° down and turned 1°, was 49° down, since the measured ground bounce: the
-    // steep chopper now dies on the infield; physics-spec §9.2, 2026-12-02. Turned 2° since
-    // the rule-book infield, 2026-12-04: over the infield grass the 1° ball is the shortstop's;
-    // at 2° the centre fielder takes it for every steer from 4° to 14° down.)
-    // Steered 12° down, was 10°, since the air's drag on a ball on the ground (2026-12-10): at
-    // 10° the shortstop now gets to it; the centre fielder takes it at 6° and 12°.
-    let by = check_risp_single_jobs(&steered(&turned(include_str!("fixtures/a4/9-9.json"), 2.0, None), -12.0), "seed 9 play 9");
-    assert_eq!(by, 8, "the premise: the centre fielder fields it");
+    let contact = turned(include_str!("fixtures/a4/9-9.json"), 2.0, None);
+    let mut centre = 0;
+    for down in 4..=16 {
+        let text = steered(&contact, -f64::from(down));
+        let (_, _, by, out) = loose_jobs(&text);
+        if by < 7 || !fielded_in_front(&out) {
+            continue;
+        }
+        check_risp_single_jobs(&text, &format!("chopper {down} degrees down"));
+        if by == 8 {
+            centre += 1;
+        }
+    }
+    assert!(centre > 0, "no chopper through to the centre fielder");
 }
 
 /// Ground singles to an outfielder with a runner in scoring position: play 102's grounder (frozen

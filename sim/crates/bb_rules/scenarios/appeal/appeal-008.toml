@@ -1,0 +1,48 @@
+id = "appeal-008"
+title = "Bottom ninth tied: runner from second skips third and touches home; walk-off is held until he returns to touch third"
+rules = ["OBR 5.09(c)(2)", "rules-spec 4.1", "rules-spec 5.6"]
+milestone = "M4"
+tags = ["appeal", "missed-base", "walk-off", "correction"]
+[initial]
+inning = 9
+half = "bottom"
+outs = 1
+score = [2, 2]
+bases = { second = "H.2" }
+batter = "H.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 2.0
+what = "Ground"
+pos = [15.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "H.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.6
+agent = "H.2"
+base = 4
+expect_no_events = [{ event = "GameEnded" }, { event = "RunScored" }]
+[[step]]
+fact = "BaseTouched"
+t = 5.4
+agent = "H.2"
+base = 3
+expect_events = [
+  { event = "RunScored", runner = "H.2" },
+  { event = "GameEnded", away = 2, home = 3, walk_off = true },
+]
+[expect]
+status = "Final"
+score = [2, 3]
+play = "Dead"

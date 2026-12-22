@@ -244,6 +244,70 @@ side a leg passing through the other looks like a leg passing behind it.
 Then run the 35-game check of the shoes (`runner-clearance.test.js`):
 the shins can be clear while a toe still clips the other heel.
 
+With the slower start in #443, the left-handed hitter's back foot
+needs more room to pass the front toe as the heel rises. The crossover
+now aims for 34 cm of sideways clearance at the planted ankle, up from
+26 cm. The landing spot stays the same so the leg can reach it.
+On sharp turns away from the bases, the runner takes longer to fold
+the trailing leg after push-off. When the supporting shoe is on a bag
+and the other foot strides past it, that foot swings up to 4.5 cm
+farther out to clear the raised shoe (#496).
+
+## Leading off and moving on the pitch
+
+The owner's brief of December 21 describes what a runner on base does on
+every pitch: a still **primary lead** while the pitcher holds the ball, a
+**secondary lead** as the pitch is thrown, then a different move for each
+way the pitch ends. He sent two coaching videos with it,
+[How to Take a Lead From First Base](https://www.youtube.com/watch?v=yHhqjPTkLeE&t=2s)
+(Ultimate Baseball Training) and
+[Primary and Secondary Leads](https://www.youtube.com/watch?v=4_1yyhAaT_8)
+(Ripken Baseball). The poses below follow his written brief. The videos
+could not be played in the build environment, so no frames were sampled
+from them.
+
+Before this pass every runner stood in one upright stance with his
+forearms held out, whichever base he was on. He turned up the line a third
+of a second before the pitch reached the plate, and after a taken pitch he
+walked back to his base with his back to the infield.
+
+| The brief | In the Three.js viewer |
+| --- | --- |
+| Primary lead: a low, balanced half-squat. Feet wider than the shoulders, knees bent, hips hinged, arms relaxed and a little bent in front of the thighs, chest to the infield, head turned to the pitcher. | The runner sits lower with his feet about three quarters of a metre apart and both flat. His arms hang in front of his thighs with a small bend. His chest stays to the infield and his head follows the ball in the pitcher's hand. |
+| First base: taut and coiled, chest square. Second base: the loosest and most upright, chest angled to home. Third base: chest to the infield, a quiet walking lead down the line. | Each base has its own stance. From first he sits lowest and square to the line. From second he stands a little taller with his chest turned toward home. From third he turns partly down the line and takes narrower walked steps as the pitch is thrown. |
+| From second the head swivels to check the middle infielders, then locks on the pitcher. | As he walks out to his lead from second he looks over the shoulder nearer third for the shortstop, then watches the pitcher. |
+| Secondary lead: side shuffles with the hips and head level, feet never crossing, landing wide as the ball reaches the hitting zone. | The foot nearer the next base stays in front. The hips keep one height through the shuffle. That front foot lands as the pitch arrives, with the feet wide. |
+| Pitch taken: brake, shuffle back and return without turning the back to the infield, watching the catcher. | He keeps his chest to the infield all the way back and side-steps to his base. His head follows the ball into the catcher's mitt. |
+| Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
+| Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
+
+The simulation still decides where the runner is at each moment, and the
+viewer draws it as recorded. Parts of the brief need the simulation to
+change first. Each has an issue:
+
+- The leads from first (3.1 m) and second (4.1 m) are inside the brief's
+  ranges. The lead from third (2.1 m) is one to two metres short, and the
+  runner on second stands on the base line, not behind it on an arc
+  ([#486](https://github.com/npatricksmith-oss/3d-baseball/issues/486)).
+- The secondary lead is the same move from every base. The runner is still
+  travelling at about 3 m/s when the pitch arrives, so his back foot has to
+  keep following. A real runner has landed by then. From third he
+  side-steps, where the brief asks for a walking lead
+  ([#487](https://github.com/npatricksmith-oss/3d-baseball/issues/487)).
+- After a taken pitch the runner on third returns in foul ground, not a
+  step inside the line
+  ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
+- A foul ball ends the recording at the call, so no walk back is drawn
+  ([#489](https://github.com/npatricksmith-oss/3d-baseball/issues/489)).
+- There is no freeze on a line drive and no contact play from third
+  ([#490](https://github.com/npatricksmith-oss/3d-baseball/issues/490)),
+  and no wild pitch or passed ball
+  ([#491](https://github.com/npatricksmith-oss/3d-baseball/issues/491)).
+- A runner who goes back to tag up stands on the bag as he arrived, and
+  turns to go when the ball is caught. The low sprinter's stance facing the
+  next base is not drawn yet
+  ([#492](https://github.com/npatricksmith-oss/3d-baseball/issues/492)).
+
 ## A pitch he takes, and first base on balls
 
 The owner's recording of December 20 (seed 95791, the fifth pitch, ball
@@ -309,3 +373,21 @@ On a pitch with no fielding move, the lead foot stays planted from 0.14 s
 before release to 0.54 s after it. The back foot lands first. The lead shoe
 then lifts about 16 cm, steps back and takes the weight for the final step.
 A play back to the pitcher shortens this recovery.
+
+## Ground contact and throwing review (PR #520)
+
+The report pictures identify the situations. For movement timing use the
+running and delivery studies above. The [additional pitching reference](https://www.youtube.com/watch?v=NIgBj2JhEEM)
+was supplied for comparison. The changes below use the owner's description
+and the existing studies. The new clip and saved plays still need a viewing.
+
+| Report | What changed | What to check in motion |
+| --- | --- | --- |
+| [#501](https://github.com/npatricksmith-oss/3d-baseball/issues/501), related #203, #204, #227 | Compression follows the time the shoe actually stays down. The belt reverses first, then the chest, upper arm and wrist. A fielder's trunk follows the approach steps into a catch. | At 24770/4, 3.521 s, check the batter leaving the box. The studs should hold while the body passes over them and rises into the next step. |
+| [#471](https://github.com/npatricksmith-oss/3d-baseball/issues/471), [#442](https://github.com/npatricksmith-oss/3d-baseball/issues/442) | Walking knees point closer to the toes. The shoulders counter the belt more visibly at walking speed. | Watch the fielder near second at 26416/10, 6.461 s and the walked batter at 71166/33, 7.680 s. |
+| [#509](https://github.com/npatricksmith-oss/3d-baseball/issues/509), related #250 | Given time for an overhand throw, the front shoe braces 0.14 s before release. The push starts earlier and settles before release. Quick feeds retain their shorter step. | Back up before 24770/40, 3.982 s to see the thrower. Check the drive off the rear leg and the chest coming through over the plant. |
+| [#508](https://github.com/npatricksmith-oss/3d-baseball/issues/508), related #230 | Both empty-base deliveries rock back, each with its own knee lift. With runners on, the pitcher uses the stretch. Forward speed builds before landing and falls through release. | Start before the lift at 24770/32, −0.952 s. Compare both throwing sides with runners aboard. |
+
+The viewer follows the recorded paths and ball timing. The shape of the
+turn at third (#510), the slide decision (#504) and the stance after
+pitching (#469) are separate from these changes.

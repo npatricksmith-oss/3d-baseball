@@ -59,9 +59,38 @@ The client reads every WAV file under the client's `Sounds` folder (client/Sound
 
 A phone recording works: speak each line two or three times, cut each take into its own file, and convert, e.g. `ffmpeg -i strike.m4a -ac 1 -ar 48000 umpire/strike.wav`.
 
-## 4. Not done yet
+## 4. Three.js sound
 
-- Crowd: a bed of crowd noise and its reactions to the play (PLAN §12: "crowd reacting to leverage").
-- The bat's whoosh on a miss, the ball off the backstop, a broken bat, the catcher's throw back to the pitcher.
-- Sound for the warning track (the wall's ground is grass in the bounce sounds).
-- The bounce and wall sounds are found from the ball's path, not from the sim's own contacts; a sim export of its ground and wall contacts would remove the guess (review 2026-12-09 P2-2).
+Press Play to start the stereo crowd. Its background level follows attendance.
+The same play events that move the fans raise the volume. The viewer makes
+the murmur in the browser with filtered noise and changing resonances.
+Mute and the volume slider control the mix. Pauses, inning cards and speeds
+above 2× silence it. No recordings or downloads are needed.
+
+### Field effects
+
+Choose **Sound kit** and pick the local `sfx` folder from §1.1. The browser
+decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
+`backstop`, `bounce_track` and `return` folders. It never uploads them.
+The button counts usable groups. Reopen the folder after reloading.
+A missing or unreadable take leaves the built-in sound available.
+
+The contact point along the barrel selects a sweet or off-center hit.
+Pitch and outgoing speed control level. A foul tip has its own tick.
+Receives and fielding catches use different sounds. A missed swing,
+a slide and a wall hit have separate envelopes. Replay time controls
+each cue. A pause or mute stops active effects. Skips over half a second
+produce no burst of missed effects.
+
+The current exporter gives ball paths and catch times. The viewer looks
+for reversals near the ground or stadium walls and distinguishes dirt,
+grass and the warning track. It estimates a routine return during the
+pause between pitches to the same batter. It does not assume an
+off-center hit broke a bat. The break sound needs a broken-bat description
+or a `brokenBat` flag on the pitch or play.
+
+A replay can supply `groundContacts` and `wallContacts` arrays on a play.
+Each entry has `at` in replay seconds, optional `speed` in metres per second,
+and optionally a `point` and `surface` (grass, dirt or track) for ground hits
+or a `backstop` flag for wall hits. Each supplied array replaces inference
+for that type. A recorded `returnAt` overrides the estimated catcher return.

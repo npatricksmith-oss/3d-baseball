@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { framing, resolveView, runnerInset, shotAt } from './camera.js'
+import { HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -77,7 +77,7 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
       for (let time = timing.contact + 0.25; time <= play.duration; time += 0.15) {
         const shot = shotAt('broadcast', time, timing, events, play)
         assert.ok(
-          ['broadcast-high', 'broadcast-base', 'broadcast-coach'].includes(shot.mode),
+          ['broadcast-high', 'broadcast-base'].includes(shot.mode),
           `unexpected Broadcast mode ${shot.mode}`,
         )
         if (shot.mode === 'broadcast-base') sawBaseCut = true
@@ -87,9 +87,9 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
           if (highPos) assert.deepEqual(frame.position, highPos)
           else highPos = frame.position.clone()
           assert.ok(frame.position.y < -20 && frame.position.z > 15)
-          // Always angled downward toward the field rather than tilting into empty sky.
+          // Only tilt up when the live ball is above the press box.
           const pitch = pitchDegrees(frame)
-          assert.ok(pitch < 0, `expected downward Broadcast High Home pitch, got ${pitch.toFixed(1)} deg`)
+          assert.ok(pitch < 0 || ballAt(play.ball, time).z > frame.position.z)
           highHomeFrames++
         }
       }
@@ -103,6 +103,321 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
   t.diagnostic(
     `${batted} batted balls, ${highHomeFrames} High Home frames, ${baseCutPlays} base-cut plays, ${uncaughtBatted} uncaught`,
   )
+})
+
+test('Broadcast does not cut to a runner or coach close-up when there is no play on him (#470)', (t) => {
+  let signPlays = 0
+  let signFrames = 0
+  for (const { plays } of sample) {
+    for (const play of plays) {
+      if (!play.homeDecisions?.length) continue
+      const { timing, events } = review(play)
+      signPlays++
+      for (const sign of play.homeDecisions) {
+        for (let dt = 0; dt <= 1.2; dt += 0.05) {
+          const time = Math.min(play.duration, sign.at + dt)
+          const shot = shotAt('broadcast', time, timing, events, play)
+          assert.notEqual(
+            shot.mode,
+            'broadcast-coach',
+            `unexpected runner/coach close-up cut at t=${time.toFixed(2)} on "${play.summary}"`,
+          )
+          signFrames++
+        }
+      }
+    }
+  }
+  assert.ok(signPlays > 0, 'need plays with third-base coach signs')
+  t.diagnostic(`${signPlays} plays with coach signs, ${signFrames} frames checked`)
+})
+
+test('Broadcast skips base cut on throws to an empty bag while keeping contested base plays', (t) => {
+  let emptyThrows = 0
+  let contestedThrows = 0
+  for (const { plays } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      for (let i = 1; i < events.length; i++) {
+        const e = events[i]
+        const prev = events[i - 1]
+        if (!e.bag || prev?.throwAt == null) continue
+        if (e.tags?.length || (play.pivotSlide && e.actor.id === play.pivotSlide.fielder)) continue
+        const bag = e.bag.clone().setZ(0)
+        const contested = play.actors.some((r) => {
+          if (r.fielding) return false
+          const p = poseAt(r.track, e.at).position.setZ(0)
+          const toBag = bag.clone().sub(p)
+          const d = toBag.length()
+          if (d <= 3.0) return true
+          const p0 = poseAt(r.track, e.at - 0.25).position.setZ(0)
+          const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+          return d <= 18 && closing >= 2.0
+        })
+        const shot = shotAt('broadcast', e.at, timing, events, play)
+        if (contested) {
+          assert.deepEqual(shot, { mode: 'broadcast-base', index: i }, `expected base cut on "${play.summary}"`)
+          contestedThrows++
+        } else {
+          assert.equal(shot.mode, 'broadcast-high', `expected High Home on empty-base throw in "${play.summary}"`)
+          emptyThrows++
+        }
+      }
+    }
+  }
+  assert.ok(emptyThrows > 0, 'need throws to an empty base')
+  assert.ok(contestedThrows > 0, 'need contested throws to a base')
+  t.diagnostic(`${contestedThrows} contested base cuts kept, ${emptyThrows} empty-base throws kept on High Home`)
+})
+
+test('Broadcast base and pickoff cameras stay on the home side without flipping 180 deg (#466, #472)', (t) => {
+  const counts = { '1b': 0, '2b': 0, '3b': 0, 'dp-pivot': 0 }
+  let minFy = Infinity
+  const thirdBase = { park: defaultReel.park, plays: fieldPlays.third }
+  for (const { plays, park } of [...sample, thirdBase]) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const isPickoff = play.pitch?.call === 'Pickoff'
+      const start = isPickoff ? (play.deliveryStart ?? 0) : timing ? timing.contact + 0.25 : 0
+      const highFrame = framing(play, start, { mode: 'broadcast-high', index: 0 }, 16 / 9, events, {
+        base: park.base,
+        park,
+      })
+      const highFwdY = highFrame.target.y - highFrame.position.y
+      assert.ok(highFwdY > 0, 'High Home faces +Y')
+      for (let time = start; time <= play.duration; time += 0.1) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        if (shot.mode !== 'broadcast-base') continue
+        for (const aspect of [16 / 9, 4 / 3]) {
+          const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
+          const fy = frame.target.y - frame.position.y
+          assert.ok(
+            fy > 0,
+            `flipped broadcast-base camera (fy=${fy.toFixed(2)}) on "${play.summary}" at t=${time.toFixed(2)}`,
+          )
+          assert.ok(fy * highFwdY > 0, 'base camera flipped relative to High Home')
+          minFy = Math.min(minFy, fy)
+        }
+        const e = events[shot.index]
+        const isDP =
+          e &&
+          play.pivotSlide &&
+          e.actor.id === play.pivotSlide.fielder &&
+          e.at <= play.pivotSlide.at &&
+          (e.throwAt ?? Infinity) >= play.pivotSlide.at
+        if (isDP) counts['dp-pivot']++
+        else if (e?.base === 2 || (!e?.base && e && Math.abs((e.bag ?? e.point).x) < 6 && (e.bag ?? e.point).y > 24))
+          counts['2b']++
+        else if (e?.base === 3 || (e && (e.bag ?? e.point).x < 0)) counts['3b']++
+        else counts['1b']++
+      }
+    }
+  }
+  for (const [kind, n] of Object.entries(counts)) {
+    assert.ok(n > 0, `expected sample plays with ${kind} Broadcast base cuts`)
+  }
+
+  // Also cover branches that may be absent from the small sample reel:
+  // pickoff with no catch event, pickoffs at 1B/2B/3B, home plate, and crowded DP pivots.
+  const base = 27.432
+  const d = base / Math.SQRT2
+  const bags = [
+    [1, new Vector3(d, d, 0)],
+    [2, new Vector3(0, 2 * d, 0)],
+    [3, new Vector3(-d, d, 0)],
+    [4, new Vector3(0, 0, 0)],
+  ]
+  const pitcher = { id: 129, fielding: true, track: [[0, [0, 18.44, 0]], [2, [0, 18.44, 0]]] }
+  const runner = { id: 2, fielding: false, track: [[0, [d - 1.5, d + 1.5, 0]], [2, [d, d, 0]]] }
+  const batter = { id: 1, fielding: false, track: [[0, [0.9, 0, 0]], [2, [0.9, 0, 0]]] }
+  const noEvtPickoff = {
+    batter: 1,
+    pitch: { call: 'Pickoff' },
+    actors: [batter, runner, pitcher],
+    ball: [[0, [0, 18.44, 1.8], [0, 0, 0]]],
+  }
+  const fNoEvt = framing(noEvtPickoff, 0.2, { mode: 'broadcast-base', index: -1, pickoff: true }, 16 / 9, [], { base })
+  assert.ok(fNoEvt.target.y - fNoEvt.position.y > 0, 'pickoff without event faces +Y')
+  for (const [b, bag] of bags) {
+    const fielder = { id: 130 + b, fielding: true, track: [[0, [bag.x, bag.y, 0]], [2, [bag.x, bag.y, 0]]] }
+    const play = {
+      batter: 1,
+      pitch: { call: b === 4 ? 'InPlay' : 'Pickoff' },
+      actors: [batter, runner, pitcher, fielder],
+      ball: [
+        [0, [0, 18.44, 1.8], [0, 0, 0]],
+        [0.6, [bag.x, bag.y, 1.1], [0, 0, 0]],
+      ],
+    }
+    const events = [{ at: 0.6, base: b, bag, point: new Vector3(bag.x, bag.y, 1.1), actor: fielder }]
+    for (const time of [0.1, 0.6]) {
+      const f = framing(play, time, { mode: 'broadcast-base', index: 0, pickoff: b !== 4 }, 16 / 9, events, { base })
+      const fy = f.target.y - f.position.y
+      assert.ok(fy > 0, `base ${b} t=${time} flipped (fy=${fy.toFixed(2)})`)
+      minFy = Math.min(minFy, fy)
+    }
+  }
+  for (const exitY of [2 * d + 2, 2 * d - 2]) {
+    const pivot = { id: 132, fielding: true, track: [[0, [0, 2 * d, 0]], [1, [0, exitY, 0]]] }
+    const extra = { id: 134, fielding: true, track: [[0, [0.8, 2 * d + 0.5, 0]], [1, [0.8, 2 * d + 0.5, 0]]] }
+    const play = {
+      batter: 1,
+      pivotSlide: { fielder: 132, at: 0.5, end: 1.0 },
+      actors: [batter, runner, pivot, extra],
+      ball: [
+        [0, [d, d, 1.0], [0, 0, 0]],
+        [0.5, [0, 2 * d, 1.0], [0, 0, 0]],
+      ],
+    }
+    const events = [{ at: 0.5, base: 2, bag: new Vector3(0, 2 * d, 0), point: new Vector3(0, 2 * d, 1.0), actor: pivot }]
+    const f = framing(play, 0.5, { mode: 'broadcast-base', index: 0 }, 16 / 9, events, { base })
+    assert.ok(f.target.y - f.position.y > 0, `crowded DP pivot (exitY=${exitY.toFixed(1)}) flipped`)
+    minFy = Math.min(minFy, f.target.y - f.position.y)
+  }
+  t.diagnostic(`1b=${counts['1b']}, 2b=${counts['2b']}, 3b=${counts['3b']}, dp-pivot=${counts['dp-pivot']}, plus synthetic pickoffs/home/crowded-DP; min forward.y=${minFy.toFixed(2)}`)
+})
+
+test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mound, batter, catcher and plate (#499)', (t) => {
+  let pitches = 0
+  let frames = 0
+  let lhh = 0
+  let rhh = 0
+  const heights = []
+  let minMoundBack = Infinity
+  let minCleatY = Infinity
+  let maxBatY = -Infinity
+  for (const { plays, park } of sample) {
+    const moundBack = new Vector3(0, park.mound + park.moundRadius, 0)
+    const moundFront = new Vector3(0, park.mound - park.moundRadius, 0)
+    for (const play of plays) {
+      if (!play.pitch) continue
+      const { timing, events } = review(play)
+      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      const batter = play.actors.find((a) => a.id === play.batter)
+      const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+      const side = Math.sign(batter.track[0][1][0]) || 1
+      if (side < 0) rhh++
+      else lhh++
+      const contact = timing?.contact ?? events[0]?.at ?? play.ball.at(-1)[0]
+      for (const time of [play.deliveryStart ?? -1, 0]) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        assert.equal(shot.mode, 'broadcast-pitch')
+        const pp = playerPose(play, pitcher, time, contact, events, park.base)
+        for (const aspect of [16 / 9, 4 / 3, 1.28]) {
+          const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
+          const lens = makeCamera(frame, aspect)
+          const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
+          // In the picture the pitcher is 43% of the frame's height and the batter
+          // 37%. A shorter lens from closer in shrinks the batter.
+          const height = (at(pitcher, 1.85).y - at(pitcher, 0).y) / 2
+          const batterHeight = (at(batter, 1.85).y - at(batter, 0).y) / 2
+          if (aspect >= 1.28) {
+            assert.ok(height > 0.38 && height < 0.48, `pitcher ${(100 * height).toFixed(0)}% of frame height`)
+            assert.ok(batterHeight / height > 0.8, `batter only ${(100 * batterHeight / height).toFixed(0)}% of the pitcher`)
+          }
+          // One fixed camera, whoever is batting, with the pitcher left of the plate.
+          assert.deepEqual(frame.position.toArray(), [PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z])
+          assert.ok(at(pitcher, 1.3).x < new Vector3(0, 0.2, 0).project(lens).x)
+          // Nothing between the camera and the mound is drawn, and the mound is.
+          const nearest = frame.position.distanceTo(moundBack)
+          assert.ok(frame.near > 90 && frame.near < nearest - 5, 'mound cut off by the near limit')
+          if (aspect === 16 / 9) heights.push(height)
+
+          // Both cleats on the dirt and the full front-to-back mound circle stay
+          // inside the viewport with comfortable bottom margin.
+          const mBack = moundBack.clone().project(lens)
+          const mFront = moundFront.clone().project(lens)
+          assert.ok(
+            mBack.y > -0.95 && mBack.y < mFront.y && mFront.y < 0,
+            `mound clipped at aspect ${aspect.toFixed(2)}: back=${mBack.y.toFixed(3)}, front=${mFront.y.toFixed(3)}`,
+          )
+          minMoundBack = Math.min(minMoundBack, mBack.y)
+          for (const leg of pp.legs) {
+            const cleat = leg.ankle.clone().setZ(0).project(lens)
+            assert.ok(
+              Math.abs(cleat.x) < 0.9 && cleat.y > -0.82 && cleat.y < 0.9,
+              `pitcher cleat near/out of frame at aspect ${aspect.toFixed(2)}: ${cleat.toArray()}`,
+            )
+            minCleatY = Math.min(minCleatY, cleat.y)
+          }
+          const pHead = at(pitcher, 1.85)
+          assert.ok(Math.abs(pHead.x) < 0.9 && pHead.y < 0.9, `pitcher head out of frame: ${pHead.toArray()}`)
+
+          // Batter (head to feet, plus raised bat clearance), catcher and plate stay inside.
+          const batTop = at(batter, 2.35)
+          maxBatY = Math.max(maxBatY, batTop.y)
+          assert.ok(batTop.y < 1, `raised bat cut off: ${batTop.toArray()}`)
+          for (const p of [
+            at(batter, 2.0),
+            at(batter, 0),
+            at(catcher, 1.2),
+            at(catcher, 0),
+            new Vector3(0, 0.2, 0).project(lens),
+          ]) {
+            assert.ok(
+              Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95,
+              `out of frame at aspect ${aspect.toFixed(2)}: ${p.toArray()}`,
+            )
+          }
+          // The pitcher's body stands to one side of the plate, never in front of it.
+          assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.12)
+          frames++
+        }
+      }
+      pitches++
+    }
+  }
+  assert.ok(pitches > 0 && lhh > 0 && rhh > 0, `need both LHH and RHH pitches (lhh=${lhh}, rhh=${rhh})`)
+  t.diagnostic(
+    `${pitches} pitches (${lhh} LHH, ${rhh} RHH), ${frames} frames, pitcher ${(100 * Math.min(...heights)).toFixed(0)}-${(100 * Math.max(...heights)).toFixed(0)}% height, mound back min y=${minMoundBack.toFixed(3)}, cleat min y=${minCleatY.toFixed(3)}, bat max y=${maxBatY.toFixed(3)}`,
+  )
+})
+
+test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {
+  let corner = 0, cornerIn = 0, firsts = 0, frames = 0
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      let first = true
+      for (let time = timing.contact + 0.25; time <= play.duration; time += 0.1) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        if (shot.mode !== 'broadcast-high') continue
+        const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
+        const { position, target, fov } = frame
+        // Tight lens right after the cut (it was 34 deg), never wider than the cap.
+        if (first) {
+          assert.ok(fov <= HIGH_FOV.contact + 1e-9, `first High Home lens ${fov.toFixed(1)} deg`)
+          firsts++
+          first = false
+        }
+        assert.ok(fov <= HIGH_FOV.max + 1e-9)
+        // The pan never turns past the limit toward either corner.
+        const yaw = Math.atan2(target.x - position.x, target.y - position.y)
+        assert.ok(Math.abs(yaw) <= PAN_LIMIT + 1e-9, `pan ${((yaw * 180) / Math.PI).toFixed(1)} deg`)
+        frames++
+        // A ball out past the limit is not centered, but is usually still in frame.
+        const ball = ballAt(play.ball, time)
+        const bearing = Math.atan2(ball.x - position.x, ball.y - position.y)
+        if (Math.abs(bearing) > PAN_LIMIT + 0.03) {
+          const p = ball.clone().project(makeCamera(frame, 16 / 9))
+          assert.ok(Math.abs(p.x) > 0.05, 'corner ball kept centered')
+          if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1) cornerIn++
+          corner++
+        }
+      }
+    }
+  }
+  assert.ok(firsts > 0 && frames > 0, 'need High Home frames')
+  assert.ok(corner > 0, 'need balls hit toward the corners')
+  assert.ok(cornerIn / corner > 0.85, `corner ball in frame only ${cornerIn}/${corner}`)
+  // The limit is smooth: no jumps and never past PAN_LIMIT.
+  for (let b = -1.2; b < 1.2; b += 0.01) {
+    assert.ok(Math.abs(panLimit(b)) <= PAN_LIMIT)
+    assert.ok(Math.abs(panLimit(b + 0.01) - panLimit(b)) <= 0.0101)
+    assert.ok(panLimit(b + 0.01) >= panLimit(b))
+  }
+  t.diagnostic(`${frames} High Home frames, ${firsts} cuts, ball in frame ${cornerIn}/${corner} corner frames`)
 })
 
 test('Broadcast keeps the lead runner in the inset only during the pitch', (t) => {
@@ -140,9 +455,16 @@ test('Broadcast keeps the lead runner in the inset only during the pitch', (t) =
         const pose = playerPose(play, lead, time, contact, events, park.base)
         for (const [width, height] of [[1280, 580], [390, 612]]) {
           const inset = insetAt(time, 'broadcast', width, height)
-          const { x, y, w, h } = inset
-          assert.ok(x > width / 2 && x + w <= width && y >= 0 && y + h <= height)
-          assert.ok(width < 560 ? y + h < height / 2 : y > height / 2)
+          const { x, y, w, h, start } = inset
+          assert.ok(x >= 0 && x + w <= width && y >= 0 && y + h <= height)
+          if (start === 1) {
+            assert.ok(x < width / 2, '1st base inset should be on the left')
+            if (width < 560) assert.ok(y + h < height / 2)
+            else assert.ok(y + h <= height - 150, '1st base inset should sit below the scoreboard')
+          } else {
+            assert.ok(x > width / 2, `${start} base inset should be on the right`)
+            assert.ok(width < 560 ? y + h < height / 2 : y > height / 2)
+          }
           const lens = makeCamera(inset, w / h)
           const helmet = pose.neck.clone().add(new Vector3(0, 0, 0.35))
           for (const point of [helmet, ...pose.legs.map((leg) => leg.ankle)]) {
@@ -185,6 +507,42 @@ test('the first baseman does not screen the runner taking his lead', (t) => {
   }
   assert.ok(checked > 0)
   t.diagnostic(checked + ' frames with a lone runner at first')
+})
+
+// Nathan, 2026-12-21: a longer lens from a few feet higher, tilted down so
+// the frame holds the infield from third to first base and ends past second.
+test('Action cam pitch view fits the infield bags and leaves out the outfield', () => {
+  let checked = 0
+  for (const { plays, park } of sample) {
+    const d = park.base / Math.SQRT2
+    const backY = Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+    const cf = Math.max(...park.fence.map(([, y]) => y))
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      for (const aspect of [16 / 9, 2.5, 2.9]) {
+        const frame = framing(play, 0, shotAt('action', 0, timing, events, play), aspect, events, {
+          base: park.base,
+          park,
+        })
+        checked++
+        assert.ok(frame.fov < 50, `fov ${frame.fov} is as wide as the old lens`)
+        assert.ok(frame.position.z > 3, 'camera is raised above the old 2 m')
+        assert.ok(frame.position.y > backY + 1, 'camera stays in front of the backstop')
+        const camera = makeCamera(frame, aspect)
+        for (const bag of [new Vector3(d, d, 0), new Vector3(-d, d, 0)]) {
+          const p = bag.project(camera)
+          assert.ok(Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98, `corner bag at ${p.toArray()}`)
+        }
+        const second = new Vector3(0, 2 * d, 0).project(camera)
+        assert.ok(second.y > 0.3 && second.y < 0.95, `second base at ${second.y}`)
+        // The view tilts down: the center-field wall is at or past the top edge.
+        const wall = new Vector3(0, cf, 0).project(camera).y
+        assert.ok(wall > 0.85, `wall at ${wall} aspect ${aspect} fov ${frame.fov}`)
+        assert.ok(pitchDegrees(frame) < -10, 'camera tilts down at the infield')
+      }
+    }
+  }
+  assert.ok(checked > 0, 'need plays to check')
 })
 
 test('Action cam starts slightly above behind catcher, glides smoothly, and zooms closer on fly catches than on hits', (t) => {
@@ -299,7 +657,8 @@ test('Stands sub-cameras sit in fixed lower-bowl seats across all 31 parks and f
       assert.ok(f0.position.z >= 6.5 && f0.position.z <= 9.5)
       if (mode === 'stands-lf') assert.ok(f0.position.x < -30)
       if (mode === 'stands-rf') assert.ok(f0.position.x > 30)
-      if (mode === 'stands-home') assert.ok(Math.abs(f0.position.x) < 1 && f0.position.y < -20)
+      const backY = Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+      if (mode === 'stands-home') assert.ok(Math.abs(f0.position.x) < 1 && f0.position.y < backY - 3)
 
       // During the pitch, pitcher, batter and catcher are all visible in frame.
       for (const aspect of [16 / 9, 4 / 3]) {
@@ -368,4 +727,217 @@ test('Birds-eye view is static, covers the entire field and partial CF bleachers
   }
   assert.equal(parksChecked, 31)
   t.diagnostic(`verified static Birds-eye framing across ${parksChecked} parks`)
+})
+
+function popupMaxSpanDeg(play, events, park) {
+  const first = events[0]
+  const contact = play.pitch?.contact ?? play.ball.find((k, i) => i > 0 && k[0] === play.ball[i - 1][0])?.[0]
+  if (!first?.caughtInAir || contact == null) return 0
+  const backY = park?.foulWalls?.length
+    ? Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+    : -18.288
+  const camY = backY - 9.0
+  const camZ = 19.8
+  let maxSpan = 0
+  for (let t = contact + 0.25; t < first.at; t += 0.1) {
+    const b = ballAt(play.ball, t)
+    if (b.z < 10) continue
+    const f = poseAt(first.actor.track, t).position
+    const bHoriz = Math.max(1, Math.hypot(b.x, b.y - camY))
+    const fHoriz = Math.max(1, Math.hypot(f.x, f.y - camY))
+    const span = ((Math.atan2(b.z - camZ, bHoriz) - Math.atan2(-camZ, fHoriz)) * 180) / Math.PI
+    if (span > maxSpan) maxSpan = span
+  }
+  return maxSpan
+}
+
+test('Broadcast keeps high flies above the press box below the top edge', () => {
+  let checked = 0
+  let popupsSkipped = 0
+  for (const { plays, park } of sample) for (const play of plays) {
+    const { timing, events } = review(play)
+    // High pop flies that exceed the lens's vertical span stay on the calling fielder (#569).
+    if (popupMaxSpanDeg(play, events, park) > 32) {
+      popupsSkipped++
+      continue
+    }
+    for (const [t, xyz] of play.ball) {
+      if (xyz[2] <= 20) continue
+      const shot = shotAt('broadcast', t, timing, events, play)
+      if (shot.mode !== 'broadcast-high') continue
+      const frame = framing(play, t, shot, 2, events, { base: park.base, park })
+      const projected = new Vector3(...xyz).project(makeCamera(frame, 2))
+      assert.ok(projected.y < .95, String(projected.y))
+      checked++
+    }
+  }
+  assert.ok(checked > 0)
+  assert.ok(popupsSkipped > 0)
+})
+
+test('Broadcast focuses on the calling fielder during high fair and foul pop flies (#569)', (ctx) => {
+  let fairPopups = 0
+  let foulPopups = 0
+  let frames = 0
+  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  for (const { plays, park } of pool) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const first = events[0]
+      if (!timing || !first?.caughtInAir) continue
+      if (popupMaxSpanDeg(play, events, park) <= 32) continue
+      if (play.pitch?.fair === false) foulPopups++
+      else fairPopups++
+
+      for (const aspect of [16 / 9, 4 / 3]) {
+        let prev = null
+        let midFrame = null
+        const midTime = (timing.contact + 1.05 + first.at) / 2
+        for (let t = timing.contact + 0.25; t <= first.at; t += 1 / 60) {
+          const shot = shotAt('broadcast', t, timing, events, play)
+          assert.equal(shot.mode, 'broadcast-high', `unexpected cut ${shot.mode} on "${play.summary}"`)
+          const frame = framing(play, t, shot, aspect, events, { base: park.base, park })
+          assert.ok(frame.fov <= HIGH_FOV.max + 1e-9, `fov ${frame.fov.toFixed(1)} exceeded max`)
+          const cam = makeCamera(frame, aspect)
+          if (t >= timing.contact + 1.05) {
+            assert.ok(
+              pitchDegrees(frame) < 0,
+              `tilted up (${pitchDegrees(frame).toFixed(1)} deg) on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+            const pos = poseAt(first.actor.track, t).position
+            const feet = pos.clone().setZ(0).project(cam)
+            const head = pos.clone().setZ(1.85).project(cam)
+            assert.ok(
+              Math.abs(feet.x) < 0.85 && Math.abs(feet.y) < 0.75 && Math.abs(head.y) < 0.75,
+              `caller out of frame on "${play.summary}" (aspect ${aspect.toFixed(2)}, t=${t.toFixed(2)}): feet=${feet.toArray()}, head=${head.toArray()}`,
+            )
+            if (midFrame === null && t >= midTime) midFrame = { t, frame }
+            frames++
+          }
+          if (prev) {
+            assert.ok(
+              prev.quaternion.angleTo(cam.quaternion) < 0.035,
+              `abrupt pan on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+            assert.ok(
+              Math.abs(prev.fov - cam.fov) < 1.5,
+              `abrupt zoom on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+          }
+          prev = cam
+        }
+        const catchFrame = framing(play, first.at, shotAt('broadcast', first.at, timing, events, play), aspect, events, {
+          base: park.base,
+          park,
+        })
+        const catchCam = makeCamera(catchFrame, aspect)
+        const catchBall = ballAt(play.ball, first.at).project(catchCam)
+        assert.ok(
+          Math.abs(catchBall.x) < 0.9 && Math.abs(catchBall.y) < 0.9,
+          `ball missing at catch on "${play.summary}": ${catchBall.toArray()}`,
+        )
+        if (midFrame) {
+          const rewound = framing(
+            play,
+            midFrame.t,
+            shotAt('broadcast', midFrame.t, timing, events, play),
+            aspect,
+            events,
+            { base: park.base, park },
+          )
+          assert.deepEqual(rewound, midFrame.frame, 'seeking back returned different pop-fly frame')
+        }
+      }
+    }
+  }
+  assert.ok(fairPopups > 0, 'need fair high pop flies')
+  assert.ok(foulPopups > 0, 'need foul high pop flies')
+  assert.ok(frames > 0, 'need high pop-fly frames')
+  ctx.diagnostic(`${fairPopups} fair and ${foulPopups} foul high pop flies, ${frames} frames checked`)
+})
+
+test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {
+  let chases = 0, throws = 0, frames = 0
+  for (const { plays, park } of sample) for (const play of plays) {
+    const { timing, events } = review(play)
+    const [pickup, receiver] = events
+    if (!timing || !pickup || pickup.caughtInAir || (pickup.actor.id & 127) < 7) continue
+    const roll = play.ball.find(([t, p]) => t > timing.contact && t < pickup.at && p[2] < 0.18)
+    if (!roll) continue
+    const nearby = play.actors.filter((a) => {
+      if (!a.fielding || a === pickup.actor || (a.id & 127) < 7) return false
+      const gap = (t) => poseAt(a.track, t).position.distanceTo(pickup.point)
+      return gap(pickup.at) < Math.min(27, gap(timing.contact))
+    })
+    if (!nearby.length) continue
+    const aspect = 16 / 9
+    const frameAt = (t) => framing(play, t, shotAt('broadcast', t, timing, events, play), aspect, events, { park })
+    const pickupFrame = frameAt(pickup.at)
+    assert.ok(pickupFrame.fov < frameAt(pickup.at - 1.45).fov, 'should tighten on the pickup')
+    chases++
+    const end = pickup.throwAt != null && receiver ? receiver.at : pickup.at
+    if (end > pickup.at) throws++
+    let previous
+    for (let t = Math.max(roll[0], timing.contact + 1.15); t <= end; t += 1 / 60) {
+      if (shotAt('broadcast', t, timing, events, play).mode !== 'broadcast-high') break
+      const lens = makeCamera(frameAt(t), aspect)
+      const check = (point) => {
+        const { x, y } = point.project(lens)
+        assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.95, `off screen at ${t} on ${play.summary}`)
+      }
+      check(ballAt(play.ball, t))
+      if (t <= pickup.at) for (const actor of [pickup.actor, ...nearby]) {
+        const feet = poseAt(actor.track, t).position
+        check(feet.clone())
+        check(feet.setZ(2))
+      }
+      if (previous) {
+        assert.ok(previous.quaternion.angleTo(lens.quaternion) < 0.01, 'abrupt pan')
+        assert.ok(Math.abs(previous.fov - lens.fov) < 1, 'abrupt zoom')
+      }
+      previous = lens
+      frames++
+    }
+  }
+  assert.ok(chases && throws && frames)
+  ctx.diagnostic(`${chases} chases, ${throws} returns, ${frames} frames at 60 Hz`)
+})
+
+test('moving cameras hold the recorded end of a home run, then follow the batter home', (ctx) => {
+  const { plays, park } = wholeGame(1)
+  let homers = 0, frames = 0
+  for (const play of plays) {
+    if (!/\bhome run\b/i.test(play.summary) || /inside-the-park/i.test(play.summary)) continue
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    // Also exercise the old recording shape which ends in the air at the wall.
+    const wall = play.ball.findLastIndex(([, p]) => p[2] > 3)
+    const tracks = [play.ball]
+    if (wall > 0) tracks.push(play.ball.slice(0, wall + 1))
+    for (const ball of tracks) {
+      const replay = { ...play, ball }
+      const { timing, events } = review(replay)
+      const end = ball.at(-1)[0]
+      for (const view of ['broadcast', 'action']) {
+        const aspect = 16 / 9
+        const frameAt = (t) => framing(replay, t, shotAt(view, t, timing, events, replay), aspect, events, { park })
+        const hold = frameAt(end)
+        for (let t = timing.contact + 0.25; t < end; t += 1 / 30) {
+          const p = ballAt(ball, t).project(makeCamera(frameAt(t), aspect))
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1, `${view} lost flight at ${t}`)
+        }
+        for (const dt of [0.5, 1, 2, 2.2]) assert.deepEqual(frameAt(end + dt), hold)
+        assert.notDeepEqual(frameAt(end + 3), hold)
+        for (let t = end + 3.7; t <= play.duration; t += 1 / 30) {
+          const lens = makeCamera(frameAt(t), aspect)
+          const p = poseAt(hitter.track, t).position.setZ(1).project(lens)
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.45, `${view} lost trot at ${t}`)
+          frames++
+        }
+        assert.deepEqual(frameAt(end), hold, 'rewind to landing')
+      }
+    }
+    homers++
+  }
+  assert.ok(homers && frames)
+  ctx.diagnostic(`${homers} home runs, ${frames} trot frames including shortened tracks`)
 })

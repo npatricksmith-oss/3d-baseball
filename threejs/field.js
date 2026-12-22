@@ -1,7 +1,9 @@
+import { moundMesh } from './mound.js'
 import * as T from 'three'
-import { stands } from './stands.js'
+import { stands, standOutline } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
+import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM, PIT_DEEP } from './dugouts.js'
 
 const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
@@ -166,19 +168,43 @@ function makePatterns(ctx) {
   return { grass, grassBump, skin, skinBump, track, trackBump }
 }
 
-// Match bb_physics::Field::dirt_at. The 95 ft circle meets each foul
-// line at x = ±y, so y² + (y - rubber)² = dirt².
+// Match bb_physics::Field::dirt_at in fair ground. The 95 ft circle meets
+// each foul line at x = ±y, so y² + (y - rubber)² = dirt².
+//
+// In foul ground the skin goes on past first and third base. The dirt
+// strip 3 ft outside each foul line (the base path, and the running lane
+// of OBR Appendix 1) continues out to the 95 ft arc, and the arc crosses
+// the foul line to meet it. The strip edge is the line y = x - k with
+// k = pathHalf · √2, so x² + (x - k - rubber)² = dirt².
 export function infieldLayout({ base, rubber, dirt }) {
   const foot = 0.3048
-  const end = (rubber + Math.sqrt(2 * dirt ** 2 - rubber ** 2)) / 2
+  const pathHalf = 3 * foot
+  const crossing = (k) => {
+    const x = (k + rubber + Math.sqrt(2 * dirt ** 2 - (k + rubber) ** 2)) / 2
+    return Math.atan2(x - k - rubber, x)
+  }
   return {
-    angle: Math.atan2(end - rubber, end),
-    pathHalf: 3 * foot,
+    angle: crossing(0),
+    foulAngle: crossing(pathHalf * Math.SQRT2),
+    pathHalf,
     // Coordinates along the first and third base lines, starting at home.
     grassStart: 3 * foot,
     firstBaseInset: 2 * foot,
     grassEnd: base - 3 * foot,
   }
+}
+
+// The outer edge of the infield skin, counterclockwise from behind home.
+// The foul-side edge runs 3 ft outside each foul line from behind home,
+// past the bag, to the 95 ft arc. The arc closes the skin in the outfield.
+export function skinOutline(p, steps = 96) {
+  const { foulAngle, pathHalf } = infieldLayout(p)
+  const outline = [[0, -pathHalf * Math.SQRT2]]
+  for (let i = 0; i <= steps; i++) {
+    const a = foulAngle + (Math.PI - 2 * foulAngle) * i / steps
+    outline.push([p.dirt * Math.cos(a), p.rubber + p.dirt * Math.sin(a)])
+  }
+  return outline
 }
 
 // Use one outline for the turf paint, the ground opening and the detailed
@@ -294,30 +320,24 @@ function turfTextures(p) {
     c.fillRect((-100 * 256) / meterSize, (-30 * 256) / meterSize, (200 * 256) / meterSize, (200 * 256) / meterSize)
     c.restore()
   }
-  stampPattern(ctx, patterns.grass, 10, 0.85)
-  stampPattern(bctx, patterns.grassBump, 9, 0.55)
+  stampPattern(ctx, patterns.grass, 9, 0.95)
+  stampPattern(bctx, patterns.grassBump, 8, 0.68)
 
   const d = p.base / Math.SQRT2
-  const { angle, pathHalf, grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
-  const offset = pathHalf / Math.SQRT2
+  const { grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
 
+  const skin = skinOutline(p)
   function skinPath(c) {
     c.beginPath()
-    c.moveTo(0, -2 * offset)
-    c.lineTo(d + offset, d - offset)
-    // Return to the chalk at the bag.
-    c.lineTo(d, d)
-    c.arc(0, p.rubber, p.dirt, angle, Math.PI - angle)
-    c.lineTo(-d, d)
-    c.lineTo(-d - offset, d - offset)
+    for (const [x, y] of skin) c.lineTo(x, y)
     c.closePath()
   }
 
   function turfLipStroke(c, x, y, r, mode = 'map') {
     c.save()
-    patchPath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
-    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
-    c.lineWidth = mode === 'bump' ? 0.36 : 0.32
+    patchPath(c, x, y, r + (mode === 'bump' ? 0.10 : 0.09))
+    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.4)'
+    c.lineWidth = mode === 'bump' ? 0.2 : 0.18
     c.stroke()
     c.restore()
   }
@@ -349,14 +369,14 @@ function turfTextures(p) {
   for (const [c, fill] of [
     [ctx, dirt],
     [rctx, clayRough],
-    [bctx, 'rgb(122,122,122)'],
+    [bctx, 'rgb(128,128,128)'],
   ]) {
     skinPath(c)
     c.fillStyle = fill
     c.fill()
   }
 
-  // Detail strictly inside the infield skin: concentric rake arcs, moisture
+  // Detail strictly inside the infield skin: isotropic soil grit, moisture
   // variation, subtle worn basepaths, and ready-position infielder scuff spots.
   function decorateSkin(c, mode) {
     c.save()
@@ -365,22 +385,7 @@ function turfTextures(p) {
     if (mode === 'map') {
       stampPattern(c, patterns.skin, 12, 0.85)
     } else if (mode === 'bump') {
-      stampPattern(c, patterns.skinBump, 9, 0.55)
-    }
-
-    // Concentric drag-rake arcs centered on the rubber.
-    for (let r = 18; r < p.dirt + 0.5; r += 0.78) {
-      c.beginPath()
-      c.arc(0, p.rubber, r, 0.25, Math.PI - 0.25)
-      if (mode === 'map') {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(78, 44, 32, 0.085)' : 'rgba(238, 198, 148, 0.085)'
-      } else if (mode === 'rough') {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(204,204,204,0.22)' : 'rgba(244,244,244,0.22)'
-      } else {
-        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(84,84,84,0.34)' : 'rgba(176,176,176,0.34)'
-      }
-      c.lineWidth = 0.32
-      c.stroke()
+      stampPattern(c, patterns.skinBump, 8, 0.68)
     }
 
     // Moisture/loam blotches: damp darker clay is smoother, dry dusty patches rougher.
@@ -534,7 +539,7 @@ function turfTextures(p) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   fencePath(ctx)
-  ctx.strokeStyle = 'rgba(26, 48, 24, 0.52)'
+  ctx.strokeStyle = 'rgba(26, 48, 24, 0.4)'
   ctx.lineWidth = 9.6
   ctx.stroke()
   fencePath(ctx)
@@ -542,6 +547,11 @@ function turfTextures(p) {
   ctx.lineWidth = 9
   ctx.stroke()
   fencePath(ctx)
+  // Match aggregate scale in color and relief. CanvasPattern otherwise
+  // interprets a single grit texel as a full metre in field coordinates.
+  for (const pattern of [patterns.track, patterns.trackBump]) {
+    pattern.setTransform(new DOMMatrix().scale(.065))
+  }
   ctx.strokeStyle = patterns.track
   ctx.lineWidth = 8.9
   ctx.stroke()
@@ -920,6 +930,23 @@ export function parkSigns({ id, name, fence, heights, height }) {
   return signs
 }
 
+// Read the measured fence at each pole and straightaway center. Place
+// the numbers just inside the poles so the yellow uprights stay clear.
+export function distanceMarkers({ fence, heights, height }) {
+  const last = fence.length - 1
+  const middle = fence.reduce((best, p, i) => Math.abs(p[0]) < Math.abs(fence[best][0]) ? i : best, 0)
+  const inset = Math.min(9, Math.floor(last / 8))
+  return [[0, inset], [middle, middle], [last, last - inset]].map(([measure, at]) => {
+    const [x, y] = fence[at]
+    const [x0, y0] = fence[Math.max(0, at - 1)]
+    const [x1, y1] = fence[Math.min(last, at + 1)]
+    const yaw = Math.atan2(y1 - y0, x1 - x0)
+    const h = Math.min(1.25, (heights?.[at] ?? height) * .58)
+    const feet = Math.round(Math.hypot(...fence[measure]) / .3048)
+    return { x: x + .06 * Math.sin(yaw), y: y - .06 * Math.cos(yaw), yaw, h, feet }
+  })
+}
+
 function signTexture({ label, color, aspect }) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -934,23 +961,66 @@ function signTexture({ label, color, aspect }) {
   ctx.font = `bold ${Math.round(canvas.height * 0.82)}px sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  ctx.shadowColor = 'rgba(0, 9, 12, .85)'
+  ctx.shadowOffsetY = Math.max(2, .024 * canvas.height)
+  ctx.shadowBlur = 2
   ctx.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2, canvas.width - 48)
   return configureCanvasTexture(canvas, T.SRGBColorSpace)
 }
 
-export function park(parent, p) {
+export function nightGround(p) {
+  // Grass extends well beyond the playing surface, even under the seats.
+  // At night the bank lights stop at the seating rim. The dark ground
+  // outside is unlit, just above both existing grass planes.
+  const exterior = new T.Shape([
+    new T.Vector2(-500, -500), new T.Vector2(500, -500),
+    new T.Vector2(500, 500), new T.Vector2(-500, 500),
+  ])
+  exterior.holes.push(new T.Path(standOutline(p).map(([x, y]) => new T.Vector2(x, y))))
+  const surround = new T.Mesh(
+    new T.ShapeGeometry(exterior),
+    new T.MeshBasicMaterial({ color: '#060d12' }),
+  )
+  surround.name = 'night-ground'
+  surround.position.z = .045
+  surround.visible = false
+  return surround
+}
+
+export function park(parent, p, fraction) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
   outerGrain.repeat.set(90, 90)
+  // Leave the playing-surface footprint open so sunken dugout pits stay visible below z = 0.
+  const outerShape = new T.Shape([
+    new T.Vector2(-500, -500),
+    new T.Vector2(500, -500),
+    new T.Vector2(500, 500),
+    new T.Vector2(-500, 500),
+  ])
+  outerShape.holes.push(
+    new T.Path([
+      new T.Vector2(-99.5, -29.5),
+      new T.Vector2(-99.5, 169.5),
+      new T.Vector2(99.5, 169.5),
+      new T.Vector2(99.5, -29.5),
+    ]),
+  )
+  const outerGeometry = new T.ShapeGeometry(outerShape)
+  const outerUv = outerGeometry.getAttribute('uv')
+  for (let i = 0; i < outerUv.count; i++) {
+    outerUv.setXY(i, (outerUv.getX(i) + 500) / 1000, (outerUv.getY(i) + 500) / 1000)
+  }
   const outer = stdMesh(
     parent,
-    new T.PlaneGeometry(1000, 1000),
+    outerGeometry,
     { color: '#447b41', roughness: 0.94, metalness: 0.0, bumpMap: outerGrain, bumpScale: 0.14 },
     0,
     0,
     -0.06,
   )
   outer.receiveShadow = true
+  parent.add(nightGround(p))
   // Overlap broad hills behind the trees, keeping the centre-field dip low.
   const random = seededRandom(271)
   const shape = new T.Object3D()
@@ -965,13 +1035,16 @@ export function park(parent, p) {
     hills.setMatrixAt(i, shape.matrix)
     hills.setColorAt(i, new T.Color().setHSL(0.39, 0.2, 0.25 + random() * 0.08))
   }
+  hills.name = 'outer-hills'
   parent.add(hills)
 
-  // Two overlapping crowns per tree share one draw call.
+  // Irregular overlapping crowns share a draw call. Keep the outer
+  // clumps smaller so individual treetops break up the horizon.
+  const layers = 5
   const trees = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1),
-    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 320)
-  for (let i = 0; i < trees.count / 2; i++) {
-    const angle = i * Math.PI * 4 / trees.count
+    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 160 * layers)
+  for (let i = 0; i < trees.count / layers; i++) {
+    const angle = i * Math.PI * 2 * layers / trees.count
     const radius = 144 + random() * 12
     const width = 4 + random() * 3
     // Mature groves rise above the bleachers, tapering to 7–8 m behind the pitcher.
@@ -979,15 +1052,23 @@ export function park(parent, p) {
     const grove = 0.5 + 0.3 * Math.sin(13 * angle) + 0.2 * Math.cos(21 * angle)
     const height = T.MathUtils.lerp(7 + random(), 15 + 6 * grove + 5 * random(), clearance)
     const hue = 0.29 + random() * 0.14
-    for (let layer = 0; layer < 2; layer++) {
-      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.4 + layer * 0.34))
+    for (let layer = 0; layer < layers; layer++) {
+      const azimuth = Math.PI / 2 * layer + random() * .5
+      const reach = layer ? width * (.55 + .24 * random()) : 0
+      const size = layer ? .42 + random() * .31 : 1
+      shape.position.set(
+        radius * Math.sin(angle) + reach * Math.sin(azimuth),
+        radius * Math.cos(angle) + reach * Math.cos(azimuth),
+        height * (layer ? .44 + random() * .31 : .38),
+      )
       shape.rotation.z = random() * Math.PI
-      shape.scale.set(width - layer, width - layer, height * (0.41 - layer * 0.15))
+      shape.scale.set(width * size, width * size, height * .5 * size)
       shape.updateMatrix()
-      trees.setMatrixAt(2 * i + layer, shape.matrix)
-      trees.setColorAt(2 * i + layer, new T.Color().setHSL(hue, 0.44, 0.17 + layer * 0.06))
+      trees.setMatrixAt(layers * i + layer, shape.matrix)
+      trees.setColorAt(layers * i + layer, new T.Color().setHSL(hue, .44, .145 + random() * .109))
     }
   }
+  trees.name = 'outer-trees'
   parent.add(trees)
   const d = p.base / Math.SQRT2
   const bases = [
@@ -997,7 +1078,8 @@ export function park(parent, p) {
   ]
   playingSurface(parent, p, bases, grain)
   backstop(parent, p)
-  stands(parent, p)
+  buildDugouts(parent, p)
+  const updateCrowd = stands(parent, p, fraction)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
   const chalk = stdMesh(parent, markings(poles), {
@@ -1047,11 +1129,11 @@ export function park(parent, p) {
   }
   const rubber = stdMesh(
     parent,
-    new RoundedBoxGeometry(0.61, 0.15, 0.03, 1, 0.008),
+    new RoundedBoxGeometry(0.6096, 0.1524, 0.03, 1, 0.006),
     { color: '#ded6c7', bumpMap: rubberBump, bumpScale: 0.18, roughness: 0.72, metalness: 0.0 },
     0,
     p.rubber,
-    0.015,
+    0.254 - 0.012,
   )
   rubber.castShadow = rubber.receiveShadow = true
   for (const [x, y] of poles) {
@@ -1069,9 +1151,16 @@ export function park(parent, p) {
   const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
   fenceMesh.castShadow = fenceMesh.receiveShadow = true
   parent.add(fenceMesh)
+  for (const { x, y, yaw, h, feet } of distanceMarkers(p)) {
+    const map = signTexture({ label: String(feet), color: '#112e32', aspect: 2.25 })
+    const panel = stdMesh(parent, new T.PlaneGeometry(2.25 * h, h), { map, roughness: 1 }, x, y, .85 * h)
+    panel.rotation.set(Math.PI / 2, 0, yaw, 'ZYX')
+    panel.name = 'fence-distance'
+  }
   for (const sign of parkSigns(p)) {
     stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
   }
+  return updateCrowd
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends
@@ -1152,10 +1241,10 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   function patch(x, y, radius, maps) {
     const rim = dirtRim(x, y, radius)
     shape.holes.push(new T.Path(rim))
-    const geometry = new T.ShapeGeometry(new T.Shape(rim))
+    const geometry = y === p.mound && x === 0 ? moundMesh(p) : new T.ShapeGeometry(new T.Shape(rim))
     const uv = geometry.getAttribute('uv')
     for (let i = 0; i < uv.count; i++)
-      uv.setXY(i, 0.5 + (uv.getX(i) - x) / (2 * radius), 0.5 + (uv.getY(i) - y) / (2 * radius))
+      uv.setXY(i, 0.5 + (geometry.attributes.position.getX(i) - x) / (2 * radius), 0.5 + (geometry.attributes.position.getY(i) - y) / (2 * radius))
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
@@ -1184,6 +1273,10 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   patch(0, p.mound, p.moundRadius, dirtMaps('mound', p.moundRadius, p.rubber - p.mound))
   const scuffs = dirtMaps('base', p.cut)
   for (const [x, y] of bases) patch(x, y, p.cut, scuffs)
+  for (const dugout of dugoutSpecs(p)) {
+    if (!dugout) continue
+    shape.holes.push(new T.Path(dugout.pitCorners.map(([x, y]) => new T.Vector2(x, y))))
+  }
   const turfTex = turfTextures(p)
   const ground = stdMesh(
     parent,
@@ -1248,9 +1341,21 @@ export function foulGeometry(panels) {
       throw new Error('Invalid foul wall.')
     if (height === 0) {
       if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
-      const dx = (3 * (y - v)) / length,
-        dy = (3 * (u - x)) / length
-      face([x, y, roof], [u, v, roof], [u + dx, v + dy, roof], [x + dx, y + dy, roof], 0)
+      const dx = (PIT_DEEP * (y - v)) / length,
+        dy = (PIT_DEEP * (u - x)) / length
+      // Leave the centre stairs open above the players' heads. The
+      // two front corners still meet the recorded ends of the wall.
+      const a = 0.5 - gateHalfWidth(length) / length
+      const b = 1 - a
+      const depth = STAIR_HEADROOM / PIT_DEEP
+      const start = positions.length / 3
+      for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1], [a, 0], [a, depth], [b, depth], [b, 0]]) {
+        positions.push(x + (u - x) * s + dx * t, y + (v - y) * s + dy * t, roof)
+        uv.push(s, t)
+      }
+      geometry.addGroup(indices.length, 18, 0)
+      for (const k of [0, 4, 5, 0, 5, 3, 3, 5, 6, 3, 6, 2, 6, 7, 1, 6, 1, 2])
+        indices.push(start + k)
     } else {
       const pad = Math.min(height, 3.2)
       face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)
@@ -1405,7 +1510,7 @@ function backstop(parent, park) {
   })
   if (park.foulWalls) {
     const wall = new T.Mesh(foulGeometry(park.foulWalls), [
-      new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0 }),
+      new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0, side: T.DoubleSide }),
       padMat,
       new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
     ])

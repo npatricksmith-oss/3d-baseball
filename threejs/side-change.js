@@ -1,0 +1,454 @@
+import { Quaternion, Vector3 as V } from 'three'
+import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
+import { changeSteps, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
+import { restMotion } from './locomotion.js'
+import { profile } from './profiles.js'
+import { poseAt } from './tracks.js'
+import { coachBox, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
+import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
+
+export { moverMotion }
+
+// Deterministic half-inning side-change walk planner and poses (player-visuals.md §§10, 12, #263).
+// Walks outgoing fielders, runners, and base coaches into their dugouts while bringing
+// incoming fielders, coaches, and the leadoff hitter onto the field without ever duplicating
+// the leadoff hitter or catcher (or any other player switching between field and bat).
+export const SIDE_CHANGE_JOG_MPS = 4.8
+export const OUTFIELD_JOG_MPS = 6.2
+export const COACH_WALK_MPS = 2.6
+export const BATTER_WALK_MPS = 1.7
+export const TURN_PAUSE_S = 0.25
+export const SETTLE_LEAD_S = 0.4
+
+const HOME = new V(0, 0, 0)
+const MOUND = new V(0, 18.44, 0)
+
+function fieldingTeamOf(play) {
+  const f = play?.actors?.find((a) => a.fielding)
+  return f ? (f.id >> 8) & 1 : null
+}
+
+function battingTeamOf(play) {
+  if (play?.batter != null) return (play.batter >> 8) & 1
+  if (play?.pitch?.before?.top != null) return play.pitch.before.top ? 0 : 1
+  const ft = fieldingTeamOf(play)
+  return ft == null ? 0 : 1 - ft
+}
+
+export function isSideChange(prevPlay, nextPlay) {
+  if (!prevPlay || !nextPlay) return false
+  if (prevPlay.pitch?.lineScore?.final) return false
+  if (prevPlay.pitch?.before?.top != null && nextPlay.pitch?.before?.top != null) {
+    return prevPlay.pitch.before.top !== nextPlay.pitch.before.top
+  }
+  const prevF = fieldingTeamOf(prevPlay)
+  const nextF = fieldingTeamOf(nextPlay)
+  return prevF != null && nextF != null && prevF !== nextF
+}
+
+function doorwayPoint(dugout, field, offsetAlong) {
+  // Aim the line through the opening, allowing shoulder and glove
+  // clearance even when approaching at an angle from the outfield.
+  const { mid, out, awayAlong, door, length } = dugout
+  const delta = field.clone().sub(mid)
+  const depth = door.clone().sub(mid).dot(out)
+  const ratio = depth / Math.max(0.1, -delta.dot(out))
+  const half = Math.max(0, gateHalfWidth(length) - 0.88)
+  const drift = delta.dot(awayAlong) * ratio
+  const crossing = clamp((offsetAlong + drift) / (1 + ratio), -half, half)
+  const start = clamp(crossing * (1 + ratio) - drift, -half, half)
+  return door.clone().addScaledVector(awayAlong, start)
+}
+
+function travelTime(dist, speed) {
+  if (dist < 0.05) return 0
+  return dist / Math.max(0.5, speed)
+}
+
+// Match an outgoing actor to an incoming actor on the same club.
+// Uses playerId when present (league replays); falls back to slot matching in exhibitions.
+function matchesIncoming(outgoing, incoming) {
+  if (((outgoing.id >> 8) & 1) !== ((incoming.id >> 8) & 1)) return false
+  if (outgoing.playerId != null && incoming.playerId != null) {
+    return outgoing.playerId === incoming.playerId
+  }
+  return (outgoing.id & 127) === (incoming.id & 127)
+}
+
+// Compute the complete deterministic changeover schedule between two half-innings.
+export function sideChangePlan(prevPlay, nextPlay, park) {
+  if (!isSideChange(prevPlay, nextPlay)) return null
+  const specs = dugoutSpecs(park)
+  const base = park?.base ?? 27.432
+  const prevBatting = battingTeamOf(prevPlay)
+  const prevFielding = 1 - prevBatting
+  const nextBatting = battingTeamOf(nextPlay)
+  const nextFielding = 1 - nextBatting
+  const prevDur = prevPlay.duration ?? 0
+
+  const movers = []
+  const exitsByTeam = [[], []]
+
+  // 1. Outgoing fielders (prevFielding = nextBatting) jog off to their dugout.
+  for (const actor of prevPlay.actors ?? []) {
+    if (!actor.fielding) continue
+    const team = (actor.id >> 8) & 1
+    const dugout = specs[team]
+    if (!dugout) continue
+    const pos = actor.id & 127
+    const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
+    // Catcher heads toward the plate-near entrance; outfielders toward the far side of the door.
+    const spread = pos === 2 ? -2.2 : ((pos - 5) * 0.45)
+    const to = doorwayPoint(dugout, from, spread)
+    const dist = Math.hypot(to.x - from.x, to.y - from.y)
+    const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
+    const depart = 0.05 + (pos % 3) * 0.06
+    const route = stairRoute(from, to, dugout, speed, false)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+    const entry = {
+      key: `exit-f-${actor.id}-${actor.playerId ?? 'x'}`,
+      kind: 'exit-fielder',
+      actor,
+      team,
+      from,
+      to,
+      depart,
+      arrive,
+      route,
+      speed,
+      hideBeforeDepart: false,
+      stayAfterArrive: false,
+      finalFacing: dugout.faceHeading,
+      gloveArm: actor.throwingSide < 0 ? 1 : 0,
+    }
+    movers.push(entry)
+    exitsByTeam[team].push(entry)
+  }
+
+  // 2. Outgoing batter and stranded runners (prevBatting = nextFielding) head to their dugout.
+  for (const actor of prevPlay.actors ?? []) {
+    if (actor.fielding) continue
+    const team = (actor.id >> 8) & 1
+    const dugout = specs[team]
+    if (!dugout) continue
+    const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
+    const isBatter = actor.id === prevPlay.batter
+    const to = doorwayPoint(dugout, from, isBatter ? -1.8 : 0.6)
+    const dist = Math.hypot(to.x - from.x, to.y - from.y)
+    const speed = isBatter ? Math.max(2.6, Math.min(SIDE_CHANGE_JOG_MPS, dist / 4.2)) : Math.max(3.2, SIDE_CHANGE_JOG_MPS)
+    const depart = isBatter ? 0.08 : 0.14
+    const route = stairRoute(from, to, dugout, speed, false)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+    const entry = {
+      key: `exit-r-${actor.id}-${actor.playerId ?? 'x'}`,
+      kind: 'exit-runner',
+      actor,
+      team,
+      from,
+      to,
+      depart,
+      arrive,
+      route,
+      speed,
+      hideBeforeDepart: false,
+      stayAfterArrive: false,
+      finalFacing: dugout.faceHeading,
+      gloveArm: null,
+    }
+    movers.push(entry)
+    exitsByTeam[team].push(entry)
+  }
+
+  // 3. Outgoing base coaches (prevBatting) walk from their coach boxes back to their dugout.
+  const prevDugout = specs[prevBatting]
+  if (prevDugout) {
+    for (const [coachActor, box] of [
+      [thirdCoach(prevPlay), coachBox(base)],
+      [firstCoach(prevPlay), firstCoachBox(base)],
+    ]) {
+      const from = box.clone().setZ(0)
+      const to = doorwayPoint(prevDugout, from, coachActor.coachBase === 3 ? -1.2 : 1.2)
+      const dist = Math.hypot(to.x - from.x, to.y - from.y)
+      const speed = Math.max(COACH_WALK_MPS, dist / 8.0)
+      const depart = 0.05
+      const route = stairRoute(from, to, prevDugout, speed, false)
+      const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+      movers.push({
+        key: `exit-c-${coachActor.id}`,
+        kind: 'exit-coach',
+        actor: coachActor,
+        team: prevBatting,
+        from,
+        to,
+        depart,
+        arrive,
+        route,
+        speed,
+        hideBeforeDepart: false,
+        stayAfterArrive: false,
+        finalFacing: prevDugout.faceHeading,
+        gloveArm: null,
+      })
+    }
+  }
+
+  // 4. Incoming fielders (nextFielding = prevBatting) jog from their dugout to nextPlay spots.
+  // Never duplicate the incoming catcher (or any other fielder) who was just batting or on base.
+  const nextFieldDugout = specs[nextFielding]
+  const prevBatExits = exitsByTeam[nextFielding]
+  const latestPrevBatExit = prevBatExits.reduce((max, e) => Math.max(max, e.arrive), 0)
+
+  for (const actor of nextPlay.actors ?? []) {
+    if (!actor.fielding || !nextFieldDugout) continue
+    const pos = actor.id & 127
+    const isCatcher = pos === 2
+    const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
+    const to = new V(...actor.track[0][1]).setZ(0)
+    const from = doorwayPoint(nextFieldDugout, to, spread)
+    const dist = Math.hypot(to.x - from.x, to.y - from.y)
+    const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
+
+    // Wait until any matching outgoing batter/runner reaches the dugout first.
+    const matched = prevBatExits.find((e) => matchesIncoming(e.actor, actor))
+    let waitUntil = 0.35 + (pos % 4) * 0.1
+    if (matched) {
+      waitUntil = Math.max(waitUntil, matched.arrive + TURN_PAUSE_S)
+    } else if (isCatcher && actor.playerId == null && latestPrevBatExit > 0) {
+      // Without playerId (exhibitions), wait for the outgoing batter/runners to clear
+      // the home-plate path and dugout so the catcher can never overlap or duplicate.
+      waitUntil = Math.max(waitUntil, latestPrevBatExit + TURN_PAUSE_S)
+    }
+    const depart = waitUntil
+    const route = stairRoute(from, to, nextFieldDugout, speed, true)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+    const finalFacing = angle(HOME.clone().sub(to))
+    movers.push({
+      key: `enter-f-${actor.id}-${actor.playerId ?? 'x'}`,
+      kind: 'enter-fielder',
+      actor,
+      team: nextFielding,
+      from,
+      to,
+      depart,
+      arrive,
+      route,
+      speed,
+      hideBeforeDepart: true,
+      stayAfterArrive: true,
+      finalFacing,
+      gloveArm: actor.throwingSide < 0 ? 1 : 0,
+    })
+  }
+
+  // 5. Incoming base coaches (nextBatting) walk from their dugout out to the 1B and 3B boxes.
+  const nextBatDugout = specs[nextBatting]
+  if (nextBatDugout) {
+    for (const [coachActor, box] of [
+      [thirdCoach(nextPlay), coachBox(base)],
+      [firstCoach(nextPlay), firstCoachBox(base)],
+    ]) {
+      const to = box.clone().setZ(0)
+      const from = doorwayPoint(nextBatDugout, to, coachActor.coachBase === 3 ? -0.8 : 1.0)
+      const dist = Math.hypot(to.x - from.x, to.y - from.y)
+      const speed = Math.max(COACH_WALK_MPS, dist / 8.0)
+      const depart = 0.65
+      const route = stairRoute(from, to, nextBatDugout, speed, true)
+      const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+      const finalFacing = coachActor.coachBase === 3 ? 2.24 : angle(HOME.clone().sub(to))
+      movers.push({
+        key: `enter-c-${coachActor.id}`,
+        kind: 'enter-coach',
+        actor: coachActor,
+        team: nextBatting,
+        from,
+        to,
+        depart,
+        arrive,
+        route,
+        speed,
+        hideBeforeDepart: true,
+        stayAfterArrive: true,
+        finalFacing,
+        gloveArm: null,
+      })
+    }
+  }
+
+  // 6. Incoming leadoff hitter (nextPlay.batter): appears at the on-deck circle and walks
+  // to the plate 0.25 s AFTER both he (if he was fielding) AND the outgoing catcher enter
+  // the dugout (player-visuals.md §10, BbDirector.cpp:3080-3094).
+  const nextBatter = nextPlay.actors?.find((a) => !a.fielding && a.id === nextPlay.batter)
+  let walkUpAt = TURN_PAUSE_S
+  if (nextBatter) {
+    const prevFieldExits = exitsByTeam[nextBatting]
+    const outgoingCatcher = prevFieldExits.find((e) => (e.actor.id & 127) === 2)
+    const matchingFielder = prevFieldExits.find((e) => matchesIncoming(e.actor, nextBatter))
+    if (outgoingCatcher) walkUpAt = Math.max(walkUpAt, outgoingCatcher.arrive + TURN_PAUSE_S)
+    if (matchingFielder) walkUpAt = Math.max(walkUpAt, matchingFielder.arrive + TURN_PAUSE_S)
+
+    const from = onDeckCircle(nextBatting, park)
+    const to = new V(...nextBatter.track[0][1]).setZ(0)
+    const dist = Math.hypot(to.x - from.x, to.y - from.y)
+    const depart = walkUpAt
+    const arrive = depart + travelTime(dist, BATTER_WALK_MPS)
+    const finalFacing = angle(MOUND.clone().sub(to))
+    movers.push({
+      key: `enter-b-${nextBatter.id}-${nextBatter.playerId ?? 'x'}`,
+      kind: 'enter-batter',
+      actor: nextBatter,
+      team: nextBatting,
+      from,
+      to,
+      depart,
+      arrive,
+      speed: BATTER_WALK_MPS,
+      hideBeforeDepart: true,
+      stayAfterArrive: true,
+      finalFacing,
+      gloveArm: null,
+      carryBat: true,
+    })
+  }
+
+  const duration = Math.max(
+    6.0,
+    ...movers.map((m) => m.arrive + (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15)),
+  )
+
+  return {
+    duration,
+    walkUpAt,
+    prevBatting,
+    prevFielding,
+    nextBatting,
+    nextFielding,
+    specs,
+    base,
+    movers,
+  }
+}
+
+// Compute the active field movers and bench-exclusion sets at side-change time `changeT`.
+export function sideChangeState(plan, changeT) {
+  if (!plan) return null
+  const t = clamp(changeT, 0, plan.duration)
+  const active = []
+  const onFieldIds = new Set()
+  const onFieldPlayerIds = new Set()
+  const fieldingTeams = new Set()
+
+  for (const m of plan.movers) {
+    if (m.hideBeforeDepart && t < m.depart) continue
+    if (!m.stayAfterArrive && t >= m.arrive) continue
+    active.push(m)
+    if (m.kind !== 'exit-coach' && m.kind !== 'enter-coach') {
+      onFieldIds.add(m.actor.id)
+      if (m.actor.playerId != null) onFieldPlayerIds.add(m.actor.playerId)
+      if (m.kind === 'exit-fielder' || m.kind === 'enter-fielder') {
+        fieldingTeams.add(m.team)
+      }
+    }
+  }
+
+  return {
+    t,
+    active,
+    benchOptions: {
+      onFieldIds,
+      onFieldPlayerIds,
+      fieldingTeams,
+    },
+  }
+}
+
+// A step is shared by feet, belt, rib cage and hands. Keep the bat
+// attached to the actual hand even when the player stops and pivots.
+export function sideChangePose(mover, changeT, plan) {
+  const { actor, gloveArm, carryBat } = mover
+  const style = profile(actor)
+  const { stature, build } = style
+  const motion = moverMotion(mover, changeT)
+  const { position, heading, drive, course, yaw } = motion
+  const { solve, cycle, run, travel, balance, pivot, weights } =
+    changeSteps(mover, changeT, motion, style, plan?.specs)
+  const rest = restMotion(actor.playerId ?? actor.id, changeT)
+  const sway = weights.idle * (1 - pivot) * rest.shift
+  const floorZ = dugoutFloorZ(position, plan?.specs ?? [])
+  // Teammates share the route clock but carry the glove differently.
+  // The legs finish the stop first. A short, damped swing brings the
+  // hands inside the elbows before they fall back beside the thighs.
+  const signature = Math.sin(2.4 * (actor.playerId ?? actor.id))
+  const elapsed = changeT - mover.arrive
+  const gather = ease(elapsed, -0.19, 0.26) * (1 - ease(elapsed, 0.26, 0.83))
+  const settle = ease(elapsed, -0.2, 0.09) * (1 - ease(elapsed, 0.09, 0.53))
+  const scan = ease(changeT - mover.depart, 0.16, 1.3) * (1 - ease(elapsed, -0.67, -0.19))
+  const hipPitch = (0.035 + 0.079 * run) * travel + 0.071 * drive
+  const hips = heading - (0.081 + 0.037 * run) * Math.sin(cycle + 0.34) * travel + 0.045 * sway
+  const wind = yaw * (ease(changeT - mover.arrive, -0.13, TURN_TIME - 0.08) -
+    ease(changeT - mover.arrive, 0, TURN_TIME))
+  const chest = heading + 0.59 * wind + (0.1 + 0.064 * run + 0.025 * signature) * Math.sin(cycle + 0.06) * travel - 0.06 * sway
+  const head = course + yaw * ease(elapsed, -0.24, TURN_TIME - 0.14) +
+    0.12 * signature * scan + 0.034 * Math.sin(cycle - 0.18) * travel
+  const lift = (0.018 - 0.046 * run) * Math.cos(2 * cycle) * travel
+  const height = 0.928 - 0.019 * run + lift - 0.039 * Math.abs(drive) - 0.029 * pivot - 0.019 * settle
+  const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + stature * height)
+  const lean = 0.031 + 0.066 * run + 0.054 * weights.sprint + 0.141 * drive + 0.016 * settle
+  const neck = point(pelvis, heading, 0.025 * balance - 0.016 * sway, lean,
+    Math.sqrt((0.52 * stature) ** 2 - lean ** 2) + 0.007 * rest.breath * weights.idle)
+  const legs = solve(pelvis, hips)
+  const arms = [-1, 1].map((side) => {
+    const mitt = gloveArm === (side > 0 ? 1 : 0)
+    const pump = run * (0.73 + 0.27 * weights.sprint)
+    const load = mitt ? 0.74 + 0.08 * signature : 1
+    const lift = mitt ? -0.024 + 0.018 * run : 0
+    const shoulder = point(neck, chest, side * 0.197 * build, 0,
+      -0.019 - side * 0.018 * balance + lift + 0.014 * gather)
+    const aim = (x, y, z) => point(shoulder, heading, side * x, y, z)
+    // The forearm trails the upper arm. The elbow opens behind the
+    // hip and flexes in front. The loaded wrist follows a shorter arc.
+    const swing = -side * Math.sin(cycle - 0.12) * travel
+    const wrist = -side * Math.sin(cycle - (mitt ? 0.49 : 0.34)) * travel
+    const upper = -0.12 - 0.24 * pump + (0.29 + 0.39 * pump) * swing * load
+    const lower = 0.22 + (mitt ? 0.93 : 1.12) * pump + (0.28 + 0.69 * pump) * wrist * load
+    const rear = Math.max(0, -wrist)
+    const reach = 0.323 * stature
+    const clearance = (mitt ? 0.139 : 0.079) + 0.015 * signature
+    let hand = aim(clearance - 0.056 * pump * wrist + 0.022 * rear + 0.046 * pivot,
+      reach * (Math.sin(upper) + Math.sin(lower)),
+      -reach * (Math.cos(upper) + Math.cos(lower)))
+    if (!carryBat && gloveArm != null) {
+      hand.lerp(aim(mitt ? -0.093 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
+    }
+    let open = 0.43 - 0.14 * pump + 0.09 * wrist
+    if (carryBat && side > 0) {
+      hand = aim(0.1, 0.16 + 0.12 * wrist, -0.44 * stature)
+      open = 0.06
+    }
+    const pole = point(new V(), heading, side * (0.28 + 0.23 * gather), -0.81, -0.38)
+    const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
+    return { shoulder, hand, elbow, open, roll: carryBat ? 0 : 0.15 * wrist - 0.12 * gather }
+  })
+  const pose = {
+    mirror: 1, gloveArm, glove: gloveArm != null ? {
+      close: 0.28 + 0.21 * gather,
+      roll: 0.31 + 0.12 * Math.sin(cycle - 0.61) * travel + 0.26 * gather,
+      hinge: 0.14 + 0.18 * gather,
+    } : null,
+    hips, hipPitch, chest, head, look: -0.034 - 0.083 * (1 - scan) * travel + 0.014 * balance + 0.045 * gather, pelvis, neck, arms, legs,
+  }
+
+  if (carryBat) {
+    const hand = pose.arms[1].hand
+    const swing = Math.sin(cycle - 0.35) * 0.14 * travel
+    const dir = forward(hips)
+      .clone()
+      .multiplyScalar(Math.cos(0.45 + swing))
+      .add(new V(0, 0, -Math.sin(0.45 + swing)))
+      .normalize()
+    const knob = hand.clone().addScaledVector(dir, -0.16)
+    const rotation = new Quaternion().setFromUnitVectors(new V(1, 0, 0), dir)
+    pose.carriedBat = { position: knob, rotation }
+  }
+
+  return pose
+}

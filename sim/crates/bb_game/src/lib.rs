@@ -7,6 +7,7 @@ pub mod eventlog;
 pub mod game;
 pub mod live;
 pub mod manager;
+pub mod orders;
 pub mod pa;
 pub mod park;
 pub mod play;

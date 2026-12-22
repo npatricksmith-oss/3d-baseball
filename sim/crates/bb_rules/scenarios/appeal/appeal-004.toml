@@ -1,0 +1,64 @@
+id = "appeal-004"
+title = "Runner from first skips second, returns to touch second before the appeal, and is safe"
+rules = ["OBR 5.09(c)(2)", "rules-spec 5.6"]
+milestone = "M4"
+tags = ["appeal", "missed-base", "correction"]
+[initial]
+inning = 2
+outs = 0
+bases = { first = "A.1" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 2.0
+what = "Ground"
+pos = [15.0, 75.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.2
+agent = "A.1"
+base = 3
+expect_no_events = [{ event = "RulesWarning" }]
+[[step]]
+fact = "BaseLeft"
+t = 4.4
+agent = "A.1"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 5.4
+agent = "A.1"
+base = 2
+expect_no_events = [{ event = "RulesWarning" }]
+[[step]]
+fact = "GloveSecured"
+t = 5.5
+fielder = "H.RF"
+pos = [25.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 6.2
+agent = "H.2B"
+base = 2
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 7.0
+[expect]
+outs = 0
+score = [0, 0]
+bases = { first = "A.4", second = "A.1" }
+play = "Dead"

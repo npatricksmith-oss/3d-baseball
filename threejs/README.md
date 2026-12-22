@@ -51,25 +51,64 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
     disappears when Broadcast cuts away from the pitch. Pickoffs go straight
     to the base camera.
-  - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
+    A faint white strike-zone border sits over the midpoint of home plate
+    during the pitcher/batter confrontation in **Broadcast** only (hidden in
+    all other cameras, after contact, and behind the between-innings card). It
+    uses a fixed regulation size that does not vary with batter height: 17 in
+    wide (home plate, MLB Official Baseball Rules) and 19.98–39.59 in high
+    (27%–53.5% of a standard 6'2" batter, 2026 MLB ABS ratios). Toggle it with
+    the **Zone** button next to the Camera menu or the **Z** key.
+    A baseball-sized circle marks where each pitch crossed the plate, on the
+    same plane as the border. It is red for a strike and blue for a ball, by
+    the umpire's call, so a swing, a foul or a ball in play is red wherever it
+    was. It stays up until the pitcher starts his motion to the same hitter's
+    next pitch. A pitch hit or stopped in front of the plate is
+    marked where its line would have crossed. **Zone** and **Z** hide it too
+    (`pitch-marker.js`).
+  - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
-  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
+  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
 
 The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
 
+The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
+smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
+(3 in Birds-eye) so it does not disappear. The glint fades out as the ball
+grows and is never wider than a ball of 2 pixels or more. In flight the
+ball leaves a short white trail: ball-wide at the ball, narrowing and
+fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
+shows it after contact and on throws. Stands and Birds-eye also show it on
+the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
+
+## Score box
+
+The box at the top left follows the same broadcast picture (`scoreboard.js`):
+a title strip, the badge, each club on its color with its runs, the inning
+between a top and a bottom arrow, the count, the bases, two outs and the
+pitcher's pitch count. Red marks the live half inning, the outs and the
+occupied bases. A white dot follows a runner once he leaves his base. The
+pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
+shows a dash in a recording that starts partway through a game. The box keeps
+one size whatever the clubs are called: a name too long for its cell is set
+smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
+play and the weather are in the line under the picture. The pitch speed is
+beside the named moments, or in that line on a narrow screen.
+
 ## Weather
 
-In an inning or whole game, the row under the score shows temperature and
-mean wind. Read left and right from home plate in every camera. “In from
+Choose **Day** or **Night** beside the camera. This changes the sky, shadows and stadium lights immediately, even when paused. The moving clouds follow replay time. Weather and ball flight stay the same.
+
+In an inning or whole game, the line under the picture shows temperature and
+mean wind after the matchup and the last play. Read left and right from home plate in every camera. “In from
 right” means the wind blows from right field toward home. The row adds
 rain when present and elevation at 3,000 feet or higher.
 
@@ -112,13 +151,15 @@ exports the default replay again.
 
 Each club's park also shows its own city beyond the outfield, built from
 simple shapes in `skyline.js` from the [city notes](../docs/research/city-skylines/README.md).
-The viewer picks it from the exhibition's park number (`--park`). League Hub
-games are still drawn in the exhibition's park and city until each club's own
-park is drawn (#266). Cedar Hollow and older recordings have none.
-The city is drawn first through a long lens that matches the camera, then
-the park over it. Seen from behind home, no landmark goes behind the score
-box at the owner's usual window sizes; `node --test skyline.test.js` checks
-that for every city. See [City skylines](../docs/park-visuals.md#city-skylines).
+Loading a recording rebuilds the field, stands, distance markers and skyline
+for the recorded home club. Returning from League Hub restores the exhibition
+park and paused frame. Hover over the seed or matchup to see the park name.
+Cedar Hollow and older recordings have no city.
+Seen from behind home at eye level, no landmark goes behind
+the score box at the owner's usual window sizes; `node --test skyline.test.js`
+checks that for every city from a fixed low camera behind the catcher. The
+Action cam now tilts down at the infield during the pitch, so it shows little
+or none of the city until it follows a ball into the outfield. See [City skylines](../docs/park-visuals.md#city-skylines).
 
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.
@@ -173,12 +214,22 @@ Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays
 there through the call. He draws one knee underneath him and plants a cleat
 on the bag before lifting his hand. The first baseman brings the closed mitt down
-from the bag side of the runner’s elbow. Select **Tag** to see the
-leather meet his arm. The same batter faces the next pitch.
+onto the jersey sleeve of the runner’s reaching arm, from above and the
+bag side. The mitt lies across the arm the same way on every tag, web
+down, wherever the first baseman’s shoulder is: only his wrist turns to
+suit. How far off the arm the pocket stops follows the runner’s build.
+Select **Tag** to see the leather meet his arm. The same batter faces
+the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
-Before release the catcher shifts his weight over planted feet and sets
+In his crouch the catcher leans his chest forward over his knees, about
+21 degrees from upright, with his heels a little off the dirt. While the
+pitcher gets ready he re-sets his feet: two to five short steps of 3 to
+7 cm, one foot at a time, each lifting the shoe about 3 cm. Each pitch
+has its own steps, and the same pitch always shows the same ones. The
+feet stop 1.27 s before release, before the pitcher lifts his leg.
+Then he shifts his weight over planted feet and sets
 his mitt. Replays omit the called location, so the viewer estimates a
 target near the zone from where the pitch arrives. Catchers vary in
 crouch depth, foot spacing and how high they draw back the throwing
@@ -199,6 +250,13 @@ including on a rundown. On a long tag the fielder steps toward the
 runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
 inning 1, pitch 17 (index 16).
 
+For steals of second or third the viewer recognizes the final glide in
+the recorded route. The export gives its end point and time without a
+slide style, so the runner goes feet first. His heel stops on the recorded
+touch or earlier out. For a single tag with no return throw, the receiver
+sets up alongside the slide, sweeps the closed glove onto the leading
+shin and steps clear. A dive back on a pickoff keeps its own motion.
+
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
 the ball rolls across the line.
@@ -213,6 +271,25 @@ when the pitch counts as a swinging strike.
 Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
+
+## Tuning player motion
+
+Edit `motionConfig` in [kinetics.js](./kinetics.js) and reload the viewer.
+Watch a throw at ¼× speed, then step backward through release to see the
+same hand and foot positions on each pass.
+
+| Setting | Default | Effect |
+| --- | ---: | --- |
+| `stiffness` | 100 | Higher values bring the hands toward the next pose faster. |
+| `damping` | 20 | Controls how quickly the spring settles. Critical damping is twice the square root of stiffness. |
+| `phaseLagMs` | 60 | Sets the timing between the belt and upper body. Short steps compress the delay. The hand still meets the recorded release. |
+| `leanFactor` | 1 | Scales the extra lean into a start, cut or pitching stride. Zero keeps the underlying stance and running lean. |
+
+The viewer samples a spring from replay time and uses smoothstep to finish
+at each fixed deadline. The wrist and shoulder turn along quaternion arcs.
+In open running, the distance covered between footfalls drives stride
+progress. Over a bag or into a stop, the planned landing takes priority.
+The legs bend to reach the planted studs as the hips turn above them.
 
 ## Swing and first steps
 
@@ -266,6 +343,16 @@ On a restart, the runner leaves room
 for the swinging toes to pass the supporting cleat. A supporting foot beside
 the bag stays on the dirt.
 
+A force out can end the recorded route a step or two short of first.
+The viewer continues from the last recorded speed. In a close race the
+hitter runs through first before easing off. With time to spare he
+shortens his steps sooner and veers into foul ground. His arms settle
+after his hips slow. The extension leaves the call and replay unchanged.
+On a set catch the first baseman holds the bag through the force,
+lets the glove give and steps off toward his planted foot. He looks
+back toward the mound before his chest turns. A carry or relay follows
+the next recorded play instead.
+
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
 load and the hips counter the shoulders. Cadence, arm drive and lean
@@ -295,6 +382,21 @@ clear of the dirt from the print it leaves to the print it lands on, so a
 runner taking his lead lifts each foot through the shuffle. Use **Lead
 runner** at ¼× on any pitch with a man on first. The
 [motion notes](./MOTION-REFERENCES.md#feet-on-the-ground) list the footage.
+
+A runner on base holds his lead in a low, wide stance with his chest to
+the infield, his arms hanging in front of his thighs and his eyes on the
+pitcher. Each base has its own look: lowest and square from first, taller
+and turned toward home from second, turned partly down the line from
+third. From second he first looks over his shoulder for the shortstop. As
+the pitch is thrown he side-steps toward the next base without bouncing or
+crossing his feet, and his front foot lands as the pitch arrives. On a
+taken pitch he side-steps back and never turns his back to the infield. On
+a hit he crosses over and runs only once the ball is off the bat. A runner
+who stops between two bases to watch a fly ball waits with his feet apart
+and knees bent, turned toward the ball. Use **Lead runner** at ¼× on any
+pitch with men on base. The
+[motion notes](./MOTION-REFERENCES.md#leading-off-and-moving-on-the-pitch)
+give the owner's brief and list what the simulation does not record yet.
 
 The recording decides how fast a player moves. Runners there gain speed
 over about three seconds, but stop dead on a base, and fielders do not
@@ -357,26 +459,121 @@ slot when a hitter becomes a runner.
 Look for the glance down, shift onto the back leg, tapping front heel
 and changing rear elbow. The barrel rolls around the hands in two axes.
 Compare the hands on 31 with the compact waggle on 7.
+The hitter stays almost still while he waits (Nathan, 2026-12-21): before
+the load his shoulders and hands move less than 4 cm, and the barrel moves
+less than 16 cm at a slow rhythm. `WAGGLE` and `SLOW` in `swing.js` set
+the size and speed. `motion.test.js` checks every setup in the reel.
 The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
 ### Close-up rendering
 
-Eight skin maps and facial shape controls vary the jaws, noses, brows,
-complexions and facial hair. Hair stays visible when the camera switches
-to a simpler face during a pitch. A soft tint under the curved bill keeps the eyes
-readable even when the camera switches to a wide shot. Helmet highlights
-are sharper than the highlights on cloth. Try **Batter close-up** on plays
-9, 31 and 33, then reverse the slider to compare the same players again.
+Try **Broadcast** during the windup, then **Action cam** as a hitter leaves
+the box. Pause and scrub backward to see the belt turn ahead of the shoulders
+and the sleeves follow the throwing arm. Face and hand detail follow camera
+size, so pausing alone no longer changes them. The detailed rig shows eyes
+and brows at 128 pixels per metre and individual fingers at 190. Wide views
+keep the simpler field mesh.
 
-The two uniforms have contoured sleeves, folds gathered above the belt,
-piping that follows those folds and outlined numbers on the back. Build,
-sleeve length and sock height follow the same player through a play.
+The 53-joint model keeps eight faces. A league player's height and
+frame width vary independently of the face. Chest depth, waist, hips and
+limb sizes can also vary. A league player keeps these proportions by player ID across roles.
+Without an ID, the viewer uses the team, role and roster slot. See the
+[player study](./PLAYER-STUDY.md#player-builds) for individual overrides.
+
+The jersey and trousers share
+a tiled knit with colour, normal, roughness and occlusion maps. The knit
+follows the cloth as it bends around the shoulders and belt. Equipment has
+its own finish, with softer highlights on leather than on the helmet.
+
+Fielders shift their weight while waiting and settle before contact. During
+a run, the chest follows the hips through each stride and dips during braking.
+A hitter walking back after overrunning first can briefly support his weight
+on both shoes. The viewer blends idle, walk, jog and sprint by speed on the
+replay clock. The original recorded path and event times still determine
+where the player goes and when the bat, ball and glove meet.
+
+On a fly ball, look for the glove rising before the ball arrives. Watch
+an outfielder set his feet to throw. His rear heel rises as the lead leg
+braces. The belt turns first, the chest follows and the hand comes through
+last. The glove arm draws in and drops as the back foot comes through. Compare a jog on ball four with the longer arm drive on
+a hit and the heel-to-toe walk back after running through first.
+
+Pause after a clean pickup and follow the hands as the player rises.
+He turns toward his target while drawing the ball in. The fingers wrap
+around the ball inside the glove before the arms separate. The rear leg
+swings farther back on a planted outfield return.
+
+Between innings, watch the glove travel in a shorter arc than the bare
+hand. The feet stop first, then the glove swings in toward the belt and
+drops back to the hip. The [player study](./PLAYER-STUDY.md) shows how
+eight videos informed the arm swing, posture and uniform details.
 
 The [gameplay study](./MOTION-REFERENCES.md) includes the requested
 MLB The Show 26 footage, timestamps and notes on how the movements
 informed the viewer. See [model credits](./ASSETS.md) for source files,
 changes and licenses. The poses, uniforms and equipment are original.
+
+## Umpires
+
+Four umpires work the field (`umpires.js`): the plate umpire behind the catcher
+(shifted into the slot on the batter's side) and three base umpires down the
+first- and third-base lines and behind second base. With runners on first or
+second, the second-base umpire moves inside the working area behind the mound.
+All four wear pale blue short-sleeve shirts (with no back numbers or team
+crests), charcoal slacks, black caps and black shoes; the plate umpire also
+wears a wire face mask and twin black ball bags at his hips.
+
+As the pitch is thrown, all four drop into a hands-on-knees set stance (lower
+behind the plate). Once the ball is hit or a play develops on the bases, they
+step smoothly to a clean angle—clearing behind home on plays at the plate,
+stepping inside fair territory on throws to first, settling in front of second
+and third—turn to watch the ball, and face the play they call.
+
+Signals come directly from the recorded play and stay seek-safe in either
+direction: **strike** (called or swinging, with a punch-up on strike three;
+balls have no signal), **foul** (both arms raised overhead by the line or plate
+umpire), **fair near the line** (within 4° of either foul line when decided
+under OBR, pointing the infield-side arm toward fair ground), **out** (fist
+punched forward by the base umpire or the umpire nearest a caught fly), and
+**safe** (both arms swept out flat horizontally on close plays at the bases and
+pickoffs, starting at the exact instant a runner reaches home plate). Active
+calls also show in the replay status bar.
+
+## Dugouts, benches and side changes
+
+Both sunken dugouts (`dugouts.js`, home on the first-base side and visitors on
+the third-base side) follow each park's recorded foul-wall openings with steps,
+rear and end walls, roof fascia, protective rails and wooden benches. Each side
+seats its lineup players whenever they are not on the field or walking off it,
+plus four reserves wearing numbers unused by the starters, and a manager
+standing at the plate-near end under the roof. Dugout figures wear team caps
+and bare hands and cast no shadows under the roof.
+
+Both benches turn their heads to follow the live ball and react smoothly once a
+play's outcome unfolds (without spoiling it early): leaning forward during balls
+in play, sitting up or standing to cheer and clap on hits, home runs, runs
+scored, strikeouts and big defensive outs, and slumping when a play goes against
+them. Both the first-base and third-base coaches stand in their boxes on the
+batting side.
+
+Between half-innings (`side-change.js`), players and both base coaches walk or
+jog off and onto the field on the replay clock (starting behind the five-second
+line-score card and inspectable with the **Change sides** cue). The leadoff
+hitter waits in the dugout until a quarter-second after both his own fielding
+figure and the outgoing catcher reach the dugout before walking from the on-deck
+circle with his bat, and any incoming fielder (including the incoming catcher)
+who was batting or on base waits until his exit clears the dugout first—so no
+player is ever duplicated across the field or benches.
+
+During **Change sides**, watch a fielder slow to take the dugout steps.
+The roof and rail leave the middle stairway open. Players approach that
+opening from different angles, slowing to a walk before the first step.
+The change can take longer because the stairs have their own pace.
+`change-steps.js` computes distance from the speed curve and plans the
+footprints along that route. Each leg bends to reach its footprint, with
+the heel and toe checked against the treads. Once at his position, the
+fielder looks toward home and steps around to face it.
 
 ## Replay boundaries
 
@@ -451,6 +648,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- `umpires.test.js` checks all four umpires' near/far rigs, batter-slot and
+  base-occupancy mechanics, near-line fair ball geometry (within 4° vs routine
+  hits and caught flies), exact-instant safe calls at home plate, zero missed
+  or extra fielding outs across real simulated games, and lower-body anatomical
+  joint limits across standing, set crouch, movement and all five signal poses.
+- `locomotion.test.js` compares poses at shared times across 30, 60 and
+  120 Hz and on reverse seeks. It checks speed, planted studs and stairs
+  across every change of sides in the exported reel.
+- `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
+  Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
+  rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,
+  roof clearance and anatomical leg joints, the first-base coach, and dense
+  change-of-sides sweeps verifying coaches walk and neither the leadoff hitter
+  nor catcher (nor any `playerId`) is ever duplicated across the field or bench.
 - `recorded.test.js` scans the reels and an inning for the actions it checks.
   For example, it tests each short force at first and each full diving stop.
   It uses the recorded touch and catch times, and reports missing examples.
@@ -481,7 +692,16 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   cleat must stay on the bag through the recovery, sampled at 120 Hz.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
-  and sleeve every millisecond.
+  and sleeve every millisecond. A second test puts each of the eight exhibition
+  frames on each of those dives, with and without an elbow guard, and
+  the mitt on each of the first baseman’s hands: the leather must be on
+  the arm at the tag and clear of it in each of the 12 ms before.
+- `lead.test.js` finds every runner who holds a lead in whole games 1–3
+  and checks his stance at each base, where he looks, the level side
+  shuffle and the front foot landing as the pitch arrives, the return
+  after a taken pitch with his chest to the infield, the turn up the line
+  only after the ball is hit, and the waiting stance of a runner who stops
+  between two bases.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
@@ -602,3 +822,14 @@ simulator’s playing surface.
 
 The round cuts at first and third stop at the chalk. Home plate keeps its
 full dirt circle. These visual changes leave the simulator’s surface calculations unchanged.
+
+### Stadium sound
+
+Press Play to hear the crowd. Use Mute or the volume slider to adjust
+sound. The stands and crowd volume respond together to play on the field.
+
+Bat, mitt, glove, bounce, wall and slide sounds work without downloads.
+For recordings, choose **Sound kit**, then select the local `sfx` folder
+with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
+`glove`. The number on the button counts loaded groups. Files stay in
+the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

@@ -53,13 +53,59 @@ const stances = [
   },
 ]
 
+function playerIndex(actor) {
+  const team = (actor.id >> 8) & 1
+  return actor.playerId ?? ((actor.id & 127) + 5 * team + (actor.fielding ? 3 : 0))
+}
+
+// Mix the ID before taking either dimension. Neighbouring player IDs
+// (and IDs eight apart with the same face) need unrelated silhouettes.
+// Keep joint lengths and shoulder widths inside the fitted rig's range.
+function frameRatio(value, id, fallback, salt, low, high) {
+  if (Number.isFinite(value)) return Math.max(low, Math.min(high, value))
+  if (id == null) return fallback
+  let bits = Math.imul(id ^ salt, 0x9e3779b1)
+  bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b) >>> 0
+  return low + (high - low) * (bits / 0x100000000)
+}
+
 export function profile(actor) {
+  if (actor.umpire) {
+    const role = actor.umpireRole ?? (actor.id & 3)
+    const face = (role * 2 + 1) % looks.length
+    const [skin, hair, beard, jaw, build, stature] = looks[face]
+    return {
+      face,
+      skin,
+      hair,
+      beard,
+      jaw,
+      // The base crew wear a regular polo. Shoulder spacing followed
+      // the widest player preset on the first-base umpire.
+      build: role === 0 ? build : 0.97 + 0.42 * (build - 1),
+      stature,
+      team: 0,
+      pitcher: false,
+      umpire: true,
+      plateUmpire: role === 0,
+      number: null,
+      sleeves: 0,
+      guard: false,
+      socks: false,
+      stance: stances[0],
+      delivery: 'high-set',
+    }
+  }
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
-  const index = actor.playerId ?? (slot + 5 * team + (actor.fielding ? 3 : 0))
+  const index = playerIndex(actor)
   const face = (actor.playerId ?? (index + 2 * team)) % looks.length
-  const [skin, hair, beard, jaw, build, stature] = looks[face]
+  const [skin, hair, beard, jaw, width, height] = looks[face]
+  const build = frameRatio(actor.physique?.build, actor.playerId, width, 0x7b57, 0.92, 1.13)
+  const stature = frameRatio(actor.physique?.stature, actor.playerId, height, 0x1df3, 0.96, 1.06)
   const pitcher = Boolean(actor.fielding && slot === 1)
+  const manager = Boolean(actor.manager)
+  const bench = Boolean(actor.bench)
   return {
     face,
     skin,
@@ -70,12 +116,76 @@ export function profile(actor) {
     stature,
     team,
     pitcher,
+    manager,
+    bench,
     number: actor.number ?? (((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1),
-    sleeves: pitcher ? (index & 2 ? 3 : 0) : index % 4,
-    guard: index % 3 === 0,
-    socks: index % 3 !== 1,
+    sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : index % 4,
+    guard: manager || bench ? false : index % 3 === 0,
+    socks: manager ? false : index % 3 !== 1,
     stance: stances[index % stances.length],
     // Two pitchers and a quicker move with men on base.
     delivery: team ? 'rocker' : 'high-set',
   }
+}
+
+// Surface proportions are independent of the eight heads. The joint
+// targets still use stature and build so a change of kit or muscle mass
+// never moves a grip, the pocket of the glove, or a planted foot.
+// These are ratios to the existing frame, read once when a rig is made.
+const shapes = [
+  // neck, chest, depth, waist, hips, upper arm, thigh, calf
+  [0.94, 0.95, 0.89, 0.88, 0.94, 0.91, 0.93, 0.94],
+  [1.08, 1.07, 1.06, 0.91, 0.98, 1.12, 1.01, 1.02],
+  [1.12, 1.06, 1.12, 1.11, 1.07, 1.09, 1.10, 1.05],
+  [0.99, 0.97, 0.97, 0.97, 1.06, 0.98, 1.14, 1.12],
+  [1.02, 1.01, 1.01, 1.00, 1.02, 1.04, 1.05, 0.98],
+]
+
+export function physique(actor) {
+  const seed = playerIndex(actor)
+  const a = shapes[seed % shapes.length]
+  const b = shapes[(Math.floor(seed / shapes.length) + 2) % shapes.length]
+  const mix = 0.12 + 0.24 * ((seed * 13) % 17) / 16
+  const ratio = (key, i) => {
+    if (actor.umpire) return 1
+    const value = actor.physique?.[key]
+    if (Number.isFinite(value)) return Math.max(0.88, Math.min(1.14, value))
+    return a[i] + (b[i] - a[i]) * mix
+  }
+  return {
+    neck: ratio('neck', 0), chest: ratio('chest', 1), depth: ratio('depth', 2),
+    waist: ratio('waist', 3), hips: ratio('hips', 4), arm: ratio('arm', 5),
+    thigh: ratio('thigh', 6), calf: ratio('calf', 7),
+  }
+}
+
+// Fit the surface to the skeleton, leaving the player's frame and
+// authored physique ratios intact. The jersey needs more room across
+// the shoulders than front to back. Keep the same cut at both LODs.
+export function fittedBody(actor) {
+  const body = physique(actor)
+  if (actor.umpire) {
+    // Only the plate umpire has a rigid protector under the polo.
+    // Keep the padding under the fabric so the placket follows it.
+    const plate = (actor.umpireRole ?? (actor.id & 3)) === 0
+    return {
+      neck: 0.92, chest: plate ? 1.03 : 0.87, depth: plate ? 1.06 : 0.81,
+      waist: plate ? 0.95 : 0.88, hips: 0.94, arm: 0.88, thigh: 0.87, calf: 0.93,
+    }
+  }
+  return {
+    neck: 0.91 * body.neck,
+    chest: 0.91 * body.chest,
+    depth: 0.82 * body.depth,
+    waist: 0.86 * body.waist,
+    hips: 0.9 * body.hips,
+    arm: 0.88 * body.arm,
+    thigh: 0.86 * body.thigh,
+    calf: 0.91 * body.calf,
+  }
+}
+
+// The mitt's stop on a dive tag and the visible cuff must agree.
+export function sleeveScale(build, body) {
+  return build * 0.86 * Math.sqrt(body.arm)
 }

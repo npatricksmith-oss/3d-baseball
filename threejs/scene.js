@@ -1,7 +1,15 @@
+import { attendance } from './crowd.js'
+import { parkBoard } from './park-board.js'
+import { fitMound, moundHeight } from './mound.js'
+import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { coachPose, thirdCoach } from './third-coach.js'
+import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
+import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
+import { umpirePose, umpireSignals, umpires } from './umpires.js'
+import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
+import { sideChangePose, sideChangeState } from './side-change.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
@@ -14,13 +22,16 @@ import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
+import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
+import { createPitchMarker, markAt } from './pitch-marker.js'
 
 // Both lenses use the same sim-to-render transform and posed players.
-function aim(camera, frustum, { position, target, fov }, aspect) {
+function aim(camera, frustum, { position, target, fov, near = 0.1 }, aspect) {
   camera.position.set(position.x, position.z, -position.y)
   camera.lookAt(target.x, target.z, -target.y)
   camera.aspect = aspect
   camera.fov = fov
+  camera.near = near
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(
@@ -29,84 +40,77 @@ function aim(camera, frustum, { position, target, fov }, aspect) {
   return 2 * Math.tan((fov * Math.PI) / 360)
 }
 
-export function createScene(canvas, data, athlete) {
+export function createViewer(canvas, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
   // playback path so a software renderer spends its time on the poses.
   renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2))
+  // Team and skin albedos are sRGB. Keep normal, AO and roughness
+  // linear and avoid applying a second exposure curve to the park.
+  renderer.outputColorSpace = T.SRGBColorSpace
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
+  let current
+  return data => {
+    current?.dispose()
+    current = createScene(renderer, canvas, data, athlete)
+    return current
+  }
+}
+
+function createScene(renderer, canvas, data, athlete) {
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
+  const scoreboard = document.getElementById('scoreboard')
   const scene = new T.Scene()
-  const sky = new T.Color('#aae0f8')
-  scene.background = sky
-  scene.fog = new T.Fog(scene.background, 68, 262)
-  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
-  const sun = new T.DirectionalLight(0xfff2de, 2.63)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.normalBias = 0.007
-  sun.shadow.bias = -0.00019
-  sun.shadow.camera.far = 155
-  // Reuse a smaller depth target during reduced-resolution playback.
-  // Keep the full map allocated for a seek back to a detailed pose.
-  const detailShadow = sun.shadow
-  const motionShadow = detailShadow.clone()
-  motionShadow.mapSize.set(512, 512)
-  motionShadow.normalBias = 0.012
-  const sunOffset = new T.Vector3(-43, 62, 32)
-  function focusShadow(shadow, target, radius) {
-    sun.shadow = shadow
-    Object.assign(shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
-    shadow.camera.updateProjectionMatrix()
-    sun.target.position.set(target.x, 0, -target.y)
-    sun.position.copy(sun.target.position).add(sunOffset)
-  }
-  const fill = new T.DirectionalLight(0xbcdcff, 1.05)
-  fill.position.set(28, 26, -21)
-  scene.add(sun, sun.target, fill)
+  scene.fog = new T.Fog(0x79b2da, 68, 262)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
   const world = new T.Group()
   world.rotation.x = -Math.PI / 2
   scene.add(world)
-  park(world, data.park)
+  const updateCrowd = park(world, data.park, attendance(data))
+  const updateBoard = parkBoard(world, data.park)
+  const strikeZone = createStrikeZone(world)
+  const showPitch = createPitchMarker(world)
   const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
   const city = skyline(data.park.id)
-  const far = city && {
+  const far = {
     scene: new T.Scene(),
     camera: new T.PerspectiveCamera(43, 1, 40, 40000),
   }
-  if (far) {
-    far.scene.background = scene.background
-    scene.background = null
+  const dome = skyDome()
+  far.scene.add(dome)
+  const lighting = parkLighting(scene, world, data.park, dome, city)
+  renderer.autoClear = false
+  if (city) {
     const ground = new T.Group()
     ground.rotation.x = -Math.PI / 2
     ground.add(city)
     ground.updateMatrixWorld(true)
     far.scene.add(ground)
-    renderer.autoClear = false
   }
-  const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
+  const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 20, 16), '#fffdf2')
   ball.castShadow = true
+  ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
   // A high fly can project to less than a pixel. Draw a small soft
-  // glint behind the actual sphere in the high game camera only.
+  // glint behind the actual sphere only while the ball is that small.
   const halo = document.createElement('canvas')
   halo.width = halo.height = 32
   const ctx = halo.getContext('2d')
   const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
   grad.addColorStop(0, '#fff')
-  grad.addColorStop(0.43, '#fff9dcbb')
-  grad.addColorStop(1, '#fff9dc00')
+  grad.addColorStop(0.52, '#fffef3')
+  grad.addColorStop(0.72, '#132638e6')
+  grad.addColorStop(1, '#13263800')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, 32, 32)
   const glint = new T.Sprite(
     new T.SpriteMaterial({
-      map: new T.CanvasTexture(halo),
+      map: new T.CanvasTexture(halo), fog: false,
       depthWrite: false,
       sizeAttenuation: false,
     }),
@@ -140,20 +144,39 @@ export function createScene(canvas, data, athlete) {
       ])
   })
   wood.rotation.y = Math.PI / 2
-  const trail = new T.Line(
-    new T.BufferGeometry().setFromPoints(Array.from({ length: 32 }, () => new T.Vector3())),
-    new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
+  // A camera-facing ribbon behind the ball in flight: ball-wide at the
+  // ball, narrowing and fading to nothing over the last TRAIL_SPAN s.
+  const trailCount = 20
+  const trailGeometry = new T.BufferGeometry()
+  trailGeometry.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(trailCount * 6), 3))
+  const fade = []
+  for (let i = 0; i < trailCount; i++) {
+    const { alpha } = trailShape(i / (trailCount - 1))
+    fade.push(1, 0.98, 0.9, alpha, 1, 0.98, 0.9, alpha)
+  }
+  trailGeometry.setAttribute('color', new T.Float32BufferAttribute(fade, 4))
+  const strip = []
+  for (let i = 0; i < trailCount - 1; i++) {
+    const a = 2 * i
+    strip.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  trailGeometry.setIndex(strip)
+  const trail = new T.Mesh(
+    trailGeometry,
+    new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }),
   )
-  const fade = Array.from({ length: 32 }, (_, i) => [1, 0.98, 0.86, 0.88 * (i / 31) ** 1.5])
-  trail.geometry.setAttribute('color', new T.Float32BufferAttribute(fade.flat(), 4))
   trail.frustumCulled = false
   world.add(trail)
+  const trailPoints = Array.from({ length: trailCount }, () => new T.Vector3())
   const rigs = new Map()
   let active = new Set()
   let lastUniforms
-  // A full league game can follow a short reel with fewer runners.
-  const count = Math.max(13, ...data.plays.map((p) => p.actors.length))
-  const shadows = contactShadows(world, count + 1)
+  let lastPlays = data.plays
+  let roster = dugoutRoster(data.plays)
+  const crew = umpires()
+  // Reserve contact shadow slots for active players, coaches, umpires, and side-change walks.
+  const count = Math.max(30, ...data.plays.map((p) => p.actors.length))
+  const shadows = contactShadows(world, count + 2 + crew.length)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
   const closeFrustum = new T.Frustum()
@@ -161,11 +184,16 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather) => {
+  const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
+    updateBoard(extra?.boardFrame ?? false)
     drawWeather(weather, t)
-    sky.set(weather?.rain ? '#aebdc9' : '#aae0f8')
-    scene.fog.color.copy(sky)
-    sun.intensity = weather?.rain ? 1.45 : 2.63
+    lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)
+    const playsList = extra?.plays ?? data.plays
+    if (playsList !== lastPlays) {
+      lastPlays = playsList
+      roster = dugoutRoster(playsList)
+    }
     if (lastUniforms !== uniforms) {
       for (const move of rigs.values()) move.dispose()
       rigs.clear()
@@ -189,100 +217,148 @@ export function createScene(canvas, data, athlete) {
     if (!width || !height) return
     renderer.getSize(size)
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
-    const fieldTime = Math.min(t, fieldEnd)
+    const sideChange = extra?.sideChange ?? null
+    const changing = Boolean(sideChange && t > play.duration)
+    const playTime = changing ? play.duration : t
+    const fieldTime = Math.min(playTime, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
-    ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
-    const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
-    const points = trail.geometry.attributes.position
-    for (let i = 0; i < points.count; i++) {
-      const v = ballAt(play.ball, Math.max(trailStart, t - (points.count - i - 1) * 0.004))
-      points.setXYZ(i, v.x, v.y, v.z)
-    }
-    points.needsUpdate = true
-    ball.visible = t >= play.ball[0][0] && t <= ballEnd
+    const fielding = changing ? null : fieldingAt(play, sequence, playTime, contact, data.park.base)
+    ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(playTime, ballEnd)))
+    // Older recordings can run straight through the raised ground.
+    ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
+    ball.visible = !changing && playTime >= play.ball[0][0] && playTime <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
     // A runner returning to a base can outlast a stationary hitter's bat track.
     // A hitter who held up his swing is still bringing the bat back.
     const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-      ? Math.min(t, batting.finish) : t
-    const drop = batting && batDrop(play, hitter, batting)
+      ? Math.min(playTime, batting.finish) : playTime
+    const drop = !changing && batting && batDrop(play, hitter, batting)
     const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
-    const hbp = batting && hbpInfo(play, hitter, batting)
+    const hbp = !changing && batting && hbpInfo(play, hitter, batting)
     const mirror = Math.sign(hitter.track[0][1][0]) || 1
-    const drawnBat =
-      drop && t > drop.at
-        ? batPose(drop, t)
+    const drawnBat = changing
+      ? null
+      : drop && playTime > drop.at
+        ? batPose(drop, playTime)
         : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     bat.visible = !!drawnBat
     if (drawnBat) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    const shot = shotAt(view, t, timing, sequence, play)
-    trail.visible =
-      ball.visible &&
-      !!timing &&
-      t >= timing.contact &&
-      !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
+    const shot = shotAt(view, t, timing, sequence, play, sideChange)
+    strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
+    showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
+    const flight = changing ? null : ballFlight(play, playTime, { timing, events: sequence })
+    trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, ball: ball.position, park: data.park,
     })
     const { target, fov } = main
     const fovScale = aim(camera, frustum, main, width / height)
-    const inset = runnerInset(play, fieldTime, shot, data.park.base, width, height)
+    const scoreBottom = scoreboard && !scoreboard.hidden
+      ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
+      : 0
+    const inset = changing ? null : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom)
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
     const wideView =
       shot.mode === 'birds-eye' ||
+      shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
+      shot.mode === 'broadcast-change' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     scene.fog.near = wideView ? 140 : 68
     scene.fog.far = wideView ? 420 : 262
-    const showGlint =
-      ball.visible &&
-      (shot.mode === 'birds-eye' ||
-        ((shot.mode === 'action' || shot.mode === 'broadcast-high' || shot.mode.startsWith('stands-')) &&
-          trail.visible))
-    glint.visible = showGlint
-    const glintPx = shot.mode === 'birds-eye' ? 8.5 : 6.5
-    glint.scale.setScalar((glintPx * fovScale) / height)
+    if (trail.visible) {
+      const span = Math.min(TRAIL_SPAN, playTime - flight.start)
+      for (let i = 0; i < trailCount; i++) {
+        const at = playTime - span * (1 - i / (trailCount - 1))
+        trailPoints[i].copy(i === trailCount - 1 ? ball.position : ballAt(play.ball, at))
+      }
+      // Keep the head at least 1.5 px wide so a far ball still leaves a streak.
+      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / height)
+      const points = trail.geometry.attributes.position
+      trailRibbon(trailPoints, main.position, head, points)
+      points.needsUpdate = true
+    }
+    const glintRule = ballGlint(
+      ballPixels(main.position.distanceTo(ball.position), fovScale, height),
+      shot.mode === 'birds-eye', ball.position.z,
+    )
+    glint.visible = ball.visible && glintRule.opacity > 0.01 && (shot.mode === 'birds-eye' || !!flight)
+    glint.material.opacity = glintRule.opacity
+    glint.scale.setScalar((glintRule.px * fovScale) / height)
     shadows.begin()
     const visible = new Set()
-    for (const actor of [...play.actors, thirdCoach(play)]) {
-      let pose
-      if (actor.coach) pose = coachPose(play, actor, t, data.park.base)
-      else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
-      else if (actor === fielding?.actor) pose = fielding.pose
-      else {
-        const pitcher = actor.fielding && (actor.id & 127) === 1
-        pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence, data.park.base)
-      }
-      // The reel has no flight samples during the labelled setup. Show
-      // the same ball in the pitcher's grip until the first recorded knot.
+    const signals = umpireSignals(play, sequence, data.park.base)
+
+    function drawActor(actor, pose) {
+      fitMound(pose, data.park, playTime)
       if (pose.heldBall) {
         ball.position.copy(pose.heldBall)
+        ball.position.z += pose.moundLift
         ball.visible = true
       }
+      if (pose.carriedBat) {
+        bat.position.copy(pose.carriedBat.position)
+        bat.quaternion.copy(pose.carriedBat.rotation)
+        bat.visible = true
+      }
       const hip = pose.pelvis
-      bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
+      bounds.center.set(hip.x * pose.mirror, hip.z + pose.moundLift, -hip.y)
       const inMain = frustum.intersectsSphere(bounds)
       const inCloseup = inset && closeFrustum.intersectsSphere(bounds)
-      if (!inMain && !inCloseup) continue
-      for (const leg of pose.legs) fitToBase(leg, data.park.base)
-      shadows.draw(pose)
+      if (!inMain && !inCloseup) return
+      const inDugout = Boolean(actor.bench || actor.manager)
+      if (!inDugout) {
+        for (const leg of pose.legs) fitToBase(leg, data.park.base)
+        if (hip.z > 0.2) shadows.draw(pose)
+      }
       // At roughly a tenth of frame height, switch to the lighter
       // silhouette with the same joints. Keep detail stable across seeks.
       const span = inMain ? camera.position.distanceTo(bounds.center) * fovScale : Infinity
       const closeSpan = inCloseup ? closeup.position.distanceTo(bounds.center) * closeScale : Infinity
       const far = Math.min(span, closeSpan) > 16.5
-      const key = [actor.id, actor.playerId, pose.mirror, pose.gloveArm, far].join('/')
+      const roleTag = actor.bench ? 'b' : actor.manager ? 'm' : actor.coach ? 'c' : 'p'
+      const key = [actor.id, actor.playerId, roleTag, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
         rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far, uniforms))
       const move = rigs.get(key)
       visible.add(move)
       const pixels = Math.max(height / span, inCloseup ? inset.h / closeSpan : 0)
-      move(pose, t, pixels * ratio)
+      // A pause changes render resolution, not the camera. Keep facial
+      // features and fingers at the same LOD while playing and scrubbing.
+      move(pose, t, pixels * maxRatio)
+    }
+
+    if (changing) {
+      const changeT = t - play.duration
+      const state = sideChangeState(sideChange, changeT)
+      for (const mover of state.active) {
+        drawActor(mover.actor, sideChangePose(mover, changeT, sideChange))
+      }
+      for (const actor of crew) {
+        drawActor(actor, umpirePose(play, actor, play.duration, sequence, data.park.base, timing))
+      }
+      for (const actor of activeBenchCrew(roster, play, data.park, state.benchOptions)) {
+        drawActor(actor, dugoutPose(play, actor, t, sequence, signals))
+      }
+    } else {
+      const benchCrew = activeBenchCrew(roster, play, data.park)
+      for (const actor of [...play.actors, thirdCoach(play), firstCoach(play), ...crew, ...benchCrew]) {
+        let pose
+        if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
+        else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base)
+        else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
+        else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
+        else if (actor === fielding?.actor) pose = fielding.pose
+        else {
+          const pitcher = actor.fielding && (actor.id & 127) === 1
+          pose = playerPose(play, actor, pitcher ? playTime : fieldTime, contact, sequence, data.park.base)
+        }
+        drawActor(actor, pose)
+      }
     }
     // Detach unused skeletons. Even hidden trees would otherwise update
     // their world matrices for every player seen earlier in the reel.
@@ -294,6 +370,7 @@ export function createScene(canvas, data, athlete) {
       {
         'broadcast-pitch': 16,
         'broadcast-high': 52,
+        'broadcast-change': 56,
         'broadcast-base': 11,
         'broadcast-coach': 12,
         action: 32,
@@ -302,8 +379,9 @@ export function createScene(canvas, data, athlete) {
         'stands-rf': 68,
         'birds-eye': 78,
       }[shot.mode] ?? 16
-    focusShadow(ratio < 0.9 ? motionShadow : detailShadow, target, radius)
-    if (far) {
+    lighting.focus(ratio < 0.9, target, radius)
+    {
+      renderer.clear()
       far.camera.position.copy(camera.position)
       far.camera.quaternion.copy(camera.quaternion)
       far.camera.fov = fov
@@ -323,13 +401,32 @@ export function createScene(canvas, data, athlete) {
     })
     // Draw into the same canvas so captured play reports include the runner.
     // The pitch shadow map is centred on home and doesn't reach second.
-    focusShadow(motionShadow, inset.target, 6)
+    lighting.focus(true, inset.target, 6)
     renderer.setViewport(x, y, w, h)
     renderer.setScissor(x, y, w, h)
     renderer.setScissorTest(true)
-    if (far) renderer.clearDepth()
+    renderer.clearDepth()
     renderer.render(scene, closeup)
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, width, height)
   }
+  draw.dispose = () => {
+    // Rigs own skeletons but share the loaded athlete. Detach them before
+    // freeing the park, including its canvas maps and instanced buffers.
+    for (const move of rigs.values()) move.dispose()
+    lighting.dispose()
+    const resources = new Set()
+    for (const root of [scene, far.scene]) root.traverse(obj => {
+      if (obj.isInstancedMesh) resources.add(obj)
+      if (obj.geometry && !obj.isSprite) resources.add(obj.geometry)
+      for (const m of [obj.material].flat()) {
+        if (!m) continue
+        resources.add(m)
+        for (const value of Object.values(m)) if (value?.isTexture) resources.add(value)
+      }
+    })
+    for (const resource of resources) resource.dispose()
+    renderer.renderLists.dispose()
+  }
+  return draw
 }

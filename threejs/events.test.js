@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { ballAt } from './tracks.js'
 import { fieldingEvents } from './events.js'
 import { playerPose } from './defense.js'
+import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 
 const { plays } = JSON.parse(readFileSync('public/replay.json'))
@@ -63,9 +64,13 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
   for (const p of terminal) {
     const { timing, events } = review(p)
     const { actor, at } = events.at(-1)
-    const pose = playerPose(p, actor, p.duration, timing.contact, events)
+    const caught = playerPose(p, actor, at, timing.contact, events)
+    assert.ok(caught.arms[caught.gloveArm].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
+    // The recording ends at the catch. During the step off first the
+    // ball follows the glove, which can leave that last world position.
+    const { pose, ball } = fieldingAt(p, events, p.duration, timing.contact)
     assert.ok(pose.glove.close > 0.8)
-    assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
+    assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ball) < 1e-6)
 
     const single = { ...p, catches: undefined, summary: 'Single to short' }
     const safe = review(single)

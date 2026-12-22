@@ -1,9 +1,11 @@
 import { profile } from './profiles.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import { battingLines, clubGame, discoverLeagues, divisions, gameLabels, matchesResult, uniformsFor } from './league.js'
 import { cardRows } from './linescore.js'
+import { clubText } from './scoreboard.js'
 
 test('each division keeps the league tiebreak order, even for the same division name', () => {
   const clubs = [
@@ -73,14 +75,14 @@ test('only offer My club its game, and never substitute another result', () => {
 test('scoreboard labels league scores in away-home order and keeps the exhibition labels', () => {
   const before = { top: false, inning: 9, outs: 1, balls: 2, strikes: 2, bases: [], score: [1, 1] }
   const play = { pitch: { before, after: { ...before, score: [1, 2] } } }
-  const board = { children: [{}, {}, {}, {}] }
+  const { board, text } = fakeBoard()
   const display = scoreboard([play], board, ['VIS', 'LOC'])
   display(0, false)
-  assert.match(board.children[0].textContent, /▼ 9 +VIS 1 +LOC 1/)
+  assert.match(text('.bug-sr-score'), /▼ 9 +VIS 1 +LOC 1/)
   display(0, true)
-  assert.match(board.children[0].textContent, /Final +VIS 1 +LOC 2/)
+  assert.match(text('.bug-sr-score'), /Final +VIS 1 +LOC 2/)
   scoreboard([play], board)(0, true)
-  assert.match(board.children[0].textContent, /Away 1 +Home 2/)
+  assert.match(text('.bug-sr-score'), /Away 1 +Home 2/)
 })
 
 test('league players keep their numbers and appearance across fielding and batting slots', () => {
@@ -91,12 +93,16 @@ test('league players keep their numbers and appearance across fielding and batti
   assert.deepEqual(batter, defender)
   const replacement = profile({ ...identity, id: 3, playerId: 95, number: 15 })
   assert.equal(replacement.number, 15)
-  const visitor = { primary: 0x123456, accent: 0xff7700 }
+  const visitor = { primary: 0x123456, accent: 0xff7700, home: 0xeeeeee }
   const host = { primary: 0x512345, accent: 0xdd9922, home: 0xececee }
   const [away, home] = uniformsFor([visitor, host])
-  assert.equal(away.primary, visitor.primary)
-  assert.equal(home.primary, host.home)
-  assert.equal(home.numeral, host.primary)
+  const css = (color) => '#' + color.toString(16).padStart(6, '0')
+  assert.equal(away.primary, css(visitor.primary))
+  assert.equal(home.primary, css(host.home))
+  assert.equal(home.numeral, css(host.primary))
+  // The score box needs CSS colors, also for a color that starts with a zero.
+  for (const color of [away.primary, home.numeral]) assert.match(clubText(color), /^#(111111|ffffff)$/)
+  assert.equal(uniformsFor([{ primary: 0x007570, accent: 1, home: 2 }, host])[0].primary, '#007570')
 })
 
 test('a league game labels its line score with the nicknames the league sends', () => {

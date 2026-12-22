@@ -21,3 +21,7 @@ The fictional players share one adapted MakeHuman character. The source data bel
 | 6, 7 | `middleage_caucasian_male` |
 
 The GLB contains geometry, skinning, face shapes and lower-detail geometry derived from the same model. The Field mesh uses 1,726 triangles, a fitted cap and a uniform panel index for wide shots. The viewer loads the WebP maps separately so the roster shares textures. Uniforms, equipment, team marks, poses and camera work are original to this viewer. The gameplay references supplied no assets, textures or animation data.
+
+`surfaces.js` generates the original knit in memory. Both clubs share three 256 × 256 tiles for colour, surface normals and combined occlusion and roughness. The viewer drives the skeleton from replay events and authored movement curves. It downloads no additional textures or motion clips for these effects.
+
+The score box is lettered in **Barlow Condensed** Bold (`fonts/barlow-condensed-700.woff2`), Copyright 2017 The Barlow Project Authors, under the SIL Open Font License 1.1 (`fonts/OFL.txt`). It is the Latin file from the `@fontsource/barlow-condensed` 5.3.1 package, unchanged.

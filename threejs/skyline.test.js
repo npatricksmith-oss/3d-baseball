@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as T from 'three'
-import { framing } from './camera.js'
 import { cityElements, kindOf, skylineCities, skylineGeometry } from './skyline.js'
 
 const clubs = [...Array(skylineCities).keys()]
@@ -26,27 +25,26 @@ test('each of the 30 home clubs has its own city, and other parks have none', ()
   for (const park of [255, undefined, null, -1, 30, 1.5]) assert.equal(skylineGeometry(park), null)
 })
 
-// The score box in the top-left corner, from style.css: its margin,
-// padding, widest size and font. Allow a wrapped last play and the weather row.
-function scoreBox(width) {
+// The score box in the top-left corner, from style.css: its margins and its
+// size in ems. The title strip and the two rows come to 6.7 em.
+function scoreBox(width, page) {
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
   const rule = css.match(/\n#scoreboard \{([^}]*)\}/)[1]
-  const px = (pattern) => {
+  const read = (pattern) => {
     const match = rule.match(pattern)
     assert.ok(match, `style.css #scoreboard lacks ${pattern}`)
     return match.slice(1).map(Number)
   }
-  const [margin] = px(/margin: (\d+)px;/)
-  const [padY] = px(/padding: (\d+)px \d+px;/)
-  const [maxWidth, maxVw] = px(/max-width: min\((\d+)px, (\d+)vw\)/)
-  const [small, vw, large, lineHeight] = px(/font: \d+ clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)\/([\d.]+)/)
-  const font = Math.min(large, Math.max(small, (vw / 100) * width))
-  return {
-    left: margin,
-    top: margin,
-    right: margin + Math.min(maxWidth, (maxVw / 100) * width),
-    bottom: margin + 2 * padY + 5 * lineHeight * font + 25 + 6,
-  }
+  const clamp = (low, value, high) => Math.min(high, Math.max(low, value))
+  const vw = width / 100, vh = page / 100
+  const [small, perVw, perVh, large] = read(/font: \d+ clamp\((\d+)px, min\(([\d.]+)vw, ([\d.]+)dvh\), (\d+)px\)/)
+  const font = clamp(small, Math.min(perVw * vw, perVh * vh), large)
+  const [ems] = read(/width: ([\d.]+)em;/)
+  const [minTop, topVh, maxTop, minLeft, leftVw, maxLeft] =
+    read(/margin: clamp\((\d+)px, ([\d.]+)dvh, (\d+)px\) 0 0 clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)/)
+  const left = clamp(minLeft, leftVw * vw, maxLeft)
+  const top = clamp(minTop, topVh * vh, maxTop)
+  return { left, top, right: left + ems * font, bottom: top + 6.7 * font }
 }
 
 // Browser page sizes the owner uses: the laptop's 1280 x 800 page,
@@ -55,13 +53,17 @@ function scoreBox(width) {
 // bar above it and the controls below (217 px together).
 const pages = [[1280, 690], [1280, 800], [1720, 1330], [3440, 1330], [1920, 1080], [1366, 768]]
 
+// A level eye-height look out from just behind the catcher: the old Action
+// cam pitch view, which the city layouts were tuned for. The Action cam now
+// tilts down at the infield (Nathan, 2026-12-21), so it no longer shows the
+// city during the pitch, but a look out from behind home still must not put
+// a landmark behind the score box.
 function behindHome(width, height, side) {
-  const play = { batter: 1, actors: [{ id: 1, track: [[0, [side * 0.6, 0, 0]]] }], bat: [] }
-  const { position, target, fov } = framing(play, 0, { mode: 'action' }, width / height, [])
-  const camera = new T.PerspectiveCamera(fov, width / height, 1, 1e5)
+  const fit = Math.max(1, 1.28 / (width / height))
+  const camera = new T.PerspectiveCamera(50, width / height, 1, 1e5)
   camera.up.set(0, 0, 1)
-  camera.position.copy(position)
-  camera.lookAt(target)
+  camera.position.set(-0.18 * side, -4.45 * fit, 2.02)
+  camera.lookAt(0.14 * side, 18, 2.15)
   camera.updateMatrixWorld()
   return camera
 }
@@ -83,7 +85,7 @@ test('seen from behind home, no landmark stands behind the score box', () => {
     assert.ok(landmarks.length >= 8)
     for (const [width, page] of pages) {
       const height = page - 217
-      const box = scoreBox(width)
+      const box = scoreBox(width, page)
       for (const side of [-1, 1]) {
         const camera = behindHome(width, height, side)
         const point = new T.Vector3()
@@ -130,4 +132,34 @@ test('each city rises above the outfield from behind home', () => {
       }
     }
   }
+})
+
+test('night lights stay on offices, streets and bridge decks in every city', () => {
+  let bridges = 0
+  for (const club of clubs) {
+    const geometry = skylineGeometry(club)
+    const lights = geometry.getAttribute('cityLight')
+    assert.equal(lights.count, geometry.getAttribute('position').count)
+    assert.ok(lights.array.every(Number.isFinite))
+    assert.deepEqual(lights.array, skylineGeometry(club).getAttribute('cityLight').array)
+    const crossings = cityElements(club).filter(e => e.shape.endsWith('Bridge'))
+    const seen = new Set()
+    for (const { name, kind, start, count } of geometry.userData.parts) {
+      const modes = new Set()
+      for (let i = start; i < start + count; i += 3) {
+        const mode = lights.getZ(i)
+        assert.equal(lights.getZ(i + 1), mode)
+        assert.equal(lights.getZ(i + 2), mode)
+        modes.add(mode)
+        seen.add(mode)
+      }
+      if (['water', 'land', 'horizon', 'bank'].includes(kind)) assert.deepEqual([...modes], [0])
+      if (crossings.some(e => e.name === name)) {
+        bridges++
+        assert.ok(modes.has(2) && modes.has(4), name)
+      }
+    }
+    assert.ok(seen.has(1) && seen.has(3), 'office and street lights for club ' + club)
+  }
+  assert.ok(bridges > 0)
 })

@@ -1,18 +1,25 @@
+import { attendance, reaction } from './crowd.js'
+import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
-import { spaceToggles } from './keys.js'
+import { spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
+import { managerPanel, nextWait } from './manager.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
-import { scoreboard } from './scoreboard.js'
+import { pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
-import { createScene } from './scene.js'
+import { createViewer } from './scene.js'
 import { signAt } from './third-coach.js'
+import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
+import { isSideChange, sideChangePlan } from './side-change.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
+import { kits as exhibitionKits } from './uniform.js'
+import { parseReplayText, validateReplay } from './validate.js'
 
 const byId = (id) => document.getElementById(id)
 const list = byId('plays'),
@@ -20,56 +27,224 @@ const list = byId('plays'),
   toggle = byId('toggle')
 const speed = byId('speed'),
   view = byId('view'),
+  zoneToggle = byId('zone-toggle'),
   clock = byId('clock')
-const status = document.querySelector('[role=alert]')
+const status = byId('replay-alert'),
+  alertTitle = byId('replay-alert-title'),
+  alertDetails = byId('replay-alert-details'),
+  alertActions = byId('replay-alert-actions'),
+  fileInput = byId('replay-file'),
+  pickButton = byId('replay-pick'),
+  retryButton = byId('replay-retry'),
+  dismissAlertButton = byId('replay-dismiss'),
+  warningBar = byId('save-warning'),
+  warningText = byId('save-warning-text'),
+  warningDismiss = byId('save-warning-dismiss')
 
-async function loadReplay() {
-  const response = await fetch('./replay.json')
-  if (!response.ok) throw new Error('Run npm run export to generate the replay.')
-  const data = await response.json()
-  if (!data.plays?.length) throw new Error('This replay contains no plays.')
-  return data
+function showLoading(message = 'Loading replay…') {
+  status.hidden = false
+  status.classList.remove('is-error')
+  alertTitle.textContent = message
+  alertDetails.hidden = true
+  alertDetails.replaceChildren()
+  alertActions.hidden = true
+  dismissAlertButton.hidden = true
 }
 
-async function start() {
-  const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
-  const render = createScene(document.querySelector('canvas'), exhibition, athlete)
+function showError(title, details = [], { canDismiss = false } = {}) {
+  status.hidden = false
+  status.classList.add('is-error')
+  alertTitle.textContent = title
+  alertDetails.replaceChildren(
+    ...details.map((text) => {
+      const li = document.createElement('li')
+      li.textContent = text
+      return li
+    }),
+  )
+  alertDetails.hidden = details.length === 0
+  alertActions.hidden = false
+  dismissAlertButton.hidden = !canDismiss
+}
+
+function hideAlert() {
+  status.hidden = true
+  status.classList.remove('is-error')
+  alertDetails.replaceChildren()
+  alertDetails.hidden = true
+  alertActions.hidden = true
+  dismissAlertButton.hidden = true
+}
+
+function showWarnings(warnings = []) {
+  if (!warnings.length) {
+    warningBar.hidden = true
+    warningText.textContent = ''
+    return
+  }
+  warningText.textContent = warnings.join(' ')
+  warningBar.hidden = false
+}
+
+warningDismiss.onclick = () => {
+  warningBar.hidden = true
+}
+dismissAlertButton.onclick = () => hideAlert()
+pickButton.onclick = () => {
+  fileInput.value = ''
+  fileInput.click()
+}
+
+let onPickedRecording = null
+let onRetryLoad = null
+let viewerReady = false
+
+retryButton.onclick = () => onRetryLoad?.()
+fileInput.onchange = async () => {
+  const file = fileInput.files?.[0]
+  if (!file) return
+  showLoading(`Checking ${file.name}…`)
+  try {
+    const text = await file.text()
+    const result = await parseReplayText(text)
+    if (!result.ok) {
+      showError(`Could not open "${file.name}".`, result.errors, { canDismiss: viewerReady })
+      return
+    }
+    hideAlert()
+    onPickedRecording?.(result.data, result.warnings)
+  } catch {
+    showError(
+      `Could not read "${file.name}".`,
+      ['The file could not be read from disk. Try choosing another recording.'],
+      { canDismiss: viewerReady },
+    )
+  }
+}
+
+async function loadReplay() {
+  let response
+  try {
+    response = await fetch('./replay.json')
+  } catch {
+    const error = new Error('Could not reach the replay file.')
+    error.details = ['Check that the viewer is running, retry, or choose a recording file from disk.']
+    throw error
+  }
+  if (!response.ok) {
+    const error = new Error('The replay file is missing or unreadable.')
+    error.details = [`Server returned status ${response.status} for replay.json. Run npm run export, retry, or choose another recording.`]
+    throw error
+  }
+  const text = await response.text()
+  const result = await parseReplayText(text)
+  if (!result.ok) {
+    const error = new Error('This replay recording cannot be played.')
+    error.details = result.errors
+    throw error
+  }
+  return result
+}
+
+async function start(initial = null) {
+  showLoading('Loading replay…')
+  const [loaded, athlete] = await Promise.all([
+    initial ? Promise.resolve(initial) : loadReplay(),
+    loadAthlete(),
+  ])
+  const exhibition = loaded.data
+  const exhibitionWarnings = loaded.warnings
+  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'))
+  const loadScene = createViewer(document.querySelector('canvas'), athlete)
+  let render
+  viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
+  const manager = managerPanel(byId('manager'), {
+    // Time takes effect at the newest pitch. If the game already waits there, open at once.
+    waiting: () => atLiveEnd() && !card.visible && t >= play.duration,
+    play: () => run(true),
+    stop: () => run(false),
+  })
+  const lighting = byId('lighting')
+  lighting.onchange = schedule
+  let skyStarts
+  let zoneOn = true
+  function setZone(on) {
+    zoneOn = on
+    zoneToggle.setAttribute('aria-pressed', String(zoneOn))
+    schedule()
+  }
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
-  function loadGame(recording, codes, kits, names) {
+  // A live game (`live`) grows by one play at a time; a recording has them all.
+  let live = null
+  function playTitle({ pitch }, number, total) {
+    const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${number}${total ? '/' + total : ''}`
+    return `Inning ${pitch.before?.inning ?? '?'} · ${action} · ${pitch.batter || 'Batter'}`
+  }
+  const pitchTotal = () => data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+  function setBoard() {
+    const [visitors, hosts] = uniforms ?? exhibitionKits
+    board = scoreboard(data.plays, byId('scoreboard'), gameCodes, data.park.base, {
+      strip: byId('game-info'),
+      title: live ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game',
+      // A home uniform is white: its club color is on the numerals.
+      colors: [visitors.primary, hosts.numeral ?? hosts.primary],
+      live: !!live,
+    })
+    controls = inningControls(data.plays, jump)
+  }
+  function loadGame(recording, codes, kits, names, warnings = [], game = null) {
+    live?.end()
+    live = game
+    manager.show(live)
     card.hide()
     uniforms = kits
     gameCodes = codes
     gameNames = names
+    render = loadScene(recording)
     data = recording
+    byId('seed').title = data.park.name ?? ''
+    let seconds = 0
+    skyStarts = data.plays.map(p => {
+      const start = seconds
+      seconds += p.duration
+      return start
+    })
+    showWarnings(warnings)
     weather = gameWeather(data.park)
     const row = byId('weather')
     row.textContent = weather?.label ?? ''
     row.hidden = !weather
     list.replaceChildren()
-    byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
+    byId('seed').textContent = live
+      ? 'Practice · ' + codes.join(' @ ')
+      : codes
+      ? 'Day ' + data.day + ' · ' + codes.join(' @ ')
+      : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
-    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base)
-    controls = inning && inningControls(data.plays, jump)
+    byId('game-info').hidden = !inning
     if (inning) {
+      setBoard()
       list.setAttribute('aria-label', 'Choose a play')
-      const total = data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+      const total = live ? 0 : pitchTotal()
       let pitches = 0
-      data.plays.forEach(({ pitch }, i) => {
-        const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
-        const title = `Inning ${pitch.before.inning} · ${action} · ${pitch.batter}`
-        list.add(new Option(title, i))
+      data.plays.forEach((p, i) => {
+        if (p.pitch.call !== 'Pickoff') pitches++
+        list.add(new Option(playTitle(p, pitches, total), i))
       })
-    } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
+    } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
     if (!inning && example >= 0) list.selectedIndex = example
   }
   let play,
     startTime,
+    maxTime,
+    sideChange = null,
     info,
+    signals = [],
     t,
     elapsed,
     last,
@@ -81,13 +256,64 @@ async function start() {
   }
   function run(on) {
     running = on
+    if (on) sound.enable()
+    else sound.update(false, 0, 0, elapsed)
     toggle.textContent = on ? 'Pause' : atEnd() ? 'Replay' : 'Play'
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
     schedule()
   }
   function atEnd() {
-    return t >= play.duration && (!inning || list.selectedIndex === data.plays.length - 1)
+    return t >= maxTime && (!inning || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
+  }
+  // The newest pitch of a live game that goes on: what comes next is not decided yet.
+  function atLiveEnd() {
+    return !!live && !live.over && list.selectedIndex === data.plays.length - 1
+  }
+  // Before the next pitch the manager may have called time. Then the game waits for him.
+  // Otherwise ask the simulator for one more pitch and show it.
+  function nextLivePitch() {
+    const game = live
+    if (game.timeCalled) {
+      elapsed = t = play.duration
+      run(false)
+      manager.open()
+      return
+    }
+    if (game.busy) return
+    game.next().then(async (next) => {
+      // The play is checked like any recording before it is shown.
+      const check = await validateReplay({ ...data, plays: [next] })
+      if (live !== game) return
+      if (!check.ok) throw new Error('This pitch cannot be shown.')
+      const index = data.plays.length - 1
+      const watching = list.selectedIndex === index
+      skyStarts.push(skyStarts[index] + data.plays[index].duration)
+      data.plays = [...data.plays, next]
+      list.add(new Option(playTitle(next, pitchTotal()), index + 1))
+      setBoard()
+      manager.arrived(data.plays)
+      controls(list.selectedIndex)
+      if (!watching) return
+      sideChange = isSideChange(play, next) ? sideChangePlan(play, next, data.park) : null
+      if (!sideChange) {
+        const on = running
+        list.selectedIndex = index + 1
+        select()
+        if (on) run(true)
+        return
+      }
+      // The half is over: the players change sides behind the line score.
+      maxTime = play.duration + sideChange.duration
+      time.max = maxTime
+      elapsed = t = play.duration
+      last = performance.now()
+      schedule()
+    }).catch((error) => {
+      if (live !== game) return
+      run(false)
+      showError('The practice game stopped.', [error.message], { canDismiss: true })
+    })
   }
   function jump(index) {
     const resume = running
@@ -98,7 +324,7 @@ async function start() {
   function seek(at) {
     card.hide()
     cardDone = -1
-    t = Math.max(startTime, Math.min(play.duration, at))
+    t = Math.max(startTime, Math.min(maxTime, at))
     elapsed = t
     run(false)
   }
@@ -106,14 +332,22 @@ async function start() {
     card.hide()
     cardDone = -1
     play = finishRunners(data.plays[list.value], data.park.base)
+    const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
+    sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     info = review(play)
+    sound.select(play, info, data.park, nextPlay, data.seed)
+    signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
+    maxTime = sideChange ? play.duration + sideChange.duration : play.duration
     time.min = startTime
     if (inning) controls(list.selectedIndex)
-    time.max = play.duration
-    byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
+    time.max = maxTime
+    byId('mph').textContent = ''
+    const cueItems = sideChange
+      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      : info.cues
     byId('cues').replaceChildren(
-      ...info.cues.map(({ name, t }) => {
+      ...cueItems.map(({ name, t }) => {
         const button = document.createElement('button')
         button.textContent = name
         if (name === 'Contact') button.id = 'contact'
@@ -128,22 +362,37 @@ async function start() {
     const dt = Math.max(0, now - last)
     last = now
     // The line score holds the replay still for five real seconds, whatever the speed.
+    // On a side change, players and coaches begin walking off/on behind the card.
     if (card.visible) {
+      if (sideChange && running) {
+        elapsed += (dt * rate) / 1000
+        t = Math.min(maxTime, elapsed)
+      }
       if (card.tick(dt, running)) endCard()
     } else if (running) {
       elapsed += (dt * rate) / 1000
-      t = Math.min(play.duration, elapsed)
+      t = Math.min(maxTime, elapsed)
       if (inning) {
         const index = list.selectedIndex
-        let action = advancePitch(data.plays, index, elapsed)
-        if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
-          card.show(play, gameNames, running)
-          return dt
+        if (atLiveEnd()) {
+          if (elapsed >= play.duration + nextWait(play)) nextLivePitch()
+        } else if (sideChange) {
+          if (elapsed >= play.duration && cardFor(data.plays, index) && cardDone !== index) {
+            card.show(play, gameNames, running)
+            return dt
+          }
+          if (elapsed >= maxTime) jump(index + 1)
+        } else {
+          let action = advancePitch(data.plays, index, elapsed)
+          if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
+            card.show(play, gameNames, running)
+            return dt
+          }
+          // The card has taken the place of the usual pause before the next batter.
+          if (action === 'hold' && cardDone === index) action = 'next'
+          if (action === 'next') jump(index + 1)
+          if (action === 'stop') run(false)
         }
-        // The card has taken the place of the usual pause before the next batter.
-        if (action === 'hold' && cardDone === index) action = 'next'
-        if (action === 'next') jump(index + 1)
-        if (action === 'stop') run(false)
       } else if (atEnd()) run(false)
     }
     return dt
@@ -163,7 +412,10 @@ async function start() {
   }
   function highlightCue() {
     const list = byId('cues')
-    const index = info.cues.findLastIndex((c) => t >= c.t - 1e-7)
+    const cueItems = sideChange
+      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      : info.cues
+    const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
     if (!active || active.getAttribute('aria-current') === 'step') return
     list.querySelector('[aria-current]')?.removeAttribute('aria-current')
@@ -173,6 +425,10 @@ async function start() {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }
+  let boardFrame
+  function updateBoards(boardTime) {
+    boardFrame = inning && board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), boardTime, info, signals)
+  }
   function frame(now) {
     pending = null
     const dt = advance(now)
@@ -180,19 +436,40 @@ async function start() {
     clock.textContent = t.toFixed(3) + ' s'
     time.style.setProperty(
       '--progress',
-      (100 * (t - startTime)) / (play.duration - startTime) + '%',
+      (100 * (t - startTime)) / (maxTime - startTime) + '%',
     )
-    const sign = signAt(play, t)
-    byId('phase').textContent = sign
-      ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
-      : t < 0 ? 'Animated setup' : 'Rust replay'
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
+    const changing = Boolean(sideChange && t > play.duration)
+    const sign = changing ? null : signAt(play, t)
+    const call = changing ? null : activeCall(signals, t)
+    byId('phase').textContent = changing
+      ? 'Changing sides'
+      : sign
+        ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
+        : call
+          ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
+          : t < 0 ? 'Animated setup' : 'Rust replay'
+    const boardTime = Math.min(t, play.duration)
+    const readout = pitchReadout(play, boardTime, info)
+    byId('strip-mph').textContent = readout.text
+    const mphEl = byId('mph')
+    mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
+    mphEl.hidden = !mphEl.textContent
+    updateBoards(boardTime)
+    const cheering = reaction(play, t, info, signals)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
-    render(play, t, view.value, info, running, dt, uniforms, weather)
+    manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
+    render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
+      plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
+      night: lighting.value === 'night',
+      elapsed: skyStarts[list.selectedIndex],
+      sideChange,
+    })
     if (running) schedule()
   }
   list.onchange = select
   toggle.onclick = () => {
+    if (!running) manager.resume()
     if (atEnd() && !card.visible) {
       if (inning) jump(0)
       else seek(startTime)
@@ -206,18 +483,27 @@ async function start() {
   time.onpointerdown = () => run(false)
   time.oninput = () => seek(time.valueAsNumber)
   view.onchange = schedule
+  zoneToggle.onclick = () => setZone(!zoneOn)
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
-  function watch(recording, codes, kits, names) {
+  async function watch(recording, codes, kits, names, game = null) {
+    const check = await validateReplay(recording)
+    if (!check.ok) {
+      showError('This league recording cannot be played.', check.errors, { canDismiss: true })
+      game?.end()
+      return false
+    }
+    hideAlert()
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
-    loadGame(recording, codes, kits, names)
+    loadGame(recording, codes, kits, names, check.warnings, game)
     view.value = 'broadcast'
     select()
+    return true
   }
   function backToExhibition() {
     if (!pausedExhibition) return
-    loadGame(exhibition)
+    loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
     speed.value = pausedExhibition.speed
@@ -225,6 +511,12 @@ async function start() {
     select()
     seek(pausedExhibition.t)
     pausedExhibition = null
+  }
+  onPickedRecording = (recording, warnings) => {
+    run(false)
+    pausedExhibition = null
+    loadGame(recording, undefined, undefined, undefined, warnings)
+    select()
   }
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
@@ -248,7 +540,17 @@ async function start() {
       event.preventDefault()
       return
     }
+    if (zoneToggles(event)) {
+      if (!event.repeat) setZone(!zoneOn)
+      event.preventDefault()
+      return
+    }
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
+    if (live && event.code === 'KeyT') {
+      if (!event.repeat) manager.toggle()
+      event.preventDefault()
+      return
+    }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       seek(t + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 1 / 60))
     } else return
@@ -262,7 +564,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
-  loadGame(exhibition)
+  loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
   // With `label`, only when that play in this game has the same name.
@@ -281,7 +583,13 @@ async function start() {
   // A JPEG of the current view, drawn now so the picture is complete.
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
-    render(play, t, view.value, info, false, 0, uniforms, weather)
+    updateBoards(Math.min(t, play.duration))
+    render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
+      plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
+      night: lighting.value === 'night',
+      elapsed: skyStarts[list.selectedIndex],
+      sideChange,
+    })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
     copy.width = Math.round(canvas.width * scale)
@@ -298,7 +606,9 @@ async function start() {
       t,
       camera: view.value,
       speed: speed.value,
-      league: gameCodes ? { day: data.day, teams: gameCodes.join(' @ ') } : undefined,
+      league: gameCodes
+        ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
+        : undefined,
     }),
     () => run(false),
     snapshot,
@@ -309,9 +619,15 @@ async function start() {
     snapshot,
     pause: () => run(false),
   })
-  status.hidden = true
+  hideAlert()
 }
 
-start().catch((error) => {
-  status.textContent = error.message
-})
+function boot(initial = null) {
+  start(initial).catch((error) => {
+    showError(error.message || 'Could not load replay.', error.details ?? [], { canDismiss: false })
+  })
+}
+
+onRetryLoad = () => boot()
+onPickedRecording = (recording, warnings) => boot({ ok: true, data: recording, warnings })
+boot()

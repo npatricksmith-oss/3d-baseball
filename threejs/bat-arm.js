@@ -1,3 +1,4 @@
+import { curve } from './kinetics.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { across, basis, clamp, ease, forward, lerp } from './axes.js'
 import { corrections } from './pose-fit.js'
@@ -55,10 +56,8 @@ const deg = Math.PI / 180
 const min = [-Infinity, -106 * deg, -68 * deg, -46 * deg, 10 * deg, -0.32]
 const max = [Infinity, 106 * deg, 68 * deg, 42 * deg, 146 * deg, 0.63]
 function armCue(t, side) {
-  const [a, b, u] = interval(cues, t)
-  const offset = side > 0 ? 6 : 1
-  const x = []
-  for (let j = offset; j < offset + 5; j++) x.push((a[j] + (b[j] - a[j]) * u) * deg)
+  const offset = side > 0 ? 5 : 0
+  const x = curve(t, cues).slice(offset, offset + 5).map(angle => angle * deg)
   x.push(0)
   return x
 }
@@ -323,14 +322,14 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose) {
       b = plan(keys, 1, stature)
     plans.set(
       track,
-      keys.map(([t], i) => [t, a[i], b[i]]),
+      keys.map(([t], i) => [t, ...a[i], ...b[i]]),
     )
   }
-  const [a, b, u] = interval(plans.get(track), t)
+  const angles = curve(t, plans.get(track))
   const radial = handleReference(track, mirror, arms[0].grip, t)
   for (const [i, arm] of arms.entries()) {
     arm.radial = radial
-    arm.cue = a[1 + i].map((x, m) => x + (b[1 + i][m] - x) * u)
+    arm.cue = angles.slice(6 * i, 6 * (i + 1))
   }
 }
 const up = new V(0, 0, 1)
@@ -369,7 +368,10 @@ export function swingArm(p, arm, cap, side, stature) {
       .setZ(-1),
     forwardHand.addScaledVector(out, 0.156).setZ(-0.08),
   )
-  const turning = shoulder.slerp(pivot, u).slerp(pivot.slerp(rotation(upper, fore), u), u)
+  // The release spring drives both arcs of a spherical quadratic
+  // Bézier. Use the same parameter for the cuff and the shoulder.
+  const end = rotation(upper, fore)
+  const turning = shoulder.slerp(pivot, u).slerp(pivot.slerp(end, u), u)
   const [, roll, flex, dev, bend] = start.cue
   // Fold the free hand back toward the ribs before the first arm pump.
   const runningBend = lerp(bend, upper.angleTo(fore), u)

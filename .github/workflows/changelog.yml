@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+  pull-requests: read
 
 concurrency:
   group: collect-changelog
@@ -25,29 +25,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
-          persist-credentials: false
       - name: Gather unlogged merges into CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 bin/changelog.py collect
-      - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          base: main
-          branch: automation/changelog
-          delete-branch: true
-          add-paths: CHANGELOG.md
-          commit-message: Update the changelog from merged pull requests
-          title: Update the changelog from merged pull requests
-          body: |
-            ## What changed
-            This collects the changelog sentences from PRs merged into main since the last update.
-
-            ## Why
-            One shared PR keeps the history current without a separate PR for each change.
-
-            ## How it was tested
-            The collector checked PR numbers against the published log and skipped changelog-only PRs.
-            Please review the new lines in Files changed before merging.
-
-            ## Docs updated
-            Only CHANGELOG.md changes. This PR is exempt from a changelog line of its own.
+      - name: Commit and push CHANGELOG.md directly to main
+        run: |
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "CHANGELOG.md is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "Update CHANGELOG.md from merged pull requests [skip ci]"
+          git push origin HEAD:main

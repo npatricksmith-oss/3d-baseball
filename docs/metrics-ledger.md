@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 *2026-12-21, [coming into second and third](calibration/2026-12-21-coming-into-a-base.md), #119. Runs per team-game 3.54 → 3.59 [3.42 → 3.29], K 19.1% [19.4%], BB 11.9% [12.1%], HR/PA 2.45% [2.26%], reached on BIP 28.5% [27.9%]. No warnings in either set. First to third on a single 26.5% → 20.0% [24.6% → 17.5%] (MLB about 28%). See §3 and §4.*
 
+**2026-12-22, mound and surface layout (#560, `176e1776`).** Runs per team-game 3.55 [3.49], K 19.1% [19.3%], BB 11.9% [12.0%], HR/PA 2.41% [2.30%], reached on BIP 27.7% [27.3%]. No rules warnings. The second set is 0.01 below the B3.1 floor. See §3.
+
 *2026-12-20, momentum-building runner acceleration (PR #443, `agy/batter-exit-and-runner-accel`, on `d4d6844`). Runs per team-game 3.54 → 3.61 [3.42 → 3.56], K 19.0% → 19.1% [19.5% → 19.2%], BB 11.9% → 12.0% [12.0% → 12.0%], HR/PA 2.44% → 2.47% [2.33% → 2.32%], reached on BIP 28.2% → 27.8% [28.0% → 27.6%], SB/CS 407/88 → 393/107 [393/96 → 372/85], pickoff outs 13 → 12 [14 → 14]. Zero rules warnings in either 300-game set. See §3.*
 
 *2026-12-20, #84 with #91 integrated (`1423f550`). Reference runs per team-game 3.53 [3.39], K 19.1% [19.5%], BB 11.9% [12.0%], HR/PA 2.45% [2.30%], reached on BIP 28.8% [28.4%]. No warnings in either set. See §3 for both comparisons.*
@@ -333,6 +335,28 @@ Compared main `ed04ae48` (sim code as `ca247752`) to `claude/nifty-rubin-7wm8b2`
 | Thrown out on those three | 35 → 28 | 30 → 30 |
 
 Cause, as far as known. Runs moved up in one set and down in the other, inside the usual gap between the sets: not explained as an effect. The fall in first to third on a single and first to home on a double is an effect: the runner commits before the bag and can no longer decide on it at full speed. The mean time from contact to second on a double rose from 8.57 s to 8.91 s, because most doubles now end standing. Open: a turn past second and third, or a re-fit of the go thresholds (see the [note](calibration/2026-12-21-coming-into-a-base.md)).
+
+### 2026-12-22 (#175, #176, PR #560)
+
+The raised mound changes contact time and direction, while the drawn skin and warning track change which friction and restitution apply. A corner pickup also lets a fielder gather a slow rebound at his feet. Both 300-game sets ran on the [starting build](https://github.com/npatricksmith-oss/3d-baseball/actions/runs/51056648228) and [terrain build](https://github.com/npatricksmith-oss/3d-baseball/actions/runs/51073294289), `513be89d` → `176e1776`. Zero rules warnings on all four runs.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.61 → 3.55 | 3.56 → 3.49 |
+| K% | 19.1 → 19.1 | 19.2 → 19.3 |
+| BB% | 12.0 → 11.9 | 12.0 → 12.0 |
+| HR/PA % | 2.47 → 2.41 | 2.32 → 2.30 |
+| Reached on BIP % | 27.8 → 27.7 | 27.6 → 27.3 |
+| GB hit rate | .235 → .235 | .225 → .224 |
+| LD hit rate | .619 → .610 | .618 → .621 |
+| FB hit rate | .063 → .068 | .076 → .072 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| PA/team-game | 38.4 → 38.2 | 37.7 → 37.5 |
+| Pitches/game | 285 → 283 | 278 → 277 |
+| Fouls/game | 29.5 → 29.4 | 28.8 → 28.8 |
+
+Both sets have slightly fewer reaches and homers. Changed plays alter subsequent matchups, including walks and strikeouts. The relative contribution of each surface to scoring is not explained by these totals. The second set falls just below B3.1, and the low fly-ball hit rate predates this change. Keep the geometric correction separate from scoring calibration.
+
 ### 2026-12-20 (momentum-building runner acceleration & batter exit transition, PR #443)
 
 Compared `d4d6844` to `agy/batter-exit-and-runner-accel` (runners start slower and build momentum up to top speed via `START_ACCEL_FRAC = 0.20`, `START_RAMP_FRAC = 0.60`, `START_TAU_SCALE = 0.62`, preserving the 4.10 s standing 90-ft time and keeping pickoff `dive_tick` on the explosive single-step lunge; also fixes a post-dive fielder scramble guard when the diver already secured the ball). Both sets use the locked release CLI on Cedar Hollow with 300 games per CLI seed.

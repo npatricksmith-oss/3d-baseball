@@ -154,6 +154,8 @@ pub enum Crossing {
     YAbove(f64),
     /// Ball center descends to height `z` (ground contact uses z = R).
     ZBelow(f64),
+    /// Distance above the raised infield, measured at the ball center.
+    Terrain(f64),
     /// Reproduce pre-park league logs, whose turf check sampled short hops.
     LegacyTurf(f64),
     /// Horizontal distance from home exceeds the fence distance at the ball's spray angle
@@ -170,6 +172,7 @@ impl Crossing {
         match *self {
             Crossing::YBelow(y) => r.y - y,
             Crossing::YAbove(y) => y - r.y,
+            Crossing::Terrain(z) => r.z - (z + crate::ground::terrain::height(r.x, r.y)),
             Crossing::ZBelow(z) | Crossing::LegacyTurf(z) => r.z - z,
             Crossing::RadiusAbove { lf, cf, rf } => {
                 let theta = m::atan2(r.x, r.y);
@@ -269,7 +272,8 @@ fn crossing_in(a: &Knot, b: &Knot, c: Crossing) -> Option<f64> {
     // A deflection can leave the turf and land before even the first
     // interior sample. Its upward velocity proves positive clearance just
     // after a.t, so that first interval brackets the descending crossing.
-    let rising = matches!(c, Crossing::ZBelow(_)) && ga == 0.0 && a.s.v.z > 0.0;
+    let rising =
+        matches!(c, Crossing::ZBelow(_) | Crossing::Terrain(_)) && ga == 0.0 && a.s.v.z > 0.0;
     let mut tp = a.t;
     let mut gp = ga;
     for i in 1..=BRACKET_SAMPLES + 1 {

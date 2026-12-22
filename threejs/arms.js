@@ -1,4 +1,4 @@
-import { Euler, Matrix4, Vector3 as V } from 'three'
+import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { basis, clamp } from './axes.js'
 
 const minBend = Math.PI / 18
@@ -14,6 +14,13 @@ export function solveArm(arm, cap, side, stature, glove) {
   const palm = new Matrix4().makeRotationFromEuler(
     new Euler(-side * roll, -side * hinge, deviation, 'XYZ'),
   )
+  // Carry the free wrist a little past the forearm as the chest brakes.
+  // Apply the spring-weighted rotation before IK so the cuff stays attached.
+  if (!glove && arm.followThrough) {
+    const finish = new Quaternion().setFromEuler(new Euler(-side * 0.11, side * 0.085, -0.04))
+    const turn = new Quaternion().slerp(finish, arm.followThrough)
+    palm.multiply(new Matrix4().makeRotationFromQuaternion(turn))
+  }
   const offset = glove
     ? new V(0.068, 0, -side * 0.076)
     : new V(

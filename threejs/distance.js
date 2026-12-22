@@ -1,4 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, MeshLambertMaterial } from 'three'
+import { ease } from './axes.js'
+import { cleatWhite } from './cleat.js'
 import { part } from './shapes.js'
 import { undershirtColor } from './uniform.js'
 
@@ -18,12 +20,31 @@ export function fieldKit(player, style, kit, hitter) {
     style.sleeves & 2 ? undershirt : style.skin,
     hitter ? '#f2eee2' : style.skin,
     style.socks ? dark : pants,
-    hitter ? dark : primary,
+    hitter || style.umpire ? dark : primary,
   ].map((shade) => new Color(shade))
+  const boot = new Color(cleatWhite)
+  const sole = new Color(0x595956)
   const original = player.geometry
   const { _panel: panels, ...attributes } = original.attributes
   const colors = new Float32Array(panels.count * 3)
-  for (let i = 0; i < panels.count; i++) palette[panels.getX(i)].toArray(colors, i * 3)
+  // Carry the deep shadows under the cap, sleeves and belt into the
+  // one-draw field mesh, where the shadow map cannot resolve them.
+  const shade = new Color()
+  for (let i = 0; i < panels.count; i++) {
+    const panel = panels.getX(i)
+    const y = attributes.position.getY(i)
+    const x = Math.abs(attributes.position.getX(i))
+    let light = 1
+    if (panel === 0) light = 0.9 - 0.21 * (1 - ease(y, 1.04, 1.21))
+    if (panel === 1) light = 0.94 - 0.25 * ease(y, 0.78, 1.06) * (1 - ease(x, 0.03, 0.17))
+    if (panel === 3) light = 0.98 - 0.32 * ease(y, 1.62, 1.7) - 0.29 * (1 - ease(y, 1.51, 1.59))
+    if (panel === 4 || panel === 5) light -= 0.26 * ease(y, 1.21, 1.31)
+    // Panel 2 includes both socks and shoes. Keep the white upper and
+    // dark sole visible when switching to the single-draw field mesh.
+    let color = palette[panel]
+    if (panel === 2 && !style.umpire && y < 0.097) color = y < 0.003 ? sole : boot
+    shade.copy(color).multiplyScalar(light).toArray(colors, i * 3)
+  }
   const geometry = new BufferGeometry().setIndex(original.index)
   for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute)
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))

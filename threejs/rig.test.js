@@ -11,6 +11,7 @@ import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
+import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
@@ -149,14 +150,7 @@ test('a walk keeps a rendered stud on the dirt through the weight transfer', () 
   for (const play of overruns(plays)) walkBack(play)
 })
 
-// Found while widening the sample for issue #302: on some walks back
-// (game 108's single to left, for one) the trailing foot lifts the moment
-// the other lands, so both feet are down for only about 0.02 s at a
-// change of feet. Reported to the owner; this runs every walk back in
-// the sampled games without failing the suite until that is decided.
-test('every walk back in the sampled games keeps both feet down through the weight transfer', {
-  todo: 'some walks back hand the weight over almost instantly (issue #302 report)',
-}, () => {
+test('every walk back in the sampled games keeps both feet down through the weight transfer', () => {
   for (const play of walkBacks()) walkBack(play)
 })
 
@@ -680,26 +674,34 @@ function intersects(mitt, arm, sleeve) {
   return false
 }
 
+// Dress both players and report whether the mitt is touching the
+// runner's reaching arm or its sleeve at a given time.
+function tagContact(play) {
+  const { events } = review(play)
+  const [event] = events
+  const [tag] = event.tags
+  const runner = play.actors.find((a) => a.id === tag.runner)
+  const world = new Group()
+  const move = playerRig(world, athlete, runner, 1)
+  const arm = world.getObjectByName('Arm_r')
+  const sleeve = world.getObjectByName('sleeve_r')
+  const at = (t) => fieldingAt(play, events, t, event.at, park.base).pose
+  const { gloveArm } = at(event.at)
+  const field = playerRig(world, athlete, event.actor, 1, gloveArm)
+  const mitt = world.getObjectByName('mitt')
+  function contact(t) {
+    move(playerPose(play, runner, t, event.at, events, park.base), t)
+    field(at(t), t)
+    world.updateMatrixWorld()
+    return intersects(mitt, arm, sleeve)
+  }
+  return { contact, event, tag, runner, gloveArm }
+}
+
 test('the rendered mitt first touches the diving arm at the recorded tag', () => {
   assert.ok(liveDives.length > 0)
   for (const play of dives) {
-    const { events } = review(play)
-    const [event] = events
-    const [tag] = event.tags
-    const runner = play.actors.find((a) => a.id === tag.runner)
-    const world = new Group()
-    const move = playerRig(world, athlete, runner, 1)
-    const arm = world.getObjectByName('Arm_r')
-    const sleeve = world.getObjectByName('sleeve_r')
-    const at = (t) => fieldingAt(play, events, t, event.at, park.base).pose
-    const field = playerRig(world, athlete, event.actor, 1, at(event.at).gloveArm)
-    const mitt = world.getObjectByName('mitt')
-    function contact(t) {
-      move(playerPose(play, runner, t, event.at, events, park.base), t)
-      field(at(t), t)
-      world.updateMatrixWorld()
-      return intersects(mitt, arm, sleeve)
-    }
+    const { contact, event, tag } = tagContact(play)
     // Sample backwards from the precise tag so the last pre-contact
     // check is one millisecond away, even on a fractional frame.
     assert.ok(contact(tag.at), `missed tag before pitch ${play.pitch.beforePitch}`)
@@ -709,6 +711,45 @@ test('the rendered mitt first touches the diving arm at the recorded tag', () =>
     }
     assert.ok(!contact(event.at))
   }
+})
+
+// Where the leather lands depends on the runner's body and on which
+// hand wears the mitt. The plays above have whoever happened to be on
+// first. Put all eight exhibition frames on each of them, with and
+// without an elbow guard, and give the first baseman each hand in turn.
+// The mitt comes down about 7 mm in each of the last milliseconds.
+test('the mitt meets every exhibition build at the tag, on either hand', () => {
+  const safe = (p) => p.dive.touch <= p.catches[0].tags[0].at
+  assert.ok(dives.some(safe), 'no dive that beat the tag')
+  assert.ok(dives.some((p) => !safe(p)), 'no tag that beat the dive')
+  const builds = new Set()
+  const hands = new Set()
+  for (const recorded of dives) {
+    const first = review(recorded).events[0].actor.id
+    for (const throws of [-1, 1]) {
+      // Exercise the original eight joint frames with both guard
+      // choices even though league IDs now span a continuous range.
+      for (let playerId = 0; playerId < 24; playerId++) {
+        if (playerId % 3 === 2) continue
+        const play = structuredClone(recorded)
+        play.actors.find((a) => a.id === first).throwingSide = throws
+        const actor = play.actors.find((a) => a.id === play.dive.runner)
+        const { build: width, stature: height } = profile({ id: playerId % 8 })
+        actor.playerId = playerId
+        actor.physique = { build: width, stature: height }
+        const { contact, tag, runner, gloveArm } = tagContact(play)
+        const { build, stature, guard } = profile(runner)
+        builds.add(`${build} ${stature} ${guard}`)
+        hands.add(gloveArm)
+        const who = `build ${build}, stature ${stature}, ${guard ? 'guard' : 'no guard'}, mitt on arm ${gloveArm}, before pitch ${play.pitch.beforePitch}`
+        assert.ok(contact(tag.at), `missed tag: ${who}`)
+        for (let ms = 1; ms <= 12; ms++)
+          assert.ok(!contact(tag.at - ms / 1000), `tag ${ms} ms early: ${who}`)
+      }
+    }
+  }
+  assert.equal(builds.size, 16, 'not every build with and without a guard')
+  assert.equal(hands.size, 2, 'the mitt was only ever on one hand')
 })
 
 test('the short diving stop braces an open hand and a knee on the ground', () => {

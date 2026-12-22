@@ -1,8 +1,12 @@
-import { playerPose } from './defense.js'
+import { catcherQuiet, playerPose } from './defense.js'
+import { fieldPlays } from './replay-fixtures.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
+import { fitToBase } from './motion.js'
+import { stealSlide } from './field-slide.js'
 import { ballAt, poseAt } from './tracks.js'
+import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import { fieldingAt } from './tags.js'
 import assert from 'node:assert/strict'
@@ -57,7 +61,7 @@ function matching(description, predicate) {
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
-  })
+  }).concat(fieldPlays.tags.map(play => ({ play, clips: [play], i: 0 })))
   const matches = recordings.filter(({ play }) => predicate(play))
   assert.ok(matches.length, 'no examples of ' + description)
   return matches
@@ -142,8 +146,15 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     // which can be well away from his body, so measure to that elbow.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
     assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+  } else if (stealSlide(play, runner)) {
+    // A low throw can already be near the shin. Check the actual leg,
+    // including the height of the bag, instead of a minimum sweep.
+    const leg = playerPose(play, runner, tag.at, events[0].at, events).legs[1]
+    fitToBase(leg, 27.432)
+    const gap = point.distanceTo(leg.ankle.clone().lerp(leg.knee, 0.46))
+    assert.ok(gap > 0.14 && gap < 0.21)
   } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
-  assert.ok(point.distanceTo(event.point) > 0.25)
+  if (!stealSlide(play, runner)) assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
   assert.ok(at(event.at).distanceTo(event.point) < 0.001)
@@ -246,7 +257,12 @@ checkPlays('Broadcast follows a strikeout and caught stealing through the tag an
     assert.deepEqual(poseAt(runner.track, tag).position, poseAt(runner.track, play.duration).position)
     const ball = (t) => fieldingAt(play, events, t, catcher.at).ball
     assert.ok(ball((tag + receiver.at) / 2).distanceTo(receiver.point) > 0.1)
-    assert.deepEqual(ball(play.duration), ball(tag))
+    // The fielder lifts the closed glove off the leg after the call.
+    const tagged = ball(tag)
+    const end = fieldingAt(play, events, play.duration, catcher.at)
+    assert.ok(end.ball.z > tagged.z)
+    assert.deepEqual(end.ball, end.pose.arms[end.pose.gloveArm].hand)
+    assert.deepEqual(ball(tag), tagged)
     assert.ok(tag > receiver.at)
     assert.deepEqual(shot(tag), shot(receiver.at))
     assert.deepEqual(shot(play.duration), shot(receiver.at))
@@ -425,21 +441,22 @@ test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead
       assert.ok(play.catches[0].throwAt)
       assert.deepEqual(review(play).events, [])
 
-      const children = [{}, {}, {}, {}]
-      const show = scoreboard(plays, { children })
+      const box = fakeBoard()
+      const show = scoreboard(plays, box.board, undefined, undefined, { strip: box.strip })
       for (const [i, current] of plays.entries()) {
         for (const done of [false, true]) {
           const state = done ? current.pitch.after : current.pitch.before
           const { top, inning, score, balls, strikes, outs, bases } = state
-          const occupied = ['1st', '2nd', '3rd'].filter((_, j) => bases[j] != null)
           show(i, done)
-          assert.equal(children[0].textContent, `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
-          assert.equal(children[1].textContent, `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`)
+          assert.equal(box.text('.bug-sr-score'), `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
+          assert.equal(box.text('.score-count'), `${balls}-${strikes}`)
+          assert.equal(box.outs(), Math.min(2, outs))
+          assert.deepEqual(box.bases(), [0, 1, 2].map((j) => bases[j] != null))
           const last = done ? current : plays[i - 1]
           if (last === play) {
-            assert.match(children[3].textContent, /Strikeout .*Dead ball.*conflicts/)
-            assert.doesNotMatch(children[3].textContent, /stolen base|stole second|caught stealing/i)
-          } else assert.equal(children[3].textContent, 'Last  ·  ' + (last?.summary ?? '—'))
+            assert.match(box.last(), /Strikeout .*Dead ball.*conflicts/)
+            assert.doesNotMatch(box.last(), /stolen base|stole second|caught stealing/i)
+          } else assert.equal(box.last(), 'Last  ·  ' + (last?.summary ?? '—'))
         }
       }
     }
@@ -475,6 +492,8 @@ checkPlays('catchers shift over planted feet and set the mitt before release',
     for (let t = -2.4; t < -0.2; t += 0.1) {
       const p = pose(t)
       offsets.push(p.pelvis.x)
+      // The feet re-set while the pitcher gets ready, then stay planted.
+      if (t < catcherQuiet) continue
       for (const [i, leg] of p.legs.entries())
         assert.ok(leg.ankle.distanceTo(set.legs[i].ankle) < 0.001)
     }
@@ -492,10 +511,11 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
   const { events } = review(play)
   const { actor, at, throwAt } = events[0]
   function style(playerId) {
-    const player = { ...actor, playerId }
+    const player = { ...actor, playerId, physique: { build: 0.92, stature: 0.96 } }
     const event = { ...events[0], actor: player }
     const pose = (t) => playerPose(play, player, t, at, event)
-    const stance = pose(-2.4)
+    // Compare the settled stance, after his feet stop re-setting.
+    const stance = pose(catcherQuiet)
     const load = pose(throwAt - 0.142)
     return {
       height: stance.pelvis.z,
@@ -503,7 +523,7 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
       hand: load.arms[1 - load.gloveArm].hand.z - load.neck.z,
     }
   }
-  // Profiles repeat every eight players. Compare the same body proportions.
+  // Hold the frame fixed so only the catching style changes.
   const tall = style(5)
   const deep = style(29)
   assert.ok(tall.height > deep.height + 0.03)

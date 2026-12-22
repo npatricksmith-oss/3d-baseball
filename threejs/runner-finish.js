@@ -16,6 +16,35 @@ function retirement(play, id, last) {
   }
 }
 
+// A force ends the recorded route, sometimes one sample before the catch.
+// Carry that last velocity through the decision. With two strides or less
+// left, run the line through first. On an obvious out start shortening
+// steps sooner and turn away from the lane while coming down to a walk.
+function finishFirst(route, origin, velocity, at, base, yaw) {
+  const speed = velocity.length()
+  const direction = velocity.clone().normalize()
+  const foul = new Vector3(direction.y, -direction.x, 0)
+  const remaining = (base - (origin.x + origin.y) / Math.SQRT2) / speed
+  const last = route.at(-1)[0]
+  const race = 1 - ease(remaining - (at - last), 0.48, 0.67)
+  const coast = Math.max(at - last, race * remaining)
+  const walk = Math.min(1.65, speed)
+  const brake = Math.max(0.4, (speed - walk) / (7.4 - 2 * race))
+  const p = origin.clone().addScaledVector(velocity, coast)
+  if (coast > 0) route.push([last + coast, p.toArray(), yaw])
+  // Integrate the speed along the turn so the sideways step never
+  // adds a burst of speed. Carry a full walking stride past the cut.
+  const dt = 0.04
+  for (let i = 1; i * dt < brake + 1.55; i++) {
+    const t = (i - 0.5) * dt
+    const pace = speed + (walk - speed) * ease(t, 0, brake)
+    const turn = (0.85 - 0.38 * race) * ease(t, 0.29, brake + 0.58)
+    p.addScaledVector(direction, dt * pace * Math.cos(turn))
+    p.addScaledVector(foul, dt * pace * Math.sin(turn))
+    route.push([last + coast + i * dt, p.toArray(), yaw])
+  }
+}
+
 // Extend only the viewer's copy. Keep simulated close slides (including
 // their effect on the pivot man's throw) exactly as recorded.
 export function finishRunners(play, base) {
@@ -56,18 +85,15 @@ export function finishRunners(play, base) {
         const p = bag.clone().addScaledVector(delta, -speed * braking / 2 * (1 - u) ** 2)
         route.push([start + u * braking, p.toArray(), yaw])
       }
+    } else if (out.base === 1) {
+      finishFirst(route, origin, velocity, out.at, base, yaw)
+      return { ...actor, track: route, runOut: out.at }
     } else {
       // Coast through the call and brake over several steps.
       const duration = Math.max(0.45, speed / 7)
       for (let i = 1; i <= 16; i++) {
         const u = i / 16
         const p = origin.clone().addScaledVector(velocity, duration * u * (1 - u / 2))
-        // Peel into foul ground past the first baseman.
-        if (out.base === 1) {
-          const offset = 0.55 * ease(p.distanceTo(origin), 0, 2.4)
-          p.x += offset
-          p.y -= offset
-        }
         route.push([last + duration * u, p.toArray(), yaw])
       }
     }

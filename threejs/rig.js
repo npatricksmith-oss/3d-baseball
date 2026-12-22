@@ -1,3 +1,4 @@
+import { restMotion } from './locomotion.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
@@ -5,9 +6,9 @@ import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
-import { across } from './motion.js'
-import { profile } from './profiles.js'
-import { cloth, kits, trousers, undershirtColor, uniform } from './uniform.js'
+import { across, forward } from './motion.js'
+import { fittedBody, profile, sleeveScale } from './profiles.js'
+import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headgear } from './head.js'
 import { mitt } from './hands.js'
@@ -30,33 +31,44 @@ function legModel(rig, style, kit, side, catcher) {
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
   const shin = part(rig, ({ loft, oval }) => {
     const top = style.socks ? 0.306 : 0.115
-    const calf = style.socks ? 0.072 : 0.052
+    const calf = style.socks ? 0.069 * style.body.calf : 0.052
     loft(kit.dark, [
       [-0.035, 0.043, 0.043],
-      [0.061, 0.05, 0.046],
-      [style.socks ? 0.208 : 0.087, calf * 0.97, calf * 0.86, 0.006],
+      [0.048, 0.047, 0.041],
+      // The Achilles narrows above the shoe. The calf fills toward
+      // the back of the shin and tapers below the trouser cuff.
+      ...(style.socks ? [
+        [0.083, 0.045, 0.039, 0.002],
+        [0.121, 0.051, 0.044, 0.005],
+        [0.157, 0.84 * calf, 0.73 * calf, 0.009],
+        [0.199, 0.98 * calf, 0.86 * calf, 0.013],
+        [0.234, 1.04 * calf, 0.94 * calf, 0.012],
+        [0.272, 1.02 * calf, 0.95 * calf, 0.005],
+      ] : [[0.087, calf * 0.97, calf * 0.86, 0.006]]),
       [top - 0.008, calf, calf * 0.92],
     ])
-    loft(kit.primary, [
-      [top - 0.074, calf * 0.95, calf * 0.89],
-      [top - 0.032, calf + 0.002, calf * 0.96],
-    ])
-    loft(ivory, [
-      [top - 0.056, calf, calf * 0.936],
-      [top - 0.048, calf + 0.002, calf * 0.95],
-    ])
+    if (style.socks) {
+      loft(kit.primary, [
+        [top - 0.074, calf * 1.05, calf * 0.96, 0.012],
+        [top - 0.032, calf * 1.04, calf * 0.97, 0.005],
+      ])
+      loft(ivory, [
+        [top - 0.056, calf * 1.06, calf * 0.98, 0.009],
+        [top - 0.048, calf * 1.06, calf * 0.98, 0.008],
+      ])
+    }
     if (catcher) {
-      oval(kit.dark, -0.06, 0, 0.228, 0.057, 0.082, 0.214)
-      oval(kit.dark, -0.057, 0, 0.437, 0.076, 0.098, 0.104)
-      oval(kit.primary, -0.116, 0, 0.426, 0.027, 0.072, 0.078)
+      oval(kit.dark, -0.06, 0, 0.228, 0.043, 0.073, 0.21)
+      oval(kit.dark, -0.057, 0, 0.437, 0.061, 0.085, 0.09)
+      oval(kit.primary, -0.108, 0, 0.426, 0.022, 0.062, 0.065)
       for (const z of [0.113, 0.219, 0.325])
         loft(kit.dark, [
-          [z, 0.095, 0.086],
-          [z + 0.027, 0.093, 0.085],
+          [z, 0.084, 0.074],
+          [z + 0.027, 0.083, 0.073],
         ])
     }
   })
-  const shoe = part(rig, (draw) => drawCleat(draw, kit))
+  const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
   return ({ hip, knee, ankle, toe, heel, bank }, waist) => {
     align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
@@ -70,7 +82,7 @@ function legModel(rig, style, kit, side, catcher) {
     bend.quaternion.copy(calf.quaternion).slerp(thigh.quaternion, 0.5)
     bend.scale.copy(calf.scale).lerp(thigh.scale, 0.5)
     // Bring the top of the seam around with the belt during a hip turn.
-    belt.position.set(0, side * 0.102 * style.build, -0.45)
+    belt.position.set(0, side * 0.102 * style.build * style.body.waist, -0.45)
     belt.position.applyQuaternion(waist.quaternion).add(waist.position)
     belt.quaternion.copy(waist.quaternion)
     belt.scale.copy(waist.scale)
@@ -94,7 +106,12 @@ function armModel(rig, style, kit, side, hitter) {
         [0.059, 0.075, 0.07],
       ])
     }
+    // Fold the cloth back inside the cuff. The opening contracts to
+    // the upper arm instead of ending in a flat disc at the stripe.
     loft(cloth(kit.primary, 0.11, 0.22), [
+      [0.14, 0.049, 0.046],
+      [0.129, 0.068, 0.064],
+      [0.112, 0.079, 0.078],
       [0.109, 0.084, 0.083],
       [0.151, 0.089, 0.086],
       [0.162, 0.085, 0.082],
@@ -104,21 +121,27 @@ function armModel(rig, style, kit, side, hitter) {
       [0.252, 0.085, 0.082],
       [0.286, 0.091, 0.086],
       [0.318, 0.092, 0.086],
-      [0.349, 0.086, 0.081],
-      [0.381, 0.072, 0.069],
-      [0.402, 0.049, 0.046],
-      [0.415, 0.024, 0.022],
-      [0.417, 0.011, 0.01],
-    ])
+      [0.342, 0.086, 0.081],
+      [0.362, 0.074, 0.069],
+      [0.382, 0.051, 0.046],
+      [0.394, 0.024, 0.022],
+      [0.397, 0.011, 0.01],
+    ], 24, (v, a) => {
+      const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
+      v.x += fold * Math.cos(a)
+      v.y += fold * Math.sin(a)
+    })
     loft(kit.trim, [
       [0.116, 0.086, 0.085],
       [0.126, 0.087, 0.086],
     ])
-    loft(ivory, [
-      [0.137, 0.088, 0.086],
-      [0.146, 0.089, 0.087],
-    ])
-  })
+    if (!kit.umpire) {
+      loft(ivory, [
+        [0.137, 0.09, 0.088],
+        [0.146, 0.091, 0.089],
+      ])
+    }
+  }, false, true)
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
   const undershirt = style.pitcher ? undershirtColor(kit, true) : kit.dark
   const fore =
@@ -155,16 +178,19 @@ function armModel(rig, style, kit, side, hitter) {
           }
         })
       : null
+  const sleeveWidth = sleeveScale(style.build, style.body)
   return (p, arm, cap, wrist) => {
-    align(upper, arm.elbow, cap, p.chest, 0.34, style.build * 0.92)
-    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, style.build * 0.92)
+    align(upper, arm.elbow, cap, p.chest, 0.34, sleeveWidth)
+    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, sleeveWidth)
   }
 }
 
 export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
-  const kit = (uniforms ?? kits)[style.team]
+  style.body = fittedBody(actor)
+  const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
+  const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
   const rig = new Group()
   world.add(rig)
   rig.scale.x = mirror
@@ -173,7 +199,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     athlete,
     style,
     kit,
-    !actor.fielding,
+    hitter,
     gloveArm,
     far,
   )
@@ -183,12 +209,29 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     : far
       ? fieldMitt(rig, style.team)
       : mitt(rig, catcher, style.team)
-  const wear = far ? null : equipment(rig, style, kit, actor, catcher, mirror)
+  const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror)
+  if (actor.bench || actor.manager) {
+    // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
+    rig.traverse((obj) => {
+      if (obj.isMesh) obj.castShadow = false
+    })
+  }
   function move(p, t, pixelsPerMetre = Infinity) {
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
+    rig.position.z = p.moundLift ?? 0
     const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
-    pivot.z += 0.052
+    // Carry the skull slightly ahead of the cervical spine. Keep the
+    // chin close to the collar, especially as the shoulders roll.
+    // Keep the helmet centre used by bat clearance and the mask.
+    const helmet = hitter || catcher || style.plateUmpire
+    pivot.z += helmet ? 0.052 : 0.03
+    if (!helmet) {
+      pivot.addScaledVector(forward(p.head), 0.022)
+      // Carry the skull above the collar along the spine as the
+      // fielder bends. Leave the helmet, mask and bat clearances alone.
+      if (actor.fielding) pivot.addScaledVector(p.neck.clone().sub(p.pelvis), 0.047)
+    }
     // The deltoid lies just below the neck. The seam moves with the cap
     // of the shoulder even when the throwing elbow rises above it.
     const caps = p.arms.map((arm) => shoulderCap(p, arm))
@@ -206,7 +249,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const wrists = applyPose(p, pivot, caps, cuffs, hipTilt, hipPitch)
     if (wear) {
       detail(t, pixelsPerMetre)
-      wear(p, pivot, caps, wrists, hipTilt, hipPitch)
+      wear(p, pivot, caps, wrists, hipTilt, hipPitch, t)
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -223,24 +266,40 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   return move
 }
 
-function equipment(rig, style, kit, actor, catcher, mirror) {
-  const { hem, body, shoulders, waist } = uniform(rig, style, kit, catcher, mirror)
-  const head = headgear(rig, style, kit, !actor.fielding, catcher)
+function equipment(rig, style, kit, hitter, catcher, mirror) {
+  const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
+  const head = headgear(rig, style, kit, hitter, catcher)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
-  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
+  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hipTilt, hipPitch) => {
+  return (p, pivot, caps, wrists, hipTilt, hipPitch, t) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
     waist.position.copy(p.pelvis)
     waist.position.z += 0.035 * Math.min(1.4, hipPitch / 0.15) * style.stature
     waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
-    waist.scale.set(style.build, style.build * 0.96, 1)
+    const girth = style.build * style.body.waist
+    waist.scale.set(girth, girth * 0.96, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
+    // Inhale through the ribs without pulling on the belt or changing
+    // the grip. The panels still meet the solved shoulder caps below.
+    const { breath } = restMotion(style.number ?? style.face, t)
+    body.scale.x *= 1 + 0.024 * breath
+    body.scale.y *= 1 + 0.011 * breath
+    if (folds) {
+      // A dropped shoulder shortens that flank. The opposite side
+      // opens as the belt and rib cage turn past one another.
+      const bend = (caps[0].z - caps[1].z) / style.stature
+      const twist = Math.sin(p.chest - p.hips)
+      const compression = 0.21 + 0.48 * Math.abs(twist)
+      const bias = 1.8 * bend + 0.37 * twist
+      folds[0] = Math.max(0, Math.min(1, compression - bias))
+      folds[1] = Math.max(0, Math.min(1, compression + bias))
+    }
     legs.forEach((move, i) => move(p.legs[i], waist))
     caps.forEach((cap, i) => {
       const panel = shoulders[i]
