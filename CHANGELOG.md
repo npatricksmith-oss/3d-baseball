@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #606 · Open the Manager menu in a practice game at any time the ball is not in play, also just before a pitch.
 - 2026-12-22 · #609 · Added individual saved plays alongside saved games in the Three.js launcher so you can jump straight back to a flagged moment and camera.
 - 2026-12-22 · #605 · Kept the Broadcast camera on the base cameras during double plays instead of flashing back to the high-home view between bases.
 - 2026-12-22 · #602 · Game sound can recover when you press Play after the browser interrupts or closes audio while you flag a play.
