@@ -578,7 +578,8 @@ canvas, #scoreboard, #line-score, #runner-inset {
   #strip-mph {
     display: block;
     flex-basis: 100%;
-    min-height: 1.3em;
+    height: 1.4em;
+    line-height: 1.4;
     text-align: center;
   }
 }
