@@ -634,15 +634,29 @@ function stream(seed) {
 class CityMesh {
   positions = []
   colors = []
+  // Surface coordinates in window bays or street lamp spacings. The
+  // third component selects unlit (0), offices (1), deck lamps (2),
+  // street fronts (3) or softly illuminated bridge steel (4).
+  lights = []
   parts = []
-  vertex(p, c) {
+  vertex(p, c, grid, u, v) {
+    if (grid) this.lights.push(grid.x + u * grid.width, grid.y + v * grid.height, grid.kind)
+    else this.lights.push(0, 0, 0)
     this.positions.push(...p)
     this.colors.push(linear(c[0]), linear(c[1]), linear(c[2]))
   }
-  quad(a, b, c, d, ink) {
+  quad(a, b, c, d, ink, grid) {
     const same = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) < 1e-4
-    if (!same(a, b) && !same(b, c)) for (const p of [a, b, c]) this.vertex(p, ink)
-    if (!same(c, d) && !same(d, a)) for (const p of [a, c, d]) this.vertex(p, ink)
+    if (!same(a, b) && !same(b, c)) {
+      this.vertex(a, ink, grid, 0, 0)
+      this.vertex(b, ink, grid, 1, 0)
+      this.vertex(c, ink, grid, 1, 1)
+    }
+    if (!same(c, d) && !same(d, a)) {
+      this.vertex(a, ink, grid, 0, 0)
+      this.vertex(c, ink, grid, 1, 1)
+      this.vertex(d, ink, grid, 0, 1)
+    }
   }
 }
 
@@ -660,6 +674,9 @@ class Model {
     this.style = e.detail
     this.paint = PALETTE[e.finish]
     this.random = stream(seed)
+    this.lamps = stream(seed + 931)
+    this.street = e.shape === 'LowBlock' && e.finish !== 'GlassGreen' && this.style !== 'Palms'
+    this.offices = HIGH_RISES.has(e.shape) && this.style !== 'Obelisk'
     const land = e.shape === 'Mountain' || e.shape === 'Ridge'
     const water = e.shape === 'Water'
     const distance = e.km * 1000
@@ -694,14 +711,15 @@ class Model {
 
   // Cables, trusses and masts. Thickness is a fraction of height, with a
   // minimum angular stroke so the thinnest stays show from the plate.
-  line(x, z, u, v, thick, c, y = -0.1) {
+  line(x, z, u, v, thick, c, y = -0.1, grid) {
     const nx = (v - z) * this.h,
       ny = (x - u) * this.w
     const length = Math.hypot(nx, ny)
     const k = length ? (0.5 * Math.max(thick * this.h, this.range * 0.00135)) / length : 0
     const a = (nx * k) / this.w,
       b = (ny * k) / this.h
-    this.out.quad(this.p(x - a, z - b, y), this.p(x + a, z + b, y), this.p(u + a, v + b, y), this.p(u - a, v - b, y), c)
+    if (!grid && this.e.shape.endsWith('Bridge')) grid = { kind: 4, x: 0, y: 0, width: 0, height: 0 }
+    this.out.quad(this.p(x - a, z - b, y), this.p(x + a, z + b, y), this.p(u + a, v + b, y), this.p(u - a, v - b, y), c, grid)
   }
 
   // A rectangular or polygonal storey with independently sized bottom and top.
@@ -715,7 +733,23 @@ class Model {
       const shade = 1 - 0.27 * Math.cos((2 * Math.PI * (i + 0.5)) / sides + 0.4)
       const a = corner(i, top, roof),
         b = corner(i + 1, top, roof)
-      this.out.quad(corner(i, bottom, foot), corner(i + 1, bottom, foot), b, a, scale(c, shade))
+      const left = corner(i, bottom, foot), right = corner(i + 1, bottom, foot)
+      // Group distant windows into lit offices so they remain visible
+      // from the plate. Skip roofs, spires and non-building features.
+      let windows
+      if (foot === roof && (this.offices || this.street)) {
+        const span = Math.hypot(left[0] - right[0], left[1] - right[1])
+        const height = this.h * (top - bottom)
+        if (height > this.range * .003) {
+          const street = this.street && bottom <= 0
+          windows = {
+            kind: street ? 3 : 1, x: this.lamps.int(0, 200), y: street ? 0 : this.lamps.int(0, 200),
+            width: Math.max(1, Math.round(span / (this.range * .0048))),
+            height: Math.max(1, Math.round(height / (this.range * .004))),
+          }
+        }
+      }
+      this.out.quad(left, right, b, a, scale(c, shade), windows)
       if (roof > 0 && i > 0 && i < sides - 1) this.out.quad(corner(0, top, roof), a, b, b, scale(c, 1.18))
     }
   }
@@ -798,7 +832,10 @@ class Model {
     const shape = this.e.shape
     const cable = scale(paint, 0.84)
     const road = style === 'Hoan' ? 0.26 : shape === 'ArchBridge' ? 0.68 : 0.28
-    this.line(-0.5, road, 0.5, road, 0.08, paint)
+    // The deck runs along the second coordinate of a line quad.
+    this.line(-0.5, road, 0.5, road, 0.08, paint, -0.1, {
+      kind: 2, x: 0, y: 0, width: 1, height: Math.round(this.w / (this.range * .009)),
+    })
     if (style === 'WestSpan' || style === 'Truss') this.line(-0.5, road - 0.1, 0.5, road - 0.1, 0.052, cable)
     if (shape === 'ArchBridge') {
       const count = style === 'Viaduct' ? 21 : style === 'Hoan' ? 1 : 3
@@ -1322,6 +1359,7 @@ export function skylineGeometry(club) {
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(city.positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(city.colors, 3))
+  geometry.setAttribute('cityLight', new T.Float32BufferAttribute(city.lights, 3))
   geometry.userData.parts = city.parts
   return geometry
 }
@@ -1329,7 +1367,57 @@ export function skylineGeometry(club) {
 export function skyline(club) {
   const geometry = skylineGeometry(club)
   if (!geometry) return null
-  const material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, fog: false })
+  // Stay in the existing single draw call. Use the same fixed pattern
+  // on each wall through camera cuts, seeks and changes of time of day.
+  const material = new T.ShaderMaterial({
+    vertexColors: true, side: T.DoubleSide,
+    uniforms: { night: { value: false } },
+    vertexShader: `
+      attribute vec3 cityLight;
+      varying vec3 ink, grid;
+      void main() {
+        ink = color;
+        grid = cityLight;
+        gl_Position = projectionMatrix * (modelViewMatrix * vec4(position, 1.));
+      }`,
+    fragmentShader: `
+      uniform bool night;
+      varying vec3 ink, grid;
+      float occupancy(vec2 cell) {
+        vec3 p = fract(cell.xyx * vec3(.1031, .1030, .0973));
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+      vec3 lights() {
+        vec2 d = abs(fract(grid.xy) - .5);
+        vec2 pixel = max(fwidth(grid.xy), vec2(.01));
+        if (grid.z < .5) return vec3(0.);
+        if (grid.z > 3.5) return vec3(.018,.023,.037);
+        if (grid.z > 1.5 && grid.z < 2.5) {
+          float lamp = 1. - smoothstep(.03, .17 + .25 * pixel.y, d.y);
+          return vec3(.72, .42, .16) * (.06 + .86 * lamp);
+        }
+        if (grid.z > 2.5 && grid.y < 1.) {
+          float post = abs(fract(grid.x * .5) - .5);
+          float glow = exp(-42. * post * post - 9. * d.y * d.y);
+          return vec3(.86,.39,.10) * (.045 + .8 * glow);
+        }
+        vec2 cell = floor(grid.xy);
+        float lit = occupancy(cell);
+        vec2 edge = min(pixel * .5, vec2(.38));
+        vec2 pane = 1. - smoothstep(vec2(.31,.23) - edge, vec2(.31,.23) + edge, d);
+        vec3 light = mix(vec3(.86,.53,.23), vec3(.40,.63,.84), step(.68, occupancy(cell.yx)));
+        float amount = (.2 + .54 * lit) * smoothstep(.51,.93,lit) * pane.x * pane.y;
+        // Blend to the average light of a block once the windows are
+        // smaller than a pixel, avoiding sparkle during camera motion.
+        return mix(light * amount, vec3(.033,.026,.019), smoothstep(.45,1.,max(pixel.x,pixel.y)));
+      }
+      void main() {
+        vec3 nightInk = ink * vec3(.028,.041,.071) + vec3(.001,.002,.006);
+        gl_FragColor = vec4(night ? nightInk + lights() : ink, 1.);
+        #include <colorspace_fragment>
+      }`,
+  })
   const city = new T.Mesh(geometry, material)
   city.matrixAutoUpdate = false
   return city

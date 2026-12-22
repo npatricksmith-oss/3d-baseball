@@ -134,3 +134,33 @@ test('each city rises above the outfield from behind home', () => {
     }
   }
 })
+
+test('night lights stay on offices, streets and bridge decks in every city', () => {
+  let bridges = 0
+  for (const club of clubs) {
+    const geometry = skylineGeometry(club)
+    const lights = geometry.getAttribute('cityLight')
+    assert.equal(lights.count, geometry.getAttribute('position').count)
+    assert.ok(lights.array.every(Number.isFinite))
+    assert.deepEqual(lights.array, skylineGeometry(club).getAttribute('cityLight').array)
+    const crossings = cityElements(club).filter(e => e.shape.endsWith('Bridge'))
+    const seen = new Set()
+    for (const { name, kind, start, count } of geometry.userData.parts) {
+      const modes = new Set()
+      for (let i = start; i < start + count; i += 3) {
+        const mode = lights.getZ(i)
+        assert.equal(lights.getZ(i + 1), mode)
+        assert.equal(lights.getZ(i + 2), mode)
+        modes.add(mode)
+        seen.add(mode)
+      }
+      if (['water', 'land', 'horizon', 'bank'].includes(kind)) assert.deepEqual([...modes], [0])
+      if (crossings.some(e => e.name === name)) {
+        bridges++
+        assert.ok(modes.has(2) && modes.has(4), name)
+      }
+    }
+    assert.ok(seen.has(1) && seen.has(3), 'office and street lights for club ' + club)
+  }
+  assert.ok(bridges > 0)
+})

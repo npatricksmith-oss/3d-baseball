@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { nightGround } from './field.js'
+import { skyline } from './skyline.js'
 import { fieldLights } from './stands.js'
 import { skyDome, parkLighting } from './lighting.js'
 import { readFileSync } from 'node:fs'
@@ -17,11 +18,13 @@ test('switching the sky preserves time and lights every bank with cross shadows'
   const daylight = trees.material
   world.add(fieldLights(park), trees, ground)
   const dome = skyDome()
-  const lights = parkLighting(scene, world, park, dome)
+  const city = skyline(0)
+  const lights = parkLighting(scene, world, park, dome, city)
   for (const night of [false, true, false]) {
     lights.update(night, false, 2.4)
     assert.equal(trees.material.color.getHex(), night ? 0x182642 : 0xffffff)
     assert.equal(ground.visible, night)
+    assert.equal(city.material.uniforms.night.value, night)
     assert.equal(trees.material === daylight, !night)
     assert.equal(world.getObjectsByProperty('name', 'floodlight-glow').length, 6)
     assert.equal(world.getObjectByName('floodlight-glow').material.visible, night)
@@ -33,6 +36,10 @@ test('switching the sky preserves time and lights every bank with cross shadows'
       const down = beams.reduce((sum, b) =>
         sum + b.intensity * b.position.clone().sub(b.target.position).normalize().y, 0)
       assert.ok(down > 3, 'direct light on the diamond')
+      for (const b of beams.filter(l => l.castShadow)) {
+        const direct = b.intensity * b.position.clone().sub(b.target.position).normalize().y
+        assert.ok(direct / down > .36 && direct / down < .42, 'each shadow removes a little over one third of the light')
+      }
       assert.ok(dome.material.uniforms.horizon.value.b < .03)
     }
     let lenses = 0

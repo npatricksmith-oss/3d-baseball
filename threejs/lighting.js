@@ -61,11 +61,14 @@ export function parkLighting(scene, world, park, dome, city) {
   // Approximate the parallel rays from each distant bank. Two opposing
   // banks cast shadows. All six contribute to gloss on leather and metal.
   const banks = lightTowerPositions(park).map(({ x, y, height, bearingDeg }) => {
-    const light = new T.DirectionalLight(0xf4f8ff, Math.abs(bearingDeg) === 110 ? 2.38 : 1.04)
+    // Shift a little light from the four shallow fill beams to the two
+    // steeper shadow casters. Keep full light on horizontal turf steady.
+    const key = Math.abs(bearingDeg) === 110
+    const light = new T.DirectionalLight(0xf4f8ff, key ? 2.88 : .72)
     light.position.set(x, height, -y)
     light.target.position.set(0, 0, -park.rubber - 6)
     scene.add(light, light.target)
-    light.castShadow = Math.abs(bearingDeg) === 110
+    light.castShadow = key
     return light
   })
   sun.castShadow = true
@@ -74,7 +77,7 @@ export function parkLighting(scene, world, park, dome, city) {
     detail.mapSize.setScalar(light === sun ? 2048 : 1024)
     detail.camera.far = 320
     detail.normalBias = .006
-    detail.radius = 1.1
+    detail.radius = light === sun ? 1.1 : .88
     detail.bias = -.00012
     const motion = detail.clone()
     motion.mapSize.setScalar(light === sun ? 1024 : 512)
@@ -103,7 +106,7 @@ export function parkLighting(scene, world, park, dome, city) {
       // The stadium banks point into the park. Let distant vegetation
       // fall into the blue of the sky beyond the lit seating bowl.
       beyond.forEach((mesh, i) => { mesh.material = night ? silhouette : daylight[i] })
-      if (city) city.material.color.set(night ? '#202d46' : '#ffffff')
+      if (city) city.material.uniforms.night.value = night
     },
     focus(reduced, target, radius) {
       for (const { light, detail, motion, offset } of casters) {
