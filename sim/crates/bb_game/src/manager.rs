@@ -119,16 +119,37 @@ pub fn manage(g: &mut Game) {
     }
 }
 
-/// Fill the places that pinch players left open, before a person's own order in the field: the
-/// rules refuse any change by a side whose defense is incomplete.
-pub(crate) fn fill_open_places(g: &mut Game, side: usize) {
-    let complete = |g: &Game| {
-        let l = g.st.lineups.as_ref();
-        l.is_none_or(|l| l.sides[side].open_positions().is_empty())
+/// The changes that fill the places pinch players left open. They go before a person's own order
+/// in the field: the rules refuse any change by a side whose defense is incomplete. If the
+/// pitcher's place is open, `reliever` takes it.
+pub(crate) fn fill_open_places(g: &Game, side: usize, reliever: Option<PlayerId>) -> Vec<Sub> {
+    let Some(l) = g.st.lineups.as_ref().map(|l| &l.sides[side]) else {
+        return Vec::new();
     };
-    if g.st.half.batting() != side && !complete(g) {
-        manage(g);
+    if g.st.half.batting() == side || l.open_positions().is_empty() {
+        return Vec::new();
     }
+    let mut batch = defense(g, side, false);
+    if let Some(player) = reliever {
+        for sub in &mut batch {
+            let slot = match *sub {
+                Sub::Defensive {
+                    position: 1, slot, ..
+                } => slot,
+                Sub::Switch {
+                    player: out,
+                    position: 1,
+                } => l.slot_of(out).map(|s| s as u8),
+                _ => continue,
+            };
+            *sub = Sub::Defensive {
+                player,
+                position: 1,
+                slot,
+            };
+        }
+    }
+    batch
 }
 
 /// The lead of `side`, in runs.
