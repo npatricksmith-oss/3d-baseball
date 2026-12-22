@@ -86,7 +86,9 @@ server. You can also dismiss the message and finish the exhibition first.
   orders against left- and right-handed starters. **Stats** shows regular
   season batting totals for players in those orders. Playoff games count
   separately. **Box score** includes both teams and substitutes from the
-  saved game log.
+  saved game log. **News** filters league updates by all, league, division,
+  or club. **History** lists this season's transactions alongside champions,
+  awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay and
   box are available for the latest completed league day. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
