@@ -474,7 +474,9 @@ at most 50° from the ball and looks back at it.
 At any base a man taking a throw more than 25 cm off the bag keeps his
 throwing-side foot on it and steps at the throw with the other. His glove
 arm is straight once the throw is about 1.1 m out. For a throw above the
-shoulders he stays taller over a shorter step. He comes off the bag only
+shoulders he stays taller over a shorter step. When the ball comes in over
+the bag he sets the free foot back under himself instead. At first that is
+on the infield side, clear of the hitter's lane. He comes off the bag only
 when the recorded play moves him off it. The recorded play also decides
 where he stands and how fast he arrives, so a fielder who runs through a
 grounder in the replay still runs through it here.
