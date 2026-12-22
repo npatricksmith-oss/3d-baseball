@@ -40,6 +40,10 @@
         </optgroup>
         <option value="birds-eye">Birds-eye view</option>
       </select>
+      <select id="lighting" aria-label="Time of day" title="Switch between daylight and stadium lights">
+        <option value="day">Day</option>
+        <option value="night">Night</option>
+      </select>
       <button id="zone-toggle" type="button" aria-pressed="true" title="Toggle strike zone in Broadcast pitch view (Z)">Zone</button>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
@@ -80,8 +84,8 @@
     </aside>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
       <div class="bug-teams">
-        <div class="bug-team away"><span class="team-code"></span><span class="team-score"></span></div>
-        <div class="bug-team home"><span class="team-code"></span><span class="team-score"></span></div>
+        <div class="bug-team away"><span class="team-code"></span><span class="team-score"></span><span class="team-hits"></span></div>
+        <div class="bug-team home"><span class="team-code"></span><span class="team-score"></span><span class="team-hits"></span></div>
         <strong class="bug-sr-score"></strong>
       </div>
       <div class="bug-state">
