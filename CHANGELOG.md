@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #555 · The raised mound, field textures and shading give the diamond and players more depth in wide shots.
 - 2026-12-22 · #554 · A darker daytime sky with moving clouds and a night setting with stadium lights make fly balls easier to follow.
 - 2026-12-22 · #550 · Runners carry their speed through close plays at first and slide feet first on steals while fielders make room for the tag.
 - 2026-12-21 · #545 · Players wear better-fitting uniforms and low-cut cleats, base umpires look slimmer, and the first baseman steps out of a long stretch with his knees over his feet.
