@@ -1,5 +1,7 @@
 //! Field surfaces, wall contacts, bounces, and rolling (physics-spec §9, §11).
-//! The field has flat ground with infield dirt and grass, bounded by outfield and foul walls.
+//! The field has a raised mound with infield dirt and grass, bounded by outfield and foul walls.
+
+pub mod terrain;
 
 use bb_math::units::{FT, G};
 use bb_math::{Vec3, m};
@@ -210,6 +212,26 @@ impl Field {
         if near(0.0, HOME_CIRCLE_CENTER_M, HOME_CIRCLE_R_M) || near(0.0, MOUND_CENTER_M, MOUND_R_M) {
             return true;
         }
+        if !self.legacy_hops {
+            let u = (y + x) / core::f64::consts::SQRT_2;
+            let w = (y - x) / core::f64::consts::SQRT_2;
+            if near(0.0, 2.0 * b, BASE_CUT_R_M)
+                || (w >= 0.0 && near(b, b, BASE_CUT_R_M))
+                || (u >= 0.0 && near(-b, b, BASE_CUT_R_M))
+            {
+                return true;
+            }
+            let inner = w > GRASS_IN_1B_M
+                && u > GRASS_IN_M
+                && u < BASE_LINE_M - GRASS_IN_M
+                && w < BASE_LINE_M - GRASS_IN_M;
+            return (!inner
+                && u >= -PATH_HALF_M
+                && w >= -PATH_HALF_M
+                && m::hypot(x, y - PLATE_CENTER_M) <= self.dirt_radius)
+                || self.warning_track(x, y);
+        }
+        // Preserve the surface map used by pre-park league logs.
         if near(b, b, BASE_CUT_R_M) || near(0.0, 2.0 * b, BASE_CUT_R_M) || near(-b, b, BASE_CUT_R_M) {
             return true;
         }
@@ -407,7 +429,19 @@ pub fn wall_contact(field: &Field, s: BallState, ball: &crate::ball::BallParams)
 /// as it meets the wall, rolling without slipping, and the time; None for a roll that stops
 /// short of it.
 pub fn roll_into_wall(field: &Field, segs: &[Segment], r: f64) -> Option<(BallState, f64)> {
-    let &Segment::Roll { t0, r0, v0, decel, drag, air, t_stop } = segs.last()? else { return None };
+    let &Segment::Roll {
+        t0,
+        r0,
+        v0,
+        decel,
+        drag,
+        air,
+        t_stop,
+        ..
+    } = segs.last()?
+    else {
+        return None;
+    };
     let (d, sp) = roll_at(v0.norm(), decel, drag, air, t_stop - t0);
     let dir = v0.normalized();
     let p = r0 + dir * d;
@@ -519,7 +553,16 @@ pub enum Segment {
     Flight { tr: Trajectory, end: SegmentEnd },
     /// Rolling on the ground from `r0` with velocity `v0` (horizontal) at `t0`, slowing at
     /// `decel + drag·v` until rest at `t_stop` (or until the next segment takes over).
-    Roll { t0: f64, r0: Vec3, v0: Vec3, decel: f64, drag: f64, air: f64, t_stop: f64 },
+    Roll {
+        raised: bool,
+        t0: f64,
+        r0: Vec3,
+        v0: Vec3,
+        decel: f64,
+        drag: f64,
+        air: f64,
+        t_stop: f64,
+    },
 }
 
 /// The world's full path of a batted ball until it rests, leaves the field, or times out.
@@ -556,20 +599,38 @@ impl BallPath {
                         return tr.at(t);
                     }
                 }
-                Segment::Roll { t0, r0, v0, decel, drag, air, t_stop } => {
+                Segment::Roll {
+                    raised,
+                    t0,
+                    r0,
+                    v0,
+                    decel,
+                    drag,
+                    air,
+                    t_stop,
+                } => {
                     if t <= *t_stop {
                         let (s, v) = roll_at(v0.norm(), *decel, *drag, *air, (t - t0).max(0.0));
                         let dir = v0.normalized();
-                        return (*r0 + dir * s, dir * v);
+                        return terrain::rolling(*r0 + dir * s, dir * v, *raised);
                     }
                 }
             }
         }
         match self.segments.last() {
             Some(Segment::Flight { tr, .. }) => (tr.last().s.r, tr.last().s.v),
-            Some(Segment::Roll { t0, r0, v0, decel, drag, air, t_stop }) => {
+            Some(Segment::Roll {
+                raised,
+                t0,
+                r0,
+                v0,
+                decel,
+                drag,
+                air,
+                t_stop,
+            }) => {
                 let (s, _) = roll_at(v0.norm(), *decel, *drag, *air, t_stop - t0);
-                (*r0 + v0.normalized() * s, Vec3::ZERO)
+                terrain::rolling(*r0 + v0.normalized() * s, Vec3::ZERO, *raised)
             }
             None => (Vec3::ZERO, Vec3::ZERO),
         }
@@ -590,7 +651,17 @@ impl BallPath {
 /// perturbation of the normal (radians about x and y), drawn by the caller from the keyed
 /// RNG (physics-spec §9.3, the only world-side randomness).
 pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -> BallState {
-    let n = Vec3::new(m::sin(tilt.0), m::sin(tilt.1), 1.0).normalized();
+    bounce_on(env, s, surf, tilt, Vec3::ZERO)
+}
+
+fn bounce_on(
+    env: &FlightEnv,
+    s: BallState,
+    surf: &Surface,
+    tilt: (f64, f64),
+    grade: Vec3,
+) -> BallState {
+    let n = (Vec3::new(m::sin(tilt.0), m::sin(tilt.1), 1.0) - grade).normalized();
     let cn = s.v.dot(n).abs();
     let e_n = surf.e_ref / (1.0 + surf.k_s * cn);
     let ball = Body {
@@ -768,19 +839,58 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
                 let w = field.ball_clearance(pos(hi).x, pos(hi).y, r);
                 if field.wall_top(&w) <= 0.0 {
                     let v_in = dir * at(hi).1;
-                    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + hi });
-                    segs.push(Segment::Flight { tr: Trajectory::single(t + hi, BallState { r: pos(hi), v: v_in, w: Vec3::ZERO }), end: SegmentEnd::OverFence { fair: Field::fair(p.x, p.y) } });
+                    segs.push(Segment::Roll {
+                        raised: !field.legacy_hops,
+                        t0: t,
+                        r0,
+                        v0: vh,
+                        decel,
+                        drag,
+                        air,
+                        t_stop: t + hi,
+                    });
+                    segs.push(Segment::Flight {
+                        tr: Trajectory::single(
+                            t + hi,
+                            BallState {
+                                r: pos(hi),
+                                v: v_in,
+                                w: Vec3::ZERO,
+                            },
+                        ),
+                        end: SegmentEnd::OverFence {
+                            fair: Field::fair(p.x, p.y),
+                        },
+                    });
                     return segs;
                 }
                 // Roll on to the wall at its own law's speed: the caller caroms it there
                 // (physics-spec §9.4; [`roll_into_wall`]).
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + lo });
+                segs.push(Segment::Roll {
+                    raised: !field.legacy_hops,
+                    t0: t,
+                    r0,
+                    v0: vh,
+                    decel,
+                    drag,
+                    air,
+                    t_stop: t + lo,
+                });
                 return segs;
             }
             (_, Some(e)) => {
                 // Onto the other surface: its law from there (§9.2, surface transitions).
                 let (d, v) = at(e);
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + e });
+                segs.push(Segment::Roll {
+                    raised: !field.legacy_hops,
+                    t0: t,
+                    r0,
+                    v0: vh,
+                    decel,
+                    drag,
+                    air,
+                    t_stop: t + e,
+                });
                 r0 = r0 + dir * d;
                 vh = dir * v;
                 t += e;
@@ -789,7 +899,16 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
                 }
             }
             _ => {
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + t_rest });
+                segs.push(Segment::Roll {
+                    raised: !field.legacy_hops,
+                    t0: t,
+                    r0,
+                    v0: vh,
+                    decel,
+                    drag,
+                    air,
+                    t_stop: t + t_rest,
+                });
                 return segs;
             }
         }
@@ -799,7 +918,16 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
     let surf = field.surface_at(r0.x, r0.y);
     let law = surf.mu_r * G;
     let decel = (law - less).max(0.1 * law);
-    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag: surf.drag, air, t_stop: t + roll_stop_time(vh.norm(), decel, surf.drag, air) });
+    segs.push(Segment::Roll {
+        raised: !field.legacy_hops,
+        t0: t,
+        r0,
+        v0: vh,
+        decel,
+        drag: surf.drag,
+        air,
+        t_stop: t + roll_stop_time(vh.norm(), decel, surf.drag, air),
+    });
     segs
 }
 
@@ -852,7 +980,16 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
             return None;
         }
     }
-    let seg = Segment::Roll { t0: t, r0, v0: vh, decel, drag: 0.0, air, t_stop: t + t_s };
+    let seg = Segment::Roll {
+        raised: !field.legacy_hops,
+        t0: t,
+        r0,
+        v0: vh,
+        decel,
+        drag: 0.0,
+        air,
+        t_stop: t + t_s,
+    };
     Some((seg, r0 + dir * d, dir * v, t + t_s))
 }
 
@@ -894,8 +1031,16 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
     let r = env.ball.radius;
     // A ball starting on the ground (a deflection, a short-hopped throw) bounces or rolls
     // from there; flight would never "cross" the ground it starts on.
-    if s.r.z <= r + 1e-3 && s.v.z <= 0.0 {
-        s.r.z = r + 1e-3;
+    let floor = if field.legacy_hops {
+        r
+    } else {
+        r + terrain::height(s.r.x, s.r.y)
+    };
+    if floor > r {
+        s.r.z = s.r.z.max(floor);
+    }
+    if s.r.z <= floor + 1e-3 && s.v.z <= 0.0 {
+        s.r.z = floor + 1e-3;
         if s.v.z.abs() < 1e-6 {
             s.v.z = -1e-3;
         }
@@ -908,11 +1053,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
     let mut last_wall = f64::NEG_INFINITY;
     for k in 0..40u32 {
         let fence = Crossing::Boundary { field: *field, r };
-        let turf = if field.legacy_hops {
-            Crossing::LegacyTurf(r)
-        } else {
-            Crossing::ZBelow(r)
-        };
+        let turf = field.turf(r);
         let tr = fly(env, s, t, dt, &[turf, fence], 15.0);
         let last = *tr.last();
         match tr.stop {
@@ -923,9 +1064,17 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 if to_first_bounce {
                     return BallPath { segments: segs, bounces, walls };
                 }
-                let nb = bounce(env, last.s, &surf, tilts(k, &surf));
+                let grade = if field.legacy_hops {
+                    Vec3::ZERO
+                } else {
+                    terrain::slope(last.s.r)
+                };
+                let mut nb = bounce_on(env, last.s, &surf, tilts(k, &surf), grade);
+                if !field.legacy_hops {
+                    nb.r.z = r + terrain::height(nb.r.x, nb.r.y);
+                }
                 t = last.t;
-                if nb.v.z < ROLL_VZ {
+                if nb.v.z - grade.dot(nb.v) < ROLL_VZ {
                     // Roll (physics-spec §9.2): constrained to the surface, decelerating at μ_r·g,
                     // after the slide that brings a still-slipping ball to rolling.
                     let r0 = Vec3::new(nb.r.x, nb.r.y, r);
@@ -1170,7 +1319,16 @@ mod tests {
     fn a13_rolling_stops_at_predicted_distance() {
         let env = FlightEnv::default_env();
         let p = BallPath {
-            segments: vec![Segment::Roll { t0: 1.0, r0: Vec3::new(0.0, 10.0, 0.037), v0: Vec3::new(0.0, 5.0, 0.0), decel: 0.09 * G, drag: 0.0, air: 0.0, t_stop: 1.0 + 5.0 / (0.09 * G) }],
+            segments: vec![Segment::Roll {
+                raised: true,
+                t0: 1.0,
+                r0: Vec3::new(0.0, 10.0, 0.037),
+                v0: Vec3::new(0.0, 5.0, 0.0),
+                decel: 0.09 * G,
+                drag: 0.0,
+                air: 0.0,
+                t_stop: 1.0 + 5.0 / (0.09 * G),
+            }],
             bounces: vec![],
             walls: vec![],
         };
