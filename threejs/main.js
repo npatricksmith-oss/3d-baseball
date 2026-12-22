@@ -1,3 +1,5 @@
+import { attendance, reaction } from './crowd.js'
+import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { spaceToggles, zoneToggles } from './keys.js'
@@ -150,6 +152,7 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
+  const sound = stadiumSound(byId('mute'), byId('volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
   viewerReady = true
@@ -225,6 +228,8 @@ async function start(initial = null) {
   }
   function run(on) {
     running = on
+    if (on) sound.enable()
+    else sound.update(false, 0, 0)
     toggle.textContent = on ? 'Pause' : atEnd() ? 'Replay' : 'Play'
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
@@ -369,9 +374,10 @@ async function start(initial = null) {
     mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
+    sound.update(running && !card.visible && rate <= 2, reaction(play, t, info, signals), attendance(data))
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame,
+      plays: data.plays, boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
@@ -488,7 +494,7 @@ async function start(initial = null) {
     const canvas = document.querySelector('canvas')
     updateBoards(Math.min(t, play.duration))
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame,
+      plays: data.plays, boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,

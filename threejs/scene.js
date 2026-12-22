@@ -1,3 +1,4 @@
+import { attendance } from './crowd.js'
 import { parkBoard } from './park-board.js'
 import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
@@ -66,7 +67,7 @@ function createScene(renderer, canvas, data, athlete) {
   const world = new T.Group()
   world.rotation.x = -Math.PI / 2
   scene.add(world)
-  park(world, data.park)
+  const updateCrowd = park(world, data.park, attendance(data))
   const updateBoard = parkBoard(world, data.park)
   const strikeZone = createStrikeZone(world)
   const drawWeather = fieldWeather(world, data.park)
@@ -181,6 +182,7 @@ function createScene(renderer, canvas, data, athlete) {
     slowFrames = 0
   const size = new T.Vector2()
   const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
     updateBoard(extra?.boardFrame ?? false)
     drawWeather(weather, t)
     lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)

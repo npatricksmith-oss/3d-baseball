@@ -233,3 +233,12 @@ end of the play or a later call. A seek restores the totals from completed
 pitches. Between official half-inning totals the viewer reads hits from the
 recorded scoring caption. Missing earlier hit totals display a dash.
 Highlight reels without pitch records show only the park name on the board.
+
+### Three.js spectators (December 2026)
+
+Attendance varies by game and park. A layer of spectators in the seating
+sections stands and raises arms as the play develops. Others walk along
+the concourse. The replay clock drives movement, so a pause freezes it
+and a rewind restores the same reaction. Contact, deep drives, calls
+and runs draw a response. A close late game amplifies decisive calls.
+The same reaction controls the [crowd sound](sound.md).
