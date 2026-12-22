@@ -22,7 +22,12 @@ import {
   matchesResult,
   newsKindLabel,
   newsOptions,
+  nextSortState,
+  playerCardData,
   recordRows,
+  sortRows,
+  standingsRows,
+  toCsv,
   transactionRows,
   uniformsFor,
 } from './league.js'
@@ -263,4 +268,126 @@ test('history and news row helpers handle empty values, preseason trades, and si
   assert.deepEqual(hallRows([{ player: 'Legend', position: 'SS', inducted: 9, seasons: 12, lastClubId: 0, lastClub: 'Boston Lanterns', score: 51.2 }], 0), [
     { mine: true, values: ['Legend', 'SS', 9, 12, 'Boston Lanterns', '+51.2'] },
   ])
+})
+
+test('sortRows sorts numbers and text immutably, keeps missing values last, and toggles cleanly', () => {
+  const rows = [
+    { values: ['Beta', '—'], sortValues: ['Beta', null] },
+    { values: ['Alpha', '.300'], sortValues: ['Alpha', 0.3] },
+    { values: ['Gamma', '.250'], sortValues: ['Gamma', 0.25] },
+    { values: ['Delta', '.300'], sortValues: ['Delta', 0.3] },
+    { values: ['Zero', ''], sortValues: ['Zero', ''] },
+  ]
+  const snapshot = rows.map((r) => r.values[0])
+
+  assert.deepEqual(nextSortState(null, 1, 'desc'), { col: 1, dir: 'desc' })
+  assert.deepEqual(nextSortState({ col: 1, dir: 'desc' }, 1, 'desc'), { col: 1, dir: 'asc' })
+  assert.deepEqual(nextSortState({ col: 1, dir: 'asc' }, 0, 'asc'), { col: 0, dir: 'asc' })
+
+  assert.deepEqual(
+    sortRows(rows, 1, 'desc').map((r) => r.values[0]),
+    ['Alpha', 'Delta', 'Gamma', 'Beta', 'Zero'],
+  )
+  assert.deepEqual(
+    sortRows(rows, 1, 'asc').map((r) => r.values[0]),
+    ['Gamma', 'Alpha', 'Delta', 'Beta', 'Zero'],
+  )
+  assert.deepEqual(
+    sortRows(rows, 0, 'asc').map((r) => r.values[0]),
+    ['Alpha', 'Beta', 'Delta', 'Gamma', 'Zero'],
+  )
+  // Original array order is untouched.
+  assert.deepEqual(rows.map((r) => r.values[0]), snapshot)
+})
+
+test('toCsv quotes RFC-4180 delimiters, neutralizes formula text, and keeps negative numbers numeric', () => {
+  const csv = toCsv(
+    ['Club', 'Diff', 'Note'],
+    [
+      ['Alpha, "A"', -5, '=cmd|calc'],
+      ['Beta\nLine', 12, '+SUM(A1)'],
+      { values: ['Ignored'], exportValues: ['Gamma', 0, '@mention'] },
+      ['Delta', null, '-text'],
+    ],
+  )
+  assert.equal(
+    csv,
+    [
+      'Club,Diff,Note',
+      '"Alpha, ""A""",-5,\'=cmd|calc',
+      '"Beta\nLine",12,\'+SUM(A1)',
+      'Gamma,0,\'@mention',
+      'Delta,,\'-text',
+    ].join('\r\n'),
+  )
+})
+
+test('standingsRows computes Win% and run differential cleanly', () => {
+  const rows = standingsRows([
+    { id: 0, name: 'Boston Lanterns', w: 10, l: 6, rs: 80, ra: 65 },
+    { id: 1, name: 'Chicago Smokestacks', w: 0, l: 0, rs: 0, ra: 0 },
+    { id: 2, name: 'Dallas Wranglers', w: 5, l: 10, rs: 40, ra: 55 },
+  ], 0)
+  assert.deepEqual(rows[0], {
+    mine: true,
+    values: ['Boston Lanterns', 10, 6, '.625', 80, 65, '+15'],
+    sortValues: ['Boston Lanterns', 10, 6, 10 / 16, 80, 65, 15],
+    exportValues: ['Boston Lanterns', 10, 6, 0.625, 80, 65, 15],
+  })
+  assert.equal(rows[1].values[3], '—')
+  assert.equal(rows[1].sortValues[3], null)
+  assert.equal(rows[2].values[6], '-15')
+  assert.equal(rows[2].exportValues[6], -15)
+})
+
+test('playerCardData merges public batting, awards, records, leaders, Hall of Fame, and trades', () => {
+  const view = {
+    season: 3,
+    myClub: 0,
+    clubs: [{ id: 0, name: 'Boston Lanterns' }],
+    lineup: {
+      vsRight: [{ id: 42, name: 'Star Hitter', position: 'SS', bats: 'R', ab: 10, h: 4, hr: 2, rbi: 5, avg: 0.4 }],
+      vsLeft: [],
+    },
+    transactions: [
+      {
+        season: 3,
+        day: 4,
+        clubA: 1,
+        clubB: 0,
+        clubAName: 'Philadelphia Bellringers',
+        clubBName: 'Boston Lanterns',
+        aGives: [{ id: 42, name: 'Star Hitter' }],
+        bGives: [{ id: 99, name: 'Other' }],
+        cut: [],
+        signed: [],
+      },
+    ],
+    history: {
+      awards: [{ season: 2, league: 'Liberty League', title: 'Most Valuable Player', playerId: 42, player: 'Star Hitter', club: 'Boston Lanterns', score: 6.2 }],
+      records: [{ title: 'season home runs', scope: 'season', player: 'Star Hitter', season: 2, value: 45, digits: 0 }],
+      leaders: [{ key: 'hr', title: 'home runs', season: 3, playerId: 42, player: 'Star Hitter', team: 'BOS', value: 2, digits: 0 }],
+      hallOfFame: [{ playerId: 77, player: 'Legend', position: 'P', inducted: 1, seasons: 14, score: 58.3, lastClub: 'Boston Lanterns' }],
+    },
+  }
+
+  const card = playerCardData(view, { id: 42, name: 'Star Hitter' })
+  assert.deepEqual(Object.keys(card).sort(), [
+    'awards', 'bats', 'batting', 'club', 'hallOfFame', 'id', 'leaders', 'name', 'position', 'records', 'transactions',
+  ])
+  assert.equal(card.club, 'Boston Lanterns')
+  assert.equal(card.position, 'SS')
+  assert.equal(card.batting.avg, 0.4)
+  assert.equal(card.awards.length, 1)
+  assert.equal(card.records.length, 1)
+  assert.equal(card.leaders.length, 1)
+  assert.equal(card.transactions.length, 1)
+
+  const hallCard = playerCardData(view, 77)
+  assert.equal(hallCard.name, 'Legend')
+  assert.equal(hallCard.hallOfFame.seasons, 14)
+  assert.equal(hallCard.batting, null)
+
+  assert.equal(playerCardData(view, 999), null)
+  assert.equal(playerCardData(view, null), null)
 })
