@@ -7,9 +7,10 @@ import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
+import { bannerFor, changeBanner } from './change-banner.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
-import { pitchReadout, scoreboard } from './scoreboard.js'
+import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { createViewer } from './scene.js'
 import { signAt } from './third-coach.js'
@@ -158,6 +159,7 @@ async function start(initial = null) {
   let render
   viewerReady = true
   const card = lineScoreCard(byId('line-score'))
+  const banner = changeBanner(byId('change-banner'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
   const lighting = byId('lighting')
@@ -169,7 +171,7 @@ async function start(initial = null) {
     zoneToggle.setAttribute('aria-pressed', String(zoneOn))
     schedule()
   }
-  let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
+  let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames, clubColors
   function loadGame(recording, codes, kits, names, warnings = []) {
     card.hide()
     uniforms = kits
@@ -197,11 +199,12 @@ async function start(initial = null) {
     byId('scoreboard').hidden = byId('steps').hidden = !inning
     byId('game-info').hidden = !inning
     const [visitors, hosts] = kits ?? exhibitionKits
+    // A home uniform is white: its club color is on the numerals.
+    clubColors = [visitors.primary, hosts.numeral ?? hosts.primary]
     board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base, {
       strip: byId('game-info'),
       title: codes ? 'League game · Day ' + data.day : 'Exhibition game',
-      // A home uniform is white: its club color is on the numerals.
-      colors: [visitors.primary, hosts.numeral ?? hosts.primary],
+      colors: clubColors,
     })
     controls = inning && inningControls(data.plays, jump)
     if (inning) {
@@ -223,6 +226,7 @@ async function start(initial = null) {
     startTime,
     maxTime,
     sideChange = null,
+    breakBanner = null,
     info,
     signals = [],
     t,
@@ -265,6 +269,7 @@ async function start(initial = null) {
     play = finishRunners(data.plays[list.value], data.park.base)
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
+    breakBanner = sideChange && bannerFor(data.plays, Number(list.value), gameNames)
     info = review(play)
     sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
@@ -293,12 +298,8 @@ async function start(initial = null) {
     const dt = Math.max(0, now - last)
     last = now
     // The line score holds the replay still for five real seconds, whatever the speed.
-    // On a side change, players and coaches begin walking off/on behind the card.
+    // A change of sides shows its banner instead and never stops the replay.
     if (card.visible) {
-      if (sideChange && running) {
-        elapsed += (dt * rate) / 1000
-        t = Math.min(maxTime, elapsed)
-      }
       if (card.tick(dt, running)) endCard()
     } else if (running) {
       elapsed += (dt * rate) / 1000
@@ -306,10 +307,6 @@ async function start(initial = null) {
       if (inning) {
         const index = list.selectedIndex
         if (sideChange) {
-          if (elapsed >= play.duration && cardFor(data.plays, index) && cardDone !== index) {
-            card.show(play, gameNames, running)
-            return dt
-          }
           if (elapsed >= maxTime) jump(index + 1)
         } else {
           let action = advancePitch(data.plays, index, elapsed)
@@ -370,8 +367,10 @@ async function start(initial = null) {
     const changing = Boolean(sideChange && t > play.duration)
     const sign = changing ? null : signAt(play, t)
     const call = changing ? null : activeCall(signals, t)
+    banner.show(changing ? breakBanner : null, clubColors?.map((color) => ({ color, text: clubText(color) })))
+    if (inning) byId('scoreboard').hidden = changing && !!breakBanner
     byId('phase').textContent = changing
-      ? 'Changing sides'
+      ? 'Changing sides · Enter to skip'
       : sign
         ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
         : call
@@ -447,6 +446,14 @@ async function start(initial = null) {
     if (document.querySelector('dialog[open]')) return
     if (card.visible && event.key === 'Enter') {
       endCard(true)
+      event.preventDefault()
+      return
+    }
+    // Enter skips the change of sides, unless it is pressing a focused button.
+    const pressing = event.target.closest?.('button, select, input, a, textarea')
+    if (sideChange && t > play.duration && event.key === 'Enter' && !pressing) {
+      jump(list.selectedIndex + 1)
+      run(true)
       event.preventDefault()
       return
     }
