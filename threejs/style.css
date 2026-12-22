@@ -370,7 +370,7 @@ p {
   }
 }
 
-canvas, #scoreboard, #line-score, #runner-inset {
+canvas, #scoreboard, #line-score, #runner-inset, #manager {
   grid-area: 2 / 1;
 }
 #runner-inset {
@@ -1170,8 +1170,12 @@ canvas, #scoreboard, #line-score, #runner-inset {
   display: block;
   color: #b9c8d5;
 }
-#manager .manager-status {
+#manager p {
+  position: static;
   margin: 0;
+  text-align: left;
+}
+#manager .manager-status {
   color: var(--gold);
 }
 #manager .manager-status:empty {
