@@ -59,4 +59,4 @@ The changed games also showed an older drawing fault: on a scoop on the run, the
 
 ## Open
 
-- Infielders dive more often than SIS counts, and ground-ball hits are now about .02 below MLB. The sim's lunge on the run is generous ([reach-and-dive note §5](2026-12-07-reach-and-dive.md), "Dive on the run"). That is the first place to look.
+- Infielders dive more often than SIS counts, and ground-ball hits are now about .02 below MLB. The sim's lunge on the run is generous ([reach-and-dive note §5](2026-12-07-reach-and-dive.md), "Dive on the run"). *Tried the same day: corrected by itself it almost stops the dives and does not bring ground-ball hits up ([note](2026-12-22-dive-on-the-run.md)). No change.*

@@ -41,6 +41,10 @@ fn main() {
     let mut z_h = [(0u64, 0u64); 5];
     // How far the fielder had moved from where he stood at the pitch (5 m bins).
     let mut run_h = [(0u64, 0u64); 6];
+    // Infielders' dives by how they ran just before: standing or slow (under 4 m/s), and
+    // running, by the angle from the run to the ball (0-30, 30-60, 60+ degrees); each with
+    // the summed distance from body to ball.
+    let mut way = [(0u64, 0u64, 0.0f64); 4];
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, true);
         while let Some(step) = g.step_pitch() {
@@ -75,6 +79,18 @@ fn main() {
                 bump(&mut spd_h, (v.norm() / 10.0) as usize);
                 bump(&mut z_h, (b.z.max(0.0) / 0.3) as usize);
                 bump(&mut run_h, (ran / 5.0) as usize);
+                let track = step.viz.actors.iter().find(|a| a.0 == id).map(|a| &a.1);
+                let was = track.and_then(|k| k.iter().rfind(|s| s.0 <= t - 0.1));
+                if let (true, Some(&(t0, p0))) = ((3..=6).contains(&pos), was) {
+                    let v = (from - p0) * (1.0 / (t - t0));
+                    let speed = v.x.hypot(v.y);
+                    let cos = (v.x * (b.x - from.x) + v.y * (b.y - from.y)) / (speed * gap).max(1e-9);
+                    let deg = cos.clamp(-1.0, 1.0).acos().to_degrees();
+                    let k = if speed < 4.0 { 0 } else { 1 + (deg / 30.0).min(2.0) as usize };
+                    way[k].0 += 1;
+                    way[k].1 += caught as u64;
+                    way[k].2 += gap;
+                }
                 if list {
                     println!(
                         "seed {seed} play {} t {:.2} {} {} gap {:.2} m z {:.2} m ball {:.0} m/s ran {:.1} m: {}",
@@ -121,4 +137,9 @@ fn main() {
     show("ball speed at the dive, m/s", &spd_h, 0.0, 10.0);
     show("ball height at the dive, m", &z_h, 0.0, 0.3);
     show("how far the fielder had moved from his position, m", &run_h, 0.0, 5.0);
+    println!("infielders' dives by their run just before");
+    for (name, (n, c, gap)) in ["under 4 m/s", "run, 0-30 deg", "run, 30-60 deg", "run, 60+ deg"].iter().zip(way) {
+        let k = n.max(1) as f64;
+        println!("  {name:<15} {:>5.2}/game  {:>3.0}% caught  mean gap {:.2} m", n as f64 / g, 100.0 * c as f64 / k, gap / k);
+    }
 }
