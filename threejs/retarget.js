@@ -81,12 +81,15 @@ function fingers(bones, rest, side, suffix) {
   return (arm, cuff) => {
     const { release = 0, open = 0.35, ballGrip = 0 } = arm
     const hold = arm.grip || arm.finishGrip ? 1 - release : 0
-    const amount = 0.73 - 0.78 * open
+    // A fist closes further than a relaxed hand and folds the thumb under.
+    const { fist = 0 } = arm
+    const amount = 0.73 - 0.78 * open + 0.3 * fist
     for (const [i, { chain, curl, pitch }] of digits.entries()) {
       if (!i) {
         chain[0].quaternion.setFromAxisAngle(thumbAxis, -0.66 * amount)
         chain[1].quaternion.setFromAxisAngle(thumbAxis, -0.7 * amount)
         chain[2].quaternion.setFromAxisAngle(curlAxis, -side * 0.48 * amount)
+        if (fist) chain[0].quaternion.premultiply(new Quaternion().setFromAxisAngle(curlAxis, -side * 0.75 * fist))
       } else {
         chain[0].quaternion.setFromAxisAngle(curlAxis, side * amount * (0.98 + 0.05 * i))
         chain[1].quaternion.setFromAxisAngle(curlAxis, side * amount * 1.31)

@@ -1,19 +1,19 @@
 //! Orders from a person who manages one side (PLAN §10): pitching changes, pinch hitters and
-//! runners, intentional walks and steal signs.
+//! runners, fielders, intentional walks and steal signs. He can also let the computer manage.
 //!
-//! The computer manager still fills open positions and makes late defensive changes for him
-//! (`crate::manager`). An order is made at a decision point, before the next pitch, and the
+//! The computer manager still fills open positions for him (`crate::manager`). An order is made at a decision point, before the next pitch, and the
 //! rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
 //! is what a manager sees: names, roles, pitch counts and tiredness in words, never a number
 //! for a hidden ability.
 
 use crate::bench::Job;
 use crate::game::Game;
+use crate::roster::POSITION_CODE;
 use crate::spec::{PenRole, PlayerSpec};
 use bb_agents::fatigue::F0;
 use bb_agents::running::{LEAGUE_TOP_SPEED_MPS, OnThePitch};
 use bb_observe::Hand;
-use bb_rules::subs::{PlayerId, Sub, SubReject};
+use bb_rules::subs::{PlayerId, SideLineup, Sub, SubReject};
 use bb_rules::{AgentId, Event, PlayState};
 
 /// The pitcher on the mound, as his manager sees him.
@@ -60,6 +60,8 @@ pub struct PlayerView {
     pub position: &'static str,
     pub bat: &'static str,
     pub speed: &'static str,
+    /// How much ground he covers for his own position.
+    pub glove: &'static str,
 }
 
 /// Three words for an ability around the league average.
@@ -98,6 +100,17 @@ fn view(p: &PlayerSpec) -> PlayerView {
             0.5 * crate::manager::PR_EDGE_MPS,
             ["Fast", "Average speed", "Slow"],
         ),
+        glove: {
+            use crate::manager::range;
+            // A designated hitter is compared with an outfielder.
+            let own = (p.who.position as usize).clamp(1, 9) - 1;
+            word(
+                range(&p.fielder),
+                range(&crate::play::FielderAttrs::average(own)),
+                0.5 * crate::manager::DEF_EDGE,
+                ["Good range", "Average range", "Poor range"],
+            )
+        },
     }
 }
 
@@ -136,6 +149,53 @@ impl Game {
     /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
         self.person[side] = true;
+    }
+
+    /// The computer manages this side from now on. A person can take over again.
+    pub fn computer_manages(&mut self, side: usize) {
+        self.person[side] = false;
+        self.signs[side] = StealSign::Free;
+    }
+
+    /// Nothing has happened yet in this half-inning.
+    pub fn at_half_start(&self) -> bool {
+        crate::manager::at_half_start(self)
+    }
+
+    /// The runs `side` leads by.
+    pub fn lead(&self, side: usize) -> i32 {
+        let s = self.st.score();
+        s[side] as i32 - s[1 - side] as i32
+    }
+
+    /// What the bench coach would do now for `side`, in words.
+    pub fn advice(&self, side: usize) -> Option<String> {
+        let name = |id| self.player(side, id).map(|p| p.who.full_name());
+        crate::manager::advice(self, side).iter().find_map(|sub| {
+            Some(match *sub {
+                Sub::PitchingChange { player } => format!("Bring in {}.", name(player)?),
+                Sub::PinchHitter { player } => {
+                    format!(
+                        "Let {} bat for {}.",
+                        name(player)?,
+                        self.batter_view()?.name
+                    )
+                }
+                Sub::PinchRunner { base, player } => format!(
+                    "Let {} run for {}.",
+                    name(player)?,
+                    self.runner_on(base)?.who.full_name()
+                ),
+                Sub::Defensive {
+                    player, position, ..
+                } => format!(
+                    "Put {} in at {}.",
+                    name(player)?,
+                    POSITION_CODE[position as usize - 1]
+                ),
+                Sub::Switch { .. } => return None,
+            })
+        })
     }
 
     pub fn mound_view(&self, side: usize) -> MoundView {
@@ -230,6 +290,106 @@ impl Game {
         self.substitute(side, &batch).map_err(refusal)
     }
 
+    /// The defense `side` takes the field with: open places as the computer would fill them.
+    fn defense_of(&self, side: usize) -> Option<SideLineup> {
+        if self.st.half.batting() == side {
+            return None;
+        }
+        let fills = crate::manager::fill_open_places(self, side, None);
+        bb_rules::subs::check(&self.st, side, &fills)
+            .ok()
+            .map(|(lineup, _)| lineup)
+    }
+
+    /// The fielders of `side` at positions 2 to 9, while it is in the field.
+    pub fn field_view(&self, side: usize) -> Vec<(u8, PlayerView)> {
+        let Some(l) = self.defense_of(side) else {
+            return Vec::new();
+        };
+        (2..=9)
+            .filter_map(|pos| Some((pos, view(self.player(side, l.field[pos as usize - 1])?))))
+            .collect()
+    }
+
+    fn order_field(
+        &mut self,
+        side: usize,
+        position: u8,
+        order: impl FnOnce(&SideLineup) -> Result<Vec<Sub>, &'static str>,
+    ) -> Result<(), &'static str> {
+        if self.finished() {
+            return Err("The game is over.");
+        }
+        if self.st.half.batting() == side {
+            return Err("Your club is at bat.");
+        }
+        if !(2..=9).contains(&position) {
+            return Err("That is not a fielder's position.");
+        }
+        let l = self
+            .defense_of(side)
+            .ok_or(refusal(SubReject::LineupIncomplete))?;
+        let subs = order(&l)?;
+        if subs.is_empty() {
+            return Ok(());
+        }
+        let mut batch = crate::manager::fill_open_places(self, side, None);
+        batch.extend(subs);
+        self.substitute(side, &batch).map_err(refusal)
+    }
+
+    /// Put `player` from the bench in at `position`. He takes the batting place of the man who
+    /// leaves. A repeat changes nothing.
+    pub fn order_fielder(
+        &mut self,
+        side: usize,
+        player: PlayerId,
+        position: u8,
+    ) -> Result<(), &'static str> {
+        let free = self.bench_view(side).iter().any(|p| p.id == player);
+        self.order_field(side, position, |l| {
+            let out = l.field[position as usize - 1];
+            if out == player {
+                return Ok(Vec::new());
+            }
+            if !free || l.in_game().any(|p| p == player) {
+                return Err("That player is not available.");
+            }
+            Ok(vec![Sub::Defensive {
+                player,
+                position,
+                slot: l.slot_of(out).map(|s| s as u8),
+            }])
+        })
+    }
+
+    /// Move `player`, who is in the field, to `position`. The man there takes his place. A
+    /// repeat changes nothing.
+    pub fn order_switch(
+        &mut self,
+        side: usize,
+        player: PlayerId,
+        position: u8,
+    ) -> Result<(), &'static str> {
+        self.order_field(side, position, |l| {
+            let out = l.field[position as usize - 1];
+            if out == player {
+                return Ok(Vec::new());
+            }
+            let from = l
+                .position_of(player)
+                .filter(|&p| p != 1)
+                .ok_or("That player is not one of your fielders.")?;
+            Ok(vec![
+                Sub::Switch { player, position },
+                Sub::Switch {
+                    player: out,
+                    position: from,
+                },
+            ])
+        })
+    }
+
     fn player(&self, side: usize, id: PlayerId) -> Option<&PlayerSpec> {
         let staff = &self.staffs[side];
         staff.member(id).map(|m| &staff.members[m].spec)
@@ -262,11 +422,15 @@ impl Game {
         let Some(l) = &self.st.lineups else {
             return Vec::new();
         };
+        // The computer may be about to send one of them in to fill an open place.
+        let field = self.defense_of(side);
+        let entering = |id| field.as_ref().is_some_and(|f| f.in_game().any(|p| p == id));
         self.staffs[side]
             .members
             .iter()
             .filter(|m| {
-                m.job == Job::Bench && l.sides[side].available.contains(&m.spec.who.player_id)
+                let id = m.spec.who.player_id;
+                m.job == Job::Bench && l.sides[side].available.contains(&id) && !entering(id)
             })
             .map(|m| view(&m.spec))
             .collect()
@@ -685,6 +849,81 @@ mod tests {
             }
         });
         assert!(used > 0);
+    }
+
+    #[test]
+    fn fielders_change_places_and_leave_for_bench_players() {
+        let ready = |g: &Game| g.st.half.batting() == 1 && g.bench_view(0).len() > 1;
+        let hits = |g: &Game| {
+            g.st.half.batting() == 0
+                && (g.st.outs, g.st.balls, g.st.strikes) == (2, 0, 0)
+                && g.bench_view(0).len() > 2
+                && g.batter_view().is_some_and(|b| b.id != g.mound_view(0).id)
+        };
+        let (mut replaced, mut after_a_hitter) = (0, 0);
+        at_every(
+            0,
+            |g| ready(g) || hits(g),
+            |g| {
+                if hits(g) {
+                    let id = g.bench_view(0)[0].id;
+                    return g.order_hitter(0, id).unwrap();
+                }
+                let open = &g.st.lineups.as_ref().unwrap().sides[0].open_positions();
+                if open.contains(&1) {
+                    return; // He needs a new pitcher first.
+                }
+                let at = |g: &Game, pos: u8| g.field_view(0)[pos as usize - 2].1.id;
+                let (left, right) = (at(g, 7), at(g, 9));
+                for _ in 0..2 {
+                    g.order_switch(0, left, 9).unwrap();
+                    assert_eq!((at(g, 7), at(g, 9)), (right, left));
+                }
+                let new = g.bench_view(0)[0].id;
+                for _ in 0..2 {
+                    g.order_fielder(0, new, 7).unwrap();
+                    assert_eq!((at(g, 7), at(g, 9)), (new, left));
+                }
+                assert!(!g.bench_view(0).iter().any(|p| p.id == new));
+                assert!(g.order_fielder(0, right, 7).is_err(), "he has left");
+                assert!(g.order_switch(0, right, 7).is_err(), "he has left");
+                assert!(g.order_switch(0, left, 1).is_err(), "not the mound");
+                assert!(g.order_fielder(1, new, 7).is_err(), "at bat");
+                replaced += 1;
+                after_a_hitter += usize::from(!open.is_empty());
+            },
+        );
+        assert!(replaced > 0 && after_a_hitter > 0);
+    }
+
+    #[test]
+    fn the_coach_says_what_the_computer_then_does() {
+        let mut heard = 0;
+        for seed in 0..4 {
+            let mut g = Game::new(seed, false);
+            g.person_manages(1);
+            while !g.finished() {
+                if let Some(advice) = g.advice(1) {
+                    heard += 1;
+                    let mut other = g.clone();
+                    other.computer_manages(1);
+                    let subs = other.log.len();
+                    other.step_action();
+                    let names: Vec<_> = other.log[subs..]
+                        .iter()
+                        .filter_map(|e| match e {
+                            Event::Substitution {
+                                side: 1, in_player, ..
+                            } => Some(other.player(1, *in_player)?.who.full_name()),
+                            _ => None,
+                        })
+                        .collect();
+                    assert!(names.iter().any(|n| advice.contains(n)), "{advice}");
+                }
+                g.step_action();
+            }
+        }
+        assert!(heard > 0);
     }
 
     #[test]

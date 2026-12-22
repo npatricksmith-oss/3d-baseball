@@ -86,7 +86,9 @@ server. You can also dismiss the message and finish the exhibition first.
   orders against left- and right-handed starters. **Stats** shows regular
   season batting totals for players in those orders. Playoff games count
   separately. **Box score** includes both teams and substitutes from the
-  saved game log.
+  saved game log. **News** filters league updates by all, league, division,
+  or club. **History** lists this season's transactions alongside champions,
+  awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay and
   box are available for the latest completed league day. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
@@ -114,8 +116,8 @@ Choose **My club** first. On the Hub, under **Manage a practice game**, pick an 
 where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
 count, is not saved, and never changes the league.
 
-- The game goes on by itself, one pitch at a time. The computer manages the other club, fills
-  open positions and makes late defensive changes for yours.
+- The game goes on by itself, one pitch at a time. The computer manages the other club, and fills
+  open positions for yours after a pinch hitter or runner.
 - Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
   or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
   pitch. While the ball is in play, the menu waits and opens when the play is over.
@@ -124,11 +126,23 @@ count, is not saved, and never changes the league.
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
   put the batter on first without a pitch. You cannot do this with the bases full.
+- **Fielders:** press **Fielders**, then **Change** beside a position. **Bring in** sends a bench
+  player there, and the man who leaves cannot return. **Swap** lets two of your fielders change
+  places. The list says how much ground each man covers and where he usually plays.
 - **At bat:** press **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
   **Run 3rd** to send him in as a runner. A player who leaves cannot return.
 - **Steal sign:** **Steal** sends your runners on first and second with the next pitch. **Hold**
   stops them until you change it. **Runners decide** is the usual state. You cannot give the steal
   sign with a runner on third.
+- **Automatic stops:** the game also stops by itself, before the next batter, when a half-inning
+  starts, when your pitcher is tired and may leave, and when a runner is on base from the seventh
+  inning on with the clubs two runs apart or closer. Clear **Stop at important moments** to turn
+  this off.
+- **Bench coach:** he says what the computer would do now, if it would make a change. You can turn
+  him off.
+- **Computer manages:** press **This inning** or **To the end** to let the computer manage your
+  club. The game does not stop during that time. Open the menu and press **Take over** to manage
+  again. After **This inning**, the game always stops and gives the club back to you.
 - You can go back to an earlier pitch at any time. The game waits at the newest one.
 - **Back to Hub** ends the game. A page reload ends it too.
 

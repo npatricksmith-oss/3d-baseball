@@ -152,6 +152,28 @@ pub(crate) fn fill_open_places(g: &Game, side: usize, reliever: Option<PlayerId>
     batch
 }
 
+/// What the AI manager would do for a person's `side` at this decision point (the bench coach).
+/// Places that are filled in any case are left out.
+pub(crate) fn advice(g: &Game, side: usize) -> Vec<Sub> {
+    if g.st.status != Status::InProgress || g.st.play != PlayState::Dead {
+        return Vec::new();
+    }
+    let mut coach = g.clone();
+    let fills = fill_open_places(g, side, None);
+    if !fills.is_empty() && coach.substitute(side, &fills).is_err() {
+        return Vec::new();
+    }
+    coach.person[side] = false;
+    let pa_start = g.st.balls == 0 && g.st.strikes == 0;
+    if g.st.half.batting() != side {
+        defense(&coach, side, pa_start)
+    } else if pa_start {
+        offense(&coach, side)
+    } else {
+        Vec::new()
+    }
+}
+
 /// The lead of `side`, in runs.
 fn lead(g: &Game, side: usize) -> i32 {
     let s = g.st.score();
@@ -159,7 +181,7 @@ fn lead(g: &Game, side: usize) -> i32 {
 }
 
 /// The first plate appearance of a half-inning: nothing has happened in it yet.
-fn at_half_start(g: &Game) -> bool {
+pub(crate) fn at_half_start(g: &Game) -> bool {
     g.st.outs == 0
         && g.st.bases.iter().all(|b| b.is_none())
         && g.log
@@ -317,7 +339,7 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
     }
 }
 
-fn range(f: &crate::play::FielderAttrs) -> f64 {
+pub(crate) fn range(f: &crate::play::FielderAttrs) -> f64 {
     f.speed - 10.0 * f.reaction
 }
 
@@ -381,7 +403,12 @@ fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
     }
     // 4. Late defense in the outfield.
     let ld = lead(g, side);
-    if g.st.inning >= 8 && (1..=3).contains(&ld) && at_half_start(g) && open.is_empty() {
+    if !g.person[side]
+        && g.st.inning >= 8
+        && (1..=3).contains(&ld)
+        && at_half_start(g)
+        && open.is_empty()
+    {
         let mut bench = bench(g, side);
         for pos in [7u8, 8, 9] {
             let cur = l.field[pos as usize - 1];
