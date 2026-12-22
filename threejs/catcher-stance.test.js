@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { catcherQuiet, catcherSettle, playerPose } from './defense.js'
+import { catcherStance } from './catcher.js'
 import { soleHeight } from './legs.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -48,7 +49,10 @@ test('the catcher leans forward over his knees from the setup to the release', (
 test('the catcher re-sets his feet on the dirt, then stays planted for the delivery', () => {
   let checked = 0,
     planted = 0
-  for (const { play, start, pose } of setups()) {
+  const stances = new Set()
+  for (const { play, catcher, start, pose } of setups()) {
+    const stance = catcherStance(play, catcher)
+    stances.add(stance)
     const set = pose(catcherQuiet)
     // A pitch far off the target can make him shift his feet to receive it.
     // Check the planted feet only on pitches without that shift.
@@ -60,7 +64,8 @@ test('the catcher re-sets his feet on the dirt, then stays planted for the deliv
       const now = pose(t)
       const [left, right] = now.legs
       // His own steps never bring the shoes together or across.
-      if (t < catcherQuiet) assert.ok(left.ankle.distanceTo(right.ankle) > 0.45, 'feet together at ' + t)
+      const apart = stance === 'primary' ? 0.32 : 0.44
+      if (t < catcherQuiet) assert.ok(left.ankle.distanceTo(right.ankle) > apart, 'feet together at ' + t)
       for (const [j, leg] of now.legs.entries()) {
         if (t < catcherQuiet) {
           // A smooth path with no jumps between frames.
@@ -72,7 +77,9 @@ test('the catcher re-sets his feet on the dirt, then stays planted for the deliv
           const rise = leg.ankle.z - soleHeight(leg.heel)
           assert.ok(rise > -0.002 && rise < 0.04, `sole ${rise.toFixed(3)} m at ${t}`)
           // On the balls of his feet: the heels stay a little off the dirt.
-          assert.ok(leg.heel > 0.08 && leg.heel < 0.4, 'heel at ' + t)
+          // The foot behind a knee that is down stands on its toes.
+          if (stance === 'knee' && j === now.gloveArm) assert.ok(leg.heel > 1.2 && leg.heel < 1.6, 'toes at ' + t)
+          else assert.ok(leg.heel > 0.08 && leg.heel < 0.4, 'heel at ' + t)
         } else if (!shifts) {
           const d = leg.ankle.distanceTo(set.legs[j].ankle)
           assert.ok(d < 0.003, `foot moves ${d.toFixed(4)} m at ${t} on play ${play.index}`)
@@ -88,6 +95,7 @@ test('the catcher re-sets his feet on the dirt, then stays planted for the deliv
   }
   assert.ok(checked, 'no catcher setups found')
   assert.ok(planted, 'no pitch received without a shift')
+  assert.ok(stances.has('knee') && stances.has('secondary'), 'both stances')
 })
 
 test('the catcher\'s own steps end before the pitcher lifts his leg', () => {

@@ -1,0 +1,216 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Vector3 as V } from 'three'
+import { shoulderCap, solveArm } from './arms.js'
+import { CATCHER, catcherDone, catcherStance, dirtBallAt, readPitch } from './catcher.js'
+import { playerPose } from './defense.js'
+import { profile } from './profiles.js'
+import { wholeGame } from './replay-fixtures.js'
+import { review } from './review.js'
+import { STRIKE_ZONE } from './strike-zone.js'
+import { fieldingAt } from './tags.js'
+
+// Every pitch of a whole game that the hitter does not touch.
+const pitches = []
+for (const play of wholeGame(26416).plays) {
+  if (!play.pitch || play.pitch.call === 'Pickoff' || !play.ball?.length) continue
+  const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+  if (!actor) continue
+  const { timing, events, ballEnd } = review(play)
+  const event = events[0]
+  const contact = timing?.contact ?? event?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const pose = (t) => {
+    const fielding = fieldingAt(play, events, t, contact)
+    return fielding?.actor === actor ? fielding.pose : playerPose(play, actor, t, contact, events)
+  }
+  const read = readPitch(play, event, contact)
+  pitches.push({ play, actor, event, contact, pose, read, stance: catcherStance(play, actor),
+    name: `pitch ${play.index}` })
+}
+const received = pitches.filter(({ event, read }) => event?.receive && !read.block)
+const blocked = pitches.filter(({ read }) => read.block)
+const some = (list, what) => {
+  assert.ok(list.length, `no ${what} found`)
+  return list
+}
+const bare = (pose) => pose.arms[1 - pose.gloveArm]
+const mitt = (pose) => pose.arms[pose.gloveArm]
+// +X in the replay is the catcher's right. Positive is toward his glove side.
+const gloveSide = (pose) => (pose.gloveArm === 0 ? -1 : 1)
+const deg = (a) => (a * 180) / Math.PI
+
+test('he gets low with nobody on, and higher, wider and staggered with a man on or two strikes', () => {
+  const seats = { knee: [], primary: [], secondary: [] }
+  for (const { play, actor, pose, stance, name } of pitches) {
+    const { strikes, bases } = play.pitch.before
+    const pressure = strikes === 2 || bases.some((id) => id != null)
+    assert.equal(stance === 'secondary', pressure, name)
+    const set = pose(-0.1)
+    const [left, right] = set.legs
+    const { stature } = profile(actor)
+    seats[stance].push(set.pelvis.z / stature)
+    if (stance === 'knee') {
+      const [down, up] = set.gloveArm === 0 ? [left, right] : [right, left]
+      assert.ok(Math.abs(down.knee.z - CATCHER.kneeHeight) < 0.015, `${name}: glove knee ${down.knee.z}`)
+      assert.ok(up.knee.z > 0.4, `${name}: other knee ${up.knee.z}`)
+    } else {
+      for (const leg of set.legs) assert.ok(leg.knee.z > 0.35, name)
+    }
+    if (stance === 'secondary') {
+      assert.ok(right.ankle.x - left.ankle.x > 0.52, name)
+      // The throwing foot is a little farther from the pitcher.
+      const [glove, throwing] = set.gloveArm === 0 ? [left, right] : [right, left]
+      assert.ok(glove.ankle.y - throwing.ankle.y > 0.06, name)
+    }
+  }
+  some(seats.knee, 'one-knee stance')
+  assert.ok(Math.min(...some(seats.secondary, 'ready stance')) > Math.max(...seats.knee, ...seats.primary) + 0.01)
+})
+
+test('the bare hand is a hidden fist from release until the ball is in the mitt', () => {
+  for (const { event, pose, stance, name } of some(received, 'pitch received')) {
+    for (let t = 0; t <= event.at; t += event.at / 12) {
+      const p = pose(t)
+      const { hand, fist } = bare(p)
+      assert.equal(fist, 1, `${name}: hand open at ${t}`)
+      if (stance === 'secondary') {
+        // Behind the mitt, along the pitch.
+        const gap = mitt(p).hand.clone().sub(hand)
+        assert.ok(gap.y > 0.08 && Math.hypot(gap.x, gap.z) < 0.09, `${name}: ${gap.toArray()}`)
+      } else {
+        // Behind the shin and under the thigh.
+        const leg = p.legs[1 - p.gloveArm]
+        assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, name)
+        assert.ok(hand.z < leg.knee.z - 0.05, name)
+      }
+    }
+  }
+})
+
+test('the mitt arm stays bent, with the elbow outside the mitt and never above it by much', () => {
+  for (const { actor, event, pose, name } of some(received, 'pitch received')) {
+    const p = pose(event.at)
+    const arm = mitt(p)
+    solveArm(arm, shoulderCap(p, arm), gloveSide(p) < 0 ? 1 : -1, profile(actor).stature, p.glove)
+    const bend = deg(arm.shoulder.clone().sub(arm.elbow).angleTo(arm.wrist.clone().sub(arm.elbow)))
+    assert.ok(bend > 45 && bend < 140, `${name}: elbow ${bend.toFixed(0)} deg`)
+    assert.ok((arm.elbow.x - arm.wrist.x) * gloveSide(p) > 0.03, `${name}: elbow jammed inside`)
+    if (event.point.z > 0.65) assert.ok(arm.elbow.z < arm.wrist.z + 0.06, `${name}: elbow above the mitt`)
+    // Out in front of the chest.
+    if (event.point.z > 0.4) assert.ok(arm.hand.y > p.neck.y + 0.15, name)
+  }
+})
+
+test('the mitt relaxes after release, then meets the recorded ball exactly', () => {
+  for (const { event, pose, name } of some(received, 'pitch received')) {
+    const drop = mitt(pose(0)).hand.z - mitt(pose(CATCHER.dropTime)).hand.z
+    assert.ok(drop > 0.0254 && drop < 0.0762, `${name}: drops ${drop}`)
+    assert.ok(mitt(pose(event.at)).hand.distanceTo(event.point) < 0.002, name)
+  }
+})
+
+test('he sways to a pitch near the plate and steps to one well off it', () => {
+  let steps = 0
+  let sways = 0
+  for (const { event, pose, read, name } of some(received, 'pitch received')) {
+    const before = pose(0)
+    const after = pose(event.at)
+    const moved = after.legs.map((leg, i) => leg.ankle.x - before.legs[i].ankle.x)
+    if (Math.abs(read.plate.x) - STRIKE_ZONE.halfWidth <= CATCHER.stepOutside) {
+      // A shoe can rock on its toes. It never leaves its place.
+      assert.ok(Math.max(...moved.map(Math.abs)) < 0.01, `${name}: feet move`)
+      if (Math.abs(event.point.x) > 0.1) {
+        assert.ok((after.pelvis.x - before.pelvis.x) * Math.sign(event.point.x) > 0.02, `${name}: no sway`)
+        sways++
+      }
+    } else {
+      const side = Math.sign(read.plate.x)
+      const near = side > 0 ? 1 : 0
+      assert.ok(moved[near] * side >= CATCHER.step[0] - 0.002 && moved[near] * side < 0.36, `${name}: ${moved}`)
+      // It can roll a little as the leg stretches.
+      assert.ok(Math.abs(moved[1 - near]) < 0.035, `${name}: far foot moves`)
+      steps++
+    }
+  }
+  assert.ok(steps && sways, `${steps} steps, ${sways} sways`)
+})
+
+test('he frames only borderline pitches, a short way toward the zone', () => {
+  const middle = new V(0, 0, STRIKE_ZONE.bottom + STRIKE_ZONE.height / 2)
+  let framed = 0
+  for (const { event, pose, read, name } of some(received, 'pitch received')) {
+    const from = mitt(pose(event.at)).hand
+    const to = mitt(pose(event.at + CATCHER.frameTime)).hand
+    const shift = to.clone().sub(from)
+    assert.ok(shift.length() <= CATCHER.frameShift + 0.002, `${name}: pulls ${shift.length()}`)
+    const { x, z } = read.plate
+    const off = Math.max(Math.abs(x) - STRIKE_ZONE.halfWidth, STRIKE_ZONE.bottom - z, z - STRIKE_ZONE.top)
+    if (off > CATCHER.frameOutside[1] || off < -CATCHER.frameInside[0])
+      assert.ok(shift.length() < 0.002, `${name}: frames a pitch nobody would argue about`)
+    if (off > 0 && off < 0.08) {
+      framed++
+      const flat = (p) => Math.hypot(p.x, p.z - middle.z)
+      assert.ok(flat(to) < flat(from) - 0.005, `${name}: not toward the zone`)
+    }
+    // A high pitch never drifts up.
+    if (z > STRIKE_ZONE.top) assert.ok(shift.z < 0.002, name)
+  }
+  assert.ok(framed, 'no borderline pitch found')
+})
+
+test('he sticks the catch: mitt, head and shoulders hold dead still', () => {
+  assert.ok(CATCHER.stick >= 0.25 && CATCHER.stick <= 0.4)
+  for (const { play, event, pose, name } of some(received, 'pitch received')) {
+    const from = event.at + CATCHER.frameTime
+    const set = pose(from)
+    for (let t = from; t <= from + CATCHER.stick; t += 0.03) {
+      const p = pose(t)
+      assert.ok(mitt(p).hand.distanceTo(mitt(set).hand) < 0.0005, `${name}: mitt moves`)
+      assert.ok(p.neck.distanceTo(set.neck) < 0.0005, `${name}: shoulders move`)
+      assert.ok(Math.abs(p.head - set.head) + Math.abs(p.look - set.look) < 0.002, `${name}: head moves`)
+      for (const k of ['roll', 'hinge', 'deviation'])
+        assert.ok(Math.abs(p.glove[k] - set.glove[k]) < 0.002, `${name}: wrist ${k} moves`)
+    }
+    // Then the bare hand comes to the ball, and the picture waits for it.
+    const done = pose(catcherDone(play, event))
+    assert.ok(bare(done).hand.distanceTo(mitt(done).hand) < 0.12, `${name}: hand never reaches the ball`)
+  }
+})
+
+test('he blocks a ball in the dirt on both knees with the mitt closing the gap', () => {
+  for (const { play, event, contact, pose, read, name } of some(blocked, 'pitch in the dirt')) {
+    const p = pose(read.at)
+    const hand = mitt(p).hand
+    for (const leg of p.legs) assert.ok(leg.knee.z < 0.15, `${name}: knee ${leg.knee.z}`)
+    assert.ok(hand.z < 0.2, `${name}: mitt ${hand.z}`)
+    assert.ok(bare(p).hand.y < hand.y - 0.05 && bare(p).fist === 1, `${name}: bare hand in front`)
+    assert.ok(p.look < -0.5, `${name}: chin up`)
+    const spine = p.neck.clone().sub(p.pelvis)
+    assert.ok(Math.atan2(spine.y, spine.z) > 0.6, `${name}: chest up`)
+    if (!read.landed) continue
+    // The ball reaches him, then dies in front of him.
+    let previous = dirtBallAt(play, event, contact, read.bounce.at)
+    for (let t = read.bounce.at; t <= catcherDone(play, event); t += 1 / 120) {
+      const ball = dirtBallAt(play, event, contact, t)
+      assert.ok(ball.distanceTo(previous) < 0.35, `${name}: ball jumps`)
+      assert.ok(ball.z > 0.03, `${name}: ball under the dirt`)
+      previous = ball
+    }
+    assert.ok(previous.y > p.pelvis.y + 0.3 && previous.length() < 2, `${name}: ends at ${previous.toArray()}`)
+  }
+  some(blocked.filter(({ read }) => read.landed), 'ball that bounces')
+})
+
+test('nothing on him snaps from the sign to the held catch', () => {
+  for (const { play, event, pose, name } of some([...received, ...blocked], 'pitch taken')) {
+    const end = catcherDone(play, event)
+    let previous = pose(-1)
+    for (let t = -1; t <= end; t += 1 / 60) {
+      const p = pose(t)
+      const parts = (q) => [q.neck, q.pelvis, ...q.arms.flatMap((a) => [a.hand, a.elbow]), ...q.legs.flatMap((l) => [l.knee, l.ankle])]
+      const was = parts(previous)
+      parts(p).forEach((v, i) => assert.ok(v.distanceTo(was[i]) < 0.2, `${name}: part ${i} jumps ${v.distanceTo(was[i]).toFixed(2)} m at ${t.toFixed(2)}`))
+      previous = p
+    }
+  }
+})
