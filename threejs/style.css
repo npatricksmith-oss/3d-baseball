@@ -1221,6 +1221,21 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   font-size: 1.1em;
   white-space: nowrap;
 }
+#change-banner li {
+  display: flex;
+  gap: 0.7em;
+}
+#change-banner .hitter {
+  margin-right: auto;
+}
+#change-banner .average {
+  color: var(--gold);
+}
+#change-banner .today {
+  min-width: 1.7em;
+  color: var(--soft);
+  text-align: right;
+}
 #change-banner .pitching {
   color: var(--soft);
   font-size: 0.85em;

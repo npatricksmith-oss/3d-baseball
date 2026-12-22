@@ -258,8 +258,10 @@ fn whole_game_continues_past_thirty() {
 #[test]
 fn half_ending_plays_name_the_next_three_hitters() {
     let (mut breaks, mut starts, mut names) = (0, std::collections::BTreeSet::new(), 0);
+    let mut at_bats = 0;
     for seed in 1..=4 {
         let plays = whole_game(&mut Game::new(seed, true)).unwrap();
+        let mut today = std::collections::BTreeMap::new();
         for (i, play) in plays.iter().enumerate() {
             let pitch = &play["pitch"];
             let next = plays.get(i + 1);
@@ -277,6 +279,17 @@ fn half_ending_plays_name_the_next_three_hitters() {
             let due = pitch["dueUp"].as_array().unwrap();
             assert_eq!(due.len(), 3);
             starts.insert(due[0]["order"].as_u64().unwrap());
+            // Hits and at-bats today only grow, and no man has more hits than his club.
+            let club = usize::from(pitch["before"]["top"] == true);
+            for hitter in due.iter().filter(|h| !h["today"].is_null()) {
+                let [h, ab] = [0, 1].map(|k| hitter["today"][k].as_u64().unwrap());
+                assert!(h <= ab && ab > 0);
+                assert!(h <= pitch["lineScore"]["hits"][club].as_u64().unwrap());
+                let last = today
+                    .insert(hitter["playerId"].as_u64().unwrap(), (h, ab))
+                    .unwrap_or((0, 0));
+                assert!(h >= last.0 && ab >= last.1);
+            }
             // The half's hitters in turn, by the order place at the end of the agent id.
             let mut batted: Vec<(u64, &Value)> = vec![];
             for p in &plays[i + 1..] {
@@ -294,7 +307,9 @@ fn half_ending_plays_name_the_next_three_hitters() {
                 names += usize::from(due["name"] == **name);
             }
         }
+        at_bats += today.len();
     }
+    assert!(at_bats > 0, "nobody due up had batted before");
     assert!(
         breaks >= 60 && starts.len() > 1,
         "{breaks} breaks, starts {starts:?}"

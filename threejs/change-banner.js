@@ -32,37 +32,52 @@ export function timeOfDay(seconds, firstPitch = FIRST_PITCH_MIN.day) {
   return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
+// Hits and at-bats as a batting average: .284, or nothing before the first at-bat.
+export function average([hits, atBats] = []) {
+  return atBats > 0 ? (hits / atBats).toFixed(3).replace(/^0/, '') : ''
+}
+
 // Who bats in the half about to start, the next three hitters with their places
 // in the batting order, and the pitcher they face.
 // They are read from the pitches that follow, so a pinch hitter shows under his own name.
 // A live game has only one pitch of the next half, and a short recording or half may have
 // fewer than three hitters. The batting order on the play that ended the half fills the rest.
-export function dueUp(plays, i, count = 3) {
+// Each has his season average before this game (`batting`: hits and at-bats by player id, only
+// in league games) and his hits and at-bats today, once he has an at-bat.
+export function dueUp(plays, i, count = 3, batting = null) {
+  const order = plays[i].pitch.dueUp ?? []
   const side = plays[i + 1]?.pitch?.before?.top ? 0 : 1
   const hitters = []
   const seen = new Set()
   for (let j = i + 1; j < plays.length && hitters.length < count; j++) {
-    const { pitch, batter } = plays[j]
+    const { pitch, batter, actors } = plays[j]
     if ((pitch.before.top ? 0 : 1) !== side || !pitch.batter || seen.has(batter)) continue
     seen.add(batter)
     // An agent id ends in the batting-order place, 1 to 9, whoever fills it.
-    hitters.push({ order: batter & 127, name: pitch.batter })
+    const playerId = actors?.find((a) => a.id === batter && !a.fielding)?.playerId
+    hitters.push({ order: batter & 127, name: pitch.batter, playerId })
   }
-  for (const { order, name } of plays[i].pitch.dueUp ?? []) {
-    if (hitters.length < count && !hitters.some((h) => h.order === order)) hitters.push({ order, name })
+  for (const { order: place, name, playerId } of order) {
+    if (hitters.length < count && !hitters.some((h) => h.order === place)) hitters.push({ order: place, name, playerId })
+  }
+  for (const h of hitters) {
+    // A pinch hitter is not the man the batting order named, so he must not get that man's line.
+    const today = order.find((o) => o.playerId != null && o.playerId === h.playerId)?.today
+    h.average = average(batting?.[h.playerId])
+    h.today = today ? today.join('-') : ''
   }
   return { side, hitters, pitcher: plays[i + 1]?.pitch?.pitcher ?? '' }
 }
 
 // Everything on the banner after play `i`, or null when it ends no half
 // (or the game, which keeps its own card) or the recording has no line score.
-export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch) {
+export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch, batting) {
   const score = cardFor(plays, i)
   if (!score || score.final || !plays[i + 1]) return null
   const { columns, rows } = cardRows(plays[i], codes)
   const seconds = elapsedGameTime(plays, i)
   const time = seconds == null ? '' : timeOfDay(seconds, firstPitch)
-  return { title: cardTitle(plays[i]), columns, rows, time, ...dueUp(plays, i) }
+  return { title: cardTitle(plays[i]), columns, rows, time, ...dueUp(plays, i, 3, batting) }
 }
 
 export function changeBanner(root) {
@@ -110,7 +125,11 @@ export function changeBanner(root) {
           el('strong', '', 'Due up · ' + banner.rows[banner.side].code),
           ...(banner.time ? [el('span', 'game-time', banner.time)] : []),
         ),
-        el('ol', '', ...banner.hitters.map(({ order, name }) => el('li', '', `${order}. ${name}`))),
+        el('ol', '', ...banner.hitters.map(({ order, name, average, today }) => el('li', '',
+          el('span', 'hitter', `${order}. ${name}`),
+          ...(average ? [el('span', 'average', average)] : []),
+          ...(today ? [el('span', 'today', today)] : []),
+        ))),
       )
       if (banner.pitcher) next.append(el('span', 'pitching', 'Pitching: ' + banner.pitcher))
       root.replaceChildren(el('div', 'half', banner.title), table, next)
