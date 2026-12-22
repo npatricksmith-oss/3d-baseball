@@ -428,8 +428,10 @@ slow down to field a ground ball. The viewer shows those as recorded.
 
 Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
 pitcher rocks back and raises both hands with the front knee. The two
-windups have different knee heights. With runners on, watch the pitcher
-settle over the rubber and shorten the lift.
+windups have different knee heights. With runners on, he starts in the
+stretch. He stands tall while he looks in for the sign, with the glove at
+his front thigh and the ball at his side. Then his front foot comes in as
+his hands meet. He stops for about a second and shortens the lift.
 
 The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the

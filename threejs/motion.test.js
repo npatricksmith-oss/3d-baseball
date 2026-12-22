@@ -75,7 +75,8 @@ test('windup, rocker and stretch vary before the same release clock', () => {
     const lead = balance.gloveArm
     lifts[deliveryStyle(p)].push(balance.legs[lead].ankle.z)
     const hands = (t) => pose(p, actor, t).arms.map((a) => a.hand)
-    const [left, right] = hands(setupStart)
+    // With men on he takes the sign with his hands apart, then comes set (#595).
+    const [left, right] = hands(deliveryStyle(p) === 'stretch' ? -1.2 : setupStart)
     assert.ok(left.distanceTo(right) < 0.13)
     assert.ok(hands(-0.2)[0].distanceTo(hands(-0.2)[1]) > 0.85)
     assert.ok(hands(-1e-6)[1 - lead].distanceTo(ballAt(p.ball, 0)) < 0.0001)
