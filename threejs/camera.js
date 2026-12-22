@@ -420,13 +420,23 @@ function runnerAtBag(play, event) {
 }
 
 // Choose a shot purely from the play clock so forward/reverse seeks are identical.
+// Broadcast cameras for the change of sides, one after another: high behind home,
+// third-base side, center field, first-base side.
+export const CHANGE_CAMERAS = Object.freeze(['home', 'lf', 'center', 'rf'])
+
+// Counted by half inning, so a seek or a second look shows the same camera.
+function changeCamera(play) {
+  const before = play.pitch?.before
+  return before ? (2 * (before.inning - 1) + (before.top ? 0 : 1)) % CHANGE_CAMERAS.length : 0
+}
+
 export function shotAt(view, t, timing, events, play, sideChange = null) {
   const resolved = resolveView(view) ?? 'broadcast'
   if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
-  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: 0 }
+  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: changeCamera(play) }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
@@ -501,6 +511,7 @@ export const PITCH_FOV = 2.09
 // of it: past the wall and the stands, and past the men around second base, whose
 // caps would otherwise poke up along the bottom edge. The mound is 9 m farther on.
 export const PITCH_NEAR = 100
+const CHANGE_CENTER_NEAR = 25
 
 // Broadcast High Home lens after contact (vertical degrees). It was 34 at
 // contact, 15.5 tightest and 31 open for hits, up to 58.
@@ -562,8 +573,20 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     return { position, target, fov, near: PITCH_NEAR }
   }
 
-  // --- 1A'. Broadcast: Half-inning side-change wide infield view ---
+  // --- 1A'. Broadcast: Half-inning side-change wide infield views ---
   if (mode === 'broadcast-change') {
+    const from = CHANGE_CAMERAS[index]
+    if (from === 'center') {
+      // The pitch camera's place with a wider lens. Start drawing past the wall.
+      position.set(PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z)
+      target.set(0, 14.0, 0.5)
+      return { position, target, fov: clamp(18 * fit, 18, 30), near: CHANGE_CENTER_NEAR }
+    }
+    if (from === 'lf' || from === 'rf') {
+      position.copy(standSeat(park, from))
+      target.set(0, 17, 0.5)
+      return { position, target, fov: clamp(46 * fit, 36, 62) }
+    }
     position.set(0, metrics.backY - 8.5, 16.5)
     target.set(0, 14.0, 0.5)
     fov = clamp(46 * fit, 36, 62)

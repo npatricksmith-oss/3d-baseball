@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { FIRST_PITCH_MIN, HALF_GAP_S, PITCH_GAP_S, bannerFor, dueUp, elapsedGameTime, timeOfDay } from './change-banner.js'
+import { wholeGame } from './replay-fixtures.js'
+import { isSideChange } from './side-change.js'
+
+const { plays } = wholeGame(7)
+const breaks = plays.flatMap((p, i) => (isSideChange(p, plays[i + 1]) ? [i] : []))
+
+test('every change of sides in a game has a banner with the score the game recorded', () => {
+  assert.ok(breaks.length >= 16, `${breaks.length} breaks`)
+  for (const i of breaks) {
+    const banner = bannerFor(plays, i)
+    const { before, lineScore } = plays[i].pitch
+    assert.match(banner.title, new RegExp(`^${before.top ? 'Middle' : 'End'} of the ${before.inning}`))
+    assert.deepEqual(banner.rows.map((r) => r.r), lineScore.total.map(String))
+    assert.deepEqual(banner.rows.map((r) => r.h), lineScore.hits.map(String))
+    assert.equal(banner.side, before.top ? 1 : 0, 'the club that was in the field bats next')
+    assert.equal(banner.pitcher, plays[i + 1].pitch.pitcher)
+  }
+})
+
+test('due up lists the next three hitters by their places in the batting order', () => {
+  const starts = new Set()
+  for (const i of breaks) {
+    const { side, hitters } = dueUp(plays, i)
+    const order = plays.slice(i + 1).filter((p) => (p.pitch.before.top ? 0 : 1) === side)
+    assert.equal(hitters[0].name, plays[i + 1].pitch.batter)
+    const ids = [...new Set(order.map((p) => p.batter))].slice(0, 3)
+    assert.deepEqual(hitters.map((h) => h.name), ids.map((id) => order.find((p) => p.batter === id).pitch.batter))
+    // Places follow one another and go from 9 back to 1.
+    hitters.forEach((h, k) => assert.equal(h.order, ((hitters[0].order - 1 + k) % 9) + 1))
+    // The first hitter follows the last man of his club to finish a turn, or repeats an unfinished one.
+    const before = plays.slice(0, i + 1).filter((p) => (p.pitch.before.top ? 0 : 1) === side).at(-1)
+    const last = before ? before.batter & 127 : 0
+    assert.ok([last, (last % 9) + 1].includes(hitters[0].order), `${hitters[0].order} after ${last}`)
+    starts.add(hitters[0].order)
+  }
+  assert.ok(starts.size > 1, 'every half began with the same place in the order')
+})
+
+test('the time of day counts the plays and the gaps between them, and only from the first pitch', () => {
+  assert.equal(timeOfDay(0, 11 * 60 + 5), '11:05 AM')
+  assert.equal(timeOfDay(59, 13 * 60 + 5), '1:05 PM')
+  assert.equal(timeOfDay(55 * 60, 11 * 60 + 5), '12:00 PM')
+  assert.equal(timeOfDay(5 * 3600, 19 * 60 + 5), '12:05 AM')
+  assert.equal(elapsedGameTime(plays, 0), plays[0].duration)
+  for (let i = 1; i < plays.length; i++) {
+    const gap = elapsedGameTime(plays, i) - elapsedGameTime(plays, i - 1) - plays[i].duration
+    assert.ok(Math.abs(gap - (breaks.includes(i - 1) ? HALF_GAP_S : PITCH_GAP_S)) < 1e-6)
+  }
+  for (const i of breaks) {
+    for (const start of Object.values(FIRST_PITCH_MIN))
+      assert.equal(bannerFor(plays, i, undefined, start).time, timeOfDay(elapsedGameTime(plays, i), start))
+  }
+  // A recording of a later inning cannot know how long the game has run.
+  const later = plays.slice(breaks[1] + 1)
+  assert.equal(elapsedGameTime(later, 3), null)
+  assert.equal(bannerFor(later, breaks[2] - breaks[1] - 1).time, '')
+})
+
+test('there is no banner inside a half, at the end of the game or without a line score', () => {
+  plays.forEach((_, i) => {
+    if (!breaks.includes(i)) assert.equal(bannerFor(plays, i), null)
+  })
+  const [i] = breaks
+  const old = plays.slice()
+  old[i] = { ...old[i], pitch: { ...old[i].pitch, lineScore: undefined } }
+  assert.equal(bannerFor(old, i), null)
+})

@@ -339,7 +339,7 @@ function createScene(renderer, canvas, data, athlete) {
         drawActor(mover.actor, sideChangePose(mover, changeT, sideChange))
       }
       for (const actor of crew) {
-        drawActor(actor, umpirePose(play, actor, play.duration, sequence, data.park.base, timing))
+        drawActor(actor, umpirePose(play, actor, t, sequence, data.park.base, timing, sideChange.umpires))
       }
       for (const actor of activeBenchCrew(roster, play, data.park, state.benchOptions)) {
         drawActor(actor, dugoutPose(play, actor, t, sequence, signals))

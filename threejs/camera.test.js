@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
+import { CHANGE_CAMERAS, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
@@ -727,6 +727,36 @@ test('Action cam starts slightly above behind catcher, glides smoothly, and zoom
   t.diagnostic(
     `fly catch avg ${avg(flyDistances).toFixed(1)} m / ${avg(flyFovs).toFixed(1)}° vs hit avg ${avg(hitDistances).toFixed(1)} m / ${avg(hitFovs).toFixed(1)}°`,
   )
+})
+
+test('each change of sides shows a different camera, with the infield in the picture in every park', () => {
+  const half = (n) => ({ duration: 4, pitch: { before: { inning: 1 + (n >> 1), top: n % 2 === 0 } } })
+  const shots = Array.from({ length: 24 }, (_, n) => shotAt('broadcast', 5, null, [], half(n), {}))
+  for (const [n, shot] of shots.entries()) {
+    assert.equal(shot.mode, 'broadcast-change')
+    if (n) assert.notEqual(shot.index, shots[n - 1].index)
+  }
+  assert.equal(new Set(shots.map((shot) => shot.index)).size, CHANGE_CAMERAS.length)
+  // A camera the viewer picked stays.
+  assert.equal(shotAt('stands-lf', 5, null, [], half(2), {}).mode, 'stands-lf')
+
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { park, plays } = exportReplay(1, null, id)
+    const d = park.base / Math.SQRT2
+    for (const index of CHANGE_CAMERAS.keys()) {
+      for (const aspect of [16 / 9, 4 / 3]) {
+        const f = framing(plays[0], 0, { mode: 'broadcast-change', index }, aspect, [], { base: park.base, park })
+        const cam = makeCamera(f, aspect)
+        for (const [x, y] of [[0, 0], [d, d], [0, 2 * d], [-d, d]]) {
+          const p = new Vector3(x, y, 1).project(cam)
+          assert.ok(
+            Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95 && Math.abs(p.z) < 1,
+            `park ${id} ${CHANGE_CAMERAS[index]} aspect ${aspect}: (${x}, ${y}) at ${p.x}, ${p.y}`,
+          )
+        }
+      }
+    }
+  }
 })
 
 test('Action cam stays smooth across overlapping coach signs, solo fly/pop outs, and low line outs (#431)', (t) => {

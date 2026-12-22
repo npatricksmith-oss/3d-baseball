@@ -38,12 +38,20 @@ has loaded.
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
-- In an inning or whole-game replay, a **line score** card covers the field when a
-  half-inning ends and again after the last out of the game: a row for each club with
-  its runs by inning (nine columns, more in extra innings), then runs, hits and errors,
-  and an X for a last home half that was never batted. It stays up for five real
-  seconds at any speed, then the next half begins. **Pause** (or Space) holds the
-  countdown; **Enter** continues at once. Every figure is the simulator's box score,
+- In an inning or whole-game replay, a TV-style **banner** crosses the bottom of the
+  picture while the teams change sides (`change-banner.js`): the half that ended, a row
+  for each club with its runs by inning (nine columns, more in extra innings), then runs,
+  hits and errors, the next three hitters with their places in the
+  batting order, the pitcher they face and the time of day. No game has
+  a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
+  (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
+  between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
+  §2.2). A replay that starts partway through a game shows no time. A live practice
+  game knows only the first of the next hitters, so it shows one. The score box is
+  hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
+  half. After the last out of the game a **line score** card shows the same rows, with an
+  X for a last home half that was never batted. It stays up for five real seconds at any
+  speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
@@ -52,6 +60,8 @@ has loaded.
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
+    Each change of sides uses the next of four cameras: high behind home, the third-base side,
+    center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -59,7 +69,7 @@ has loaded.
     to the base camera.
     A faint white strike-zone border sits over the midpoint of home plate
     during the pitcher/batter confrontation in **Broadcast** only (hidden in
-    all other cameras, after contact, and behind the between-innings card). It
+    all other cameras, after contact, and during the change of sides). It
     uses a fixed regulation size that does not vary with batter height: 17 in
     wide (home plate, MLB Official Baseball Rules) and 19.98–39.59 in high
     (27%–53.5% of a standard 6'2" batter, 2026 MLB ABS ratios). Toggle it with
@@ -539,6 +549,15 @@ punched forward by the base umpire or the umpire nearest a caught fly), and
 pickoffs, starting at the exact instant a runner reaches home plate). Active
 calls also show in the replay status bar.
 
+While the teams change sides (`umpire-break.js`), each umpire finishes his call,
+lowers his arms and walks to a waiting spot: the plate umpire along a foul line
+about a third of the way to first or third, the second-base umpire just onto the
+outfield grass, and the corner umpires toward the grass near their own lines. The
+first two follow "Positioning between innings" in Baseball Ontario's
+[two-umpire manual](https://cloud.rampinteractive.com/stcatharinesbaseball/files/Umpires/2_Umpire_Positioning_Manual.pdf);
+the corner spots are an estimate. They stand easy, look around, keep clear of
+the players' paths, and are back in place before the next pitch.
+
 ## Dugouts, benches and side changes
 
 Both sunken dugouts (`dugouts.js`, home on the first-base side and visitors on
@@ -557,8 +576,8 @@ them. Both the first-base and third-base coaches stand in their boxes on the
 batting side.
 
 Between half-innings (`side-change.js`), players and both base coaches walk or
-jog off and onto the field on the replay clock (starting behind the five-second
-line-score card and inspectable with the **Change sides** cue). The leadoff
+jog off and onto the field on the replay clock (inspectable with the **Change
+sides** cue). The leadoff
 hitter waits in the dugout until a quarter-second after both his own fielding
 figure and the outgoing catcher reach the dugout before walking from the on-deck
 circle with his bat, and any incoming fielder (including the incoming catcher)
