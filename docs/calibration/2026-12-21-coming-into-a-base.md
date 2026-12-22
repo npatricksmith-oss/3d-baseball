@@ -54,9 +54,25 @@ on the same turn code just before that commit.
 
 The turn gives back about two thirds of the lost first-to-third advances and
 most of the lost advances home from first. Runs are 0.03 below main in both
-sets, which is inside the noise. A runner took a turn at second or third and
-came back 426 [398] times in 300 games, and was tagged out off the bag after
-one 7 [14] times.
+sets, which is inside the noise. In 300 games a runner went past second or third
+and came back 426 [398] times, and was tagged out off the bag 7 [14] times.
+
+**The same check on the newest main.** Main then gained infielders who keep after
+a ball (#585), which changes the ground balls that reach the outfield. "Main" is
+`c310e44a`, "this branch" is `34a7154b`. This is the comparison to use.
+
+| Measure | Main | This branch |
+|:---|:---|:---|
+| Runs per team-game | 3.34 [3.38] | 3.29 [3.35] |
+| First to third on a single | 28.1% [27.2%] | 24.1% [24.8%] |
+| Second to home on a single | 58.3% [55.7%] | 57.0% [54.9%] |
+| First to home on a double | 40.5% [35.1%] | 41.5% [35.2%] |
+| Thrown out on those three | 48 [47] | 31 [43] |
+| Past second or third and back | 61 [60] | 369 [389] |
+| Tagged out off the bag after that | 9 [4] | 9 [13] |
+| Rules warnings | 0 [0] | 0 [0] |
+
+I did not measure the branch without the turn on this main.
 
 **How far he goes, and why 3 m.** I found no measurement of the turn at second
 or third. The two lengths are choices. Three versions, 300 games a set:
@@ -193,7 +209,7 @@ those put many more runners out.
 ## What is open
 
 - **The length of the turn** at second and third has no source.
-- **First to third** is still 2.5 to 3 points below main. The go thresholds
+- **First to third** is still 2 to 4 points below main. The go thresholds
   could be fitted again with this arrival model.
 - A steal still ends with a stop on the bag (its slide is drawn by the
   viewer). A runner going back to his base at a run still stops dead on it.
