@@ -20,14 +20,23 @@ test('every change of sides in a game has a banner with the score the game recor
   }
 })
 
-test('due up names the next three hitters in the order they come to the plate', () => {
+test('due up lists the next three hitters by their places in the batting order', () => {
+  const starts = new Set()
   for (const i of breaks) {
-    const { side, names } = dueUp(plays, i)
+    const { side, hitters } = dueUp(plays, i)
     const order = plays.slice(i + 1).filter((p) => (p.pitch.before.top ? 0 : 1) === side)
-    assert.equal(names[0], plays[i + 1].pitch.batter)
+    assert.equal(hitters[0].name, plays[i + 1].pitch.batter)
     const ids = [...new Set(order.map((p) => p.batter))].slice(0, 3)
-    assert.deepEqual(names, ids.map((id) => order.find((p) => p.batter === id).pitch.batter))
+    assert.deepEqual(hitters.map((h) => h.name), ids.map((id) => order.find((p) => p.batter === id).pitch.batter))
+    // Places follow one another and go from 9 back to 1.
+    hitters.forEach((h, k) => assert.equal(h.order, ((hitters[0].order - 1 + k) % 9) + 1))
+    // The first hitter follows the last man of his club to finish a turn, or repeats an unfinished one.
+    const before = plays.slice(0, i + 1).filter((p) => (p.pitch.before.top ? 0 : 1) === side).at(-1)
+    const last = before ? before.batter & 127 : 0
+    assert.ok([last, (last % 9) + 1].includes(hitters[0].order), `${hitters[0].order} after ${last}`)
+    starts.add(hitters[0].order)
   }
+  assert.ok(starts.size > 1, 'every half began with the same place in the order')
 })
 
 test('there is no banner inside a half, at the end of the game or without a line score', () => {
