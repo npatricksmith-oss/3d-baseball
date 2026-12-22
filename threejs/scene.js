@@ -1,3 +1,4 @@
+import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
@@ -206,6 +207,8 @@ export function createScene(canvas, data, athlete) {
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const fielding = changing ? null : fieldingAt(play, sequence, playTime, contact, data.park.base)
     ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(playTime, ballEnd)))
+    // Older recordings can run straight through the raised ground.
+    ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = !changing && playTime >= play.ball[0][0] && playTime <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
     // A runner returning to a base can outlast a stationary hitter's bat track.
@@ -272,8 +275,10 @@ export function createScene(canvas, data, athlete) {
     const signals = umpireSignals(play, sequence, data.park.base)
 
     function drawActor(actor, pose) {
+      fitMound(pose, data.park, playTime)
       if (pose.heldBall) {
         ball.position.copy(pose.heldBall)
+        ball.position.z += pose.moundLift
         ball.visible = true
       }
       if (pose.carriedBat) {
@@ -282,7 +287,7 @@ export function createScene(canvas, data, athlete) {
         bat.visible = true
       }
       const hip = pose.pelvis
-      bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
+      bounds.center.set(hip.x * pose.mirror, hip.z + pose.moundLift, -hip.y)
       const inMain = frustum.intersectsSphere(bounds)
       const inCloseup = inset && closeFrustum.intersectsSphere(bounds)
       if (!inMain && !inCloseup) return
