@@ -187,6 +187,10 @@ fn pitch_replay(
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32)
     });
+    let missed = missed_dives(step);
+    if !missed.is_empty() {
+        p["missedDives"] = json!(missed);
+    }
     if let Some(at) = ordinary_receive(step, call) {
         let catcher = ((1 - side as u16) << 8) | 0x82;
         p["catches"] = json!([{"id": catcher, "at": at, "caughtInAir": true, "receive": true}]);

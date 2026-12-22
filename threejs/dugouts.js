@@ -255,37 +255,101 @@ export function buildDugouts(parent, park) {
   return group
 }
 
-// Build persistent bench rosters (9 lineup slots + 4 reserves + 1 manager per club)
-// from the recording's plays. Reserves and managers wear numbers unused by the nine.
-export function dugoutRoster(plays = []) {
-  const teams = [0, 1].map((team) => {
-    const slots = new Map()
-    const usedNumbers = new Set()
+function mergePlayerRecord(target, actor) {
+  if (actor.number != null) target.number = actor.number
+  if (actor.throwingSide != null) target.throwingSide = actor.throwingSide
+  if (actor.physique && typeof actor.physique === 'object') {
+    target.physique = { ...(target.physique ?? {}), ...actor.physique }
+  }
+}
 
-    for (const play of plays) {
-      for (const actor of play?.actors ?? []) {
-        if (((actor.id >> 8) & 1) !== team) continue
-        if (!actor.fielding) {
-          const order = actor.id & 127
-          if (order >= 1 && order <= 9 && !slots.has(order)) {
-            slots.set(order, {
-              id: (team << 8) | order,
-              fielding: false,
-              bench: true,
-              reserve: false,
-              team,
-              order,
-              playerId: actor.playerId,
-              number: actor.number,
-              throwingSide: actor.throwingSide,
-            })
-          }
-        }
-        const num = actor.number ?? profile(actor).number
-        if (num != null) usedNumbers.add(num)
+// Build persistent bench rosters (9 lineup slots + 4 reserves + 1 manager per club)
+// from the recording's plays. Tracks playerId traits (number, throwing hand, physique)
+// across batting and fielding appearances, updates lineup slots per play after
+// substitutions/pitching changes, and assigns reserves/managers unused numbers.
+export function dugoutRoster(plays = []) {
+  const byPlayerByTeam = [new Map(), new Map()]
+  const initialSlotsByTeam = [new Map(), new Map()]
+  const currentSlotsByTeam = [new Map(), new Map()]
+  const currentPitcherByTeam = [null, null]
+  const usedNumbersByTeam = [new Set(), new Set()]
+  const lineupsByPlay = new WeakMap()
+
+  const entryFor = (team, order, actor) => {
+    const entry = {
+      id: (team << 8) | order,
+      fielding: false,
+      bench: true,
+      reserve: false,
+      team,
+      order,
+      playerId: actor.playerId,
+      number: actor.number,
+      throwingSide: actor.throwingSide,
+      physique: actor.physique ? { ...actor.physique } : undefined,
+    }
+    if (actor.playerId != null) {
+      const merged = byPlayerByTeam[team].get(actor.playerId)
+      if (merged) {
+        if (merged.number != null) entry.number = merged.number
+        if (merged.throwingSide != null) entry.throwingSide = merged.throwingSide
+        if (merged.physique) entry.physique = { ...merged.physique }
       }
     }
+    return entry
+  }
 
+  // First pass: merge full player traits and non-colliding jersey numbers across every play.
+  for (const play of plays) {
+    for (const actor of play?.actors ?? []) {
+      const team = (actor.id >> 8) & 1
+      if (team !== 0 && team !== 1) continue
+      if (actor.playerId != null) {
+        let merged = byPlayerByTeam[team].get(actor.playerId)
+        if (!merged) {
+          merged = { playerId: actor.playerId }
+          byPlayerByTeam[team].set(actor.playerId, merged)
+        }
+        mergePlayerRecord(merged, actor)
+      }
+      const num = actor.number ?? profile(actor).number
+      if (num != null) usedNumbersByTeam[team].add(num)
+    }
+  }
+
+  // Second pass: record starting lineup slots and per-play substitution snapshots.
+  const snapshots = []
+  for (const play of plays) {
+    for (const actor of play?.actors ?? []) {
+      const team = (actor.id >> 8) & 1
+      if (team !== 0 && team !== 1) continue
+      const slot = actor.id & 127
+      if (!actor.fielding && slot >= 1 && slot <= 9) {
+        const entry = entryFor(team, slot, actor)
+        if (!initialSlotsByTeam[team].has(slot)) initialSlotsByTeam[team].set(slot, entry)
+        currentSlotsByTeam[team].set(slot, entry)
+      } else if (actor.fielding && slot === 1 && actor.playerId != null) {
+        const prevPitcher = currentPitcherByTeam[team]
+        if (prevPitcher != null && prevPitcher !== actor.playerId) {
+          // In a non-DH game, replace the outgoing pitcher's batting slot immediately.
+          for (const [order, existing] of currentSlotsByTeam[team].entries()) {
+            if (existing.playerId === prevPitcher) {
+              currentSlotsByTeam[team].set(order, entryFor(team, order, actor))
+            }
+          }
+        }
+        currentPitcherByTeam[team] = actor.playerId
+      }
+    }
+    if (play && typeof play === 'object') {
+      const pair = [0, 1].map((team) =>
+        new Map([...currentSlotsByTeam[team].entries()].map(([order, e]) => [order, { ...e }])),
+      )
+      snapshots.push([play, pair])
+    }
+  }
+
+  const buildLineup = (team, slots) => {
     const lineup = []
     for (let order = 1; order <= 9; order++) {
       const entry = slots.get(order) ?? {
@@ -297,11 +361,16 @@ export function dugoutRoster(plays = []) {
         order,
       }
       const num = entry.number ?? profile(entry).number
-      if (num != null) usedNumbers.add(num)
+      if (num != null) usedNumbersByTeam[team].add(num)
       lineup.push({ ...entry, benchIndex: order - 1 })
     }
+    return lineup
+  }
 
+  const teams = [0, 1].map((team) => {
+    const lineup = buildLineup(team, initialSlotsByTeam[team])
     let spare = 30
+    const usedNumbers = usedNumbersByTeam[team]
     const nextNumber = () => {
       while (usedNumbers.has(++spare)) {}
       usedNumbers.add(spare)
@@ -332,7 +401,24 @@ export function dugoutRoster(plays = []) {
     return { lineup, reserves, manager }
   })
 
-  return { teams }
+  for (const [play, pair] of snapshots) {
+    lineupsByPlay.set(
+      play,
+      [0, 1].map((team) =>
+        buildLineup(
+          team,
+          new Map(
+            Array.from({ length: 9 }, (_, i) => {
+              const order = i + 1
+              return [order, pair[team].get(order) ?? initialSlotsByTeam[team].get(order)]
+            }).filter(([, e]) => e != null),
+          ),
+        ),
+      ),
+    )
+  }
+
+  return { teams, lineupsByPlay }
 }
 
 // Compute the seated and standing dugout crew currently visible for `play`.
@@ -354,7 +440,8 @@ export function activeBenchCrew(roster, play, park, options = null) {
   for (let team = 0; team < 2; team++) {
     const dugout = specs[team]
     if (!dugout) continue
-    const { lineup, reserves, manager } = roster.teams[team]
+    const { reserves, manager } = roster.teams[team]
+    const lineup = roster.lineupsByPlay?.get(play)?.[team] ?? roster.teams[team].lineup
     const totalSeats = lineup.length + reserves.length
     const seatStart = 1.85
     const seatEnd = dugout.length - 0.75
@@ -364,9 +451,10 @@ export function activeBenchCrew(roster, play, park, options = null) {
     const teamIsFielding = teamFieldingOverride ? teamFieldingOverride.has(team) : team === fieldingTeam
 
     for (const member of [...lineup, ...reserves]) {
+      if (member.playerId != null && onFieldPlayerIds.has(member.playerId)) continue
       if (!member.reserve) {
         if (member.playerId != null) {
-          if (onFieldPlayerIds.has(member.playerId) || onFieldIds.has(member.id)) continue
+          if (onFieldIds.has(member.id)) continue
         } else if (teamIsFielding || onFieldIds.has(member.id)) {
           continue
         }

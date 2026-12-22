@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { across, forward, fitToBase } from './motion.js'
 import { inning } from './inning-fixture.js'
 import { profile } from './profiles.js'
+import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { finishRunners } from './runner-finish.js'
@@ -405,9 +406,330 @@ test('real simulated games produce strikes, fouls, outs, safe calls, and no fals
   assert.ok(counts.moved > 0, 'umpires did not move during balls in play')
 })
 
+test('time signal fires on hit-by-pitch and explicit dead balls, never on live plays', () => {
+  const crew = umpires()
+  const hbp = makeBasePlay({
+    duration: 2.2,
+    ball: [
+      [0, [0, 18.4, 1.8], [0, -38, -2]],
+      [0.44, [-0.65, 0, 1.1], [0, -38, -2]],
+    ],
+    pitch: {
+      call: 'HitByPitch',
+      hitBatter: true,
+      before: { inning: 1, top: true, balls: 1, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [1, null, null], score: [0, 0] },
+    },
+    summary: 'Hit by pitch',
+  })
+  const hbpSigs = umpireSignals(hbp, [], BASE)
+  assert.equal(hbpSigs.length, 1)
+  assert.equal(hbpSigs[0].kind, 'time')
+  assert.equal(hbpSigs[0].umpire, 0)
+  assert.equal(hbpSigs[0].label, 'Time')
+
+  // Swung pitch that also hit the batter is still an immediate dead ball (no strike call).
+  const swungHbp = makeBasePlay({
+    duration: 2.2,
+    ball: hbp.ball,
+    pitch: { ...hbp.pitch, call: 'SwingingStrike', hitBatter: true },
+    summary: 'Hit by pitch',
+  })
+  const swungSigs = umpireSignals(swungHbp, [], BASE)
+  assert.deepEqual(swungSigs.map((s) => s.kind), ['time'])
+
+  // Pose raises both hands overhead with open palms and stays seek-deterministic.
+  const pose = umpirePose(hbp, crew[0], hbpSigs[0].at + 0.4, [], BASE)
+  assert.ok(pose.arms.every((a) => a.hand.z > pose.neck.z + 0.3 && a.open > 0.7), 'time pose raises both open hands high')
+  assert.deepEqual(umpirePose(hbp, crew[0], hbpSigs[0].at + 0.4, [], BASE), pose)
+
+  // Explicit timeout, ground-rule double, and throw out of play emit time.
+  const timeout = makeBasePlay({ duration: 1.5, pitch: { call: 'Time' }, summary: 'Time called' })
+  assert.deepEqual(umpireSignals(timeout, [], BASE).map((s) => s.kind), ['time'])
+
+  const grd = makeBasePlay({
+    duration: 4.5,
+    ball: [
+      [0.45, [0, 0, 0.8], [20, 40, 12]],
+      [3.0, [48, 92, 0.2], [12, 24, 3]],
+      [3.5, [55, 105, 1.5], [10, 20, -2]],
+    ],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, 1, null], score: [0, 0] },
+    },
+    summary: 'Ground-rule double to right center',
+  })
+  assert.ok(umpireSignals(grd, [], BASE).some((s) => s.kind === 'time'))
+
+  const throwOut = makeBasePlay({
+    duration: 4.5,
+    ball: [
+      [0.45, [0, 0, 0.8], [-10, 30, -1]],
+      [3.2, [30, 18, 1.5], [15, -5, -1]],
+    ],
+    summary: 'Reached on a throw out of play, bases awarded (ball hit to short)',
+  })
+  assert.ok(umpireSignals(throwOut, [], BASE).some((s) => s.kind === 'time'))
+
+  // Ordinary live ball never emits time.
+  const single = makeBasePlay()
+  assert.equal(umpireSignals(single, [], BASE).some((s) => s.kind === 'time'), false)
+})
+
+test('infield fly fires only on explicit rulings, points straight up, and leaves ordinary pop outs alone', () => {
+  const crew = umpires()
+  let popOuts = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    for (const raw of inning(seed, 1)) {
+      const play = finishRunners(raw, BASE)
+      if (/pop out/i.test(play.summary ?? '')) {
+        const info = review(play)
+        const sigs = umpireSignals(play, info.events, BASE)
+        assert.equal(sigs.some((s) => s.kind === 'infieldFly'), false, 'ordinary pop out must not guess infield fly')
+        popOuts++
+      }
+    }
+  }
+  assert.ok(popOuts > 0, 'expected ordinary pop outs across exported innings')
+
+  const baseFly = makeBasePlay({
+    duration: 4.2,
+    ball: [
+      [0.45, [0, 0, 0.8], [-4, 10, 22]],
+      [1.7, [-6, 16, 22], [-4, 10, 0]],
+      [3.1, [-10, 25, 1.6], [-3, 8, -15]],
+    ],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [2, 3, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [2, 3, null], score: [0, 0] },
+    },
+    summary: 'Infield fly to short',
+  })
+  const catchEvents = [{ actor: { id: 0x86 }, at: 3.1, point: new V(-10, 25, 1.6), caughtInAir: true, tags: [], touches: [] }]
+  for (const play of [
+    baseFly,
+    { ...baseFly, summary: 'Pop out to short', pitch: { ...baseFly.pitch, infieldFly: true } },
+    { ...baseFly, summary: 'Pop out to short', pitch: { ...baseFly.pitch, call: 'InfieldFly' } },
+  ]) {
+    const sigs = umpireSignals(play, catchEvents, BASE)
+    const iff = sigs.find((s) => s.kind === 'infieldFly')
+    const out = sigs.find((s) => s.kind === 'out')
+    assert.ok(iff && out, 'explicit infield fly produces infieldFly signal and catch out')
+    assert.ok(iff.at < out.at, 'infield fly is called while the ball is still in the air')
+    assert.equal(iff.label, 'Infield fly')
+    const pose = umpirePose(play, crew[iff.umpire], iff.at + 0.4, catchEvents, BASE)
+    assert.ok(pose.arms[1].hand.z > pose.neck.z + 0.35, 'right arm points straight overhead on infield fly')
+    assert.ok(pose.arms[0].hand.z < pose.pelvis.z + 0.15, 'left arm stays relaxed down on infield fly')
+    assert.deepEqual(umpirePose(play, crew[iff.umpire], iff.at + 0.4, catchEvents, BASE), pose)
+  }
+})
+
+test('home run circles the right arm overhead after clearing the fence, never on inside-the-park homers', () => {
+  const crew = umpires()
+  const overFence = makeBasePlay({
+    duration: 12.0,
+    ball: [
+      [0.45, [0, 0, 0.8], [30, 35, 22]],
+      [2.6, [58, 72, 18], [20, 24, -8]],
+      [4.2, [74, 92, 0.5], [14, 16, -15]],
+    ],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [1, 0] },
+    },
+    summary: 'Home run',
+  })
+  const sigs = umpireSignals(overFence, [], BASE)
+  const hr = sigs.find((s) => s.kind === 'homeRun')
+  assert.ok(hr, 'over-the-fence home run emits homeRun signal')
+  assert.equal(hr.umpire, 1, 'right-field home run is signaled by the 1B umpire')
+  assert.equal(hr.label, 'Home run')
+  assert.ok(hr.at >= 4.2, 'home run signal waits until the ball clears/lands')
+
+  const p1 = umpirePose(overFence, crew[hr.umpire], hr.at + 0.35, [], BASE)
+  const p2 = umpirePose(overFence, crew[hr.umpire], hr.at + 0.5, [], BASE)
+  assert.ok(p1.arms[1].hand.z > p1.neck.z + 0.3 && p2.arms[1].hand.z > p2.neck.z + 0.3)
+  assert.ok(p1.arms[1].hand.distanceTo(p2.arms[1].hand) > 0.05, 'home run right hand circles overhead')
+  assert.deepEqual(umpirePose(overFence, crew[hr.umpire], hr.at + 0.35, [], BASE), p1)
+
+  const insidePark = { ...overFence, summary: 'Inside-the-park home run to center, 1 run scores' }
+  assert.equal(umpireSignals(insidePark, [], BASE).some((s) => s.kind === 'homeRun'), false)
+
+  // Near-pole home run emits fair first, then homeRun after a short beat.
+  const poleHr = {
+    ...overFence,
+    ball: [
+      [0.45, [0, 0, 0.8], [30, 31, 20]],
+      [3.8, [70, 72, 1.5], [15, 16, -12]],
+    ],
+  }
+  const poleSigs = umpireSignals(poleHr, [], BASE)
+  const fair = poleSigs.find((s) => s.kind === 'fair')
+  const poleCall = poleSigs.find((s) => s.kind === 'homeRun')
+  assert.ok(fair && poleCall && poleCall.at > fair.at, 'foul-pole home run calls fair before homeRun')
+})
+
+test('strike three handles wraparound outs and distinguishes called ring-up from swinging punch-out', () => {
+  const crew = umpires()
+  const makeK = (call, summary) =>
+    makeBasePlay({
+      duration: 2.4,
+      catches: [{ id: 0x82, at: 0.44, caughtInAir: true, receive: true }],
+      pitch: {
+        call,
+        before: { inning: 2, top: true, balls: 1, strikes: 2, outs: 2, bases: [null, null, null], score: [0, 0] },
+        after: { inning: 2, top: false, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+      },
+      summary,
+    })
+  const ev = [{ actor: { id: 0x82 }, at: 0.44, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }]
+  const calledPlay = makeK('CalledStrike', 'Strikeout looking')
+  const swingPlay = makeK('SwingingStrike', 'Strikeout swinging')
+
+  const calledSig = umpireSignals(calledPlay, ev, BASE).find((s) => s.kind === 'strike')
+  const swingSig = umpireSignals(swingPlay, ev, BASE).find((s) => s.kind === 'strike')
+  assert.equal(calledSig.strikeThree, true)
+  assert.equal(calledSig.called, true)
+  assert.equal(calledSig.label, 'Strike three')
+  assert.equal(swingSig.strikeThree, true)
+  assert.equal(swingSig.called, false)
+  assert.equal(swingSig.label, 'Strike three')
+
+  // Called strike three cocks higher on wind-up and punches higher while still extending right.
+  const calledWind = umpirePose(calledPlay, crew[0], calledSig.at + 0.08, ev, BASE)
+  const swingWind = umpirePose(swingPlay, crew[0], swingSig.at + 0.08, ev, BASE)
+  const calledPunch = umpirePose(calledPlay, crew[0], calledSig.at + 0.4, ev, BASE)
+  const swingPunch = umpirePose(swingPlay, crew[0], swingSig.at + 0.4, ev, BASE)
+  assert.ok(calledWind.arms[1].hand.z > swingWind.arms[1].hand.z + 0.12, 'called strike three cocks higher')
+  assert.ok(calledPunch.arms[1].hand.z > swingPunch.arms[1].hand.z + 0.05, 'called strike three rings up higher')
+  const rightReach = calledPunch.arms[1].hand.clone().sub(calledPunch.arms[1].shoulder).dot(across(calledPunch.chest))
+  assert.ok(rightReach > 0.28, `called strike three still extends right (${rightReach.toFixed(2)})`)
+})
+
+test('caught foul tip signals foulTip then strike or strike three, never on plain misses or uncaught tips', () => {
+  const crew = umpires()
+  const ev = [{ actor: { id: 0x82 }, at: 0.46, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }]
+
+  // Plain swinging miss (like 7855/86): zero foulTip gesture!
+  const miss = makeBasePlay({
+    duration: 2.2,
+    pitch: {
+      call: 'SwingingStrike',
+      contact: null,
+      before: { inning: 1, top: true, balls: 0, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+    },
+    summary: 'Swinging strike',
+  })
+  assert.deepEqual(umpireSignals(miss, ev, BASE).map((s) => s.kind), ['strike'])
+
+  // Caught foul tip on strike 2 (both explicit FoulTip and SwingingStrike with bat contact).
+  for (const pitch of [
+    { call: 'FoulTip', contact: 0.42 },
+    { call: 'SwingingStrike', contact: 0.42 },
+  ]) {
+    const tip2 = makeBasePlay({
+      duration: 2.4,
+      pitch: {
+        ...pitch,
+        before: { inning: 1, top: true, balls: 0, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+        after: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+      },
+      summary: 'Swinging strike',
+    })
+    const sigs = umpireSignals(tip2, ev, BASE)
+    assert.deepEqual(sigs.map((s) => s.kind), ['foulTip', 'strike'])
+    assert.ok(sigs[0].at < sigs[1].at)
+    assert.equal(sigs[0].label, 'Foul tip')
+    assert.equal(sigs[1].strikeThree, false)
+    assert.equal(sigs[1].foulTip, true)
+    const tipPose = umpirePose(tip2, crew[0], sigs[0].at + 0.22, ev, BASE)
+    assert.ok(tipPose.arms[0].hand.distanceTo(tipPose.arms[1].hand) < 0.28, 'foul tip brushes right hand across left')
+    assert.equal(activeSignal(sigs, 0, sigs[1].at + 0.05)?.kind, 'strike')
+    assert.deepEqual(umpirePose(tip2, crew[0], sigs[0].at + 0.22, ev, BASE), tipPose)
+  }
+
+  // Caught foul tip on strike 3 (wraparound third out): foulTip followed by strikeThree, NO duplicate out.
+  const tip3 = makeBasePlay({
+    duration: 2.6,
+    pitch: {
+      call: 'FoulTip',
+      contact: 0.42,
+      before: { inning: 3, top: true, balls: 2, strikes: 2, outs: 2, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 3, top: false, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+    },
+    summary: 'Strikeout swinging',
+  })
+  const tip3Sigs = umpireSignals(tip3, ev, BASE)
+  assert.deepEqual(tip3Sigs.map((s) => s.kind), ['foulTip', 'strike'])
+  assert.equal(tip3Sigs[1].strikeThree, true)
+  assert.equal(tip3Sigs[1].label, 'Strike three')
+  assert.equal(tip3Sigs.filter((s) => s.kind === 'out').length, 0)
+
+  // Uncaught foul tip is a foul ball (two arms up), NOT foulTip or strike.
+  const droppedTip = makeBasePlay({
+    duration: 2.4,
+    ball: [
+      [0.42, [0, 0, 0.9], [0, -6, 2]],
+      [1.1, [0.4, -4, 0.05], [0, -2, 0]],
+    ],
+    pitch: {
+      call: 'FoulTip',
+      contact: 0.42,
+      before: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+    },
+    summary: 'Foul',
+  })
+  assert.deepEqual(umpireSignals(droppedTip, [], BASE).map((s) => s.kind), ['foul'])
+})
+
+test('whole-game scan confirms over-the-fence home runs and hit-by-pitch dead balls emit homeRun and time', () => {
+  const counts = { homeRun: 0, hbpTime: 0, strikeThree: 0 }
+  for (let seed = 1; seed <= 8; seed++) {
+    const game = wholeGame(seed)
+    for (const raw of game.plays ?? []) {
+      const play = finishRunners(raw, game.park?.base ?? BASE)
+      const info = review(play)
+      const sigs = umpireSignals(play, info.events, game.park?.base ?? BASE)
+      const summary = play.summary ?? ''
+      if (play.pitch?.hitBatter || play.pitch?.call === 'HitByPitch') {
+        assert.deepEqual(sigs.map((s) => s.kind), ['time'], `seed ${seed} HBP must signal time only`)
+        counts.hbpTime++
+      } else if (/\bhome run\b/i.test(summary) && !/inside-the-park/i.test(summary)) {
+        const hr = sigs.find((s) => s.kind === 'homeRun')
+        assert.ok(hr, `seed ${seed} over-the-fence home run must emit homeRun`)
+        assert.notEqual(hr.umpire, 0, 'base/outfield umpire signals over-the-fence home run')
+        counts.homeRun++
+      } else if (/\bstrikeout\b/i.test(summary)) {
+        const k = sigs.find((s) => s.kind === 'strike')
+        assert.ok(k?.strikeThree, `seed ${seed} strikeout must mark strikeThree`)
+        counts.strikeThree++
+      }
+      if (play.pitch?.call === 'SwingingStrike' && play.pitch?.contact == null) {
+        assert.equal(sigs.some((s) => s.kind === 'foulTip'), false, 'plain miss must not emit foulTip')
+      }
+    }
+    if (counts.homeRun > 0 && counts.hbpTime > 0 && counts.strikeThree > 0) break
+  }
+  assert.ok(counts.homeRun > 0, 'found no over-the-fence home runs in whole-game scan')
+  assert.ok(counts.hbpTime > 0, 'found no hit-by-pitch plays in whole-game scan')
+  assert.ok(counts.strikeThree > 0, 'found no strikeouts in whole-game scan')
+})
+
 test('all four umpires stay within anatomical joint limits across standing, set crouch, movement, and every signal', () => {
   const crew = umpires()
-  // Build scenarios exercising set crouch, movement, and all 5 signal poses.
+  // Build scenarios exercising set crouch, movement, and every signal pose.
   const scenarios = [
     {
       name: 'called strike (plate set + strike)',
@@ -497,6 +819,79 @@ test('all four umpires stay within anatomical joint limits across standing, set 
         { actor: { id: 0x82 }, at: 4.15, point: new V(0, 0.2, 0.8), base: 4, caughtInAir: false, tags: [{ at: 4.15, runner: 2 }], touches: [] },
       ],
       times: [0.1, 1.85, 2.8, 3.6, 4.1, 4.45],
+    },
+    {
+      name: 'called strike three ring-up',
+      play: makeBasePlay({
+        duration: 2.2,
+        catches: [{ id: 0x82, at: 0.44, caughtInAir: true, receive: true }],
+        pitch: {
+          call: 'CalledStrike',
+          before: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Strikeout looking',
+      }),
+      events: [{ actor: { id: 0x82 }, at: 0.44, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }],
+      times: [0.58, 0.85, 1.4],
+    },
+    {
+      name: 'caught foul tip followed by strike three',
+      play: makeBasePlay({
+        duration: 2.6,
+        pitch: {
+          call: 'FoulTip',
+          contact: 0.42,
+          before: { inning: 1, top: true, balls: 1, strikes: 2, outs: 1, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 2, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Strikeout swinging',
+      }),
+      events: [{ actor: { id: 0x82 }, at: 0.46, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }],
+      times: [0.58, 0.72, 1.15, 1.5],
+    },
+    {
+      name: 'hit-by-pitch dead-ball time',
+      play: makeBasePlay({
+        duration: 2.2,
+        ball: [
+          [0, [0, 18.4, 1.8], [0, -38, -2]],
+          [0.44, [-0.65, 0, 1.1], [0, -38, -2]],
+        ],
+        pitch: { call: 'HitByPitch', hitBatter: true },
+        summary: 'Hit by pitch',
+      }),
+      events: [],
+      times: [0.6, 0.95, 1.6],
+    },
+    {
+      name: 'infield fly declaration',
+      play: makeBasePlay({
+        duration: 4.0,
+        ball: [
+          [0.45, [0, 0, 0.8], [-4, 10, 22]],
+          [1.6, [-6, 16, 22], [-4, 10, 0]],
+          [3.0, [-10, 25, 1.6], [-3, 8, -15]],
+        ],
+        pitch: { call: 'InfieldFly', fair: true, contact: 0.45 },
+        summary: 'Infield fly',
+      }),
+      events: [{ actor: { id: 0x86 }, at: 3.0, point: new V(-10, 25, 1.6), caughtInAir: true, tags: [], touches: [] }],
+      times: [1.7, 2.0, 2.6],
+    },
+    {
+      name: 'over-the-fence home run signal',
+      play: makeBasePlay({
+        duration: 8.0,
+        ball: [
+          [0.45, [0, 0, 0.8], [30, 35, 22]],
+          [3.6, [74, 92, 0.5], [14, 16, -15]],
+        ],
+        pitch: { call: 'InPlay', fair: true, contact: 0.45 },
+        summary: 'Home run',
+      }),
+      events: [],
+      times: [3.85, 4.15, 4.35, 4.65],
     },
   ]
 

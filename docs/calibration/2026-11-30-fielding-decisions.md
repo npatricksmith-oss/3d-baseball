@@ -101,4 +101,4 @@ A separate, smaller point: his jump went the wrong way (§5.10, the swing read),
 - Fix 2 (b), the lower gate for a pivot throw that risks nothing, and (c), the flip feed: proposals.
 - Fix 3: the owner's comments give the assignments; it changes the backup table in §5.7.
 - Fix 4: a jog-in action; proposal for the distance and who uses it.
-- Fix 5: "keep after it" for infielders; proposal.
+- Fix 5: "keep after it" for infielders. *Ruled and built 2026-12-22 (#158): [note](2026-12-22-keep-after-it.md).*
