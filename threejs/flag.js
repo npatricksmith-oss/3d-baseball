@@ -31,6 +31,19 @@ export function isFlagSubmitShortcut(event) {
   )
 }
 
+// Build the POST /flag payload, forwarding optional standalone single-play
+// fields when the caller supplies them (and keeping older callers unchanged).
+export function flagPayload(state, note, picture) {
+  const payload = { ...state, time: state.t, note }
+  if (picture !== undefined) payload.picture = picture
+  else delete payload.picture
+  const duration = state.playData?.duration
+  if (Number.isFinite(duration) && Number.isFinite(state.t) && state.t > duration) {
+    payload.walkBack = true
+  }
+  return payload
+}
+
 export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
@@ -103,7 +116,7 @@ export function flagMenu(current, pause, snapshot) {
       const response = await fetch('/flag', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...sent, time: sent.t, note: words, picture }),
+        body: JSON.stringify(flagPayload(sent, words, picture)),
       })
       if (!response.headers.get('content-type')?.includes('application/json'))
         throw new Error('Open a new game in the Three.js launcher to flag plays.')
