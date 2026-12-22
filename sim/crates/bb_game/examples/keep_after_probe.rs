@@ -27,30 +27,56 @@ fn main() {
             }
             let first_touch = step.viz.secured.first().map_or(f64::INFINITY, |s| s.0);
             for i in 2..=5usize {
-                let mine: Vec<_> = recs.iter().filter(|r| r.i == i && r.t < first_touch).collect();
+                let mine: Vec<_> = recs
+                    .iter()
+                    .filter(|r| r.i == i && r.t < first_touch)
+                    .collect();
                 let gap = |r: &read_trace::Rec| (r.ball.x - r.pos.x).hypot(r.ball.y - r.pos.y);
-                let Some(k) = (0..mine.len()).min_by(|&a, &b| gap(mine[a]).total_cmp(&gap(mine[b]))) else { continue };
+                let Some(k) =
+                    (0..mine.len()).min_by(|&a, &b| gap(mine[a]).total_cmp(&gap(mine[b])))
+                else {
+                    continue;
+                };
                 let near = mine[k];
                 let d = gap(near);
                 // It went by him in the infield, low, and he had been going for it.
-                if d >= NEAR_M || k + 1 >= mine.len() || near.ball.x.hypot(near.ball.y) > 51.0 || near.ball.z > 1.2 || !mine[..k].iter().any(|r| r.role == 1) {
+                if d >= NEAR_M
+                    || k + 1 >= mine.len()
+                    || near.ball.x.hypot(near.ball.y) > 51.0
+                    || near.ball.z > 1.2
+                    || !mine[..k].iter().any(|r| r.role == 1)
+                {
                     continue;
                 }
                 let id = 0x180 | (i as u16 + 1);
-                let dove = step.viz.dives.iter().any(|v| v.1 & 0x7F == id & 0x7F && v.0 < near.t + 0.3);
+                let dove = step
+                    .viz
+                    .dives
+                    .iter()
+                    .any(|v| v.1 & 0x7F == id & 0x7F && v.0 < near.t + 0.3);
                 // The last moment before the pass at which he was going for it.
-                let left = mine[..=k].iter().rfind(|r| r.role == 1).map_or(0.0, |r| near.t - r.t);
+                let left = mine[..=k]
+                    .iter()
+                    .rfind(|r| r.role == 1)
+                    .map_or(0.0, |r| near.t - r.t);
                 let b = &mut bins[d as usize];
                 b[0] += 1;
                 b[1] += dove as u32;
                 b[2] += (!dove && left >= 0.3) as u32;
                 if list && !dove && left >= 0.3 {
-                    println!("seed {seed} play {} infielder {} passed {d:.1} m away at {:.2} s; he had stopped {left:.2} s before", step.play, i + 1, near.t);
+                    println!(
+                        "seed {seed} play {} infielder {} passed {d:.1} m away at {:.2} s; he had stopped {left:.2} s before",
+                        step.play,
+                        i + 1,
+                        near.t
+                    );
                 }
             }
         }
     }
-    println!("{games} games from seed {first}: balls that went by an infielder who had gone for them");
+    println!(
+        "{games} games from seed {first}: balls that went by an infielder who had gone for them"
+    );
     println!("passed (m)   balls   he dove   he gave up 0.3 s or more before");
     for (k, b) in bins.iter().enumerate() {
         println!("  {k}-{}   {:>8} {:>9} {:>9}", k + 1, b[0], b[1], b[2]);

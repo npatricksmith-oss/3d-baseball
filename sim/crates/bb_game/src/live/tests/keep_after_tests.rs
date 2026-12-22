@@ -8,7 +8,15 @@ const SECOND: usize = 3;
 /// sliding the ball sideways until its true path goes by at that distance.
 fn past_second(play: u32, short: f64) -> Sim<'static> {
     let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
-    let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+    let mut inp = input(
+        fx,
+        vec![RunnerIn {
+            id: fx.st.batter,
+            base: 0,
+            speed: 8.2,
+            tau_s: bb_agents::running::LEAGUE_TAU_S,
+        }],
+    );
     inp.fattrs = core::array::from_fn(FielderAttrs::average);
     inp.play = play;
     let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
@@ -23,9 +31,21 @@ fn past_second(play: u32, short: f64) -> Sim<'static> {
     let (mut lo, mut hi) = (1.0, 20.0);
     for _ in 0..30 {
         let x = 0.5 * (lo + hi);
-        loose_ball(&mut sim, 1.5, Vec3::new(at.x + x, 22.0, 0.04), Vec3::new(0.0, 26.0, 0.0));
-        let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
-        if sim.pass_by(SECOND, path).expect("the ball goes through the infield").short < short {
+        loose_ball(
+            &mut sim,
+            1.5,
+            Vec3::new(at.x + x, 22.0, 0.04),
+            Vec3::new(0.0, 26.0, 0.0),
+        );
+        let Ball::Free { path, .. } = &sim.ball else {
+            unreachable!()
+        };
+        if sim
+            .pass_by(SECOND, path)
+            .expect("the ball goes through the infield")
+            .short
+            < short
+        {
             lo = x;
         } else {
             hi = x;
@@ -69,7 +89,10 @@ fn an_infielder_lays_out_for_a_ball_just_past_his_glove() {
     NO_KEEP_AFTER.with(|c| c.set(true));
     let (_, before, _) = tally(0.3);
     NO_KEEP_AFTER.with(|c| c.set(false));
-    assert!(before <= dove / 2, "without the rule he dove {before} times, with it {dove}");
+    assert!(
+        before <= dove / 2,
+        "without the rule he dove {before} times, with it {dove}"
+    );
 }
 
 #[test]
@@ -77,7 +100,10 @@ fn he_sometimes_gets_a_ball_at_the_end_of_his_reach() {
     let (_, dove, got) = tally(-0.2);
     eprintln!("0.2 m inside: dove {dove}, got it {got} of 30");
     assert!(dove >= 20, "dove {dove}");
-    assert!(got >= 1 && got < dove, "got {got} of {dove}: a chance, not a sure thing");
+    assert!(
+        got >= 1 && got < dove,
+        "got {got} of {dove}: a chance, not a sure thing"
+    );
 }
 
 #[test]
@@ -98,7 +124,10 @@ fn he_leaves_it_to_an_infielder_who_has_it() {
         // The first baseman stands in the ball's way.
         let pass = sim.long_shot(SECOND).expect("just checked").at;
         sim.f[2].pos = Vec3::new(pass.x, pass.y, 0.0);
-        assert!(sim.long_shot(SECOND).is_none(), "play {play}: he keeps after the first baseman's ball");
+        assert!(
+            sim.long_shot(SECOND).is_none(),
+            "play {play}: he keeps after the first baseman's ball"
+        );
         left += 1;
     }
     assert!(left > 0, "no play had him keeping after it");

@@ -64,7 +64,11 @@ impl Sim<'_> {
                 let reach = REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
                 let short = run_gap(self.inp.field, &fd, b, t - start, reach);
                 if best.is_none_or(|p| short < p.short) {
-                    best = Some(Pass { t, at: Vec3::new(b.x, b.y, 0.0), short });
+                    best = Some(Pass {
+                        t,
+                        at: Vec3::new(b.x, b.y, 0.0),
+                        short,
+                    });
                 }
             }
             t += STEP;
@@ -84,7 +88,11 @@ impl Sim<'_> {
             return None;
         }
         let fd = &self.f[i];
-        if !keeps_after(i) || !matches!(self.ball, Ball::Free { .. }) || fd.read_ball != self.ball_gen || (fd.dove && self.t < fd.ready_at) {
+        if !keeps_after(i)
+            || !matches!(self.ball, Ball::Free { .. })
+            || fd.read_ball != self.ball_gen
+            || (fd.dove && self.t < fd.ready_at)
+        {
             return None;
         }
         let inside = |p: Vec3| m::hypot(p.x, p.y) < INFIELD_BREAK_R;
@@ -99,7 +107,10 @@ impl Sim<'_> {
         }
         if (i == 3 || i == 5) && self.force_pending_at_second() && free(8 - i) {
             let theirs = self.pass_by(8 - i, pred);
-            if theirs.is_some_and(|p| p.might_get(self.t) && (p.short < pass.short || (p.short == pass.short && 8 - i < i))) {
+            if theirs.is_some_and(|p| {
+                p.might_get(self.t)
+                    && (p.short < pass.short || (p.short == pass.short && 8 - i < i))
+            }) {
                 return None;
             }
         }
@@ -119,10 +130,19 @@ impl Sim<'_> {
         if !keeps_after(i) || fd.dove || fd.read_ball != self.ball_gen {
             return false;
         }
-        let Some(pred) = fd.belief.as_ref() else { return false };
-        let Some(pass) = self.pass_by(i, pred).filter(|p| p.t - self.t <= DIVE_LUNGE_S && p.might_get(self.t)) else { return false };
+        let Some(pred) = fd.belief.as_ref() else {
+            return false;
+        };
+        let Some(pass) = self
+            .pass_by(i, pred)
+            .filter(|p| p.t - self.t <= DIVE_LUNGE_S && p.might_get(self.t))
+        else {
+            return false;
+        };
         // On his feet: a play in the infield, or the ball run down by the time he would be up.
-        !self.intercept_scan(i, pred).0.is_some_and(|(t, p)| m::hypot(p.x, p.y) < INFIELD_BREAK_R || t - pass.t <= DIVE_GETUP_S)
+        !self.intercept_scan(i, pred).0.is_some_and(|(t, p)| {
+            m::hypot(p.x, p.y) < INFIELD_BREAK_R || t - pass.t <= DIVE_GETUP_S
+        })
     }
 
     /// An infielder keeping after a ball that he no longer thinks he might get, or that has
@@ -146,7 +166,12 @@ impl Sim<'_> {
     /// as near him as it will come, and his glove does not get there.
     pub(super) fn dives_short(&self, i: usize, b: Vec3) -> bool {
         let fd = &self.f[i];
-        if !fd.laying_out || fd.role != Role::Chase || fd.dove || !matches!(self.ball, Ball::Free { .. }) || !(0.0..=DIVE_MAX_Z).contains(&b.z) {
+        if !fd.laying_out
+            || fd.role != Role::Chase
+            || fd.dove
+            || !matches!(self.ball, Ball::Free { .. })
+            || !(0.0..=DIVE_MAX_Z).contains(&b.z)
+        {
             return false;
         }
         let (bn, _) = self.ball_at(self.t + DT);

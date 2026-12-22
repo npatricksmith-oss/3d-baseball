@@ -149,8 +149,10 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
                 continue;
             }
             let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
+            // He has set out for first before the pickup. (How far he has got depends on how
+            // soon the first baseman has the ball.)
             assert!(
-                dist(before.1) < dist(track[0].1) - 2.0,
+                dist(before.1) < dist(track[0].1) - 0.5,
                 "seed {seed} play {}",
                 step.play
             );

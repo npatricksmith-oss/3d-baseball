@@ -26928,7 +26928,9 @@ mod tests {
             let fx = fixture(&[]);
             let mut st = fx.st.clone();
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(26.5, 35.0, -3.5), w: Vec3::ZERO };
+            // 41° to the right of second (37° until 2026-12-22: since he keeps after a ball he
+            // might get, #158, the first baseman gets to that one from either spot).
+            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(28.8, 33.1, -3.5), w: Vec3::ZERO };
             inp.bats = bats;
             if bats == bb_observe::Hand::Left {
                 inp.batter_box.x = -inp.batter_box.x;
