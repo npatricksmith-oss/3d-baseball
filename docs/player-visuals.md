@@ -297,3 +297,17 @@ Four umpires, the batting side's two base coaches and the men in both dugouts (o
 ## 13. Records
 
 - PLAN D13 (revised 2026-11-15) covers this stage.
+
+### Three.js outfield return on the updated field (December 2026)
+
+An outfielder turning to throw after a catch now swings the moving shoe
+up to 4 cm wider. Both ends of the swing stay on the original footprints.
+
+The mound and warning track can change which plays a game produces.
+The camera and tag tests add three saved actions to the current exports.
+To rebuild `threejs/fixtures/field-d3b82f6d.json.br`, use the replay
+exporter at `d3b82f6d`. From the camera test pool keep every play where
+Broadcast cuts to third base. From the inning test pool keep every catcher
+tag after a relay and every rundown tagged on the return to first. Store
+the play arrays under `third` and `tags` in Brotli-compressed JSON. The
+tests still check every matching action in the combined pool.
