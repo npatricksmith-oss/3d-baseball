@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #584 · Added 33 scripted baseball-rules test plays so every active rule category meets its target count (250 total) and updated the rules spec and backlog docs to match.
 - 2026-12-22 · #549 · A nine-inning video study identifies where to improve player movement, uniforms and camera framing.
 - 2026-12-22 · #530 · Runners fold the trailing leg into each stride, fielders stay over grounders and step through their throws, and pitchers follow through over the front foot.
 - 2026-12-22 · #583 · Three simulation tests now scan games for home runs and pickoffs by what happens in the play instead of relying on fixed game seeds.
