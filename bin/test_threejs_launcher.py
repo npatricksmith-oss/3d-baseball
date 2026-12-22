@@ -1342,5 +1342,372 @@ class Reports(unittest.TestCase):
             self.assertEqual([r["number"] for r in data["reports"]], [114])
 
 
+class SavedPlays(unittest.TestCase):
+    """Individual saved plays from SAVED/Play reports/: list, validate, and reopen at the saved moment."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.saves = self.tmp / "saves"
+        self.reports = self.saves / app.PLAY_REPORTS_DIR
+        self.replay = make_replay(self.tmp / "session")
+        self.viewer = make_viewer(self.tmp / "session", self.replay)
+        self.meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top", "whole_game": False}
+        self.saved_game = app.save_game(self.meta, self.replay, self.viewer, "Flagged: Shortstop play", self.saves)
+        patcher = patch.multiple(app, STATE=self.tmp / "state", SAVED=self.saves)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_record(self, **overrides):
+        base = {
+            "note": "Shortstop should have thrown to second.\nPlenty of time.",
+            "play": 40,
+            "play_label": "Inning 3 · Pitch 41/62 · Mendoza",
+            "time": 2.346,
+            "camera": "action",
+            "speed": ".5",
+            "seed": "42",
+            "mode": "inning",
+            "inning": 3,
+            "half": "top",
+            "game_commit": "abc1234567",
+            "saved_game": self.saved_game.name,
+            "flagged_at": "2026-12-22T12:00:00-0500",
+        }
+        base.update(overrides)
+        if "viewer_link" not in overrides and type(base.get("play")) is int and type(base.get("time")) in (int, float):
+            try:
+                base["viewer_link"] = app.threejs_flags.hash_link({
+                    "play": base["play"],
+                    "time": round(float(base["time"]), 3),
+                    "camera": base.get("camera", "") if isinstance(base.get("camera"), str) else "",
+                })
+            except Exception:
+                pass
+        return base
+
+    def write(self, name, record):
+        self.reports.mkdir(parents=True, exist_ok=True)
+        path = self.reports / name
+        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def test_list_newest_first_with_title_and_description(self):
+        long_note = "A" * 95 + "\nSecond line"
+        self.write("old.json", self.make_record(flagged_at="2026-12-20T09:15:00-0500", note="Old note"))
+        self.write("mid.json", self.make_record(
+            flagged_at="2026-12-21T14:30:00-0500", note=long_note, mode="whole", inning=None, half=None,
+            play_label="", time=-0.45, camera="", saved_game=None,
+        ))
+        self.write("new.json", self.make_record(
+            flagged_at="2026-12-22T16:45:00-0500", note="League moment", saved_game=None,
+            league={"day": 12, "teams": "BOS @ NYC"},
+        ))
+        plays = app.list_saved_plays(self.saves)
+        self.assertEqual([p["name"] for p in plays], ["new.json", "mid.json", "old.json"])
+        self.assertIn("League moment", app.saved_play_title(plays[0]))
+        self.assertEqual(
+            app.describe_saved_play(plays[0]),
+            "League (day 12, BOS @ NYC) · Inning 3 · Pitch 41/62 · Mendoza · 2.346 s · Action cam",
+        )
+        self.assertFalse(plays[0]["has_saved_game"])
+        self.assertIn("League Hub", plays[0]["saved_game_error"])
+
+        # Long first line is truncated cleanly; negative pre-contact time and empty play_label format properly.
+        mid_title = app.saved_play_title(plays[1])
+        self.assertTrue(mid_title.endswith("…"))
+        self.assertNotIn("Second line", mid_title)
+        self.assertEqual(app.describe_saved_play(plays[1]), "Seed 42, whole game · Play 41 · -0.450 s")
+        self.assertFalse(plays[1]["has_saved_game"])
+        self.assertIn("No saved game archive", plays[1]["saved_game_error"])
+
+        self.assertTrue(plays[2]["has_saved_game"])
+        self.assertEqual(plays[2]["saved_game_error"], "")
+        self.assertEqual(
+            app.describe_saved_play(plays[2]),
+            "Seed 42, inning 3 (top) · Inning 3 · Pitch 41/62 · Mendoza · 2.346 s · Action cam",
+        )
+
+    def test_list_skips_bad_records_and_symlinks(self):
+        good = self.write("good.json", self.make_record())
+        bad_cases = [
+            {"seed": 42},
+            {"seed": "bad"},
+            {"play": True},
+            {"play": -1},
+            {"play": 100000},
+            {"time": "2.0"},
+            {"time": float("nan")},
+            {"time": float("inf")},
+            {"camera": "orbit"},
+            {"speed": "4"},
+            {"note": "   "},
+            {"note": 123},
+            {"play_label": []},
+            {"mode": "demo"},
+            {"inning": 0},
+            {"inning": True},
+            {"half": "middle"},
+            {"saved_game": "../escape"},
+            {"saved_game": ".hidden"},
+            {"saved_game": "a/b"},
+            {"saved_game": "a\\b"},
+            {"flagged_at": "not-a-date"},
+            {"viewer_link": "#play=1&t=0&evil=1"},
+            {"league": "bad"},
+            {"league": {"day": True, "teams": "BOS"}},
+            {"league": {"day": 1, "teams": 9}},
+        ]
+        for idx, patch_data in enumerate(bad_cases):
+            self.write(f"bad-{idx}.json", self.make_record(**patch_data))
+        (self.reports / "broken.json").write_text("{not json", encoding="utf-8")
+        (self.reports / "empty.json").write_text("", encoding="utf-8")
+        (self.reports / "huge.json").write_bytes(b" " * (app.MAX_SAVED_PLAY_BYTES + 1))
+        (self.reports / ".hidden.json").write_text(json.dumps(self.make_record()), encoding="utf-8")
+        (self.reports / "notes.txt").write_text(json.dumps(self.make_record()), encoding="utf-8")
+        (self.reports / "surrogate.json").write_text(
+            json.dumps(self.make_record(note="bad \ud800 note"), ensure_ascii=False).encode("utf-8", "surrogatepass").decode("latin1"),
+            encoding="latin1",
+        )
+        outside = self.tmp / "outside.json"
+        outside.write_text(json.dumps(self.make_record()), encoding="utf-8")
+        (self.reports / "link.json").symlink_to(outside)
+
+        real_open = os.open
+
+        def deny_one(name, *args, **kwargs):
+            if name == "locked.json":
+                raise PermissionError("denied")
+            return real_open(name, *args, **kwargs)
+
+        self.write("locked.json", self.make_record())
+        with patch.object(os, "open", side_effect=deny_one):
+            plays = app.list_saved_plays(self.saves)
+        self.assertEqual([p["path"] for p in plays], [good])
+
+        # Symlinked Play reports directory is ignored completely.
+        other_saves = self.tmp / "other-saves"
+        other_saves.mkdir()
+        (other_saves / app.PLAY_REPORTS_DIR).symlink_to(self.reports)
+        self.assertEqual(app.list_saved_plays(other_saves), [])
+        self.assertEqual(app.list_saved_plays(self.tmp / "missing"), [])
+
+    def test_check_saved_play_refuses_tampering_and_swaps(self):
+        path = self.write("play.json", self.make_record())
+        record = app.check_saved_play({"name": "play.json"}, self.saves)
+        self.assertEqual(record["viewer_link"], "#play=41&t=2.346&view=action")
+        for bad in ({"name": "../play.json"}, {"name": ".hidden.json"}, {"name": "play.txt"}, {"name": "missing.json"}, {}):
+            with self.assertRaises(app.LaunchError):
+                app.check_saved_play(bad, self.saves)
+        path.write_text(json.dumps(self.make_record(viewer_link="#play=99&t=0.000")), encoding="utf-8")
+        with self.assertRaises(app.LaunchError):
+            app.check_saved_play({"name": "play.json"}, self.saves)
+        outside = self.tmp / "outside.json"
+        outside.write_text(json.dumps(self.make_record()), encoding="utf-8")
+        path.unlink()
+        path.symlink_to(outside)
+        with self.assertRaises(app.LaunchError):
+            app.check_saved_play({"name": "play.json"}, self.saves)
+
+    def test_open_saved_play_serves_exact_archived_viewer_with_fragment(self):
+        self.write("play.json", self.make_record())
+        play, = app.list_saved_plays(self.saves)
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        url = session.open_saved_play(play, resimulate=False, folder=self.saves)
+        self.assertTrue(url.endswith("/#play=41&t=2.346&view=action"), url)
+        self.assertEqual(session.url, url)
+        self.assertEqual(urllib.request.urlopen(url.split("#", 1)[0] + "replay.json").read(), self.replay.read_bytes())
+        self.assertIn(b"old viewer", urllib.request.urlopen(url.split("#", 1)[0]).read())
+        self.assertEqual(session.saved_path, self.saved_game)
+        self.assertIsNone(session.server.leagues)
+        with self.assertRaisesRegex(app.LaunchError, "already saved"):
+            session.save("again")
+        session.stop()
+        self.assertEqual(session.fragment, "")
+
+    def test_open_saved_play_resimulate_runs_exporter_and_keeps_fragment(self):
+        cases = [
+            ("reel.json", {"mode": "reel", "inning": None, "half": None}, (app.REEL, 1, "both")),
+            ("inning.json", {"mode": "inning", "inning": 5, "half": "bottom"}, (app.INNING, 5, "bottom")),
+            ("whole.json", {"mode": "whole", "inning": None, "half": None}, (app.WHOLE, 1, "both")),
+        ]
+        for filename, overrides, (mode, inning, half) in cases:
+            with self.subTest(filename=filename):
+                self.write(filename, self.make_record(saved_game=None, **overrides))
+                session = app.Session(open_browser=False)
+                self.addCleanup(session.stop)
+                with patch.object(session, "prepare"), patch.object(session, "build", side_effect=lambda: (
+                        setattr(session, "viewer", session.work / "public")
+                        or (session.work / "public/index.html").write_text("rebuilt"))), \
+                        patch.object(session, "run", side_effect=fake_export) as run, \
+                        patch.object(app, "inning_supported", return_value=True):
+                    url = session.open_saved_play({"name": filename}, resimulate=True, folder=self.saves)
+                self.assertTrue(url.endswith("/#play=41&t=2.346&view=action"), url)
+                self.assertIsNone(session.saved_path)
+                args = run.call_args.args[0]
+                expected = ["42"] if mode == app.REEL else ["42", "--whole-game"] if mode == app.WHOLE else \
+                    ["42", "--inning", str(inning), half]
+                self.assertEqual(args[args.index("--") + 1:], ["--stdout", *expected])
+                session.stop()
+
+        # Fragment is cleared if new_game fails.
+        session = app.Session(open_browser=False)
+        with patch.object(session, "new_game", side_effect=app.LaunchError("boom")):
+            with self.assertRaisesRegex(app.LaunchError, "boom"):
+                session.open_saved_play({"name": "reel.json"}, resimulate=True, folder=self.saves)
+        self.assertEqual(session.fragment, "")
+
+        # Inning/whole re-simulate checks inning_supported().
+        with patch.object(app, "inning_supported", return_value=False):
+            with self.assertRaisesRegex(app.LaunchError, "only show the play reel"):
+                session.open_saved_play({"name": "inning.json"}, resimulate=True, folder=self.saves)
+        self.assertEqual(session.fragment, "")
+
+    def test_open_saved_play_refuses_league_and_missing_or_damaged_archive(self):
+        self.write("league.json", self.make_record(saved_game=None, league={"day": 12, "teams": "BOS @ NYC"}))
+        with self.assertRaisesRegex(app.LaunchError, r"league game \(day 12, BOS @ NYC\).*League Hub"):
+            app.Session(open_browser=False).open_saved_play({"name": "league.json"}, folder=self.saves)
+
+        self.write("no-save.json", self.make_record(saved_game=None))
+        with self.assertRaisesRegex(app.LaunchError, "doesn't have a saved game archive"):
+            app.Session(open_browser=False).open_saved_play({"name": "no-save.json"}, folder=self.saves)
+
+        self.write("gone.json", self.make_record(saved_game="missing-folder"))
+        with self.assertRaisesRegex(app.LaunchError, "saved game for this play is missing"):
+            app.Session(open_browser=False).open_saved_play({"name": "gone.json"}, folder=self.saves)
+
+        self.write("damaged.json", self.make_record())
+        replay = self.saved_game / "replay.json"
+        original = replay.read_bytes()
+        replay.write_bytes(b"{}")
+        with self.assertRaisesRegex(app.LaunchError, "changed or is damaged"):
+            app.Session(open_browser=False).open_saved_play({"name": "damaged.json"}, folder=self.saves)
+        replay.unlink()
+        other = self.tmp / "other-replay.json"
+        other.write_bytes(original)
+        replay.symlink_to(other)
+        with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+            app.Session(open_browser=False).open_saved_play({"name": "damaged.json"}, folder=self.saves)
+
+    def test_cli_list_and_open_saved_plays(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        self.write("first.json", self.make_record())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(app.main_cli(["--list-saved-plays"]), 0)
+        line = out.getvalue().strip()
+        self.assertTrue(line.startswith("first.json\t"), line)
+        self.assertIn("Shortstop should have thrown to second.", line)
+        self.assertIn("Action cam", line)
+
+        out = io.StringIO()
+        with patch.object(app.signal, "signal"), patch.object(app.sys, "stdin", io.StringIO("")), redirect_stdout(out):
+            self.assertEqual(app.main_cli(["--open-saved-play", "first.json"]), 0)
+        self.assertRegex(out.getvalue(), r"URL http://127\.0\.0\.1:\d+/#play=41&t=2\.346&view=action")
+
+        for bad in ("", "missing.json"):
+            err = io.StringIO()
+            with patch.object(app.signal, "signal"), redirect_stderr(err):
+                self.assertEqual(app.main_cli(["--open-saved-play", bad]), 1)
+            self.assertIn("ERROR Saved play", err.getvalue())
+
+    def test_flag_end_to_end_appears_in_list_saved_plays(self):
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        session.meta = dict(self.meta)
+        session.commit = "abc1234567"
+        session.replay = self.replay
+        session.viewer = self.viewer
+        url = "https://github.com/o/r/issues/55"
+        with patch.object(app.threejs_flags, "file_issue", return_value=(url, None)):
+            flagged = session.flag({
+                "note": "Runner paused before third", "play": 4, "label": "Inning 3 · Pitch 5 · Diaz",
+                "time": 1.5, "camera": "broadcast", "speed": "1",
+            })
+        name = Path(flagged["record"]).name
+        matches = [p for p in app.list_saved_plays(self.saves) if p["name"] == name]
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(matches[0]["has_saved_game"])
+        self.assertEqual(matches[0]["viewer_link"], "#play=5&t=1.500&view=broadcast")
+        reopened = app.Session(open_browser=False)
+        self.addCleanup(reopened.stop)
+        self.assertTrue(reopened.open_saved_play(matches[0], folder=self.saves).endswith("/#play=5&t=1.500&view=broadcast"))
+
+    def test_gui_saved_plays_button_and_callbacks(self):
+        self.write("archive.json", self.make_record(flagged_at="2026-12-22T12:00:00-0500", note="Has archive"))
+        self.write("nosave.json", self.make_record(flagged_at="2026-12-22T11:00:00-0500", note="No archive", saved_game=None))
+        self.write("league.json", self.make_record(
+            flagged_at="2026-12-22T10:00:00-0500", note="League play", saved_game=None,
+            league={"day": 4, "teams": "BOS @ NYC"},
+        ))
+
+        buttons = {}
+        action_rows = []
+        app_callbacks = {}
+        posted = Queue()
+        repo = MagicMock()
+        repo.GLib.markup_escape_text.side_effect = lambda s: s
+        repo.GLib.idle_add.side_effect = posted.put
+
+        def make_button(label="", **_kw):
+            btn = MagicMock()
+            btn.handlers = {}
+            btn.connect.side_effect = lambda sig, fn: btn.handlers.__setitem__(sig, fn)
+            buttons[label] = btn
+            return btn
+
+        def make_action_row(**kw):
+            row = MagicMock()
+            row.kwargs = kw
+            row.handlers = {}
+            row.connect.side_effect = lambda sig, fn: row.handlers.__setitem__(sig, fn)
+            action_rows.append(row)
+            return row
+
+        repo.Gtk.Button.side_effect = make_button
+        repo.Adw.ActionRow.side_effect = make_action_row
+        gui = repo.Adw.Application.return_value
+        gui.connect.side_effect = app_callbacks.__setitem__
+        gui.get_windows.return_value = []
+
+        opened = []
+
+        def fake_open_saved_play(session, play, resimulate=False):
+            opened.append((play["name"], resimulate))
+            return "http://127.0.0.1:9999/" + play["viewer_link"]
+
+        def run(_argv):
+            app_callbacks["activate"](gui)
+            posted.get(timeout=5)()  # update complete -> menu
+            self.assertIn("Open a saved play…", buttons)
+            buttons["Open a saved play…"].handlers["clicked"]()
+            posted.get(timeout=5)()  # list_saved_plays complete -> display_saved_plays
+            titles = [r.kwargs.get("title") for r in action_rows]
+            self.assertIn("Open at this exact moment", titles)
+            self.assertIn("Saved replay unavailable", titles)
+            self.assertIn("Open from the League Hub", titles)
+            self.assertEqual(titles.count("Re-simulate with today's code"), 2)
+            exact = next(r for r in action_rows if r.kwargs.get("title") == "Open at this exact moment")
+            exact.handlers["activated"](exact)
+            posted.get(timeout=5)()
+            resim = next(r for r in action_rows if r.kwargs.get("title") == "Re-simulate with today's code")
+            resim.handlers["activated"](resim)
+            posted.get(timeout=5)()
+            app_callbacks["shutdown"](gui)
+            return 0
+
+        gui.run.side_effect = run
+        gi = MagicMock(repository=repo)
+        with patch.dict(sys.modules, {"gi": gi, "gi.repository": repo}), \
+                patch.object(app, "update", return_value="Your game is up to date."), \
+                patch.object(app.Session, "open_saved_play", autospec=True, side_effect=fake_open_saved_play):
+            self.assertEqual(app.main_gui(), 0)
+        self.assertEqual(opened, [("archive.json", False), ("archive.json", True)])
+
+
 if __name__ == "__main__":
     unittest.main()
