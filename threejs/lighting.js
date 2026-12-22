@@ -51,12 +51,17 @@ export function parkLighting(scene, world, park, dome, city) {
   const ambient = new T.HemisphereLight(0xe4f1ff, 0xffdbba)
   const sun = new T.DirectionalLight(0xfff2de)
   const towers = world.getObjectByName('field-lights')
+  const surround = world.getObjectByName('night-ground')
   const beyond = ['outer-hills', 'outer-trees'].map(name => world.getObjectByName(name)).filter(Boolean)
+  const daylight = beyond.map(mesh => mesh.material)
+  // Unlit silhouettes keep the six banks from putting white reflections
+  // on the far side of the hills. Preserve the colours of individual trees.
+  const silhouette = new T.MeshBasicMaterial({ color: '#182642' })
   scene.add(ambient, sun, sun.target)
   // Approximate the parallel rays from each distant bank. Two opposing
   // banks cast shadows. All six contribute to gloss on leather and metal.
   const banks = lightTowerPositions(park).map(({ x, y, height, bearingDeg }) => {
-    const light = new T.DirectionalLight(0xf3f7ff, Math.abs(bearingDeg) === 110 ? 1.35 : .59)
+    const light = new T.DirectionalLight(0xf4f8ff, Math.abs(bearingDeg) === 110 ? 2.38 : 1.04)
     light.position.set(x, height, -y)
     light.target.position.set(0, 0, -park.rubber - 6)
     scene.add(light, light.target)
@@ -83,9 +88,9 @@ export function parkLighting(scene, world, park, dome, city) {
     update(night, rain, time) {
       const u = dome.material.uniforms
       u.time.value = time
-      u.horizon.value.set(night ? '#202e4b' : rain ? '#899ba9' : '#79b2da')
-      u.high.value.set(night ? '#040b20' : rain ? '#556b7e' : '#2167a5')
-      u.cloud.value.set(night ? '#34435f' : rain ? '#9cabb5' : '#afc9df')
+      u.horizon.value.set(night ? '#0b1429' : rain ? '#899ba9' : '#79b2da')
+      u.high.value.set(night ? '#010413' : rain ? '#556b7e' : '#2167a5')
+      u.cloud.value.set(night ? '#182442' : rain ? '#9cabb5' : '#afc9df')
       scene.fog.color.copy(u.horizon.value)
       sun.intensity = rain ? 1.45 : 2.63
       ambient.intensity = night ? .48 : rain ? 1.85 : 1.62
@@ -94,10 +99,11 @@ export function parkLighting(scene, world, park, dome, city) {
       sun.visible = !night
       for (const light of banks) light.visible = night
       towers.userData.illuminate(night)
+      if (surround) surround.visible = night
       // The stadium banks point into the park. Let distant vegetation
       // fall into the blue of the sky beyond the lit seating bowl.
-      for (const mesh of beyond) mesh.material.color.set(night ? '#384765' : '#ffffff')
-      if (city) city.material.color.set(night ? '#49597a' : '#ffffff')
+      beyond.forEach((mesh, i) => { mesh.material = night ? silhouette : daylight[i] })
+      if (city) city.material.color.set(night ? '#202d46' : '#ffffff')
     },
     focus(reduced, target, radius) {
       for (const { light, detail, motion, offset } of casters) {
@@ -111,6 +117,8 @@ export function parkLighting(scene, world, park, dome, city) {
       }
     },
     dispose() {
+      beyond.forEach((mesh, i) => { mesh.material = daylight[i] })
+      silhouette.dispose()
       for (const { detail, motion } of casters) {
         detail.dispose()
         motion.dispose()

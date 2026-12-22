@@ -654,7 +654,25 @@ export function fieldLights(park, { lit = false } = {}) {
     emissiveIntensity: lit ? 0.8 : 0,
   })
 
+  // A small highlight around each bank makes it read as a light source
+  // even when the individual lamps are smaller than one screen pixel.
+  const pixels = new Uint8Array(64 * 64 * 4)
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const r = Math.hypot(x - 31.5, y - 31.5) / 32
+      const intensity = Math.max(0, 1 - r) ** 3
+      pixels.set([255, 255, 255, Math.round(224 * intensity)], (y * 64 + x) * 4)
+    }
+  }
+  const glow = new T.DataTexture(pixels, 64, 64)
+  glow.magFilter = T.LinearFilter
+  glow.needsUpdate = true
+  const halo = new T.SpriteMaterial({
+    map: glow, color: '#dae9ff', blending: T.AdditiveBlending, depthWrite: false, fog: false,
+  })
+  halo.visible = lit
   group.userData.illuminate = on => {
+    halo.visible = on
     lensMat.emissive.setHex(0xfff1d0)
     lensMat.emissiveIntensity = on ? 1.8 : 0
     beaconMat.emissive.setHex(0xff2a1f)
@@ -728,6 +746,11 @@ export function fieldLights(park, { lit = false } = {}) {
     const pitch = Math.atan2(pos.height, Math.max(pos.distance, 1))
     bank.rotation.x = -pitch
     tower.add(bank)
+    const glare = new T.Sprite(halo)
+    glare.name = 'floodlight-glow'
+    glare.position.y = .55
+    glare.scale.set(20, 13, 1)
+    bank.add(glare)
 
     const backing = new T.Mesh(backingGeom, darkMat)
     backing.position.y = -0.22
