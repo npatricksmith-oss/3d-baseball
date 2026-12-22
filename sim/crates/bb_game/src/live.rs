@@ -12307,7 +12307,10 @@ impl<'a> Sim<'a> {
     fn rundown_look(&self, k: usize) -> Option<(u8, bool, bool)> {
         let Ball::Held { by } = self.ball else { return None };
         let r = &self.r[k];
-        if r.out || r.scored || r.tag_up || r.retouch || r.overrun != OverrunPhase::None || r.dive.is_some() || self.owes_retouch(k) {
+        if r.out || r.scored || r.tag_up || r.retouch || r.overrun != OverrunPhase::None || r.dive.is_some() {
+            return None;
+        }
+        if self.owes_retouch(k) {
             return None;
         }
         let lo = (r.s / BASE_L).floor();

@@ -9,8 +9,18 @@ fn runners(batter: AgentId, base: u8) -> Vec<RunnerIn> {
     let speed = 8.2;
     let tau_s = bb_agents::running::LEAGUE_TAU_S;
     vec![
-        RunnerIn { id: batter, base: 0, speed, tau_s },
-        RunnerIn { id: RUNNER, base, speed, tau_s },
+        RunnerIn {
+            id: batter,
+            base: 0,
+            speed,
+            tau_s,
+        },
+        RunnerIn {
+            id: RUNNER,
+            base,
+            speed,
+            tau_s,
+        },
     ]
 }
 
@@ -33,10 +43,22 @@ fn after_the_catch<'a>(
     let r = &mut sim.r[1];
     r.s = base as f64 * BASE_L + off;
     (r.v, r.direction) = (speed.abs(), if speed < 0.0 { -1.0 } else { 1.0 });
-    sim.emit(Input::BaseLeft { t: inp.t_contact, agent: RUNNER, base });
+    sim.emit(Input::BaseLeft {
+        t: inp.t_contact,
+        agent: RUNNER,
+        base,
+    });
     let (t, fielder, at) = (sim.t, sim.f[by].id, sim.f[by].pos);
-    sim.emit(Input::GloveSecured { t, fielder, x: at.x, y: at.y });
-    assert!(sim.caught() && sim.r[1].off_base_at_catch, "the case itself");
+    sim.emit(Input::GloveSecured {
+        t,
+        fielder,
+        x: at.x,
+        y: at.y,
+    });
+    assert!(
+        sim.caught() && sim.r[1].off_base_at_catch,
+        "the case itself"
+    );
     sim
 }
 
@@ -50,13 +72,26 @@ fn the_play_after_a_catch_is_the_base_the_runner_left() {
             let mut st = fx.st.clone();
             let mut sim = after_the_catch(&inp, &mut st, (by, base), (2.5, 6.0, speed));
             let options = sim.holder_options(by);
-            assert!(!options.is_empty() && options.iter().all(|o| o.base == base), "base {base}, runner at {speed} m/s: {options:?}");
-            let carry = options.iter().find(|o| o.carry).expect("he can run it there himself");
+            assert!(
+                !options.is_empty() && options.iter().all(|o| o.base == base),
+                "base {base}, runner at {speed} m/s: {options:?}"
+            );
+            let carry = options
+                .iter()
+                .find(|o| o.carry)
+                .expect("he can run it there himself");
             // Touching the bag is enough: his run is all it takes.
             let run = run_time_to(inp.field, &sim.f[by], base_pos(base), 0.6);
-            assert!((carry.ball_at - sim.t - run).abs() < 1e-9, "base {base}: a tag is allowed for");
+            assert!(
+                (carry.ball_at - sim.t - run).abs() < 1e-9,
+                "base {base}: a tag is allowed for"
+            );
             sim.holder_act();
-            assert_eq!(sim.f[by].carry_to, Some(base), "base {base}, runner at {speed} m/s");
+            assert_eq!(
+                sim.f[by].carry_to,
+                Some(base),
+                "base {base}, runner at {speed} m/s"
+            );
         }
     }
 }
@@ -70,13 +105,22 @@ fn a_runner_who_has_gone_back_is_no_longer_the_play_there() {
     assert!(sim.owes_retouch(1));
     sim.t += 1.0;
     let t = sim.t;
-    sim.emit(Input::BaseTouched { t, agent: RUNNER, base: 1, holding_ball: false });
+    sim.emit(Input::BaseTouched {
+        t,
+        agent: RUNNER,
+        base: 1,
+        holding_ball: false,
+    });
     (sim.r[1].s, sim.r[1].v) = (BASE_L, 0.0);
     assert!(!sim.owes_retouch(1));
     assert!(sim.holder_options(FIRST_BASEMAN).is_empty());
     // Off again, for second, he is the play at second.
     (sim.r[1].s, sim.r[1].v, sim.r[1].direction) = (BASE_L + 8.0, 6.0, 1.0);
-    assert!(sim.holder_options(FIRST_BASEMAN).iter().all(|o| o.base == 2));
+    assert!(
+        sim.holder_options(FIRST_BASEMAN)
+            .iter()
+            .all(|o| o.base == 2)
+    );
 }
 
 /// Hard liners at and beside the first baseman holding a runner on first, each played out in
@@ -115,7 +159,11 @@ fn a_first_baseman_who_catches_a_liner_by_the_bag_doubles_the_runner_off() {
             return;
         }
         caught += 1;
-        doubled += u32::from(out.events.iter().any(|e| matches!(e, Event::RunnerOut { runner: RUNNER, .. })));
+        doubled += u32::from(
+            out.events
+                .iter()
+                .any(|e| matches!(e, Event::RunnerOut { runner: RUNNER, .. })),
+        );
     });
     assert!(caught >= 20, "only {caught} catches on his feet");
     assert!(doubled * 2 >= caught, "doubled off {doubled} of {caught}");
@@ -136,7 +184,10 @@ fn a_catch_ends_the_doubt_about_where_the_ball_comes_down() {
             let doubt = sim.f[FIRST_BASEMAN].doubt();
             if matches!(sim.ball, Ball::Free { .. }) {
                 s.0 = doubt;
-            } else if step == "holder_act" && matches!(sim.ball, Ball::Held { by: FIRST_BASEMAN }) && s.0 > 0.1 {
+            } else if step == "holder_act"
+                && matches!(sim.ball, Ball::Held { by: FIRST_BASEMAN })
+                && s.0 > 0.1
+            {
                 s.0 = 0.0;
                 s.1 += 1;
                 if doubt > 0.0 {
@@ -149,5 +200,11 @@ fn a_catch_ends_the_doubt_about_where_the_ball_comes_down() {
     ISO_HOOK.with(|h| *h.borrow_mut() = None);
     let seen = seen.borrow();
     assert!(seen.1 > 0, "he was never in doubt");
-    assert!(seen.2.is_empty(), "still in doubt after {} of {} catches: {:?} m", seen.2.len(), seen.1, seen.2);
+    assert!(
+        seen.2.is_empty(),
+        "still in doubt after {} of {} catches: {:?} m",
+        seen.2.len(),
+        seen.1,
+        seen.2
+    );
 }

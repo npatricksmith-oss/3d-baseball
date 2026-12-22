@@ -157,11 +157,17 @@ impl Sim<'_> {
     /// catch and has not touched it since (OBR 5.09(b)(5)). Everyone sees all of this.
     pub(super) fn owes_retouch(&self, k: usize) -> bool {
         let r = &self.r[k];
-        let Some(call) = self.caught_at else { return false };
+        let Some(call) = self.caught_at else {
+            return false;
+        };
+        let retouch = |f: &Input| {
+            matches!(f, Input::BaseTouched { t, agent, base, holding_ball: false }
+                if *t >= call && *agent == r.id && *base == r.start)
+        };
         (1..=3).contains(&r.start)
             && r.off_base_at_catch
             && !r.out
-            && !self.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, agent, base, holding_ball: false } if *t >= call && *agent == r.id && *base == r.start))
+            && !self.out.facts.iter().any(retouch)
     }
 
     /// How long runner `k` needs to get back to the base he started on, as a fielder judges it
@@ -172,8 +178,10 @@ impl Sim<'_> {
         let r = &self.r[k];
         let off = r.s - r.start as f64 * BASE_L;
         let back = (-off.signum() * r.direction * r.v).min(TYPICAL_RUNNER_SPEED);
-        let unaware = self.caught_at.map_or(0.0, |call| (call + RUNNER_CATCH_CALL_REACT_S - self.t).max(0.0));
-        unaware + runner_time_from(off.abs() - back * unaware, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
+        let aware = self.caught_at.unwrap_or(self.t) + RUNNER_CATCH_CALL_REACT_S;
+        let unaware = (aware - self.t).max(0.0);
+        let left = off.abs() - back * unaware;
+        unaware + runner_time_from(left, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
     }
 
     /// One subsequent force at first. It survives a force elsewhere; retiring the
@@ -294,8 +302,18 @@ impl Sim<'_> {
             // catch found off his base has to go back to it, whichever way he is moving and
             // while he still stands in his lead: everyone knows where the play on him is.
             let appeal = self.owes_retouch(k);
-            let Some(base) = (if appeal { Some(r.start) } else { visible_target(r, params) }) else { continue };
-            let runner_at = self.t + if appeal { self.retouch_eta(k) } else { runner_eta_to(r.s, base, r.v) };
+            let target = if appeal {
+                Some(r.start)
+            } else {
+                visible_target(r, params)
+            };
+            let Some(base) = target else { continue };
+            let eta = if appeal {
+                self.retouch_eta(k)
+            } else {
+                runner_eta_to(r.s, base, r.v)
+            };
+            let runner_at = self.t + eta;
             let force = self.forced(k) && base == r.start + 1 && r.s < base as f64 * BASE_L;
             let target = base_pos(base);
             let distance = (target - fd.pos).norm();
