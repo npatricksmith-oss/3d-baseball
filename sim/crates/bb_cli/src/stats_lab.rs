@@ -618,6 +618,32 @@ mod tests {
                 && text.contains("innings)"),
             "{text}"
         );
+        // Retired player age: numeric when birth year is known, '-' when omitted.
+        let mut retired = l.clone();
+        let retired_id = 9_000_001;
+        retired.book.now[0].bat.insert((retired_id, 0), line);
+        retired.alumni.insert(
+            retired_id,
+            bb_league::honors::Alumnus {
+                name: "Old Timer".to_string(),
+                role: bb_league::role::Role::SS,
+                last_season: season,
+                birth_year: Some(season - 34),
+            },
+        );
+        let known = player_text(&retired, retired_id, None);
+        assert!(known.contains(&format!("{:>3} 34 ", season)), "{known}");
+        retired.alumni.insert(
+            retired_id,
+            bb_league::honors::Alumnus {
+                name: "Old Timer".to_string(),
+                role: bb_league::role::Role::SS,
+                last_season: season,
+                birth_year: None,
+            },
+        );
+        let unknown = player_text(&retired, retired_id, None);
+        assert!(unknown.contains(&format!("{:>3}  - ", season)), "{unknown}");
         let mut game = bb_game::game::Game::new(5, false);
         (0..40).for_each(|_| drop(game.step_pitch()));
         let part = game.log_through(40);

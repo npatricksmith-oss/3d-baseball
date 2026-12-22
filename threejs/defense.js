@@ -163,6 +163,22 @@ function phases(event, t) {
   return { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold }
 }
 
+// A clean grounder gives the fielder a step to gather the ball.
+// Reduce that step continuously for a quick feed. Tags, bag pivots
+// and dives have their own constraints on both hands and feet.
+function grounderMotion(event, dt, release) {
+  const room = event?.throwAt != null && event.target && !event.pickoff && !event.bag && !event.diving &&
+    !event.riseAt && !event.receive && !event.touches?.length && !event.tags?.length
+    ? (1 - ease(event.height, 0.35, 0.83)) * ease(event.throwAt - event.at, 0.42, 0.73)
+    : 0
+  const gather = room * ease(dt, 0.092, 0.216) * (1 - ease(release, -0.41, -0.165))
+  return {
+    approach: room * ease(dt, -0.72, -0.395) * (1 - ease(dt, -0.39, -0.14)),
+    gather,
+    carry: gather * (1 - ease(dt, 0.24, 0.55)),
+  }
+}
+
 // Low feeds turn the palm up for a short toss. Higher throws lead with
 // the elbow, then snap forward. Both arcs go through the recorded knot.
 function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, drive) {
@@ -362,6 +378,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     event,
     t,
   )
+  const scoop = grounderMotion(event, dt, release)
   // A running leap, unlike a jump off the bag, can draw the lead
   // knee up and leave the other cleat trailing under the hips.
   const jump = event && !event.bag ? ease(event.height / style.stature, 2.3, 2.56) : 0
@@ -623,6 +640,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     neck.add(side)
     pelvis.addScaledVector(side, 0.64)
   }
+  // Sink into the last step. Come up behind the glove instead of
+  // snapping upright to match the recorded chest-high possession.
+  const sinkIn = 0.048 * scoop.approach + 0.084 * scoop.gather * ease(dt, 0.17, 0.295)
+  pelvis.z -= sinkIn
+  neck.z -= sinkIn
   if (slide) {
     // Leave space between the thigh and the chest for the pocket.
     pelvis.addScaledVector(across(heading), throwingSide * 0.059 * slide)
@@ -680,6 +702,23 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (spine.length() > 0.59 * style.stature)
         pelvis.copy(neck).sub(spine.setLength(0.59 * style.stature))
     }
+  }
+  // Let the chest start forward as the lead foot braces. Keep the
+  // shoulder back enough to extend the elbow at the recorded release,
+  // then carry the hips over the plant. Preserve the spine length.
+  const overhand = throwMove && !flip && !event.pickoff && !event.bag && !event.diving &&
+    !event.touches?.length && !event.tags?.length
+  const fold = overhand
+    ? ease(dt, 0, 0.12) * ease(release, -0.115, 0.151) * (1 - ease(release, 0.19, 0.495))
+    : 0
+  if (scoop.gather || fold) {
+    const spine = neck.clone().sub(pelvis)
+    const drive = (outfield ? 0.21 : 0.165) * fold
+    const tilt = 0.172 * scoop.gather + 0.129 * scoop.carry + drive
+    pelvis.addScaledVector(front, -0.8 * drive * (1 - ease(release, -0.01, 0.18)))
+    const length = spine.length()
+    spine.addScaledVector(front, tilt).setLength(length)
+    neck.copy(pelvis).add(spine)
   }
   if (jump) {
     const loadUp = ease(dt, -0.401, -0.291) * (1 - ease(dt, -0.286, -0.153))
@@ -1061,6 +1100,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.addScaledVector(front, 0.098 * clear)
       hand.z += 0.089 * clear
     }
+    // Unfold the glove in front of the near knee before the last
+    // running arm stroke can lift it above the incoming grounder.
+    if (scoop.approach) {
+      const ready = facing(neck, side * 0.25, glove ? 0.23 : 0.15, glove ? -0.54 : -0.4)
+      hand.lerp(ready, scoop.approach * (glove ? 0.89 : 0.57))
+    }
     // The glove is wider than a bare hand. Guide it past the
     // outside of the thigh before turning it toward a catch.
     const { hip, knee } = legs[side > 0 ? 1 : 0]
@@ -1127,6 +1172,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       }
       const cover = ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide))
       hand.lerp(grasp, hold * (glove ? 1 : cover))
+    }
+    if (scoop.gather) {
+      // Both hands travel with the rib cage until they separate.
+      // fieldingAt keeps the ball in the pocket through the handoff.
+      const tuck = facing(neck, side * 0.056, 0.325, -0.205 - 0.085 * scoop.carry)
+      hand.lerp(tuck, scoop.gather)
     }
     // Arc the web out in front of the face both up and down.
     if (glove && field) {
@@ -1456,7 +1507,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     neck,
     hips,
     stride: run.stride,
-    hipPitch: run.hipPitch,
+    hipPitch: run.hipPitch + 0.17 * scoop.carry + 0.14 * fold,
     chest,
     head,
     look,

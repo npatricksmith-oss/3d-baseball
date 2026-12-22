@@ -781,7 +781,7 @@ pub struct CareerRow {
     pub team: Option<TeamId>,
     /// How many clubs the row covers (a career row: the most in one season).
     pub clubs: usize,
-    /// `None`: not known (a retired player's birth year is not kept).
+    /// `None`: not known (for example, an alumnus record without a birth year).
     pub age: Option<i32>,
     pub bat: BatLine,
     pub pit: PitLine,
@@ -991,7 +991,11 @@ impl League {
     pub fn stat_player(&self, id: PlayerId) -> PlayerPage {
         let person = self.people.get(&id);
         let role = person.map(|p| p.player.role).or_else(|| self.alumni.get(&id).map(|a| a.role));
-        let age = |season: i32| person.map(|p| p.player.age(season));
+        let age = |season: i32| {
+            person
+                .map(|p| p.player.age(season))
+                .or_else(|| self.alumni.get(&id).and_then(|a| a.age(season)))
+        };
         let mut rows = Vec::new();
         let mut career = Vec::new();
         for level in Level::ALL {
@@ -1388,7 +1392,7 @@ mod tests {
         let (public, mine, theirs) = (lens.view(PUBLIC, best.player), lens.view(own, best.player), lens.view(other, best.player));
         for v in [&public, &mine, &theirs] {
             let unknown = model.scout_variance(v);
-            let weight = unknown / (unknown + best.noise);
+            let weight = best.share * unknown / (best.share * best.share * unknown + best.noise);
             assert!(unknown > 0.0 && (model.stat_weight(v) - weight).abs() < 1e-12 && weight < 0.5, "{weight}");
             // Each view holds the results against its own reading of him: his results in
             // Value runs, less the share of its own Value above the role's level.
@@ -1435,7 +1439,8 @@ mod tests {
         let rows = clear.stat_evidence(&cfg);
         let open = ValueModel::first().with_evidence(rows.iter().map(|r| (r.player, r.stat_row())).collect(), 9.0, cfg.cap);
         let v = lens.view(0, rows[0].player);
-        assert!((open.stat_weight(&v) - 9.0 / (9.0 + rows[0].noise)).abs() < 1e-12);
+        let s = rows[0].share;
+        assert!((open.stat_weight(&v) - s * 9.0 / (s * s * 9.0 + rows[0].noise)).abs() < 1e-12);
     }
 
     /// Results never make a club's reading of a player worse (spec §8.2; the review finding
@@ -1579,10 +1584,39 @@ mod tests {
         // Runs-saved form: his FIP runs are the sum of his seasons'.
         assert!(((c1.era - rates::fip(&p1, &c1)) / 27.0 * 300.0 - rates::fip_runs_saved(&p1, &c1)).abs() < 1e-9);
 
-        // A player who has left the league keeps his page; his age is not known, so none is
-        // shown (it was 0).
+        // A player who has left the league keeps his page: his age is shown when his birth
+        // year is recorded on his alumnus entry, and omitted (`None`) when it is not.
         let page = l.stat_player(gone);
         assert!(page.rows.len() == 1 && page.rows[0].age.is_none() && page.career[0].age.is_none());
+        l.alumni.insert(
+            gone,
+            crate::honors::Alumnus {
+                name: "Former Star".to_string(),
+                role: Role::SS,
+                last_season: 1,
+                birth_year: None,
+            },
+        );
+        let unknown_age = l.stat_player(gone);
+        assert!(
+            unknown_age.rows.len() == 1
+                && unknown_age.rows[0].age.is_none()
+                && unknown_age.career[0].age.is_none()
+        );
+        l.alumni.insert(
+            gone,
+            crate::honors::Alumnus {
+                name: "Former Star".to_string(),
+                role: Role::SS,
+                last_season: 1,
+                birth_year: Some(-24),
+            },
+        );
+        let known_age = l.stat_player(gone);
+        assert_eq!(
+            (known_age.rows[0].age, known_age.career[0].age),
+            (Some(25), Some(25))
+        );
     }
 
     /// Closing a season: the winter's model is made from the season, the books go to the
@@ -1607,5 +1641,102 @@ mod tests {
         let (b, _, _) = run();
         assert_eq!(a.digest(), b.digest());
         assert!(a.book == b.book);
+    }
+
+    /// Multi-offseason regression record (spec §11 item 13): playing several seasons and
+    /// offseasons on a fixed seed repeats rosters, payrolls, dead money, free agents and
+    /// digests exactly; a different seed differs; and clearing the stats book before each
+    /// offseason changes roster or payroll decisions while keeping fog and games identical.
+    #[test]
+    fn multi_offseason_stats_repeatability_and_sensitivity() {
+        #[derive(Debug, PartialEq, Eq)]
+        struct OffseasonSnap {
+            season: i32,
+            clubs: Vec<Vec<PlayerId>>,
+            free_agents: Vec<PlayerId>,
+            payrolls: Vec<crate::money::Money>,
+            dead: Vec<((TeamId, i32), crate::money::Money)>,
+            alumni: usize,
+            digest: blake3::Hash,
+        }
+        let snap = |l: &League| OffseasonSnap {
+            season: l.season,
+            clubs: l.clubs.clone(),
+            free_agents: l.free_agents.clone(),
+            payrolls: (0..l.clubs.len())
+                .map(|t| l.books.payroll(t as TeamId, &l.clubs[t], l.season))
+                .collect(),
+            dead: l.books.dead.iter().map(|(&k, &v)| (k, v)).collect(),
+            alumni: l.alumni.len(),
+            digest: l.digest(),
+        };
+        let cfg = crate::offseason::OffConfig::default();
+        let run_three = |seed: u64| {
+            let mut l = League::new(seed, 2, 1).unwrap();
+            let mut after_s1 = None;
+            let mut snaps = Vec::new();
+            for i in 0..3 {
+                l.play_out(1).unwrap();
+                assert!(!l.stat_evidence(&EvidenceConfig::default()).is_empty());
+                if i == 0 {
+                    after_s1 = Some(l.clone());
+                }
+                l.offseason(&cfg).unwrap();
+                snaps.push(snap(&l));
+            }
+            // Every retired player produced by the offseason carries his birth year and age.
+            assert!(
+                !l.alumni.is_empty(),
+                "expected at least one retiree over three offseasons"
+            );
+            for (&id, a) in &l.alumni {
+                assert!(a.birth_year.is_some(), "alumnus {id} missing birth year");
+                let page = l.stat_player(id);
+                for row in &page.rows {
+                    assert_eq!(
+                        row.age,
+                        a.age(row.season),
+                        "alumnus {id} season {}",
+                        row.season
+                    );
+                }
+            }
+            (snaps, after_s1.unwrap())
+        };
+        let ((a, after_s1), (b, _), other) = std::thread::scope(|s| {
+            let h1 = s.spawn(|| run_three(14));
+            let h2 = s.spawn(|| run_three(14));
+            let h3 = s.spawn(|| {
+                let mut l = League::new(15, 2, 1).unwrap();
+                l.play_out(1).unwrap();
+                l.offseason(&cfg).unwrap();
+                snap(&l)
+            });
+            (h1.join().unwrap(), h2.join().unwrap(), h3.join().unwrap())
+        });
+        assert_eq!(a, b);
+        assert_ne!(a[0], other);
+        let mut no_stats = after_s1;
+        let mut changed = false;
+        for (i, expected) in a.iter().enumerate() {
+            if i > 0 {
+                no_stats.play_out(1).unwrap();
+            }
+            no_stats.book = StatBook::default();
+            no_stats.offseason(&cfg).unwrap();
+            let got = snap(&no_stats);
+            if got.clubs != expected.clubs
+                || got.payrolls != expected.payrolls
+                || got.dead != expected.dead
+                || got.free_agents != expected.free_agents
+            {
+                changed = true;
+                break;
+            }
+        }
+        assert!(
+            changed,
+            "clearing stats before each offseason should alter at least one roster or payroll decision"
+        );
     }
 }

@@ -305,7 +305,7 @@ Text and CLI first (league-spec L18). Each viewer prints what one query returns.
 
 - `sim-cli stats leaders --stat list` prints every statistic's key (56 today).
 - A rate leader needs a qualifying season [S: OBR 9.22]: 3.1 plate appearances or one inning pitched for each game of his club.
-- A retired player keeps his page. His age column shows `-`: the league does not keep a retired player's birth year (section 11).
+- A retired player keeps his page. His age comes from his alumnus birth year (`class_season - draft_age`), loaded from the existing `player` table without changing any sealed format; if an alumnus record lacks a birth year, the age column shows `-`.
 
 ---
 
@@ -331,7 +331,7 @@ At the start of each offseason the league makes the winter's Value model from th
 
 `promised = what this club's own reading of his grades says he should have done`
 `difference = played - promised` (in Value runs a season)
-`weight = unknown / (unknown + noise)`
+`weight = share x unknown / (share^2 x unknown + noise)` (reduces to `unknown / (unknown + noise)` when `share` is 1)
 `Value used = this club's Value from grades + weight x difference`, at most 6 runs either way [E].
 
 `unknown` is the variance of the club's own reading of his Value. It comes from the fog's own rule (league-spec §8 item 4): each skill grade's center is the truth plus an even error of up to 0.9 of the half-width, so `unknown = sum over the Value weights of (weight / 10 x half-width x 0.9)^2 / 3`. A measured attribute has no error and adds nothing.
@@ -451,7 +451,7 @@ The information used here was obtained free of charge from and is copyrighted by
 | Save round trip | `bb_league::statstore` test | a league played from a file and reopened in mid-season, after the offseason and in season 2 equals the league played in memory; `verify` is clean; a swapped row, a changed game count and an extra row are each found and named; the cache is in no digest; with the tables dropped the next open makes them again |
 | A wrong cache is caught on open | same test | all rows of a finished season deleted; a third deleted; two rows swapped; one counter edited; an unreadable row and a missing checksum; the season in progress changed; rows for a season and a level that do not exist. Each time `verify` reports it, and after the next open the league's statistics and its winter Value model equal the league played in memory, the cache is whole and `verify` is clean |
 | Results never make a club's reading worse | `bb_league::statbook` test | section 8.2: every club and the public view, every player; exact results shrink every error, also when club and public err on opposite sides; noisy results lower the mean squared error; the first build's rule raised it |
-| Careers and traded players | `bb_league::statbook` test | three clubs in a season (`3TM`, a row each and one for the season, each stored row reads back); career OPS+, wRC+, FIP and ERA+ over two seasons in two different leagues by hand, and not the last season's constants; a retired player has no age |
+| Careers and traded players | `bb_league::statbook` test | three clubs in a season (`3TM`, a row each and one for the season, each stored row reads back); career OPS+, wRC+, FIP and ERA+ over two seasons in two different leagues by hand, and not the last season's constants; a retired player shows age when `birth_year` is set and none when missing |
 | Valuation | `bb_league::statbook` test | the weight and each view's own difference and adjustment by hand; own club 0.36 of another's variance; a starter's public variance by hand; no results, no change; the market's order moves and the sum of asks does not; the cap; fog off, nothing |
 | Viewers | `bb_cli::stats_lab` test | each viewer's text has the league's numbers; innings in thirds; a one-season traded player has `2TM` and no career row; a box score finished and in progress |
 
@@ -500,9 +500,9 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 9. **A player's game log** (his line in each game) and streaks: stored per game, or read from logs on demand.
 10. **CSV export** (league-spec §9.10).
 11. **The O1 refit** of the Value weights from these run values (8.4).
-12. **A retired player's age** on his page: `Alumnus` keeps name, role and last season; a birth year there is a change to a sealed table.
-13. **Two more tests** (from the reviews of 2026-12-15): a player traded in mid-season who plays for both clubs, through a real save and `verify` (today: books made by hand); and a fixed-seed record of several offseasons (rosters, payrolls) so a later change to how statistics feed decisions shows up as a difference.
-14. **The weight when the league's fit is weak** (`share` under 1, section 8.2): `unknown / (unknown + noise)` is safe for any share of 0.5 or more (the bounds hold it there) but is not the best weight; the best is `share x unknown / (share^2 x unknown + noise)`.
+12. **A retired player's age** on his page *(built)*: `Alumnus` now keeps an optional `birth_year` (`class_season - draft_age`), populated on retirement and on save load from the existing sealed `player` table columns (no schema or seal change). Older records without a birth year stay `None` and show `-`.
+13. **Two more tests** *(built)*: `statstore::tests::a_mid_season_traded_player_through_save_and_verify` trades active hitters who have already batted in a saved league, verifies both clubs' rows and `2TM` through reload, cache rebuild, offseason and `verify`; `statbook::tests::multi_offseason_stats_repeatability_and_sensitivity` checks a fixed-seed three-offseason record (rosters, payrolls, dead money, free agents, digests) for repeatability, seed dependence, alumni birth years, and sensitivity to statistics.
+14. **The weight when the league's fit is weak** *(built)*: `ValueModel::stat_weight` uses `share x unknown / (share^2 x unknown + noise)` (reducing to `unknown / (unknown + noise)` when `share` is 1, and returning 0 when `unknown` is 0 or the denominator is 0).
 
 ---
 

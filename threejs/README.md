@@ -98,6 +98,9 @@ ball leaves a short white trail: ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
 shows it after contact and on throws. Stands and Birds-eye also show it on
 the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
+From bat contact until a catch or pickup, a shadow stays directly under
+the ball. Its edge sharpens near the ground and softens as the ball rises.
+A dark centre keeps pop flies easy to track even in wide shots.
 
 ## Score box
 
@@ -299,6 +302,13 @@ at each fixed deadline. The wrist and shoulder turn along quaternion arcs.
 In open running, the distance covered between footfalls drives stride
 progress. Over a bag or into a stop, the planned landing takes priority.
 The legs bend to reach the planted studs as the hips turn above them.
+As a runner reaches full speed, the chest rises out of the drive, the
+elbow draws behind the ribs and the hand follows it past the hip. Fielders
+keep a shorter delay so the glove is ready when they reach the ball.
+At ¼×, follow one cleat from toe-off to the next landing. The heel
+folds up behind the runner, the knee drives forward, then the shin
+unfolds and the toes come up. The extra lift fades on short steps,
+side shuffles and steps over the bag.
 
 ## Swing and first steps
 
@@ -310,8 +320,9 @@ is tossed gently toward the batting team's dugout on a walk or
 hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
 plate, turns his back toward the incoming ball and reacts to the height of
 the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
-on a low hit) while keeping his hands on the bat until he starts for first
-(`hbp.js`).
+on a low hit) while keeping his hands on the bat until he starts for first,
+and the ball glances off or drops onto the dirt and rolls to a stop (following
+any recorded post-impact path when present, `hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
@@ -411,18 +422,17 @@ The recording decides how fast a player moves. Runners there gain speed
 over about three seconds, but stop dead on a base, and fielders do not
 slow down to field a ground ball. The viewer shows those as recorded.
 
-## Three deliveries
+## Pitching from the windup and stretch
 
-Use **Pitcher** to watch the stride from the side and **Center field** to
-see the hips turn before the shoulders. With the bases empty, look for the
-pitcher who rocks back and pivots into a high knee lift. The other pitcher
-starts sideways with his hands up. With runners on, both shorten the lift
-and pitch from the stretch.
+Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
+pitcher rocks back and raises both hands with the front knee. The two
+windups have different knee heights. With runners on, watch the pitcher
+settle over the rubber and shorten the lift.
 
-Step through **Release** at ¼× speed. The front cleat lands about 0.14 s
-before the ball leaves the hand. The pitcher braces that leg and folds over
-it as the rear shoe rises to about knee height. Watch a taken pitch to see
-the rear shoe land, then the front shoe lift and step back toward the rubber.
+The front cleat lands about 0.14 s before **Release**. The pitcher braces
+that leg, tucks the glove under the chest and follows through past the
+front knee. The rear cleat rises above the belt as the torso folds, then
+comes down to take the weight before the front foot steps back.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays
@@ -440,6 +450,11 @@ on the run and follows through palm up as the pitcher covers first.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.
+Watch the next step at ¼×. With time for a full throw, the fielder
+stays bent over the glove as both hands come up, separates the hands
+and carries the chest over the lead leg through release. A quick feed
+shortens the gather. Tags and pivots on the bag keep their own timing.
+
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.
 On 7, the fly comes in at chest level in the replay. The outfielder

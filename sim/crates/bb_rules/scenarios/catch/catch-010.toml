@@ -1,0 +1,36 @@
+id = "catch-010"
+title = "Fair fly deflected over fair ground and caught over foul territory stays a fair catch"
+rules = ["OBR Catch", "OBR Fair Ball", "rules-spec 5.2", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["catch", "deflection", "fairfoul"]
+
+[initial]
+inning = 6
+outs = 1
+batter = "A.5"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.6
+what = "Fielder"
+pos = [29.0, 31.0]
+expect_no_events = [{ event = "FairFoulDecided" }]
+[[step]]
+fact = "GloveSecured"
+t = 4.1
+fielder = "H.RF"
+pos = [33.0, 30.0]
+expect_events = [{ event = "Catch", fielder = "H.RF" }, { event = "FairFoulDecided", fair = "true" }, { event = "RunnerOut", runner = "A.5", base = 0, kind = "FlyOut" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+
+[expect]
+outs = 2
+play = "Dead"

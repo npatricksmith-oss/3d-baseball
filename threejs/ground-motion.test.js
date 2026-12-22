@@ -28,6 +28,39 @@ test('each stroke reverses from the belt out to the wrist, including the approac
   }
 })
 
+test('a runner carries the hand past the elbow reversal without delaying the pickup glove', () => {
+  const track = [[0, [0, 0, 0], 0], [4, [-32, 0, 0], 0]]
+  function lag(fielding) {
+    const actor = { fielding, track }
+    const frames = Array.from({ length: 500 }, (_, i) => gait(actor, 1 + i / 1000, 0))
+    const peak = key => frames.findIndex((p, i) =>
+      i && p[key] > frames[i - 1][key] && p[key] > frames[i + 1]?.[key])
+    const elbow = peak('swing')
+    const wrist = peak('wristBeat')
+    assert.ok(elbow > 0 && wrist > elbow)
+    return wrist - elbow
+  }
+  assert.ok(lag(false) > lag(true))
+})
+
+test('at speed the heel recovers behind the hip before the toes pull up for landing', () => {
+  for (const speed of [7.8, 8.3, 9]) {
+    const actor = { track: [[0, [0, 0, 0]], [4, [-4 * speed, 0, 0]]] }
+    for (const side of [-1, 1]) {
+      const stride = Array.from({ length: 240 }, (_, i) => {
+        const run = gait(actor, 1 + i / 240, 0)
+        const { ankle, heel } = run.foot(side)
+        return { reach: run.root.x - ankle.x, height: ankle.z, heel }
+      })
+      const peak = stride.findIndex((p, i) => i && p.height > 0.65 &&
+        p.height > stride[i - 1].height && p.height > stride[i + 1]?.height)
+      assert.ok(peak > 0 && stride[peak].reach < -0.2)
+      const sweep = stride.slice(peak).find(p => p.reach > 0.38)
+      assert.ok(sweep && sweep.height > 0.22 && sweep.heel < 0.23)
+    }
+  }
+})
+
 test('the hips sink and rise over stationary studs at a jog and a sprint', () => {
   for (const speed of [3, 4.8, 8]) {
     const actor = { track: [[0, [0, 0, 0], 0], [4, [-4 * speed, 0, 0], 0]] }
@@ -91,6 +124,26 @@ test('both windups rock back with empty bases and shorten to the stretch with ru
     const step = mode => pitch(side, mode).at(-1.67).legs[lead].ankle.y
     assert.ok(step('rocker') > 0.2 && step('high-set') > 0.2)
     assert.ok(step('stretch') < -0.3)
+  }
+})
+
+test('the hands rise with the knee and the rear leg counterbalances the finish', () => {
+  for (const side of [-1, 1]) {
+    const lead = side > 0 ? 0 : 1
+    for (const mode of ['rocker', 'high-set', 'stretch']) {
+      const { at } = pitch(side, mode)
+      const lift = at(mode === 'stretch' ? -0.66 : -0.82)
+      const start = at(-2.3)
+      assert.ok(lift.arms[lead].hand.z > start.arms[lead].hand.z + 0.18)
+      assert.ok(lift.arms[lead].hand.distanceTo(lift.arms[1 - lead].hand) < 0.12)
+      const finish = at(0.26)
+      const rear = finish.legs[1 - lead]
+      assert.ok(finish.neck.y < finish.legs[lead].ankle.y)
+      assert.ok(rear.ankle.z > rear.knee.z && rear.ankle.y > rear.hip.y)
+      assert.ok(at(0.18).neck.z < finish.neck.z)
+      assert.ok(at(0.45).neck.z > finish.neck.z)
+      assert.deepEqual(at(0.26), finish)
+    }
   }
 })
 

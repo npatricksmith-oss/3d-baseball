@@ -452,10 +452,28 @@ fn read_honors(conn: &Connection, league: &mut League) -> Result<(), SaveError> 
     for row in q.query_map([], |r| Ok(HallMember { player: r.get(0)?, inducted: r.get(1)?, seasons: r.get(2)?, score: r.get(3)? }))? {
         league.hall.push(row?);
     }
-    let mut q = conn.prepare("SELECT id, role, given, family, left_season FROM player WHERE left_season IS NOT NULL ORDER BY id")?;
-    for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i32>(4)?)))? {
-        let (id, r, given, family, last_season) = row?;
-        league.alumni.insert(id, Alumnus { name: format!("{given} {family}"), role: role(r, "a player")?, last_season });
+    let mut q = conn.prepare("SELECT id, role, given, family, class_season, draft_age, left_season FROM player WHERE left_season IS NOT NULL ORDER BY id")?;
+    for row in q.query_map([], |r| {
+        Ok((
+            r.get::<_, PlayerId>(0)?,
+            r.get::<_, u8>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i32>(4)?,
+            r.get::<_, u8>(5)?,
+            r.get::<_, i32>(6)?,
+        ))
+    })? {
+        let (id, r, given, family, class_season, draft_age, last_season) = row?;
+        league.alumni.insert(
+            id,
+            Alumnus {
+                name: format!("{given} {family}"),
+                role: role(r, "a player")?,
+                last_season,
+                birth_year: Some(class_season - draft_age as i32),
+            },
+        );
     }
     Ok(())
 }
@@ -2064,6 +2082,18 @@ mod tests {
         // B8: the history pages come back as they were.
         assert_eq!((&l.career, &l.awards, &l.hall, &l.alumni), (&league.career, &league.awards, &league.hall, &league.alumni));
         assert!(!l.awards.is_empty() && !l.career.is_empty() && !l.alumni.is_empty());
+        for (&id, a) in &l.alumni {
+            let (class_season, draft_age): (i32, u8) = save
+                .conn
+                .query_row(
+                    "SELECT class_season, draft_age FROM player WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(a.birth_year, Some(class_season - draft_age as i32));
+            assert_eq!(a.age(1), Some(draft_age as i32 + (1 - class_season)));
+        }
         assert_eq!(l.people, league.people);
         assert_eq!(l.clubs, league.clubs);
         assert_eq!(l.free_agents, league.free_agents);

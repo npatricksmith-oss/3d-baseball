@@ -1,0 +1,55 @@
+id = "runs-008"
+title = "Tagging a still-forced runner for the third out cancels a run that crossed home first"
+rules = ["OBR 5.08(a)(2)", "OBR 5.09(b)(6)", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["runs", "force"]
+
+[initial]
+inning = 8
+outs = 2
+bases = { first = "A.1", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [8.0, 26.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.4
+fielder = "H.2B"
+pos = [10.0, 28.0]
+[[step]]
+fact = "BaseTouched"
+t = 2.0
+agent = "A.3"
+base = 4
+[[step]]
+fact = "TagContact"
+t = 2.3
+fielder = "H.2B"
+runner = "A.1"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Force" }, { event = "HalfInningEnded", runs = 0 }]
+
+[expect]
+score = [0, 0]
+half = "bottom"
+outs = 0

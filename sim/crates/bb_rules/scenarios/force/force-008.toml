@@ -1,0 +1,72 @@
+id = "force-008"
+title = "Force chain stops at the empty base: with first and third occupied, third is not forced home"
+rules = ["OBR definition 'Force Play'", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["force"]
+
+[initial]
+inning = 5
+outs = 0
+bases = { first = "A.1", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [-8.0, 22.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.2
+fielder = "H.SS"
+pos = [-10.0, 25.0]
+[[step]]
+fact = "BaseTouched"
+t = 1.9
+agent = "H.C"
+base = 4
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "BaseTouched"
+t = 2.3
+agent = "A.3"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 2.7
+agent = "H.2B"
+base = 2
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Force" }]
+[[step]]
+fact = "BaseTouched"
+t = 4.1
+agent = "A.4"
+base = 1
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+
+[expect]
+outs = 1
+bases = { first = "A.4" }
+score = [1, 0]
+play = "Dead"

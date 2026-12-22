@@ -1,4 +1,4 @@
-import { impacts, playEffect, readKit } from './impacts.js'
+import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
 
 // A stereo murmur with independent bands for low voices, vowel resonance
 // and applause. The loop contains no sampled voices or external audio.
@@ -23,6 +23,12 @@ export function crowdLoop(context) {
     }
   }
   return buffer
+}
+
+function hashSeed(gameSeed, playIndex) {
+  let h = 2166136261
+  for (const ch of String(gameSeed ?? 0)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return (h ^ Math.imul(playIndex ?? 0, 16777619)) >>> 0
 }
 
 export function stadiumSound(button, slider, kitButton, files) {
@@ -76,8 +82,10 @@ export function stadiumSound(button, slider, kitButton, files) {
   return {
     enable,
     select(play, info, park, nextPlay, gameSeed) {
-      cues = impacts(play, info, park, nextPlay)
-      seed = ((gameSeed ?? 0) ^ Math.imul(play.index ?? 0, 16777619)) >>> 0
+      const sfx = impacts(play, info, park, nextPlay)
+      cues = [...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
+      seed = hashSeed(gameSeed, play.index)
+      previous = undefined
       stopEffects()
     },
     update(playing, strength, attendance, elapsed) {
@@ -85,15 +93,18 @@ export function stadiumSound(button, slider, kitButton, files) {
       previous = elapsed
       if (!context) return
       if (!playing || muted || elapsed < from || elapsed - from > .5) stopEffects()
-      else for (const cue of cues) {
+      else for (let i = 0; i < cues.length; i++) {
+        const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
         if (sources.size >= 48) {
           const oldest = sources.values().next().value
           oldest.stop()
           sources.delete(oldest)
         }
-        const key = (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761)) >>> 0
+        const key = (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
         const source = playEffect(context, master, kit, fallback, cue, key)
+        if (!source) continue
         sources.add(source)
         source.onended = () => sources.delete(source)
       }

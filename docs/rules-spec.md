@@ -635,24 +635,26 @@ Rules of the format:
 
 At least **150 scenarios** by the M4 gate, at least one per row below; M5 and M6 add their own.
 
-| Category | Examples | Min |
-| :--- | :--- | :--- |
-| `count` | every count transition; foul with two strikes; foul tip live; uncaught third strike with 1B occupied, 0 and 2 outs | 20 |
-| `pitch` | called strike edge (ball touching zone corner, circle-rectangle); bounced pitch taken; HBP in zone; HBP while swinging; check swing at, just under θ_swing | 12 |
-| `fairfoul` | each row of §5.2; roll foul then fair; hit the bag; pole; ball on the line; fielder in foul territory touching a fair-side ball | 15 |
-| `catch` | catch after deflection; drop before t_secure; wall-robbed HR; foul fly caught; foot out of field | 10 |
-| `tagup` | leaves early → appeal out; leaves on first touch (legal) before secure; time play on sac fly with third out elsewhere | 10 |
-| `force` | force chains; force removed after following runner out; reverse force | 12 |
-| `tag` | tag before base; base before tag; tag then drop | 12 |
-| `overrun` | overrun tagged on the way straight back (no out); attempt toward second; protection spent once back on first; oversliding second (no exemption); ball to first while overrunning; third out elsewhere (left on first); drift short of the attempt line; overrunner a step fair of a runner standing on first | 8 |
-| `twoonbase` | preceding runner entitled; following runner forced there; force at the next base; force removed first; caught fly ends the forces; liability ends when one leaves; batter-runner forced onto first | 7 |
-| `passing` | by base touch; by position (level is not past); time play counts / not counts; lead runner's actions (OBR comment play, retreat to second, retreat after a home touch before a catch); passer's home touch scores nothing; out or scored runner cannot be passed; force removed by the passing out; both on one base; fly in doubt lands foul | 12 |
-| `runs` | time play counts / not counts; third out a force; batter out before first | 10 |
-| `awards` | walk with bases loaded; ground-rule double from time of pitch; throw out of play (infielder first play vs other; first play when all have advanced; after an out; runner held behind a lead runner; three runners blocked; after a caught fly; a runner who went back; a runner who left early on a caught fly; a run scored before the throw; a carom off the wall first); foul ball out of play; fair fly out over foul ground (awards-020: the sim has no deflection fact yet, so the engine's rule is pinned from a fair ruling at third); walk-off on an award; a caught fly carried out of play | 12 |
-| `interference` | fair ball hits runner; hits umpire before/after passing an infielder | 6 |
-| `gameflow` | home leads after top 9; walk-off single with runner from 2nd (batter credited with 1B); walk-off HR all score; extra innings | 10 |
-| `subs` | pinch hitter with two strikes → K charged; relief mid-count walk charged; three-batter minimum accept/reject incl. inning boundary; second mound visit; DH-loss rejection; double switch batch; re-entry rejected | 20 |
-| `scorer` | error vs hit by margin; FC vs hit; WP vs PB; defensive indifference; earned-run reconstruction; inherited runner after FC | 15 |
+| Category | Examples | Min | Have |
+| :--- | :--- | :--- | :--- |
+| `count` | every count transition; foul with two strikes; foul tip live; uncaught third strike with 1B occupied, 0 and 2 outs | 20 | 33 |
+| `pitch` | called strike edge (ball touching zone corner, circle-rectangle); bounced pitch taken; HBP in zone; HBP while swinging; check swing at, just under θ_swing | 12 | 12 |
+| `fairfoul` | each row of §5.2; roll foul then fair; hit the bag; pole; ball on the line; fielder in foul territory touching a fair-side ball | 15 | 15 |
+| `catch` | catch after deflection; drop before t_secure; wall-robbed HR; foul fly caught; foot out of field | 10 | 10 |
+| `tagup` | leaves early → appeal out; leaves on first touch (legal) before secure; time play on sac fly with third out elsewhere | 10 | 14 |
+| `force` | force chains; force removed after following runner out; reverse force | 12 | 12 |
+| `tag` | tag before base; base before tag; tag then drop | 12 | 12 |
+| `overrun` | overrun tagged on the way straight back (no out); attempt toward second; protection spent once back on first; oversliding second (no exemption); ball to first while overrunning; third out elsewhere (left on first); drift short of the attempt line; overrunner a step fair of a runner standing on first | 8 | 11 |
+| `twoonbase` | preceding runner entitled; following runner forced there; force at the next base; force removed first; caught fly ends the forces; liability ends when one leaves; batter-runner forced onto first | 7 | 8 |
+| `passing` | by base touch; by position (level is not past); time play counts / not counts; lead runner's actions (OBR comment play, retreat to second, retreat after a home touch before a catch); passer's home touch scores nothing; out or scored runner cannot be passed; force removed by the passing out; both on one base; fly in doubt lands foul | 12 | 40 |
+| `runs` | time play counts / not counts; third out a force; batter out before first | 10 | 10 |
+| `awards` | walk with bases loaded; ground-rule double from time of pitch; throw out of play (infielder first play vs other; first play when all have advanced; after an out; runner held behind a lead runner; three runners blocked; after a caught fly; a runner who went back; a runner who left early on a caught fly; a run scored before the throw; a carom off the wall first); foul ball out of play; fair fly out over foul ground (awards-020: the sim has no deflection fact yet, so the engine's rule is pinned from a fair ruling at third); walk-off on an award; a caught fly carried out of play | 12 | 24 |
+| `interference` | fair ball hits runner; hits umpire before/after passing an infielder | 6 | 0 (#407) |
+| `gameflow` | home leads after top 9; walk-off single with runner from 2nd (batter credited with 1B); walk-off HR all score; extra innings | 10 | 10 |
+| `subs` | pinch hitter with two strikes → K charged; relief mid-count walk charged; three-batter minimum accept/reject incl. inning boundary; second mound visit; DH-loss rejection; double switch batch; re-entry rejected | 20 | Rust suite |
+| `scorer` | error vs hit by margin; FC vs hit; WP vs PB; defensive indifference; earned-run reconstruction; inherited runner after FC | 15 | Rust suite |
+
+In addition to the rows above, `sim/crates/bb_rules/scenarios/` holds `appeal` (8), `hr` (2), `lob` (5), and `review` (24), for **250** TOML fixtures total (1 marked `known_gap`: `gameflow/gameflow-010.toml`). `subs` and `scorer` have no TOML folders: substitution rules are tested in `sim/crates/bb_rules/src/subs.rs` (4 unit tests), and scoring rules are tested in `sim/crates/bb_stats/tests/{scorer_cases,scorer_rules,fielders_choice,hand_scored,run_charge,missed_base_appeal,walkoff_lob}.rs` (98 tests total). `interference` remains at 0/6 pending batted-ball interference (#407).
 
 ### 12.4 Property-test design
 
@@ -677,7 +679,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 217 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 250 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).
