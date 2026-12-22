@@ -1,6 +1,7 @@
 //! One local launcher command per process. Each success writes a fresh league
 //! view or a verified recording to stdout. Only public player data leaves
 //! the simulation. The launcher owns the save path and serializes writers.
+use bb_game::game::Game;
 use bb_league::{
     player::TeamId,
     save::Save,
@@ -10,7 +11,12 @@ use bb_league::{
 };
 use bb_observe::{Bats, Hand};
 use serde_json::{Value, json};
-use std::{env, path::Path, process::ExitCode};
+use std::{
+    env,
+    io::{BufRead, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 const LEAGUE_ROSTERS: bool = true;
 
@@ -169,19 +175,144 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     {
         return Err("The replay does not match the saved game.".into());
     }
-    let kits = [g.away, g.home].map(|club| {
-        let kit = league.teams[club as usize].uniform();
-        json!({"primary": kit.primary, "accent": kit.accent, "home": kit.home})
-    });
     let mut data = json!({
-        "kits": kits, "game": id, "day": g.day, "away": g.away, "home": g.home,
+        "kits": kits(league, g.away, g.home), "game": id, "day": g.day, "away": g.away, "home": g.home,
         "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park
     });
     data["plays"] = Value::Array(plays);
     Ok(data)
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, day <file> <day>, watch <file> <game> or replay <file> <game>.";
+fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
+    [away, home].map(|club| {
+        let kit = league.teams[club as usize].uniform();
+        json!({"primary": kit.primary, "accent": kit.accent, "home": kit.home})
+    })
+}
+
+/// A practice game that waits for its manager. It only read the save, so nothing in it counts.
+struct Practice {
+    game: Game,
+    side: usize,
+    /// Actions played so far. Each request names the count it saw, so a repeated or late one
+    /// never plays a second pitch or lands on the wrong pitch.
+    played: usize,
+    last: Value,
+}
+
+impl Practice {
+    /// What the manager knows before the next pitch.
+    fn state(&self) -> Value {
+        let g = &self.game;
+        let mound = g.mound_view(self.side);
+        let pen: Vec<_> = g
+            .pen_view(self.side)
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "id": p.id, "name": p.name, "throws": p.throws, "role": p.role,
+                    "condition": p.condition, "yesterday": p.pitches_yesterday
+                })
+            })
+            .collect();
+        json!({
+            "at": self.played, "over": g.finished(),
+            "fielding": g.st.half.batting() != self.side,
+            "pitcher": {
+                "id": mound.id, "name": mound.name, "pitches": mound.pitches,
+                "batters": mound.batters, "runs": mound.runs, "condition": mound.condition
+            },
+            "stays": g.pitcher_must_stay(self.side), "pen": pen
+        })
+    }
+
+    fn answer(&mut self, line: &str) -> Result<Value, String> {
+        let order: Value = serde_json::from_str(line).map_err(|_| "Unreadable order.")?;
+        let at = order["at"].as_u64().ok_or("Unreadable order.")? as usize;
+        if order["do"] == "next" && at + 1 == self.played {
+            return Ok(self.last.clone());
+        }
+        if at != self.played {
+            return Err("That order was for another pitch.".into());
+        }
+        match order["do"].as_str() {
+            Some("next") => {
+                let play = export::inning::next(&mut self.game)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("The game is over.")?;
+                self.played += 1;
+                self.last = json!({"play": play, "state": self.state()});
+                Ok(self.last.clone())
+            }
+            Some("pitcher") => {
+                let player = order["player"].as_u64().ok_or("Unreadable order.")?;
+                self.game.order_pitcher(self.side, player as u32)?;
+                Ok(json!({"state": self.state()}))
+            }
+            _ => Err("Unknown order.".into()),
+        }
+    }
+}
+
+/// Set up My club's practice game and play its first pitch.
+fn practice(
+    path: &Path,
+    opponent: &str,
+    place: &str,
+    seed: &str,
+) -> Result<(Practice, Value), String> {
+    let opponent = opponent.parse().map_err(|_| "Invalid club number.")?;
+    let seed: u64 = seed.parse().map_err(|_| "Invalid game seed.")?;
+    let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+    let club = save
+        .my_club()
+        .map_err(|e| e.to_string())?
+        .ok_or("Choose My club.")?;
+    save.close().map_err(|e| e.to_string())?;
+    let (away, home, side) = match place {
+        "home" => (opponent, club, 1),
+        "away" => (club, opponent, 0),
+        _ => return Err(USAGE.into()),
+    };
+    let mut game = league
+        .practice_game(away, home, seed)
+        .ok_or("Choose another club in this league.")?;
+    game.person_manages(side);
+    let park = export::park(&game);
+    let mut live = Practice {
+        game,
+        side,
+        played: 0,
+        last: Value::Null,
+    };
+    let first = live.answer(r#"{"do":"next","at":0}"#)?;
+    let opening = json!({
+        "recording": {
+            "kits": kits(&league, away, home), "practice": true, "day": league.next_day(),
+            "away": away, "home": home, "seed": seed.to_string(), "park": park,
+            "plays": [first["play"]]
+        },
+        "state": first["state"]
+    });
+    Ok((live, opening))
+}
+
+/// One JSON order a line in, one JSON answer a line out, until the launcher hangs up.
+fn serve(mut live: Practice, opening: Value) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{opening}")?;
+    out.flush()?;
+    for line in std::io::stdin().lock().lines() {
+        let answer = live
+            .answer(&line?)
+            .unwrap_or_else(|error| json!({"error": error}));
+        writeln!(out, "{answer}")?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, day <file> <day>, watch <file> <game>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
 
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let (save, league) = match (command, arg) {
@@ -262,6 +393,16 @@ fn main() -> ExitCode {
             Path::new(path),
             Some(arg.to_str().unwrap_or_default()),
         ),
+        [cmd, path, opponent, place, seed] if cmd == "practice" => {
+            let text = |arg: &std::ffi::OsString| arg.to_string_lossy().into_owned();
+            match practice(Path::new(path), &text(opponent), &text(place), &text(seed)) {
+                // The launcher has gone if a line cannot be read or written.
+                Ok((live, opening)) => {
+                    return serve(live, opening).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+                }
+                Err(message) => Err(message),
+            }
+        }
         _ => Err(USAGE.into()),
     };
     match result {
@@ -442,5 +583,83 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         .unwrap();
     record.digest[0] ^= 1;
     assert!(replay(&loaded, id, game.parse().unwrap()).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
+    let dir = env::temp_dir().join(format!("three-practice-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("league.bbl");
+    let league = League::new(42, 4, 6).unwrap();
+    Save::create(&file, &league).unwrap().close().unwrap();
+    let [club, other] = [league.teams[0].id, league.teams[1].id].map(|id| id.to_string());
+    assert!(practice(&file, &other, "home", "5").is_err(), "no club yet");
+    run("club", &file, Some(&club)).unwrap();
+    let before = std::fs::read(&file).unwrap();
+    assert!(
+        practice(&file, &club, "home", "5").is_err(),
+        "not against itself"
+    );
+    assert!(practice(&file, "999", "home", "5").is_err());
+
+    // Change the pitcher as soon as the rules allow it, twice, then play the game out.
+    let play = |place: &str| {
+        let (mut live, opening) = practice(&file, &other, place, "5").unwrap();
+        let side = usize::from(place == "home");
+        assert_eq!(
+            opening["recording"][["away", "home"][side]].to_string(),
+            club
+        );
+        let mut state = opening["state"].clone();
+        let mut last = opening["recording"]["plays"][0].clone();
+        let (mut changes, mut refused) = (Vec::new(), 0);
+        while state["over"] == false {
+            let at = state["at"].as_u64().unwrap();
+            if changes.len() < 2 && state["fielding"] == true {
+                let id = state["pen"][0]["id"].as_u64().unwrap();
+                let order = json!({"do": "pitcher", "at": at, "player": id}).to_string();
+                let answer = live.answer(&order);
+                assert_eq!(answer.is_ok(), state["stays"].is_null());
+                match answer {
+                    Ok(answer) => {
+                        assert_eq!(answer["state"]["pitcher"]["id"], id);
+                        assert_eq!(live.answer(&order).unwrap(), answer, "a repeat");
+                        changes.push(answer["state"]["pitcher"]["name"].clone());
+                        let next = json!({"do": "next", "at": at}).to_string();
+                        let step = live.answer(&next).unwrap();
+                        assert_eq!(live.answer(&next).unwrap(), step, "a repeat");
+                        assert_eq!(step["play"]["pitch"]["pitcher"], *changes.last().unwrap());
+                        assert!(live.answer(&order).is_err(), "a late order");
+                        (last, state) = (step["play"].clone(), step["state"].clone());
+                        continue;
+                    }
+                    Err(_) => refused += 1,
+                }
+            }
+            let step = live
+                .answer(&json!({"do": "next", "at": at}).to_string())
+                .unwrap();
+            assert_eq!(step["state"]["at"], at + 1);
+            (last, state) = (step["play"].clone(), step["state"].clone());
+        }
+        assert_eq!(changes.len(), 2);
+        assert!(refused > 0, "the rules refused an early change");
+        assert_eq!(last["pitch"]["lineScore"]["final"], true);
+        assert!(
+            live.answer(&json!({"do": "next", "at": state["at"]}).to_string())
+                .is_err()
+        );
+        let words = ["Fresh", "Working", "Tiring", "Tired"];
+        assert!(words.iter().any(|w| state["pitcher"]["condition"] == *w));
+        last
+    };
+    assert_eq!(
+        play("home"),
+        play("home"),
+        "same seed and orders, same game"
+    );
+    play("away");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }

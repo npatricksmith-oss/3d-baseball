@@ -76,6 +76,53 @@ class LeagueEndpoint(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_a_practice_game_takes_orders_for_its_own_token_and_ends(self):
+        name = "Practice"
+        view = self.post({"action": "create", "name": name, "seed": "1"})
+        # Stand in for the simulator with a process that speaks the same lines.
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, sys
+print(json.dumps({"recording": {}, "state": {"at": 1}}), flush=True)
+for line in sys.stdin:
+    order = json.loads(line)
+    if order.get("player") == 9:
+        print(json.dumps({"error": "Your pitcher must stay in."}), flush=True)
+    elif order["at"] == 99:
+        break
+    else:
+        print(json.dumps({"echo": order}), flush=True)
+""")
+        start = {"action": "practice", "name": name, "revision": view["revision"], "opponent": 4, "place": "home"}
+        with patch.object(league, "simulator", return_value=[sys.executable, "-I", str(script)]) as simulator:
+            for bad in ({"opponent": True}, {"opponent": 30}, {"place": "moon"}, {"revision": "old"}):
+                self.post({**start, **bad}, 409)
+            simulator.assert_not_called()
+            first = self.post(start)
+            args = simulator.call_args.args[1]
+            self.assertEqual(args[:4], ["practice", str(self.saves / "Practice.bbl"), "4", "home"])
+            old = self.session.league_jobs.practice.process
+            order = {"action": "pitcher", "token": first["token"], "at": 3, "player": 7}
+            self.assertEqual(self.post(order)["echo"], {"do": "pitcher", "at": 3, "player": 7})
+            self.assertEqual(self.post({**order, "action": "next"})["echo"], {"do": "next", "at": 3})
+            self.assertIn("must stay in", self.post({**order, "player": 9}, 409)["error"])
+            for bad in ({"token": "x"}, {"token": None}, {"at": -1}, {"at": "3"}, {"player": None}):
+                self.post({**order, **bad}, 409)
+            # A new game replaces the old one, and the league stays free for other work.
+            second = self.post(start)
+            self.assertIsNotNone(old.returncode)
+            self.post(order, 409)
+            self.post({"action": "open", "name": name})
+            # A simulator that stops gives a plain answer.
+            order["token"] = second["token"]
+            self.assertIn("stopped", self.post({**order, "at": 99}, 409)["error"])
+            third = self.post(start)
+            self.assertEqual(self.post({"action": "end", "token": third["token"]}), {})
+            self.post({**order, "token": third["token"]}, 409)
+            self.post(start)
+            running = self.session.league_jobs.practice.process
+        self.session.stop()
+        self.assertIsNotNone(running.returncode)
+
     def test_create_open_select_and_advance_only_the_latest_save(self):
         name = "My league_1-2"
         path = str(self.saves / (name + ".bbl"))

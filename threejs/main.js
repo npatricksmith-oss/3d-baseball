@@ -7,6 +7,7 @@ import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
+import { managerPanel, nextWait } from './manager.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { pitchReadout, scoreboard } from './scoreboard.js'
@@ -160,6 +161,12 @@ async function start(initial = null) {
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
+  const manager = managerPanel(byId('manager'), {
+    // Time takes effect at the newest pitch. If the game already waits there, open at once.
+    waiting: () => atLiveEnd() && !card.visible && t >= play.duration,
+    play: () => run(true),
+    stop: () => run(false),
+  })
   const lighting = byId('lighting')
   lighting.onchange = schedule
   let skyStarts
@@ -170,7 +177,28 @@ async function start(initial = null) {
     schedule()
   }
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
-  function loadGame(recording, codes, kits, names, warnings = []) {
+  // A live game (`live`) grows by one play at a time; a recording has them all.
+  let live = null
+  function playTitle({ pitch }, number, total) {
+    const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${number}${total ? '/' + total : ''}`
+    return `Inning ${pitch.before?.inning ?? '?'} · ${action} · ${pitch.batter || 'Batter'}`
+  }
+  const pitchTotal = () => data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+  function setBoard() {
+    const [visitors, hosts] = uniforms ?? exhibitionKits
+    board = scoreboard(data.plays, byId('scoreboard'), gameCodes, data.park.base, {
+      strip: byId('game-info'),
+      title: live ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game',
+      // A home uniform is white: its club color is on the numerals.
+      colors: [visitors.primary, hosts.numeral ?? hosts.primary],
+      live: !!live,
+    })
+    controls = inningControls(data.plays, jump)
+  }
+  function loadGame(recording, codes, kits, names, warnings = [], game = null) {
+    live?.end()
+    live = game
+    manager.show(live)
     card.hide()
     uniforms = kits
     gameCodes = codes
@@ -190,30 +218,22 @@ async function start(initial = null) {
     row.textContent = weather?.label ?? ''
     row.hidden = !weather
     list.replaceChildren()
-    byId('seed').textContent = codes
+    byId('seed').textContent = live
+      ? 'Practice · ' + codes.join(' @ ')
+      : codes
       ? 'Day ' + data.day + ' · ' + codes.join(' @ ')
       : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
     byId('game-info').hidden = !inning
-    const [visitors, hosts] = kits ?? exhibitionKits
-    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base, {
-      strip: byId('game-info'),
-      title: codes ? 'League game · Day ' + data.day : 'Exhibition game',
-      // A home uniform is white: its club color is on the numerals.
-      colors: [visitors.primary, hosts.numeral ?? hosts.primary],
-    })
-    controls = inning && inningControls(data.plays, jump)
     if (inning) {
+      setBoard()
       list.setAttribute('aria-label', 'Choose a play')
-      const total = data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+      const total = live ? 0 : pitchTotal()
       let pitches = 0
-      data.plays.forEach(({ pitch }, i) => {
-        const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
-        const batter = pitch.batter || 'Batter'
-        const inningLabel = pitch.before?.inning ?? '?'
-        const title = `Inning ${inningLabel} · ${action} · ${batter}`
-        list.add(new Option(title, i))
+      data.plays.forEach((p, i) => {
+        if (p.pitch.call !== 'Pickoff') pitches++
+        list.add(new Option(playTitle(p, pitches, total), i))
       })
     } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
@@ -244,7 +264,56 @@ async function start(initial = null) {
     schedule()
   }
   function atEnd() {
-    return t >= maxTime && (!inning || list.selectedIndex === data.plays.length - 1)
+    return t >= maxTime && (!inning || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
+  }
+  // The newest pitch of a live game that goes on: what comes next is not decided yet.
+  function atLiveEnd() {
+    return !!live && !live.over && list.selectedIndex === data.plays.length - 1
+  }
+  // Before the next pitch the manager may have called time. Then the game waits for him.
+  // Otherwise ask the simulator for one more pitch and show it.
+  function nextLivePitch() {
+    const game = live
+    if (game.timeCalled) {
+      elapsed = t = play.duration
+      run(false)
+      manager.open()
+      return
+    }
+    if (game.busy) return
+    game.next().then(async (next) => {
+      // The play is checked like any recording before it is shown.
+      const check = await validateReplay({ ...data, plays: [next] })
+      if (live !== game) return
+      if (!check.ok) throw new Error('This pitch cannot be shown.')
+      const index = data.plays.length - 1
+      const watching = list.selectedIndex === index
+      skyStarts.push(skyStarts[index] + data.plays[index].duration)
+      data.plays = [...data.plays, next]
+      list.add(new Option(playTitle(next, pitchTotal()), index + 1))
+      setBoard()
+      manager.arrived(data.plays)
+      controls(list.selectedIndex)
+      if (!watching) return
+      sideChange = isSideChange(play, next) ? sideChangePlan(play, next, data.park) : null
+      if (!sideChange) {
+        const on = running
+        list.selectedIndex = index + 1
+        select()
+        if (on) run(true)
+        return
+      }
+      // The half is over: the players change sides behind the line score.
+      maxTime = play.duration + sideChange.duration
+      time.max = maxTime
+      elapsed = t = play.duration
+      last = performance.now()
+      schedule()
+    }).catch((error) => {
+      if (live !== game) return
+      run(false)
+      showError('The practice game stopped.', [error.message], { canDismiss: true })
+    })
   }
   function jump(index) {
     const resume = running
@@ -305,7 +374,9 @@ async function start(initial = null) {
       t = Math.min(maxTime, elapsed)
       if (inning) {
         const index = list.selectedIndex
-        if (sideChange) {
+        if (atLiveEnd()) {
+          if (elapsed >= play.duration + nextWait(play)) nextLivePitch()
+        } else if (sideChange) {
           if (elapsed >= play.duration && cardFor(data.plays, index) && cardDone !== index) {
             card.show(play, gameNames, running)
             return dt
@@ -387,6 +458,7 @@ async function start(initial = null) {
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
+    manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night',
@@ -397,6 +469,7 @@ async function start(initial = null) {
   }
   list.onchange = select
   toggle.onclick = () => {
+    if (!running) manager.resume()
     if (atEnd() && !card.visible) {
       if (inning) jump(0)
       else seek(startTime)
@@ -414,17 +487,19 @@ async function start(initial = null) {
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
-  async function watch(recording, codes, kits, names) {
+  async function watch(recording, codes, kits, names, game = null) {
     const check = await validateReplay(recording)
     if (!check.ok) {
       showError('This league recording cannot be played.', check.errors, { canDismiss: true })
-      return
+      game?.end()
+      return false
     }
     hideAlert()
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
-    loadGame(recording, codes, kits, names, check.warnings)
+    loadGame(recording, codes, kits, names, check.warnings, game)
     view.value = 'broadcast'
     select()
+    return true
   }
   function backToExhibition() {
     if (!pausedExhibition) return
@@ -471,6 +546,11 @@ async function start(initial = null) {
       return
     }
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
+    if (live && event.code === 'KeyT') {
+      if (!event.repeat) manager.toggle()
+      event.preventDefault()
+      return
+    }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       seek(t + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 1 / 60))
     } else return
@@ -526,7 +606,9 @@ async function start(initial = null) {
       t,
       camera: view.value,
       speed: speed.value,
-      league: gameCodes ? { day: data.day, teams: gameCodes.join(' @ ') } : undefined,
+      league: gameCodes
+        ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
+        : undefined,
     }),
     () => run(false),
     snapshot,

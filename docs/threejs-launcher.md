@@ -108,6 +108,22 @@ League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
 Vite builds have no league access. League copying, lineup editing, advancing
 by week and starting another season are still open work.
 
+### Manage a practice game
+
+Choose **My club** first. On the Hub, under **Manage a practice game**, pick an opponent and
+where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
+count, is not saved, and never changes the league.
+
+- The game goes on by itself, one pitch at a time. You change your pitchers. The computer makes
+  all other choices for both clubs.
+- Press **Call time** (or **T**) to stop before the next pitch. The bullpen list shows each
+  reliever's role, throwing hand, how tired he looks and yesterday's pitches.
+- Press **Bring in** beside a name, then **Play ball**. A note says why when the rules keep your
+  pitcher in: a starter must finish his first batter, and a reliever must face three batters or
+  finish the half-inning.
+- You can go back to an earlier pitch at any time. The game waits at the newest one.
+- **Back to Hub** ends the game. A page reload ends it too.
+
 ## Saving and reopening
 
 - **Save exhibition** always archives the original exhibition, even while you watch a league game.
@@ -247,7 +263,7 @@ For the league checks, run these from the repository root after `npm ci` in `thr
 
 ```sh
 python3 bin/test_threejs_league.py
-node --test threejs/league.test.js
+node --test threejs/league.test.js threejs/manager.test.js
 (cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
 python3 bin/check_threejs_league.py
 ```
