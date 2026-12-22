@@ -206,6 +206,8 @@ struct Practice {
     /// never plays a second pitch or lands on the wrong pitch.
     played: usize,
     last: Value,
+    /// The game before the last action, until an order takes that action back.
+    before: Option<Game>,
 }
 
 impl Practice {
@@ -253,22 +255,48 @@ impl Practice {
         if order["do"] == "next" && at + 1 == self.played {
             return Ok(self.last.clone());
         }
+        // An action is computed before anyone sees it. Until the pitch leaves the hand, the
+        // manager may still give an order: it takes the action back. A refusal changes nothing.
+        if order["takeBack"] == true && at + 1 == self.played {
+            let mut game = self
+                .before
+                .clone()
+                .ok_or("That pitch cannot be taken back.")?;
+            std::mem::swap(&mut self.game, &mut game);
+            self.played = at;
+            let answer = self.give(&order);
+            if answer.is_ok() {
+                self.before = None;
+                self.last = Value::Null;
+            } else {
+                self.game = game;
+                self.played = at + 1;
+            }
+            return answer;
+        }
         if at != self.played {
             return Err("That order was for another pitch.".into());
         }
+        if order["do"] == "next" {
+            let before = self.game.clone();
+            let play = export::inning::next(&mut self.game)
+                .map_err(|e| e.to_string())?
+                .ok_or("The game is over.")?;
+            self.before = Some(before);
+            self.played += 1;
+            self.last = json!({"play": play, "state": self.state()});
+            return Ok(self.last.clone());
+        }
+        self.give(&order)
+    }
+
+    /// Give one order to the game as it stands.
+    fn give(&mut self, order: &Value) -> Result<Value, String> {
         let id = |key: &str| {
             let id = order[key].as_u64().and_then(|id| u32::try_from(id).ok());
             id.ok_or("Unreadable order.")
         };
         match order["do"].as_str() {
-            Some("next") => {
-                let play = export::inning::next(&mut self.game)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("The game is over.")?;
-                self.played += 1;
-                self.last = json!({"play": play, "state": self.state()});
-                return Ok(self.last.clone());
-            }
             Some("pitcher") => self.game.order_pitcher(self.side, id("player")?)?,
             Some("hitter") => self.game.order_hitter(self.side, id("player")?)?,
             Some("runner") => {
@@ -321,7 +349,9 @@ fn practice(
         side,
         played: 0,
         last: Value::Null,
+        before: None,
     };
+    let before = live.state();
     let first = live.answer(r#"{"do":"next","at":0}"#)?;
     let opening = json!({
         "recording": {
@@ -329,7 +359,7 @@ fn practice(
             "away": away, "home": home, "seed": seed.to_string(), "park": park,
             "plays": [first["play"]]
         },
-        "state": first["state"]
+        "before": before, "state": first["state"]
     });
     Ok((live, opening))
 }
@@ -697,6 +727,49 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         "same seed and orders, same game"
     );
     play("away");
+
+    // An order may take back a pitch that nobody has seen, the first one included.
+    let (mut live, opening) = practice(&file, &other, "home", "5").unwrap();
+    assert_eq!(opening["before"]["at"], 0);
+    let mut state = opening["before"].clone();
+    let mut play = opening["recording"]["plays"][0].clone();
+    let (mut same, mut refused, mut changed) = (0, 0, false);
+    while state["over"] == false && !(changed && same > 0 && refused > 0) {
+        let at = state["at"].as_u64().unwrap();
+        let mut ask = |mut order: Value| {
+            order["at"] = json!(at);
+            live.answer(&order.to_string())
+        };
+        if state["fielding"] == true {
+            let id = state["pen"][0]["id"].clone();
+            let order = json!({"do": "pitcher", "player": id, "takeBack": true});
+            if state["stays"].is_null() {
+                let answer = ask(order.clone()).unwrap();
+                assert_eq!(answer["state"]["at"], at, "the pitch is taken back");
+                assert_eq!(answer["state"]["pitcher"]["id"], id);
+                assert_eq!(ask(order).unwrap(), answer, "a repeat");
+                let again = ask(json!({"do": "next"})).unwrap();
+                assert_eq!(
+                    again["play"]["pitch"]["pitcher"],
+                    answer["state"]["pitcher"]["name"]
+                );
+                changed = true;
+            } else {
+                assert!(ask(order).is_err());
+                refused += 1;
+            }
+        } else {
+            // The same signs give the same pitch.
+            let order = json!({"do": "sign", "sign": state["sign"], "takeBack": true});
+            assert_eq!(ask(order).unwrap()["state"], state);
+            assert_eq!(ask(json!({"do": "next"})).unwrap()["play"], play);
+            same += 1;
+        }
+        let next = json!({"do": "next", "at": at + 1}).to_string();
+        state = live.state();
+        play = live.answer(&next).unwrap()["play"].clone();
+    }
+    assert!(changed && same > 0 && refused > 0);
 
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();

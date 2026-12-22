@@ -53,6 +53,8 @@ const stances = [
   },
 ]
 
+const mod = (n, m) => ((n % m) + m) % m
+
 function playerIndex(actor) {
   const team = (actor.id >> 8) & 1
   return actor.playerId ?? ((actor.id & 127) + 5 * team + (actor.fielding ? 3 : 0))
@@ -72,7 +74,7 @@ function frameRatio(value, id, fallback, salt, low, high) {
 export function profile(actor) {
   if (actor.umpire) {
     const role = actor.umpireRole ?? (actor.id & 3)
-    const face = (role * 2 + 1) % looks.length
+    const face = mod(role * 2 + 1, looks.length)
     const [skin, hair, beard, jaw, build, stature] = looks[face]
     return {
       face,
@@ -99,13 +101,17 @@ export function profile(actor) {
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
   const index = playerIndex(actor)
-  const face = (actor.playerId ?? (index + 2 * team)) % looks.length
+  const face = mod(actor.playerId ?? (index + 2 * team), looks.length)
   const [skin, hair, beard, jaw, width, height] = looks[face]
   const build = frameRatio(actor.physique?.build, actor.playerId, width, 0x7b57, 0.92, 1.13)
   const stature = frameRatio(actor.physique?.stature, actor.playerId, height, 0x1df3, 0.96, 1.06)
   const pitcher = Boolean(actor.fielding && slot === 1)
   const manager = Boolean(actor.manager)
   const bench = Boolean(actor.bench)
+  const fallbackNumber =
+    actor.playerId != null
+      ? mod(Math.abs(actor.playerId) * 17 + 7, 89) + 1
+      : mod(slot * 17 + team * 5 + (actor.fielding ? 7 : 0), 89) + 1
   return {
     face,
     skin,
@@ -118,11 +124,11 @@ export function profile(actor) {
     pitcher,
     manager,
     bench,
-    number: actor.number ?? (((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1),
-    sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : index % 4,
-    guard: manager || bench ? false : index % 3 === 0,
-    socks: manager ? false : index % 3 !== 1,
-    stance: stances[index % stances.length],
+    number: actor.number ?? fallbackNumber,
+    sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : mod(index, 4),
+    guard: manager || bench ? false : mod(index, 3) === 0,
+    socks: manager ? false : mod(index, 3) !== 1,
+    stance: stances[mod(index, stances.length)],
     // Two pitchers and a quicker move with men on base.
     delivery: team ? 'rocker' : 'high-set',
   }
@@ -143,9 +149,9 @@ const shapes = [
 
 export function physique(actor) {
   const seed = playerIndex(actor)
-  const a = shapes[seed % shapes.length]
-  const b = shapes[(Math.floor(seed / shapes.length) + 2) % shapes.length]
-  const mix = 0.12 + 0.24 * ((seed * 13) % 17) / 16
+  const a = shapes[mod(seed, shapes.length)]
+  const b = shapes[mod(Math.floor(seed / shapes.length) + 2, shapes.length)]
+  const mix = 0.12 + 0.24 * mod(seed * 13, 17) / 16
   const ratio = (key, i) => {
     if (actor.umpire) return 1
     const value = actor.physique?.[key]
