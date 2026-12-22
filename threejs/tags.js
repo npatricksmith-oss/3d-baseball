@@ -1,5 +1,5 @@
 import { canGather, gatherBall } from './exchange.js'
-import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { stealSlide } from './field-slide.js'
@@ -7,6 +7,7 @@ import { solveLeg } from './legs.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
+import { wristFor } from './wrist.js'
 
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
@@ -19,7 +20,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
   const pose = playerPose(play, actor, t, contact, events, base)
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
-  const catchWeight = 1 - ease(Math.abs(t - at), 0, gather)
+  const catchWeight = pose.received ? 0 : 1 - ease(Math.abs(t - at), 0, gather)
   if (catchWeight) {
     const point = poseAt(actor.track, t).position.sub(poseAt(actor.track, at).position).add(event.point)
     reach(pose, actor, point, catchWeight)
@@ -162,30 +163,10 @@ function layMitt(pose, actor, arm, weight) {
   const { stature } = profile(actor)
   // Swing the elbow out as before. A right-hand mitt needs more turn.
   const swing = lerp(glove.turn ?? 0, pose.gloveArm ? 1.365 : 0.82, weight)
-  // The frame the rig gives the forearm for a given turn of the wrist.
-  const euler = ({ roll, hinge, deviation }) =>
-    new Matrix4().makeRotationFromEuler(new Euler(-side * roll, -side * hinge, deviation, 'XYZ'))
-  const forearm = (wrist) => {
-    const trial = { ...reach, shoulder: reach.shoulder.clone(), hand: reach.hand.clone(), elbow: reach.elbow.clone() }
-    solveArm(trial, shoulderCap(pose, reach), side, stature, { ...wrist, turn: swing })
-    return trial.palm.multiply(euler(wrist).transpose())
-  }
   const fingers = new V(Math.cos(TAG_FINGERS), -Math.sin(TAG_FINGERS), 0)
   const web = new V(0, 0, 1)
   const laid = arm.clone().multiply(new Matrix4().makeBasis(web, fingers.clone().cross(web), fingers))
-  // glove.frame is the palm with its axes renamed (arms.js).
-  const palm = laid.multiply(new Matrix4().makeBasis(new V(0, 0, side), new V(0, -side, 0), new V(1, 0, 0)).transpose())
-  let wrist = { roll: glove.roll, hinge: glove.hinge, deviation: glove.deviation ?? 0 }
-  const from = new Quaternion().setFromRotationMatrix(forearm(wrist).multiply(euler(wrist)))
-  const held = new Matrix4().makeRotationFromQuaternion(
-    from.slerp(new Quaternion().setFromRotationMatrix(palm), weight),
-  )
-  // The hand's offset from the wrist moves the forearm a little as the
-  // wrist turns, so settle the two together.
-  for (let i = 0; i < 4; i++) {
-    const e = new Euler().setFromRotationMatrix(forearm(wrist).transpose().multiply(held), 'XYZ')
-    wrist = { roll: -side * e.x, hinge: -side * e.y, deviation: e.z }
-  }
+  const wrist = wristFor(pose, reach, side, stature, laid, glove, swing, weight)
   Object.assign(glove, wrist, { turn: swing })
 }
 
