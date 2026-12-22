@@ -1,0 +1,39 @@
+id = "passing-029"
+title = "Home-run trot with deferred settlement and no passing: runners touch bases in order and settle identically to immediate awards"
+rules = ["OBR 5.06(b)(4)(A)", "rules-spec 5.5", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "homerun", "award-trot"]
+initial = { inning = 4, outs = 0, batter = "A.2", bases = { first = "A.1" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 4.8, what = "OutOfPlay", pos = [10.0, 125.0], in_flight = true, expect_events = [
+    { event = "FairFoulDecided", fair = true },
+    { event = "PitchResult", call = "InPlay" },
+    { event = "BallDead", reason = "HomeRun" },
+  ], expect_no_events = [
+    { event = "RunScored" },
+    { event = "PlateAppearanceEnded" },
+  ] },
+  { fact = "BaseLeft", t = 5.0, agent = "A.1", base = 1 },
+  { fact = "BaseTouched", t = 7.0, agent = "A.2", base = 1 },
+  { fact = "BaseLeft", t = 7.2, agent = "A.2", base = 1 },
+  { fact = "BaseTouched", t = 8.5, agent = "A.1", base = 2 },
+  { fact = "BaseLeft", t = 8.7, agent = "A.1", base = 2 },
+  { fact = "BaseTouched", t = 11.0, agent = "A.2", base = 2 },
+  { fact = "BaseLeft", t = 11.2, agent = "A.2", base = 2 },
+  { fact = "BaseTouched", t = 12.0, agent = "A.1", base = 3 },
+  { fact = "BaseLeft", t = 12.2, agent = "A.1", base = 3 },
+  { fact = "BaseTouched", t = 14.5, agent = "A.2", base = 3 },
+  { fact = "BaseLeft", t = 14.7, agent = "A.2", base = 3 },
+  { fact = "BaseTouched", t = 15.5, agent = "A.1", base = 4 },
+  { fact = "BaseTouched", t = 18.0, agent = "A.2", base = 4 },
+  { fact = "PlayEndCheck", t = 19.0, expect_events = [
+    { event = "RunnerAdvanced", runner = "A.1", from = 1, to = 4, cause = "Award" },
+    { event = "RunScored", runner = "A.1" },
+    { event = "RunnerAdvanced", runner = "A.2", from = 0, to = 4, cause = "Award" },
+    { event = "RunScored", runner = "A.2" },
+    { event = "PlateAppearanceEnded", batter = "A.2", result = "HomeRun" },
+  ] },
+]
+expect = { score = [2, 0], outs = 0, bases = {}, play = "Dead" }

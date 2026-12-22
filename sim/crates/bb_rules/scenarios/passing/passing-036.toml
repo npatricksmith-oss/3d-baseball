@@ -1,0 +1,34 @@
+id = "passing-036"
+title = "Home-run trot: lead runner retreating from third to second retires both followers standing on third"
+rules = ["OBR 5.09(b)(9) comment", "rules-spec 5.5", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "homerun", "award-trot", "multiple-passes"]
+initial = { inning = 5, outs = 0, batter = "A.4", bases = { first = "A.2", second = "A.3" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 4.8, what = "OutOfPlay", pos = [10.0, 125.0], in_flight = true, expect_events = [
+    { event = "BallDead", reason = "HomeRun" },
+  ] },
+  { fact = "BaseLeft", t = 5.0, agent = "A.3", base = 2 },
+  { fact = "BaseLeft", t = 5.1, agent = "A.2", base = 1 },
+  { fact = "BaseTouched", t = 6.5, agent = "A.4", base = 1 },
+  { fact = "BaseTouched", t = 7.5, agent = "A.3", base = 3 },
+  { fact = "BaseTouched", t = 8.0, agent = "A.2", base = 2 },
+  { fact = "BaseTouched", t = 8.5, agent = "A.4", base = 2 },
+  { fact = "BaseTouched", t = 9.5, agent = "A.2", base = 3 },
+  { fact = "BaseTouched", t = 10.0, agent = "A.4", base = 3 },
+  { fact = "BaseLeft", t = 10.5, agent = "A.3", base = 3 },
+  { fact = "BaseTouched", t = 12.0, agent = "A.3", base = 2, expect_events = [
+    { event = "RunnerPassed", runner = "A.4", passed = "A.3" },
+    { event = "RunnerOut", runner = "A.4", base = 4, kind = "Tag" },
+    { event = "RunnerPassed", runner = "A.2", passed = "A.3" },
+    { event = "RunnerOut", runner = "A.2", base = 4, kind = "Tag" },
+  ] },
+  { fact = "PlayEndCheck", t = 16.0, expect_events = [
+    { event = "RunnerAdvanced", runner = "A.3", from = 2, to = 4, cause = "Award" },
+    { event = "RunScored", runner = "A.3" },
+    { event = "PlateAppearanceEnded", batter = "A.4", result = "HomeRun" },
+  ] },
+]
+expect = { score = [1, 0], outs = 2, bases = {}, play = "Dead" }

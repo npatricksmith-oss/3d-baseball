@@ -1,6 +1,6 @@
 # Rules Specification
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-22
 **Status:** Draft v1. Gates milestone M4 (walking-skeleton game). M5 additions and substitution rules (M6) are specified here too so the state machine is designed for them from the start.
 **Parent:** [PLAN.md](../PLAN.md) §9 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), [data-formats.md](data-formats.md), [calibration-targets.md](calibration-targets.md)
 
@@ -222,8 +222,8 @@ A pending ground ball that rolls foul then back fair before reaching a base is f
   - **When:** a pass made while the batted ball is in doubt (fair/foul pending, not caught) is **held** with its time, and the passer leaves the play at once. When the ball is ruled fair or caught, every held pass stands and its out is recorded at its own time, in order, before anything the ruling itself brings (the batter's fly out at a catch, a home run's awards); a held pass can be the third out, and runs then count by its time (§6.4). An uncaught foul ball is dead and the held passes are dropped with the play: nothing the runners did while it was in doubt counts [S: OBR 5.06(c)(5)]. The pass is judged from what happened when it happened, so a crossing that has ended by the time of the ruling still counts. (Changed 2026-11-13, Codex rules-passing review #1: passes made before the ruling used to be discarded.)
   - **Several passes at once:** one touch or sample can establish more than one pass (a lead runner retreating behind two followers retires both). Every pass is judged, one at a time in runner order (batter-runner, then runners from first, second, third), re-reading the play after each out, until none remain, the touching or sampled runner is himself out, or the inning ends. A retreating lead runner's own touch is applied before the followers' outs, so he stands on the base he reached if one of them ends the inning. (Added 2026-11-13, Codex rules-passing review #4: only the first pass was recorded.)
   - **The out:** `RunnerPassed { runner, passed }` (§15), then `RunnerOut { kind: Tag }` at the base the passer was heading for. For run counting it is a time play, not a force (§6.4); it removes the forces of runners ahead of him (§5.4).
-  - **Deferred:** passing during a home-run trot or any other award (the engine awards every runner at once; judging a runner passed on a home-run trot needs the trot modeled).
-  - **Scoring a batter out for passing on a home run** [S: OBR 5.09(b)(9), 9.06; retrosheet.org/passing.htm]: he is an out for the out count, but the scorer credits him with a hit for the last base he legally touched before the pass (first only: a single; second: a double; third: a triple), and runs that scored before the pass count with RBIs. Passing before touching first earns no hit (an out). Bases come from the evidence's touches; with none logged the scorer returns `Undetermined`. Example: 2021 Dodgers-Rockies, Bellinger credited with a single.
+  - **During a home-run trot or other base award:** when `RulesOptions::defer_award_settlement` is enabled, `home_run`, `ground_rule_double`, `throw_out_of_play`, and `catch_carried_out` keep the play open after emitting `BallDead` with fixed award destinations (`AwardPlay`) until `PlayEndCheck` (or `PlayTimeout`) settles the award, so sequential `BaseTouched`, `BaseLeft`, and `RunnerPosition` facts during the trot are judged for passing. While the dead-ball trot is open, tags, holding-ball base touches, and ball facts are ignored, first-base overrun protection is inactive so passing just past first is detected, walk-offs are held until settlement (all surviving runners still score on a walk-off home run), runners awarded less than home cannot score by touching home, and a third out during a home-run trot preserves `PaResult::HomeRun`. The option defaults to `false` so callers that stop at `BallTouched { OutOfPlay }` (including today's `bb_game` orchestrator) settle immediately with unchanged behavior.
+  - **Scoring a batter out for passing on a home run** [S: OBR 5.09(b)(9), 9.06; retrosheet.org/passing.htm]: he is an out for the out count, but the scorer credits him with a hit for the last consecutive base he legally touched before the pass (first only: a single; second: a double; third: a triple), ignoring skipped bases and any touch at or after the passing out's base or timestamp, and runs that scored before the pass count with RBIs. Passing before touching first earns no hit (an out). Bases come from the evidence's touches; with none logged the scorer returns `Undetermined`. Example: 2021 Dodgers-Rockies, Bellinger credited with a single.
 - **Out of the base path (M5):** a runner more than 3 ft (0.914 m) from their direct line to the base while avoiding a tag is out [S: OBR 5.09(b)(1)]. Uses `RunnerPosition` relative to the line from the runner's position when the tag attempt began to the base.
 
 ### 5.6 Appeals
@@ -299,7 +299,7 @@ When a batter is awarded first (walk, IBB, HBP, catcher's interference, §5.7 ca
 | Balk (M5) | One base, all runners | — |
 | Catcher's interference (M5) | Batter first; others only if forced or stealing | — |
 
-Awarded runners are placed with `RunnerAdvanced{cause: Award}`. Runs forced in by an award score immediately. On a walk-off (§4.1) the awarding stops at the winning run: runners behind it and the batter are given nothing more, as on any walk-off; a home run is the exception (all score). (Fixed 2026-11-14, Gemini play-area review P1-2: trailing runners were sent home without scoring.)
+Awarded runners are placed with `RunnerAdvanced{cause: Award}`. Runs forced in by an award score immediately. On a walk-off (§4.1) the awarding stops at the winning run: runners behind it and the batter are given nothing more, as on any walk-off; a home run is the exception (all score). (Fixed 2026-11-14, Gemini play-area review P1-2: trailing runners were sent home without scoring.) When `RulesOptions::defer_award_settlement` is enabled, placement waits for `PlayEndCheck` so runner passing during the trot is judged first (§5.5).
 
 **Thrown ball out of play, in detail** (added 2026-11-14, A10):
 - **A thrown ball** is one released by a `BallReleasedFromGlove{Throw}` and not secured by a fielder since (`GloveSecured`). A throw that bounces, caroms off a wall, or rolls before leaving the field is still the throw.
@@ -677,7 +677,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 205 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 217 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).
