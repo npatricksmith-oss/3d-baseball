@@ -530,12 +530,18 @@ export function gait(
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
   const drive = driveAt(t)
+  // An overrun has room to coast, unlike a hard check at another bag.
+  // Only soften the upper body. The stride clock, heel roll and loading
+  // of the forward leg still follow the actual change of speed.
+  const root = center(t)
+  const runOut = actor.runOut != null ? ease(t, actor.runOut - 0.32, actor.runOut) :
+    base && pitch?.after?.bases?.[0] === actor.id && hit && !actor.fielding && leadUntil == null
+      ? ease((root.x * mirror + root.y) / Math.SQRT2 - base, -0.5, 0.5) : 0
   const direction = (at) => {
     if (cover) return cover.facing(at)
     const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
     return mirror === 1 ? a : Math.PI - a
   }
-  const root = center(t)
   const heading = direction(t)
   // Physical bank lean into a curve scales with centripetal acceleration v * omega / g.
   const omega = (turn(direction(t - 0.24), direction(t + 0.24), 1) - direction(t - 0.24)) / 0.48
@@ -1107,6 +1113,12 @@ export function gait(
     const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
     const arc = lerp(1, room, ease(lift, 0.28, 0.85))
     ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165 + 0.1 * trailing * (u < 0.5 ? 1 : 0)) * arc
+    // Once the out is clear, recover the heel lower on successive
+    // steps. Fade before the next plant and keep the bag clearance.
+    if (actor.runOut != null) {
+      const easing = runOut * ease(-drive, 0.1, 0.7) * ease(speed, 1.8, 3.2)
+      ankle.z -= 0.32 * easing * lift * (ankle.z - 0.092)
+    }
     // When stepping just beyond a raised bag, clear the edge earlier.
     if (to.edge) ankle.z += 0.092 * to.edge * ease(u, 0.45, 0.833) * (1 - ease(u, 0.828, 1))
     let toe = stepTurn(from.toe, to.toe, u, travel)
@@ -1257,6 +1269,8 @@ export function gait(
   const hipPitch = 0.15 * stride + 0.23 * drivePitch * (1 - stride)
   return {
     box,
+    runOut,
+    armSpeed: runOut && drive < 0 ? lerp(speed, velocity(t - 0.12), runOut) : speed,
     beat,
     weights,
     shift,
@@ -1317,8 +1331,8 @@ export function runningArm(shoulder, heading, side, run, style) {
   const accelArm = Math.max(0, drive) * ease(speed, 0.6, 2.2) * (1 - shuffle)
   const effort =
     (1 - shuffle) *
-    (1 - 0.32 * braking) *
-    Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.38 * accelArm)
+    (1 - (0.32 - 0.21 * run.runOut) * braking) *
+    Math.min(1, 0.24 * pace + 0.76 * ease(run.armSpeed, 1.15, 7.4) + 0.38 * accelArm)
   const reach = side * swing * (effort + 0.123 * run.walk)
   const front = Math.max(0, side * wristBeat) * effort
   // Carry an easy jog with a folded elbow, a narrower backswing and
@@ -1391,7 +1405,7 @@ export function runningArm(shoulder, heading, side, run, style) {
 export function runningTorso(heading, run, stature) {
   const { speed, sprint, drive, shuffle, bank } = run
   const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8)
-  const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2)
+  const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2) * (1 - 0.81 * run.runOut)
   // Keep the chest just ahead of the belt on a trot. The legs already
   // carry the hips forward. Add a little more lean at sprint speed.
   const cruise =

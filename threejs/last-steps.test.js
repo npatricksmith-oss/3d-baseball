@@ -1,0 +1,129 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Vector3 } from 'three'
+import { wholeGame } from './replay-fixtures.js'
+import { review } from './review.js'
+import { finishRunners } from './runner-finish.js'
+import { playerPose } from './defense.js'
+import { swingPose } from './swing.js'
+import { fieldingAt } from './tags.js'
+import { poseAt } from './tracks.js'
+import { bagOffset, fitToBase } from './motion.js'
+import { cleatRise } from './cleat.js'
+import { receivingStance } from './footwork.js'
+
+const games = [1, 2, 3].map(wholeGame)
+const lane = new Vector3(1, 1, 0).normalize()
+const rates = [30, 60, 120]
+
+test('close forces carry through first and obvious outs ease off without rocking back', t => {
+  let races = 0, early = 0, plants = 0
+  for (const { plays, park: { base } } of games) for (const raw of plays) {
+    const { before, after } = raw.pitch
+    if (after.outs <= before.outs || after.bases.includes(raw.batter)) continue
+    const hitter = raw.actors.find(a => a.id === raw.batter)
+    if (hitter.track.length < 2) continue
+    const [last, pos] = hitter.track.at(-1)
+    const [prev, start] = hitter.track.at(-2)
+    const speed = new Vector3(...pos).sub(new Vector3(...start)).dot(lane) / (last - prev)
+    if (speed < 4) continue
+    const play = finishRunners(raw, base)
+    const { timing, batting, events } = review(play)
+    const batter = play.actors.find(a => a.id === play.batter)
+    for (const e of events) {
+      if (e.base !== 1 || e.reachOnly || e.at < last - 0.001 || e.at > last + 0.11) continue
+      assert.deepEqual(batter.track.slice(0, hitter.track.length), hitter.track)
+      const arrival = last + (base - new Vector3(...pos).dot(lane)) / speed
+      const center = at => poseAt(batter.track, at).position
+      if (arrival - e.at < 0.46) {
+        races++
+        assert.ok(center(arrival + 0.05).dot(lane) > base + 0.035 * speed)
+      } else if (arrival - e.at > 0.75) {
+        early++
+        assert.ok(center(e.at + 0.65).dot(lane) < base)
+        assert.ok(center(e.at + 0.65).distanceTo(center(e.at + 0.55)) < 0.7 * speed * 0.1)
+      }
+      const run = at => swingPose(play, batter, at, batting, base)
+      const catchPose = at => fieldingAt(play, events, at, timing.contact, base).pose
+      const caught = catchPose(e.at)
+      assert.ok(caught.arms[caught.gloveArm].hand.distanceTo(e.point) < 1e-6)
+      const stance = receivingStance(e)
+      if (stance?.stepThrough) {
+        plants++
+        const back = 1 - caught.gloveArm
+        const foot = caught.legs[back]
+        fitToBase(foot, base)
+        assert.ok(Math.abs(cleatRise(foot, bagOffset(foot.ankle, base))) < 0.001)
+        assert.ok(catchPose(e.at + 0.07).legs[back].print.distanceTo(foot.print) < 0.001)
+        assert.ok(catchPose(e.at + 0.5).legs[back].print.distanceTo(e.bag) > 0.35)
+      }
+      const saved = run(e.at)
+      for (const hz of rates) {
+        let previous
+        for (let j = -2; j <= (play.duration - e.at) * hz; j++) {
+          const at = e.at + j / hz
+          const s = run(at)
+          const direction = new Vector3(s.mirror, 1, 0).normalize()
+          if (stance?.stepThrough && j >= 0 && arrival - e.at < 0.46) {
+            const hips = s.pelvis.clone()
+            hips.x *= s.mirror
+            assert.ok(hips.distanceTo(catchPose(at).pelvis) > 0.28)
+          }
+          const spine = s.neck.clone().sub(s.pelvis).normalize()
+          if (previous) assert.ok(spine.angleTo(previous) < 5 / hz)
+          previous = spine
+          if (s.pelvis.dot(direction) < base && center(at + 0.01).distanceTo(center(at - 0.01)) > 0.06)
+            assert.ok(spine.dot(direction) > -0.09)
+        }
+        assert.deepEqual(run(e.at), saved)
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({ races, early, plants }))
+  assert.ok(races && early && plants)
+})
+
+test('steals slide to the recorded stop and the receiver clears the lead leg after the tag', t => {
+  let safe = 0, out = 0
+  for (const { plays, park: { base } } of games) for (const play of plays) {
+    if (play.pitch.contact != null || play.pitch.call === 'Pickoff') continue
+    const { events } = review(play)
+    for (const event of events) for (const tag of event.tags) {
+      const runner = play.actors.find(a => a.id === tag.runner)
+      const contact = events[0].at
+      const slide = at => playerPose(play, runner, at, contact, events, base)
+      const field = at => fieldingAt(play, events, at, contact, base)
+      const [end] = runner.track.findLast(([, p], i, track) =>
+        i && new Vector3(...p).distanceTo(new Vector3(...track[i - 1][1])) > 0.001)
+      const low = slide(end)
+      assert.ok(low.pelvis.z < 0.3)
+      if (play.pitch.after.bases.includes(runner.id)) {
+        safe++
+        const leg = slide(end).legs[1]
+        fitToBase(leg, base)
+        assert.ok(Math.abs(cleatRise(leg, bagOffset(leg.ankle, base))) < 0.001)
+      } else {
+        out++
+        assert.ok(Math.abs(end - tag.at) < 1e-4)
+      }
+      assert.ok(field(event.at).ball.distanceTo(event.point) < 1e-6)
+      const atTag = field(tag.at)
+      for (const hz of rates) {
+        let previous
+        for (let j = -Math.floor(0.15 * hz); j <= Math.min(0.4, play.duration - tag.at) * hz; j++) {
+          const at = tag.at + j / hz
+          const s = slide(at)
+          const { pose, ball } = field(at)
+          assert.ok(s.pelvis.distanceTo(pose.pelvis) > 0.5)
+          assert.deepEqual(ball, pose.arms[pose.gloveArm].hand)
+          if (previous) assert.ok(ball.distanceTo(previous) < 20 / hz)
+          previous = ball
+        }
+        assert.deepEqual(field(tag.at), atTag)
+        assert.deepEqual(slide(end), low)
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({ safe, out }))
+  assert.ok(safe && out)
+})
