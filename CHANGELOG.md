@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #578 · Retired players now keep their ages on their history pages without changing saved-league files, and clubs use a better statistical weight when a league's ratings fit is weak.
 - 2026-12-22 · #586 · On a hit-by-pitch, the ball now stays visible after hitting the batter, glancing off or dropping onto the dirt and rolling to a stop (or following any recorded post-impact path).
 - 2026-12-22 · #575 · Umpires now walk and wait between half innings instead of freezing, and a TV-style banner shows the score, the next hitters and the time of day while the teams change sides, from a different camera each half inning.
 - 2026-12-22 · #582 · Home runs now show the hitter's full name, distance, and exit speed at the call, and bang-bang base outs note the close out as the umpire signals it.
