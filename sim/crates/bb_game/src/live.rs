@@ -21,6 +21,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod holder;
+mod keep_after;
 mod pivot_slide;
 pub use pivot_slide::PivotSlide;
 mod third_coach;
@@ -2674,6 +2675,12 @@ struct Fielder {
     /// Since when he has stood set on the bag a throw in the air is coming to (`bag_stretch`);
     /// infinite otherwise. His stretch opens from then.
     bag_set_since: f64,
+    /// The pass of a ball he keeps after though his read has him short of it (`Sim::long_shot`):
+    /// he runs at it. `None` when he has a play, or no chance.
+    after: Option<keep_after::Pass>,
+    /// An infielder has decided to lay out for this ball as it passes (`Sim::commits_to_dive`),
+    /// kept until he dives or the ball changes.
+    laying_out: bool,
     /// An outfielder has weighed this ball and will dive for it (`OF_DIVE_MIN_P`): decided
     /// once, when a dive first offers, and kept until the ball changes.
     will_dive: std::cell::Cell<bool>,
@@ -3696,6 +3703,7 @@ fn go_idle(fd: &mut Fielder) {
     fd.role = Role::Idle;
     fd.approach = None;
     fd.setup = 0;
+    (fd.after, fd.laying_out) = (None, false);
     fd.backs = None;
     fd.target = stop_point(fd);
 }
@@ -4920,7 +4928,8 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             return cover_step(fd.pos, fd.vel, fd.target, &fd.a, t, fd.feed_at);
         }
     }
-    let early = fd.role != Role::Chase || !fd.t_int.is_finite() || t + eta + EARLY_MARGIN_S < t_goal;
+    // (Keeping after a ball he might get he never eases up: `Sim::long_shot`.)
+    let early = fd.role != Role::Chase || fd.after.is_none() && (!fd.t_int.is_finite() || t + eta + EARLY_MARGIN_S < t_goal);
     // Early for a ball in the air, he keeps a margin of his doubt short of where he can stop
     // (agent-models §5.2, arriving under control).
     let margin = if early && fd.role == Role::Chase { ARRIVE_SIGMAS * fd.doubt() } else { 0.0 };
@@ -6413,8 +6422,7 @@ impl<'a> Sim<'a> {
         let every = (REPLAN_FRAC * down).clamp(REPLAN_MIN_S, REPLAN_S);
         let fd = &mut self.f[i];
         (fd.t_int, fd.int_pt, fd.belief, fd.read_at, fd.read_ball, fd.next_plan) = (ti, pt, Some(p), t, ball, t + every);
-        (fd.doubt, fd.doubt_at, fd.doubt_read) = (std::cell::OnceCell::new(), t, doubt_read);
-    }
+        (fd.doubt, fd.doubt_at, fd.doubt_read) = (std::cell::OnceCell::new(), t, doubt_read);    }
 
     /// A chaser's replan from a fresh read: he runs at his own new intercept, and his call
     /// follows the read (`refresh_call`).
@@ -6427,6 +6435,16 @@ impl<'a> Sim<'a> {
     /// Where chaser `i` runs: his intercept, or the take point of his approach to a ball on the
     /// ground (agent-models §5.2, the approach), which also sets how fast he lets himself arrive.
     fn set_chase(&mut self, i: usize) {
+        let shot = self.long_shot(i);
+        if shot.is_some() || !self.f[i].laying_out {
+            self.f[i].after = shot;
+        }
+        if let Some(pass) = self.f[i].after {
+            // Keeping after a ball he might get (agent-models §5.3): flat out at where it passes.
+            let fd = &mut self.f[i];
+            (fd.approach, fd.setup, fd.target) = (None, 0, pass.at);
+            return;
+        }
         let mut ap = self.plan_approach(i);
         let setup = self.fly_setup(i);
         let fd = &mut self.f[i];
@@ -6843,6 +6861,10 @@ impl<'a> Sim<'a> {
             }
             if partner == Some(true) {
                 return Decision::CoverSecond;
+            }
+            // No play by his read, but he might get it: he keeps after it.
+            if self.f[i].laying_out || self.long_shot(i).is_some() {
+                return Decision::Go;
             }
         }
         let goes = if self.f[i].role == Role::Chase { !(0..9).any(|j| self.ahead_of(j, i) && self.beats_by_own_estimate(i, j)) } else { self.first_by_own_estimate(i) };
@@ -9237,8 +9259,10 @@ impl<'a> Sim<'a> {
                 if fd.role != Role::Chase || self.t < fd.last_dive_read + DIVE_READ_S || m::hypot(b.x - fd.pos.x, b.y - fd.pos.y) > DIVE_READ_M {
                     continue;
                 }
-                let must = self.dive_pays(i);
+                let commits = self.f[i].laying_out || self.commits_to_dive(i);
+                let must = commits || self.f[i].after.is_some() || self.dive_pays(i);
                 let fd = &mut self.f[i];
+                fd.laying_out = commits;
                 fd.last_dive_read = self.t;
                 fd.must_dive_since = if must { fd.must_dive_since.min(self.t) } else { f64::INFINITY };
             }
@@ -9413,6 +9437,10 @@ impl<'a> Sim<'a> {
             }
             let diving = extending == Some(true);
             if !(standing || extending.is_some()) {
+                // An infielder who has decided to go lays out though it is past his glove.
+                if receiver.is_none() && self.dives_short(i, b) {
+                    self.dive_short(i, b);
+                }
                 continue;
             }
             let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
@@ -9433,6 +9461,7 @@ impl<'a> Sim<'a> {
                 // A committed dive puts the fielder on the ground whatever happens next. His
                 // body goes until the glove is at the ball (arm's reach short of it).
                 fd.dove = true;
+                (fd.after, fd.laying_out) = (None, false);
                 fd.took_diving = false;
                 fd.ready_at = self.t + DIVE_GETUP_S;
                 let land = lunge_land(self.inp.field, fd.pos, b);
@@ -9724,6 +9753,7 @@ impl<'a> Sim<'a> {
             fd.must_dive_since = f64::INFINITY;
             fd.last_dive_read = f64::NEG_INFINITY;
             fd.will_dive.set(false);
+            (fd.after, fd.laying_out) = (None, false);
         }
         #[cfg(test)]
         iso_check(self, "new_ball_assign");
@@ -13191,6 +13221,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 must_dive_since: f64::INFINITY,
                 last_dive_read: f64::NEG_INFINITY,
                 bag_set_since: f64::INFINITY,
+                after: None,
+                laying_out: false,
                 will_dive: std::cell::Cell::new(false),
                 through: std::cell::Cell::new(0),
                 air: std::cell::Cell::new((0, Vec3::ZERO)),
@@ -13402,6 +13434,7 @@ impl<'a> Sim<'a> {
         match step {
             "assign" | "new_ball_assign" => self.assign(),
             "replan_chasers" => self.replan_chasers(),
+            "end_long_shots" => self.end_long_shots(),
             "close_reads" => self.close_reads(),
             "dive_reads" => self.dive_reads(),
             "receiver_reads" => self.receiver_reads(),
@@ -13503,6 +13536,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "replan_chasers");
             sim.replan_chasers();
+            #[cfg(test)]
+            iso_check(&sim, "end_long_shots");
+            sim.end_long_shots();
             let (b, _) = sim.ball_at(sim.t);
             // Once a second, while the man known to be going for the ball is still far from it
             // (or nobody is known to be), the men near it read it again and decide again
@@ -13707,9 +13743,12 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 #[cfg(test)]
 mod tests {
     mod fielding_tests;
+    mod keep_after_tests;
     use super::*;
 
     thread_local! {
+        /// Test switch: infielders keep after only a ball their read has them reaching.
+        pub(super) static NO_KEEP_AFTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Test switch: chasers go straight at their intercept (the approach of agent-models
         /// §5.2 off), for old-versus-new comparisons.
         pub(super) static NO_APPROACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

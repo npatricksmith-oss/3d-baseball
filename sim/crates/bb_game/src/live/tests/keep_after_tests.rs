@@ -1,0 +1,105 @@
+//! An infielder keeps after a ball he might get (agent-models §5.3; owner, 2026-12-22, #158).
+use super::*;
+
+const SECOND: usize = 3;
+
+/// A second baseman at his spot and a hard grounder to his left that goes by `short` metres
+/// past his glove at full stretch, on play `play` (its own reads and glove draws). Found by
+/// sliding the ball sideways until its true path goes by at that distance.
+fn past_second(play: u32, short: f64) -> Sim<'static> {
+    let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
+    let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+    inp.fattrs = core::array::from_fn(FielderAttrs::average);
+    inp.play = play;
+    let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+    let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+    let mut sim = new_sim(inp, st);
+    let at = Vec3::new(8.0, 43.0, 0.0);
+    // Nobody else is near the ball.
+    for i in [0, 2, 4, 5] {
+        sim.f[i].pos = Vec3::new(-25.0, 25.0, 0.0);
+    }
+    sim.f[SECOND].pos = at;
+    let (mut lo, mut hi) = (1.0, 20.0);
+    for _ in 0..30 {
+        let x = 0.5 * (lo + hi);
+        loose_ball(&mut sim, 1.5, Vec3::new(at.x + x, 22.0, 0.04), Vec3::new(0.0, 26.0, 0.0));
+        let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+        if sim.pass_by(SECOND, path).expect("the ball goes through the infield").short < short {
+            lo = x;
+        } else {
+            hi = x;
+        }
+    }
+    sim
+}
+
+/// His own decision on it, then a second and a half of play.
+fn play_it(sim: &mut Sim) -> bool {
+    sim.read(SECOND);
+    let d = sim.decide(SECOND);
+    let went = d == Decision::Go;
+    sim.apply(SECOND, d);
+    for _ in 0..90 {
+        sim.replan_chasers();
+        sim.end_long_shots();
+        world_tick(sim);
+    }
+    went
+}
+
+/// Of 30 plays, those on which he went for it at his first read, dove, and got the ball.
+fn tally(short: f64) -> (u32, u32, u32) {
+    let mut n = (0, 0, 0);
+    for play in 0..30 {
+        let mut sim = past_second(play, short);
+        n.0 += play_it(&mut sim) as u32;
+        n.1 += !sim.out.dives.is_empty() as u32;
+        n.2 += secured_at(&sim).is_some() as u32;
+    }
+    n
+}
+
+#[test]
+fn an_infielder_lays_out_for_a_ball_just_past_his_glove() {
+    let (went, dove, got) = tally(0.3);
+    eprintln!("0.3 m past: went {went}, dove {dove}, got it {got} of 30");
+    assert!(went >= 20 && dove >= 20, "went {went}, dove {dove}");
+    assert_eq!(got, 0, "the ball passes out of his reach");
+    NO_KEEP_AFTER.with(|c| c.set(true));
+    let (_, before, _) = tally(0.3);
+    NO_KEEP_AFTER.with(|c| c.set(false));
+    assert!(before <= dove / 2, "without the rule he dove {before} times, with it {dove}");
+}
+
+#[test]
+fn he_sometimes_gets_a_ball_at_the_end_of_his_reach() {
+    let (_, dove, got) = tally(-0.2);
+    eprintln!("0.2 m inside: dove {dove}, got it {got} of 30");
+    assert!(dove >= 20, "dove {dove}");
+    assert!(got >= 1 && got < dove, "got {got} of {dove}: a chance, not a sure thing");
+}
+
+#[test]
+fn he_does_not_dive_for_a_hopeless_ball() {
+    let (_, dove, _) = tally(5.0);
+    assert_eq!(dove, 0);
+}
+
+#[test]
+fn he_leaves_it_to_an_infielder_who_has_it() {
+    let mut left = 0;
+    for play in 0..30 {
+        let mut sim = past_second(play, 0.3);
+        sim.read(SECOND);
+        if sim.long_shot(SECOND).is_none() {
+            continue;
+        }
+        // The first baseman stands in the ball's way.
+        let pass = sim.long_shot(SECOND).expect("just checked").at;
+        sim.f[2].pos = Vec3::new(pass.x, pass.y, 0.0);
+        assert!(sim.long_shot(SECOND).is_none(), "play {play}: he keeps after the first baseman's ball");
+        left += 1;
+    }
+    assert!(left > 0, "no play had him keeping after it");
+}

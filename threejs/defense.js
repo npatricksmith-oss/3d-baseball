@@ -29,7 +29,7 @@ import { divingStop, diveStep, diveBack, feetFirst, stealSlide } from './field-s
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { setupStart } from './swing.js'
-import { fieldingEvents } from './events.js'
+import { fieldingEvents, missedDives } from './events.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -83,7 +83,7 @@ export function fieldingWindow(play, contact) {
 function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
-  return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
+  return plays.find((e) => (e.throwAt ?? (e.missed ? e.riseAt : null) ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
 }
 
 function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
@@ -252,6 +252,10 @@ export function gloveRoll(catcher, hold) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
+  // A missed dive joins the player's own catches in the order they happen.
+  const missed = missedDives(play).filter((e) => e.actor === actor)
+  if (missed.length && Array.isArray(events))
+    events = [...events, ...missed].sort((a, b) => a.at - b.at)
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
@@ -864,6 +868,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (glove) {
         ankle.z += 0.058 * Math.sin(Math.PI * stop.weight)
         stopClear = stop.clear * stop.weight
+        // He runs straight off a missed dive. Pick the planted foot up into that first step.
+        if (event.missed)
+          stopClear = Math.max(stopClear, 0.09 * Math.sin(Math.PI * stop.weight) * ease(gap, 0.04, 0.25))
       } else {
         // Keep the trailing sole off the dirt until it meets the first stride.
         const swing = Math.sin(Math.PI * stop.weight) * ease(gap, 0.04, 0.25)
