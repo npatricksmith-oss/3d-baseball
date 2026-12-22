@@ -41,10 +41,12 @@ const pelvisKeys = [
   [-0.14, 0.04, 0.912, 0.739],
   [-0.07, 0.07, 1.065, 0.825],
   [0, 0.1, 1.15, 0.914],
-  [0.08, 0.1, 1.21, 0.885],
-  [0.2, 0.1, 1.21, 0.86],
-  [0.35, 0.16, 1.13, 0.865],
-  [0.55, 0.21, 1.045, 0.865],
+  // Carry the belt out over the brace. Only step back once the
+  // trailing foot has taken the weight.
+  [0.08, 0.08, 1.21, 0.899],
+  [0.25, 0.045, 1.31, 0.907],
+  [0.4, 0.115, 1.28, 0.902],
+  [0.55, 0.21, 1.107, 0.872],
   [0.8, 0.21, 0.52, 0.89],
 ]
 // Turn of the hips and of the chest, degrees: 0 square to the plate, 90
@@ -87,11 +89,11 @@ const tiltKeys = [
   [-0.07, 12, 9],
   [-0.03, 24, 19],
   [0, 33, 26],
-  [0.11, 48, 18],
-  [0.2, 58, 7],
-  [0.28, 54, 3],
-  [0.45, 29, 0],
-  [0.65, 10, 0],
+  [0.105, 52, 17],
+  [0.21, 65, 8],
+  [0.32, 60, 4],
+  [0.46, 43, 0],
+  [0.65, 16, 0],
   [0.8, 6, 0],
 ]
 // Front ankle: down from the lift and out low over the ground to the plant.
@@ -110,12 +112,15 @@ const driveKeys = [
   [-0.14, 0.02, 0.06, 0.125],
   [-0.07, 0.04, 0.3, 0.16],
   [0, 0.06, 0.56, 0.2],
-  [0.07, 0.1, 0.72, 0.32],
-  [0.15, 0.27, 0.66, 0.46],
-  [0.25, 0.43, 0.74, 0.5],
-  [0.35, 0.52, 0.76, 0.36],
-  [0.45, 0.32, 0.56, 0.19],
-  [0.5, 0.22, 0.574, 0.092],
+  // The thigh swings back as the trunk tips. The knee folds last,
+  // then the shoe circles the hip before taking the return step.
+  [0.07, 0.09, 0.64, 0.31],
+  [0.16, 0.165, 0.54, 0.675],
+  [0.255, 0.29, 0.61, 1.079],
+  [0.325, 0.46, 0.68, 0.991],
+  [0.4, 0.49, 0.727, 0.601],
+  [0.485, 0.363, 0.65, 0.159],
+  [0.53, 0.32, 0.61, 0.092],
 ]
 // Throwing arm: [abduction, horizontal angle, external rotation, elbow
 // flexion], degrees, measured from the trunk. Abduction 90 holds the upper
@@ -136,11 +141,12 @@ const throwKeys = (split) => [
   [-0.028, 98, 6, 155, 78],
   [0, 106, 22, 104, 20],
   [0.048, 100, 30, 55, 30],
-  [0.119, 95, 60, 15, 45],
-  [0.177, 64, 72, -30, 49],
-  [0.25, 43, 62, -42, 53],
-  [0.4, 30, 70, -22, 65],
-  [0.6, 20, 35, 5, 75],
+  [0.106, 94, 64, 9, 35],
+  [0.178, 73, 78, -34, 39],
+  [0.258, 65, 68, -46, 32],
+  [0.37, 68, 46, -35, 28],
+  [0.51, 48, 16, -12, 34],
+  [0.655, 26, 24, 5, 60],
   [0.8, 14, 22, 0, 40],
 ]
 // Glove arm: out toward the plate as the hands split, then pulled in to the
@@ -152,11 +158,11 @@ const gloveKeys = (split) => [
   [-0.3, 73, 12, -5, 60],
   [-0.21, 78, 12, -21, 56],
   [-0.14, 88, 6, 20, 52],
-  [-0.07, 80, -4, 40, 72],
-  [0, 55, -10, 40, 105],
-  [0.1, 27, 24, -43, 99],
-  [0.25, 16, 34, -58, 96],
-  [0.5, 25, 35, -28, 95],
+  [-0.07, 59, 10, 35, 98],
+  [0, 28, 1, 30, 130],
+  [0.12, 19, 18, 4, 138],
+  [0.285, 14, 32, -5, 133],
+  [0.51, 23, 37, -12, 106],
   [0.8, 25, 40, 20, 100],
 ]
 
@@ -174,15 +180,19 @@ function early({ mode, lift, top, hold, knee: k }) {
         [-1.45, 0.01, -0.06, 0.9],
       ]
     : [[set, 0, 0.17, 0.9]]
-  pelvis.push([lift, 0.01, stretch ? 0.15 : 0.08, 0.9], [top, 0, -0.01, 0.915], [hold, 0, 0.03, 0.905])
+  pelvis.push(
+    [lift, 0.01, stretch ? 0.15 : 0.08, 0.9],
+    [top, 0, -0.028, 0.952],
+    [hold, 0, 0.051, 0.928],
+  )
   const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[set, 86]]
-  hips.push([lift, 88], [top, 100], [hold, 100])
+  hips.push([lift, 88], [top, 111], [hold, 107])
   const chest = windup ? [[set, 0], [-1.55, 0], [-1.28, 86]] : [[set, 84]]
-  chest.push([lift, 87], [top, 103], [hold, 103])
+  chest.push([lift, 87], [top, 118], [hold, 114])
   const tilt = [
     [set, 3, 0],
     [lift, 2, -2],
-    [top, -1, -4],
+    [top, 4, -7],
     [hold, -3, -4],
   ]
   const front = windup
@@ -200,8 +210,8 @@ function early({ mode, lift, top, hold, knee: k }) {
   // The knee comes up to the belt with the shin hanging under it.
   front.push(
     [lift + 0.16, 0.12, 0.18, 0.09 + 0.18 * k],
-    [top, 0.3 * k, 0.02, 0.09 + 0.33 * k],
-    [hold, 0.29 * k, 0.04, 0.09 + 0.32 * k],
+    [top, 0.3 * k, 0.02, 0.09 + 0.414 * k],
+    [hold, 0.29 * k, 0.04, 0.09 + 0.37 * k],
   )
   // Back foot: square to the plate in the windup, then turned in front of
   // and along the rubber.
@@ -255,7 +265,14 @@ function body(play, actor, t, style, stretch) {
   const heading = (deg) => home + hand * deg * rad
   const m = timing(style, stretch)
   const e = early(m)
+  // In whole games the stretch can start seconds before the lift.
+  // Shift weight onto the rubber, breathe out and settle the glove.
+  // All of this finishes by lift, even when scrubbing backwards.
+  const start = play.deliveryStart ?? -2.3
+  const settle = stretch ? Math.sin(Math.PI * ease(t, start, m.lift)) : 0
   const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys]))
+  pelvis.y += 0.083 * s * settle
+  pelvis.z -= 0.025 * s * settle
   const hips = heading(curve(t, [...e.hips, ...hipKeys])[0])
   // These keys already have 50 ms of separation. Fade additional lag
   // before release, where the hand and the ball have a shared constraint.
@@ -270,11 +287,11 @@ function body(play, actor, t, style, stretch) {
   const [lean, over] = curve(t, [...e.tilt, ...tiltKeys]).map((d) => d * rad)
   const spine = point(
     new V(), home, -hand * Math.sin(over),
-    Math.sin(lean) + 0.038 * load * motionConfig.leanFactor,
+    Math.sin(lean) + 0.038 * load * motionConfig.leanFactor + 0.055 * settle,
     Math.cos(lean) * Math.cos(over),
   )
   const neck = pelvis.clone().addScaledVector(spine.normalize(), 0.52 * s)
-  return { release, hand, at, heading, m, e, pelvis, hips, chest, shoulderTurn, neck }
+  return { release, hand, at, heading, m, e, settle, pelvis, hips, chest, shoulderTurn, neck }
 }
 
 function shoulders(b, style) {
@@ -351,6 +368,9 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   const s = style.stature
   const fieldNeck = pose.neck.clone()
   const fieldChest = pose.chest
+  // Let the waistband tip with the lower back during the finish.
+  const fold = ease(t, -0.055, 0.205) * (1 - ease(t, 0.26, 0.62))
+  pose.hipPitch = lerp(pose.hipPitch ?? 0, 0.08 * fold, weight)
   pose.pelvis.lerp(b.pelvis, weight)
   pose.neck.lerp(b.neck, weight)
   pose.chest = lerp(pose.chest, b.chest, weight)
@@ -418,9 +438,10 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
           [-0.22, 0],
           [-0.1, 0.9],
           [0, 1.15],
-          [0.15, 0.55],
-          [0.45, 0.18],
-          [0.5, 0],
+          [0.145, 1.14],
+          [0.28, 0.47],
+          [0.41, 0.82],
+          [0.53, 0],
         ])[0]
       : curve(t, [
           [m.lift, 0],
@@ -471,10 +492,10 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   // joint angles.
   const sh = shoulders(b, style)
   const gather = b.neck.clone().addScaledVector(sh.axes.fwd, 0.25).addScaledVector(forward(home), 0.05)
-  gather.z +=
-    -0.33 * s +
-    (m.mode === 'stretch' ? 0.05 * lifted - 0.09 : 0.1 * lifted) +
-    (windup ? 0.22 * ease(t, -2.0, -1.75) * (1 - ease(t, -1.45, -1.05)) : 0)
+  // Bring the joined hands up with the knee. Start them down before
+  // the split so the throwing arm can swing down into its backswing.
+  const raise = ease(t, m.lift - 0.19, m.top) * (1 - ease(t, m.top, m.split + 0.055))
+  gather.z += s * (windup ? -0.28 + 0.36 * raise : -0.36 + 0.24 * raise + 0.14 * b.settle)
   const free = ease(t, m.split, m.split + 0.09)
   const upper = 0.35 * s
   for (const [i, side] of [-1, 1].entries()) {
