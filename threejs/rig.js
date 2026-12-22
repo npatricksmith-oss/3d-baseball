@@ -219,6 +219,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   function move(p, t, pixelsPerMetre = Infinity) {
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
+    rig.position.z = p.moundLift ?? 0
     const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
     // Carry the skull slightly ahead of the cervical spine. Keep the
     // chin close to the collar, especially as the shoulders roll.

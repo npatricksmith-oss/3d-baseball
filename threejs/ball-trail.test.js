@@ -131,3 +131,11 @@ for (const seed of [1, 2]) {
 test('the trail covers 60 to 120 ms of flight', () => {
   assert.ok(TRAIL_SPAN >= 0.06 && TRAIL_SPAN <= 0.12)
 })
+
+test('a distant fly keeps a bright core against clouds, fading as it approaches', () => {
+  for (const height of [15, 25, 50]) {
+    assert.ok(ballGlint(.5, false, height).core >= 4)
+    assert.equal(ballGlint(2, false, height).opacity, 1)
+    assert.equal(ballGlint(5, false, height).opacity, 0)
+  }
+})

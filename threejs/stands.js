@@ -1,8 +1,12 @@
+import { crowd } from './crowd.js'
 import * as T from 'three'
 
 // A subdued grandstand gives the running silhouettes a continuous
 // background. Rows, aisles, seats and spectators share one repeating map.
-function terraceMap() {
+function terraceMap(park, fraction) {
+  const seats = new T.Color(park.wallColor ?? '#354e60').lerp(new T.Color('#54738a'), .32)
+  const seat = seats.getStyle()
+  const trim = seats.lerp(new T.Color('#e9f0f5'), .28).getStyle()
   const canvas = document.createElement('canvas')
   canvas.width = 2048
   canvas.height = 1024
@@ -29,9 +33,9 @@ function terraceMap() {
         rect('#404f59', x, y + 10, 32, 2)
         continue
       }
-      rect('#354e60', x + 2, y, 28, 19)
-      rect('#4f697b', x + 3, y, 26, 3)
-      if (random() < 0.16) continue
+      rect(seat, x + 2, y, 28, 19)
+      rect(trim, x + 3, y, 26, 3)
+      if (random() > .76 * fraction) continue
       const cx = x + 16 + random() * 6 - 3
       const top = y - random() * 6
       const shirt = shirts[Math.floor(random() * shirts.length)]
@@ -554,7 +558,7 @@ function latticeMastGeometry(height, baseHalf = 1.15, topHalf = 0.42, bays = 9) 
   return makeMergedGeometry(buf)
 }
 
-export function stands(world, park) {
+export function stands(world, park, fraction = .85) {
   const positions = [],
     uv = [],
     indices = []
@@ -593,7 +597,7 @@ export function stands(world, park) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
-  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(), alphaTest: 0.48 })))
+  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(park, fraction), alphaTest: 0.48 })))
 
   const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals)
   world.add(frontGroup, aisleGroup)
@@ -601,6 +605,7 @@ export function stands(world, park) {
   const { roofGroup, pressGroup } = buildRoofAndPressBox(rim, normals, aisles, park)
   world.add(roofGroup, pressGroup)
   world.add(fieldLights(park))
+  return crowd(world, park, rim, fraction)
 }
 
 const LIGHT_BEARINGS_DEG = [-110, -46, -20, 20, 46, 110]
@@ -668,6 +673,13 @@ export function fieldLights(park, { lit = false } = {}) {
     emissive: lit ? '#ff2a1f' : '#000000',
     emissiveIntensity: lit ? 0.8 : 0,
   })
+
+  group.userData.illuminate = on => {
+    lensMat.emissive.setHex(0xfff1d0)
+    lensMat.emissiveIntensity = on ? 1.8 : 0
+    beaconMat.emissive.setHex(0xff2a1f)
+    beaconMat.emissiveIntensity = on ? .8 : 0
+  }
 
   // Shared geometries across all six towers keep draw cost low.
   const mastHeight = LIGHT_HEIGHT - 2.2
