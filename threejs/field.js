@@ -1,3 +1,4 @@
+import { moundMesh } from './mound.js'
 import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -322,8 +323,8 @@ function turfTextures(p) {
     c.fillRect((-100 * 256) / meterSize, (-30 * 256) / meterSize, (200 * 256) / meterSize, (200 * 256) / meterSize)
     c.restore()
   }
-  stampPattern(ctx, patterns.grass, 10, 0.85)
-  stampPattern(bctx, patterns.grassBump, 9, 0.55)
+  stampPattern(ctx, patterns.grass, 9, 0.95)
+  stampPattern(bctx, patterns.grassBump, 8, 0.68)
 
   const d = p.base / Math.SQRT2
   const { grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
@@ -337,9 +338,9 @@ function turfTextures(p) {
 
   function turfLipStroke(c, x, y, r, mode = 'map') {
     c.save()
-    patchPath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
-    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
-    c.lineWidth = mode === 'bump' ? 0.36 : 0.32
+    patchPath(c, x, y, r + (mode === 'bump' ? 0.10 : 0.09))
+    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.4)'
+    c.lineWidth = mode === 'bump' ? 0.2 : 0.18
     c.stroke()
     c.restore()
   }
@@ -387,7 +388,7 @@ function turfTextures(p) {
     if (mode === 'map') {
       stampPattern(c, patterns.skin, 12, 0.85)
     } else if (mode === 'bump') {
-      stampPattern(c, patterns.skinBump, 9, 0.55)
+      stampPattern(c, patterns.skinBump, 8, 0.68)
     }
 
     // Moisture/loam blotches: damp darker clay is smoother, dry dusty patches rougher.
@@ -541,7 +542,7 @@ function turfTextures(p) {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   fencePath(ctx)
-  ctx.strokeStyle = 'rgba(26, 48, 24, 0.52)'
+  ctx.strokeStyle = 'rgba(26, 48, 24, 0.4)'
   ctx.lineWidth = 9.6
   ctx.stroke()
   fencePath(ctx)
@@ -549,6 +550,11 @@ function turfTextures(p) {
   ctx.lineWidth = 9
   ctx.stroke()
   fencePath(ctx)
+  // Match aggregate scale in color and relief. CanvasPattern otherwise
+  // interprets a single grit texel as a full metre in field coordinates.
+  for (const pattern of [patterns.track, patterns.trackBump]) {
+    pattern.setTransform(new DOMMatrix().scale(.065))
+  }
   ctx.strokeStyle = patterns.track
   ctx.lineWidth = 8.9
   ctx.stroke()
@@ -1075,11 +1081,11 @@ export function park(parent, p) {
   }
   const rubber = stdMesh(
     parent,
-    new RoundedBoxGeometry(0.61, 0.15, 0.03, 1, 0.008),
+    new RoundedBoxGeometry(0.6096, 0.1524, 0.03, 1, 0.006),
     { color: '#ded6c7', bumpMap: rubberBump, bumpScale: 0.18, roughness: 0.72, metalness: 0.0 },
     0,
     p.rubber,
-    0.015,
+    0.254 - 0.012,
   )
   rubber.castShadow = rubber.receiveShadow = true
   for (const [x, y] of poles) {
@@ -1180,10 +1186,10 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   function patch(x, y, radius, maps) {
     const rim = dirtRim(x, y, radius)
     shape.holes.push(new T.Path(rim))
-    const geometry = new T.ShapeGeometry(new T.Shape(rim))
+    const geometry = y === p.mound && x === 0 ? moundMesh(p) : new T.ShapeGeometry(new T.Shape(rim))
     const uv = geometry.getAttribute('uv')
     for (let i = 0; i < uv.count; i++)
-      uv.setXY(i, 0.5 + (uv.getX(i) - x) / (2 * radius), 0.5 + (uv.getY(i) - y) / (2 * radius))
+      uv.setXY(i, 0.5 + (geometry.attributes.position.getX(i) - x) / (2 * radius), 0.5 + (geometry.attributes.position.getY(i) - y) / (2 * radius))
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
