@@ -94,7 +94,11 @@ impl Game {
             .members
             .iter()
             .filter_map(|m| match m.job {
-                Job::Pen(role) if lineups.sides[side].available.contains(&m.spec.who.player_id) => {
+                Job::Pen(role)
+                    if lineups.sides[side]
+                        .available
+                        .contains(&m.spec.who.player_id) =>
+                {
                     Some((role, &m.spec))
                 }
                 _ => None,
@@ -180,7 +184,10 @@ mod tests {
         // The starter owes his first batter.
         assert!(g.pitcher_must_stay(1).is_some());
         assert!(g.order_pitcher(1, pen[0].id).is_err());
-        assert!(g.order_pitcher(1, g.pen_view(0)[0].id).is_err(), "not our player");
+        assert!(
+            g.order_pitcher(1, g.pen_view(0)[0].id).is_err(),
+            "not our player"
+        );
         until_removable(&mut g, 1);
         g.order_pitcher(1, pen[0].id).unwrap();
         assert_eq!(g.mound_view(1).id, pen[0].id);

@@ -397,7 +397,9 @@ fn main() -> ExitCode {
             let text = |arg: &std::ffi::OsString| arg.to_string_lossy().into_owned();
             match practice(Path::new(path), &text(opponent), &text(place), &text(seed)) {
                 // The launcher has gone if a line cannot be read or written.
-                Ok((live, opening)) => return serve(live, opening).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS),
+                Ok((live, opening)) => {
+                    return serve(live, opening).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+                }
                 Err(message) => Err(message),
             }
         }
@@ -595,14 +597,20 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     assert!(practice(&file, &other, "home", "5").is_err(), "no club yet");
     run("club", &file, Some(&club)).unwrap();
     let before = std::fs::read(&file).unwrap();
-    assert!(practice(&file, &club, "home", "5").is_err(), "not against itself");
+    assert!(
+        practice(&file, &club, "home", "5").is_err(),
+        "not against itself"
+    );
     assert!(practice(&file, "999", "home", "5").is_err());
 
     // Change the pitcher as soon as the rules allow it, twice, then play the game out.
     let play = |place: &str| {
         let (mut live, opening) = practice(&file, &other, place, "5").unwrap();
         let side = usize::from(place == "home");
-        assert_eq!(opening["recording"][["away", "home"][side]].to_string(), club);
+        assert_eq!(
+            opening["recording"][["away", "home"][side]].to_string(),
+            club
+        );
         let mut state = opening["state"].clone();
         let mut last = opening["recording"]["plays"][0].clone();
         let (mut changes, mut refused) = (Vec::new(), 0);
@@ -646,7 +654,11 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         assert!(words.iter().any(|w| state["pitcher"]["condition"] == *w));
         last
     };
-    assert_eq!(play("home"), play("home"), "same seed and orders, same game");
+    assert_eq!(
+        play("home"),
+        play("home"),
+        "same seed and orders, same game"
+    );
     play("away");
     assert_eq!(std::fs::read(&file).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
