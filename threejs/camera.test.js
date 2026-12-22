@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
-import { exportReplay, fieldPlays } from './replay-fixtures.js'
+import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -744,4 +744,90 @@ test('Broadcast keeps high flies above the press box below the top edge', () => 
     }
   }
   assert.ok(checked > 0)
+})
+
+test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {
+  let chases = 0, throws = 0, frames = 0
+  for (const { plays, park } of sample) for (const play of plays) {
+    const { timing, events } = review(play)
+    const [pickup, receiver] = events
+    if (!timing || !pickup || pickup.caughtInAir || (pickup.actor.id & 127) < 7) continue
+    const roll = play.ball.find(([t, p]) => t > timing.contact && t < pickup.at && p[2] < 0.18)
+    if (!roll) continue
+    const nearby = play.actors.filter((a) => {
+      if (!a.fielding || a === pickup.actor || (a.id & 127) < 7) return false
+      const gap = (t) => poseAt(a.track, t).position.distanceTo(pickup.point)
+      return gap(pickup.at) < Math.min(27, gap(timing.contact))
+    })
+    if (!nearby.length) continue
+    const aspect = 16 / 9
+    const frameAt = (t) => framing(play, t, shotAt('broadcast', t, timing, events, play), aspect, events, { park })
+    const pickupFrame = frameAt(pickup.at)
+    assert.ok(pickupFrame.fov < frameAt(pickup.at - 1.45).fov, 'should tighten on the pickup')
+    chases++
+    const end = pickup.throwAt != null && receiver ? receiver.at : pickup.at
+    if (end > pickup.at) throws++
+    let previous
+    for (let t = Math.max(roll[0], timing.contact + 1.15); t <= end; t += 1 / 60) {
+      if (shotAt('broadcast', t, timing, events, play).mode !== 'broadcast-high') break
+      const lens = makeCamera(frameAt(t), aspect)
+      const check = (point) => {
+        const { x, y } = point.project(lens)
+        assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.95, `off screen at ${t} on ${play.summary}`)
+      }
+      check(ballAt(play.ball, t))
+      if (t <= pickup.at) for (const actor of [pickup.actor, ...nearby]) {
+        const feet = poseAt(actor.track, t).position
+        check(feet.clone())
+        check(feet.setZ(2))
+      }
+      if (previous) {
+        assert.ok(previous.quaternion.angleTo(lens.quaternion) < 0.01, 'abrupt pan')
+        assert.ok(Math.abs(previous.fov - lens.fov) < 1, 'abrupt zoom')
+      }
+      previous = lens
+      frames++
+    }
+  }
+  assert.ok(chases && throws && frames)
+  ctx.diagnostic(`${chases} chases, ${throws} returns, ${frames} frames at 60 Hz`)
+})
+
+test('moving cameras hold the recorded end of a home run, then follow the batter home', (ctx) => {
+  const { plays, park } = wholeGame(1)
+  let homers = 0, frames = 0
+  for (const play of plays) {
+    if (!/\bhome run\b/i.test(play.summary) || /inside-the-park/i.test(play.summary)) continue
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    // Also exercise the old recording shape which ends in the air at the wall.
+    const wall = play.ball.findLastIndex(([, p]) => p[2] > 3)
+    const tracks = [play.ball]
+    if (wall > 0) tracks.push(play.ball.slice(0, wall + 1))
+    for (const ball of tracks) {
+      const replay = { ...play, ball }
+      const { timing, events } = review(replay)
+      const end = ball.at(-1)[0]
+      for (const view of ['broadcast', 'action']) {
+        const aspect = 16 / 9
+        const frameAt = (t) => framing(replay, t, shotAt(view, t, timing, events, replay), aspect, events, { park })
+        const hold = frameAt(end)
+        for (let t = timing.contact + 0.25; t < end; t += 1 / 30) {
+          const p = ballAt(ball, t).project(makeCamera(frameAt(t), aspect))
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1, `${view} lost flight at ${t}`)
+        }
+        for (const dt of [0.5, 1, 2, 2.2]) assert.deepEqual(frameAt(end + dt), hold)
+        assert.notDeepEqual(frameAt(end + 3), hold)
+        for (let t = end + 3.7; t <= play.duration; t += 1 / 30) {
+          const lens = makeCamera(frameAt(t), aspect)
+          const p = poseAt(hitter.track, t).position.setZ(1).project(lens)
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.45, `${view} lost trot at ${t}`)
+          frames++
+        }
+        assert.deepEqual(frameAt(end), hold, 'rewind to landing')
+      }
+    }
+    homers++
+  }
+  assert.ok(homers && frames)
+  ctx.diagnostic(`${homers} home runs, ${frames} trot frames including shortened tracks`)
 })
