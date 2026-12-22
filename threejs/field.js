@@ -1,6 +1,6 @@
 import { moundMesh } from './mound.js'
 import * as T from 'three'
-import { stands } from './stands.js'
+import { stands, standOutline } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
 import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM, PIT_DEEP } from './dugouts.js'
@@ -968,6 +968,25 @@ function signTexture({ label, color, aspect }) {
   return configureCanvasTexture(canvas, T.SRGBColorSpace)
 }
 
+export function nightGround(p) {
+  // Grass extends well beyond the playing surface, even under the seats.
+  // At night the bank lights stop at the seating rim. The dark ground
+  // outside is unlit, just above both existing grass planes.
+  const exterior = new T.Shape([
+    new T.Vector2(-500, -500), new T.Vector2(500, -500),
+    new T.Vector2(500, 500), new T.Vector2(-500, 500),
+  ])
+  exterior.holes.push(new T.Path(standOutline(p).map(([x, y]) => new T.Vector2(x, y))))
+  const surround = new T.Mesh(
+    new T.ShapeGeometry(exterior),
+    new T.MeshBasicMaterial({ color: '#060d12' }),
+  )
+  surround.name = 'night-ground'
+  surround.position.z = .045
+  surround.visible = false
+  return surround
+}
+
 export function park(parent, p, fraction) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
@@ -1001,6 +1020,7 @@ export function park(parent, p, fraction) {
     -0.06,
   )
   outer.receiveShadow = true
+  parent.add(nightGround(p))
   // Overlap broad hills behind the trees, keeping the centre-field dip low.
   const random = seededRandom(271)
   const shape = new T.Object3D()

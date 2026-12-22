@@ -260,3 +260,11 @@ mound and plate 60 ft 6 in apart, grass, a padded edge and a bench.
 These fixtures sit outside the playing boundary. The flags stand behind
 the left bullpen and follow recorded wind. Irregular tree crowns and
 distant hills darken when the stadium lights come on.
+
+### Night contrast (December 2026)
+
+The six banks shine more brightly on the playing field and have a soft
+glow around the lamps. Two opposing banks still cast shadows. Beyond
+the seating rim, unlit ground covers the grass that extends outside the
+park. Hills and trees become silhouettes, and the sky, clouds and
+skyline darken. Switching back to Day restores the daytime materials.
