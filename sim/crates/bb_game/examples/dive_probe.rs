@@ -58,12 +58,21 @@ fn main() {
             let first_touch = step.viz.secured.first().map_or(f64::INFINITY, |s| s.0);
             for &(t, id, from, _) in &step.viz.dives {
                 let pos = id & 0x7F;
-                let caught = step.viz.secured.iter().any(|&(ts, who)| who == id && (ts - t).abs() < 1e-6);
+                let caught = step
+                    .viz
+                    .secured
+                    .iter()
+                    .any(|&(ts, who)| who == id && (ts - t).abs() < 1e-6);
                 // In the air: the batted ball before it has touched the ground or a glove.
                 let air = t < first_bounce && t <= first_touch;
                 let (b, v) = ball_at(&step.viz.batted, t).unwrap_or((from, Vec3::ZERO));
                 let gap = ((b.x - from.x).powi(2) + (b.y - from.y).powi(2)).sqrt();
-                let stood = step.viz.standing.iter().find(|s| s.0 == id).map_or(from, |s| s.1);
+                let stood = step
+                    .viz
+                    .standing
+                    .iter()
+                    .find(|s| s.0 == id)
+                    .map_or(from, |s| s.1);
                 let ran = (from - stood).norm();
                 let e = by_pos.entry(pos).or_default();
                 e.n += 1;
@@ -84,9 +93,14 @@ fn main() {
                 if let (true, Some(&(t0, p0))) = ((3..=6).contains(&pos), was) {
                     let v = (from - p0) * (1.0 / (t - t0));
                     let speed = v.x.hypot(v.y);
-                    let cos = (v.x * (b.x - from.x) + v.y * (b.y - from.y)) / (speed * gap).max(1e-9);
+                    let cos =
+                        (v.x * (b.x - from.x) + v.y * (b.y - from.y)) / (speed * gap).max(1e-9);
                     let deg = cos.clamp(-1.0, 1.0).acos().to_degrees();
-                    let k = if speed < 4.0 { 0 } else { 1 + (deg / 30.0).min(2.0) as usize };
+                    let k = if speed < 4.0 {
+                        0
+                    } else {
+                        1 + (deg / 30.0).min(2.0) as usize
+                    };
                     way[k].0 += 1;
                     way[k].1 += caught as u64;
                     way[k].2 += gap;
@@ -111,7 +125,12 @@ fn main() {
     let total: u64 = by_pos.values().map(|t| t.n).sum();
     let caught: u64 = by_pos.values().map(|t| t.caught).sum();
     let g = games as f64;
-    println!("{games} games from seed {first}: {bip} balls in play, {total} dives ({:.1} a game), {plays_with_dive} plays with a dive ({:.1}% of balls in play), {:.0}% caught", total as f64 / g, 100.0 * plays_with_dive as f64 / bip.max(1) as f64, 100.0 * caught as f64 / total.max(1) as f64);
+    println!(
+        "{games} games from seed {first}: {bip} balls in play, {total} dives ({:.1} a game), {plays_with_dive} plays with a dive ({:.1}% of balls in play), {:.0}% caught",
+        total as f64 / g,
+        100.0 * plays_with_dive as f64 / bip.max(1) as f64,
+        100.0 * caught as f64 / total.max(1) as f64
+    );
     println!("pos   dives/game  caught   in the air/game  caught   on the ground/game  caught");
     for (pos, t) in &by_pos {
         let gr = t.n - t.air;
@@ -130,16 +149,39 @@ fn main() {
     let show = |name: &str, h: &[(u64, u64)], lo: f64, w: f64| {
         println!("{name}");
         for (i, (n, c)) in h.iter().enumerate() {
-            println!("  {:>5.2}+  {:>6.2}/game  {:>3.0}% caught", lo + w * i as f64, *n as f64 / g, 100.0 * *c as f64 / (*n).max(1) as f64);
+            println!(
+                "  {:>5.2}+  {:>6.2}/game  {:>3.0}% caught",
+                lo + w * i as f64,
+                *n as f64 / g,
+                100.0 * *c as f64 / (*n).max(1) as f64
+            );
         }
     };
     show("gap from body to ball at the dive, m", &gap_h, 1.0, 0.25);
     show("ball speed at the dive, m/s", &spd_h, 0.0, 10.0);
     show("ball height at the dive, m", &z_h, 0.0, 0.3);
-    show("how far the fielder had moved from his position, m", &run_h, 0.0, 5.0);
+    show(
+        "how far the fielder had moved from his position, m",
+        &run_h,
+        0.0,
+        5.0,
+    );
     println!("infielders' dives by their run just before");
-    for (name, (n, c, gap)) in ["under 4 m/s", "run, 0-30 deg", "run, 30-60 deg", "run, 60+ deg"].iter().zip(way) {
+    for (name, (n, c, gap)) in [
+        "under 4 m/s",
+        "run, 0-30 deg",
+        "run, 30-60 deg",
+        "run, 60+ deg",
+    ]
+    .iter()
+    .zip(way)
+    {
         let k = n.max(1) as f64;
-        println!("  {name:<15} {:>5.2}/game  {:>3.0}% caught  mean gap {:.2} m", n as f64 / g, 100.0 * c as f64 / k, gap / k);
+        println!(
+            "  {name:<15} {:>5.2}/game  {:>3.0}% caught  mean gap {:.2} m",
+            n as f64 / g,
+            100.0 * c as f64 / k,
+            gap / k
+        );
     }
 }
