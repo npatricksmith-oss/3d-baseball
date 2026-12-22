@@ -14,6 +14,8 @@ export function nextWait(play) {
 export function liveGame(ask, token, first) {
   // states[i] is what the manager knows after play i.
   const states = [first]
+  // The game opens with its first pitch already played. Nobody had thrown one before it.
+  const opening = { ...first, pitcher: { ...first.pitcher, pitches: 0, batters: 0, runs: 0 } }
   const latest = () => states.at(-1)
   let ended = false
   async function send(action, fields = {}) {
@@ -34,7 +36,7 @@ export function liveGame(ask, token, first) {
       return latest()
     },
     // What he knew before play i began, so that nothing gives the play away.
-    before: (i) => states[Math.max(0, Math.min(i, states.length) - 1)],
+    before: (i) => (i < 1 ? opening : states[Math.min(i, states.length) - 1]),
     async next() {
       const { play, state } = await send('next')
       states.push(state)

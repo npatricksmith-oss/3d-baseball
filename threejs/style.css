@@ -1152,6 +1152,11 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
 #manager[hidden], #manager-panel[hidden] {
   display: none;
 }
+/* The open panel goes to the right, so the score stays in view. */
+#manager:has(#manager-panel:not([hidden])) {
+  justify-self: end;
+  margin-inline: 0 clamp(12px, 3vw, 44px);
+}
 #manager:has(#manager-panel:not([hidden])) #manager-line {
   display: none;
 }

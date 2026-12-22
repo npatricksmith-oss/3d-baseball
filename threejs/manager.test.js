@@ -26,6 +26,7 @@ test('each order names the pitch it was made for', async () => {
     ['pitcher', { token: 'key', at: 2, player: 7 }],
     ['next', { token: 'key', at: 2 }],
   ])
+  assert.equal(game.before(0).pitcher.pitches, 0)
   // During play 2 the manager still sees what he knew before it.
   assert.deepEqual([0, 1, 2].map((i) => game.before(i).pitcher.name), ['Starter', 'Starter', 'Reliever'])
 })
