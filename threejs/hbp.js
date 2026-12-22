@@ -62,6 +62,38 @@ function hasRecordedHbpTrack(ball, hitIdx) {
   return false
 }
 
+// A ball coming off a body: up to three hops on the dirt, then a roll.
+export function looseBall(origin, [vx, vy, vz], at) {
+  const arcs = []
+  let t = at
+  let x = origin.x
+  let y = origin.y
+  let z = origin.z
+  for (let bounce = 0; bounce < 3; bounce++) {
+    const height = Math.max(0, z - BALL_RADIUS)
+    const dt = (vz + Math.sqrt(Math.max(0, vz * vz + 2 * GRAVITY * height))) / GRAVITY
+    arcs.push({ t0: t, t1: t + dt, x, y, z, vx, vy, vz })
+    t += dt
+    x += vx * dt
+    y += vy * dt
+    z = BALL_RADIUS
+    const impactVz = vz - GRAVITY * dt
+    vz = -impactVz * DIRT_RESTITUTION
+    vx *= BOUNCE_HORIZONTAL_SCALE
+    vy *= BOUNCE_HORIZONTAL_SCALE
+    if (vz < 0.35) break
+  }
+
+  const speed = Math.hypot(vx, vy)
+  const rollDur = speed > 1e-4 ? speed / ROLL_DECEL : 0
+  const dirX = speed > 1e-4 ? vx / speed : 0
+  const dirY = speed > 1e-4 ? vy / speed : 0
+  const roll = { t0: t, t1: t + rollDur, x, y, speed, dirX, dirY }
+  const restDist = 0.5 * speed * rollDur
+  const rest = new V(x + dirX * restDist, y + dirY * restDist, BALL_RADIUS)
+  return { at, origin, arcs, roll, rest }
+}
+
 // Build a pure, seek-safe post-impact ball plan for a hit batter.
 // Returns `{ recorded: true, at, end }` when the replay already contains a
 // post-impact path, or a ballistic glance/drop + bounce + roll plan otherwise.
@@ -98,41 +130,14 @@ export function hbpBallPlan(play, actor, ballEnd = Infinity) {
       : zone === 'mid'
         ? [-boxSide * 1.6, -2.8, 0.7]
         : [-boxSide * 2.1, -3.4, 1.3]
-  let vx = baseVel[0] * speedScale
-  let vy = baseVel[1] * speedScale
-  let vz = baseVel[2] * speedScale
+  const vx = baseVel[0] * speedScale
+  const vy = baseVel[1] * speedScale
+  const vz = baseVel[2] * speedScale
 
-  const arcs = []
-  let t = at
-  let x = origin.x
-  let y = origin.y
-  let z = origin.z
-  for (let bounce = 0; bounce < 3; bounce++) {
-    const height = Math.max(0, z - BALL_RADIUS)
-    const dt = (vz + Math.sqrt(Math.max(0, vz * vz + 2 * GRAVITY * height))) / GRAVITY
-    arcs.push({ t0: t, t1: t + dt, x, y, z, vx, vy, vz })
-    t += dt
-    x += vx * dt
-    y += vy * dt
-    z = BALL_RADIUS
-    const impactVz = vz - GRAVITY * dt
-    vz = -impactVz * DIRT_RESTITUTION
-    vx *= BOUNCE_HORIZONTAL_SCALE
-    vy *= BOUNCE_HORIZONTAL_SCALE
-    if (vz < 0.35) break
-  }
-
-  const speed = Math.hypot(vx, vy)
-  const rollDur = speed > 1e-4 ? speed / ROLL_DECEL : 0
-  const dirX = speed > 1e-4 ? vx / speed : 0
-  const dirY = speed > 1e-4 ? vy / speed : 0
-  const roll = { t0: t, t1: t + rollDur, x, y, speed, dirX, dirY }
-  const restDist = 0.5 * speed * rollDur
-  const rest = new V(x + dirX * restDist, y + dirY * restDist, BALL_RADIUS)
-  return { recorded: false, at, zone, origin, arcs, roll, rest }
+  return { recorded: false, zone, ...looseBall(origin, [vx, vy, vz], at) }
 }
 
-// Sample a synthesized HBP deflection plan at replay time `t`.
+// Sample a synthesized deflection plan at replay time `t`.
 export function hbpBallAt(plan, t) {
   if (!plan || plan.recorded) return null
   if (t <= plan.at) return plan.origin.clone()

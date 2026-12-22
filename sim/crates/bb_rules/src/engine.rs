@@ -1682,6 +1682,7 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         r.overrun = Overrun::Ended;
     }
     let mut cleared_missed = false;
+    let mut satisfied_force = false;
     if base > r.last_base {
         // Record any skipped bases for appeal liability while letting play proceed (§5.6).
         for skipped in (r.last_base + 1)..base {
@@ -1689,6 +1690,7 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
                 r.missed_bases |= 1 << skipped;
             }
         }
+        satisfied_force = r.forced_to.is_some_and(|b| r.at < b && base >= b);
         r.last_base = base;
         r.at = base;
         r.on_base = Some(base);
@@ -1726,7 +1728,7 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         r.on_base = Some(base);
     }
     judge_touch_passes(st, t, agent, base, ev);
-    if cleared_missed {
+    if cleared_missed || satisfied_force {
         try_walk_off(st, ev);
     }
 }
@@ -1962,4 +1964,170 @@ fn play_timeout(st: &mut RulesState, _t: f64, ev: &mut Vec<Event>) {
     }
     let lp2 = lp.clone();
     close_play(st, &lp2, ev);
+}
+
+#[cfg(test)]
+mod walk_off_tests {
+    use super::*;
+    use crate::state::{Half, Input, Status};
+
+    fn walk_off_state(outs: u8, bases: [Option<AgentId>; 3]) -> RulesState {
+        let mut st = RulesState::default_fixture();
+        st.inning = 9;
+        st.half = Half::Bottom;
+        st.outs = outs;
+        st.runs_by_inning = [vec![3], vec![3]];
+        st.bases = bases;
+        st.next_up[1] = 3; // H.4 (slot 4)
+        st.batter = 0x104;
+        st.status = Status::InProgress;
+        st
+    }
+
+    fn hit_fair_single(st: &mut RulesState) {
+        step(st, &Input::PitchDelivered { t: 0.0 });
+        step(st, &Input::BatContact { t: 0.42 });
+        step(
+            st,
+            &Input::BallTouched {
+                t: 1.4,
+                what: Touch::Ground { x: 15.0, y: 58.0 },
+            },
+        );
+    }
+
+    #[test]
+    fn bases_loaded_one_out_walk_off_waits_for_last_forced_runner_then_ends_immediately() {
+        let mut st = walk_off_state(1, [Some(0x101), Some(0x102), Some(0x103)]);
+        hit_fair_single(&mut st);
+        // Winning runner touches home while forces at 1st, 2nd, and 3rd remain open.
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 2.3,
+                agent: 0x103,
+                base: 4,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(st.status, Status::InProgress);
+        assert!(!ev.iter().any(|e| matches!(e, Event::GameEnded { .. })));
+
+        // Batter touches 1st (still open forces at 2nd and 3rd).
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.1,
+                agent: 0x104,
+                base: 1,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(st.status, Status::InProgress);
+        assert!(!ev.iter().any(|e| matches!(e, Event::GameEnded { .. })));
+
+        // Runner from 1st touches 2nd (still open force at 3rd).
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.4,
+                agent: 0x101,
+                base: 2,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(st.status, Status::InProgress);
+        assert!(!ev.iter().any(|e| matches!(e, Event::GameEnded { .. })));
+
+        // Runner from 2nd touches 3rd: last open force cleared -> game ends at once.
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.8,
+                agent: 0x102,
+                base: 3,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(st.status, Status::Final);
+        assert!(ev.iter().any(|e| matches!(
+            e,
+            Event::GameEnded {
+                away: 3,
+                home: 4,
+                walk_off: true,
+                innings: 9,
+            }
+        )));
+    }
+
+    #[test]
+    fn forced_runner_skipping_a_base_still_holds_walk_off_until_corrected() {
+        let mut st = walk_off_state(1, [Some(0x101), Some(0x102), Some(0x103)]);
+        hit_fair_single(&mut st);
+        step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 2.3,
+                agent: 0x103,
+                base: 4,
+                holding_ball: false,
+            },
+        );
+        // Batter reaches 1st; runner from 2nd reaches 3rd; runner from 1st skips 2nd and touches 3rd.
+        step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.0,
+                agent: 0x104,
+                base: 1,
+                holding_ball: false,
+            },
+        );
+        step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.3,
+                agent: 0x102,
+                base: 3,
+                holding_ball: false,
+            },
+        );
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 3.6,
+                agent: 0x101,
+                base: 3,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(
+            st.status,
+            Status::InProgress,
+            "walk-off must wait while runner 0x101 still owes missed 2nd base"
+        );
+        assert!(!ev.iter().any(|e| matches!(e, Event::GameEnded { .. })));
+
+        // Returning to touch 2nd clears the missed base and ends the game immediately.
+        let ev = step(
+            &mut st,
+            &Input::BaseTouched {
+                t: 4.1,
+                agent: 0x101,
+                base: 2,
+                holding_ball: false,
+            },
+        );
+        assert_eq!(st.status, Status::Final);
+        assert!(ev.iter().any(|e| matches!(
+            e,
+            Event::GameEnded {
+                away: 3,
+                home: 4,
+                walk_off: true,
+                innings: 9,
+            }
+        )));
+    }
 }

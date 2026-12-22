@@ -30,6 +30,7 @@ import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { setupStart } from './swing.js'
 import { fieldingEvents, missedDives } from './events.js'
+import { catcherDown, receivePitch } from './catcher.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
@@ -391,7 +392,16 @@ function playPose(play, actor, t, contact, event, base) {
     glove.turn = grip.turn * glove.weight
     glove.deviation = grip.deviation * glove.weight
   }
+  if (actor.fielding && (actor.id & 127) === 2) {
+    const settle = catcherFeet(play, actor, t)
+    receivePitch(pose, play, actor, event, t, contact, profile(actor), settle)
+  }
   return pose
+}
+
+function catcherFeet(play, actor, t) {
+  const seed = (actor.playerId ?? actor.id) + 7.31 * (play.index ?? 0)
+  return [-1, 1].map((side) => catcherSettle(seed, side, t, play.deliveryStart ?? setupStart))
 }
 
 // Some plays cut to the next pitch at a steady jog. Give gait's
@@ -454,7 +464,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
   // A routine pitch ends in the crouch. Only rise to field a live ball.
-  const catcher = role !== 2 ? 0 : event?.receive ? 1 : 1 - ease(t, contact + 0.065, contact + 0.51)
+  const catcher = catcherDown(play, actor, event, t, contact)
   // A deeper squat goes with a wider base and a lower throwing slot.
   // Keep the style tied to the player even when he changes teams.
   const squat = role === 2 ? ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2 : 0
@@ -962,11 +972,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? ballLook
     : lerp(lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6)), -0.05, check)
 
-  const settleSeed = (actor.playerId ?? actor.id) + 7.31 * (play.index ?? 0)
   const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
-  const settle = [-1, 1].map((side) =>
-    role === 2 ? catcherSettle(settleSeed, side, t, play.deliveryStart ?? setupStart) : still,
-  )
+  const settle = role === 2 ? catcherFeet(play, actor, t) : [still, still]
   function legPose(side, step) {
     const own = settle[side > 0 ? 1 : 0]
     const glove = side !== throwingSide

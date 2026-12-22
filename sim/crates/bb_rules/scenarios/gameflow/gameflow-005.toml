@@ -1,6 +1,6 @@
 id = "gameflow-005"
 title = "Walk-off walk with the bases loaded in the bottom of the 9th"
-rules = ["OBR 7.01(g)"]
+rules = ["OBR 7.01(e)(3)"]
 milestone = "M4"
 tags = ["gameflow", "walk-off"]
 [initial]
