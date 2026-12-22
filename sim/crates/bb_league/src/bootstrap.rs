@@ -12,6 +12,7 @@ use crate::generate::{GenConfig, generate};
 use crate::names::NameSet;
 use crate::player::{Blueprint, Enc, Player, PlayerId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
+use crate::scout::{FogConfig, Lens, PUBLIC, startup_exposure};
 use crate::stream::{Seeds, rng, shuffle};
 use crate::value::ValueModel;
 use bb_math::Purpose;
@@ -244,75 +245,201 @@ pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, g
     (pool, next_id, left_by_year)
 }
 
-/// The automatic snake draft (§5.6 item 4): `rounds` rounds, the order reversing each round.
-/// Each pick is the best Value available at a role the club still needs (`shape`). If no
-/// player of a needed role is left, the club takes the best left of the same kind (pitcher or
-/// hitter), then the best left of any kind: there is no position eligibility (§3.1), so a
-/// starter can fill a reliever's place. `candidates` is (player, role, Value over his role's
-/// replacement level).
-pub fn snake_draft(order: &[u16], candidates: &[(PlayerId, Role, f64)], shape: &[u8; ROLE_COUNT]) -> (Vec<Vec<Pick>>, Vec<PlayerId>) {
+/// The automatic snake draft when every club shares one board: `rounds` rounds, the order
+/// reversing each round. Each pick is the best Value available at a role the club still needs
+/// (`shape`). If no player of a needed role is left, the club takes the best left of the same
+/// kind (pitcher or hitter), then the best left of any kind: there is no position eligibility
+/// (§3.1), so a starter can fill a reliever's place. `candidates` is (player, role, Value over
+/// his role's replacement level).
+pub fn snake_draft(
+    order: &[u16],
+    candidates: &[(PlayerId, Role, f64)],
+    shape: &[u8; ROLE_COUNT],
+) -> (Vec<Vec<Pick>>, Vec<PlayerId>) {
+    let boards: Vec<Vec<(PlayerId, Role, f64)>> =
+        (0..order.len()).map(|_| candidates.to_vec()).collect();
+    snake_draft_by_club(order, &boards, candidates, shape)
+}
+
+/// The automatic snake draft when each club ranks players on its own scouting board (§5.6
+/// item 4, §8). `boards` is indexed by club id and `public` orders the leftover free agents,
+/// best first. When every board and `public` agree, the picks match [`snake_draft`] exactly.
+pub fn snake_draft_by_club(
+    order: &[u16],
+    boards: &[Vec<(PlayerId, Role, f64)>],
+    public: &[(PlayerId, Role, f64)],
+    shape: &[u8; ROLE_COUNT],
+) -> (Vec<Vec<Pick>>, Vec<PlayerId>) {
     let teams = order.len();
     let rounds: u32 = shape.iter().map(|x| *x as u32).sum();
-    let mut queues: Vec<VecDeque<(PlayerId, f64)>> = vec![VecDeque::new(); ROLE_COUNT];
-    let mut sorted = candidates.to_vec();
-    sorted.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
-    for (id, role, v) in &sorted {
-        queues[role.index()].push_back((*id, *v));
+    let mut queues: Vec<Vec<VecDeque<(PlayerId, f64)>>> = Vec::with_capacity(boards.len());
+    for board in boards {
+        let mut by_role: Vec<Vec<(PlayerId, f64)>> = vec![Vec::new(); ROLE_COUNT];
+        for &(id, role, v) in board {
+            by_role[role.index()].push((id, v));
+        }
+        for q in &mut by_role {
+            q.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        }
+        queues.push(by_role.into_iter().map(VecDeque::from).collect());
     }
-    let mut need: Vec<[u8; ROLE_COUNT]> = vec![*shape; teams];
-    let mut clubs: Vec<Vec<Pick>> = vec![Vec::new(); teams];
+    let mut taken: std::collections::BTreeSet<PlayerId> = std::collections::BTreeSet::new();
+    let mut need: Vec<[u8; ROLE_COUNT]> = vec![*shape; boards.len()];
+    let mut clubs: Vec<Vec<Pick>> = vec![Vec::new(); boards.len()];
     let mut overall = 0u32;
     for round in 0..rounds {
         for k in 0..teams {
             let club = order[if round % 2 == 0 { k } else { teams - 1 - k }] as usize;
             overall += 1;
-            // The role slot to fill and the queue to take from.
-            let best_of = |roles: &mut dyn Iterator<Item = Role>, queues: &Vec<VecDeque<(PlayerId, f64)>>| -> Option<Role> {
+            let best_of = |roles: &mut dyn Iterator<Item = Role>,
+                           club_queues: &mut [VecDeque<(PlayerId, f64)>],
+                           taken: &std::collections::BTreeSet<PlayerId>|
+             -> Option<(Role, PlayerId)> {
                 let mut best: Option<(Role, PlayerId, f64)> = None;
                 for r in roles {
-                    if let Some(&(id, v)) = queues[r.index()].front()
+                    let q = &mut club_queues[r.index()];
+                    while q.front().is_some_and(|(id, _)| taken.contains(id)) {
+                        q.pop_front();
+                    }
+                    if let Some(&(id, v)) = q.front()
                         && best.is_none_or(|(_, bid, bv)| v > bv || (v == bv && id < bid))
                     {
                         best = Some((r, id, v));
                     }
                 }
-                best.map(|b| b.0)
+                best.map(|(r, id, _)| (r, id))
             };
             let needed: Vec<Role> = Role::ALL.iter().copied().filter(|r| need[club][r.index()] > 0).collect();
             if needed.is_empty() {
                 continue;
             }
-            let (slot, from) = if let Some(r) = best_of(&mut needed.iter().copied(), &queues) {
-                (r, r)
-            } else {
-                // The best of the same kind for the club's most-needed open slot, then anyone.
-                let slot = *needed.iter().max_by_key(|r| (need[club][r.index()], core::cmp::Reverse(r.index()))).expect("a need");
-                let same_kind = best_of(&mut Role::ALL.iter().copied().filter(|r| r.is_pitcher() == slot.is_pitcher()), &queues);
-                match same_kind.or_else(|| best_of(&mut Role::ALL.iter().copied(), &queues)) {
-                    Some(from) => (slot, from),
-                    None => continue, // nobody is left at all
-                }
-            };
-            let (player, _) = queues[from.index()].pop_front().expect("a head");
+            let club_queues = &mut queues[club];
+            let (slot, player) =
+                if let Some((r, id)) = best_of(&mut needed.iter().copied(), club_queues, &taken) {
+                    (r, id)
+                } else {
+                    // The best of the same kind for the club's most-needed open slot, then anyone.
+                    let slot = *needed
+                        .iter()
+                        .max_by_key(|r| (need[club][r.index()], core::cmp::Reverse(r.index())))
+                        .expect("a need");
+                    let same_kind = best_of(
+                        &mut Role::ALL
+                            .iter()
+                            .copied()
+                            .filter(|r| r.is_pitcher() == slot.is_pitcher()),
+                        club_queues,
+                        &taken,
+                    );
+                    match same_kind
+                        .or_else(|| best_of(&mut Role::ALL.iter().copied(), club_queues, &taken))
+                    {
+                        Some((_, id)) => (slot, id),
+                        None => continue, // nobody is left at all
+                    }
+                };
+            taken.insert(player);
             need[club][slot.index()] -= 1;
             clubs[club].push(Pick { player, slot, overall });
         }
     }
-    let mut left: Vec<(PlayerId, f64)> = queues.into_iter().flatten().collect();
+    let mut left: Vec<(PlayerId, f64)> = public
+        .iter()
+        .filter(|(id, _, _)| !taken.contains(id))
+        .map(|&(id, _, v)| (id, v))
+        .collect();
     left.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     (clubs, left.into_iter().map(|x| x.0).collect())
 }
 
-/// The whole startup (§5.6): the history, then the snake draft of `teams` clubs in an order
-/// drawn from the `Bootstrap` stream (subject 0, facet 0).
-pub fn startup(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, generator: &GenConfig, dev: &DevConfig, model: &ValueModel) -> Startup {
-    let (people, next_player_id, left_by_year) = history(seeds, teams, first_season, cfg, generator, dev, model);
+/// The whole startup (§5.6) using true ratings for the snake draft (fog off).
+pub fn startup(
+    seeds: &Seeds,
+    teams: u16,
+    first_season: i32,
+    cfg: &BootConfig,
+    generator: &GenConfig,
+    dev: &DevConfig,
+    model: &ValueModel,
+) -> Startup {
+    startup_with_fog(
+        seeds,
+        teams,
+        first_season,
+        cfg,
+        generator,
+        dev,
+        model,
+        FogConfig::off(),
+    )
+}
+
+/// The whole startup (§5.6): the virtual history on truth, then the snake draft of `teams`
+/// clubs in an order drawn from the `Bootstrap` stream (subject 0, facet 0). When `fog.on` is
+/// true, each club drafts from its own scouting view (with pre-club exposure from
+/// [`startup_exposure`] and public replacement levels); leftover free agents are ordered by
+/// the public view. With fog off this matches [`startup`] identically.
+#[allow(clippy::too_many_arguments)]
+pub fn startup_with_fog(
+    seeds: &Seeds,
+    teams: u16,
+    first_season: i32,
+    cfg: &BootConfig,
+    generator: &GenConfig,
+    dev: &DevConfig,
+    model: &ValueModel,
+    fog: FogConfig,
+) -> Startup {
+    let (people, next_player_id, left_by_year) =
+        history(seeds, teams, first_season, cfg, generator, dev, model);
     let mut draft_order: Vec<u16> = (0..teams).collect();
     shuffle(&mut rng(seeds.stream(), Purpose::Bootstrap, 0, 0, 0), &mut draft_order);
-    // Clubs compare players of different roles by Value over the role's replacement level.
-    let repl = replacement_levels(people.values(), teams, model);
-    let candidates: Vec<(PlayerId, Role, f64)> = people.values().map(|p| (p.player.id, p.player.role, p.value(model) - repl[p.player.role.index()])).collect();
-    let (clubs, free_agents) = snake_draft(&draft_order, &candidates, &CLUB_SHAPE);
+    // Before clubs exist, nobody is owned by any club; each survivor has one farm season of
+    // exposure per season since his draft class (build rule [C], league-spec §12.1 B7).
+    let exposure = startup_exposure(&people, &[], first_season);
+    let lens = Lens::new(&people, &[], exposure, seeds.stream(), fog, first_season);
+    let public_raw: Vec<(PlayerId, Role, f64)> = people
+        .values()
+        .map(|p| {
+            (
+                p.player.id,
+                p.player.role,
+                lens.view(PUBLIC, p.player.id).value(model),
+            )
+        })
+        .collect();
+    let mut by_role: [Vec<f64>; ROLE_COUNT] = Default::default();
+    for &(_, role, v) in &public_raw {
+        by_role[role.index()].push(v);
+    }
+    let repl: [f64; ROLE_COUNT] = core::array::from_fn(|r| {
+        let v = &mut by_role[r];
+        v.sort_by(|a, b| b.total_cmp(a));
+        let n = CLUB_SHAPE[r] as usize * teams as usize;
+        v.get(n.saturating_sub(1))
+            .or(v.last())
+            .copied()
+            .unwrap_or(0.0)
+    });
+    let public: Vec<(PlayerId, Role, f64)> = public_raw
+        .into_iter()
+        .map(|(id, role, v)| (id, role, v - repl[role.index()]))
+        .collect();
+    let boards: Vec<Vec<(PlayerId, Role, f64)>> = (0..teams)
+        .map(|t| {
+            people
+                .values()
+                .map(|p| {
+                    (
+                        p.player.id,
+                        p.player.role,
+                        lens.view(t, p.player.id).value(model) - repl[p.player.role.index()],
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    let (clubs, free_agents) = snake_draft_by_club(&draft_order, &boards, &public, &CLUB_SHAPE);
     Startup { first_season, people, next_player_id, draft_order, clubs, free_agents, left_by_year }
 }
 
@@ -396,5 +523,136 @@ mod tests {
         let (lo, hi) = (totals.iter().cloned().fold(f64::MAX, f64::min), totals.iter().cloned().fold(f64::MIN, f64::max));
         let spread = (hi - lo) / 46.0;
         assert!(spread < 1.5, "club totals differ by {spread:.2} runs a player");
+    }
+
+    #[test]
+    fn startup_draft_uses_each_clubs_scouting_view_and_matches_truth_with_fog_off() {
+        let seeds = Seeds::new(5);
+        let teams = 6;
+        let (cfg, generator, dev, model) = (
+            BootConfig::for_teams(teams),
+            GenConfig::default(),
+            DevConfig::default(),
+            ValueModel::first(),
+        );
+        let truth = startup(&seeds, teams, 1, &cfg, &generator, &dev, &model);
+        let off = startup_with_fog(
+            &seeds,
+            teams,
+            1,
+            &cfg,
+            &generator,
+            &dev,
+            &model,
+            FogConfig::off(),
+        );
+        let zero = startup_with_fog(
+            &seeds,
+            teams,
+            1,
+            &cfg,
+            &generator,
+            &dev,
+            &model,
+            FogConfig::default().scaled(0.0),
+        );
+        assert_eq!(truth.digest(), off.digest());
+        assert_eq!(truth.digest(), zero.digest());
+
+        let foggy = startup_with_fog(
+            &seeds,
+            teams,
+            1,
+            &cfg,
+            &generator,
+            &dev,
+            &model,
+            FogConfig::default(),
+        );
+        assert_eq!(foggy.people, truth.people);
+        assert_eq!(foggy.draft_order, truth.draft_order);
+        assert_ne!(
+            foggy.clubs, truth.clubs,
+            "scouting fog did not change any startup draft pick"
+        );
+        // Every club stays whole and unique under fog, and picks match its own board.
+        let mut seen = std::collections::BTreeSet::new();
+        for c in &foggy.clubs {
+            assert_eq!(c.len(), 46);
+            let mut count = [0u8; ROLE_COUNT];
+            for p in c {
+                assert!(seen.insert(p.player));
+                count[p.slot.index()] += 1;
+            }
+            assert_eq!(count, CLUB_SHAPE);
+        }
+        assert!(foggy.free_agents.iter().all(|id| seen.insert(*id)));
+        assert_eq!(seen.len(), foggy.people.len());
+
+        // Verify the first pick of the draft is the club's own top-ranked player, not necessarily
+        // truth's or another club's.
+        let lens = Lens::new(
+            &foggy.people,
+            &[],
+            startup_exposure(&foggy.people, &[], 1),
+            seeds.stream(),
+            FogConfig::default(),
+            1,
+        );
+        let mut by_role: [Vec<f64>; ROLE_COUNT] = Default::default();
+        for p in foggy.people.values() {
+            by_role[p.player.role.index()].push(lens.view(PUBLIC, p.player.id).value(&model));
+        }
+        let repl: [f64; ROLE_COUNT] = core::array::from_fn(|r| {
+            let v = &mut by_role[r];
+            v.sort_by(|a, b| b.total_cmp(a));
+            v.get(CLUB_SHAPE[r] as usize * teams as usize - 1)
+                .or(v.last())
+                .copied()
+                .unwrap_or(0.0)
+        });
+        let first_club = foggy.draft_order[0];
+        let want_first = foggy
+            .people
+            .values()
+            .max_by(|a, b| {
+                let sa =
+                    lens.view(first_club, a.player.id).value(&model) - repl[a.player.role.index()];
+                let sb =
+                    lens.view(first_club, b.player.id).value(&model) - repl[b.player.role.index()];
+                sa.total_cmp(&sb).then(b.player.id.cmp(&a.player.id))
+            })
+            .unwrap()
+            .player
+            .id;
+        assert_eq!(foggy.clubs[first_club as usize][0].player, want_first);
+        let truth_first = truth.clubs[first_club as usize][0].player;
+        let _ = truth_first;
+
+        // Synthetic test: disagreeing club boards each pick their own top player, and leftovers
+        // follow the public order.
+        let mut shape = [0u8; ROLE_COUNT];
+        shape[Role::CF.index()] = 1;
+        let boards = [
+            vec![
+                (10, Role::CF, 1.0),
+                (20, Role::CF, 9.0),
+                (30, Role::CF, 5.0),
+            ],
+            vec![
+                (10, Role::CF, 9.0),
+                (20, Role::CF, 1.0),
+                (30, Role::CF, 8.0),
+            ],
+        ];
+        let public = vec![
+            (10, Role::CF, 2.0),
+            (20, Role::CF, 1.0),
+            (30, Role::CF, 10.0),
+        ];
+        let (clubs, fa) = snake_draft_by_club(&[0, 1], &boards, &public, &shape);
+        assert_eq!(clubs[0][0].player, 20);
+        assert_eq!(clubs[1][0].player, 10);
+        assert_eq!(fa, vec![30]);
     }
 }

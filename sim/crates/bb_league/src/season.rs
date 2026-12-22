@@ -14,11 +14,11 @@
 //! Not here yet: the 26-man roster, substitutions, rest and load (PLAN M6; league-spec
 //! §10.2 item 2), parks, and saving (B2).
 
-use crate::bootstrap::{BootConfig, Person, startup};
+use crate::bootstrap::{BootConfig, Person, startup_with_fog};
 use crate::develop::DevConfig;
 use crate::generate::GenConfig;
 use crate::farm::Farm;
-use crate::lineup::{Lineup, auto_active, auto_lineup_of};
+use crate::lineup::{Lineup, auto_active_seen, auto_lineup_seen};
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::par_map;
 use crate::schedule::{FARM_N, PLAYOFF_N, REGULAR_N_MAX, Schedule, ScheduleError, full_season, game_id, is_farm, small_season};
@@ -485,16 +485,90 @@ impl League {
         } else {
             (small_teams(clubs), small_season(clubs, games, &seeds, season)?)
         };
-        let s = startup(&seeds, clubs, season, &BootConfig::for_teams(clubs), &GenConfig::default(), &DevConfig::default(), &model);
-        let club_ids: Vec<Vec<PlayerId>> = s.clubs.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
-        let lineups: Vec<Lineup> = club_ids.iter().map(|c| auto_lineup_of(&s.people, c, &model).expect("a startup club has a lineup")).collect();
-        let active: Vec<Vec<PlayerId>> = club_ids.iter().zip(&lineups).map(|(c, l)| auto_active(&s.people, c, l, &model, season)).collect();
+        let s = startup_with_fog(
+            &seeds,
+            clubs,
+            season,
+            &BootConfig::for_teams(clubs),
+            &GenConfig::default(),
+            &DevConfig::default(),
+            &model,
+            fog,
+        );
+        let club_ids: Vec<Vec<PlayerId>> = s
+            .clubs
+            .iter()
+            .map(|c| c.iter().map(|p| p.player).collect())
+            .collect();
+        // Before opening-day active rosters exist, each club scouts its drafted players with
+        // pre-club exposure (one farm season per year since draft class) and 40% own sharpness.
+        let pre_exposure = crate::scout::startup_exposure(&s.people, &[], season);
+        let pre_lens = crate::scout::Lens::new(
+            &s.people,
+            &club_ids,
+            pre_exposure,
+            seeds.stream(),
+            fog,
+            season,
+        );
+        let pre_lineups: Vec<Lineup> = club_ids
+            .iter()
+            .enumerate()
+            .map(|(t, c)| {
+                auto_lineup_seen(&pre_lens, t as TeamId, c, &model)
+                    .expect("a startup club has a lineup")
+            })
+            .collect();
+        let active: Vec<Vec<PlayerId>> = club_ids
+            .iter()
+            .zip(&pre_lineups)
+            .enumerate()
+            .map(|(t, (c, l))| auto_active_seen(&pre_lens, t as TeamId, c, l, &model, season))
+            .collect();
         let n = clubs as usize;
-        let farm = Farm::new(&seeds, season, schedule.days, crate::farm::farm_lineups(&s.people, &club_ids, &active, &model).expect("a startup club has a farm side"))?;
-        let money = crate::money::MoneyConfig::default();
         let exposure = crate::scout::startup_exposure(&s.people, &active, season);
-        let books = crate::money::startup_books(&seeds, &crate::scout::Lens::new(&s.people, &club_ids, exposure.clone(), seeds.stream(), fog, season), &club_ids, &active, season, &model, &money);
-        let gms = crate::gm::personalities(seeds.stream(), clubs).into_iter().map(|personality| crate::gm::Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
+        // Set opening-day big-league and farm lineups from the same lens `League::lens()` exposes
+        // on day 0, so later split re-rankings without splits never reshuffle the starting order.
+        let opening_lens = crate::scout::Lens::new(
+            &s.people,
+            &club_ids,
+            exposure.clone(),
+            seeds.stream(),
+            fog,
+            season,
+        );
+        let lineups: Vec<Lineup> = active
+            .iter()
+            .enumerate()
+            .map(|(t, a)| {
+                auto_lineup_seen(&opening_lens, t as TeamId, a, &model)
+                    .expect("an active roster has a lineup")
+            })
+            .collect();
+        let farm = Farm::new(
+            &seeds,
+            season,
+            schedule.days,
+            crate::farm::farm_lineups_seen(&opening_lens, &club_ids, &active, &model)
+                .expect("a startup club has a farm side"),
+        )?;
+        let money = crate::money::MoneyConfig::default();
+        let books = crate::money::startup_books(
+            &seeds,
+            &opening_lens,
+            &club_ids,
+            &active,
+            season,
+            &model,
+            &money,
+        );
+        let gms = crate::gm::personalities(seeds.stream(), clubs)
+            .into_iter()
+            .map(|personality| crate::gm::Gm {
+                personality,
+                mode: crate::gm::Mode::Balanced,
+            })
+            .collect();
         Ok(League {
             offices: BTreeMap::new(),
             fog,
@@ -1346,11 +1420,43 @@ mod tests {
         for id in a.stats.bat.keys() {
             assert!(!a.people[id].player.role.is_pitcher());
         }
-        // Each club used its starters in turn.
+        // Each club used its starters in turn (allowing for a trade or a short-rest skip when a
+        // starter relieved as an emergency spare in an earlier game).
         for c in 0..4 {
-            let starts: Vec<PlayerId> = regular.iter().filter_map(|g| if g.away as usize == c { Some(g.starters[0]) } else if g.home as usize == c { Some(g.starters[1]) } else { None }).collect();
-            assert_eq!(starts[0], starts[5]);
-            assert_eq!(starts[..5].iter().collect::<std::collections::BTreeSet<_>>().len(), 5);
+            let club_games: Vec<&GameRecord> = regular
+                .iter()
+                .copied()
+                .filter(|g| g.away as usize == c || g.home as usize == c)
+                .collect();
+            let starts: Vec<PlayerId> = club_games
+                .iter()
+                .map(|g| {
+                    if g.away as usize == c {
+                        g.starters[0]
+                    } else {
+                        g.starters[1]
+                    }
+                })
+                .collect();
+            let traded = a
+                .trades
+                .iter()
+                .any(|t| t.offer.a as usize == c || t.offer.b as usize == c);
+            let game6_day = club_games[5].day;
+            let short_rest = a.arms.get(&starts[0]).is_some_and(|outs| {
+                outs.iter()
+                    .any(|o| o.day < game6_day && game6_day - o.day < MIN_STARTER_GAP)
+            });
+            if !traded && !short_rest {
+                assert_eq!(starts[0], starts[5]);
+                assert_eq!(
+                    starts[..5]
+                        .iter()
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len(),
+                    5
+                );
+            }
         }
         // Playoffs: the best four, two best-of-five series, a best-of-seven final, a champion.
         let p = a.playoffs.as_ref().unwrap();
@@ -1464,30 +1570,122 @@ mod tests {
     /// (review finding 6). Off days start nobody's clock, and the playoffs count.
     #[test]
     fn a_rookie_clock_starts_on_a_game_day_of_his_club_and_in_the_playoffs() {
-        let club_of = |l: &League, id: PlayerId| l.clubs.iter().position(|c| c.contains(&id)).unwrap() as TeamId;
+        let find_rookie_swap = |l: &League| {
+            for c in 0..l.clubs.len() {
+                let club = c as TeamId;
+                for up in l.farm_players(club) {
+                    if l.books.contracts.get(&up).is_some_and(|k| k.unclocked()) {
+                        let pitcher = l.people[&up].player.role.is_pitcher();
+                        if let Some(&down) = l.active[c]
+                            .iter()
+                            .find(|id| l.people[id].player.role.is_pitcher() == pitcher)
+                        {
+                            return (club, up, down);
+                        }
+                    }
+                }
+            }
+            panic!("expected at least one unclocked rookie on a farm roster");
+        };
         // (1, 2, 12): promoted after day 9, the next days include an off day of his club.
         let mut l = League::new(1, 2, 12).unwrap();
         for _ in 0..9 {
             assert!(l.play_day(1).unwrap());
         }
-        let c = club_of(&l, 705);
-        assert!(l.books.contracts[&705].unclocked());
-        l.swap_levels(c, 705, 415).unwrap();
-        while l.books.contracts[&705].unclocked() {
+        let (c, rookie, down) = find_rookie_swap(&l);
+        assert!(l.books.contracts[&rookie].unclocked());
+        l.swap_levels(c, rookie, down).unwrap();
+        while l.books.contracts[&rookie].unclocked() {
             let day = l.day + 1;
             assert!(l.play_day(1).unwrap(), "his clock never started");
-            let plays = l.schedule.games_on(day).iter().any(|g| g.home == c || g.away == c);
-            assert_eq!(!l.books.contracts[&705].unclocked(), plays, "day {day}: the clock started on a day his club had no game");
+            let plays = l
+                .schedule
+                .games_on(day)
+                .iter()
+                .any(|g| g.home == c || g.away == c);
+            assert_eq!(
+                !l.books.contracts[&rookie].unclocked(),
+                plays,
+                "day {day}: the clock started on a day his club had no game"
+            );
         }
-        assert_eq!(l.books.contracts[&705].clock_start, Some(1));
+        assert_eq!(l.books.contracts[&rookie].clock_start, Some(1));
         // (1, 2, 1): promoted after the only regular game, his debut is a playoff game.
         let mut l = League::new(1, 2, 1).unwrap();
         assert!(l.play_day(1).unwrap());
-        let c = club_of(&l, 705);
-        l.swap_levels(c, 705, 415).unwrap();
-        assert!(l.books.contracts[&705].unclocked());
+        let (c, rookie, down) = find_rookie_swap(&l);
+        l.swap_levels(c, rookie, down).unwrap();
+        assert!(l.books.contracts[&rookie].unclocked());
         l.play_playoffs(1).unwrap();
         assert!(l.games.iter().any(|g| g.playoff));
-        assert!(!l.books.contracts[&705].unclocked(), "a playoff game was no debut");
+        assert!(
+            !l.books.contracts[&rookie].unclocked(),
+            "a playoff game was no debut"
+        );
+    }
+
+    #[test]
+    fn league_startup_uses_fog_and_difficulty_and_matches_truth_when_off() {
+        use crate::scout::{Difficulty, FogConfig};
+        let off = League::with_fog(5, 6, 6, FogConfig::off()).unwrap();
+        let zero = League::with_fog(5, 6, 6, FogConfig::default().scaled(0.0)).unwrap();
+        let normal = League::new(5, 6, 6).unwrap();
+        let easy = League::with_fog(5, 6, 6, Difficulty::Easy.fog()).unwrap();
+        let hard = League::with_fog(5, 6, 6, Difficulty::Hard.fog()).unwrap();
+
+        let model = ValueModel::first();
+        let s_truth = crate::bootstrap::startup(
+            &Seeds::new(5),
+            6,
+            1,
+            &BootConfig::for_teams(6),
+            &GenConfig::default(),
+            &DevConfig::default(),
+            &model,
+        );
+        let truth_clubs: Vec<Vec<PlayerId>> = s_truth
+            .clubs
+            .iter()
+            .map(|c| c.iter().map(|p| p.player).collect())
+            .collect();
+        let truth_pre: Vec<Lineup> = truth_clubs
+            .iter()
+            .map(|c| crate::lineup::auto_lineup_of(&s_truth.people, c, &model).unwrap())
+            .collect();
+        let truth_active: Vec<Vec<PlayerId>> = truth_clubs
+            .iter()
+            .zip(&truth_pre)
+            .map(|(c, l)| crate::lineup::auto_active(&s_truth.people, c, l, &model, 1))
+            .collect();
+        let truth_lineups: Vec<Lineup> = truth_active
+            .iter()
+            .map(|a| crate::lineup::auto_lineup_of(&s_truth.people, a, &model).unwrap())
+            .collect();
+        assert_eq!(off.clubs, truth_clubs);
+        assert_eq!(off.lineups, truth_lineups);
+        assert_eq!(off.active, truth_active);
+        // Scaled(0.0) has zero uncertainty and matches fog-off rosters, lineups, and active 26s.
+        assert_eq!(zero.clubs, off.clubs);
+        assert_eq!(zero.lineups, off.lineups);
+        assert_eq!(zero.active, off.active);
+
+        // Fog on changes clubs/lineups/active 26 from truth, and different difficulty levels can
+        // produce distinct decisions because their scouting bands differ.
+        assert!(normal.fog.on);
+        assert_ne!(
+            (&normal.clubs, &normal.lineups, &normal.active),
+            (&off.clubs, &off.lineups, &off.active)
+        );
+        assert_ne!(
+            (&easy.clubs, &easy.lineups, &easy.active),
+            (&hard.clubs, &hard.lineups, &hard.active)
+        );
+        for l in [&normal, &easy, &hard] {
+            for t in 0..6 {
+                assert!(l.levels_whole(t));
+                assert_eq!(l.clubs[t as usize].len(), 46);
+                assert!(l.books.payroll(t, &l.clubs[t as usize], 1) <= l.money.cap);
+            }
+        }
     }
 }
