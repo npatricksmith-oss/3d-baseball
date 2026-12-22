@@ -759,10 +759,38 @@ test('Birds-eye view is static, covers the entire field and partial CF bleachers
   t.diagnostic(`verified static Birds-eye framing across ${parksChecked} parks`)
 })
 
+function popupMaxSpanDeg(play, events, park) {
+  const first = events[0]
+  const contact = play.pitch?.contact ?? play.ball.find((k, i) => i > 0 && k[0] === play.ball[i - 1][0])?.[0]
+  if (!first?.caughtInAir || contact == null) return 0
+  const backY = park?.foulWalls?.length
+    ? Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+    : -18.288
+  const camY = backY - 9.0
+  const camZ = 19.8
+  let maxSpan = 0
+  for (let t = contact + 0.25; t < first.at; t += 0.1) {
+    const b = ballAt(play.ball, t)
+    if (b.z < 10) continue
+    const f = poseAt(first.actor.track, t).position
+    const bHoriz = Math.max(1, Math.hypot(b.x, b.y - camY))
+    const fHoriz = Math.max(1, Math.hypot(f.x, f.y - camY))
+    const span = ((Math.atan2(b.z - camZ, bHoriz) - Math.atan2(-camZ, fHoriz)) * 180) / Math.PI
+    if (span > maxSpan) maxSpan = span
+  }
+  return maxSpan
+}
+
 test('Broadcast keeps high flies above the press box below the top edge', () => {
   let checked = 0
+  let popupsSkipped = 0
   for (const { plays, park } of sample) for (const play of plays) {
     const { timing, events } = review(play)
+    // High pop flies that exceed the lens's vertical span stay on the calling fielder (#569).
+    if (popupMaxSpanDeg(play, events, park) > 32) {
+      popupsSkipped++
+      continue
+    }
     for (const [t, xyz] of play.ball) {
       if (xyz[2] <= 20) continue
       const shot = shotAt('broadcast', t, timing, events, play)
@@ -774,6 +802,88 @@ test('Broadcast keeps high flies above the press box below the top edge', () => 
     }
   }
   assert.ok(checked > 0)
+  assert.ok(popupsSkipped > 0)
+})
+
+test('Broadcast focuses on the calling fielder during high fair and foul pop flies (#569)', (ctx) => {
+  let fairPopups = 0
+  let foulPopups = 0
+  let frames = 0
+  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  for (const { plays, park } of pool) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const first = events[0]
+      if (!timing || !first?.caughtInAir) continue
+      if (popupMaxSpanDeg(play, events, park) <= 32) continue
+      if (play.pitch?.fair === false) foulPopups++
+      else fairPopups++
+
+      for (const aspect of [16 / 9, 4 / 3]) {
+        let prev = null
+        let midFrame = null
+        const midTime = (timing.contact + 1.05 + first.at) / 2
+        for (let t = timing.contact + 0.25; t <= first.at; t += 1 / 60) {
+          const shot = shotAt('broadcast', t, timing, events, play)
+          assert.equal(shot.mode, 'broadcast-high', `unexpected cut ${shot.mode} on "${play.summary}"`)
+          const frame = framing(play, t, shot, aspect, events, { base: park.base, park })
+          assert.ok(frame.fov <= HIGH_FOV.max + 1e-9, `fov ${frame.fov.toFixed(1)} exceeded max`)
+          const cam = makeCamera(frame, aspect)
+          if (t >= timing.contact + 1.05) {
+            assert.ok(
+              pitchDegrees(frame) < 0,
+              `tilted up (${pitchDegrees(frame).toFixed(1)} deg) on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+            const pos = poseAt(first.actor.track, t).position
+            const feet = pos.clone().setZ(0).project(cam)
+            const head = pos.clone().setZ(1.85).project(cam)
+            assert.ok(
+              Math.abs(feet.x) < 0.85 && Math.abs(feet.y) < 0.75 && Math.abs(head.y) < 0.75,
+              `caller out of frame on "${play.summary}" (aspect ${aspect.toFixed(2)}, t=${t.toFixed(2)}): feet=${feet.toArray()}, head=${head.toArray()}`,
+            )
+            if (midFrame === null && t >= midTime) midFrame = { t, frame }
+            frames++
+          }
+          if (prev) {
+            assert.ok(
+              prev.quaternion.angleTo(cam.quaternion) < 0.035,
+              `abrupt pan on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+            assert.ok(
+              Math.abs(prev.fov - cam.fov) < 1.5,
+              `abrupt zoom on "${play.summary}" at t=${t.toFixed(2)}`,
+            )
+          }
+          prev = cam
+        }
+        const catchFrame = framing(play, first.at, shotAt('broadcast', first.at, timing, events, play), aspect, events, {
+          base: park.base,
+          park,
+        })
+        const catchCam = makeCamera(catchFrame, aspect)
+        const catchBall = ballAt(play.ball, first.at).project(catchCam)
+        assert.ok(
+          Math.abs(catchBall.x) < 0.9 && Math.abs(catchBall.y) < 0.9,
+          `ball missing at catch on "${play.summary}": ${catchBall.toArray()}`,
+        )
+        if (midFrame) {
+          const rewound = framing(
+            play,
+            midFrame.t,
+            shotAt('broadcast', midFrame.t, timing, events, play),
+            aspect,
+            events,
+            { base: park.base, park },
+          )
+          assert.deepEqual(rewound, midFrame.frame, 'seeking back returned different pop-fly frame')
+        }
+      }
+    }
+  }
+  assert.ok(fairPopups > 0, 'need fair high pop flies')
+  assert.ok(foulPopups > 0, 'need foul high pop flies')
+  assert.ok(frames > 0, 'need high pop-fly frames')
+  ctx.diagnostic(`${fairPopups} fair and ${foulPopups} foul high pop flies, ${frames} frames checked`)
 })
 
 test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {

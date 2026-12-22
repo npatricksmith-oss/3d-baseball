@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #574 · Manage a live practice game between two league clubs and change your pitcher between pitches; Watch in 3D works again for league games.
+- 2026-12-22 · #576 · Broadcast now stays focused on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky.
 - 2026-12-22 · #573 · The camera keeps both outfielders in view on a chase and gives you time to see a home run land before following the batter home.
 - 2026-12-22 · #572 · Club names now fit the score box, which has its own lettering and one fixed size, and a home run hitter's dot turns green only when he scores.
 - 2026-12-22 · #560 · The ball follows the raised mound and reacts to the grass, dirt and warning track where you see them.

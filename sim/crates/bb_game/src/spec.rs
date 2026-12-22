@@ -259,6 +259,7 @@ impl Game {
             mu_ix,
             staffs,
             manage: true,
+            person: [false; 2],
         };
         g.staffs[1].work[0].halves = 1;
         Ok(g)

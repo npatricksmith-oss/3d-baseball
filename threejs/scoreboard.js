@@ -295,7 +295,7 @@ function fitNames(board) {
 
 // `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors } = {}) {
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
@@ -346,7 +346,8 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const totals = history[i + Number(done)]
     previous = { ...totals, state, i, done, teams: [away, home], result: caption(plays[done ? i : i - 1]) }
     const { top, inning, outs, balls, strikes, bases } = state
-    const final = codes && done && i === plays.length - 1
+    // The newest pitch of a live game is its last one only when the game is over.
+    const final = codes && done && i === plays.length - 1 && (!live || !!play.pitch.lineScore?.final)
     const { label } = baseOccupancy(bases)
     // The whole score in words, for screen readers.
     put('.bug-sr-score', `${final ? 'Final' : `${top ? '▲' : '▼'} ${inning}`}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`)

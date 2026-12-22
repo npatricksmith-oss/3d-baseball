@@ -82,6 +82,8 @@ pub const REGULAR_N_MAX: u32 = 9_999;
 pub const PLAYOFF_N: u32 = 10_000;
 pub const FARM_N: u32 = 50_000;
 pub const FARM_N_MAX: u32 = 59_999;
+/// A practice game's number. It is never in a schedule or a save.
+pub const PRACTICE_N: u32 = 60_000;
 
 /// The id of game `n` of `season`.
 pub fn game_id(season: i32, n: u32) -> u32 {

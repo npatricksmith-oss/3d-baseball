@@ -948,6 +948,8 @@ advance if  P̂(safe) · ΔRE_safe + (1 − P̂(safe)) · ΔRE_out  >  ΔRE_hold
 
 **Emergency pitching changes (2026-12-16).** The manager normally changes pitchers between batters. At 120 pitches he calls for a replacement before the next pitch, even during an at-bat. The count carries over. The minimum number of batters (D17) still applies and someone must be available. If the usual choices are gone, extra innings, fatigue of at least 1.2 or 120 pitches unlock the remaining bullpen, including tired arms. Only after those relievers are gone can he use a spare starter under the long relief rules. He saves the last spare for the pitch limit or an empty spot on the mound. A reliever who has already thrown 100 pitches comes out before starting another inning, when he would owe three more batters. Within each group he prefers the lowest remaining load as a share of stamina, breaking ties by lower player ID. See [league-spec §3.3](league-spec.md).
 
+**A person can take a side's pitching (2026-12-22, `bb_game::orders`).** In a practice game the manager above no longer changes that side's pitcher, not even at 120 pitches, and no longer pinch-hits for him. It still makes that side's other moves. The person sees the pitcher's name, pitches, batters, runs and one word for fatigue (Fresh, Working, Tiring, Tired), never the number. A reliever enters ready: there is no warm-up yet. Games without a person play exactly as before.
+
 Uses the identical command API (data-formats §6). v1 policy, detailed in M6:
 - **Win expectancy and leverage** from the learned tables (§8).
 - **Pitching changes:** uses only what a manager can observe: pitch count, the visible fatigue band, times through the order, matchups, the three-batter minimum (D17), and bullpen readiness.

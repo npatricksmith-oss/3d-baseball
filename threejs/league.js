@@ -1,6 +1,8 @@
+import { liveGame } from './manager.js'
+
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
-async function request(action, fields = {}) {
+export async function request(action, fields = {}) {
   const response = await fetch('/league', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,7 +48,10 @@ export function matchesResult(recording, game) {
     score?.length === 2 && score.every((runs, i) => runs === game.runs[i])
 }
 
-export function uniformsFor([away, home]) {
+// The save holds each color as a number. The picture and the score box use CSS colors.
+export function uniformsFor(kits) {
+  const css = (color) => '#' + color.toString(16).padStart(6, '0')
+  const [away, home] = kits.map((kit) => ({ primary: css(kit.primary), accent: css(kit.accent), home: css(kit.home) }))
   return [
     { primary: away.primary, trim: away.accent, dark: '#18202c', pants: '#dadfe2' },
     { primary: home.home, trim: home.accent, dark: home.primary, pants: home.home, numeral: home.primary },
@@ -151,6 +156,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   launch.onclick = () => {
     pause()
+    if (watching === 'practice' && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       watching = false
       backToExhibition()
@@ -212,6 +218,46 @@ export function leagueMenu(pause, watch, backToExhibition) {
       pending = false
       content.inert = tabs.inert = false
     }
+  }
+
+  // A practice game reads the league and never changes it.
+  async function practice(opponent, place) {
+    if (pending) return
+    pending = true
+    content.inert = tabs.inert = true
+    status.textContent = 'Preparing the practice game… The first build can take a few minutes.'
+    try {
+      const { recording, state, token } = await request('practice', { ...saved(), opponent, place })
+      status.textContent = ''
+      if (!dialog.open) {
+        request('end', { token }).catch(() => {})
+        return
+      }
+      const { codes, names } = gameLabels(teams, recording)
+      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, state))
+      if (!started) return
+      watching = 'practice'
+      launch.textContent = 'Back to Hub'
+      dialog.close()
+    } catch (error) {
+      status.textContent = error.message
+    } finally {
+      pending = false
+      content.inert = tabs.inert = false
+    }
+  }
+
+  function practiceForm() {
+    const form = node('form')
+    form.append(node('h2', 'Manage a practice game'),
+      node('div', 'You change the pitchers for ' + club.name + '. The computer makes the other choices. The game does not count and is not saved.'))
+    const select = field(form, 'Opponent', node('select'))
+    for (const c of view.clubs) if (c.id !== view.myClub) select.add(new Option(c.name, c.id))
+    const place = field(form, 'Where', node('select'))
+    place.add(new Option('At home', 'home'))
+    place.add(new Option('Away', 'away'))
+    submit(form, 'Manage in 3D', () => practice(Number(select.value), place.value))
+    content.append(form)
   }
 
   function library() {
@@ -292,6 +338,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.append(bar)
     if (club) content.append(node('div', [club.league, club.division, view.capRoom + ' cap room'].join(' · ')))
     gameDay()
+    if (club) practiceForm()
     if (!club && !view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
   }
 
