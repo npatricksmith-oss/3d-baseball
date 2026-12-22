@@ -915,11 +915,10 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     for inning in 2..=9 {
         assert!(keys.contains(&format!("half:{inning}:0")), "{keys:?}");
     }
-    assert!(keys.iter().any(|k| k.starts_with("tired:")), "{keys:?}");
 
-    // A runner on base late in a close game stops the game. With the computer as manager,
+    // A tired pitcher who may leave and a runner on base late in a close game stop it. With the computer as manager,
     // nothing does.
-    let mut late = 0;
+    let (mut late, mut tired) = (0, 0);
     for (seed, until) in [
         ("5", "off"),
         ("6", "off"),
@@ -938,8 +937,18 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
                 && g.st.bases != [None; 3]
                 && g.lead(1).abs() <= 2;
             let stops = state["stops"].as_array().unwrap();
-            let told = |s: &Value| s["key"].as_str().unwrap().starts_with("late:");
-            assert_eq!(stops.iter().any(told), due);
+            let told = |kind: &str| {
+                let key = |s: &Value| s["key"].as_str().unwrap().starts_with(kind);
+                stops.iter().any(key)
+            };
+            assert_eq!(told("late:"), due);
+            let spent = until == "off"
+                && (g.st.balls, g.st.strikes) == (0, 0)
+                && state["fielding"] == true
+                && state["pitcher"]["condition"] == "Tired"
+                && state["stays"].is_null();
+            assert_eq!(told("tired:"), spent);
+            tired += usize::from(spent);
             assert!(until == "off" || stops.is_empty());
             late += usize::from(due);
             let next = json!({"do": "next", "at": state["at"]}).to_string();
@@ -947,7 +956,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         }
         assert_eq!(state["auto"], until);
     }
-    assert!(late > 0);
+    assert!(late > 0 && tired > 0);
 
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();
