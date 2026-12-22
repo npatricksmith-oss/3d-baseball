@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #561 · Boundary checks cover throws into the seats and balls that bounce over the outfield fence.
 - 2026-12-22 · #564 · Outfielders leave room between their cleats when turning to throw after a catch.
 - 2026-12-22 · #556 · The dugouts, foul lines and stadium fixtures look cleaner from broadcast and field-level views.
 - 2026-12-22 · #562 · Bounces, slides and impacts sound different across the field and match the timing of the play.
