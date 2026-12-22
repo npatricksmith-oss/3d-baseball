@@ -1709,5 +1709,257 @@ class SavedPlays(unittest.TestCase):
         self.assertEqual(opened, [("archive.json", False), ("archive.json", True)])
 
 
+class StandalonePlayArchive(unittest.TestCase):
+    """Standalone single-play archives: save with metadata/walk-back and reopen without the league file (#210)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.saves = self.tmp / "saves"
+        self.replay = make_replay(self.tmp / "session", '{"seed":"42","park":{},"plays":[{"index":1,"summary":"Old"}]}')
+        self.viewer = make_viewer(self.tmp / "session", self.replay)
+        patcher = patch.multiple(app, STATE=self.tmp / "state", SAVED=self.saves)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def single_play_report(self, **overrides):
+        base = {
+            "note": "Catcher froze during the walk back.",
+            "play": 14,
+            "label": "Inning 4 · Pitch 15 · Diaz",
+            "time": 7.825,  # Past duration (4.2 s) -> walk-back moment.
+            "camera": "broadcast",
+            "speed": ".5",
+            "league": {"day": 21, "teams": "BOS @ NYC"},
+            "seed": "9001",
+            "gameCommit": "feedface42",
+            "matchup": "BOS @ NYC",
+            "day": 21,
+            "players": [{"id": 1, "name": "Diaz"}, {"id": 2, "name": "Smith"}],
+            "substitutions": [{"play": 10, "out": 7, "in": 24, "position": 1}],
+            "park": {"name": "Harbor Field", "base": 27.432},
+            "kits": [{"cap": "#112233"}, {"cap": "#aa2222"}],
+            "playData": {
+                "index": 15,
+                "summary": "Ground out",
+                "duration": 4.2,
+                "actors": [{"id": 1, "track": [[0, [0, 0, 0]], [4.2, [10, 10, 0]]]}],
+                "ball": [[0, [0, 18.4, 1.8]], [4.2, [19.4, 19.4, 1.0]]],
+            },
+        }
+        base.update(overrides)
+        return base
+
+    def test_league_walkback_single_play_saves_and_reopens_without_league_file(self):
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        session.meta = {"seed": "42", "mode": "reel", "inning": None, "half": None, "whole_game": False}
+        session.commit = "exhibit000"
+        session.replay = self.replay
+        session.viewer = self.viewer
+
+        with patch.object(app.threejs_flags, "file_issue", return_value=("https://github.com/o/r/issues/88", None)):
+            result = session.flag(self.single_play_report())
+
+        self.assertIsNone(result["saved"])  # League game is never archived as an exhibition save.
+        self.assertEqual(app.list_saved(self.saves), [])
+        self.assertTrue(result["play_archive"])
+
+        # Check standalone archive contents (no league file anywhere).
+        archive_dir = self.saves / app.PLAY_ARCHIVES_DIR / result["play_archive"]
+        play_meta = json.loads((archive_dir / "play.json").read_text(encoding="utf-8"))
+        self.assertTrue(play_meta["single_play"])
+        self.assertTrue(play_meta["walk_back"])
+        self.assertEqual(play_meta["seed"], "9001")
+        self.assertEqual(play_meta["game_commit"], "feedface42")
+        self.assertEqual(play_meta["matchup"], "BOS @ NYC")
+        self.assertEqual(play_meta["day"], 21)
+        self.assertEqual(play_meta["players"], [{"id": 1, "name": "Diaz"}, {"id": 2, "name": "Smith"}])
+        self.assertEqual(play_meta["substitutions"], [{"play": 10, "out": 7, "in": 24, "position": 1}])
+        self.assertEqual(play_meta["archive_link"], "#play=1&t=7.825&view=broadcast")
+
+        archived_replay = json.loads((archive_dir / "replay.json").read_text(encoding="utf-8"))
+        self.assertEqual(archived_replay["seed"], "9001")
+        self.assertEqual(len(archived_replay["plays"]), 1)
+        self.assertEqual(archived_replay["plays"][0]["index"], 15)
+        self.assertEqual(archived_replay["kits"], [{"cap": "#112233"}, {"cap": "#aa2222"}])
+        self.assertEqual(archived_replay["substitutions"], [{"play": 10, "out": 7, "in": 24, "position": 1}])
+        # Archived viewer's replay.json is replaced with the standalone single-play replay.
+        self.assertEqual((archive_dir / "viewer/replay.json").read_bytes(), (archive_dir / "replay.json").read_bytes())
+
+        # List and reopen cleanly without any league directory or full-game save.
+        plays = app.list_saved_plays(self.saves)
+        self.assertEqual(len(plays), 1)
+        play = plays[0]
+        self.assertTrue(play["has_play_archive"])
+        self.assertTrue(play["has_saved_game"])
+        self.assertEqual(play["open_source"], "archive")
+        self.assertIn("(walk-back)", app.describe_saved_play(play))
+
+        reopened = app.Session(open_browser=False)
+        self.addCleanup(reopened.stop)
+        url = reopened.open_saved_play(play, folder=self.saves)
+        self.assertTrue(url.endswith("/#play=1&t=7.825&view=broadcast"), url)
+        self.assertIsNone(reopened.server.leagues)
+        served_replay = json.loads(urllib.request.urlopen(url.split("#", 1)[0] + "replay.json").read())
+        self.assertEqual(served_replay["seed"], "9001")
+        self.assertEqual(len(served_replay["plays"]), 1)
+        self.assertIn(b"old viewer", urllib.request.urlopen(url.split("#", 1)[0]).read())
+        with self.assertRaisesRegex(app.LaunchError, "already saved"):
+            reopened.save("duplicate")
+
+        # Re-simulating a league play is still refused even when a standalone archive exists.
+        with self.assertRaisesRegex(app.LaunchError, "League Hub"):
+            app.Session(open_browser=False).open_saved_play(play, resimulate=True, folder=self.saves)
+
+    def test_clean_play_archive_rejects_bad_schema_and_oversized_payload(self):
+        meta = {"seed": "42", "mode": "reel"}
+        bad_cases = [
+            ({"playData": "nope"}, "play data"),
+            ({"playData": {"index": True, "duration": 2.0, "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}]}}, "play number"),
+            ({"playData": {"index": 1, "duration": 0, "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}]}}, "duration"),
+            ({"playData": {"index": 1, "duration": 999, "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}]}}, "duration"),
+            ({"playData": {"index": 1, "duration": 2.0, "actors": []}}, "no player tracks"),
+            ({"playData": {"index": 1, "duration": 2.0, "actors": [{"id": 1, "track": [[0, [0, 0]]]}]}}, "corrupted player"),
+            ({"playData": {"index": 1, "duration": 2.0, "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}], "ball": []}}, "ball track"),
+            ({"playData": {"index": 1, "duration": 2.0, "actors": [{"id": 1, "track": [[0, [0, float("nan"), 0]]]}]}}, "corrupted player"),
+            ({"park": "bad"}, "ballpark"),
+            ({"kits": {}}, "uniforms"),
+            ({"seed": "abc"}, "seed"),
+            ({"day": True}, "day"),
+            ({"players": "bad"}, "players"),
+            ({"substitutions": {}}, "substitutions"),
+        ]
+        for overrides, words in bad_cases:
+            with self.subTest(overrides=overrides):
+                raw = self.single_play_report(**overrides)
+                cleaned = app.threejs_flags.clean(raw)
+                with self.assertRaisesRegex(app.threejs_flags.FlagError, words):
+                    app.threejs_flags.clean_play_archive(raw, cleaned, meta)
+
+        # Oversized payload (> MAX_PLAY_ARCHIVE_BYTES).
+        big_track = [[i * 0.01, [1.0, 2.0, 3.0]] for i in range(95000)]
+        raw = self.single_play_report(playData={"index": 1, "duration": 2.0, "actors": [{"id": 1, "track": big_track}]})
+        cleaned = app.threejs_flags.clean(raw)
+        with self.assertRaisesRegex(app.threejs_flags.FlagError, "too large"):
+            app.threejs_flags.clean_play_archive(raw, cleaned, meta)
+
+    def test_standalone_archive_refuses_tampering_and_symlinks(self):
+        raw = self.single_play_report()
+        cleaned = app.threejs_flags.clean(raw)
+        archive = app.threejs_flags.clean_play_archive(raw, cleaned, {"seed": "9001"}, commit="feedface42")
+        saved_dir = app.save_play_archive(archive, None, self.saves)
+        record = dict(cleaned, seed="9001", game_commit="feedface42", play_archive=saved_dir.name,
+                      archive_link=archive["meta"]["archive_link"], viewer_link=app.threejs_flags.hash_link(cleaned),
+                      flagged_at="2026-12-22T12:00:00-0500", walk_back=True)
+        record_path = app.threejs_flags.write_record(self.saves / app.PLAY_REPORTS_DIR, record)
+        play = {"name": record_path.name}
+
+        # Valid archive without prebuilt viewer still rebuilds via Session.open_saved.
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        with patch.object(session, "prepare"), patch.object(session, "run", side_effect=fake_build):
+            url = session.open_saved_play(play, folder=self.saves)
+        self.assertTrue(url.endswith("/#play=1&t=7.825&view=broadcast"), url)
+
+        # Tampered replay.json is hidden from list and refused on open.
+        replay = saved_dir / "replay.json"
+        orig = replay.read_bytes()
+        replay.write_bytes(b"{}")
+        listed, = app.list_saved_plays(self.saves)
+        self.assertFalse(listed["has_play_archive"])
+        self.assertEqual(listed["open_source"], "league")
+        with self.assertRaisesRegex(app.LaunchError, "changed or is damaged"):
+            app.Session(open_browser=False).open_saved_play(play, folder=self.saves)
+
+        # Symlinked replay.json is refused.
+        other = self.tmp / "other.json"
+        other.write_bytes(orig)
+        replay.unlink()
+        replay.symlink_to(other)
+        with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+            app.Session(open_browser=False).open_saved_play(play, folder=self.saves)
+
+        # Symlinked archive directory is refused.
+        replay.unlink()
+        replay.write_bytes(orig)
+        moved = self.tmp / "moved-archive"
+        saved_dir.rename(moved)
+        saved_dir.symlink_to(moved)
+        with self.assertRaises(app.LaunchError):
+            app.Session(open_browser=False).open_saved_play(play, folder=self.saves)
+
+        # Invalid viewer_link / archive_link / play_archive name in report JSON is skipped.
+        record_path.write_text(json.dumps(dict(record, archive_link="#play=2&t=0.000")), encoding="utf-8")
+        self.assertEqual(app.list_saved_plays(self.saves), [])
+        record_path.write_text(json.dumps(dict(record, play_archive="../escape")), encoding="utf-8")
+        self.assertEqual(app.list_saved_plays(self.saves), [])
+
+    def test_gui_shows_standalone_league_play_without_league_hub_block(self):
+        raw = self.single_play_report()
+        cleaned = app.threejs_flags.clean(raw)
+        archive = app.threejs_flags.clean_play_archive(raw, cleaned, {"seed": "9001"}, commit="feedface42")
+        saved_dir = app.save_play_archive(archive, self.viewer, self.saves)
+        record = dict(cleaned, seed="9001", game_commit="feedface42", play_archive=saved_dir.name,
+                      archive_link=archive["meta"]["archive_link"], viewer_link=app.threejs_flags.hash_link(cleaned),
+                      flagged_at="2026-12-22T12:00:00-0500", walk_back=True)
+        record_path = app.threejs_flags.write_record(self.saves / app.PLAY_REPORTS_DIR, record)
+
+        buttons = {}
+        action_rows = []
+        app_callbacks = {}
+        posted = Queue()
+        repo = MagicMock()
+        repo.GLib.markup_escape_text.side_effect = lambda s: s
+        repo.GLib.idle_add.side_effect = posted.put
+
+        def make_button(label="", **_kw):
+            btn = MagicMock()
+            btn.handlers = {}
+            btn.connect.side_effect = lambda sig, fn: btn.handlers.__setitem__(sig, fn)
+            buttons[label] = btn
+            return btn
+
+        def make_action_row(**kw):
+            row = MagicMock()
+            row.kwargs = kw
+            row.handlers = {}
+            row.connect.side_effect = lambda sig, fn: row.handlers.__setitem__(sig, fn)
+            action_rows.append(row)
+            return row
+
+        repo.Gtk.Button.side_effect = make_button
+        repo.Adw.ActionRow.side_effect = make_action_row
+        gui = repo.Adw.Application.return_value
+        gui.connect.side_effect = app_callbacks.__setitem__
+        gui.get_windows.return_value = []
+        opened = []
+
+        def run(_argv):
+            app_callbacks["activate"](gui)
+            posted.get(timeout=5)()
+            action_rows.clear()
+            buttons["Open a saved play…"].handlers["clicked"]()
+            posted.get(timeout=5)()
+            titles = [r.kwargs.get("title") for r in action_rows]
+            subtitles = [r.kwargs.get("subtitle", "") for r in action_rows]
+            self.assertEqual(titles, ["Open at this exact moment"])
+            self.assertIn("no league file needed", subtitles[0])
+            action_rows[0].handlers["activated"](action_rows[0])
+            posted.get(timeout=5)()
+            app_callbacks["shutdown"](gui)
+            return 0
+
+        gui.run.side_effect = run
+        gi = MagicMock(repository=repo)
+        with patch.dict(sys.modules, {"gi": gi, "gi.repository": repo}), \
+                patch.object(app, "update", return_value="Your game is up to date."), \
+                patch.object(app.Session, "open_saved_play", autospec=True,
+                             side_effect=lambda _s, p, r=False: opened.append((p["name"], r)) or "http://127.0.0.1:9/"):
+            self.assertEqual(app.main_gui(), 0)
+        self.assertEqual(opened, [(record_path.name, False)])
+
+
 if __name__ == "__main__":
     unittest.main()

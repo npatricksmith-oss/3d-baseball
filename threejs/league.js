@@ -71,17 +71,250 @@ function button(label, click) {
   return el
 }
 
-function table(labels, rows) {
+function isSortMissing(value) {
+  return value == null || value === '' || value === '—' || (typeof value === 'number' && !Number.isFinite(value))
+}
+
+function isNumericText(value) {
+  return typeof value === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim())
+}
+
+// Toggle column sorting deterministically: first click picks `defaultDir`, repeat clicks flip asc/desc.
+export function nextSortState(current, col, defaultDir = 'asc') {
+  if (current?.col !== col) return { col, dir: defaultDir }
+  return { col, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+}
+
+// Non-mutating stable table sort: numeric where values are numbers/numeric strings,
+// case-insensitive text otherwise, and null/empty/'—' always sorted last.
+export function sortRows(rows, col, dir = 'asc') {
+  if (!Array.isArray(rows) || col == null || col < 0) return Array.isArray(rows) ? rows.slice() : []
+  const factor = dir === 'desc' ? -1 : 1
+  return rows
+    .map((row, index) => ({ row, index, key: row?.sortValues?.[col] ?? row?.values?.[col] }))
+    .sort((a, b) => {
+      const aMiss = isSortMissing(a.key)
+      const bMiss = isSortMissing(b.key)
+      if (aMiss && bMiss) return a.index - b.index
+      if (aMiss) return 1
+      if (bMiss) return -1
+      let cmp
+      if (typeof a.key === 'number' && typeof b.key === 'number') {
+        cmp = a.key - b.key
+      } else if (isNumericText(a.key) && isNumericText(b.key)) {
+        cmp = Number(a.key) - Number(b.key)
+      } else {
+        cmp = String(a.key).localeCompare(String(b.key), undefined, { numeric: true, sensitivity: 'base' })
+      }
+      return cmp !== 0 ? cmp * factor : a.index - b.index
+    })
+    .map((entry) => entry.row)
+}
+
+function csvCell(value) {
+  if (value == null) return ''
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
+  let text = String(value)
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text
+  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
+}
+
+// RFC-4180 CSV serializer with formula-injection neutralization on text cells only.
+// Raw negative numeric values (e.g. run differential -5) stay numeric without a quote prefix.
+export function toCsv(headers, rows) {
+  const lines = [headers.map(csvCell).join(',')]
+  for (const row of rows ?? []) {
+    const cells = Array.isArray(row) ? row : row?.exportValues ?? row?.values ?? []
+    lines.push(cells.map(csvCell).join(','))
+  }
+  return lines.join('\r\n')
+}
+
+function downloadCsv(filename, headers, rows) {
+  if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function' || !globalThis.document?.createElement) {
+    return false
+  }
+  const blob = new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' })
+  const href = URL.createObjectURL(blob)
+  const link = node('a')
+  link.href = href
+  link.download = filename
+  link.hidden = true
+  document.body?.append?.(link)
+  link.click?.()
+  link.remove?.()
+  URL.revokeObjectURL?.(href)
+  return true
+}
+
+function table(labels, rows, leftCols = [0]) {
+  const left = new Set(leftCols)
   const table = node('table')
   const head = table.createTHead().insertRow()
-  for (const label of labels) head.append(node('th', label))
+  labels.forEach((label, index) => {
+    const cell = node('th', label)
+    if (left.has(index)) cell.className = 'left'
+    head.append(cell)
+  })
   const body = table.createTBody()
   for (const { values, mine } of rows) {
     const row = body.insertRow()
     if (mine) row.className = 'mine'
-    for (const value of values) row.insertCell().textContent = value
+    values.forEach((value, index) => {
+      const cell = row.insertCell()
+      cell.textContent = value
+      if (left.has(index)) cell.className = 'left'
+    })
   }
   return table
+}
+
+function tableWrap(labels, rows, leftCols = [0]) {
+  const wrap = node('div')
+  wrap.className = 'hub-table-wrap'
+  wrap.append(table(labels, rows, leftCols))
+  return wrap
+}
+
+export function standingsRows(clubs, myClub = null) {
+  return (clubs ?? []).map((c) => {
+    const games = (c.w ?? 0) + (c.l ?? 0)
+    const pct = games > 0 ? c.w / games : null
+    const diff = (c.rs ?? 0) - (c.ra ?? 0)
+    return {
+      mine: myClub != null && c.id === myClub,
+      values: [
+        c.name,
+        c.w,
+        c.l,
+        pct == null ? '—' : pct.toFixed(3).replace(/^0/, ''),
+        c.rs,
+        c.ra,
+        diff > 0 ? '+' + diff : String(diff),
+      ],
+      sortValues: [c.name, c.w, c.l, pct, c.rs, c.ra, diff],
+      exportValues: [c.name, c.w, c.l, pct == null ? '' : Number(pct.toFixed(3)), c.rs, c.ra, diff],
+    }
+  })
+}
+
+export function playerCardData(view, playerRef) {
+  if (!view || playerRef == null) return null
+  const wantId = typeof playerRef === 'object' ? (playerRef.id ?? null) : (typeof playerRef === 'number' ? playerRef : null)
+  const wantName = typeof playerRef === 'object' ? (playerRef.name ?? null) : (typeof playerRef === 'string' ? playerRef : null)
+  if (wantId == null && !wantName) return null
+
+  const byId = new Map((view.clubs ?? []).map((c) => [c.id, c]))
+  const lineupEntries = [
+    ...(view.lineup?.vsRight ?? []),
+    ...(view.lineup?.vsLeft ?? []),
+  ]
+  const lineupMatch = lineupEntries.find((p) =>
+    (wantId != null && p.id === wantId) || (wantId == null && wantName && p.name === wantName),
+  ) ?? null
+  const resolvedId = wantId ?? lineupMatch?.id ?? null
+  let resolvedName = wantName ?? lineupMatch?.name ?? null
+
+  const matchesIdOrName = (id, name) => {
+    if (resolvedId != null && id != null) return id === resolvedId
+    return Boolean(resolvedName && name === resolvedName)
+  }
+
+  const history = view.history ?? {}
+  const hall = (history.hallOfFame ?? []).find((h) => matchesIdOrName(h.playerId, h.player)) ?? null
+  if (!resolvedName && hall?.player) resolvedName = hall.player
+
+  const awards = (history.awards ?? []).filter((a) => matchesIdOrName(a.playerId, a.player))
+  if (!resolvedName && awards[0]?.player) resolvedName = awards[0].player
+
+  const leaders = (history.leaders ?? []).filter((l) => matchesIdOrName(l.playerId, l.player))
+  if (!resolvedName && leaders[0]?.player) resolvedName = leaders[0].player
+
+  const records = resolvedName
+    ? (history.records ?? []).filter((r) => r.player === resolvedName)
+    : []
+
+  const transactions = []
+  for (const tx of view.transactions ?? []) {
+    const involves = (list) => (list ?? []).some((p) => matchesIdOrName(p.id, p.name))
+    const roles = []
+    if (involves(tx.aGives)) roles.push('Sent by ' + (tx.clubAName ?? 'club A'))
+    if (involves(tx.bGives)) roles.push('Sent by ' + (tx.clubBName ?? 'club B'))
+    for (const move of tx.cut ?? []) {
+      if (matchesIdOrName(move.id, move.name)) roles.push('Cut by ' + (move.clubName ?? 'club'))
+    }
+    for (const move of tx.signed ?? []) {
+      if (matchesIdOrName(move.id, move.name)) roles.push('Signed by ' + (move.clubName ?? 'club'))
+    }
+    if (roles.length) {
+      transactions.push({ when: formatWhen(tx.season, tx.day), summary: roles.join('; ') })
+      if (!resolvedName) {
+        const hit = [...(tx.aGives ?? []), ...(tx.bGives ?? []), ...(tx.cut ?? []), ...(tx.signed ?? [])]
+          .find((p) => matchesIdOrName(p.id, p.name))
+        if (hit?.name) resolvedName = hit.name
+      }
+    }
+  }
+
+  if (!lineupMatch && !hall && !awards.length && !leaders.length && !records.length && !transactions.length) {
+    return null
+  }
+
+  const club = lineupMatch
+    ? byId.get(view.myClub)?.name ?? null
+    : awards[0]?.club ?? hall?.lastClub ?? leaders[0]?.team ?? null
+
+  return {
+    id: resolvedId ?? hall?.playerId ?? awards[0]?.playerId ?? leaders[0]?.playerId ?? null,
+    name: resolvedName ?? 'Player',
+    club,
+    position: lineupMatch?.position ?? hall?.position ?? awards[0]?.position ?? null,
+    bats: lineupMatch?.bats ?? null,
+    batting: lineupMatch
+      ? {
+          ab: lineupMatch.ab,
+          h: lineupMatch.h,
+          hr: lineupMatch.hr,
+          rbi: lineupMatch.rbi,
+          avg: lineupMatch.avg ?? null,
+        }
+      : null,
+    awards: awards.map((a) => ({
+      season: a.season,
+      league: a.league ?? null,
+      title: a.title,
+      club: a.club ?? null,
+      score: a.score ?? null,
+    })),
+    records: records.map((r) => ({
+      title: r.title,
+      scope: r.scope,
+      season: r.season ?? null,
+      value: r.value,
+      digits: r.digits ?? 0,
+    })),
+    leaders: leaders.map((l) => ({
+      title: l.title ?? l.key,
+      season: l.season,
+      team: l.team ?? null,
+      value: l.value,
+      digits: l.digits ?? 0,
+    })),
+    hallOfFame: hall
+      ? {
+          position: hall.position || null,
+          inducted: hall.inducted,
+          seasons: hall.seasons,
+          score: hall.score ?? null,
+          lastClub: hall.lastClub ?? null,
+        }
+      : null,
+    transactions,
+  }
+}
+
+export function clubDivision(club) {
+  return club ? club.league + ' · ' + club.division : null
 }
 
 export function divisions(view) {
@@ -89,17 +322,183 @@ export function divisions(view) {
   const groups = new Map()
   for (const id of view.standings) {
     const club = clubs.get(id)
-    const name = club.league + ' · ' + club.division
+    const name = clubDivision(club)
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name).push(club)
   }
   return [...groups].sort(([a], [b]) => a.localeCompare(b))
 }
 
+export function newsOptions(view) {
+  const clubs = Array.isArray(view?.clubs) ? view.clubs : []
+  const leagues = [...new Set(clubs.map((club) => club.league).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b))
+  const divisionNames = [...new Set(clubs.map(clubDivision).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b))
+  const sortedClubs = [...clubs]
+    .map((club) => ({
+      id: club.id,
+      name: club.name,
+      league: club.league,
+      division: clubDivision(club),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return { leagues, divisions: divisionNames, clubs: sortedClubs }
+}
+
+export function filterNews(news, filter = {}, view = null) {
+  const items = Array.isArray(news) ? news : []
+  const scope = filter?.scope || 'all'
+  if (scope === 'all') return items
+  const clubs = Array.isArray(view?.clubs) ? view.clubs : []
+  const byId = new Map(clubs.map((club) => [club.id, club]))
+  const targetClub = filter.clubId ?? view?.myClub ?? null
+  const club = targetClub == null ? null : byId.get(targetClub) ?? null
+  if (scope === 'club') {
+    if (targetClub == null) return []
+    return items.filter((item) => Array.isArray(item.clubIds) && item.clubIds.includes(targetClub))
+  }
+  if (scope === 'division') {
+    const target = filter.division ?? clubDivision(club)
+    if (!target) return []
+    return items.filter((item) => Array.isArray(item.divisions) && item.divisions.includes(target))
+  }
+  if (scope === 'league') {
+    const target = filter.league ?? club?.league ?? null
+    if (!target) return []
+    return items.filter((item) => Array.isArray(item.leagues) && item.leagues.includes(target))
+  }
+  return items
+}
+
+export function formatWhen(season, day) {
+  if (day == null) return 'Season ' + season
+  if (day === 0) return 'Season ' + season + ' · Preseason'
+  return 'Season ' + season + ' · Day ' + day
+}
+
+export function newsKindLabel(kind) {
+  if (kind === 'trade') return 'Trade'
+  if (kind === 'champion') return 'Champion'
+  if (kind === 'award') return 'Award'
+  if (kind === 'hall') return 'Hall of Fame'
+  return kind || 'Update'
+}
+
+export function formatStatValue(value, digits = 0) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const fixed = value.toFixed(digits)
+  return digits === 3 ? fixed.replace(/^0/, '') : fixed
+}
+
+export function formatSignedRuns(value) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const fixed = value.toFixed(1)
+  if (fixed === '-0.0') return '0.0'
+  return Number(fixed) > 0 ? '+' + fixed : fixed
+}
+
+export function formatTradePlayers(players) {
+  return Array.isArray(players) && players.length
+    ? players.map((player) => player.name).join(', ')
+    : '—'
+}
+
+export function transactionRows(view) {
+  const byId = new Map((view?.clubs ?? []).map((club) => [club.id, club]))
+  const short = (id, fallback) => byId.get(id)?.code ?? fallback ?? '—'
+  return (view?.transactions ?? []).map((tx) => {
+    const moves = []
+    for (const cut of tx.cut ?? []) {
+      moves.push('Cut: ' + cut.name + ' (' + short(cut.club, cut.clubName) + ')')
+    }
+    for (const signed of tx.signed ?? []) {
+      moves.push('Signed: ' + signed.name + ' (' + short(signed.club, signed.clubName) + ')')
+    }
+    const labelA = short(tx.clubA, tx.clubAName)
+    const labelB = short(tx.clubB, tx.clubBName)
+    return {
+      mine: view?.myClub != null && (tx.clubA === view.myClub || tx.clubB === view.myClub),
+      values: [
+        formatWhen(tx.season, tx.day),
+        (tx.clubAName ?? labelA) + ' ↔ ' + (tx.clubBName ?? labelB),
+        labelA + ' sends ' + formatTradePlayers(tx.aGives) + ' for ' + formatTradePlayers(tx.bGives),
+        moves.length ? moves.join('; ') : '—',
+      ],
+    }
+  })
+}
+
+export function championRows(champions, myClub = null) {
+  return (champions ?? []).map((item) => ({
+    mine: myClub != null && item.clubId === myClub,
+    values: [
+      'Season ' + item.season,
+      item.club ?? 'None',
+      item.w != null && item.l != null ? item.w + '–' + item.l : '—',
+      item.games ?? '—',
+    ],
+  }))
+}
+
+export function awardRows(awards, myClub = null) {
+  return (awards ?? []).map((award) => ({
+    mine: myClub != null && award.clubId === myClub,
+    values: [
+      award.season,
+      award.league ?? '—',
+      award.title ?? '—',
+      award.player ?? '—',
+      award.club ?? '—',
+      formatSignedRuns(award.score),
+    ],
+  }))
+}
+
+export function recordRows(records) {
+  return (records ?? []).map((record) => ({
+    values: [
+      record.title ?? '—',
+      record.scope === 'career' ? 'Career' : 'Season',
+      record.player ?? '—',
+      record.season ?? '—',
+      formatStatValue(record.value, record.digits),
+    ],
+  }))
+}
+
+export function leaderRows(leaders) {
+  return (leaders ?? []).map((leader) => ({
+    values: [
+      leader.title ?? leader.key ?? '—',
+      leader.player ?? '—',
+      leader.team ?? '—',
+      formatStatValue(leader.value, leader.digits),
+    ],
+  }))
+}
+
+export function hallRows(hallOfFame, myClub = null) {
+  return (hallOfFame ?? []).map((member) => ({
+    mine: myClub != null && member.lastClubId != null && member.lastClubId === myClub,
+    values: [
+      member.player ?? '—',
+      member.position || '—',
+      member.inducted ?? '—',
+      member.seasons ?? '—',
+      member.lastClub ?? '—',
+      formatSignedRuns(member.score),
+    ],
+  }))
+}
+
 export function battingLines(lineup) {
   const players = new Map([...lineup.vsRight, ...lineup.vsLeft].map((p) => [p.id, p]))
   return [...players.values()].map((p) => ({
     values: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '—' : p.avg.toFixed(3).replace(/^0/, '')],
+    sortValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg ?? null],
+    exportValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '' : Number(p.avg.toFixed(3))],
+    playerKey: { id: p.id, name: p.name },
   }))
 }
 
@@ -134,6 +533,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const launch = el('league')
   let view, club, teams, saves, pending = false
   let watching = false
+  let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
+  let tableSorts = new Map()
+  let openPlayer = null
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -187,7 +589,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
       if (action === 'list') {
         saves = (await request(action)).saves
       } else if (action !== 'replay') {
+        const previousName = view?.name
         view = await request(action, fields)
+        if (!previousName || previousName !== view.name) {
+          newsFilter = { scope: 'all', league: null, division: null, clubId: null }
+          tableSorts = new Map()
+          openPlayer = null
+        }
         teams = new Map(view.clubs.map((team) => [team.id, team]))
         club = teams.get(view.myClub)
       }
@@ -227,14 +635,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.inert = tabs.inert = true
     status.textContent = 'Preparing the practice game… The first build can take a few minutes.'
     try {
-      const { recording, state, token } = await request('practice', { ...saved(), opponent, place })
+      const { recording, before, state, token } = await request('practice', { ...saved(), opponent, place })
       status.textContent = ''
       if (!dialog.open) {
         request('end', { token }).catch(() => {})
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, state))
+      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, before, state))
       if (!started) return
       watching = 'practice'
       launch.textContent = 'Back to Hub'
@@ -376,6 +784,417 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (club) gameDay()
   }
 
+  function emptyNote(text) {
+    const el = node('div', text)
+    el.className = 'hub-empty'
+    return el
+  }
+
+  function caption(text) {
+    const el = node('div', text)
+    el.className = 'hub-note'
+    return el
+  }
+
+  function newsScreen() {
+    content.append(node('h2', 'News'))
+    const options = newsOptions(view)
+    const bar = node('div')
+    bar.className = 'news-filters'
+    const scopes = node('div')
+    scopes.className = 'news-scopes'
+    scopes.setAttribute('role', 'group')
+    scopes.setAttribute('aria-label', 'Filter news by')
+    const targetWrap = node('div')
+    const results = node('div')
+
+    function resolvedFilter() {
+      const league = options.leagues.includes(newsFilter.league)
+        ? newsFilter.league
+        : club?.league ?? options.leagues[0] ?? null
+      const division = options.divisions.includes(newsFilter.division)
+        ? newsFilter.division
+        : clubDivision(club) ?? options.divisions[0] ?? null
+      const clubId = options.clubs.some((c) => c.id === newsFilter.clubId)
+        ? newsFilter.clubId
+        : club?.id ?? options.clubs[0]?.id ?? null
+      return { scope: newsFilter.scope, league, division, clubId }
+    }
+
+    function renderResults() {
+      const active = resolvedFilter()
+      for (const btn of scopes.querySelectorAll('button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.scope === active.scope))
+      }
+      targetWrap.replaceChildren()
+      if (active.scope === 'league' && options.leagues.length) {
+        const select = node('select')
+        for (const name of options.leagues) {
+          select.add(new Option(name, name, false, name === active.league))
+        }
+        select.onchange = () => {
+          newsFilter.league = select.value
+          renderResults()
+        }
+        const pair = node('label', 'League')
+        pair.append(select)
+        targetWrap.append(pair)
+      } else if (active.scope === 'division' && options.divisions.length) {
+        const select = node('select')
+        for (const name of options.divisions) {
+          select.add(new Option(name, name, false, name === active.division))
+        }
+        select.onchange = () => {
+          newsFilter.division = select.value
+          renderResults()
+        }
+        const pair = node('label', 'Division')
+        pair.append(select)
+        targetWrap.append(pair)
+      } else if (active.scope === 'club' && options.clubs.length) {
+        const select = node('select')
+        for (const entry of options.clubs) {
+          const label = entry.id === view.myClub ? entry.name + ' (My club)' : entry.name
+          select.add(new Option(label, entry.id, false, entry.id === active.clubId))
+        }
+        select.onchange = () => {
+          newsFilter.clubId = Number(select.value)
+          renderResults()
+        }
+        const pair = node('label', 'Club')
+        pair.append(select)
+        targetWrap.append(pair)
+      }
+
+      results.replaceChildren()
+      const allNews = view.news ?? []
+      const filtered = filterNews(allNews, active, view)
+      if (!filtered.length) {
+        results.append(emptyNote(
+          allNews.length
+            ? 'No news matches this filter.'
+            : 'No league news yet. Trades, champions, awards, and Hall of Fame inductions will appear here.',
+        ))
+        return
+      }
+      results.append(tableWrap(
+        ['When', 'Type', 'Story'],
+        filtered.map((item) => ({
+          mine: view.myClub != null && Array.isArray(item.clubIds) && item.clubIds.includes(view.myClub),
+          values: [formatWhen(item.season, item.day), newsKindLabel(item.kind), item.text],
+        })),
+        [0, 1, 2],
+      ))
+    }
+
+    for (const [scope, label] of [['all', 'All'], ['league', 'League'], ['division', 'Division'], ['club', 'Club']]) {
+      const btn = button(label, () => {
+        newsFilter.scope = scope
+        renderResults()
+      })
+      btn.dataset.scope = scope
+      scopes.append(btn)
+    }
+    bar.append(scopes, targetWrap)
+    content.append(bar, results)
+    renderResults()
+  }
+
+  function renderPlayerCard() {
+    const data = openPlayer ? playerCardData(view, openPlayer) : null
+    if (!data) return null
+    const card = node('section')
+    card.className = 'game-day'
+    const bar = node('div')
+    bar.className = 'hub-bar'
+    const head = node('div')
+    head.append(node('small', 'Player card'), node('h2', data.name))
+    bar.append(head, button('Close', () => {
+      openPlayer = null
+      card.remove()
+    }))
+    card.append(bar)
+    const meta = [data.club, data.position, data.bats ? 'Bats ' + data.bats : null].filter(Boolean)
+    if (meta.length) card.append(node('div', meta.join(' · ')))
+    if (data.batting) {
+      card.append(
+        node('h2', 'Season ' + view.season + ' batting'),
+        tableWrap(
+          ['AB', 'H', 'HR', 'RBI', 'AVG'],
+          [{
+            values: [
+              data.batting.ab,
+              data.batting.h,
+              data.batting.hr,
+              data.batting.rbi,
+              formatStatValue(data.batting.avg, 3),
+            ],
+          }],
+          [],
+        ),
+      )
+    }
+    if (data.hallOfFame) {
+      const h = data.hallOfFame
+      card.append(caption(
+        'Hall of Fame · Inducted Season ' + h.inducted + ' · ' + h.seasons + ' seasons · ' + formatSignedRuns(h.score) + ' runs',
+      ))
+    }
+    if (data.awards.length) {
+      card.append(
+        node('h2', 'Awards'),
+        tableWrap(
+          ['Season', 'Award', 'Club', 'Runs'],
+          data.awards.map((a) => ({
+            values: [a.season, a.title, a.club ?? '—', formatSignedRuns(a.score)],
+          })),
+          [1, 2],
+        ),
+      )
+    }
+    if (data.records.length) {
+      card.append(
+        node('h2', 'Records'),
+        tableWrap(
+          ['Record', 'Scope', 'Season', 'Value'],
+          data.records.map((r) => ({
+            values: [r.title, r.scope === 'career' ? 'Career' : 'Season', r.season ?? '—', formatStatValue(r.value, r.digits)],
+          })),
+          [0, 1],
+        ),
+      )
+    }
+    if (data.leaders.length) {
+      card.append(
+        node('h2', 'Current leaders'),
+        tableWrap(
+          ['Statistic', 'Club', 'Value'],
+          data.leaders.map((l) => ({
+            values: [l.title, l.team ?? '—', formatStatValue(l.value, l.digits)],
+          })),
+          [0, 1],
+        ),
+      )
+    }
+    if (data.transactions.length) {
+      card.append(
+        node('h2', 'Transactions'),
+        tableWrap(
+          ['When', 'Move'],
+          data.transactions.map((t) => ({ values: [t.when, t.summary] })),
+          [0, 1],
+        ),
+      )
+    }
+    return card
+  }
+
+  function showPlayer(ref) {
+    openPlayer = ref
+    const existing = content.querySelector('[data-player-card]')
+    const card = renderPlayerCard()
+    if (!card) return
+    card.dataset.playerCard = 'true'
+    if (existing) existing.replaceWith(card)
+    else content.prepend(card)
+    content.scrollTop = 0
+  }
+
+  function sortableTable({ key, headers, rows, leftCols = [0], defaultDirs = [], csvName, playerCol = null }) {
+    const left = new Set(leftCols)
+    const section = node('div')
+    const controls = node('div')
+    controls.className = 'hub-actions'
+    const wrap = node('div')
+    wrap.className = 'hub-table-wrap'
+    const tbl = node('table')
+    const headRow = tbl.createTHead().insertRow()
+    const body = tbl.createTBody()
+
+    function renderBody() {
+      const sort = tableSorts.get(key) ?? null
+      const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
+      headRow.replaceChildren()
+      headers.forEach((label, col) => {
+        const th = node('th')
+        if (left.has(col)) th.className = 'left'
+        const isCurrent = sort?.col === col
+        th.setAttribute('aria-sort', isCurrent ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none')
+        const arrow = isCurrent ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''
+        const btn = button(label + arrow, () => {
+          tableSorts.set(key, nextSortState(tableSorts.get(key), col, defaultDirs[col] ?? (left.has(col) ? 'asc' : 'desc')))
+          renderBody()
+        })
+        th.append(btn)
+        headRow.append(th)
+      })
+      body.replaceChildren()
+      for (const row of activeRows) {
+        const tr = body.insertRow()
+        if (row.mine) tr.className = 'mine'
+        row.values.forEach((value, col) => {
+          const td = tr.insertCell()
+          if (left.has(col)) td.className = 'left'
+          if (playerCol === col && row.playerKey != null) {
+            td.append(button(String(value), () => showPlayer(row.playerKey)))
+          } else {
+            td.textContent = value
+          }
+        })
+      }
+      return activeRows
+    }
+
+    if (csvName) {
+      controls.append(button('Export CSV', () => {
+        const sort = tableSorts.get(key) ?? null
+        const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
+        downloadCsv(csvName, headers, activeRows)
+      }))
+      section.append(controls)
+    }
+    wrap.append(tbl)
+    section.append(wrap)
+    renderBody()
+    return section
+  }
+
+  function safeFilePart(value) {
+    return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
+  }
+
+  function historyScreen() {
+    const history = view.history ?? {}
+    const prefix = safeFilePart(view.name) + '-s' + view.season
+    const existingCard = renderPlayerCard()
+    if (existingCard) {
+      existingCard.dataset.playerCard = 'true'
+      content.append(existingCard)
+    }
+
+    content.append(node('h2', 'Transactions · Season ' + view.season))
+    const txRaw = view.transactions ?? []
+    const txRows = transactionRows(view).map((row, i) => ({
+      ...row,
+      sortValues: [txRaw[i]?.day ?? null, row.values[1], row.values[2], row.values[3]],
+    }))
+    if (txRows.length) {
+      content.append(sortableTable({
+        key: 'history:transactions',
+        headers: ['When', 'Clubs', 'Terms', 'Roster moves'],
+        rows: txRows,
+        leftCols: [0, 1, 2, 3],
+        defaultDirs: ['desc', 'asc', 'asc', 'asc'],
+        csvName: prefix + '-transactions.csv',
+      }))
+    } else content.append(emptyNote('No trades yet this season.'))
+
+    content.append(node('h2', 'Champions'))
+    const champRaw = history.champions ?? []
+    const champRows = championRows(champRaw, view.myClub).map((row, i) => ({
+      ...row,
+      sortValues: [champRaw[i]?.season ?? null, row.values[1], champRaw[i]?.w ?? null, champRaw[i]?.games ?? null],
+    }))
+    if (champRows.length) {
+      content.append(sortableTable({
+        key: 'history:champions',
+        headers: ['Season', 'Champion', 'Record', 'Games'],
+        rows: champRows,
+        leftCols: [0, 1],
+        defaultDirs: ['desc', 'asc', 'desc', 'desc'],
+        csvName: prefix + '-champions.csv',
+      }))
+    } else content.append(emptyNote('No completed seasons yet. Champions appear after each offseason.'))
+
+    content.append(node('h2', 'Awards'))
+    const awardsRaw = history.awards ?? []
+    const awards = awardRows(awardsRaw, view.myClub).map((row, i) => ({
+      ...row,
+      sortValues: [awardsRaw[i]?.season ?? null, row.values[1], row.values[2], row.values[3], row.values[4], awardsRaw[i]?.score ?? null],
+      exportValues: [...row.values.slice(0, 5), awardsRaw[i]?.score ?? ''],
+      playerKey: { id: awardsRaw[i]?.playerId ?? null, name: awardsRaw[i]?.player ?? null },
+    }))
+    if (awards.length) {
+      content.append(
+        caption('Runs above a replacement player (for Gold Gloves, fielding runs above position average).'),
+        sortableTable({
+          key: 'history:awards',
+          headers: ['Season', 'League', 'Award', 'Player', 'Club', 'Runs'],
+          rows: awards,
+          leftCols: [1, 2, 3, 4],
+          defaultDirs: ['desc', 'asc', 'asc', 'asc', 'asc', 'desc'],
+          csvName: prefix + '-awards.csv',
+          playerCol: 3,
+        }),
+      )
+    } else content.append(emptyNote('No awards yet. Season awards are decided each offseason.'))
+
+    content.append(node('h2', 'Records'))
+    const recordsRaw = history.records ?? []
+    const records = recordRows(recordsRaw).map((row, i) => ({
+      ...row,
+      sortValues: [row.values[0], row.values[1], row.values[2], recordsRaw[i]?.season ?? null, recordsRaw[i]?.value ?? null],
+      exportValues: [...row.values.slice(0, 4), recordsRaw[i]?.value ?? ''],
+      playerKey: recordsRaw[i]?.player ?? null,
+    }))
+    if (records.length) {
+      content.append(sortableTable({
+        key: 'history:records',
+        headers: ['Record', 'Scope', 'Player', 'Season', 'Value'],
+        rows: records,
+        leftCols: [0, 1, 2],
+        defaultDirs: ['asc', 'asc', 'asc', 'desc', 'desc'],
+        csvName: prefix + '-records.csv',
+        playerCol: 2,
+      }))
+    } else content.append(emptyNote('No season or career records yet. Records appear after the first offseason.'))
+
+    const leadersRaw = history.leaders ?? []
+    const leaders = leaderRows(leadersRaw).map((row, i) => ({
+      ...row,
+      sortValues: [row.values[0], row.values[1], row.values[2], leadersRaw[i]?.value ?? null],
+      exportValues: [...row.values.slice(0, 3), leadersRaw[i]?.value ?? ''],
+      playerKey: { id: leadersRaw[i]?.playerId ?? null, name: leadersRaw[i]?.player ?? null },
+    }))
+    if (leaders.length) {
+      content.append(
+        node('h2', 'Current leaders · Season ' + view.season),
+        sortableTable({
+          key: 'history:leaders',
+          headers: ['Statistic', 'Player', 'Club', 'Value'],
+          rows: leaders,
+          leftCols: [0, 1, 2],
+          defaultDirs: ['asc', 'asc', 'asc', 'desc'],
+          csvName: prefix + '-leaders.csv',
+          playerCol: 1,
+        }),
+      )
+    }
+
+    content.append(node('h2', 'Hall of Fame'))
+    if (history.hallBar != null) {
+      content.append(caption('Bar: ' + formatStatValue(history.hallBar, 1) + ' career runs above a replacement player.'))
+    }
+    const hallRaw = history.hallOfFame ?? []
+    const hall = hallRows(hallRaw, view.myClub).map((row, i) => ({
+      ...row,
+      sortValues: [row.values[0], row.values[1], hallRaw[i]?.inducted ?? null, hallRaw[i]?.seasons ?? null, row.values[4], hallRaw[i]?.score ?? null],
+      exportValues: [...row.values.slice(0, 5), hallRaw[i]?.score ?? ''],
+      playerKey: { id: hallRaw[i]?.playerId ?? null, name: hallRaw[i]?.player ?? null },
+    }))
+    if (hall.length) {
+      content.append(sortableTable({
+        key: 'history:hall',
+        headers: ['Player', 'Pos', 'Inducted', 'Seasons', 'Club', 'Score'],
+        rows: hall,
+        leftCols: [0, 1, 4],
+        defaultDirs: ['asc', 'asc', 'desc', 'desc', 'asc', 'desc'],
+        csvName: prefix + '-hall-of-fame.csv',
+        playerCol: 0,
+      }))
+    } else content.append(emptyNote('No Hall of Fame inductees yet.'))
+  }
+
   function show(screen) {
     status.textContent = ''
     content.replaceChildren()
@@ -385,7 +1204,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats']
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'News', 'History']
       if (view.box) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => title === 'Leagues' ? load('list', {}, title) : show(title))
@@ -398,30 +1217,79 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'Hub') return summary()
     if (screen === 'My club') return myClub()
     if (screen === 'Box score') return boxScore()
+    if (screen === 'News') return newsScreen()
+    if (screen === 'History') return historyScreen()
     if (screen === 'Schedule') {
       if (!view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
       if (view.day) fixtures('Results · Day ' + view.day, view.games)
       return
     }
     if (screen === 'Standings') {
+      const prefix = safeFilePart(view.name) + '-s' + view.season
       for (const [division, clubs] of divisions(view)) {
-        content.append(node('h2', division), table(['Club', 'W', 'L', 'Runs', 'Allowed'], clubs.map((c) => ({
-          mine: c.id === view.myClub, values: [c.name, c.w, c.l, c.rs, c.ra],
-        }))))
+        content.append(
+          node('h2', division),
+          sortableTable({
+            key: 'standings:' + division,
+            headers: ['Club', 'W', 'L', 'Win%', 'Runs', 'Allowed', 'Diff'],
+            rows: standingsRows(clubs, view.myClub),
+            leftCols: [0],
+            defaultDirs: ['asc', 'desc', 'asc', 'desc', 'desc', 'asc', 'desc'],
+            csvName: prefix + '-' + safeFilePart(division) + '.csv',
+          }),
+        )
       }
       return
     }
     if (!club) return content.append(button('Choose My club', () => show('My club')))
     if (screen === 'Stats') {
-      content.append(node('h2', club.name + ' · Regular season batting'),
-        table(['In the lineups', 'AB', 'H', 'HR', 'RBI', 'AVG'], battingLines(view.lineup)))
+      const existingCard = renderPlayerCard()
+      if (existingCard) {
+        existingCard.dataset.playerCard = 'true'
+        content.append(existingCard)
+      }
+      content.append(
+        node('h2', club.name + ' · Regular season batting'),
+        sortableTable({
+          key: 'stats:batting',
+          headers: ['In the lineups', 'AB', 'H', 'HR', 'RBI', 'AVG'],
+          rows: battingLines(view.lineup),
+          leftCols: [0],
+          defaultDirs: ['asc', 'desc', 'desc', 'desc', 'desc', 'desc'],
+          csvName: safeFilePart(view.name) + '-' + safeFilePart(club.code) + '-s' + view.season + '-batting.csv',
+          playerCol: 0,
+        }),
+      )
       return
     }
+    const existingCard = renderPlayerCard()
+    if (existingCard) {
+      existingCard.dataset.playerCard = 'true'
+      content.append(existingCard)
+    }
     for (const [key, opponent] of [['vsRight', 'right-handers'], ['vsLeft', 'left-handers']]) {
-      content.append(node('h2', club.code + ' vs ' + opponent),
-        table(['Batter', 'Position', 'Bats'], view.lineup[key].map((p, i) => ({
-          values: [(i + 1) + '. ' + p.name, p.position, p.bats],
-        }))))
+      const wrap = node('div')
+      wrap.className = 'hub-table-wrap'
+      const tbl = node('table')
+      const head = tbl.createTHead().insertRow()
+      ;['Batter', 'Position', 'Bats'].forEach((label, col) => {
+        const th = node('th', label)
+        if (col < 2) th.className = 'left'
+        head.append(th)
+      })
+      const body = tbl.createTBody()
+      view.lineup[key].forEach((p, i) => {
+        const tr = body.insertRow()
+        const nameCell = tr.insertCell()
+        nameCell.className = 'left'
+        nameCell.append(button((i + 1) + '. ' + p.name, () => showPlayer({ id: p.id, name: p.name })))
+        const posCell = tr.insertCell()
+        posCell.className = 'left'
+        posCell.textContent = p.position
+        tr.insertCell().textContent = p.bats
+      })
+      wrap.append(tbl)
+      content.append(node('h2', club.code + ' vs ' + opponent), wrap)
     }
   }
 }

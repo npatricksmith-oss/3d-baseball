@@ -86,7 +86,9 @@ server. You can also dismiss the message and finish the exhibition first.
   orders against left- and right-handed starters. **Stats** shows regular
   season batting totals for players in those orders. Playoff games count
   separately. **Box score** includes both teams and substitutes from the
-  saved game log.
+  saved game log. **News** filters league updates by all, league, division,
+  or club. **History** lists this season's transactions alongside champions,
+  awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay and
   box are available for the latest completed league day. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
@@ -116,8 +118,10 @@ count, is not saved, and never changes the league.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, fills
   open positions and makes late defensive changes for yours.
-- Press **Call time** (or **T**) to stop before the next pitch. Give your orders, then press
-  **Play ball**. A note says why when an order is not allowed.
+- Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
+  or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
+  pitch. While the ball is in play, the menu waits and opens when the play is over.
+- Give your orders, then press **Play ball**. A note says why when an order is not allowed.
 - **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to

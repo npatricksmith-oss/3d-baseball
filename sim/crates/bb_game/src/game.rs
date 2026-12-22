@@ -310,6 +310,7 @@ impl RunnerSpeeds {
 
 /// A game that advances one pitch at a time (the engine behind `simulate_game` and the
 /// client API, data-formats §6.4).
+#[derive(Clone)]
 pub struct Game {
     /// One matchup per batting slot (each batter has his own `BatSpeed`, D19).
     pub(crate) mus: Vec<Matchup>,

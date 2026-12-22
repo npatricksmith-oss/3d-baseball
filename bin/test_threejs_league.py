@@ -104,6 +104,8 @@ for line in sys.stdin:
             order = {"action": "pitcher", "token": first["token"], "at": 3, "player": 7}
             self.assertEqual(self.post(order)["echo"], {"do": "pitcher", "at": 3, "player": 7})
             self.assertEqual(self.post({**order, "action": "next"})["echo"], {"do": "next", "at": 3})
+            self.assertIs(self.post({**order, "takeBack": True})["echo"]["takeBack"], True)
+            self.assertNotIn("takeBack", self.post({**order, "takeBack": "yes"})["echo"])
             for fields in ({"action": "hitter", "player": 7}, {"action": "runner", "player": 7, "base": 2},
                            {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"}):
                 sent = {**fields, "at": 3}

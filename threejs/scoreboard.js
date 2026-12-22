@@ -368,6 +368,198 @@ export function pitchReadout(play, t = 0, info = null) {
   return { visible: true, text, pitchText, exitText, revealAt, contactAt }
 }
 
+const NON_PITCH_CALLS = new Set(['Pickoff', 'IntentionalWalk', 'Time', 'Timeout'])
+
+function isNonPitch(pitch) {
+  return !pitch || NON_PITCH_CALLS.has(pitch.call)
+}
+
+function isHalfEnded(before, after) {
+  if (!before || !after) return false
+  return after.outs === 3 || after.top !== before.top || after.inning !== before.inning ||
+    (before.outs === 2 && after.outs === 0)
+}
+
+function formatNumber(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? `#${raw}` : ''
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) return `#${raw.trim()}`
+  return ''
+}
+
+function formatPlayerTag({ name, number, position }) {
+  const parts = []
+  const num = formatNumber(number)
+  if (num) parts.push(num)
+  if (position) parts.push(String(position).trim())
+  if (name) parts.push(String(name).trim())
+  return parts.join(' ')
+}
+
+// Structured batter and pitcher matchup details from explicit play/actor fields.
+// Omits uniform numbers and positions when the recording does not supply them.
+export function matchupDetails(play) {
+  const pitch = play?.pitch ?? {}
+  const actors = play?.actors ?? []
+  const batterActor = actors.find((a) => !a.fielding && a.id === play?.batter)
+  const pitcherActor = actors.find((a) => a.fielding && (a.id & 127) === 1)
+  return {
+    batter: {
+      name: pitch.batter ?? '',
+      number: pitch.batterNumber ?? batterActor?.number ?? null,
+      position: pitch.batterPosition ?? batterActor?.position ?? null,
+    },
+    pitcher: {
+      name: pitch.pitcher ?? '',
+      number: pitch.pitcherNumber ?? pitcherActor?.number ?? null,
+      position: pitch.pitcherPosition ?? pitcherActor?.position ?? null,
+    },
+  }
+}
+
+export function formatMatchup(play) {
+  const { batter, pitcher } = matchupDetails(play)
+  const left = formatPlayerTag(batter)
+  const right = formatPlayerTag(pitcher)
+  return left && right ? `${left} vs ${right}` : left || right
+}
+
+function batterKey(play) {
+  const before = play?.pitch?.before
+  if (!before) return null
+  const actor = play?.actors?.find((a) => !a.fielding && a.id === play?.batter)
+  const side = before.top ? 'A' : 'H'
+  if (actor?.playerId != null) return `${side}/p:${actor.playerId}`
+  if (play?.pitch?.batter) return `${side}/n:${play.pitch.batter}`
+  if (play?.batter != null) return `${side}/a:${play.batter}`
+  return null
+}
+
+function parsePlateAppearance(play) {
+  const pitch = play?.pitch
+  if (!pitch || isNonPitch(pitch)) return null
+  const before = pitch.before
+  const after = pitch.after
+  const batSide = before?.top ? 0 : 1
+  const scored = before && after ? Math.max(0, (after.score?.[batSide] ?? 0) - (before.score?.[batSide] ?? 0)) : 0
+  const body = (play.summary ?? '').replace(/^[^:]+:\s*/, '').trim()
+
+  if (pitch.hitBatter || pitch.call === 'HitByPitch' || /^Hit by pitch\b/i.test(body)) {
+    return { pa: 1, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 1, k: 0, sf: 0 }
+  }
+  if (/^Strikeout\b/i.test(body)) {
+    return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 1, sf: 0 }
+  }
+  if (/^(?:Intentional walk|Walk)\b/i.test(body)) {
+    return { pa: 1, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 1, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^Sacrifice fly\b/i.test(body) || /^Double play: sacrifice fly\b/i.test(body)) {
+    return { pa: 1, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 1 }
+  }
+  if (/^(?:Inside-the-park home run|Home run)\b/i.test(body)) {
+    return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 0, hr: 1, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^Triple\b(?! play)/i.test(body)) {
+    return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 1, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^(?:Ground-rule double|Double)\b(?! play)/i.test(body)) {
+    return { pa: 1, ab: 1, h: 1, doubles: 1, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^Single\b/i.test(body)) {
+    return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^(?:Reached on an error|Reached on a throw out of play)\b/i.test(body)) {
+    return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^(?:Double play|Triple play):/i.test(body)) {
+    return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  if (/^(?:Ground out|Fly out|Pop out|Line out|Force out|Batter out|Ball hit)\b/i.test(body)) {
+    return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
+  return null
+}
+
+// Format a batter's game line in broadcast order: H-AB, HR, 3B, 2B, RBI, BB, HBP, K.
+export function formatBatterDay(line) {
+  if (!line || !line.pa) return 'first time up'
+  const parts = [`${line.h}-${line.ab}`]
+  if (line.hr > 0) parts.push(line.hr > 1 ? `${line.hr} HR` : 'HR')
+  if (line.triples > 0) parts.push(line.triples > 1 ? `${line.triples} 3B` : '3B')
+  if (line.doubles > 0) parts.push(line.doubles > 1 ? `${line.doubles} 2B` : '2B')
+  if (line.rbi > 0) parts.push(`${line.rbi} RBI`)
+  if (line.bb > 0) parts.push(line.bb > 1 ? `${line.bb} BB` : 'BB')
+  if (line.hbp > 0) parts.push(line.hbp > 1 ? `${line.hbp} HBP` : 'HBP')
+  if (line.k > 0) parts.push(line.k > 1 ? `${line.k} K` : 'K')
+  return parts.join(', ')
+}
+
+// Batter's game line through play `index` (including `index` only when `done`).
+// Returns null if the recording does not start at the first pitch of the game.
+export function batterDay(plays, index, done = false) {
+  if (!startsGame(plays) || !plays[index]) return null
+  const key = batterKey(plays[index])
+  if (!key) return null
+  const line = { pa: 0, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0 }
+  const end = done ? index : index - 1
+  for (let j = 0; j <= end; j++) {
+    if (batterKey(plays[j]) !== key) continue
+    const pa = parsePlateAppearance(plays[j])
+    if (!pa) continue
+    for (const field of Object.keys(line)) line[field] += pa[field]
+  }
+  return { ...line, text: formatBatterDay(line) }
+}
+
+function normalizeDueEntry(entry) {
+  if (typeof entry === 'string') return { order: null, name: entry.trim(), number: null, position: null }
+  if (!entry || typeof entry !== 'object') return null
+  const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+  if (!name) return null
+  return {
+    order: entry.order ?? null,
+    name,
+    number: entry.number ?? null,
+    position: entry.position ?? null,
+  }
+}
+
+// Next `count` hitters due up from play `index` (uses explicit `pitch.dueUp` when
+// supplied, otherwise reads forward in the recording without repeating batters).
+export function dueUp(plays, index, count = 3, done = false) {
+  const current = plays?.[index]
+  if (!current || count <= 0) return { side: null, hitters: [], text: '' }
+  const explicit = current.pitch?.dueUp
+  if (Array.isArray(explicit) && explicit.length) {
+    const hitters = explicit.map(normalizeDueEntry).filter(Boolean).slice(0, count)
+    const side = current.pitch?.before?.top ? 0 : 1
+    const text = hitters.length ? 'Due up: ' + hitters.map((h) => formatPlayerTag(h)).join(', ') : ''
+    return { side, hitters, text }
+  }
+  const switching = done && isHalfEnded(current.pitch?.before, current.pitch?.after)
+  const targetPlay = switching ? plays[index + 1] : current
+  if (!targetPlay?.pitch?.before) return { side: null, hitters: [], text: '' }
+  const side = targetPlay.pitch.before.top ? 0 : 1
+  const seen = new Set()
+  if (!switching && current.batter != null) seen.add(current.batter)
+  const hitters = []
+  for (let j = index + 1; j < plays.length && hitters.length < count; j++) {
+    const play = plays[j]
+    const pitch = play?.pitch
+    if (!pitch?.before || (pitch.before.top ? 0 : 1) !== side) continue
+    if (!pitch.batter || play.batter == null || seen.has(play.batter)) continue
+    seen.add(play.batter)
+    const actor = play.actors?.find((a) => !a.fielding && a.id === play.batter)
+    hitters.push({
+      order: (play.batter & 127) || null,
+      name: pitch.batter,
+      number: pitch.batterNumber ?? actor?.number ?? null,
+      position: pitch.batterPosition ?? actor?.position ?? null,
+    })
+  }
+  const text = hitters.length ? 'Due up: ' + hitters.map((h) => formatPlayerTag(h)).join(', ') : ''
+  return { side, hitters, text }
+}
+
 // Whether the recording begins with the first pitch of the game.
 export function startsGame(plays) {
   const opening = plays[0]?.pitch?.before
@@ -384,16 +576,16 @@ export function pitchCounts(plays) {
     const actor = play.actors?.find((a) => a.fielding && (a.id & 127) === 1)
     const key = play.pitch.before.top + '/' + (actor?.playerId ?? play.pitch.pitcher)
     const count = thrown.get(key) ?? 0
-    if (play.pitch.call !== 'Pickoff') thrown.set(key, count + 1)
+    if (!isNonPitch(play.pitch)) thrown.set(key, count + 1)
     return count
   })
 }
 
 // A pitch counts from the moment it leaves the hand.
 export function pitchesThrown(plays, counts, i, t, done) {
-  if (!counts) return null
+  if (!counts || !plays[i]) return null
   const { pitch, ball } = plays[i]
-  const released = pitch.call !== 'Pickoff' && (t == null ? done : t >= (ball?.[0]?.[0] ?? 0))
+  const released = !isNonPitch(pitch) && (t == null ? done : t >= (ball?.[0]?.[0] ?? 0))
   return counts[i] + Number(released)
 }
 
@@ -421,7 +613,7 @@ function fitNames(board) {
 
 // `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live } = {}) {
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
@@ -430,13 +622,22 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     if (el) el.textContent = text
     return el
   }
+  const putOptional = (selector, text) => {
+    const el = find(selector)
+    if (!el) return null
+    el.textContent = text
+    el.hidden = !text
+    return el
+  }
+  const setClubVars = (el, color) => {
+    if (!el || !color) return
+    el.style?.setProperty('--club', color)
+    el.style?.setProperty('--club-text', clubText(color))
+  }
   const sides = ['away', 'home']
   put('.bug-title', title ?? '')
   sides.forEach((side, i) => {
-    const el = find('.bug-team.' + side)
-    if (!colors || !el) return
-    el.style.setProperty('--club', colors[i])
-    el.style.setProperty('--club-text', clubText(colors[i]))
+    setClubVars(find('.bug-team.' + side), colors?.[i])
   })
   const outsEl = find('.bug-outs')
   const outDots = outsEl ? [...outsEl.querySelectorAll('.out-dot')] : []
@@ -461,7 +662,6 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   let previousKey = ''
   return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
-    const { before, batter, pitcher } = play.pitch
     const state = scoreFrame(play, done, t, signals)
     done = state === play.pitch.after
     if (runnerLayer) {
@@ -485,8 +685,40 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
         : activeClose
           ? `Close out at ${activeClose.baseName}`
           : caption(plays[i - 1])
-    previous = { ...totals, state, i, done, teams: [away, home], result }
     const { top, inning, outs, balls, strikes, bases } = state
+    const matchup = matchupDetails(play)
+    const matchupText = formatMatchup(play)
+    const day = batterDay(plays, i, done)
+    const nextUp = dueUp(plays, i, 3, done)
+    const commentText = comment ?? play.comment ?? ''
+    const replayText = replayLabel ?? play.replayLabel ?? (play.replay ? 'REPLAY' : '')
+    previous = {
+      ...totals,
+      state,
+      i,
+      done,
+      teams: [away, home],
+      result,
+      matchup,
+      matchupText,
+      batterDay: day,
+      dueUp: nextUp,
+      comment: commentText,
+      replayLabel: replayText,
+    }
+    if (colors) {
+      const playTop = play.pitch.before?.top ?? top
+      const battingColor = playTop ? colors[0] : colors[1]
+      const fieldingColor = playTop ? colors[1] : colors[0]
+      for (const target of [board, strip]) {
+        target?.style?.setProperty('--batting-club', battingColor)
+        target?.style?.setProperty('--batting-club-text', clubText(battingColor))
+        target?.style?.setProperty('--fielding-club', fieldingColor)
+        target?.style?.setProperty('--fielding-club-text', clubText(fieldingColor))
+      }
+      setClubVars(find('.bug-batter'), battingColor)
+      setClubVars(find('.bug-pitcher'), fieldingColor)
+    }
     // The newest pitch of a live game is its last one only when the game is over.
     const final = codes && done && i === plays.length - 1 && (!live || !!play.pitch.lineScore?.final)
     const { label } = baseOccupancy(bases)
@@ -512,9 +744,17 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
     }
     put('.score-count', `${balls}-${strikes}`)
+    putOptional('.bug-batter', formatPlayerTag(matchup.batter))
+    putOptional('.bug-pitcher', formatPlayerTag(matchup.pitcher))
+    putOptional('.bug-batter-day', day?.text ?? '')
+    putOptional('.bug-due-up', nextUp.text)
+    putOptional('.bug-comment', commentText)
+    putOptional('.bug-replay', replayText)
     if (strip) {
-      find('.bug-matchup', strip).textContent = batter + ' vs ' + pitcher
-      find('.last-play', strip).textContent = 'Last  ·  ' + previous.result
+      const matchupEl = find('.bug-matchup', strip)
+      if (matchupEl) matchupEl.textContent = matchupText
+      const lastEl = find('.last-play', strip)
+      if (lastEl) lastEl.textContent = 'Last  ·  ' + previous.result
     }
     return previous
   }

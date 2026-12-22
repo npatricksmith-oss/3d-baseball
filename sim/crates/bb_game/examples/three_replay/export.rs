@@ -189,6 +189,29 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
     catches
 }
 
+/// Fielders' dives that did not get the ball: when he left his feet, when he is up again, and
+/// where his glove reached. A dive with the ball in his glove before he is up is in the catches.
+pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
+    use bb_game::live::{DIVE_GETUP_S, REACH_M};
+    let v = &step.viz;
+    v.dives
+        .iter()
+        .filter(|&&(t, by, _, _)| {
+            !v.secured
+                .iter()
+                .any(|&(at, id)| id == by && t <= at && at < t + DIVE_GETUP_S)
+        })
+        .filter_map(|&(t, by, from, land)| {
+            let (dx, dy) = (land.x - from.x, land.y - from.y);
+            let d = dx.hypot(dy);
+            (d > 1e-6).then(|| {
+                let glove = [land.x + dx / d * REACH_M, land.y + dy / d * REACH_M];
+                json!({"id": by, "at": t as f32, "up": (t + DIVE_GETUP_S) as f32, "glove": glove})
+            })
+        })
+        .collect()
+}
+
 // Continue clockwise from the right pole to the left, splitting at every
 // height change. Store the endpoints so the viewer needs no field equations.
 fn foul_walls(f: &Field) -> Vec<Value> {

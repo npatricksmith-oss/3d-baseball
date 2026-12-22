@@ -4,11 +4,13 @@
 use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign};
 use bb_league::{
+    honors::AwardKind,
     player::TeamId,
     save::Save,
     schedule::{PLAYOFF_N, game_id},
     season::{GameRecord, League},
-    teams::{DIVISION_NAMES, LEAGUE_NAMES},
+    statbook::{Level, stat_def},
+    teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
 use bb_observe::{Bats, Hand};
 use serde_json::{Value, json};
@@ -79,6 +81,348 @@ fn upcoming(league: &League, day: u16) -> Vec<Value> {
         .collect()
 }
 
+fn team_by_id(league: &League, id: TeamId) -> Option<&Team> {
+    league
+        .teams
+        .get(id as usize)
+        .filter(|t| t.id == id)
+        .or_else(|| league.teams.iter().find(|t| t.id == id))
+}
+
+fn league_name(index: u8) -> String {
+    LEAGUE_NAMES.get(index as usize).map_or_else(
+        || format!("League {}", index + 1),
+        |name| (*name).to_string(),
+    )
+}
+
+fn division_label(team: &Team) -> String {
+    let league = league_name(team.league);
+    let division = DIVISION_NAMES
+        .get(team.division as usize)
+        .copied()
+        .unwrap_or("Division");
+    format!("{league} · {division}")
+}
+
+fn club_name(league: &League, id: TeamId) -> String {
+    team_by_id(league, id).map_or_else(|| "no club".to_string(), Team::name)
+}
+
+fn news_scope(league: &League, raw_clubs: &[TeamId]) -> (Vec<TeamId>, Vec<String>, Vec<String>) {
+    let mut club_ids = Vec::new();
+    let mut divisions = Vec::new();
+    let mut leagues = Vec::new();
+    for &id in raw_clubs {
+        if let Some(team) = team_by_id(league, id) {
+            if !club_ids.contains(&id) {
+                club_ids.push(id);
+            }
+            let division = division_label(team);
+            if !divisions.contains(&division) {
+                divisions.push(division);
+            }
+            let lg = league_name(team.league);
+            if !leagues.contains(&lg) {
+                leagues.push(lg);
+            }
+        }
+    }
+    (club_ids, divisions, leagues)
+}
+
+fn player_refs(league: &League, ids: &[u32]) -> Vec<Value> {
+    ids.iter()
+        .map(|&id| json!({"id": id, "name": league.name_of(id)}))
+        .collect()
+}
+
+fn roster_moves(league: &League, moves: &[(TeamId, u32)]) -> Vec<Value> {
+    moves
+        .iter()
+        .map(|&(club, id)| {
+            json!({
+                "club": club,
+                "clubName": club_name(league, club),
+                "id": id,
+                "name": league.name_of(id)
+            })
+        })
+        .collect()
+}
+
+fn news_items(league: &League) -> Vec<Value> {
+    let mut items = Vec::new();
+    for r in league.trades.iter().rev() {
+        let names = |ids: &[u32]| {
+            ids.iter()
+                .map(|id| league.name_of(*id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let when = if r.day == 0 {
+            format!("Season {}, preseason", league.season)
+        } else {
+            format!("Season {}, day {}", league.season, r.day)
+        };
+        let (club_ids, divisions, leagues) = news_scope(league, &[r.offer.a, r.offer.b]);
+        items.push(json!({
+            "kind": "trade",
+            "season": league.season,
+            "day": r.day,
+            "text": format!(
+                "{when}: the {} send {} to the {} for {}.",
+                club_name(league, r.offer.a),
+                names(&r.offer.a_gives),
+                club_name(league, r.offer.b),
+                names(&r.offer.b_gives)
+            ),
+            "clubIds": club_ids,
+            "divisions": divisions,
+            "leagues": leagues
+        }));
+    }
+    if let Some(last) = league.history.last() {
+        if let Some(champion) = last.champion {
+            let (club_ids, divisions, leagues) = news_scope(league, &[champion]);
+            items.push(json!({
+                "kind": "champion",
+                "season": last.season,
+                "day": Value::Null,
+                "text": format!(
+                    "Season {}: the {} are the champions.",
+                    last.season,
+                    club_name(league, champion)
+                ),
+                "clubIds": club_ids,
+                "divisions": divisions,
+                "leagues": leagues
+            }));
+        }
+        let mut last_awards: Vec<_> = league
+            .awards
+            .iter()
+            .filter(|a| a.season == last.season)
+            .collect();
+        last_awards.sort_by_key(|a| (a.league, a.kind, a.role.position(), a.player));
+        for a in last_awards {
+            let (club_ids, divisions, mut leagues) = news_scope(league, &[a.team]);
+            let lg = league_name(a.league);
+            if !leagues.contains(&lg) {
+                leagues.push(lg.clone());
+            }
+            items.push(json!({
+                "kind": "award",
+                "season": a.season,
+                "day": Value::Null,
+                "text": format!(
+                    "Season {}: {} of the {} wins the {} ({lg}).",
+                    a.season,
+                    league.name_of(a.player),
+                    club_name(league, a.team),
+                    a.title()
+                ),
+                "clubIds": club_ids,
+                "divisions": divisions,
+                "leagues": leagues
+            }));
+        }
+        for h in league.hall.iter().filter(|h| h.inducted == last.season) {
+            let career_clubs: Vec<TeamId> = league
+                .career
+                .get(&h.player)
+                .map(|lines| lines.iter().map(|l| l.team).collect())
+                .unwrap_or_default();
+            let (club_ids, divisions, leagues) = news_scope(league, &career_clubs);
+            let unit = if h.seasons == 1 { "season" } else { "seasons" };
+            items.push(json!({
+                "kind": "hall",
+                "season": h.inducted,
+                "day": Value::Null,
+                "text": format!(
+                    "Season {}: {} retires and enters the Hall of Fame after {} {unit}.",
+                    h.inducted,
+                    league.name_of(h.player),
+                    h.seasons
+                ),
+                "clubIds": club_ids,
+                "divisions": divisions,
+                "leagues": leagues
+            }));
+        }
+    }
+    items
+}
+
+fn transactions(league: &League) -> Vec<Value> {
+    league
+        .trades
+        .iter()
+        .rev()
+        .map(|r| {
+            json!({
+                "season": league.season,
+                "day": r.day,
+                "clubA": r.offer.a,
+                "clubB": r.offer.b,
+                "clubAName": club_name(league, r.offer.a),
+                "clubBName": club_name(league, r.offer.b),
+                "aGives": player_refs(league, &r.offer.a_gives),
+                "bGives": player_refs(league, &r.offer.b_gives),
+                "cut": roster_moves(league, &r.cut),
+                "signed": roster_moves(league, &r.signed)
+            })
+        })
+        .collect()
+}
+
+fn season_leaders(league: &League) -> Vec<Value> {
+    if !league
+        .stat_book(league.season, Level::Big)
+        .is_some_and(|b| b.games > 0)
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for key in ["hr", "h", "rbi", "avg", "w", "k", "ra9"] {
+        let Some(def) = stat_def(key) else { continue };
+        let Some(rows) = league.stat_leaders(league.season, Level::Big, key, 1, false) else {
+            continue;
+        };
+        let Some(top) = rows.into_iter().find(|r| r.value.is_finite()) else {
+            continue;
+        };
+        out.push(json!({
+            "key": def.key,
+            "title": def.title,
+            "season": league.season,
+            "playerId": top.player,
+            "player": top.name,
+            "team": top.team,
+            "value": top.value,
+            "digits": def.digits
+        }));
+    }
+    out
+}
+
+fn history_view(league: &League) -> Value {
+    let champions: Vec<_> = league
+        .history
+        .iter()
+        .rev()
+        .map(|h| {
+            let record = h.champion.and_then(|c| h.records.get(c as usize));
+            json!({
+                "season": h.season,
+                "clubId": h.champion,
+                "club": h.champion.map(|c| club_name(league, c)),
+                "games": h.games,
+                "w": record.map(|r| r.w),
+                "l": record.map(|r| r.l)
+            })
+        })
+        .collect();
+    let mut sorted_awards: Vec<_> = league.awards.iter().collect();
+    sorted_awards.sort_by(|a, b| {
+        b.season
+            .cmp(&a.season)
+            .then(a.league.cmp(&b.league))
+            .then(a.kind.cmp(&b.kind))
+            .then(a.role.position().cmp(&b.role.position()))
+            .then(a.player.cmp(&b.player))
+    });
+    let awards: Vec<_> = sorted_awards
+        .into_iter()
+        .map(|a| {
+            let kind = match a.kind {
+                AwardKind::Mvp => "mvp",
+                AwardKind::Pitcher => "pitcher",
+                AwardKind::Rookie => "rookie",
+                AwardKind::GoldGlove => "goldGlove",
+            };
+            let position = if a.kind == AwardKind::GoldGlove && a.role.is_pitcher() {
+                "P"
+            } else {
+                a.role.code()
+            };
+            json!({
+                "season": a.season,
+                "league": league_name(a.league),
+                "leagueIndex": a.league,
+                "kind": kind,
+                "title": a.title(),
+                "position": position,
+                "playerId": a.player,
+                "player": league.name_of(a.player),
+                "clubId": a.team,
+                "club": club_name(league, a.team),
+                "score": a.score as f64 / 10.0
+            })
+        })
+        .collect();
+    let records: Vec<_> = league
+        .records()
+        .into_iter()
+        .map(|r| {
+            json!({
+                "title": r.title,
+                "scope": if r.season.is_some() { "season" } else { "career" },
+                "player": r.name,
+                "season": r.season,
+                "value": r.value,
+                "digits": r.digits
+            })
+        })
+        .collect();
+    let mut sorted_hall: Vec<_> = league.hall.iter().collect();
+    sorted_hall.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then(a.inducted.cmp(&b.inducted))
+            .then(a.player.cmp(&b.player))
+    });
+    let hall_of_fame: Vec<_> = sorted_hall
+        .into_iter()
+        .map(|h| {
+            let position = league
+                .alumni
+                .get(&h.player)
+                .map(|a| a.role.code())
+                .or_else(|| league.people.get(&h.player).map(|p| p.player.role.code()))
+                .unwrap_or("");
+            let last_club = league
+                .career
+                .get(&h.player)
+                .and_then(|lines| {
+                    lines
+                        .iter()
+                        .rev()
+                        .find(|l| team_by_id(league, l.team).is_some())
+                })
+                .map(|l| l.team);
+            json!({
+                "playerId": h.player,
+                "player": league.name_of(h.player),
+                "position": position,
+                "inducted": h.inducted,
+                "seasons": h.seasons,
+                "score": h.score as f64 / 10.0,
+                "lastClubId": last_club,
+                "lastClub": last_club.map(|c| club_name(league, c))
+            })
+        })
+        .collect();
+    json!({
+        "champions": champions,
+        "awards": awards,
+        "records": records,
+        "leaders": season_leaders(league),
+        "hallBar": league.hall_bar() as f64 / 10.0,
+        "hallOfFame": hall_of_fame
+    })
+}
+
 fn view(league: &League, my_club: Option<TeamId>) -> Value {
     let ids: Vec<_> = league.teams.iter().map(|t| t.id).collect();
     // Resolve head-to-head ties among the clubs in each division.
@@ -124,7 +468,10 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         }),
         "lineup": my_club.map(|id| json!({
             "vsLeft": order(league, id, Hand::Left), "vsRight": order(league, id, Hand::Right)
-        }))
+        })),
+        "news": news_items(league),
+        "transactions": transactions(league),
+        "history": history_view(league)
     })
 }
 
@@ -206,6 +553,8 @@ struct Practice {
     /// never plays a second pitch or lands on the wrong pitch.
     played: usize,
     last: Value,
+    /// The game before the last action, until an order takes that action back.
+    before: Option<Game>,
 }
 
 impl Practice {
@@ -253,22 +602,48 @@ impl Practice {
         if order["do"] == "next" && at + 1 == self.played {
             return Ok(self.last.clone());
         }
+        // An action is computed before anyone sees it. Until the pitch leaves the hand, the
+        // manager may still give an order: it takes the action back. A refusal changes nothing.
+        if order["takeBack"] == true && at + 1 == self.played {
+            let mut game = self
+                .before
+                .clone()
+                .ok_or("That pitch cannot be taken back.")?;
+            std::mem::swap(&mut self.game, &mut game);
+            self.played = at;
+            let answer = self.give(&order);
+            if answer.is_ok() {
+                self.before = None;
+                self.last = Value::Null;
+            } else {
+                self.game = game;
+                self.played = at + 1;
+            }
+            return answer;
+        }
         if at != self.played {
             return Err("That order was for another pitch.".into());
         }
+        if order["do"] == "next" {
+            let before = self.game.clone();
+            let play = export::inning::next(&mut self.game)
+                .map_err(|e| e.to_string())?
+                .ok_or("The game is over.")?;
+            self.before = Some(before);
+            self.played += 1;
+            self.last = json!({"play": play, "state": self.state()});
+            return Ok(self.last.clone());
+        }
+        self.give(&order)
+    }
+
+    /// Give one order to the game as it stands.
+    fn give(&mut self, order: &Value) -> Result<Value, String> {
         let id = |key: &str| {
             let id = order[key].as_u64().and_then(|id| u32::try_from(id).ok());
             id.ok_or("Unreadable order.")
         };
         match order["do"].as_str() {
-            Some("next") => {
-                let play = export::inning::next(&mut self.game)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("The game is over.")?;
-                self.played += 1;
-                self.last = json!({"play": play, "state": self.state()});
-                return Ok(self.last.clone());
-            }
             Some("pitcher") => self.game.order_pitcher(self.side, id("player")?)?,
             Some("hitter") => self.game.order_hitter(self.side, id("player")?)?,
             Some("runner") => {
@@ -321,7 +696,9 @@ fn practice(
         side,
         played: 0,
         last: Value::Null,
+        before: None,
     };
+    let before = live.state();
     let first = live.answer(r#"{"do":"next","at":0}"#)?;
     let opening = json!({
         "recording": {
@@ -329,7 +706,7 @@ fn practice(
             "away": away, "home": home, "seed": seed.to_string(), "park": park,
             "plays": [first["play"]]
         },
-        "state": first["state"]
+        "before": before, "state": first["state"]
     });
     Ok((live, opening))
 }
@@ -698,6 +1075,49 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     );
     play("away");
 
+    // An order may take back a pitch that nobody has seen, the first one included.
+    let (mut live, opening) = practice(&file, &other, "home", "5").unwrap();
+    assert_eq!(opening["before"]["at"], 0);
+    let mut state = opening["before"].clone();
+    let mut play = opening["recording"]["plays"][0].clone();
+    let (mut same, mut refused, mut changed) = (0, 0, false);
+    while state["over"] == false && !(changed && same > 0 && refused > 0) {
+        let at = state["at"].as_u64().unwrap();
+        let mut ask = |mut order: Value| {
+            order["at"] = json!(at);
+            live.answer(&order.to_string())
+        };
+        if state["fielding"] == true {
+            let id = state["pen"][0]["id"].clone();
+            let order = json!({"do": "pitcher", "player": id, "takeBack": true});
+            if state["stays"].is_null() {
+                let answer = ask(order.clone()).unwrap();
+                assert_eq!(answer["state"]["at"], at, "the pitch is taken back");
+                assert_eq!(answer["state"]["pitcher"]["id"], id);
+                assert_eq!(ask(order).unwrap(), answer, "a repeat");
+                let again = ask(json!({"do": "next"})).unwrap();
+                assert_eq!(
+                    again["play"]["pitch"]["pitcher"],
+                    answer["state"]["pitcher"]["name"]
+                );
+                changed = true;
+            } else {
+                assert!(ask(order).is_err());
+                refused += 1;
+            }
+        } else {
+            // The same signs give the same pitch.
+            let order = json!({"do": "sign", "sign": state["sign"], "takeBack": true});
+            assert_eq!(ask(order).unwrap()["state"], state);
+            assert_eq!(ask(json!({"do": "next"})).unwrap()["play"], play);
+            same += 1;
+        }
+        let next = json!({"do": "next", "at": at + 1}).to_string();
+        state = live.state();
+        play = live.answer(&next).unwrap()["play"].clone();
+    }
+    assert!(changed && same > 0 && refused > 0);
+
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();
     let mut state = opening["state"].clone();
@@ -738,4 +1158,329 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     assert!(walked && hit && signed);
     assert_eq!(std::fs::read(&file).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn news_transactions_and_history_export_public_scoped_fields() {
+    use bb_league::{
+        honors::{Alumnus, Award, HallMember, SeasonLine},
+        offseason::{Level as ClubLevel, SeasonSummary},
+        role::Role,
+        season::{BatStat, ClubRecord, FieldStat, PitchStat},
+        trade::{Offer, TradeRecord},
+    };
+
+    let only_keys = |value: &Value, allowed: &[&str]| {
+        let obj = value.as_object().expect("JSON object");
+        assert!(
+            obj.keys().all(|k| allowed.contains(&k.as_str())),
+            "unexpected keys in {value}: allowed {allowed:?}"
+        );
+    };
+
+    // Opening day exposes empty lists and the scaled Hall of Fame bar.
+    let mut league = League::new(42, 4, 6).unwrap();
+    let opening = view(&league, None);
+    assert_eq!(opening["news"].as_array().unwrap().len(), 0);
+    assert_eq!(opening["transactions"].as_array().unwrap().len(), 0);
+    assert_eq!(opening["history"]["champions"].as_array().unwrap().len(), 0);
+    assert_eq!(opening["history"]["awards"].as_array().unwrap().len(), 0);
+    assert_eq!(opening["history"]["records"].as_array().unwrap().len(), 0);
+    assert_eq!(opening["history"]["leaders"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        opening["history"]["hallOfFame"].as_array().unwrap().len(),
+        0
+    );
+    assert_eq!(
+        opening["history"]["hallBar"].as_f64().unwrap(),
+        league.hall_bar() as f64 / 10.0
+    );
+
+    // Put clubs in distinct leagues and divisions (including a shared division name)
+    // to exercise club, division, and league scope metadata.
+    league.teams[0].league = 0;
+    league.teams[0].division = 0;
+    league.teams[1].league = 1;
+    league.teams[1].division = 0;
+    league.teams[2].league = 0;
+    league.teams[2].division = 1;
+    league.season = 2;
+    league.day = 4;
+
+    let p0 = league.clubs[0][0];
+    let p1 = league.clubs[1][0];
+    let p2 = league.clubs[2][0];
+    let p3 = league.clubs[0][1];
+    league.trades.push(TradeRecord {
+        day: 0,
+        offer: Offer {
+            a: 0,
+            b: 2,
+            a_gives: vec![p3],
+            b_gives: vec![p2],
+        },
+        cut: Vec::new(),
+        signed: Vec::new(),
+    });
+    league.trades.push(TradeRecord {
+        day: 4,
+        offer: Offer {
+            a: 0,
+            b: 1,
+            a_gives: vec![p0],
+            b_gives: vec![p1],
+        },
+        cut: vec![(0, p3)],
+        signed: vec![(1, p2)],
+    });
+
+    league.history.push(SeasonSummary {
+        season: 1,
+        champion: Some(2),
+        records: vec![
+            ClubRecord {
+                w: 3,
+                l: 3,
+                rs: 20,
+                ra: 21,
+                home_w: 2,
+                home_l: 1,
+            },
+            ClubRecord {
+                w: 2,
+                l: 4,
+                rs: 18,
+                ra: 22,
+                home_w: 1,
+                home_l: 2,
+            },
+            ClubRecord {
+                w: 5,
+                l: 1,
+                rs: 30,
+                ra: 15,
+                home_w: 3,
+                home_l: 0,
+            },
+            ClubRecord {
+                w: 2,
+                l: 4,
+                rs: 17,
+                ra: 27,
+                home_w: 1,
+                home_l: 2,
+            },
+        ],
+        games: 6,
+        runs_per_team_game: 4.5,
+        k_pct: 20.0,
+        bb_pct: 8.0,
+        hr_per_team_game: 1.0,
+        level: ClubLevel::default(),
+    });
+
+    let hall_id = 999_001;
+    league.alumni.insert(
+        hall_id,
+        Alumnus {
+            name: "Legend Retired".to_string(),
+            role: Role::SS,
+            last_season: 1,
+            birth_year: Some(-25),
+        },
+    );
+    league.career.insert(
+        hall_id,
+        vec![SeasonLine {
+            season: 1,
+            team: 1,
+            bat: BatStat {
+                g: 6,
+                pa: 24,
+                ab: 20,
+                h: 9,
+                hr: 3,
+                rbi: 8,
+                ..Default::default()
+            },
+            pit: PitchStat::default(),
+            field: FieldStat::default(),
+            score: 250,
+        }],
+    );
+    league.hall.push(HallMember {
+        player: hall_id,
+        inducted: 1,
+        seasons: 1,
+        score: 250,
+    });
+    league.awards.push(Award {
+        season: 1,
+        league: 1,
+        kind: AwardKind::GoldGlove,
+        role: Role::SP,
+        player: p1,
+        team: 1,
+        score: 12,
+    });
+    league.awards.push(Award {
+        season: 1,
+        league: 0,
+        kind: AwardKind::Mvp,
+        role: Role::SS,
+        player: p2,
+        team: 2,
+        score: 34,
+    });
+
+    let data = view(&league, Some(0));
+    let news = data["news"].as_array().unwrap();
+    assert_eq!(news.len(), 6);
+    for item in news {
+        only_keys(
+            item,
+            &[
+                "kind",
+                "season",
+                "day",
+                "text",
+                "clubIds",
+                "divisions",
+                "leagues",
+            ],
+        );
+    }
+    // Latest trade comes first and keeps both leagues/divisions distinct.
+    assert_eq!(news[0]["kind"], "trade");
+    assert_eq!(news[0]["day"], 4);
+    assert_eq!(news[0]["clubIds"], json!([0, 1]));
+    assert_eq!(
+        news[0]["divisions"],
+        json!(["Liberty League · East", "Frontier League · East"])
+    );
+    assert_eq!(
+        news[0]["leagues"],
+        json!(["Liberty League", "Frontier League"])
+    );
+    assert_eq!(news[1]["day"], 0);
+    assert!(news[1]["text"].as_str().unwrap().contains("preseason"));
+    assert_eq!(news[2]["kind"], "champion");
+    assert_eq!(news[2]["clubIds"], json!([2]));
+    assert_eq!(news[3]["kind"], "award");
+    assert_eq!(news[3]["clubIds"], json!([2]));
+    assert_eq!(news[4]["kind"], "award");
+    assert_eq!(news[4]["clubIds"], json!([1]));
+    assert_eq!(news[5]["kind"], "hall");
+    assert_eq!(news[5]["clubIds"], json!([1]));
+    assert!(news[5]["text"].as_str().unwrap().contains("1 season."));
+
+    let txns = data["transactions"].as_array().unwrap();
+    assert_eq!(txns.len(), 2);
+    for tx in txns {
+        only_keys(
+            tx,
+            &[
+                "season",
+                "day",
+                "clubA",
+                "clubB",
+                "clubAName",
+                "clubBName",
+                "aGives",
+                "bGives",
+                "cut",
+                "signed",
+            ],
+        );
+        for side in ["aGives", "bGives"] {
+            for p in tx[side].as_array().unwrap() {
+                only_keys(p, &["id", "name"]);
+            }
+        }
+        for key in ["cut", "signed"] {
+            for m in tx[key].as_array().unwrap() {
+                only_keys(m, &["club", "clubName", "id", "name"]);
+            }
+        }
+    }
+    assert_eq!(txns[0]["cut"].as_array().unwrap().len(), 1);
+    assert_eq!(txns[0]["signed"].as_array().unwrap().len(), 1);
+
+    let champions = data["history"]["champions"].as_array().unwrap();
+    assert_eq!(champions.len(), 1);
+    only_keys(
+        &champions[0],
+        &["season", "clubId", "club", "games", "w", "l"],
+    );
+    assert_eq!(champions[0]["w"], 5);
+    assert_eq!(champions[0]["l"], 1);
+
+    let awards = data["history"]["awards"].as_array().unwrap();
+    assert_eq!(awards.len(), 2);
+    for a in awards {
+        only_keys(
+            a,
+            &[
+                "season",
+                "league",
+                "leagueIndex",
+                "kind",
+                "title",
+                "position",
+                "playerId",
+                "player",
+                "clubId",
+                "club",
+                "score",
+            ],
+        );
+    }
+    assert_eq!(awards[0]["kind"], "mvp");
+    assert_eq!(awards[0]["score"], 3.4);
+    assert_eq!(awards[1]["kind"], "goldGlove");
+    assert_eq!(awards[1]["position"], "P");
+
+    let records = data["history"]["records"].as_array().unwrap();
+    assert!(!records.is_empty());
+    for r in records {
+        only_keys(
+            r,
+            &["title", "scope", "player", "season", "value", "digits"],
+        );
+    }
+
+    let hall = data["history"]["hallOfFame"].as_array().unwrap();
+    assert_eq!(hall.len(), 1);
+    only_keys(
+        &hall[0],
+        &[
+            "playerId",
+            "player",
+            "position",
+            "inducted",
+            "seasons",
+            "score",
+            "lastClubId",
+            "lastClub",
+        ],
+    );
+    assert_eq!(hall[0]["position"], "SS");
+    assert_eq!(hall[0]["lastClubId"], 1);
+    assert_eq!(hall[0]["score"], 25.0);
+
+    // Real simulated game logs populate public regular-season leaders.
+    let mut live = League::new(7, 4, 6).unwrap();
+    assert!(live.play_day(1).unwrap());
+    let live_view = view(&live, None);
+    let leaders = live_view["history"]["leaders"].as_array().unwrap();
+    assert!(!leaders.is_empty());
+    for row in leaders {
+        only_keys(
+            row,
+            &[
+                "key", "title", "season", "playerId", "player", "team", "value", "digits",
+            ],
+        );
+        assert!(row["value"].as_f64().is_some_and(f64::is_finite));
+    }
 }

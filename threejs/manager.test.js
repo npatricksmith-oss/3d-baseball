@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { liveGame, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
+import { liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -14,7 +14,7 @@ test('each order names the pitch it was made for', async () => {
   const game = liveGame(async (action, fields) => {
     sent.push([action, fields])
     return answers.shift()
-  }, 'key', state(1, 'Starter'))
+  }, 'key', state(0, 'Starter'), state(1, 'Starter'))
   assert.deepEqual(await game.next(), { n: 2 })
   await game.order('pitcher', { player: 7 })
   assert.equal(game.state.pitcher.name, 'Reliever')
@@ -26,13 +26,47 @@ test('each order names the pitch it was made for', async () => {
     ['pitcher', { token: 'key', at: 2, player: 7 }],
     ['next', { token: 'key', at: 2 }],
   ])
-  assert.equal(game.before(0).pitcher.pitches, 0)
+  assert.equal(game.before(0).at, 0)
   // During play 2 the manager still sees what he knew before it.
   assert.deepEqual([0, 1, 2].map((i) => game.before(i).pitcher.name), ['Starter', 'Starter', 'Reliever'])
 })
 
+test('an order before the pitch takes it back once, and a refused one leaves it', async () => {
+  const sent = []
+  const answers = [
+    new Error('Your pitcher must stay in.'),
+    { state: state(0, 'Reliever') },
+    { state: state(0, 'Closer') },
+    { play: { n: 1 }, state: state(1, 'Closer') },
+  ]
+  const game = liveGame(async (action, { at, takeBack }) => {
+    sent.push([action, at, takeBack])
+    const answer = answers.shift()
+    if (answer instanceof Error) throw answer
+    return answer
+  }, 'key', state(0, 'Starter'), state(1, 'Starter', true))
+  game.early = true
+  assert.equal(game.state.at, 0)
+  await assert.rejects(game.order('pitcher', { player: 7 }), /must stay in/)
+  assert.deepEqual([game.takenBack, game.over, game.state.at], [false, true, 0])
+  await game.order('pitcher', { player: 8 })
+  assert.deepEqual([game.takenBack, game.over, game.state.pitcher.name], [true, false, 'Reliever'])
+  await game.order('pitcher', { player: 9 })
+  game.early = false
+  assert.deepEqual(await game.next(), { n: 1 })
+  assert.equal(game.takenBack, false)
+  assert.deepEqual([0, 1].map((i) => game.before(i).pitcher.name), ['Closer', 'Closer'])
+  assert.deepEqual(sent, [['pitcher', 0, true], ['pitcher', 0, true], ['pitcher', 0, undefined], ['next', 0, undefined]])
+})
+
+test('the manager may act whenever the ball is not in play', () => {
+  const play = { ball: [[0, [0, 1, 0]]], duration: 5 }
+  assert.deepEqual([-Infinity, -0.01, 0, 4.9, 5].map((t) => managerMoment(play, t)),
+    ['before', 'before', null, null, 'after'])
+})
+
 test('a refused order changes nothing and the game can go on', async () => {
-  const game = liveGame(async () => { throw new Error('Your pitcher must stay in.') }, 'key', state(1, 'Starter'))
+  const game = liveGame(async () => { throw new Error('Your pitcher must stay in.') }, 'key', state(0, 'Starter'), state(1, 'Starter'))
   await assert.rejects(game.order('pitcher', { player: 7 }), /must stay in/)
   assert.equal(game.state.pitcher.name, 'Starter')
   assert.equal(game.busy, false)
@@ -40,7 +74,7 @@ test('a refused order changes nothing and the game can go on', async () => {
 
 test('leaving ends the game once', () => {
   const sent = []
-  const game = liveGame(async (action) => { sent.push(action) }, 'key', state(1, 'Starter'))
+  const game = liveGame(async (action) => { sent.push(action) }, 'key', state(0, 'Starter'), state(1, 'Starter'))
   game.end()
   game.end()
   assert.deepEqual(sent, ['end'])

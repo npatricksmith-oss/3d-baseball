@@ -270,7 +270,9 @@ fn seed_65147_play_10_an_outfielder_takes_a_grounder_through_the_hole_both_left_
     // it goes between him and the first baseman, who takes it at 1.5°.)
     // (Struck level, was 22° down, since the measured ground bounce, physics-spec §9.2,
     // 2026-12-02: the chopper off the plate now dies on the infield.)
-    let text = &steered(&turned(include_str!("fixtures/a4/65147-10.json"), 1.0, None), 0.0);
+    // (3° toward first since 2026-12-22, #158: the second baseman now keeps after the ball at 1°
+    // and gets it.)
+    let text = &steered(&turned(include_str!("fixtures/a4/65147-10.json"), 3.0, None), 0.0);
     let (out, _, _) = replay(text);
     let contact = serde_json::from_str::<Value>(text).unwrap()["t_contact"].as_f64().unwrap();
     let (t, who, x, y) = out.facts.iter().find_map(|f| match f {
@@ -588,7 +590,10 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
 #[test]
 fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortstop_covers() {
     let _old_if = old_if_start();
-    check_ground_single_jobs(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), 3, 5, 8);
+    // (Turned 1° toward third since 2026-12-22, #158: as struck he now goes after it himself
+    // before he goes out, and this is the ball that nobody has a chance at.)
+    let struck = harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER);
+    check_ground_single_jobs(&turned(&struck, -1.0, None), 3, 5, 8);
 }
 
 /// Play 102 struck this much harder since the air's drag began to act on a ball on the ground
@@ -869,6 +874,15 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
     // 2026-12-02: as struck, no single to left is fielded in front any more.)
     for turn in -30..=30 {
         variants.push((format!("play 102 mirrored 8% harder, turn {turn}"), mirrored(&harder(&p102, 1.08), f64::from(turn))));
+    }
+    // (And harder still through the hole between third and short since 2026-12-22, #158: those
+    // two now keep after a ball that they might get, and take the slower ones.)
+    for harder_by in [1.16, 1.2, 1.24] {
+        for quarter in -76..=-66 {
+            let turn = f64::from(quarter) / 4.0;
+            let label = format!("play 102 mirrored {harder_by} times as hard, turn {turn}");
+            variants.push((label, mirrored(&harder(&p102, harder_by), turn)));
+        }
     }
     let mut checked = std::collections::BTreeMap::new();
     for (label, text) in &variants {

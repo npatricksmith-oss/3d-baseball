@@ -522,6 +522,8 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 | `{"do":"walk","at":n,"batter":id}` | Walks the batter on purpose. It names him, so a repeat never walks the next one. Refused with the bases full. |
 | `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal` or `hold`. |
 
+An order may also carry `"takeBack":true`, with `at` one less than the actions played. It then takes the newest action back, because that pitch has not left the pitcher's hand on screen, and applies before it. The next `next` plays that pitch again. A refused order leaves the pitch as it was. The opening answer has `before`, the state before the first pitch, for this use.
+
 `state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen`, `batter`, `runners`, `bench`, `sign`, and `noSteal` and `noWalk` (why not, if not). An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
 
 ### 6.2 Envelope and result

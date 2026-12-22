@@ -255,6 +255,58 @@ fn whole_game_continues_past_thirty() {
     assert_ne!(game.st.score()[0], game.st.score()[1]);
 }
 
+/// Every play that ends a half names the next three places in the batting order, and those
+/// hitters are the ones who then bat. Checked on every change of sides, not on a chosen play.
+#[test]
+fn half_ending_plays_name_the_next_three_hitters() {
+    let (mut breaks, mut starts, mut names) = (0, std::collections::BTreeSet::new(), 0);
+    for seed in 1..=4 {
+        let plays = whole_game(&mut Game::new(seed, true)).unwrap();
+        for (i, play) in plays.iter().enumerate() {
+            let pitch = &play["pitch"];
+            let next = plays.get(i + 1);
+            let ends_half =
+                next.is_some_and(|n| n["pitch"]["before"]["top"] != pitch["before"]["top"]);
+            assert_eq!(
+                pitch["dueUp"].is_array(),
+                ends_half,
+                "seed {seed}, action {i}"
+            );
+            if !ends_half {
+                continue;
+            }
+            breaks += 1;
+            let due = pitch["dueUp"].as_array().unwrap();
+            assert_eq!(due.len(), 3);
+            starts.insert(due[0]["order"].as_u64().unwrap());
+            // The half's hitters in turn, by the order place at the end of the agent id.
+            let mut batted: Vec<(u64, &Value)> = vec![];
+            for p in &plays[i + 1..] {
+                if p["pitch"]["before"]["top"] == pitch["before"]["top"] {
+                    break;
+                }
+                let place = p["batter"].as_u64().unwrap() & 127;
+                if batted.last().map(|b| b.0) != Some(place) {
+                    batted.push((place, &p["pitch"]["batter"]));
+                }
+            }
+            for (k, (due, (place, name))) in due.iter().zip(&batted).enumerate() {
+                assert_eq!(due["order"], *place, "seed {seed}, action {i}, hitter {k}");
+                // A pinch hitter can take the place later, so names agree in most halves, not all.
+                names += usize::from(due["name"] == **name);
+            }
+        }
+    }
+    assert!(
+        breaks >= 60 && starts.len() > 1,
+        "{breaks} breaks, starts {starts:?}"
+    );
+    assert!(
+        names * 10 >= breaks * 20,
+        "{names} names agree over {breaks} breaks"
+    );
+}
+
 /// The line score on each play that ends a half, read from the box score, and an X for an
 /// unplayed last home half. Checked on every game found, not on a chosen play.
 #[test]
