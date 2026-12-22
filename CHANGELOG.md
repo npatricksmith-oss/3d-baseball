@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #550 · Runners carry their speed through close plays at first and slide feet first on steals while fielders make room for the tag.
 - 2026-12-21 · #545 · Players wear better-fitting uniforms and low-cut cleats, base umpires look slimmer, and the first baseman steps out of a long stretch with his knees over his feet.
 - 2026-12-21 · #544 · Fielders walking the ball back in now roll through their steps, swing their free arm and ease into a jog as they pick up speed.
 - 2026-12-21 · #539 · Fielders gather the ball with both hands and follow through on outfield throws, and league players can have different heights and builds even when they share a face.
