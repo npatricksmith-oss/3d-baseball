@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #549 · A nine-inning video study identifies where to improve player movement, uniforms and camera framing.
+- 2026-12-22 · #530 · Runners fold the trailing leg into each stride, fielders stay over grounders and step through their throws, and pitchers follow through over the front foot.
 - 2026-12-22 · #583 · Three simulation tests now scan games for home runs and pickoffs by what happens in the play instead of relying on fixed game seeds.
 - 2026-12-22 · #588 · Added optional umpire calls and fielder callouts to the Three.js sound kit, staying silent when voice clips are not provided.
 - 2026-12-22 · #578 · Retired players now keep their ages on their history pages without changing saved-league files, and clubs use a better statistical weight when a league's ratings fit is weak.
