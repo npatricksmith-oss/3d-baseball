@@ -71,17 +71,37 @@ function button(label, click) {
   return el
 }
 
-function table(labels, rows) {
+function table(labels, rows, leftCols = [0]) {
+  const left = new Set(leftCols)
   const table = node('table')
   const head = table.createTHead().insertRow()
-  for (const label of labels) head.append(node('th', label))
+  labels.forEach((label, index) => {
+    const cell = node('th', label)
+    if (left.has(index)) cell.className = 'left'
+    head.append(cell)
+  })
   const body = table.createTBody()
   for (const { values, mine } of rows) {
     const row = body.insertRow()
     if (mine) row.className = 'mine'
-    for (const value of values) row.insertCell().textContent = value
+    values.forEach((value, index) => {
+      const cell = row.insertCell()
+      cell.textContent = value
+      if (left.has(index)) cell.className = 'left'
+    })
   }
   return table
+}
+
+function tableWrap(labels, rows, leftCols = [0]) {
+  const wrap = node('div')
+  wrap.className = 'hub-table-wrap'
+  wrap.append(table(labels, rows, leftCols))
+  return wrap
+}
+
+export function clubDivision(club) {
+  return club ? club.league + ' · ' + club.division : null
 }
 
 export function divisions(view) {
@@ -89,11 +109,174 @@ export function divisions(view) {
   const groups = new Map()
   for (const id of view.standings) {
     const club = clubs.get(id)
-    const name = club.league + ' · ' + club.division
+    const name = clubDivision(club)
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name).push(club)
   }
   return [...groups].sort(([a], [b]) => a.localeCompare(b))
+}
+
+export function newsOptions(view) {
+  const clubs = Array.isArray(view?.clubs) ? view.clubs : []
+  const leagues = [...new Set(clubs.map((club) => club.league).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b))
+  const divisionNames = [...new Set(clubs.map(clubDivision).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b))
+  const sortedClubs = [...clubs]
+    .map((club) => ({
+      id: club.id,
+      name: club.name,
+      league: club.league,
+      division: clubDivision(club),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return { leagues, divisions: divisionNames, clubs: sortedClubs }
+}
+
+export function filterNews(news, filter = {}, view = null) {
+  const items = Array.isArray(news) ? news : []
+  const scope = filter?.scope || 'all'
+  if (scope === 'all') return items
+  const clubs = Array.isArray(view?.clubs) ? view.clubs : []
+  const byId = new Map(clubs.map((club) => [club.id, club]))
+  const targetClub = filter.clubId ?? view?.myClub ?? null
+  const club = targetClub == null ? null : byId.get(targetClub) ?? null
+  if (scope === 'club') {
+    if (targetClub == null) return []
+    return items.filter((item) => Array.isArray(item.clubIds) && item.clubIds.includes(targetClub))
+  }
+  if (scope === 'division') {
+    const target = filter.division ?? clubDivision(club)
+    if (!target) return []
+    return items.filter((item) => Array.isArray(item.divisions) && item.divisions.includes(target))
+  }
+  if (scope === 'league') {
+    const target = filter.league ?? club?.league ?? null
+    if (!target) return []
+    return items.filter((item) => Array.isArray(item.leagues) && item.leagues.includes(target))
+  }
+  return items
+}
+
+export function formatWhen(season, day) {
+  if (day == null) return 'Season ' + season
+  if (day === 0) return 'Season ' + season + ' · Preseason'
+  return 'Season ' + season + ' · Day ' + day
+}
+
+export function newsKindLabel(kind) {
+  if (kind === 'trade') return 'Trade'
+  if (kind === 'champion') return 'Champion'
+  if (kind === 'award') return 'Award'
+  if (kind === 'hall') return 'Hall of Fame'
+  return kind || 'Update'
+}
+
+export function formatStatValue(value, digits = 0) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const fixed = value.toFixed(digits)
+  return digits === 3 ? fixed.replace(/^0/, '') : fixed
+}
+
+export function formatSignedRuns(value) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const fixed = value.toFixed(1)
+  if (fixed === '-0.0') return '0.0'
+  return Number(fixed) > 0 ? '+' + fixed : fixed
+}
+
+export function formatTradePlayers(players) {
+  return Array.isArray(players) && players.length
+    ? players.map((player) => player.name).join(', ')
+    : '—'
+}
+
+export function transactionRows(view) {
+  const byId = new Map((view?.clubs ?? []).map((club) => [club.id, club]))
+  const short = (id, fallback) => byId.get(id)?.code ?? fallback ?? '—'
+  return (view?.transactions ?? []).map((tx) => {
+    const moves = []
+    for (const cut of tx.cut ?? []) {
+      moves.push('Cut: ' + cut.name + ' (' + short(cut.club, cut.clubName) + ')')
+    }
+    for (const signed of tx.signed ?? []) {
+      moves.push('Signed: ' + signed.name + ' (' + short(signed.club, signed.clubName) + ')')
+    }
+    const labelA = short(tx.clubA, tx.clubAName)
+    const labelB = short(tx.clubB, tx.clubBName)
+    return {
+      mine: view?.myClub != null && (tx.clubA === view.myClub || tx.clubB === view.myClub),
+      values: [
+        formatWhen(tx.season, tx.day),
+        (tx.clubAName ?? labelA) + ' ↔ ' + (tx.clubBName ?? labelB),
+        labelA + ' sends ' + formatTradePlayers(tx.aGives) + ' for ' + formatTradePlayers(tx.bGives),
+        moves.length ? moves.join('; ') : '—',
+      ],
+    }
+  })
+}
+
+export function championRows(champions, myClub = null) {
+  return (champions ?? []).map((item) => ({
+    mine: myClub != null && item.clubId === myClub,
+    values: [
+      'Season ' + item.season,
+      item.club ?? 'None',
+      item.w != null && item.l != null ? item.w + '–' + item.l : '—',
+      item.games ?? '—',
+    ],
+  }))
+}
+
+export function awardRows(awards, myClub = null) {
+  return (awards ?? []).map((award) => ({
+    mine: myClub != null && award.clubId === myClub,
+    values: [
+      award.season,
+      award.league ?? '—',
+      award.title ?? '—',
+      award.player ?? '—',
+      award.club ?? '—',
+      formatSignedRuns(award.score),
+    ],
+  }))
+}
+
+export function recordRows(records) {
+  return (records ?? []).map((record) => ({
+    values: [
+      record.title ?? '—',
+      record.scope === 'career' ? 'Career' : 'Season',
+      record.player ?? '—',
+      record.season ?? '—',
+      formatStatValue(record.value, record.digits),
+    ],
+  }))
+}
+
+export function leaderRows(leaders) {
+  return (leaders ?? []).map((leader) => ({
+    values: [
+      leader.title ?? leader.key ?? '—',
+      leader.player ?? '—',
+      leader.team ?? '—',
+      formatStatValue(leader.value, leader.digits),
+    ],
+  }))
+}
+
+export function hallRows(hallOfFame, myClub = null) {
+  return (hallOfFame ?? []).map((member) => ({
+    mine: myClub != null && member.lastClubId != null && member.lastClubId === myClub,
+    values: [
+      member.player ?? '—',
+      member.position || '—',
+      member.inducted ?? '—',
+      member.seasons ?? '—',
+      member.lastClub ?? '—',
+      formatSignedRuns(member.score),
+    ],
+  }))
 }
 
 export function battingLines(lineup) {
@@ -134,6 +317,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const launch = el('league')
   let view, club, teams, saves, pending = false
   let watching = false
+  let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -187,7 +371,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
       if (action === 'list') {
         saves = (await request(action)).saves
       } else if (action !== 'replay') {
+        const previousName = view?.name
         view = await request(action, fields)
+        if (!previousName || previousName !== view.name) {
+          newsFilter = { scope: 'all', league: null, division: null, clubId: null }
+        }
         teams = new Map(view.clubs.map((team) => [team.id, team]))
         club = teams.get(view.myClub)
       }
@@ -376,6 +564,165 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (club) gameDay()
   }
 
+  function emptyNote(text) {
+    const el = node('div', text)
+    el.className = 'hub-empty'
+    return el
+  }
+
+  function caption(text) {
+    const el = node('div', text)
+    el.className = 'hub-note'
+    return el
+  }
+
+  function newsScreen() {
+    content.append(node('h2', 'News'))
+    const options = newsOptions(view)
+    const bar = node('div')
+    bar.className = 'news-filters'
+    const scopes = node('div')
+    scopes.className = 'news-scopes'
+    scopes.setAttribute('role', 'group')
+    scopes.setAttribute('aria-label', 'Filter news by')
+    const targetWrap = node('div')
+    const results = node('div')
+
+    function resolvedFilter() {
+      const league = options.leagues.includes(newsFilter.league)
+        ? newsFilter.league
+        : club?.league ?? options.leagues[0] ?? null
+      const division = options.divisions.includes(newsFilter.division)
+        ? newsFilter.division
+        : clubDivision(club) ?? options.divisions[0] ?? null
+      const clubId = options.clubs.some((c) => c.id === newsFilter.clubId)
+        ? newsFilter.clubId
+        : club?.id ?? options.clubs[0]?.id ?? null
+      return { scope: newsFilter.scope, league, division, clubId }
+    }
+
+    function renderResults() {
+      const active = resolvedFilter()
+      for (const btn of scopes.querySelectorAll('button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.scope === active.scope))
+      }
+      targetWrap.replaceChildren()
+      if (active.scope === 'league' && options.leagues.length) {
+        const select = node('select')
+        for (const name of options.leagues) {
+          select.add(new Option(name, name, false, name === active.league))
+        }
+        select.onchange = () => {
+          newsFilter.league = select.value
+          renderResults()
+        }
+        const pair = node('label', 'League')
+        pair.append(select)
+        targetWrap.append(pair)
+      } else if (active.scope === 'division' && options.divisions.length) {
+        const select = node('select')
+        for (const name of options.divisions) {
+          select.add(new Option(name, name, false, name === active.division))
+        }
+        select.onchange = () => {
+          newsFilter.division = select.value
+          renderResults()
+        }
+        const pair = node('label', 'Division')
+        pair.append(select)
+        targetWrap.append(pair)
+      } else if (active.scope === 'club' && options.clubs.length) {
+        const select = node('select')
+        for (const entry of options.clubs) {
+          const label = entry.id === view.myClub ? entry.name + ' (My club)' : entry.name
+          select.add(new Option(label, entry.id, false, entry.id === active.clubId))
+        }
+        select.onchange = () => {
+          newsFilter.clubId = Number(select.value)
+          renderResults()
+        }
+        const pair = node('label', 'Club')
+        pair.append(select)
+        targetWrap.append(pair)
+      }
+
+      results.replaceChildren()
+      const allNews = view.news ?? []
+      const filtered = filterNews(allNews, active, view)
+      if (!filtered.length) {
+        results.append(emptyNote(
+          allNews.length
+            ? 'No news matches this filter.'
+            : 'No league news yet. Trades, champions, awards, and Hall of Fame inductions will appear here.',
+        ))
+        return
+      }
+      results.append(tableWrap(
+        ['When', 'Type', 'Story'],
+        filtered.map((item) => ({
+          mine: view.myClub != null && Array.isArray(item.clubIds) && item.clubIds.includes(view.myClub),
+          values: [formatWhen(item.season, item.day), newsKindLabel(item.kind), item.text],
+        })),
+        [0, 1, 2],
+      ))
+    }
+
+    for (const [scope, label] of [['all', 'All'], ['league', 'League'], ['division', 'Division'], ['club', 'Club']]) {
+      const btn = button(label, () => {
+        newsFilter.scope = scope
+        renderResults()
+      })
+      btn.dataset.scope = scope
+      scopes.append(btn)
+    }
+    bar.append(scopes, targetWrap)
+    content.append(bar, results)
+    renderResults()
+  }
+
+  function historyScreen() {
+    const history = view.history ?? {}
+    content.append(node('h2', 'Transactions · Season ' + view.season))
+    const txRows = transactionRows(view)
+    if (txRows.length) content.append(tableWrap(['When', 'Clubs', 'Terms', 'Roster moves'], txRows, [0, 1, 2, 3]))
+    else content.append(emptyNote('No trades yet this season.'))
+
+    content.append(node('h2', 'Champions'))
+    const champRows = championRows(history.champions, view.myClub)
+    if (champRows.length) content.append(tableWrap(['Season', 'Champion', 'Record', 'Games'], champRows, [0, 1]))
+    else content.append(emptyNote('No completed seasons yet. Champions appear after each offseason.'))
+
+    content.append(node('h2', 'Awards'))
+    const awards = awardRows(history.awards, view.myClub)
+    if (awards.length) {
+      content.append(
+        caption('Runs above a replacement player (for Gold Gloves, fielding runs above position average).'),
+        tableWrap(['Season', 'League', 'Award', 'Player', 'Club', 'Runs'], awards, [1, 2, 3, 4]),
+      )
+    } else content.append(emptyNote('No awards yet. Season awards are decided each offseason.'))
+
+    content.append(node('h2', 'Records'))
+    const records = recordRows(history.records)
+    if (records.length) content.append(tableWrap(['Record', 'Scope', 'Player', 'Season', 'Value'], records, [0, 1, 2]))
+    else content.append(emptyNote('No season or career records yet. Records appear after the first offseason.'))
+
+    const leaders = leaderRows(history.leaders)
+    if (leaders.length) {
+      content.append(
+        node('h2', 'Current leaders · Season ' + view.season),
+        tableWrap(['Statistic', 'Player', 'Club', 'Value'], leaders, [0, 1, 2]),
+      )
+    }
+
+    content.append(node('h2', 'Hall of Fame'))
+    if (history.hallBar != null) {
+      content.append(caption('Bar: ' + formatStatValue(history.hallBar, 1) + ' career runs above a replacement player.'))
+    }
+    const hall = hallRows(history.hallOfFame, view.myClub)
+    if (hall.length) content.append(tableWrap(['Player', 'Pos', 'Inducted', 'Seasons', 'Club', 'Score'], hall, [0, 1, 4]))
+    else content.append(emptyNote('No Hall of Fame inductees yet.'))
+  }
+
   function show(screen) {
     status.textContent = ''
     content.replaceChildren()
@@ -385,7 +732,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats']
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'News', 'History']
       if (view.box) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => title === 'Leagues' ? load('list', {}, title) : show(title))
@@ -398,6 +745,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'Hub') return summary()
     if (screen === 'My club') return myClub()
     if (screen === 'Box score') return boxScore()
+    if (screen === 'News') return newsScreen()
+    if (screen === 'History') return historyScreen()
     if (screen === 'Schedule') {
       if (!view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
       if (view.day) fixtures('Results · Day ' + view.day, view.games)
