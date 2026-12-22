@@ -310,8 +310,9 @@ is tossed gently toward the batting team's dugout on a walk or
 hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
 plate, turns his back toward the incoming ball and reacts to the height of
 the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
-on a low hit) while keeping his hands on the bat until he starts for first
-(`hbp.js`).
+on a low hit) while keeping his hands on the bat until he starts for first,
+and the ball glances off or drops onto the dirt and rolls to a stop (following
+any recorded post-impact path when present, `hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 

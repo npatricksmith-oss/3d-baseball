@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Quaternion, Vector3 as V } from 'three'
+import { BALL_RADIUS } from './ball-trail.js'
 import { batDrop, batPose } from './bat-drop.js'
-import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { swingBat, swingPose } from './swing.js'
+import { ballAt } from './tracks.js'
 
 const flat = soleHeight(0)
 const sampleSeeds = Array.from({ length: 15 }, (_, i) => i + 1)
@@ -176,5 +178,88 @@ test('synthetic hit-by-pitch variants cover all zones and both batter boxes, and
     const { batting } = review(play)
     const hitter = play.actors.find((a) => a.id === play.batter)
     assert.equal(hbpInfo(play, hitter, batting), null, label + ' should not trigger HBP reaction')
+    assert.equal(hbpBallPlan(play, hitter, Infinity), null, label + ' should not trigger HBP ball plan')
   }
+})
+
+function checkHbpBall(play, label) {
+  const { ballEnd } = review(play)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  const plan = hbpBallPlan(play, hitter, ballEnd)
+  assert.ok(plan && !plan.recorded, label + ' should build a deflection plan')
+  const impact = ballAt(play.ball, plan.at)
+  impact.z = Math.max(impact.z, BALL_RADIUS)
+  assert.ok(hbpBallAt(plan, plan.at).distanceTo(impact) < 1e-6, label + ' ball jumped at impact')
+
+  const boxSide = Math.sign(hitter.track[0][1][0]) || 1
+  let prev = impact
+  let hitGround = false
+  for (let t = plan.at; t <= play.duration; t += 0.02) {
+    const pos = hbpBallAt(plan, t)
+    assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z), label + ' non-finite ball at ' + t.toFixed(2))
+    assert.ok(pos.z >= BALL_RADIUS - 1e-6, label + ' ball dipped below ground at ' + t.toFixed(2))
+    assert.ok(pos.distanceTo(prev) < 0.25, label + ' ball jumped between frames at ' + t.toFixed(2))
+    if (t > plan.at + 0.05) {
+      // Glances off toward the plate side so it clears the batter immediately.
+      assert.ok((pos.x - impact.x) * -boxSide > 0, label + ' ball moved into batter instead of glancing away')
+    }
+    if (pos.z <= BALL_RADIUS + 1e-4) hitGround = true
+    prev = pos
+  }
+  assert.ok(hitGround, label + ' ball never reached the dirt')
+  assert.ok(hbpBallAt(plan, play.duration).z <= BALL_RADIUS + 1e-5, label + ' ball never settled on the dirt')
+  assert.ok(hbpBallAt(plan, play.duration).distanceTo(plan.rest) < 1e-6, label + ' ball did not stay at rest')
+
+  // Seeking backward reproduces the exact same coordinates.
+  const mid = hbpBallAt(plan, plan.at + 0.35)
+  hbpBallAt(plan, play.duration)
+  assert.deepEqual(hbpBallAt(plan, plan.at + 0.35), mid)
+  return plan
+}
+
+test('hit-by-pitch ball glances off or drops cleanly to rest across real HBPs, both boxes, and all zones', () => {
+  const { hbps } = loadSample()
+  assert.ok(hbps.length > 0, 'no non-swing HBPs found across sampled games')
+  for (const { play, label } of hbps) {
+    checkHbpBall(play, label)
+  }
+
+  const template = hbps[0]
+  const zonesSeen = new Set()
+  const boxesSeen = new Set()
+  for (const [boxLabel, variantPlay] of [
+    ['original', template.play],
+    ['mirrored', mirrorAcrossX(template.play)],
+  ]) {
+    const hitter = variantPlay.actors.find((a) => a.id === variantPlay.batter)
+    boxesSeen.add(hitter.track[0][1][0] < 0 ? 'R' : 'L')
+    for (const zone of ['low', 'mid', 'high']) {
+      const plan = checkHbpBall(withZone(variantPlay, zone), `synthetic ${boxLabel} ${zone} HBP ball`)
+      assert.equal(plan.zone, zone)
+      zonesSeen.add(plan.zone)
+    }
+  }
+  assert.deepEqual([...zonesSeen].sort(), ['high', 'low', 'mid'])
+  assert.deepEqual([...boxesSeen].sort(), ['L', 'R'])
+
+  // A recording that already supplies a post-impact deflection/roll is followed verbatim.
+  const hitter = template.play.actors.find((a) => a.id === template.play.batter)
+  const depth = hitter.track[0][1][1]
+  const hitIdx = template.play.ball.findIndex(([, p]) => p[1] <= depth)
+  const hit = template.play.ball[hitIdx]
+  const recordedPlay = {
+    ...template.play,
+    ball: [
+      ...template.play.ball.slice(0, hitIdx + 1),
+      [hit[0] + 0.15, [hit[1][0] + 0.4, hit[1][1] - 0.5, 0.04], [2.5, -3.0, -4.0]],
+      [hit[0] + 0.4, [hit[1][0] + 0.9, hit[1][1] - 1.0, 0.04], [1.5, -1.5, 0.0]],
+    ],
+  }
+  const recordedPlan = hbpBallPlan(recordedPlay, hitter, hit[0])
+  assert.equal(recordedPlan.recorded, true)
+  assert.equal(recordedPlan.end, hit[0] + 0.4)
+
+  // Contradictory HBP-steal exports stay excluded from synthesized deflection.
+  const conflictPlay = { ...template.play, catches: [{ at: 0.45, throwAt: 0.8 }] }
+  assert.equal(hbpBallPlan(conflictPlay, hitter, 0.4), null)
 })

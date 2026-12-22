@@ -18,7 +18,7 @@ import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
 import { batDrop, batPose, swingClock } from './bat-drop.js'
-import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
@@ -223,11 +223,16 @@ function createScene(renderer, canvas, data, athlete) {
     const fieldTime = Math.min(playTime, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const fielding = changing ? null : fieldingAt(play, sequence, playTime, contact, data.park.base)
-    ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(playTime, ballEnd)))
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
+    const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
+    const ballPos = fielding?.ball ?? (deflecting
+      ? hbpBallAt(hbpBall, playTime)
+      : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
+    ball.position.copy(ballPos)
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
-    ball.visible = !changing && playTime >= play.ball[0][0] && playTime <= ballEnd
-    const hitter = play.actors.find((a) => a.id === play.batter)
+    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || playTime <= ballEnd)
     // A runner returning to a base can outlast a stationary hitter's bat track.
     // A hitter who held up his swing is still bringing the bat back.
     const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
@@ -249,7 +254,7 @@ function createScene(renderer, canvas, data, athlete) {
     const shot = shotAt(view, t, timing, sequence, play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
-    const flight = changing ? null : ballFlight(play, playTime, { timing, events: sequence })
+    const flight = changing || deflecting ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, ball: ball.position, park: data.park,
