@@ -799,9 +799,17 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
         position
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
+      } else if (event.base === 1 || (!event.base && bag.x > 6 && bag.y > 10)) {
+        // Play at 1st base: MLB Camera 1 (Low Third) from the third-base dugout
+        // side looking across the diamond so the first baseman's front/glove,
+        // the incoming throw, the bag and the runner stay clear of the
+        // first-base coach (#547).
+        position.set(-0.825 * d, 0.31 * d, 2.8)
+        fov = (14.5 + 11 * early) * Math.max(1, 1.45 / aspect)
+        return { position, target, fov }
       } else {
-        // Play at 1st or 3rd base: broadcast foul-line angle from the home side
-        // showing stretch/tag and runner without flipping behind the bag (#466, #472).
+        // Play at 3rd base (or off-bag tag): broadcast foul-line angle from the
+        // home side showing stretch/tag and runner without flipping behind the bag (#466, #472).
         const bSide = Math.sign(bag.x) || 1
         position
           .copy(target)
