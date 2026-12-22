@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #605 · Kept the Broadcast camera on the base cameras during double plays instead of flashing back to the high-home view between bases.
 - 2026-12-22 · #602 · Game sound can recover when you press Play after the browser interrupts or closes audio while you flag a play.
 - 2026-12-22 · #594 · The camera now moves smoothly between the infield and outfield and stays with the fielder most likely to make the play, above all one who calls for the ball.
 - 2026-12-22 · #580 · Call for pinch hitters, pinch runners, intentional walks and steals in a practice game.
