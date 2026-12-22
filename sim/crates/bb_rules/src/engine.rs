@@ -527,7 +527,8 @@ pub fn intentional_walk(st: &mut RulesState) -> Vec<Event> {
     award_first(st, AdvanceCause::Walk, &mut ev);
     end_pa(st, PaResult::IntentionalWalk, &mut ev);
     if let Some(l) = st.lineups.as_mut() {
-        l.observe(fielding, false, &ev);
+        // No pitch, but the pitcher faced a batter: a new inning's obligation starts here too.
+        l.observe(fielding, true, &ev);
     }
     ev
 }

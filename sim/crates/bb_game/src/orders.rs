@@ -472,121 +472,131 @@ mod tests {
         assert_eq!(play(), play());
     }
 
-    /// Play on until `ready`, in some seeded game with a person on `side`.
-    fn game_when(side: usize, ready: impl Fn(&Game) -> bool) -> Game {
-        for seed in 0..40 {
-            let mut g = Game::new(seed, true);
-            g.person_manages(side);
-            while g.st.inning < 9 && !g.finished() {
-                if ready(&g) {
-                    return g;
+    /// Play whole games with a person on `side` and call `act` at every moment that is `ready`.
+    /// Returns each finished game with its number of such moments; at least one must exist.
+    fn at_every(
+        side: usize,
+        ready: impl Fn(&Game) -> bool,
+        mut act: impl FnMut(&mut Game),
+    ) -> Vec<(crate::game::GameResult, u32)> {
+        let games: Vec<_> = (0..3)
+            .map(|seed| {
+                let mut g = Game::new(seed, true);
+                g.person_manages(side);
+                let mut moments = 0;
+                while !g.finished() {
+                    if ready(&g) {
+                        act(&mut g);
+                        moments += 1;
+                    }
+                    g.step_action();
                 }
-                g.step_action();
-            }
-        }
-        panic!("no such moment in 40 games");
+                assert!(g.res.warnings.is_empty(), "{:?}", g.res.warnings);
+                (g.finish(), moments)
+            })
+            .collect();
+        assert!(games.iter().any(|(_, n)| *n > 0), "no such moment");
+        games
     }
 
     #[test]
     fn a_pinch_hitter_and_a_pinch_runner_enter_once() {
-        let mut g = game_when(0, |g| {
-            g.st.half.batting() == 0 && g.runners_view().len() == 1 && g.st.bases[0].is_some()
+        let ready = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.runners_view().len() == 1
+                && g.st.bases[0].is_some()
+                && g.bench_view(0).len() >= 3
+        };
+        at_every(0, ready, |g| {
+            let bench = g.bench_view(0);
+            let (hitter, runner) = (bench[0].id, bench[1].id);
+            for _ in 0..2 {
+                g.order_hitter(0, hitter).unwrap();
+                g.order_runner(0, 1, runner).unwrap();
+            }
+            assert_eq!(g.batter_view().unwrap().id, hitter);
+            assert_eq!(g.runners_view()[0].1.id, runner);
+            assert_eq!(g.bench_view(0).len(), bench.len() - 2);
+            assert!(g.order_hitter(0, runner).is_err(), "he is on base");
+            assert!(g.order_runner(0, 3, bench[2].id).is_err(), "nobody there");
+            assert!(g.order_hitter(1, bench[2].id).is_err(), "not at bat");
         });
-        let bench = g.bench_view(0);
-        let (hitter, runner) = (bench[0].id, bench[1].id);
-        for _ in 0..2 {
-            g.order_hitter(0, hitter).unwrap();
-            g.order_runner(0, 1, runner).unwrap();
-        }
-        assert_eq!(g.batter_view().unwrap().id, hitter);
-        assert_eq!(g.runners_view()[0].1.id, runner);
-        assert_eq!(g.bench_view(0).len(), bench.len() - 2);
-        assert!(g.order_hitter(0, runner).is_err(), "he is on base");
-        assert!(g.order_runner(0, 3, bench[2].id).is_err(), "nobody there");
-        assert!(g.order_hitter(1, bench[2].id).is_err(), "not at bat");
-        while g.step_action().is_some() {}
-        assert!(g.res.warnings.is_empty(), "{:?}", g.res.warnings);
     }
 
     #[test]
     fn an_intentional_walk_reaches_the_box_score_and_the_book() {
-        let mut g = game_when(1, |g| {
-            g.st.half.batting() == 0 && g.st.balls == 1 && g.st.bases == [None; 3]
+        let ready =
+            |g: &Game| g.st.half.batting() == 0 && g.st.balls == 1 && g.st.bases == [None; 3];
+        let games = at_every(1, ready, |g| {
+            let batter = g.batter_view().unwrap();
+            let (pitches, faced) = (g.mound_view(1).pitches, g.mound_view(1).batters);
+            g.order_walk(1, batter.id).unwrap();
+            assert!(g.order_walk(1, batter.id).is_err(), "a repeat walks nobody");
+            assert_eq!(g.runners_view()[0].1.id, batter.id);
+            assert_ne!(g.batter_view().unwrap().id, batter.id);
+            assert_eq!((g.st.balls, g.st.strikes), (0, 0));
+            let mound = g.mound_view(1);
+            assert_eq!((mound.pitches, mound.batters), (pitches, faced + 1));
+            // The records so far, the walk included, are in the log at once.
+            bb_stats::box_score(&g.log_through(u32::MAX)).unwrap();
         });
-        let batter = g.batter_view().unwrap();
-        let (pitches, faced) = (g.mound_view(1).pitches, g.mound_view(1).batters);
-        g.order_walk(1, batter.id).unwrap();
-        assert!(g.order_walk(1, batter.id).is_err(), "a repeat walks nobody");
-        assert_eq!(g.runners_view()[0].1.id, batter.id);
-        assert_ne!(g.batter_view().unwrap().id, batter.id);
-        assert_eq!((g.st.balls, g.st.strikes), (0, 0));
-        let mound = g.mound_view(1);
-        assert_eq!((mound.pitches, mound.batters), (pitches, faced + 1));
-        // The records so far, the walk included, are in the log at once.
-        bb_stats::box_score(&g.log_through(u32::MAX)).unwrap();
-        while g.step_action().is_some() {}
-        let r = g.finish();
-        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
-        let b = bb_stats::box_score(&r.log).unwrap();
-        assert_eq!(b.teams[0].bb + b.teams[1].bb, r.bb);
-        assert_eq!(
-            b.teams[0].bb,
-            b.pitching[1].iter().map(|p| p.bb).sum::<u32>()
-        );
-        let book = bb_stats::game::game_book(&r.log).unwrap();
-        let of = |side: usize| {
-            book.sides[side]
-                .batters
-                .iter()
-                .map(|x| x.lines[0].ibb)
-                .sum::<u32>()
-        };
-        assert_eq!((of(0), of(1)), (1, 0));
-        let charged = |side: usize| {
-            book.sides[side]
-                .pitchers
-                .iter()
-                .map(|x| x.lines[0].ibb)
-                .sum::<u32>()
-        };
-        assert_eq!((charged(0), charged(1)), (0, 1));
+        for (r, walks) in games {
+            let b = bb_stats::box_score(&r.log).unwrap();
+            assert_eq!(b.teams[0].bb + b.teams[1].bb, r.bb);
+            assert_eq!(
+                b.teams[0].bb,
+                b.pitching[1].iter().map(|p| p.bb).sum::<u32>()
+            );
+            let book = bb_stats::game::game_book(&r.log).unwrap();
+            let drawn = |side: usize| -> u32 {
+                let batters = &book.sides[side].batters;
+                batters.iter().map(|x| x.lines[0].ibb).sum()
+            };
+            let charged = |side: usize| -> u32 {
+                let pitchers = &book.sides[side].pitchers;
+                pitchers.iter().map(|x| x.lines[0].ibb).sum()
+            };
+            assert_eq!((drawn(0), drawn(1)), (walks, 0));
+            assert_eq!((charged(0), charged(1)), (0, walks));
+        }
     }
 
     #[test]
     fn a_new_pitcher_can_walk_his_first_batter_and_full_bases_refuse() {
-        let mut g = game_when(1, |g| {
-            g.st.half.batting() == 0 && g.pitcher_must_stay(1).is_none() && g.st.bases == [None; 3]
-        });
-        let reliever = g.pen_view(1)[0].id;
-        g.order_pitcher(1, reliever).unwrap();
-        for _ in 0..3 {
+        let ready = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.pitcher_must_stay(1).is_none()
+                && g.st.bases == [None; 3]
+                && !g.pen_view(1).is_empty()
+        };
+        let games = at_every(1, ready, |g| {
+            let reliever = g.pen_view(1)[0].id;
+            g.order_pitcher(1, reliever).unwrap();
+            for _ in 0..3 {
+                assert!(g.pitcher_must_stay(1).is_some(), "he owes three batters");
+                let up = g.batter_view().unwrap().id;
+                g.order_walk(1, up).unwrap();
+            }
+            assert!(g.pitcher_must_stay(1).is_none(), "he has faced three");
             let up = g.batter_view().unwrap().id;
-            g.order_walk(1, up).unwrap();
-        }
-        assert!(
-            g.pitcher_must_stay(1).is_none(),
-            "he has faced three batters"
-        );
-        let up = g.batter_view().unwrap().id;
-        assert!(g.order_walk(1, up).is_err());
-        while g.step_action().is_some() {}
-        let r = g.finish();
-        let book = bb_stats::game::game_book(&r.log).unwrap();
-        let line = |id: u32| {
-            book.sides[1]
+            assert!(g.order_walk(1, up).is_err());
+        });
+        for (r, relievers) in games {
+            let book = bb_stats::game::game_book(&r.log).unwrap();
+            let walked: Vec<_> = book.sides[1]
                 .pitchers
                 .iter()
-                .find(|p| p.who.player_id == id)
-                .unwrap()
-                .lines[0]
-        };
-        assert_eq!(line(reliever).ibb, 3);
-        let b = bb_stats::box_score(&r.log).unwrap();
-        let p = b.pitching[1]
-            .iter()
-            .find(|p| p.player_id == reliever)
-            .unwrap();
-        assert!(p.bb >= 3);
+                .map(|p| (p.who.player_id, p.lines[0].ibb))
+                .filter(|(_, ibb)| *ibb > 0)
+                .collect();
+            assert_eq!(walked.len() as u32, relievers);
+            let b = bb_stats::box_score(&r.log).unwrap();
+            for (id, ibb) in walked {
+                assert_eq!(ibb, 3);
+                let p = b.pitching[1].iter().find(|p| p.player_id == id).unwrap();
+                assert!(p.bb >= 3);
+            }
+        }
     }
 
     #[test]
@@ -597,20 +607,26 @@ mod tests {
                 && g.st.outs < 2
                 && g.st.balls < 3
         };
-        let mut g = game_when(0, ready);
-        g.order_sign(0, StealSign::Steal).unwrap();
-        let going = g.plan().going;
-        for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
-            assert_eq!(*go == OnThePitch::Go, runner.is_some());
-        }
-        g.order_sign(0, StealSign::Hold).unwrap();
-        assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
-        g.order_sign(0, StealSign::Steal).unwrap();
-        while !matches!(g.step_action().unwrap(), crate::running::Action::Pitch(_)) {}
-        assert_eq!(g.steal_sign(0), StealSign::Free, "one pitch uses it up");
-        assert!(g.order_sign(1, StealSign::Steal).is_err(), "in the field");
-        while g.step_action().is_some() {}
-        assert!(g.res.warnings.is_empty(), "{:?}", g.res.warnings);
+        let mut used = 0;
+        at_every(0, ready, |g| {
+            g.order_sign(0, StealSign::Steal).unwrap();
+            let going = g.plan().going;
+            for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
+                assert_eq!(*go == OnThePitch::Go, runner.is_some());
+            }
+            g.order_sign(0, StealSign::Hold).unwrap();
+            assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
+            assert!(g.order_sign(1, StealSign::Steal).is_err(), "in the field");
+            g.order_sign(0, StealSign::Steal).unwrap();
+            // A throw over may come first, and may end the chance.
+            if matches!(g.step_action(), Some(crate::running::Action::Pitch(_))) {
+                assert_eq!(g.steal_sign(0), StealSign::Free, "one pitch uses it up");
+                used += 1;
+            } else {
+                assert_eq!(g.steal_sign(0), StealSign::Steal, "no pitch, still on");
+            }
+        });
+        assert!(used > 0);
     }
 
     #[test]
