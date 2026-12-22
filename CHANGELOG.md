@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #572 · Club names now fit the score box, which has its own lettering and one fixed size, and a home run hitter's dot turns green only when he scores.
 - 2026-12-22 · #560 · The ball follows the raised mound and reacts to the grass, dirt and warning track where you see them.
 - 2026-12-22 · #570 · The score box and the center-field pitch view now match a World Baseball Classic broadcast, and a red or blue ball marks where each pitch crossed the plate.
 - 2026-12-22 · #568 · Night games have deeper shadows on the field and city lights beyond the stands.
