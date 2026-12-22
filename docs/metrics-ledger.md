@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-*2026-12-21, [coming into second and third](calibration/2026-12-21-coming-into-a-base.md), #119. Runs per team-game 3.54 → 3.59 [3.42 → 3.29], K 19.1% [19.4%], BB 11.9% [12.1%], HR/PA 2.45% [2.26%], reached on BIP 28.5% [27.9%]. No warnings in either set. First to third on a single 26.5% → 20.0% [24.6% → 17.5%] (MLB about 28%). See §3 and §4.*
+**2026-12-22, [coming into second and third](calibration/2026-12-21-coming-into-a-base.md), #119, on main `77725a34`.** Runs per team-game 3.55 → 3.44 [3.49 → 3.35], K 19.0% [19.5%], BB 11.9% [12.0%], HR/PA 2.33% [2.23%], reached on BIP 27.5% [27.5%]. No rules warnings. Both sets are below the B3.1 floor of 3.5. First to third on a single 31.7% → 22.3% [28.6% → 19.1%]. See §3 and §4.
 
 **2026-12-22, mound and surface layout (#560, `176e1776`).** Runs per team-game 3.55 [3.49], K 19.1% [19.3%], BB 11.9% [12.0%], HR/PA 2.41% [2.30%], reached on BIP 27.7% [27.3%]. No rules warnings. The second set is 0.01 below the B3.1 floor. See §3.
 
@@ -310,31 +310,31 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-### 2026-12-21 (coming into second and third, PR #463, #119)
+### 2026-12-22 (coming into second and third, PR #463, #119)
 
-Compared main `ed04ae48` (sim code as `ca247752`) to `claude/nifty-rubin-7wm8b2`. A runner who stops at second or third no longer goes from a run to rest in one tick. With nothing on him he brakes onto the bag. If not, he takes his look 0.42 s short of the bag and slides if he stays (agent-models §6.2, "Coming into a base"). Both sets use the locked release CLI with 300 games per CLI seed.
+Compared main `77725a34` to the branch merged with it (`6fb97671`). A runner who stops at second or third no longer goes from a run to rest in one tick. With nothing on him he brakes onto the bag. If not, he takes his look 0.42 s short of the bag and slides if he stays (agent-models §6.2, "Coming into a base"). Both sets use the locked release CLI with 300 games per CLI seed.
 
 | Measure | Seed 0 | Seed 1000 |
 |:---|:---|:---|
-| Runs per team-game | 3.54 → 3.59 | 3.42 → 3.29 |
-| PA per team-game | 37.9 → 38.2 | 38.1 → 37.8 |
-| Pitches per game | 280 → 282 | 280 → 279 |
-| K% | 19.0% → 19.1% | 19.5% → 19.4% |
-| BB% | 11.9% → 11.9% | 12.0% → 12.1% |
-| HR/PA | 2.44% → 2.45% | 2.33% → 2.26% |
-| Reached on BIP | 28.2% → 28.5% | 28.0% → 27.9% |
-| GB / LD hits | .237 / .608 → .239 / .609 | .226 / .616 → .227 / .610 |
-| Non-HR FB / PU hits | .067 / .001 → .069 / .001 | .075 / .000 → .074 / .000 |
-| GB fielder's choice / 2+ outs | .055 / .071 → .055 / .072 | .058 / .072 → .060 / .072 |
-| SB / CS | 407 / 88 → 406 / 89 | 393 / 96 → 389 / 99 |
-| Extra-inning games / walk-offs | 35 / 33 → 36 / 31 | 39 / 26 → 38 / 28 |
+| Runs per team-game | 3.55 → 3.44 | 3.49 → 3.35 |
+| PA per team-game | 38.2 → 38.1 | 37.5 → 37.9 |
+| Pitches per game | 283 → 282 | 277 → 279 |
+| K% | 19.1% → 19.0% | 19.3% → 19.5% |
+| BB% | 11.9% → 11.9% | 12.0% → 12.0% |
+| HR/PA | 2.41% → 2.33% | 2.30% → 2.23% |
+| Reached on BIP | 27.7% → 27.5% | 27.3% → 27.5% |
+| GB / LD hits | .235 / .610 → .232 / .603 | .224 / .621 → .227 / .617 |
+| Non-HR FB / PU hits | .068 / .003 → .066 / .002 | .072 / .000 → .070 / .000 |
+| GB fielder's choice / 2+ outs | .049 / .070 → .051 / .070 | .049 / .067 → .050 / .069 |
+| SB / CS | 383 / 116 → 389 / 118 | 370 / 78 → 395 / 92 |
+| Extra-inning games / walk-offs | 34 / 27 → 32 / 27 | 34 / 26 → 33 / 34 |
 | Rules warnings | 0 → 0 | 0 → 0 |
-| First to third on a single (`extra_base_rates`) | 281 of 1062 → 222 of 1111 | 251 of 1022 → 178 of 1017 |
-| Second to home on a single | 365 of 624 → 387 of 653 | 355 of 619 → 347 of 629 |
-| First to home on a double | 84 of 231 → 72 of 229 | 52 of 216 → 37 of 205 |
-| Thrown out on those three | 35 → 28 | 30 → 30 |
+| First to third on a single (`extra_base_rates`) | 319 of 1005 → 227 of 1019 | 282 of 987 → 196 of 1026 |
+| Second to home on a single | 382 of 595 → 411 of 623 | 351 of 576 → 375 of 605 |
+| First to home on a double | 98 of 242 → 72 of 218 | 81 of 228 → 58 of 204 |
+| Thrown out on those three | 44 → 30 | 52 → 36 |
 
-Cause, as far as known. Runs moved up in one set and down in the other, inside the usual gap between the sets: not explained as an effect. The fall in first to third on a single and first to home on a double is an effect: the runner commits before the bag and can no longer decide on it at full speed. The mean time from contact to second on a double rose from 8.57 s to 8.91 s, because most doubles now end standing. Open: a turn past second and third, or a re-fit of the go thresholds (see the [note](calibration/2026-12-21-coming-into-a-base.md)).
+Cause, as far as known. Runs fell in both sets (−0.11 and −0.14). The runner commits before the bag and can no longer decide on it at full speed, so fewer take third on a single or home on a double. That is a likely part of the fall. HR/PA also fell a little in both sets, which this change does not aim at; the split between the two is not explained. An earlier pair of runs, on main `ed04ae48` before #443 and #560, gave 3.54 → 3.59 [3.42 → 3.29] runs and first to third 26.5% → 20.0% [24.6% → 17.5%]. Open: a turn past second and third, or a re-fit of the go thresholds (see the [note](calibration/2026-12-21-coming-into-a-base.md)).
 
 ### 2026-12-22 (#175, #176, PR #560)
 
@@ -1012,7 +1012,7 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 ## 4. Hidden factors found so far
 
-**2026-12-21, coming into second and third (#119).** The stop on the bag from a full run was holding up the extra-base rates. A runner could arrive at full speed, decide on the bag, and still stop on it. With a real stop he must commit about 0.4 s earlier, and first to third on a single fell from 26.5% to 20.0% [24.6% to 17.5%] against an MLB rate of about 28%. The second set scores 3.29 runs per team-game, further below the 3.5 floor. Any later fit of the go thresholds must be made with this arrival model.
+**2026-12-21, coming into second and third (#119).** The stop on the bag from a full run was holding up the extra-base rates. A runner could arrive at full speed, decide on the bag, and still stop on it. With a real stop he must commit about 0.4 s earlier, and first to third on a single fell from 31.7% to 22.3% [28.6% to 19.1%] on main `77725a34`. Runs per team-game fell to 3.44 [3.35], both below the 3.5 floor. Any later fit of the go thresholds must be made with this arrival model.
 
 **2026-12-20, club parks before #91.** The timeout on seed 1,000,003,297, pitch 35, was another single with no wall touch. The ball ended about 515 m underground. It completed without a warning after the turf correction and the score stayed 4–1. Changing only the return-to-ground check also affected logs with no timeout. Reference scoring is below the B3.1 floor of 3.5 on both sets, with set 0 crossing the floor by less than its paired SE. The B1.15 foul share and B2.4 fly hit rate were already low in both sets and remain low. Strikeouts, walks (set 1000 at the displayed upper limit), pitches per PA, home runs per team-game, grounder and liner hit rates are within their displayed bands. No calibration change was made.
 

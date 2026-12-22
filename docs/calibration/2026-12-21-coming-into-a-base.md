@@ -28,7 +28,38 @@ In short:
 
 A steal, a pickoff return, a dive back, first base and home keep their models.
 
-## Numbers
+## Numbers after the merge with main of 2026-12-22
+
+Main gained slower starts for runners (#443) and the mound and surface layout
+(#560) after the first runs below. "Before" is main `77725a34`, "after" is this
+branch merged with it (`6fb97671`). Second seed set in brackets.
+
+| Measure | Before | After |
+|:---|:---|:---|
+| Runs per team-game | 3.55 [3.49] | 3.44 [3.35] |
+| K% | 19.1% [19.3%] | 19.0% [19.5%] |
+| BB% | 11.9% [12.0%] | 11.9% [12.0%] |
+| HR/PA | 2.41% [2.30%] | 2.33% [2.23%] |
+| Reached on BIP | 27.7% [27.3%] | 27.5% [27.5%] |
+| First to third on a single | 31.7% [28.6%] | 22.3% [19.1%] |
+| Second to home on a single | 64.2% [60.9%] | 66.0% [62.0%] |
+| First to home on a double | 40.5% [35.5%] | 33.0% [28.4%] |
+| Thrown out on those three | 44 [52] | 30 [36] |
+| Rules warnings | 0 [0] | 0 [0] |
+
+Runs now fall in both sets. **The cost is larger than in the first runs:** first
+to third falls by 9 points, not 7. On this main, first to third and first to home
+on a double were close to the MLB rates (about 28–34% and 38% in our notes). With
+this change both are below them. The turn past second and third (under "What is
+open") matters more than it did.
+
+Mean times from contact (`base_times 300 0`): batter to second on a double
+8.50 → 8.85 s, first to second (stays) on a single 3.55 → 3.89 s, first to third
+on a single 7.09 → 7.61 s, second to home on a single 6.88 → 6.88 s.
+
+The counts of hard stops and slides, and the versions not kept, were not run again.
+
+## First numbers (before #443 and #560)
 
 All runs use the locked release build. "Before" is main `ed04ae48` (its sim
 code is the same as `ca247752`). The second value in brackets is the second
