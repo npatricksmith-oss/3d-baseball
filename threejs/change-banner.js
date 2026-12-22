@@ -2,6 +2,35 @@
 // sides (#571). It takes the place of the score box, which main.js hides, and
 // of the line-score card, whose figures it shows (linescore.js).
 import { cardFor, cardRows, cardTitle } from './linescore.js'
+import { startsGame } from './scoreboard.js'
+
+// Time between plays, seconds [E]: the elapsed game time of data-formats.md §2.2.
+// The recording holds only the plays, so the gaps are fixed, not measured.
+export const PITCH_GAP_S = 20
+export const HALF_GAP_S = 120
+
+// Game time from the first pitch to the end of play `i`, in seconds, or null
+// when the recording begins partway through a game.
+export function elapsedGameTime(plays, i) {
+  if (!startsGame(plays)) return null
+  let seconds = 0
+  for (let j = 0; j <= i; j++) {
+    seconds += plays[j].duration
+    if (j < i) seconds += plays[j].pitch.before.top === plays[j + 1].pitch.before.top ? PITCH_GAP_S : HALF_GAP_S
+  }
+  return seconds
+}
+
+// First pitch in minutes after midnight [E]. No game has a scheduled start yet:
+// these two stand in until one does, chosen by the light the game is shown in.
+export const FIRST_PITCH_MIN = { day: 13 * 60 + 5, night: 19 * 60 + 5 }
+
+// The time of day `seconds` into the game: 7:32 PM.
+export function timeOfDay(seconds, firstPitch = FIRST_PITCH_MIN.day) {
+  const minutes = Math.floor(firstPitch + seconds / 60) % (24 * 60)
+  const hour = Math.floor(minutes / 60)
+  return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
+}
 
 // Who bats in the half about to start, the next three hitters with their places
 // in the batting order, and the pitcher they face.
@@ -22,11 +51,13 @@ export function dueUp(plays, i, count = 3) {
 
 // Everything on the banner after play `i`, or null when it ends no half
 // (or the game, which keeps its own card) or the recording has no line score.
-export function bannerFor(plays, i, codes = ['Away', 'Home']) {
+export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch) {
   const score = cardFor(plays, i)
   if (!score || score.final || !plays[i + 1]) return null
   const { columns, rows } = cardRows(plays[i], codes)
-  return { title: cardTitle(plays[i]), columns, rows, ...dueUp(plays, i) }
+  const seconds = elapsedGameTime(plays, i)
+  const time = seconds == null ? '' : timeOfDay(seconds, firstPitch)
+  return { title: cardTitle(plays[i]), columns, rows, time, ...dueUp(plays, i) }
 }
 
 export function changeBanner(root) {
@@ -68,7 +99,12 @@ export function changeBanner(root) {
       const next = el(
         'div',
         'due-up',
-        el('strong', '', 'Due up · ' + banner.rows[banner.side].code),
+        el(
+          'div',
+          'due-head',
+          el('strong', '', 'Due up · ' + banner.rows[banner.side].code),
+          ...(banner.time ? [el('span', 'game-time', banner.time)] : []),
+        ),
         el('ol', '', ...banner.hitters.map(({ order, name }) => el('li', '', `${order}. ${name}`))),
       )
       if (banner.pitcher) next.append(el('span', 'pitching', 'Pitching: ' + banner.pitcher))

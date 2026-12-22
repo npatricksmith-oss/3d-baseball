@@ -42,7 +42,11 @@ has loaded.
   picture while the teams change sides (`change-banner.js`): the half that ended, a row
   for each club with its runs by inning (nine columns, more in extra innings), then runs,
   hits and errors, the next three hitters with their places in the
-  batting order, and the pitcher they face. The score box is
+  batting order, the pitcher they face and the time of day. No game has
+  a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
+  (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
+  between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
+  §2.2). A replay that starts partway through a game shows no time. The score box is
   hidden for that time. The banner stays for the whole change; **Enter** skips to the next
   half. After the last out of the game a **line score** card shows the same rows, with an
   X for a last home half that was never batted. It stays up for five real seconds at any

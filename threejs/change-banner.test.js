@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bannerFor, dueUp } from './change-banner.js'
+import { FIRST_PITCH_MIN, HALF_GAP_S, PITCH_GAP_S, bannerFor, dueUp, elapsedGameTime, timeOfDay } from './change-banner.js'
 import { wholeGame } from './replay-fixtures.js'
 import { isSideChange } from './side-change.js'
 
@@ -37,6 +37,26 @@ test('due up lists the next three hitters by their places in the batting order',
     starts.add(hitters[0].order)
   }
   assert.ok(starts.size > 1, 'every half began with the same place in the order')
+})
+
+test('the time of day counts the plays and the gaps between them, and only from the first pitch', () => {
+  assert.equal(timeOfDay(0, 11 * 60 + 5), '11:05 AM')
+  assert.equal(timeOfDay(59, 13 * 60 + 5), '1:05 PM')
+  assert.equal(timeOfDay(55 * 60, 11 * 60 + 5), '12:00 PM')
+  assert.equal(timeOfDay(5 * 3600, 19 * 60 + 5), '12:05 AM')
+  assert.equal(elapsedGameTime(plays, 0), plays[0].duration)
+  for (let i = 1; i < plays.length; i++) {
+    const gap = elapsedGameTime(plays, i) - elapsedGameTime(plays, i - 1) - plays[i].duration
+    assert.ok(Math.abs(gap - (breaks.includes(i - 1) ? HALF_GAP_S : PITCH_GAP_S)) < 1e-6)
+  }
+  for (const i of breaks) {
+    for (const start of Object.values(FIRST_PITCH_MIN))
+      assert.equal(bannerFor(plays, i, undefined, start).time, timeOfDay(elapsedGameTime(plays, i), start))
+  }
+  // A recording of a later inning cannot know how long the game has run.
+  const later = plays.slice(breaks[1] + 1)
+  assert.equal(elapsedGameTime(later, 3), null)
+  assert.equal(bannerFor(later, breaks[2] - breaks[1] - 1).time, '')
 })
 
 test('there is no banner inside a half, at the end of the game or without a line score', () => {

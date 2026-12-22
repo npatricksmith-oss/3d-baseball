@@ -242,12 +242,17 @@ export function pitchReadout(play, t = 0, info = null) {
   return { visible: true, text, pitchText, exitText, revealAt, contactAt }
 }
 
+// Whether the recording begins with the first pitch of the game.
+export function startsGame(plays) {
+  const opening = plays[0]?.pitch?.before
+  return !!opening?.top && opening.inning === 1 && !opening.outs && !opening.balls && !opening.strikes &&
+    !opening.score.some(Boolean) && !opening.bases?.some((id) => id != null)
+}
+
 // For each play, the pitches its pitcher had thrown in the game before it.
 // A recording that starts partway through a game cannot know: null.
 export function pitchCounts(plays) {
-  const opening = plays[0]?.pitch?.before
-  if (!opening?.top || opening.inning !== 1 || opening.outs || opening.balls || opening.strikes ||
-      opening.score.some(Boolean) || opening.bases?.some((id) => id != null)) return null
+  if (!startsGame(plays)) return null
   const thrown = new Map()
   return plays.map((play) => {
     const actor = play.actors?.find((a) => a.fielding && (a.id & 127) === 1)

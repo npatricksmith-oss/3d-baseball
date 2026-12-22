@@ -1161,6 +1161,12 @@ canvas, #scoreboard, #line-score, #runner-inset {
   min-width: 13em;
   padding: 0.4em 1.1em;
 }
+#change-banner .due-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.6em;
+  white-space: nowrap;
+}
 #change-banner .due-up strong {
   color: var(--gold);
 }

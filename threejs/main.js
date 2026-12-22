@@ -7,7 +7,7 @@ import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
-import { bannerFor, changeBanner } from './change-banner.js'
+import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
@@ -163,7 +163,10 @@ async function start(initial = null) {
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
   const lighting = byId('lighting')
-  lighting.onchange = schedule
+  lighting.onchange = () => {
+    readBanner()
+    schedule()
+  }
   let skyStarts
   let zoneOn = true
   function setZone(on) {
@@ -263,13 +266,17 @@ async function start(initial = null) {
     elapsed = t
     run(false)
   }
+  function readBanner() {
+    breakBanner = sideChange &&
+      bannerFor(data.plays, Number(list.value), gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'])
+  }
   function select() {
     card.hide()
     cardDone = -1
     play = finishRunners(data.plays[list.value], data.park.base)
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
-    breakBanner = sideChange && bannerFor(data.plays, Number(list.value), gameNames)
+    readBanner()
     info = review(play)
     sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
