@@ -1214,27 +1214,31 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
 }
 #change-banner ol {
   display: grid;
-  gap: 0.28em;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.28em 0;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 1.1em;
   white-space: nowrap;
 }
+/* Each hitter is a row of the list's own columns, so the figures line up. */
 #change-banner li {
-  display: flex;
-  gap: 0.7em;
-}
-#change-banner .hitter {
-  margin-right: auto;
+  display: contents;
 }
 #change-banner .average {
   color: var(--gold);
 }
 #change-banner .today {
-  min-width: 1.7em;
   color: var(--soft);
+}
+#change-banner .average,
+#change-banner .today {
   text-align: right;
+}
+#change-banner .average:not(:empty),
+#change-banner .today:not(:empty) {
+  padding-left: 0.7em;
 }
 #change-banner .pitching {
   color: var(--soft);

@@ -66,26 +66,33 @@ test('each hitter due up has his own season average and his hits and at-bats tod
   assert.equal(average([3, 3]), '1.000')
   assert.equal(average([0, 0]), '')
   assert.equal(average(undefined), '')
-  let lines = 0
+  let lines = 0, followed = 0
   for (const i of breaks) {
     const scheduled = plays[i].pitch.dueUp
     // Give every man a different season, so that a mix-up shows.
     const batting = Object.fromEntries(scheduled.map((h, k) => [h.playerId, [20 + k, 100]]))
     const { hitters } = dueUp(plays.slice(0, i + 2), i, 3, batting)
     for (const h of hitters) {
-      const k = scheduled.findIndex((s) => s.playerId === h.playerId)
-      assert.equal(h.average, k < 0 ? '' : `.${20 + k}0`)
+      const k = scheduled.findIndex((s) => s.order === h.order && s.name === h.name)
+      // This exhibition's plays leave out the id of the man who is up, so he has no season to find.
+      assert.equal(h.average, h.playerId == null ? '' : `.${20 + k}0`)
       assert.equal(h.today, scheduled[k]?.today?.join('-') ?? '')
       lines += Boolean(h.today)
     }
-    // An exhibition has no season.
-    assert.ok(dueUp(plays, i).hitters.every((h) => h.average === ''))
+    // An exhibition has no season. Read from the pitches that follow, every man who is still in
+    // his place in the order has the figures the simulator gave him, and nobody else has any.
+    for (const h of dueUp(plays, i).hitters) {
+      const same = scheduled.find((s) => s.order === h.order && s.name === h.name)
+      assert.equal(h.average, '')
+      assert.equal(h.today, same?.today?.join('-') ?? '')
+      followed += Boolean(h.today)
+    }
     // A pinch hitter does not take over the figures of the man he bats for.
     const actors = plays[i + 1].actors.map((a) => a.id === plays[i + 1].batter && !a.fielding ? { ...a, playerId: -1 } : a)
     const pinch = dueUp([...plays.slice(0, i + 1), { ...plays[i + 1], actors }], i, 3, { ...batting, '-1': [1, 4] }).hitters[0]
     assert.deepEqual([pinch.average, pinch.today], ['.250', ''])
   }
-  assert.ok(lines > 0, 'nobody due up had batted before')
+  assert.ok(lines > 0 && followed > lines / 2, `${lines} and ${followed} hitters due up had batted before`)
 })
 
 test('the time of day counts the plays and the gaps between them, and only from the first pitch', () => {

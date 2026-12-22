@@ -62,7 +62,9 @@ export function dueUp(plays, i, count = 3, batting = null) {
   }
   for (const h of hitters) {
     // A pinch hitter is not the man the batting order named, so he must not get that man's line.
-    const today = order.find((o) => o.playerId != null && o.playerId === h.playerId)?.today
+    // An exhibition's plays name their hitter but leave out his player id.
+    const today = order.find((o) => o.order === h.order &&
+      (h.playerId == null ? o.name === h.name : o.playerId === h.playerId))?.today
     h.average = average(batting?.[h.playerId])
     h.today = today ? today.join('-') : ''
   }
@@ -127,8 +129,8 @@ export function changeBanner(root) {
         ),
         el('ol', '', ...banner.hitters.map(({ order, name, average, today }) => el('li', '',
           el('span', 'hitter', `${order}. ${name}`),
-          ...(average ? [el('span', 'average', average)] : []),
-          ...(today ? [el('span', 'today', today)] : []),
+          el('span', 'average', average),
+          el('span', 'today', today),
         ))),
       )
       if (banner.pitcher) next.append(el('span', 'pitching', 'Pitching: ' + banner.pitcher))
