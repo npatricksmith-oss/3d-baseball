@@ -5,6 +5,7 @@ import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import { battingLines, clubGame, discoverLeagues, divisions, gameLabels, matchesResult, uniformsFor } from './league.js'
 import { cardRows } from './linescore.js'
+import { clubText } from './scoreboard.js'
 
 test('each division keeps the league tiebreak order, even for the same division name', () => {
   const clubs = [
@@ -92,12 +93,16 @@ test('league players keep their numbers and appearance across fielding and batti
   assert.deepEqual(batter, defender)
   const replacement = profile({ ...identity, id: 3, playerId: 95, number: 15 })
   assert.equal(replacement.number, 15)
-  const visitor = { primary: 0x123456, accent: 0xff7700 }
+  const visitor = { primary: 0x123456, accent: 0xff7700, home: 0xeeeeee }
   const host = { primary: 0x512345, accent: 0xdd9922, home: 0xececee }
   const [away, home] = uniformsFor([visitor, host])
-  assert.equal(away.primary, visitor.primary)
-  assert.equal(home.primary, host.home)
-  assert.equal(home.numeral, host.primary)
+  const css = (color) => '#' + color.toString(16).padStart(6, '0')
+  assert.equal(away.primary, css(visitor.primary))
+  assert.equal(home.primary, css(host.home))
+  assert.equal(home.numeral, css(host.primary))
+  // The score box needs CSS colors, also for a color that starts with a zero.
+  for (const color of [away.primary, home.numeral]) assert.match(clubText(color), /^#(111111|ffffff)$/)
+  assert.equal(uniformsFor([{ primary: 0x007570, accent: 1, home: 2 }, host])[0].primary, '#007570')
 })
 
 test('a league game labels its line score with the nicknames the league sends', () => {

@@ -40,27 +40,50 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
             break;
         };
         let Some(before) = before else { continue };
-        let mut after = snapshot(&game.st);
-        // The rules may have already set up the next half. Hold the third out on screen.
-        if game.st.half.batting() != side {
-            after["outs"] = json!(3);
-            after["inning"] = json!(n);
-            after["top"] = json!(side == 0);
-        }
-        let mut play = match action {
-            Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
-            Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
-        };
-        // The play that ends a half, or the game, carries the line score for the card shown after it.
-        if game.st.half.batting() != side || game.finished() {
-            play["pitch"]["lineScore"] = line_score(game, inning, side)?;
-        }
-        plays.push(play);
+        plays.push(record(game, action, inning, side, before)?);
     }
     if plays.is_empty() {
         return Err("that inning or half was not played".into());
     }
     Ok(plays)
+}
+
+/// Play and record the next action of a live game. `None` once the game is over.
+#[allow(dead_code)] // Only the league example plays live games.
+pub fn next(game: &mut Game) -> Result<Option<Value>, Box<dyn Error>> {
+    if game.finished() {
+        return Ok(None);
+    }
+    let (inning, side, before) = (game.st.inning, game.st.half.batting(), snapshot(&game.st));
+    match game.step_action() {
+        Some(action) => record(game, action, inning, side, before).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn record(
+    game: &Game,
+    action: Action,
+    inning: u8,
+    side: usize,
+    before: Value,
+) -> Result<Value, Box<dyn Error>> {
+    let mut after = snapshot(&game.st);
+    // The rules may have already set up the next half. Hold the third out on screen.
+    if game.st.half.batting() != side {
+        after["outs"] = json!(3);
+        after["inning"] = json!(inning);
+        after["top"] = json!(side == 0);
+    }
+    let mut play = match action {
+        Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
+        Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
+    };
+    // The play that ends a half, or the game, carries the line score for the card shown after it.
+    if game.st.half.batting() != side || game.finished() {
+        play["pitch"]["lineScore"] = line_score(game, inning, side)?;
+    }
+    Ok(play)
 }
 
 /// The line score as the sim's box score reads it from the event log so far: runs by inning

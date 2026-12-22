@@ -1134,3 +1134,70 @@ canvas, #scoreboard, #line-score, #runner-inset {
   .row:has(#volume) { flex-wrap: wrap; }
   #volume { width: 55px; }
 }
+/* Orders in a live practice game. */
+#manager {
+  z-index: 2;
+  place-self: end start;
+  display: grid;
+  gap: 8px;
+  width: min(390px, calc(100vw - 24px));
+  max-height: 86%;
+  margin: 0 0 14px clamp(12px, 3vw, 44px);
+  padding: 12px 14px;
+  background: #0c1a27f2;
+  border: 1px solid #ffffff22;
+  border-radius: 9px;
+  font: 500 14px/1.45 system-ui, sans-serif;
+}
+#manager[hidden], #manager-panel[hidden] {
+  display: none;
+}
+#manager:has(#manager-panel:not([hidden])) #manager-line {
+  display: none;
+}
+#manager-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+#manager-panel h2 {
+  margin: 0;
+  color: var(--gold);
+  font-size: 18px;
+}
+#manager small {
+  display: block;
+  color: #b9c8d5;
+}
+#manager .manager-status {
+  margin: 0;
+  color: var(--gold);
+}
+#manager .manager-status:empty {
+  display: none;
+}
+#manager .pen {
+  overflow: auto;
+  max-height: min(300px, 32dvh);
+  scrollbar-width: thin;
+}
+#manager .pen-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 6px 6px 0;
+  border-top: 1px solid #ffffff1c;
+}
+#manager .pen-row button {
+  flex: none;
+}
+#manager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#manager .primary {
+  background: var(--gold);
+  color: var(--ink);
+}

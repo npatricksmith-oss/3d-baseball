@@ -416,6 +416,11 @@ fn lines_and_weather(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Res
     Ok(((bat, pit, crate::honors::fielding_from_log(log)?), b.weather))
 }
 
+/// Has a starter had his days off by league day `day`?
+fn rested(arms: &BTreeMap<PlayerId, Vec<Outing>>, id: PlayerId, day: u16) -> bool {
+    arms.get(&id).and_then(|o| o.iter().map(|o| o.day).max()).is_none_or(|last| day.saturating_sub(last) >= MIN_STARTER_GAP)
+}
+
 impl League {
     /// Each player's playing time in this season so far, at each level (league-spec §8 item
     /// 2): his plate appearances or outs against a full season's.
@@ -647,6 +652,20 @@ impl League {
         Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
     }
 
+    /// A practice game between two clubs as they are this morning: the next league day's
+    /// starters, arm loads and weather in the home club's park. It only reads the league, so
+    /// nothing from it counts. `None` unless both clubs play here and they differ.
+    pub fn practice_game(&self, away: TeamId, home: TeamId, seed: u64) -> Option<bb_game::game::Game> {
+        if away == home || [away, home].iter().any(|c| !self.teams.iter().any(|t| t.id == *c)) {
+            return None;
+        }
+        let day = self.next_day();
+        let starters = [away, home].map(|c| self.lineups[c as usize].starter_rested(self.turn[c as usize] as usize, |id| rested(&self.arms, id, day)));
+        let job = Job { game_id: crate::schedule::game_id(self.season, crate::schedule::PRACTICE_N), day, home, away, starters, playoff: false };
+        let weather = Conditions::seeded(self.seeds.season(self.season as u32), home, day);
+        bb_game::game::Game::from_spec_park(seed, true, &self.spec(&job), weather, home).ok()
+    }
+
     /// A job for each of these games (away, home), with each club's next starter.
     fn jobs(&mut self, day: u16, games: &[(u32, TeamId, TeamId)], playoff: bool) -> Vec<Job> {
         games
@@ -655,7 +674,7 @@ impl League {
                 let (lineups, turn) = if is_farm(*game_id) { (&self.farm.lineups, &mut self.farm.turn) } else { (&self.lineups, &mut self.turn) };
                 let arms = &self.arms;
                 let starters = [*away, *home].map(|c| {
-                    let s = lineups[c as usize].starter_rested(turn[c as usize] as usize, |id| arms.get(&id).and_then(|o| o.iter().map(|o| o.day).max()).is_none_or(|last| day.saturating_sub(last) >= MIN_STARTER_GAP));
+                    let s = lineups[c as usize].starter_rested(turn[c as usize] as usize, |id| rested(arms, id, day));
                     turn[c as usize] += 1;
                     s
                 });

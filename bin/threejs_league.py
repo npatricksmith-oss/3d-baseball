@@ -4,10 +4,11 @@ import fcntl
 import json
 import os
 import re
+import secrets
 import signal
 import stat
 import subprocess
-from threading import Condition
+from threading import Condition, Lock
 
 from threejs_files import directory
 
@@ -44,6 +45,43 @@ def _kill_group(pid):
         pass
 
 
+class Practice:
+    """A live game that waits for orders, one JSON line each way."""
+
+    def __init__(self, process):
+        self.process = process
+        self.token = secrets.token_hex(8)
+        self.lock = Lock()
+
+    def read(self):
+        line = self.process.stdout.readline()
+        return json.loads(line) if line.endswith(b"\n") else None
+
+    def ask(self, order):
+        with self.lock:
+            try:
+                self.process.stdin.write(json.dumps(order).encode() + b"\n")
+                self.process.stdin.flush()
+                answer = self.read()
+            except (OSError, ValueError):
+                answer = None
+        if answer is None:
+            raise LeagueError("The practice game has stopped. Start a new one from the Hub.")
+        if "error" in answer:
+            raise LeagueError(answer["error"])
+        return answer
+
+    def close(self):
+        # A reader may still hold the pipes, so wait for the process first.
+        self.process.wait()
+        with self.lock:
+            self.process.stdout.close()
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+
+
 class Jobs:
     """One launcher's league requests, including Cargo's child processes."""
 
@@ -52,6 +90,7 @@ class Jobs:
         self._closed = False
         self._active = 0
         self._groups = set()
+        self.practice = None
 
     def cancel(self):
         with self._condition:
@@ -62,6 +101,34 @@ class Jobs:
     def wait(self):
         with self._condition:
             self._condition.wait_for(lambda: not self._active)
+        self.end_practice()
+
+    def start_practice(self, command, root, env):
+        """Start a live game and keep it. Only one runs at a time."""
+        self.end_practice()
+        with self._condition:
+            if self._closed:
+                raise OSError("Launcher closed")
+            process = subprocess.Popen(command, cwd=root, env=env, start_new_session=True,
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL)
+            self._groups.add(process.pid)
+            game = self.practice = Practice(process)
+        opening = game.read()
+        if opening is None:
+            self.end_practice()
+            return None
+        return {**opening, "token": game.token}
+
+    def end_practice(self):
+        with self._condition:
+            game, self.practice = self.practice, None
+            if not game:
+                return
+            # The process is reaped only below, so its number is still its own.
+            _kill_group(game.process.pid)
+            self._groups.discard(game.process.pid)
+        game.close()
 
     def request(self, saves, root, env, data):
         # Count only the work inside the server. A slow client reading a
@@ -101,10 +168,13 @@ class Jobs:
         return subprocess.CompletedProcess(command, process.returncode, data)
 
 
+def simulator(root, args):
+    return ["cargo", "run", "--quiet", "--manifest-path", str(root / "sim/Cargo.toml"),
+            "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--", *args]
+
+
 def execute(root, env, args, jobs):
-    command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "sim/Cargo.toml"),
-               "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--"]
-    result = jobs.run(command + args, root, env)
+    result = jobs.run(simulator(root, args), root, env)
     if args[0] == "replay":
         if result.returncode:
             raise LeagueError("Could not verify this replay against the saved result. Reopen the league to check the day.")
@@ -116,8 +186,29 @@ def execute(root, env, args, jobs):
     return json.loads(result.stdout)
 
 
+def order(data, jobs):
+    """Pass one order to the live practice game. It never touches a save."""
+    game = jobs.practice
+    if not game or data.get("token") != game.token:
+        raise LeagueError("This practice game has ended. Start a new one from the Hub.")
+    if data["action"] == "end":
+        jobs.end_practice()
+        return {}
+    at, player = data.get("at"), data.get("player")
+    if type(at) is not int or not 0 <= at < 2**31:
+        raise LeagueError("Unknown pitch.")
+    if data["action"] == "next":
+        return game.ask({"do": "next", "at": at})
+    if type(player) is not int or not 0 <= player < 2**32:
+        raise LeagueError("Choose a pitcher.")
+    return game.ask({"do": "pitcher", "at": at, "player": player})
+
+
 def request(saves, root, env, data, jobs):
-    if type(data) is not dict or data.get("action") not in ("list", "create", "open", "day", "club", "watch", "replay"):
+    if type(data) is dict and data.get("action") in ("next", "pitcher", "end"):
+        return order(data, jobs)
+    if type(data) is not dict or data.get("action") not in (
+            "list", "create", "open", "day", "club", "watch", "replay", "practice"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -162,6 +253,15 @@ def request(saves, root, env, data, jobs):
                 if type(club) is not int or club not in range(30):
                     raise LeagueError("Choose a club in this league.")
                 args.append(str(club))
+            elif action == "practice":
+                club = data.get("opponent")
+                if type(club) is not int or club not in range(30) or data.get("place") not in ("home", "away"):
+                    raise LeagueError("Choose another club and where to play.")
+                args += [str(club), data["place"], str(secrets.randbits(32))]
+                opening = jobs.start_practice(simulator(root, args), root, env)
+                if opening is None:
+                    raise LeagueError("Could not start the practice game. Reopen the league and try again.")
+                return opening
             elif action == "day":
                 day = data.get("day")
                 if type(day) is not int or not 0 < day < 2**16:
