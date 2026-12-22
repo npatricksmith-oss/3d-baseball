@@ -2,7 +2,11 @@
 
 [Home clubs and dimensions](../park-visuals.md#30-parks) · [League test](../league-spec.md#21-teams-and-parks) · [Historical measurements](2026-12-17-park-factors.md)
 
-**The full 31,000-game comparison is complete. The balance question remains open.** Denver averaged 6.202 doubles per game versus 2.710 at Cedar Hollow. Its run factor of 1.229 is the only point estimate outside the 0.85–1.20 band. The approximate 95% interval of 1.176–1.281 includes the upper limit. No wall dimensions, player decisions or altitude settings were changed to bring that number down.
+**The full 31,000-game comparison is complete. Nathan accepted Denver’s result on December 20 in [PR #84](https://github.com/npatricksmith-oss/3d-baseball/pull/84).** Denver averaged 6.202 doubles per game versus 2.710 at Cedar Hollow. Its run factor of 1.229 is the only point estimate outside the 0.85–1.20 band. The approximate 95% interval of 1.176–1.281 includes the upper limit. No wall dimensions, player decisions or altitude settings were changed to bring that number down.
+
+For the original #200 check, 29 of 30 club estimates fall inside 0.85–1.15.
+Denver alone falls outside. These figures describe the build used for this
+study. Changing the displayed skyline and park does not change those games.
 
 ## Matched results for all 30 clubs
 

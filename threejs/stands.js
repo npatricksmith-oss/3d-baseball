@@ -2,7 +2,10 @@ import * as T from 'three'
 
 // A subdued grandstand gives the running silhouettes a continuous
 // background. Rows, aisles, seats and spectators share one repeating map.
-function terraceMap() {
+function terraceMap(park) {
+  const seats = new T.Color(park.wallColor ?? '#354e60').lerp(new T.Color('#54738a'), .32)
+  const seat = seats.getStyle()
+  const trim = seats.lerp(new T.Color('#e9f0f5'), .28).getStyle()
   const canvas = document.createElement('canvas')
   canvas.width = 2048
   canvas.height = 1024
@@ -29,8 +32,8 @@ function terraceMap() {
         rect('#404f59', x, y + 10, 32, 2)
         continue
       }
-      rect('#354e60', x + 2, y, 28, 19)
-      rect('#4f697b', x + 3, y, 26, 3)
+      rect(seat, x + 2, y, 28, 19)
+      rect(trim, x + 3, y, 26, 3)
       if (random() < 0.16) continue
       const cx = x + 16 + random() * 6 - 3
       const top = y - random() * 6
@@ -593,7 +596,7 @@ export function stands(world, park) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
-  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(), alphaTest: 0.48 })))
+  world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(park), alphaTest: 0.48 })))
 
   const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals)
   world.add(frontGroup, aisleGroup)
@@ -668,6 +671,13 @@ export function fieldLights(park, { lit = false } = {}) {
     emissive: lit ? '#ff2a1f' : '#000000',
     emissiveIntensity: lit ? 0.8 : 0,
   })
+
+  group.userData.illuminate = on => {
+    lensMat.emissive.setHex(0xfff1d0)
+    lensMat.emissiveIntensity = on ? 1.8 : 0
+    beaconMat.emissive.setHex(0xff2a1f)
+    beaconMat.emissiveIntensity = on ? .8 : 0
+  }
 
   // Shared geometries across all six towers keep draw cost low.
   const mastHeight = LIGHT_HEIGHT - 2.2
