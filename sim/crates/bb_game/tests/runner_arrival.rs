@@ -18,6 +18,8 @@ const RUN_MPS: f64 = 5.0;
 /// Track samples are 0.1 s apart: a sliding runner whose take-off falls between two samples
 /// shows up to this much before his recorded start.
 const SAMPLE_S: f64 = 0.1;
+/// The farthest past the bag that still counts as a turn, m: the turn's 3 m and a step.
+const TURN_FAR_M: f64 = 4.0;
 
 fn dist(p: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - b.0).hypot(p.1 - b.1)
@@ -94,6 +96,44 @@ fn arrivals(
     found
 }
 
+/// The turns past second or third in one runner's live track: how far past the bag he stopped.
+/// He runs over the bag forward without resting on it, goes no more than `TURN_FAR_M` past it,
+/// and comes back to rest on it.
+fn turns(track: &[(f64, f64, f64)]) -> Vec<f64> {
+    let mut found = Vec::new();
+    for bag in [SECOND, THIRD] {
+        // Past second is toward third (x < 0); past third is toward home (y < H).
+        let past = |p: (f64, f64)| {
+            if bag == SECOND {
+                p.0 < -0.3
+            } else {
+                p.1 < H - 0.3
+            }
+        };
+        let mut i = 1;
+        while i < track.len() {
+            let (p0, p1) = ((track[i - 1].1, track[i - 1].2), (track[i].1, track[i].2));
+            i += 1;
+            // Over the bag at a run in this step (it is 0.1 s, so within a metre of it).
+            if past(p0) || !past(p1) || dist(p0, bag) > 1.5 || dist(p0, p1) < 0.2 {
+                continue;
+            }
+            let mut far = 0.0f64;
+            for &(_, x, y) in &track[i - 1..] {
+                far = far.max(dist((x, y), bag));
+                if far > TURN_FAR_M {
+                    break;
+                }
+                if dist((x, y), bag) < 0.02 {
+                    found.push(far);
+                    break;
+                }
+            }
+        }
+    }
+    found
+}
+
 /// The record of one slide is whole and agrees with the facts and the track.
 fn check_slide(label: &str, s: &PitchStep, sl: &RunnerSlide) {
     let bag = if sl.base == 2 { SECOND } else { THIRD };
@@ -151,6 +191,7 @@ fn runners_brake_or_slide_into_second_and_third() {
     let (mut standing, mut slid, mut slides, mut marked, mut touched) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut dead: Vec<String> = Vec::new();
+    let mut turned: Vec<f64> = Vec::new();
     for seed in 0..40u64 {
         let mut g = Game::new(seed, true);
         while let Some(s) = g.step_pitch() {
@@ -163,6 +204,7 @@ fn runners_brake_or_slide_into_second_and_third() {
                     continue;
                 }
                 let pts: Vec<(f64, f64, f64)> = tr.iter().map(|&(t, p)| (t, p.x, p.y)).collect();
+                turned.extend(turns(&pts));
                 for (base, how) in arrivals(*agent, &pts, &s.viz.runner_slides, &s.viz.runner_dives)
                 {
                     match how {
@@ -197,6 +239,12 @@ fn runners_brake_or_slide_into_second_and_third() {
         "{} runners stopped dead on second or third from a run:\n{}",
         dead.len(),
         dead.join("\n")
+    );
+    // And with room he rounds the bag a few steps and comes back (agent-models §6.2).
+    assert!(
+        turned.len() >= 20,
+        "only {} turns past second or third",
+        turned.len()
     );
     // Both ways of coming in must have been seen, or the scan checked nothing.
     assert!(standing >= 20, "only {standing} standing arrivals found");

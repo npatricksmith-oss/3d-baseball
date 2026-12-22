@@ -277,3 +277,108 @@ fn a_slide_cut_short_by_an_out_ends_where_he_is() {
         (sl.at_end - base_pos(2)).norm()
     );
 }
+
+/// A ball held by the left fielder `out` m from second, toward the left-field corner: third
+/// is nearer to him than second is.
+fn left_corner(out: f64) -> Vec3 {
+    Vec3::new(-0.93 * out, 2.0 * BASE_L / 2f64.sqrt() + 0.37 * out, 0.0)
+}
+
+/// Runs runner 1 for up to `s` seconds or until he is at rest past second. Returns his
+/// farthest point past second and the most speed he lost in one tick.
+fn run_past(sim: &mut Sim, s: f64) -> (f64, f64) {
+    let (mut far, mut worst) = (f64::NEG_INFINITY, 0.0f64);
+    let end = sim.t + s;
+    while sim.t < end {
+        let v = sim.r[1].v;
+        sim.move_runners();
+        sim.t += DT;
+        let r = &sim.r[1];
+        far = far.max(r.s - 2.0 * BASE_L);
+        // The last of his stop, from a walk, is a plant.
+        if r.v > 0.0 || v > APPROACH_MIN_MPS + 1e-9 {
+            worst = worst.max(v - r.v);
+        }
+        if r.v == 0.0 && r.s > 2.0 * BASE_L + 0.1 {
+            break;
+        }
+    }
+    (far, worst)
+}
+
+// The turn at second (agent-models §6.2, "The turn at second and third"): with the ball so far
+// out that he can round the bag and be back before it, but third not his, he runs over the
+// bag, stops a few steps past it on his feet and comes back. With the ball nearer he does not
+// go past the bag at all. Between them and farther out he may go on to third.
+#[test]
+fn a_runner_with_room_rounds_second_and_comes_back() {
+    let (mut turned, mut nearest, mut short) = (0, f64::INFINITY, 0);
+    for step in 0..=20 {
+        let out = 50.0 + 5.0 * step as f64;
+        let mut sim = coming_to_second(LF, left_corner(out));
+        let (far, worst) = run_past(&mut sim, 3.0);
+        if sim.r[1].turn_s.is_none() {
+            // He stayed on the bag, or he has gone on to third.
+            short += usize::from(far < 0.1);
+            continue;
+        }
+        turned += 1;
+        nearest = nearest.min(out);
+        assert!(
+            (TURN_NEXT_MIN_M - 0.1..=TURN_NEXT_M + 0.1).contains(&far),
+            "ball {out} m out: he stopped {far:.2} m past the bag"
+        );
+        assert!(
+            sim.out.runner_slides.is_empty() && worst <= runner_brake(sim.inp.field) * DT + 1e-9,
+            "ball {out} m out: lost {worst} m/s in one tick, slides {:?}",
+            sim.out.runner_slides
+        );
+        // The throw to second is on its way: he goes back to the bag.
+        sim.out.released.push((sim.t, sim.f[LF].id));
+        for _ in 0..180 {
+            sim.move_runners();
+            sim.t += DT;
+        }
+        let r = &sim.r[1];
+        assert_eq!(
+            (r.goal, r.s, r.v, r.turn_s),
+            (2, 2.0 * BASE_L, 0.0, None),
+            "ball {out} m out: back on second"
+        );
+    }
+    assert!(
+        turned > 0 && short > 0,
+        "{turned} turns, {short} stayed on the bag"
+    );
+    assert!(nearest > 50.0, "he turned with the ball 50 m from second");
+}
+
+// From his turn he goes on when the play lets him: the ball gets away to the right-field
+// corner.
+#[test]
+fn a_runner_on_his_turn_goes_on_when_the_ball_gets_away() {
+    let mut sent = 0;
+    for step in 0..=20 {
+        let mut sim = coming_to_second(LF, left_corner(50.0 + 5.0 * step as f64));
+        run_past(&mut sim, 3.0);
+        if sim.r[1].turn_s.is_none() {
+            continue;
+        }
+        held_at(&mut sim, RF, Vec3::new(90.0, 10.0, 0.0));
+        sim.f[RF].a.arm = 20.0;
+        sim.out.secured.push((sim.t, sim.f[RF].id));
+        for _ in 0..3 {
+            sim.move_runners();
+            sim.t += DT;
+        }
+        let r = &sim.r[1];
+        assert!(
+            r.goal == 3 && r.turn_s.is_none() && r.direction > 0.0,
+            "goal {} turn {:?}",
+            r.goal,
+            r.turn_s
+        );
+        sent += 1;
+    }
+    assert!(sent > 0, "no turn found");
+}

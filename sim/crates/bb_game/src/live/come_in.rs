@@ -37,6 +37,10 @@ pub(super) enum ComeIn {
     /// Nothing is on him and the base after it is out of the question (or he has looked,
     /// stays, and is too slow to slide): he brakes onto the bag on his feet.
     Stand,
+    /// The ball is out beyond the infield and he can round the bag a few steps and be back
+    /// before it: he decides on the bag and, staying, stops on his turn past it (§6.2, "The
+    /// turn at second and third").
+    Turn,
     /// A play may be made on him, or he may yet go on: he runs in, looks where he must
     /// leave his feet, and slides if he stays.
     RunIn,
@@ -157,7 +161,10 @@ impl Sim<'_> {
                 self.ball_time_to(k, g, 2 * (r.decisions + 1) + 1, self.t + t_stand) + tag_s;
             t_ball - (self.t + t_stand) >= STAND_IN_S
         };
-        let choice = if room && looked && r.v < SLIDE_MIN_MPS {
+        let choice = if !looked && self.takes_turn(k, d) {
+            // Room to round it and come back: he sees the play from past the bag.
+            ComeIn::Turn
+        } else if room && looked && r.v < SLIDE_MIN_MPS {
             // Past his look and staying, too slow to slide: he brakes onto the bag.
             ComeIn::Stand
         } else if !looked && quiet && self.gives_up_next(k) {
@@ -168,6 +175,34 @@ impl Sim<'_> {
             ComeIn::RunIn
         };
         self.r[k].come_in = Some((g, choice, seen));
+    }
+
+    /// Whether runner `k`, `d` m short of second or third, takes a turn past it (agent-models
+    /// §6.2, "The turn at second and third"), as the batter-runner does at first: the ball he
+    /// sees is out beyond the infield and not on its way to this base (the same test as for
+    /// rounding it), no runner ahead stands on the next base, and by his read, from the speed
+    /// he will cross the bag at, he is back on it before the ball and a tag.
+    pub(super) fn takes_turn(&self, k: usize, d: f64) -> bool {
+        let r = &self.r[k];
+        let g = r.goal;
+        let p = self.ball_at(self.t).0;
+        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || self.base_stood_on_ahead(k, g + 1) {
+            return false;
+        }
+        let thrown_to = match self.ball {
+            Ball::Thrown { .. } if g == 3 => {
+                Some(self.thrown_read(k, 2 * (r.decisions + 1) + 1).dest)
+            }
+            Ball::Thrown { to_base, .. } => Some(to_base),
+            _ => None,
+        };
+        if thrown_to == Some(g) {
+            return false;
+        }
+        let v_bag = r.v.min(tight_turn_speed());
+        let t_bag = self.t + 2.0 * d / (r.v + v_bag);
+        self.turn_depth(k, g, t_bag, v_bag, r.decisions + 1)
+            .is_some()
     }
 
     /// Whether runner `k` gives up the base after his goal, by the look his next decision will
@@ -223,7 +258,7 @@ impl Sim<'_> {
         }
         let r = &self.r[k];
         let g = r.goal;
-        if r.slide_look.is_some() || r.come_in.is_some_and(|c| c.0 == g && c.1 == ComeIn::Stand) {
+        if r.slide_look.is_some() || r.come_in.is_some_and(|c| c.0 == g && c.1 != ComeIn::RunIn) {
             return;
         }
         // One tick to spare before the take-off; two before the brake point (`runner_come_in`).
@@ -234,7 +269,12 @@ impl Sim<'_> {
         } else {
             return;
         };
-        if Self::run_to_goal_m(r) > within {
+        let d = Self::run_to_goal_m(r);
+        if d > within {
+            return;
+        }
+        // Not yet asked how he comes in (`runner_come_in`, later this tick), and he will turn.
+        if r.come_in.is_none_or(|c| c.0 != g) && r.rundown.is_none() && self.takes_turn(k, d) {
             return;
         }
         let decides = !self.base_uncleared_ahead(k, g + 1);

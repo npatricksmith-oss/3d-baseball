@@ -9,7 +9,7 @@ const LEAGUE_ROSTERS: bool = false;
 
 #[path = "three_replay/export.rs"]
 mod export;
-use export::{inning, pitch_catches, replay, whole_game};
+use export::{inning, pitch_catches, replay, slides, whole_game};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1).peekable();
@@ -155,12 +155,14 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
         if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(
+            let mut p = replay(
                 play,
                 pitch_catches(&step),
                 &game.rosters,
                 step.viz.pivot_slide,
-            ));
+            );
+            p["slides"] = slides(&step);
+            plays.push(p);
             if plays.len() == 6 {
                 break;
             }
