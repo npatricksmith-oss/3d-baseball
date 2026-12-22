@@ -161,7 +161,7 @@ Fielding:
 - [x] 73. definitely should have hit the cutoff man *Done 2026-12-01: he now hits the cutoff man when there is no play.*
 - [~] [#254](https://github.com/npatricksmith-oss/3d-baseball/issues/254) Catches follow the recorded height (`threejs`)
 - [~] [#254](https://github.com/npatricksmith-oss/3d-baseball/issues/254) Catches follow the recorded height (`threejs`)
-- [~] [#158](https://github.com/npatricksmith-oss/3d-baseball/issues/158) Infielder stops dead as the ball goes past his dive (play 86, note §5): proposal, dive… (`sim`)
+- [x] [#158](https://github.com/npatricksmith-oss/3d-baseball/issues/158) Infielder stops dead as the ball goes past his dive (play 86). *Done 2026-12-22: he keeps after a ball he might get and dives for it.* (`sim`)
 - [~] [#256](https://github.com/npatricksmith-oss/3d-baseball/issues/256) Low feeds already turn the palm up (`threejs`)
 - [x] 89. 2nd baseman doesn't attempt a throw for double play. maybe he decided the runner is too fast?? But the ball was hit fast enough and in a location where real MLB players would go for double play. *Done 2026-12-01: on a close double play that risks nothing he now throws on a much smaller chance (10%, was 30%).*
 - [x] 89. Right fielder should come in towards the infield directly to back up throw from SS to 2B. That's his job on infield plays like this. *Done 2026-12-01.*

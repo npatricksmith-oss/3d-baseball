@@ -79,6 +79,25 @@ function recordedEvents(play, defenders) {
   })
 }
 
+// A dive that did not get the ball. Only the body needs it: the ball, the
+// camera and the crowd follow the catches, and nobody caught this one.
+const missed = new WeakMap()
+export function missedDives(play) {
+  if (!play.missedDives) return []
+  if (!missed.has(play))
+    missed.set(play, play.missedDives.map(({ id, at, up, glove }) => {
+      const actor = play.actors.find((a) => a.id === id)
+      const event = reception(play.ball, actor, at)
+      event.point = new Vector3(...glove, Math.min(Math.max(event.height, 0.131), 1.2))
+      event.facing = event.point.clone().sub(root(actor, at)).setZ(0)
+      event.offset = event.facing.length()
+      event.throwingSide = actor.throwingSide
+      // He can run the moment he is up, so his feet are under him just before.
+      return Object.assign(event, { terminal: false, diving: true, missed: true, riseAt: up - 0.07 })
+    }))
+  return missed.get(play)
+}
+
 // agent-models §5.8. Ordinary receiving reach is from the player. Only
 // the extra reach of a set defender is measured from the bag.
 function reachable(actor, at, point, release, base) {
