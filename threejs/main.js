@@ -422,7 +422,9 @@ async function start(initial = null) {
       if (inning) {
         const index = list.selectedIndex
         if (atLiveEnd()) {
-          if (elapsed >= play.duration + nextWait(play)) nextLivePitch()
+          // One slow frame may reach the end of the play and of the wait after it.
+          seen = Math.max(seen, t)
+          if (elapsed >= play.duration + nextWait(play) && !(manager.stops() && openManager())) nextLivePitch()
         } else if (sideChange) {
           if (elapsed >= maxTime) jump(index + 1)
         } else {

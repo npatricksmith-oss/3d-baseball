@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
+import { fielderLine, liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -97,4 +97,33 @@ test('there is more time before a new batter, and the words fit one or many', ()
     'Long · Left-handed · Working · threw 12 pitches yesterday')
   assert.equal(playerLine({ position: 'CF', bats: 'S', bat: 'Quick bat', speed: 'Fast' }),
     'CF · Switch hitter · Quick bat · Fast')
+})
+
+test('the game stops once for each important moment, and always when the computer hands it back', async () => {
+  const at = (n, auto, ...keys) => ({ state: { at: n, over: false, auto, stops: keys.map((key) => ({ key, text: key + '.' })) } })
+  const answers = [at(2, 'off', 'half:2:0', 'tired:7'), at(3, 'off', 'half:2:0'), at(3, 'inning'), at(4, 'inning'), at(5, 'off', 'half:3:0')]
+  const game = liveGame(async () => answers.shift(), 'key', at(0, 'off').state, at(1, 'off').state)
+  assert.equal(game.stop(), null)
+  await game.next()
+  assert.equal(game.stop(), 'half:2:0. tired:7.')
+  assert.equal(game.stop(false), null)
+  game.managed()
+  assert.equal(game.stop(), null)
+  await game.next()
+  assert.equal(game.stop(), null, 'the same half-inning')
+  await game.order('auto', { until: 'inning' })
+  await game.next()
+  assert.equal(game.stop(), null)
+  await game.next()
+  assert.equal(game.stop(false), 'You manage your club again.')
+  assert.equal(game.stop(), 'You manage your club again. half:3:0.')
+  game.managed()
+  assert.equal(game.stop(), null)
+})
+
+test('a fielder away from his own position says so', () => {
+  const about = { position: 'SS', glove: 'Good range', speed: 'Fast' }
+  assert.equal(fielderLine({ at: 6, ...about }), 'Good range · Fast')
+  assert.equal(fielderLine({ at: 4, ...about }), 'Usually SS · Good range · Fast')
+  assert.equal(fielderLine(about), 'Good range · Fast')
 })
