@@ -29,7 +29,7 @@ import { divingStop, diveStep, diveBack, feetFirst, stealSlide } from './field-s
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { setupStart } from './swing.js'
-import { fieldingEvents } from './events.js'
+import { fieldingEvents, missedDives } from './events.js'
 import { catcherDown, receivePitch } from './catcher.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
@@ -84,7 +84,7 @@ export function fieldingWindow(play, contact) {
 function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
-  return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
+  return plays.find((e) => (e.throwAt ?? (e.missed ? e.riseAt : null) ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
 }
 
 function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
@@ -269,6 +269,10 @@ export function gloveRoll(catcher, hold) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
+  // A missed dive joins the player's own catches in the order they happen.
+  const missed = missedDives(play).filter((e) => e.actor === actor)
+  if (missed.length && Array.isArray(events))
+    events = [...events, ...missed].sort((a, b) => a.at - b.at)
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
@@ -910,6 +914,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (glove) {
         ankle.z += 0.058 * Math.sin(Math.PI * stop.weight)
         stopClear = stop.clear * stop.weight
+        // He runs straight off a missed dive. Pick the planted foot up into that first step.
+        if (event.missed)
+          stopClear = Math.max(stopClear, 0.09 * Math.sin(Math.PI * stop.weight) * ease(gap, 0.04, 0.25))
       } else {
         // Keep the trailing sole off the dirt until it meets the first stride.
         const swing = Math.sin(Math.PI * stop.weight) * ease(gap, 0.04, 0.25)
@@ -1323,14 +1330,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // to the knee so elbows relax naturally as soon as the hands rise.
     const leg = legs[side > 0 ? 1 : 0]
     const lowHand = 1 - ease(hand.z - leg.knee.z, 0.12, 0.58)
-    const crouch =
+    const lowGrounder =
       actor.fielding && !catcher && !dive && event && !event.riseAt && !event.bag && !event.tags?.length
-        ? (1 - ease(event.height, 0.85, 1.35)) *
-          lowHand *
-          (1 - ease(release, -0.32, -0.1)) *
-          ease(dt, -0.52, -0.28) *
-          (1 - ease(dt, 0.18, 0.44))
+        ? 1 - ease(event.height, 0.85, 1.35)
         : 0
+    const crouch =
+      lowGrounder *
+      lowHand *
+      (1 - ease(release, -0.32, -0.1)) *
+      ease(dt, -0.52, -0.28) *
+      (1 - ease(dt, 0.18, 0.44))
     const fwdH = forward(hips)
     const latH = across(hips)
     if (crouch) {
@@ -1449,6 +1458,30 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const gap = -minClear(el)
       const pull = ease(gap, -0.025, 0.055) * crouch * downward
       if (pull > 0) pole.copy(rotateToward(pole, tri, pull))
+    }
+    // Scooping on the run, the near knee drives up past the glove arm as the
+    // hands leave the ground. Keep that elbow tucked inside the knee.
+    if (glove && lowGrounder) {
+      const passing =
+        lowGrounder *
+        ease(dt, -0.02, 0.07) *
+        (1 - ease(dt, 0.08, 0.3)) *
+        ease(leg.knee.z - leg.hip.z, -0.3, 0.1)
+      const inside = latH.clone().multiplyScalar(-side)
+      inside.addScaledVector(axis, -axis.dot(inside))
+      // As the hand crosses the chest the arm points inside by itself.
+      const tuck = passing * ease(inside.length(), 0.35, 0.9)
+      if (tuck) {
+        inside.normalize()
+        // Turn by a share of the angle, always round the front of the arm,
+        // so that the elbow never flips behind it on the way back out.
+        const front = axis.clone().cross(inside)
+        if (front.dot(fwdH) < 0) front.negate()
+        let turn = Math.atan2(pole.dot(front), pole.dot(inside))
+        if (turn < -Math.PI / 2) turn += 2 * Math.PI
+        turn *= 1 - 0.5 * tuck * (1 - ease(Math.abs(turn - Math.PI / 2), 0.6 * Math.PI, Math.PI))
+        pole.copy(inside).multiplyScalar(Math.cos(turn)).addScaledVector(front, Math.sin(turn))
+      }
     }
     const open = lerp(
       lerp(0.37 + 0.54 * low, stroke.open, free),

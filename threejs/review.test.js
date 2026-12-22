@@ -14,7 +14,7 @@ import { savedRunningPlays } from './running-fixtures.js'
 import { fitToBase } from './motion.js'
 
 const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
-const sample = [...plays, ...[4, 11, 28, 97].flatMap((seed) => exportReplay(seed).plays)]
+const sample = [...plays, ...[4, 11, 28, 46, 97, 226].flatMap((seed) => exportReplay(seed).plays)]
 const relays = sample.filter((p) => p.catches.some((c, i) => i > 0 && c.throwAt != null))
 assert.ok(plays.length && relays.length, 'need a live reel and a relay throw')
 const withRelay = [...new Set([...plays, ...relays])]
