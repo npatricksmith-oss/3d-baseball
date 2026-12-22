@@ -84,6 +84,8 @@ the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
 
 ## Weather
 
+Choose **Day** or **Night** beside the camera. This changes the sky, shadows and stadium lights immediately, even when paused. The moving clouds follow replay time. Weather and ball flight stay the same.
+
 In an inning or whole game, the row under the score shows temperature and
 mean wind. Read left and right from home plate in every camera. “In from
 right” means the wind blows from right field toward home. The row adds
