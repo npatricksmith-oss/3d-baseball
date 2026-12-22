@@ -73,3 +73,75 @@ test('recovering audio leaves a muted game silent until Unmute', t => {
   assert.equal(contexts.at(-1).master.value, .37)
   assert.ok(contexts.at(-1).nodes.every(n => n.loop || n.stopped))
 })
+
+for (const state of ['suspended', 'interrupted', 'closed']) {
+  test('an audio interruption arriving after Play recovers during playback: ' + state, t => {
+    const { sound, contexts } = mixer(t)
+    sound.enable()
+    sound.update(true, 0, .7, .2)
+    contexts.at(-1).state = state
+    sound.update(true, 0, .7, .25)
+    const current = contexts.at(-1)
+    assert.equal(current.state, 'running')
+    assert.equal(current.master.value, .37)
+    sound.update(true, 0, .7, .35)
+    assert.equal(current.nodes.filter(n => !n.loop && !n.stopped).length, 1)
+  })
+}
+
+test('a pending recovery skips missed effects and makes only one request', async t => {
+  const { sound, contexts } = mixer(t)
+  const current = contexts.at(-1)
+  let resume, requests = 0
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  current.resume = () => {
+    requests++
+    return new Promise(resolve => { resume = resolve })
+  }
+  sound.enable()
+  current.state = 'interrupted'
+  sound.update(true, 0, .7, .2)
+  now = 2000
+  sound.update(true, 0, .7, .35)
+  assert.equal(requests, 1)
+  current.state = 'running'
+  resume()
+  await Promise.resolve()
+  sound.update(true, 0, .7, .4)
+  assert.ok(current.nodes.every(n => n.loop || n.stopped))
+  assert.equal(current.master.value, .37)
+})
+
+test('the playback loop leaves interrupted audio alone during a pause or mute', t => {
+  const { sound, mute, contexts } = mixer(t)
+  const current = contexts.at(-1)
+  current.state = 'suspended'
+  sound.update(false, 0, .7, .15)
+  assert.equal(current.state, 'suspended')
+  mute.onclick()
+  sound.update(true, 0, .7, .35)
+  assert.equal(current.state, 'suspended')
+  assert.equal(current.master.value, 0)
+})
+
+test('a failed resume retries during playback without trying every frame', async t => {
+  const { sound, contexts } = mixer(t)
+  const current = contexts.at(-1)
+  let now = 0, requests = 0
+  t.mock.method(performance, 'now', () => now)
+  current.state = 'interrupted'
+  current.resume = async () => {
+    if (++requests === 1) throw new Error('Still interrupted')
+    current.state = 'running'
+  }
+  sound.enable()
+  await new Promise(resolve => setImmediate(resolve))
+  now = 500
+  sound.update(true, 0, .7, .2)
+  assert.equal(requests, 1)
+  now = 1000
+  sound.update(true, 0, .7, .25)
+  assert.equal(requests, 2)
+  assert.equal(current.state, 'running')
+})
