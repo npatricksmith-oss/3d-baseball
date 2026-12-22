@@ -1199,8 +1199,17 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   padding: 6px 6px 6px 0;
   border-top: 1px solid #ffffff1c;
 }
-#manager .pen-row button {
+#manager .pen-actions, #manager .signs {
+  display: flex;
   flex: none;
+  gap: 6px;
+}
+#manager .signs button {
+  flex: 1;
+}
+#manager .signs [aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
 }
 #manager button:disabled {
   opacity: 0.45;

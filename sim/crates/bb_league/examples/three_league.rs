@@ -2,6 +2,7 @@
 //! view or a verified recording to stdout. Only public player data leaves
 //! the simulation. The launcher owns the save path and serializes writers.
 use bb_game::game::Game;
+use bb_game::orders::{PlayerView, StealSign};
 use bb_league::{
     player::TeamId,
     save::Save,
@@ -190,6 +191,13 @@ fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
     })
 }
 
+fn person(p: &PlayerView) -> Value {
+    json!({
+        "id": p.id, "name": p.name, "bats": p.bats, "position": p.position,
+        "bat": p.bat, "speed": p.speed
+    })
+}
+
 /// A practice game that waits for its manager. It only read the save, so nothing in it counts.
 struct Practice {
     game: Game,
@@ -222,7 +230,20 @@ impl Practice {
                 "id": mound.id, "name": mound.name, "pitches": mound.pitches,
                 "batters": mound.batters, "runs": mound.runs, "condition": mound.condition
             },
-            "stays": g.pitcher_must_stay(self.side), "pen": pen
+            "stays": g.pitcher_must_stay(self.side), "pen": pen,
+            "batter": g.batter_view().map(|b| person(&b)),
+            "runners": g.runners_view().iter().map(|(base, r)| {
+                let mut runner = person(r);
+                runner["base"] = json!(base);
+                runner
+            }).collect::<Vec<_>>(),
+            "bench": g.bench_view(self.side).iter().map(person).collect::<Vec<_>>(),
+            "sign": match g.steal_sign(self.side) {
+                StealSign::Free => "free",
+                StealSign::Steal => "steal",
+                StealSign::Hold => "hold",
+            },
+            "noSteal": g.cannot_steal(self.side), "noWalk": g.cannot_walk(self.side)
         })
     }
 
@@ -235,6 +256,10 @@ impl Practice {
         if at != self.played {
             return Err("That order was for another pitch.".into());
         }
+        let id = |key: &str| {
+            let id = order[key].as_u64().and_then(|id| u32::try_from(id).ok());
+            id.ok_or("Unreadable order.")
+        };
         match order["do"].as_str() {
             Some("next") => {
                 let play = export::inning::next(&mut self.game)
@@ -242,15 +267,27 @@ impl Practice {
                     .ok_or("The game is over.")?;
                 self.played += 1;
                 self.last = json!({"play": play, "state": self.state()});
-                Ok(self.last.clone())
+                return Ok(self.last.clone());
             }
-            Some("pitcher") => {
-                let player = order["player"].as_u64().ok_or("Unreadable order.")?;
-                self.game.order_pitcher(self.side, player as u32)?;
-                Ok(json!({"state": self.state()}))
+            Some("pitcher") => self.game.order_pitcher(self.side, id("player")?)?,
+            Some("hitter") => self.game.order_hitter(self.side, id("player")?)?,
+            Some("runner") => {
+                let base = u8::try_from(id("base")?).map_err(|_| "Unreadable order.")?;
+                self.game.order_runner(self.side, base, id("player")?)?;
             }
-            _ => Err("Unknown order.".into()),
+            Some("walk") => self.game.order_walk(self.side, id("batter")?)?,
+            Some("sign") => {
+                let sign = match order["sign"].as_str() {
+                    Some("free") => StealSign::Free,
+                    Some("steal") => StealSign::Steal,
+                    Some("hold") => StealSign::Hold,
+                    _ => return Err("Unreadable order.".into()),
+                };
+                self.game.order_sign(self.side, sign)?;
+            }
+            _ => return Err("Unknown order.".into()),
         }
+        Ok(json!({"state": self.state()}))
     }
 }
 
@@ -660,6 +697,45 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         "same seed and orders, same game"
     );
     play("away");
+
+    // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
+    let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();
+    let mut state = opening["state"].clone();
+    let (mut walked, mut hit, mut signed) = (false, false, false);
+    while state["over"] == false && !(walked && hit && signed) {
+        let at = state["at"].clone();
+        let mut order = |fields: Value| {
+            let mut order = json!({"at": at});
+            order
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            live.answer(&order.to_string())
+        };
+        if !walked && state["noWalk"].is_null() {
+            let walk = json!({"do": "walk", "batter": state["batter"]["id"]});
+            let after = order(walk.clone()).unwrap()["state"].clone();
+            assert_eq!(after["runners"][0]["base"], 1);
+            assert_eq!(after["runners"][0]["id"], state["batter"]["id"]);
+            assert!(order(walk).is_err(), "a repeat walks nobody");
+            walked = true;
+        } else if state["fielding"] == false {
+            if !hit {
+                let player = state["bench"][0]["id"].clone();
+                let after = order(json!({"do": "hitter", "player": player})).unwrap();
+                assert_eq!(after["state"]["batter"]["id"], player);
+                hit = true;
+            }
+            if state["noSteal"].is_null() {
+                let after = order(json!({"do": "sign", "sign": "steal"})).unwrap();
+                assert_eq!(after["state"]["sign"], "steal");
+                signed = true;
+            }
+        }
+        assert!(order(json!({"do": "sign", "sign": "bunt"})).is_err());
+        state = order(json!({"do": "next"})).unwrap()["state"].clone();
+    }
+    assert!(walked && hit && signed);
     assert_eq!(std::fs::read(&file).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }

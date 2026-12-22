@@ -81,9 +81,9 @@ fn view(p: &PlayerSpec) -> PlayerView {
         id: p.who.player_id,
         name: p.who.full_name(),
         bats: match p.who.bats {
-            crate::roster::Bats::Left => "L",
-            crate::roster::Bats::Right => "R",
-            crate::roster::Bats::Switch => "S",
+            bb_observe::Bats::Left => "L",
+            bb_observe::Bats::Right => "R",
+            bb_observe::Bats::Switch => "S",
         },
         position: p.who.position_code(),
         bat: word(
@@ -530,7 +530,10 @@ mod tests {
         assert!(r.warnings.is_empty(), "{:?}", r.warnings);
         let b = bb_stats::box_score(&r.log).unwrap();
         assert_eq!(b.teams[0].bb + b.teams[1].bb, r.bb);
-        assert_eq!(b.teams[0].bb, b.pitching[1].iter().map(|p| p.bb).sum());
+        assert_eq!(
+            b.teams[0].bb,
+            b.pitching[1].iter().map(|p| p.bb).sum::<u32>()
+        );
         let book = bb_stats::game::game_book(&r.log).unwrap();
         let of = |side: usize| {
             book.sides[side]
