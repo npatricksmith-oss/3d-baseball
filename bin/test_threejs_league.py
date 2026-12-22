@@ -107,7 +107,9 @@ for line in sys.stdin:
             self.assertIs(self.post({**order, "takeBack": True})["echo"]["takeBack"], True)
             self.assertNotIn("takeBack", self.post({**order, "takeBack": "yes"})["echo"])
             for fields in ({"action": "hitter", "player": 7}, {"action": "runner", "player": 7, "base": 2},
-                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"}):
+                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"},
+                           {"action": "fielder", "player": 7, "position": 6},
+                           {"action": "switch", "player": 7, "position": 9}, {"action": "auto", "until": "inning"}):
                 sent = {**fields, "at": 3}
                 echo = self.post({**sent, "token": first["token"], "extra": 1})["echo"]
                 self.assertEqual(echo, {("do" if k == "action" else k): v for k, v in sent.items()})

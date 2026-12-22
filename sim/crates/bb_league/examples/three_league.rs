@@ -194,8 +194,22 @@ fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
 fn person(p: &PlayerView) -> Value {
     json!({
         "id": p.id, "name": p.name, "bats": p.bats, "position": p.position,
-        "bat": p.bat, "speed": p.speed
+        "bat": p.bat, "speed": p.speed, "glove": p.glove
     })
+}
+
+/// From this inning on, a runner in a close game stops the game for the manager.
+const LATE_INNING: u32 = 7;
+/// A game is close while the clubs are this many runs apart, or fewer.
+const CLOSE_RUNS: i32 = 2;
+
+/// How long the computer manages My club.
+#[derive(Clone, Copy, PartialEq)]
+enum Auto {
+    Off,
+    /// While this inning lasts.
+    Inning(u32),
+    End,
 }
 
 /// A practice game that waits for its manager. It only read the save, so nothing in it counts.
@@ -207,10 +221,66 @@ struct Practice {
     played: usize,
     last: Value,
     /// The game before the last action, until an order takes that action back.
-    before: Option<Game>,
+    before: Option<(Game, Auto)>,
+    auto: Auto,
 }
 
 impl Practice {
+    /// Reasons to stop here for the manager, each with a key. The viewer stops once for a key.
+    fn stops(&self) -> Vec<Value> {
+        let g = &self.game;
+        let mut stops = Vec::new();
+        let mut stop = |key: String, text: String| stops.push(json!({"key": key, "text": text}));
+        let new_batter = g.st.balls == 0 && g.st.strikes == 0;
+        if g.finished() || self.auto != Auto::Off || !new_batter {
+            return stops;
+        }
+        let batting = g.st.half.batting() == self.side;
+        let inning = u32::from(g.st.inning);
+        let half = format!("{inning}:{}", g.st.half.batting());
+        if self.played > 0 && g.at_half_start() {
+            stop(
+                format!("half:{half}"),
+                format!(
+                    "Inning {inning}: your club is {}.",
+                    if batting { "at bat" } else { "in the field" }
+                ),
+            );
+        }
+        let mound = g.mound_view(self.side);
+        if !batting && mound.condition == "Tired" && g.pitcher_must_stay(self.side).is_none() {
+            stop(
+                format!("tired:{}", mound.id),
+                format!("{} is tired.", mound.name),
+            );
+        }
+        let on_base = g.st.bases.iter().any(Option::is_some);
+        if inning >= LATE_INNING && on_base && g.lead(self.side).abs() <= CLOSE_RUNS {
+            let up = g.batter_view().map_or(0, |b| b.id);
+            stop(
+                format!("late:{half}:{up}"),
+                "A runner is on base late in a close game.".into(),
+            );
+        }
+        stops
+    }
+
+    /// The computer's time as manager may be over.
+    fn end_auto(&mut self) {
+        if matches!(self.auto, Auto::Inning(i) if u32::from(self.game.st.inning) != i) {
+            self.manage(Auto::Off);
+        }
+    }
+
+    fn manage(&mut self, auto: Auto) {
+        if auto == Auto::Off {
+            self.game.person_manages(self.side);
+        } else {
+            self.game.computer_manages(self.side);
+        }
+        self.auto = auto;
+    }
+
     /// What the manager knows before the next pitch.
     fn state(&self) -> Value {
         let g = &self.game;
@@ -245,7 +315,19 @@ impl Practice {
                 StealSign::Steal => "steal",
                 StealSign::Hold => "hold",
             },
-            "noSteal": g.cannot_steal(self.side), "noWalk": g.cannot_walk(self.side)
+            "noSteal": g.cannot_steal(self.side), "noWalk": g.cannot_walk(self.side),
+            "field": g.field_view(self.side).iter().map(|(position, p)| {
+                let mut fielder = person(p);
+                fielder["at"] = json!(position);
+                fielder
+            }).collect::<Vec<_>>(),
+            "auto": match self.auto {
+                Auto::Off => "off",
+                Auto::Inning(_) => "inning",
+                Auto::End => "end",
+            },
+            "stops": self.stops(),
+            "advice": if self.auto == Auto::Off { g.advice(self.side) } else { None }
         })
     }
 
@@ -258,11 +340,12 @@ impl Practice {
         // An action is computed before anyone sees it. Until the pitch leaves the hand, the
         // manager may still give an order: it takes the action back. A refusal changes nothing.
         if order["takeBack"] == true && at + 1 == self.played {
-            let mut game = self
+            let (mut game, mut auto) = self
                 .before
                 .clone()
                 .ok_or("That pitch cannot be taken back.")?;
             std::mem::swap(&mut self.game, &mut game);
+            std::mem::swap(&mut self.auto, &mut auto);
             self.played = at;
             let answer = self.give(&order);
             if answer.is_ok() {
@@ -270,6 +353,7 @@ impl Practice {
                 self.last = Value::Null;
             } else {
                 self.game = game;
+                self.auto = auto;
                 self.played = at + 1;
             }
             return answer;
@@ -278,12 +362,13 @@ impl Practice {
             return Err("That order was for another pitch.".into());
         }
         if order["do"] == "next" {
-            let before = self.game.clone();
+            let before = (self.game.clone(), self.auto);
             let play = export::inning::next(&mut self.game)
                 .map_err(|e| e.to_string())?
                 .ok_or("The game is over.")?;
             self.before = Some(before);
             self.played += 1;
+            self.end_auto();
             self.last = json!({"play": play, "state": self.state()});
             return Ok(self.last.clone());
         }
@@ -296,7 +381,26 @@ impl Practice {
             let id = order[key].as_u64().and_then(|id| u32::try_from(id).ok());
             id.ok_or("Unreadable order.")
         };
+        if self.auto != Auto::Off && order["do"] != "auto" {
+            return Err("The computer manages your club. Take over first.".into());
+        }
+        let position = || u8::try_from(id("position")?).map_err(|_| "Unreadable order.");
         match order["do"].as_str() {
+            Some("auto") => {
+                let auto = match order["until"].as_str() {
+                    Some("off") => Auto::Off,
+                    Some("inning") => Auto::Inning(u32::from(self.game.st.inning)),
+                    Some("end") => Auto::End,
+                    _ => return Err("Unreadable order.".into()),
+                };
+                self.manage(auto);
+            }
+            Some("fielder") => self
+                .game
+                .order_fielder(self.side, id("player")?, position()?)?,
+            Some("switch") => self
+                .game
+                .order_switch(self.side, id("player")?, position()?)?,
             Some("pitcher") => self.game.order_pitcher(self.side, id("player")?)?,
             Some("hitter") => self.game.order_hitter(self.side, id("player")?)?,
             Some("runner") => {
@@ -350,6 +454,7 @@ fn practice(
         played: 0,
         last: Value::Null,
         before: None,
+        auto: Auto::Off,
     };
     let before = live.state();
     let first = live.answer(r#"{"do":"next","at":0}"#)?;
@@ -770,6 +875,79 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         play = live.answer(&next).unwrap()["play"].clone();
     }
     assert!(changed && same > 0 && refused > 0);
+
+    // The computer manages for the rest of an inning, and then the manager is asked again.
+    let (mut live, _) = practice(&file, &other, "home", "5").unwrap();
+    let auto = json!({"do": "auto", "at": 0, "until": "inning", "takeBack": true});
+    let mut state = live.answer(&auto.to_string()).unwrap()["state"].clone();
+    assert_eq!(
+        (&state["auto"], &state["at"]),
+        (&json!("inning"), &json!(0))
+    );
+    let walk = json!({"do": "walk", "at": 0, "batter": state["batter"]["id"]});
+    assert!(live.answer(&walk.to_string()).is_err(), "take over first");
+    let (mut keys, mut autos) = (std::collections::HashSet::new(), 0);
+    let mut moved = false;
+    while state["over"] == false {
+        for stop in state["stops"].as_array().unwrap() {
+            keys.insert(stop["key"].as_str().unwrap().to_owned());
+        }
+        if state["auto"] == "off" && state["fielding"] == true && !moved {
+            let field = state["field"].as_array().unwrap();
+            assert_eq!(field.len(), 8);
+            let (a, b) = (&field[5], &field[7]);
+            let order =
+                json!({"do": "switch", "at": state["at"], "player": a["id"], "position": b["at"]});
+            let after = live.answer(&order.to_string()).unwrap()["state"].clone();
+            assert_eq!(after["field"][7]["id"], a["id"]);
+            let order = json!({"do": "fielder", "at": state["at"], "player": after["bench"][0]["id"], "position": 7});
+            let last = live.answer(&order.to_string()).unwrap()["state"].clone();
+            assert_eq!(last["field"][5]["id"], after["bench"][0]["id"]);
+            moved = true;
+        }
+        autos += usize::from(state["auto"] == "inning");
+        assert!(state["auto"] == "off" || state["stops"] == json!([]));
+        let next = json!({"do": "next", "at": state["at"]}).to_string();
+        state = live.answer(&next).unwrap()["state"].clone();
+    }
+    assert!(moved && autos > 1);
+    assert!(!keys.contains("half:1:1"), "the computer managed inning 1");
+    for inning in 2..=9 {
+        assert!(keys.contains(&format!("half:{inning}:0")), "{keys:?}");
+    }
+    assert!(keys.iter().any(|k| k.starts_with("tired:")), "{keys:?}");
+
+    // A runner on base late in a close game stops the game. With the computer as manager,
+    // nothing does.
+    let mut late = 0;
+    for (seed, until) in [
+        ("5", "off"),
+        ("6", "off"),
+        ("7", "off"),
+        ("8", "off"),
+        ("5", "end"),
+    ] {
+        let (mut live, _) = practice(&file, &other, "home", seed).unwrap();
+        let auto = json!({"do": "auto", "at": 0, "until": until, "takeBack": true});
+        let mut state = live.answer(&auto.to_string()).unwrap()["state"].clone();
+        while state["over"] == false {
+            let g = &live.game;
+            let due = until == "off"
+                && g.st.inning >= 7
+                && (g.st.balls, g.st.strikes) == (0, 0)
+                && g.st.bases != [None; 3]
+                && g.lead(1).abs() <= 2;
+            let stops = state["stops"].as_array().unwrap();
+            let told = |s: &Value| s["key"].as_str().unwrap().starts_with("late:");
+            assert_eq!(stops.iter().any(told), due);
+            assert!(until == "off" || stops.is_empty());
+            late += usize::from(due);
+            let next = json!({"do": "next", "at": state["at"]}).to_string();
+            state = live.answer(&next).unwrap()["state"].clone();
+        }
+        assert_eq!(state["auto"], until);
+    }
+    assert!(late > 0);
 
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();

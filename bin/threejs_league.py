@@ -188,7 +188,10 @@ def execute(root, env, args, jobs):
 
 # What each order to a practice game carries, besides the pitch it was made for.
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
-          "walk": ("batter",), "sign": ("sign",), "end": ()}
+          "walk": ("batter",), "sign": ("sign",), "fielder": ("player", "position"),
+          "switch": ("player", "position"), "auto": ("until",), "end": ()}
+# The orders that carry a word in place of a number.
+WORDS = {"sign": ("free", "steal", "hold"), "until": ("off", "inning", "end")}
 
 
 def order(data, jobs):
@@ -201,9 +204,9 @@ def order(data, jobs):
         return {}
     fields = {key: data.get(key) for key in ("at", *ORDERS[data["action"]])}
     for key, value in fields.items():
-        if key == "sign":
-            if value not in ("free", "steal", "hold"):
-                raise LeagueError("Unknown sign.")
+        if key in WORDS:
+            if value not in WORDS[key]:
+                raise LeagueError("Unknown order.")
         elif type(value) is not int or not 0 <= value < 2**31:
             raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
     if data.get("takeBack") is True:

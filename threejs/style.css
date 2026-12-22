@@ -1347,6 +1347,26 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   border-color: var(--gold);
   color: var(--gold);
 }
+#manager .computer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#manager .computer .signs {
+  flex: 1;
+}
+#manager .settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: #b9c8d5;
+  font-size: 13px;
+}
+#manager .settings label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 #manager button:disabled {
   opacity: 0.45;
   cursor: default;
