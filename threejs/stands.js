@@ -1,3 +1,4 @@
+import { penRecess, stadiumDetails } from './park-details.js'
 import { crowd } from './crowd.js'
 import * as T from 'three'
 
@@ -338,28 +339,6 @@ function buildPoleClosures(park, outline) {
         f0,
       )
     }
-
-    // Close the foul-wall side strip cleanly behind the pole as a flat deck
-    // meeting the stand base wall so low 1.22 m foul walls leave no void or ramp.
-    const foulPanel = side < 0 ? park.foulWalls?.at(-1) : park.foulWalls?.[0]
-    if (foulPanel) {
-      const fx = side < 0 ? foulPanel.from[0] : foulPanel.to[0]
-      const fy = side < 0 ? foulPanel.from[1] : foulPanel.to[1]
-      const dir = new T.Vector2(fx - px, fy - py)
-      const take = Math.min(1, 3.0 / (dir.length() || 1))
-      const sPt = [px + dir.x * take, py + dir.y * take]
-      const sAway = new T.Vector2(sPt[0], sPt[1] - park.rubber).normalize()
-      const sRim = [sPt[0] + sAway.x * FENCE_SETBACK, sPt[1] + sAway.y * FENCE_SETBACK]
-      const hWall = Math.max(1.22, foulPanel.height || 1.22)
-      const a0 = new T.Vector3(startX, startY, hWall)
-      const a1 = new T.Vector3(sPt[0] + sAway.x * 0.14, sPt[1] + sAway.y * 0.14, hWall)
-      const b0 = new T.Vector3(rx, ry, hWall)
-      const b1 = new T.Vector3(sRim[0], sRim[1], hWall)
-      addQuad(capBuf, a0, a1, b1, b0)
-      addQuad(wallBuf, new T.Vector3(a0.x, a0.y, -0.05), new T.Vector3(a1.x, a1.y, -0.05), a1, a0)
-      addQuad(wallBuf, new T.Vector3(a1.x, a1.y, -0.05), new T.Vector3(b1.x, b1.y, -0.05), b1, a1)
-      addQuad(wallBuf, new T.Vector3(b0.x, b0.y, hWall), new T.Vector3(b1.x, b1.y, hWall), new T.Vector3(b1.x, b1.y, 2.44), new T.Vector3(b0.x, b0.y, 2.44))
-    }
   }
 
   group.add(new T.Mesh(makeMergedGeometry(wallBuf), wallMat))
@@ -602,6 +581,7 @@ export function stands(world, park, fraction = .85) {
   const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals)
   world.add(frontGroup, aisleGroup)
   world.add(buildPoleClosures(park, outline))
+  stadiumDetails(world, park, outline)
   const { roofGroup, pressGroup } = buildRoofAndPressBox(rim, normals, aisles, park)
   world.add(roofGroup, pressGroup)
   world.add(fieldLights(park))
@@ -796,11 +776,8 @@ export function fieldLights(park, { lit = false } = {}) {
   return group
 }
 
-// Radial setbacks behind the playing-surface walls (drawn stands only; sim
-// foul-ground physics are unchanged). Real MLB parks seat fans right behind
-// the backstop (48-60 ft from plate) and directly behind the dugout roofs
-// (3.0 m deep in field.js; 3.4 m radial clears all 31 parks since min dot
-// with the outward dugout normal is 0.913 -> 3.10 m perpendicular).
+// Most offsets follow the seating bowl. Above the dugouts the rim
+// follows the actual rear wall so the roof meets it at both ends.
 export const BACKSTOP_SETBACK = 1.0
 export const DUGOUT_SETBACK = 3.4
 export const FENCE_SETBACK = 2.0
@@ -813,14 +790,18 @@ export function standOutline(park) {
     const walls = park.foulWalls
     const outline = [...park.fence, ...walls.map((panel) => panel.to)]
     return outline.map(([x, y], idx) => {
-      let setback = FENCE_SETBACK
+      let setback = FENCE_SETBACK + (idx < nFence ? penRecess([x, y]) : 0)
       if (idx >= nFence) {
         const wi = idx - nFence
         if (wi < walls.length - 1) {
           const prev = walls[wi]
           const next = walls[wi + 1]
-          if (prev.height === 0 || next.height === 0) setback = DUGOUT_SETBACK
-          else if (prev.height > 3.2 || next.height > 3.2) setback = BACKSTOP_SETBACK
+          if (prev.roof || next.roof) {
+            const { from, to } = prev.roof ? prev : next
+            const out = new T.Vector2(from[1] - to[1], to[0] - from[0]).setLength(DUGOUT_SETBACK)
+            return [x + out.x, y + out.y]
+          }
+          if (prev.height > 3.2 || next.height > 3.2) setback = BACKSTOP_SETBACK
         }
       }
       const offset = new T.Vector2(x, y - park.rubber).setLength(setback)

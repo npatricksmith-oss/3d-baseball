@@ -124,8 +124,32 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     assert.ok(Math.abs((glassBox.min.x + glassBox.max.x) / 2) < 0.1, `park ${id}: press box glass not centered`)
     assert.ok(glassBox.max.y < parkBackY(park) - 10, `park ${id}: press box glass too close to backstop`)
 
-    // Verify tightened #477 stand setbacks: snug behind the backstop, clearing
-    // the 3.0 m dugout roofs without a grass moat, and tight behind the fence.
+    const deck = world.getObjectByName('foul-deck')
+    const frame = world.getObjectByName('backstop-frame')
+    assert.equal(frame.material.side, T.FrontSide)
+    assert.equal(segmentClear(standSeat(park, 'home'), new T.Vector3(0, 0, 1), [frame]).length, 0)
+    const eye = world.getObjectByName('batters-eye')
+    const eyeBox = new T.Box3().setFromObject(eye)
+    assert.ok(eyeBox.min.x < -12 && eyeBox.max.x > 12 && eyeBox.max.z === 11)
+    assert.ok(eye.material.roughness > .9)
+    for (const side of ['left', 'right']) {
+      const pen = world.getObjectByName(side + '-bullpen')
+      const rubbers = pen.children.filter(m => m.name === 'practice-mound')
+      const plates = pen.children.filter(m => m.name === 'practice-plate')
+      assert.equal(rubbers.length, 2)
+      assert.equal(plates.length, 2)
+      for (const [i, mound] of rubbers.entries()) {
+        const a = mound.position, b = plates[i].position
+        assert.ok(Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - 60.5 * .3048) < .001)
+        for (const p of [a, b]) {
+          const hits = new T.Raycaster(p.clone().setZ(18), new T.Vector3(0, 0, -1))
+            .intersectObject(pen.getObjectByName('pen-turf'))
+          assert.ok(hits.length, 'practice lane outside bullpen in park ' + id)
+        }
+      }
+    }
+    // The deck starts at the exact field edge, covers the strip to
+    // the seating rim, and leaves both dugout openings intact.
     const outline = standOutline(park)
     const homeRimY = Math.min(...outline.map(([, y]) => y))
     const backGap = parkBackY(park) - homeRimY
@@ -133,6 +157,18 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     const nFence = park.fence.length
     for (let wi = 0; wi < park.foulWalls.length; wi++) {
       const w = park.foulWalls[wi]
+      const a = new T.Vector3(...w.from), b = new T.Vector3(...w.to)
+      const outerA = new T.Vector3(...outline[nFence + wi - 1])
+      const outerB = new T.Vector3(...outline[nFence + wi])
+      for (const t of [.05, .5, .95]) {
+        for (const depth of [.05, .5, .95]) {
+          const origin = a.clone().lerp(b, t).lerp(outerA.clone().lerp(outerB, t), depth).setZ(15)
+          const hits = new T.Raycaster(origin, new T.Vector3(0, 0, -1)).intersectObject(deck)
+          if (w.roof) assert.equal(hits.length, 0)
+          else assert.ok(hits.some(hit => Math.abs(hit.point.z - Math.min(w.height, 3.2)) < .001),
+            'gap behind foul panel ' + wi + ' in park ' + id)
+        }
+      }
       if (w.height !== 0) continue
       const [x, y] = w.from, [u, v] = w.to
       const len = Math.hypot(u - x, v - y)
