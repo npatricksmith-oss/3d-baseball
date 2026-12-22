@@ -513,6 +513,21 @@ pub fn pickoff(st: &mut RulesState, runner: AgentId, base: Base, touch: f64, tag
     ev
 }
 
+/// The defense's manager signals an intentional walk: the batter takes first with no pitch
+/// thrown and forced runners move up (OBR 5.05(b)(1), rules-spec §4.4). It ends the plate
+/// appearance at any count, so it counts for the three-batter minimum.
+pub fn intentional_walk(st: &mut RulesState) -> Vec<Event> {
+    if st.status != Status::InProgress || st.play != PlayState::Dead {
+        return vec![Event::RulesWarning { code: "invalid_intentional_walk" }];
+    }
+    let fielding = 1 - st.half.batting();
+    let mut ev = Vec::new();
+    award_first(st, AdvanceCause::Walk, &mut ev);
+    end_pa(st, PaResult::IntentionalWalk, &mut ev);
+    if let Some(l) = st.lineups.as_mut() { l.observe(fielding, false, &ev); }
+    ev
+}
+
 /// A throw directly out of the park with no batted ball. From the
 /// rubber, one base (OBR 5.06(b)(4)(H)). From the catcher, two at
 /// release (G). The attempted base is a steal, the extra an error
