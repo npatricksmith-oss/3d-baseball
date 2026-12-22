@@ -1,4 +1,5 @@
 import { catcherQuiet, playerPose } from './defense.js'
+import { fieldPlays } from './replay-fixtures.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { review } from './review.js'
@@ -59,7 +60,7 @@ function matching(description, predicate) {
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
-  })
+  }).concat(fieldPlays.tags.map(play => ({ play, clips: [play], i: 0 })))
   const matches = recordings.filter(({ play }) => predicate(play))
   assert.ok(matches.length, 'no examples of ' + description)
   return matches

@@ -36,3 +36,8 @@ export const savedPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures
 export const checkedSwings = Object.values(
   JSON.parse(brotliDecompressSync(readFileSync('fixtures/checked-swings-ffaa28ec.json.br'))),
 ).flat()
+
+// All relay tags by the catcher, return tags by the first baseman and
+// third-base cuts from the inning and camera pools before the new terrain.
+// Retain rare actions alongside live exports when the ground changes a game.
+export const fieldPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures/field-d3b82f6d.json.br')))

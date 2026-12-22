@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { HIGH_FOV, PAN_LIMIT, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, fieldPlays } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -173,7 +173,8 @@ test('Broadcast skips base cut on throws to an empty bag while keeping contested
 test('Broadcast base and pickoff cameras stay on the home side without flipping 180 deg (#466, #472)', (t) => {
   const counts = { '1b': 0, '2b': 0, '3b': 0, 'dp-pivot': 0 }
   let minFy = Infinity
-  for (const { plays, park } of sample) {
+  const thirdBase = { park: defaultReel.park, plays: fieldPlays.third }
+  for (const { plays, park } of [...sample, thirdBase]) {
     for (const play of plays) {
       const { timing, events } = review(play)
       const isPickoff = play.pitch?.call === 'Pickoff'
