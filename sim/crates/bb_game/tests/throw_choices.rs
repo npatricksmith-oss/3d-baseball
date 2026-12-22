@@ -592,7 +592,8 @@ fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortst
     let _old_if = old_if_start();
     // (Turned 1° toward third since 2026-12-22, #158: as struck he now goes after it himself
     // before he goes out, and this is the ball that nobody has a chance at.)
-    check_ground_single_jobs(&turned(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), -1.0, None), 3, 5, 8);
+    let struck = harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER);
+    check_ground_single_jobs(&turned(&struck, -1.0, None), 3, 5, 8);
 }
 
 /// Play 102 struck this much harder since the air's drag began to act on a ball on the ground
@@ -879,7 +880,8 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
     for harder_by in [1.16, 1.2, 1.24] {
         for quarter in -76..=-66 {
             let turn = f64::from(quarter) / 4.0;
-            variants.push((format!("play 102 mirrored {harder_by} times as hard, turn {turn}"), mirrored(&harder(&p102, harder_by), turn)));
+            let label = format!("play 102 mirrored {harder_by} times as hard, turn {turn}");
+            variants.push((label, mirrored(&harder(&p102, harder_by), turn)));
         }
     }
     let mut checked = std::collections::BTreeMap::new();
