@@ -212,6 +212,7 @@ impl Game {
         if !self.pen_view(side).iter().any(|p| p.id == player) {
             return Err(refusal(SubReject::PlayerUnavailable));
         }
+        crate::manager::fill_open_places(self, side);
         self.substitute(side, &[Sub::PitchingChange { player }])
             .map_err(refusal)
     }
@@ -324,6 +325,7 @@ impl Game {
         if self.batter_view().is_none_or(|b| b.id != batter) {
             return Err("That batter is no longer up.");
         }
+        crate::manager::fill_open_places(self, side);
         let ev = bb_rules::intentional_walk(&mut self.st);
         self.pending_rules.extend(ev.iter().cloned());
         self.log.extend(ev);
@@ -521,6 +523,43 @@ mod tests {
             assert!(g.order_runner(0, 3, bench[2].id).is_err(), "nobody there");
             assert!(g.order_hitter(1, bench[2].id).is_err(), "not at bat");
         });
+    }
+
+    #[test]
+    fn a_pitching_change_works_right_after_a_pinch_hitter_leaves_a_place_open() {
+        let open = |g: &Game| {
+            let l = &g.st.lineups.as_ref().unwrap().sides[0];
+            let places = l.open_positions();
+            // With the DH of a league game, a pinch hitter never opens the pitcher's place.
+            g.st.half.batting() == 1
+                && !places.is_empty()
+                && !places.contains(&1)
+                && g.pitcher_must_stay(0).is_none()
+        };
+        // Two out, a new batter, and the pitcher (who has faced someone) is not the one up.
+        let hits = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.st.inning > 1
+                && (g.st.outs, g.st.balls, g.st.strikes) == (2, 0, 0)
+                && g.batter_view().is_some_and(|b| b.id != g.mound_view(0).id)
+        };
+        let mut changes = 0;
+        at_every(
+            0,
+            |g| open(g) || hits(g),
+            |g| {
+                if open(g) {
+                    let id = g.pen_view(0)[0].id;
+                    g.order_pitcher(0, id).unwrap();
+                    assert_eq!(g.mound_view(0).id, id);
+                    changes += 1;
+                } else if g.bench_view(0).len() > 1 && g.pen_view(0).len() > 1 {
+                    let id = g.bench_view(0)[0].id;
+                    g.order_hitter(0, id).unwrap();
+                }
+            },
+        );
+        assert!(changes > 0);
     }
 
     #[test]

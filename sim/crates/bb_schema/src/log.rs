@@ -35,6 +35,7 @@ pub fn chain(prev: &Digest, frame: &[u8]) -> Digest {
 }
 
 /// Streams a game's log into memory, maintaining the digest chain.
+#[derive(Clone)]
 pub struct LogWriter {
     out: Vec<u8>,
     latest_start: Option<usize>,

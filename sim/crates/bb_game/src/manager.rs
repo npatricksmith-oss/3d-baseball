@@ -119,6 +119,18 @@ pub fn manage(g: &mut Game) {
     }
 }
 
+/// Fill the places that pinch players left open, before a person's own order in the field: the
+/// rules refuse any change by a side whose defense is incomplete.
+pub(crate) fn fill_open_places(g: &mut Game, side: usize) {
+    let complete = |g: &Game| {
+        let l = g.st.lineups.as_ref();
+        l.is_none_or(|l| l.sides[side].open_positions().is_empty())
+    };
+    if g.st.half.batting() != side && !complete(g) {
+        manage(g);
+    }
+}
+
 /// The lead of `side`, in runs.
 fn lead(g: &Game, side: usize) -> i32 {
     let s = g.st.score();
