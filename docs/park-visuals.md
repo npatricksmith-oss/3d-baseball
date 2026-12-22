@@ -224,3 +224,12 @@ run at one inch per foot toward home. The shoulders blend into the circular
 edge. The rubber measures 24 by 6 inches. Each cleat and its contact shadow
 follow the local grade. The throwing hand meets the recorded release and
 older ball tracks are kept above the dirt for display.
+
+### Live outfield board in Three.js
+
+The board in right-center and the corner display use the same score.
+Outs follow umpire signals. Runs, hits and the last result wait for the
+end of the play or a later call. A seek restores the totals from completed
+pitches. Between official half-inning totals the viewer reads hits from the
+recorded scoring caption. Missing earlier hit totals display a dash.
+Highlight reels without pitch records show only the park name on the board.
