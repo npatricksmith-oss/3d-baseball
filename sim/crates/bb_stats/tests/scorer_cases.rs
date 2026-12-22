@@ -255,3 +255,118 @@ fn home_run_passing_before_touching_first_earns_no_hit() {
 fn home_run_passing_without_touch_evidence_is_undetermined() {
     assert_eq!(judge(&home_run_passing(None), 0).outcome, Outcome::Undetermined);
 }
+
+fn home_run_passing_timed(out_base: u8, out_t: f64, touched: &[(u8, f64)]) -> Vec<u8> {
+    let mut f = FlatBufferBuilder::new();
+    let runners = [
+        ev::RunnerOnBase::create(
+            &mut f,
+            &ev::RunnerOnBaseArgs {
+                agent: BATTER,
+                base: 0,
+            },
+        ),
+        ev::RunnerOnBase::create(
+            &mut f,
+            &ev::RunnerOnBaseArgs {
+                agent: RUNNER,
+                base: 1,
+            },
+        ),
+    ];
+    let runners = f.create_vector(&runners);
+    let ts: Vec<_> = touched
+        .iter()
+        .map(|&(base, t)| {
+            ev::ScorerTouch::create(
+                &mut f,
+                &ev::ScorerTouchArgs {
+                    runner: BATTER,
+                    base,
+                    t,
+                },
+            )
+        })
+        .collect();
+    let ts = f.create_vector(&ts);
+    let evidence = ev::ScorerEvidence::create(
+        &mut f,
+        &ev::ScorerEvidenceArgs {
+            batter: BATTER,
+            runners: Some(runners),
+            touches: Some(ts),
+            ..Default::default()
+        },
+    );
+    let out = ev::RunnerOut::create(
+        &mut f,
+        &ev::RunnerOutArgs {
+            runner: BATTER,
+            base: out_base,
+            kind: ev::OutKind::Passing,
+            ..Default::default()
+        },
+    );
+    let run = ev::RunScored::create(
+        &mut f,
+        &ev::RunScoredArgs {
+            runner: RUNNER,
+            ..Default::default()
+        },
+    );
+    let pa = ev::PlateAppearanceEnded::create(
+        &mut f,
+        &ev::PlateAppearanceEndedArgs {
+            batter: BATTER,
+            result: ev::PaResult::HomeRun,
+            ..Default::default()
+        },
+    );
+    let bodies = [
+        (0.0, EventBody::ScorerEvidence, evidence.as_union_value()),
+        (out_t, EventBody::RunnerOut, out.as_union_value()),
+        (0.0, EventBody::RunScored, run.as_union_value()),
+        (0.0, EventBody::PlateAppearanceEnded, pa.as_union_value()),
+    ];
+    let es: Vec<_> = bodies
+        .into_iter()
+        .enumerate()
+        .map(|(seq, (t, ty, body))| {
+            ev::Event::create(
+                &mut f,
+                &ev::EventArgs {
+                    seq: seq as u32,
+                    t,
+                    body_type: ty,
+                    body: Some(body),
+                },
+            )
+        })
+        .collect();
+    let es = f.create_vector(&es);
+    let rec = ev::PlayRecord::create(
+        &mut f,
+        &ev::PlayRecordArgs {
+            play_index: 1,
+            events: Some(es),
+        },
+    );
+    f.finish(rec, None);
+    f.finished_data().to_vec()
+}
+
+#[test]
+fn home_run_passing_ignores_touches_at_or_after_pass_and_skipped_bases() {
+    // Passed on the way to second at 6.0 s, then finished trotting around second and third.
+    let after_timed = home_run_passing_timed(2, 6.0, &[(1, 4.0), (2, 8.0), (3, 12.0)]);
+    assert_eq!(judge(&after_timed, 0).outcome, Outcome::Hit(1));
+    // Untimed out at third (as eventlog emits with no tag contest) with a touch of third.
+    let after_untimed = home_run_passing_timed(3, 0.0, &[(1, 4.0), (2, 7.0), (3, 10.0)]);
+    assert_eq!(judge(&after_untimed, 0).outcome, Outcome::Hit(2));
+    // Skipped second base before passing on the way to home: only consecutive base 1 counts.
+    let skipped = home_run_passing_timed(4, 0.0, &[(1, 4.0), (3, 9.0)]);
+    assert_eq!(judge(&skipped, 0).outcome, Outcome::Hit(1));
+    // Passed before touching first (base 1), even if he touched first later.
+    let before_first = home_run_passing_timed(1, 3.0, &[(1, 4.5)]);
+    assert_eq!(judge(&before_first, 0).outcome, Outcome::Out);
+}
