@@ -42,8 +42,11 @@ export function stadiumSound(button, slider, kitButton, files) {
   }
   function enable() {
     if (!window.AudioContext) return
-    if (!context) {
-      context = new AudioContext()
+    // The browser may have interrupted or closed audio during a pause
+    // (for example, while writing a play report). Keep the kit and cue clock.
+    if (!context || context.state === 'closed') {
+      sources.clear()
+      context = new window.AudioContext()
       master = context.createGain()
       master.gain.value = 0
       master.connect(context.destination)
@@ -55,7 +58,9 @@ export function stadiumSound(button, slider, kitButton, files) {
       source.connect(bed)
       source.start()
     }
-    if (context.state === 'suspended') context.resume().catch(() => {})
+    if (context.state === 'suspended' || context.state === 'interrupted') {
+      context.resume().catch(() => {})
+    }
   }
   button.onclick = () => {
     muted = !muted
