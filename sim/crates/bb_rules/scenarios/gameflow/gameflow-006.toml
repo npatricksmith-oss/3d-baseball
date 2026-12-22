@@ -1,6 +1,6 @@
 id = "gameflow-006"
 title = "Walk-off grand slam counts all four runs"
-rules = ["OBR 7.01(g)"]
+rules = ["OBR 7.01(e)(3)"]
 milestone = "M4"
 tags = ["gameflow", "walk-off", "homerun"]
 [initial]
