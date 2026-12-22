@@ -28,7 +28,52 @@ In short:
 
 A steal, a pickoff return, a dive back, first base and home keep their models.
 
-## Numbers after the merge with main of 2026-12-22
+**Added 2026-12-22: a turn past the bag.** With the ball beyond the infield and
+time to get back, he rounds the bag by up to 3 m, looks again, and goes on or
+comes back.
+
+## With the turn past second and third (2026-12-22)
+
+"Main" is `521473fc` (its game numbers are the same as `77725a34`). "No turn"
+is this branch before the turn. "With turn" is `43c66604`. Second seed set in
+brackets. The extra-base rows are from `--example extra_base_rates`, counted
+on the same turn code just before that commit.
+
+| Measure | Main | No turn | With turn |
+|:---|:---|:---|:---|
+| Runs per team-game | 3.55 [3.49] | 3.44 [3.35] | 3.52 [3.46] |
+| K% | 19.1% [19.3%] | 19.0% [19.5%] | 18.9% [19.5%] |
+| BB% | 11.9% [12.0%] | 11.9% [12.0%] | 11.9% [11.9%] |
+| HR/PA | 2.41% [2.30%] | 2.33% [2.23%] | 2.39% [2.28%] |
+| Reached on BIP | 27.7% [27.3%] | 27.5% [27.5%] | 27.7% [27.5%] |
+| First to third on a single | 31.7% [28.6%] | 22.3% [19.1%] | 28.4% [26.1%] |
+| Second to home on a single | 64.2% [60.9%] | 66.0% [62.0%] | 64.4% [60.3%] |
+| First to home on a double | 40.5% [35.5%] | 33.0% [28.4%] | 41.8% [33.5%] |
+| Thrown out on those three | 44 [52] | 30 [36] | 33 [46] |
+| Rules warnings | 0 [0] | 0 [0] | 0 [0] |
+
+The turn gives back about two thirds of the lost first-to-third advances and
+most of the lost advances home from first. Runs are 0.03 below main in both
+sets, which is inside the noise. A runner took a turn at second or third and
+came back 426 [398] times in 300 games, and was tagged out off the bag after
+one 7 [14] times.
+
+**How far he goes, and why 3 m.** I found no measurement of the turn at second
+or third. The two lengths are choices. Three versions, 300 games a set:
+
+| Longest / shortest turn | First to third | Out on the three plays | Tagged after a turn |
+|:---|:---|:---|:---|
+| 6 m / 3 m | 27.0% [24.6%] | 31 [44] | 11 [18] |
+| 6 m / 2 m | 28.9% [26.8%] | 39 [57] | 13 [26] |
+| **3 m / 2 m (kept)** | 28.4% [26.1%] | 33 [46] | 7 [14] |
+
+**Slides with the ball far away remain.** In 60 games, slides that started with
+the ball more than 30 m away fell from 137 to 107, and those with the ball
+loose from 35 to 9. All slides hardly changed (513 → 502). In most of the 107 a
+fielder holds the ball or a throw is in the air, and the runner believes that
+the ball can get to his base in time.
+
+## Numbers before the turn, on main of 2026-12-22
 
 Main gained slower starts for runners (#443) and the mound and surface layout
 (#560) after the first runs below. "Before" is main `77725a34`, "after" is this
@@ -50,8 +95,7 @@ branch merged with it (`6fb97671`). Second seed set in brackets.
 Runs now fall in both sets. **The cost is larger than in the first runs:** first
 to third falls by 9 points, not 7. On this main, first to third and first to home
 on a double were close to the MLB rates (about 28–34% and 38% in our notes). With
-this change both are below them. The turn past second and third (under "What is
-open") matters more than it did.
+this change both are below them. That is why the turn was built (above).
 
 Mean times from contact (`base_times 300 0`): batter to second on a double
 8.50 → 8.85 s, first to second (stays) on a single 3.55 → 3.89 s, first to third
@@ -148,12 +192,9 @@ those put many more runners out.
 
 ## What is open
 
-- **A turn past second and third.** A real runner with a ball in the
-  outfield rounds the bag by a few steps, reads the play and comes back. The
-  simulation has this turn at first base only. Built for second and third, it
-  would give back the late look without the dead stop, and most of the lost
-  extra bases with it.
-- **Or re-fit the go thresholds** for first to third to the MLB rate.
+- **The length of the turn** at second and third has no source.
+- **First to third** is still 2.5 to 3 points below main. The go thresholds
+  could be fitted again with this arrival model.
 - A steal still ends with a stop on the bag (its slide is drawn by the
   viewer). A runner going back to his base at a run still stops dead on it.
 - A runner who eases in and then sees a throw can slide late, a step from
