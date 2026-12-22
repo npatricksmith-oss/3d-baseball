@@ -36,7 +36,7 @@ function aim(camera, frustum, { position, target, fov }, aspect) {
   return 2 * Math.tan((fov * Math.PI) / 360)
 }
 
-export function createScene(canvas, data, athlete) {
+export function createViewer(canvas, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
   // playback path so a software renderer spends its time on the poses.
@@ -46,6 +46,15 @@ export function createScene(canvas, data, athlete) {
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
+  let current
+  return data => {
+    current?.dispose()
+    current = createScene(renderer, canvas, data, athlete)
+    return current
+  }
+}
+
+function createScene(renderer, canvas, data, athlete) {
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
@@ -169,7 +178,7 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+  const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
     drawWeather(weather, t)
     lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)
     const playsList = extra?.plays ?? data.plays
@@ -391,4 +400,23 @@ export function createScene(canvas, data, athlete) {
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, width, height)
   }
+  draw.dispose = () => {
+    // Rigs own skeletons but share the loaded athlete. Detach them before
+    // freeing the park, including its canvas maps and instanced buffers.
+    for (const move of rigs.values()) move.dispose()
+    lighting.dispose()
+    const resources = new Set()
+    for (const root of [scene, far.scene]) root.traverse(obj => {
+      if (obj.isInstancedMesh) resources.add(obj)
+      if (obj.geometry && !obj.isSprite) resources.add(obj.geometry)
+      for (const m of [obj.material].flat()) {
+        if (!m) continue
+        resources.add(m)
+        for (const value of Object.values(m)) if (value?.isTexture) resources.add(value)
+      }
+    })
+    for (const resource of resources) resource.dispose()
+    renderer.renderLists.dispose()
+  }
+  return draw
 }

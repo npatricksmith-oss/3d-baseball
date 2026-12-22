@@ -9,7 +9,7 @@ import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
-import { createScene } from './scene.js'
+import { createViewer } from './scene.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
@@ -150,7 +150,8 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
-  const render = createScene(document.querySelector('canvas'), exhibition, athlete)
+  const loadScene = createViewer(document.querySelector('canvas'), athlete)
+  let render
   viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
@@ -170,7 +171,9 @@ async function start(initial = null) {
     uniforms = kits
     gameCodes = codes
     gameNames = names
+    render = loadScene(recording)
     data = recording
+    byId('seed').title = data.park.name ?? ''
     let seconds = 0
     skyStarts = data.plays.map(p => {
       const start = seconds
