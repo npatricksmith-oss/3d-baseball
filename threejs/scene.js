@@ -12,6 +12,7 @@ import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
+import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
@@ -93,7 +94,7 @@ function createScene(renderer, canvas, data, athlete) {
     far.scene.add(ground)
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 20, 16), '#fffdf2')
-  ball.castShadow = true
+  const drawBallShadow = ballShadow(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
   // A high fly can project to less than a pixel. Draw a small soft
@@ -395,6 +396,7 @@ function createScene(renderer, canvas, data, athlete) {
       renderer.render(far.scene, far.camera)
       renderer.clearDepth()
     }
+    drawBallShadow(ball, flight, timing, main.position, fovScale, height)
     renderer.render(scene, camera)
 
     insetFrame.hidden = !inset
@@ -411,6 +413,7 @@ function createScene(renderer, canvas, data, athlete) {
     renderer.setScissor(x, y, w, h)
     renderer.setScissorTest(true)
     renderer.clearDepth()
+    drawBallShadow(ball, flight, timing, inset.position, closeScale, h)
     renderer.render(scene, closeup)
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, width, height)
