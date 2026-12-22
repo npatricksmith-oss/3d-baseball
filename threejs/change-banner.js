@@ -55,7 +55,6 @@ export function changeBanner(root) {
         const name = el('th', 'club', row.code)
         name.style.setProperty('--club', colors[k].color)
         name.style.setProperty('--club-text', colors[k].text)
-        if (k === banner.side) tr.className = 'batting'
         tr.append(
           name,
           ...row.cells.map((c) => el('td', 'inning', c)),

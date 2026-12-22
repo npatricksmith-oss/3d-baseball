@@ -1145,10 +1145,6 @@ canvas, #scoreboard, #line-score, #runner-inset {
   background: var(--club, #253748);
   color: var(--club-text, #fff);
 }
-/* The club coming to bat. */
-#change-banner tbody .batting .club {
-  box-shadow: inset 0.25em 0 var(--gold);
-}
 #change-banner .total {
   min-width: 1.9em;
   background: #ffffff14;
