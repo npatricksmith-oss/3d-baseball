@@ -1,0 +1,50 @@
+id = "catch-008"
+title = "Caught fly removes the force on a runner from first, so touching second does not retire him"
+rules = ["OBR Catch", "OBR 5.09(b)(6)", "rules-spec 5.3", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["catch", "force"]
+
+[initial]
+inning = 3
+outs = 0
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "GloveSecured"
+t = 2.6
+fielder = "H.SS"
+pos = [-8.0, 32.0]
+expect_events = [{ event = "Catch", fielder = "H.SS" }, { event = "RunnerOut", runner = "A.2", base = 0, kind = "FlyOut" }]
+[[step]]
+fact = "BaseTouched"
+t = 3.1
+agent = "H.2B"
+base = 2
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "BaseTouched"
+t = 3.5
+agent = "A.1"
+base = 2
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+
+[expect]
+outs = 1
+bases = { second = "A.1" }
+play = "Dead"

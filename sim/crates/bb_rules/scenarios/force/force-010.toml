@@ -1,0 +1,55 @@
+id = "force-010"
+title = "Reverse force double play: after batter is forced at first, tagging runner from first is a tag out"
+rules = ["OBR 5.09(b)(6)", "rules-spec 5.4", "rules-spec 5.5"]
+milestone = "M4"
+tags = ["force", "double-play", "tag"]
+
+[initial]
+inning = 3
+outs = 0
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [14.0, 20.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.2
+fielder = "H.1B"
+pos = [18.0, 19.0]
+[[step]]
+fact = "BaseTouched"
+t = 1.5
+agent = "H.1B"
+base = 1
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.2", base = 1, kind = "Force" }]
+[[step]]
+fact = "TagContact"
+t = 2.7
+fielder = "H.SS"
+runner = "A.1"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 5.0
+
+[expect]
+outs = 2
+bases = {}
+play = "Dead"

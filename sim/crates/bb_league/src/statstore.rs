@@ -1136,4 +1136,181 @@ mod tests {
         drop(ro);
         assert_eq!(std::fs::read(&path).unwrap(), before, "a read-only open wrote to the file");
     }
+
+    /// A player traded in mid-season who plays for both clubs through a real save, reload,
+    /// cache rebuild, offseason and `verify` (spec §11 item 13).
+    #[test]
+    fn a_mid_season_traded_player_through_save_and_verify() {
+        use crate::trade::{Offer, Verdict};
+        let threads = 2;
+        let path = temp("traded");
+        let mut league = League::new(8, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        let reopen = |save: Save| {
+            save.close().unwrap();
+            Save::open(&path).unwrap()
+        };
+
+        // Play day 1 so regular hitters on every club have plate appearances.
+        assert!(save.advance_day(&mut league, threads).unwrap());
+        assert!(league.trade_window_open());
+        let book_now = &league.book.now[Level::Big as usize];
+        let played_hitters = |l: &League, t: TeamId| -> Vec<PlayerId> {
+            l.active[t as usize]
+                .iter()
+                .copied()
+                .filter(|&id| {
+                    !l.people[&id].player.role.is_pitcher()
+                        && book_now.bat.get(&(id, t)).is_some_and(|b| b.pa > 0)
+                })
+                .collect()
+        };
+        let mut picked = None;
+        'find: for a in 0..league.clubs.len() as TeamId {
+            let ha = played_hitters(&league, a);
+            for b in 0..league.clubs.len() as TeamId {
+                if a == b {
+                    continue;
+                }
+                for &pa in &ha {
+                    for &pb in &played_hitters(&league, b) {
+                        let o = Offer {
+                            a,
+                            b,
+                            a_gives: vec![pa],
+                            b_gives: vec![pb],
+                        };
+                        if league.floor().answer(b, &o) == Verdict::Yes
+                            && league.clone().trade(&o).is_ok()
+                        {
+                            picked = Some(o);
+                            break 'find;
+                        }
+                    }
+                }
+            }
+        }
+        let offer =
+            picked.expect("found a legal mid-season swap of two hitters who already batted");
+        let rec = save
+            .trade(&mut league, &offer)
+            .unwrap()
+            .expect("trade committed");
+        assert!(league.clubs[offer.b as usize].contains(&offer.a_gives[0]));
+        assert!(league.clubs[offer.a as usize].contains(&offer.b_gives[0]));
+        assert!(rec.cut.is_empty() && rec.signed.is_empty());
+
+        // Make sure both traded hitters are in their new clubs' active lineups so they bat for both clubs.
+        for (club, id) in [(offer.b, offer.a_gives[0]), (offer.a, offer.b_gives[0])] {
+            let c = club as usize;
+            if !league.active[c].contains(&id) {
+                let down = *league.active[c]
+                    .iter()
+                    .find(|&&x| {
+                        !league.people[&x].player.role.is_pitcher()
+                            && !league.lineups[c].order.contains(&x)
+                            && !league.lineups[c].vs_left.contains(&x)
+                    })
+                    .expect("reserve hitter to swap down");
+                assert_eq!(
+                    save.swap_levels(&mut league, club, id, down).unwrap(),
+                    Ok(())
+                );
+            }
+            if !league.lineups[c].order.contains(&id) {
+                let out = league.lineups[c].order[8];
+                assert!(
+                    save.edit_lineup(&mut league, club, id, out, false, bb_observe::Hand::Right)
+                        .unwrap()
+                );
+            }
+        }
+
+        // Reload immediately after the trade and verify before finishing the season.
+        (save, league) = reopen(save);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+
+        while save.advance_day(&mut league, threads).unwrap() {}
+        let season_one = league.book.now.clone();
+        (save, league) = reopen(save);
+        assert!(league.book.now == season_one);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+
+        // Every player who batted for two clubs has both club rows, a combined 2TM row, and exact sums.
+        let big = &league.book.now[Level::Big as usize];
+        let mut both_clubs: Vec<PlayerId> = [offer.a_gives[0], offer.b_gives[0]]
+            .into_iter()
+            .filter(|&id| {
+                let clubs = big.clubs_of(id);
+                clubs.len() == 2
+                    && clubs
+                        .iter()
+                        .all(|&t| big.bat.get(&(id, t)).is_some_and(|b| b.pa > 0))
+            })
+            .collect();
+        both_clubs.sort_unstable();
+        assert!(
+            !both_clubs.is_empty(),
+            "expected at least one traded hitter to bat for both clubs"
+        );
+        let saved_big = save.stat_book(1, Level::Big).unwrap().unwrap();
+        assert_eq!(saved_big, *big);
+        let leaders = league
+            .stat_leaders(1, Level::Big, "pa", usize::MAX, true)
+            .unwrap();
+        for id in &both_clubs {
+            let clubs = big.clubs_of(*id);
+            let page = league.stat_player(*id);
+            let s1: Vec<_> = page
+                .rows
+                .iter()
+                .filter(|r| r.season == 1 && r.level == Level::Big)
+                .collect();
+            assert_eq!(
+                s1.iter().map(|r| (r.team, r.clubs)).collect::<Vec<_>>(),
+                vec![(Some(clubs[0]), 1), (Some(clubs[1]), 1), (None, 2)]
+            );
+            let mut sum = big.bat[&(*id, clubs[0])];
+            sum.add(&big.bat[&(*id, clubs[1])]);
+            assert_eq!(s1[2].bat, sum);
+            assert_eq!(
+                leaders.iter().find(|r| r.player == *id).unwrap().team,
+                "2TM"
+            );
+        }
+
+        // Drop the cache and reopen: the logs rebuild the same two-club rows cleanly.
+        save.conn()
+            .execute_batch(
+                "DROP TABLE cache_stat_line; DROP TABLE cache_stat_env; DROP TABLE cache_stat_sum;",
+            )
+            .unwrap();
+        assert!(!save.verify().unwrap().faults.is_empty());
+        (save, league) = reopen(save);
+        assert!(league.book.now == season_one);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+
+        // Through an offseason and reload, the finished season retains both clubs' rows.
+        save.offseason(&mut league, &OffConfig::default()).unwrap();
+        (save, league) = reopen(save);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        assert_eq!(
+            save.stat_book(1, Level::Big).unwrap().unwrap(),
+            season_one[Level::Big as usize]
+        );
+        assert_eq!(
+            league.stat_book(1, Level::Big).unwrap(),
+            &season_one[Level::Big as usize].without_splits()
+        );
+        for id in &both_clubs {
+            let page = league.stat_player(*id);
+            let s1: Vec<_> = page
+                .rows
+                .iter()
+                .filter(|r| r.season == 1 && r.level == Level::Big)
+                .collect();
+            assert_eq!(s1.len(), 3);
+            assert_eq!(s1[2].clubs, 2);
+        }
+    }
 }

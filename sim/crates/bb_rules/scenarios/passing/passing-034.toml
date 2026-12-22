@@ -1,0 +1,35 @@
+id = "passing-034"
+title = "Walk-off home-run trot with a passing out (fewer than three outs): winning run waits for settlement and all surviving runners score"
+rules = ["OBR 7.01(e)(3)", "OBR 5.09(b)(9)", "rules-spec 4.1", "rules-spec 5.5", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "homerun", "award-trot", "walk-off"]
+initial = { inning = 9, half = "bottom", outs = 0, score = [3, 3], batter = "H.4", bases = { first = "H.2", third = "H.3" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 4.8, what = "OutOfPlay", pos = [10.0, 125.0], in_flight = true, expect_events = [
+    { event = "BallDead", reason = "HomeRun" },
+  ] },
+  { fact = "BaseLeft", t = 5.0, agent = "H.3", base = 3 },
+  { fact = "BaseTouched", t = 7.5, agent = "H.4", base = 1 },
+  { fact = "BaseLeft", t = 7.6, agent = "H.4", base = 1 },
+  # Winning run touches home first, held until settlement so the rest of the trot is still judged.
+  { fact = "BaseTouched", t = 8.0, agent = "H.3", base = 4, expect_no_events = [
+    { event = "GameEnded" },
+  ] },
+  { fact = "BaseTouched", t = 9.0, agent = "H.4", base = 2, expect_events = [
+    { event = "RunnerPassed", runner = "H.4", passed = "H.2" },
+    { event = "RunnerOut", runner = "H.4", base = 2, kind = "Tag" },
+  ] },
+  { fact = "PlayEndCheck", t = 15.0, expect_events = [
+    { event = "RunnerAdvanced", runner = "H.3", from = 3, to = 4, cause = "Award" },
+    { event = "RunScored", runner = "H.3" },
+    { event = "RunnerAdvanced", runner = "H.2", from = 1, to = 4, cause = "Award" },
+    { event = "RunScored", runner = "H.2" },
+    { event = "PlateAppearanceEnded", batter = "H.4", result = "HomeRun" },
+    { event = "GameEnded", away = 3, home = 5, walk_off = "true" },
+  ], expect_no_events = [
+    { event = "RunScored", runner = "H.4" },
+  ] },
+]
+expect = { score = [3, 5], outs = 1, status = "Final", play = "Dead" }

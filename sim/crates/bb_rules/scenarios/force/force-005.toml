@@ -1,0 +1,74 @@
+id = "force-005"
+title = "Bases loaded force at home: runner from third forced out, other runners advance"
+rules = ["OBR 5.09(b)(6)", "rules-spec 5.4"]
+milestone = "M4"
+tags = ["force", "fielders-choice"]
+
+[initial]
+inning = 4
+outs = 0
+bases = { first = "A.1", second = "A.2", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.2"
+base = 2
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [-10.0, 22.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.2
+fielder = "H.3B"
+pos = [-12.0, 20.0]
+[[step]]
+fact = "BaseTouched"
+t = 2.0
+agent = "H.C"
+base = 4
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.3", base = 4, kind = "Force" }]
+[[step]]
+fact = "BaseTouched"
+t = 2.5
+agent = "A.2"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 2.6
+agent = "A.1"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.4"
+base = 1
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+
+[expect]
+outs = 1
+bases = { first = "A.4", second = "A.1", third = "A.2" }
+score = [0, 0]
+play = "Dead"

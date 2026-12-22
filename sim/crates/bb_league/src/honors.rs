@@ -145,6 +145,15 @@ pub struct Alumnus {
     pub name: String,
     pub role: Role,
     pub last_season: i32,
+    /// His birth year (`class_season - draft_age`), or `None` when unknown.
+    pub birth_year: Option<i32>,
+}
+
+impl Alumnus {
+    /// His age in `season`, if his birth year is known.
+    pub fn age(&self, season: i32) -> Option<i32> {
+        self.birth_year.map(|y| season - y)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,10 +400,22 @@ impl League {
 
     /// Players who left the league this winter: their names are kept, and the Hall of Fame
     /// takes those whose career score is over the bar.
-    pub(crate) fn retire_honors(&mut self, gone: &[(PlayerId, String, Role)], last_season: i32) {
+    pub(crate) fn retire_honors(
+        &mut self,
+        gone: &[(PlayerId, String, Role, Option<i32>)],
+        last_season: i32,
+    ) {
         let bar = self.hall_bar();
-        for (id, name, role) in gone {
-            self.alumni.insert(*id, Alumnus { name: name.clone(), role: *role, last_season });
+        for (id, name, role, birth_year) in gone {
+            self.alumni.insert(
+                *id,
+                Alumnus {
+                    name: name.clone(),
+                    role: *role,
+                    last_season,
+                    birth_year: *birth_year,
+                },
+            );
             let Some(lines) = self.career.get(id) else { continue };
             let score: i32 = lines.iter().map(|l| l.score).sum();
             if score >= bar {
@@ -502,6 +523,13 @@ impl League {
             e.str(&a.name);
             e.u8(a.role as u8);
             e.i32(a.last_season);
+            match a.birth_year {
+                Some(y) => {
+                    e.u8(1);
+                    e.i32(y);
+                }
+                None => e.u8(0),
+            }
         }
     }
 }
@@ -584,10 +612,16 @@ mod tests {
         let line = |season: i32, score: i32| SeasonLine { season, team: 0, bat: BatStat::default(), pit: PitchStat::default(), field: FieldStat::default(), score };
         l.career.insert(900_001, (1..=10).map(|s| line(s, 260)).collect());
         l.career.insert(900_002, (1..=10).map(|s| line(s, 240)).collect());
-        let gone = [(900_001, "Great Player".to_string(), Role::SS), (900_002, "Good Player".to_string(), Role::CF), (900_003, "Farm Player".to_string(), Role::SP)];
+        let gone = [
+            (900_001, "Great Player".to_string(), Role::SS, Some(-20)),
+            (900_002, "Good Player".to_string(), Role::CF, Some(-19)),
+            (900_003, "Farm Player".to_string(), Role::SP, None),
+        ];
         l.retire_honors(&gone, 10);
         assert_eq!(l.hall, vec![HallMember { player: 900_001, inducted: 10, seasons: 10, score: 2600 }]);
         assert_eq!(l.alumni.len(), 3);
+        assert_eq!(l.alumni[&900_001].age(10), Some(30));
+        assert_eq!(l.alumni[&900_003].age(10), None);
         assert_eq!(l.name_of(900_003), "Farm Player");
         assert!(l.records().iter().any(|r| r.title.starts_with("career score") && r.name == "Great Player" && r.value == 260.0));
     }

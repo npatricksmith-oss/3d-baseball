@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './motion.js'
 import { standOutline } from './stands.js'
-import { coachBox, signAt } from './third-coach.js'
+import { coachBox } from './third-coach.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
@@ -323,8 +323,9 @@ export function chaseAt(play, { contact, finish }) {
 // Uses smooth ramps everywhere so Action cam never jumps between adjacent frames.
 function actionElsewhereWeight(play, t, focus, events, base) {
   let weight = 0
-  const sign = signAt(play, t)
-  if (sign) {
+  // Take the smooth max over all coach signs so a newer sign replacing an
+  // active one never drops the weight from 0.9 to 0 in a single frame (#431).
+  for (const sign of play.homeDecisions ?? []) {
     const s = ease(t - sign.at, 0, 0.3) * (1 - ease(t - sign.at, 1.05, 1.4))
     weight = Math.max(weight, 0.9 * s)
   }
@@ -354,7 +355,10 @@ function actionElsewhereWeight(play, t, focus, events, base) {
       const active = Math.max(ease(speed, 0.4, 4.2), ease(focusDist, 38, 52))
       const w = active * ease(sep, 12, 28)
       weight = Math.max(weight, w)
-    } else {
+    } else if (!events[0]?.caughtInAir) {
+      // On a fly out or pop out (fair or foul), the batter jogging to first
+      // and braking is not separate baserunning action; pulling toward him
+      // drags the camera off the fielder and snaps back when he stops (#431).
       const w = ease(pos.y, 14, 24) * ease(speed, 1.0, 4.2) * ease(sep, 16, 32)
       weight = Math.max(weight, 0.9 * w)
     }
@@ -416,13 +420,23 @@ function runnerAtBag(play, event) {
 }
 
 // Choose a shot purely from the play clock so forward/reverse seeks are identical.
+// Broadcast cameras for the change of sides, one after another: high behind home,
+// third-base side, center field, first-base side.
+export const CHANGE_CAMERAS = Object.freeze(['home', 'lf', 'center', 'rf'])
+
+// Counted by half inning, so a seek or a second look shows the same camera.
+function changeCamera(play) {
+  const before = play.pitch?.before
+  return before ? (2 * (before.inning - 1) + (before.top ? 0 : 1)) % CHANGE_CAMERAS.length : 0
+}
+
 export function shotAt(view, t, timing, events, play, sideChange = null) {
   const resolved = resolveView(view) ?? 'broadcast'
   if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
-  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: 0 }
+  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: changeCamera(play) }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
@@ -497,6 +511,7 @@ export const PITCH_FOV = 2.09
 // of it: past the wall and the stands, and past the men around second base, whose
 // caps would otherwise poke up along the bottom edge. The mound is 9 m farther on.
 export const PITCH_NEAR = 100
+const CHANGE_CENTER_NEAR = 25
 
 // Broadcast High Home lens after contact (vertical degrees). It was 34 at
 // contact, 15.5 tightest and 31 open for hits, up to 58.
@@ -558,8 +573,20 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     return { position, target, fov, near: PITCH_NEAR }
   }
 
-  // --- 1A'. Broadcast: Half-inning side-change wide infield view ---
+  // --- 1A'. Broadcast: Half-inning side-change wide infield views ---
   if (mode === 'broadcast-change') {
+    const from = CHANGE_CAMERAS[index]
+    if (from === 'center') {
+      // The pitch camera's place with a wider lens. Start drawing past the wall.
+      position.set(PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z)
+      target.set(0, 14.0, 0.5)
+      return { position, target, fov: clamp(18 * fit, 18, 30), near: CHANGE_CENTER_NEAR }
+    }
+    if (from === 'lf' || from === 'rf') {
+      position.copy(standSeat(park, from))
+      target.set(0, 17, 0.5)
+      return { position, target, fov: clamp(46 * fit, 36, 62) }
+    }
     position.set(0, metrics.backY - 8.5, 16.5)
     target.set(0, 14.0, 0.5)
     fov = clamp(46 * fit, 36, 62)
@@ -776,9 +803,17 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
         position
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
+      } else if (event.base === 1 || (!event.base && bag.x > 6 && bag.y > 10)) {
+        // Play at 1st base: MLB Camera 1 (Low Third) from the third-base dugout
+        // side looking across the diamond so the first baseman's front/glove,
+        // the incoming throw, the bag and the runner stay clear of the
+        // first-base coach (#547).
+        position.set(-0.825 * d, 0.31 * d, 2.8)
+        fov = (14.5 + 11 * early) * Math.max(1, 1.45 / aspect)
+        return { position, target, fov }
       } else {
-        // Play at 1st or 3rd base: broadcast foul-line angle from the home side
-        // showing stretch/tag and runner without flipping behind the bag (#466, #472).
+        // Play at 3rd base (or off-bag tag): broadcast foul-line angle from the
+        // home side showing stretch/tag and runner without flipping behind the bag (#466, #472).
         const bSide = Math.sign(bag.x) || 1
         position
           .copy(target)
@@ -852,10 +887,13 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
     const wide = clamp(Math.max(hitRamp, elsewhere, stealPlay ? 0.65 : 0), 0, 1)
 
     // Zoom in closer when a fielder is attempting to catch a fly ball (and action isn't elsewhere).
+    // Wait until a high enough flight develops so low line drives don't zoom past the ball (#431).
     const first = events[0]
     let flyZoom = 0
-    if (first && (first.caughtInAir || (analysis.isFly && !analysis.isHit))) {
-      const arrive = ease(t, first.at - 1.75, first.at - 0.12)
+    if (first && analysis.peakZ > 4.2 && (first.caughtInAir || !analysis.isHit)) {
+      const arriveStart = Math.max(first.at - 1.75, moveStart + 0.55)
+      const arriveEnd = Math.max(first.at - 0.12, arriveStart + 0.45)
+      const arrive = ease(t, arriveStart, arriveEnd)
       const afterThrow =
         first.throwAt == null ? 0 : ease(t, first.throwAt - 0.3, first.throwAt + 0.35)
       flyZoom = arrive * (1 - afterThrow) * (1 - 0.75 * elsewhere)

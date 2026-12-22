@@ -1,0 +1,30 @@
+id = "passing-037"
+title = "Ground-rule double trot: batter passes runner from first at second base; batter is out and runner from first still gets awarded third"
+rules = ["OBR 5.05(a)(6)", "OBR 5.09(b)(9)", "rules-spec 5.5", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "ground-rule-double", "award-trot"]
+initial = { inning = 4, outs = 0, batter = "A.2", bases = { first = "A.1" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 3.0, what = "Ground", pos = [40.0, 95.0] },
+  { fact = "BallTouched", t = 3.6, what = "OutOfPlay", pos = [44.0, 110.0], in_flight = false, expect_events = [
+    { event = "BallDead", reason = "GroundRuleDouble" },
+  ], expect_no_events = [
+    { event = "PlateAppearanceEnded" },
+  ] },
+  { fact = "BaseTouched", t = 5.0, agent = "A.2", base = 1 },
+  { fact = "BaseLeft", t = 5.1, agent = "A.2", base = 1 },
+  # A.1 is still standing on first when A.2 reaches second.
+  { fact = "BaseTouched", t = 7.5, agent = "A.2", base = 2, expect_events = [
+    { event = "RunnerPassed", runner = "A.2", passed = "A.1" },
+    { event = "RunnerOut", runner = "A.2", base = 2, kind = "Tag" },
+  ] },
+  { fact = "PlayEndCheck", t = 11.0, expect_events = [
+    { event = "RunnerAdvanced", runner = "A.1", from = 1, to = 3, cause = "Award" },
+    { event = "PlateAppearanceEnded", batter = "A.2", result = "BattedBall" },
+  ], expect_no_events = [
+    { event = "RunnerAdvanced", runner = "A.2" },
+  ] },
+]
+expect = { score = [0, 0], outs = 1, bases = { third = "A.1" }, play = "Dead" }

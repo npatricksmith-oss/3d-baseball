@@ -1,0 +1,25 @@
+id = "fairfoul-014"
+title = "Fly ball first touching the ground beyond first base directly on the foul line is fair"
+rules = ["OBR Fair Ball", "rules-spec 5.2"]
+milestone = "M4"
+tags = ["fairfoul"]
+
+[initial]
+inning = 2
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 1.8
+what = "Ground"
+pos = [25.0, 25.0]
+expect_events = [{ event = "FairFoulDecided", fair = "true" }, { event = "PitchResult", call = "InPlay" }]
+
+[expect]
+strikes = 0
+play = "Live"

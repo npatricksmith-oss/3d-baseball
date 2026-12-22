@@ -1,0 +1,26 @@
+id = "passing-035"
+title = "Home-run trot: dead-ball tags and holding-ball base touches do not retire runners"
+rules = ["OBR 5.06(b)(4)", "rules-spec 5.5", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "homerun", "award-trot", "dead-ball"]
+initial = { inning = 2, outs = 0, batter = "A.2", bases = { first = "A.1" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 4.8, what = "OutOfPlay", pos = [10.0, 125.0], in_flight = true, expect_events = [
+    { event = "BallDead", reason = "HomeRun" },
+  ] },
+  { fact = "BaseLeft", t = 5.0, agent = "A.1", base = 1 },
+  { fact = "TagContact", t = 6.0, fielder = "H.1B", runner = "A.1", holding_ball = true, expect_no_events = [
+    { event = "RunnerOut" },
+  ] },
+  { fact = "BaseTouched", t = 6.5, agent = "H.2B", base = 2, holding_ball = true, expect_no_events = [
+    { event = "RunnerOut" },
+  ] },
+  { fact = "PlayEndCheck", t = 12.0, expect_events = [
+    { event = "RunScored", runner = "A.1" },
+    { event = "RunScored", runner = "A.2" },
+    { event = "PlateAppearanceEnded", batter = "A.2", result = "HomeRun" },
+  ] },
+]
+expect = { score = [2, 0], outs = 0, bases = {}, play = "Dead" }

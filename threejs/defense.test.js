@@ -7,7 +7,7 @@ import { Line3, Vector3 } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
-import { across, angle, bagOffset, fitToBase, turn } from './motion.js'
+import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
@@ -27,11 +27,20 @@ for (const play of plays) {
       start.arms[side].hand.distanceTo(new Vector3(...play.ball[0][1])) < 1e-6,
     )
     assert.deepEqual(start.legs[1 - side].ankle, finish.legs[1 - side].ankle)
-    // The back foot comes up behind him as he folds over the front leg,
-    // then swings through to land beside the front foot.
-    const kick = Math.max(...[0.1, 0.15, 0.2, 0.25].map((t) => pose(pitcher, t).legs[side].ankle.z))
-    assert.ok(kick > 0.35 && kick < 0.7)
-    assert.ok(finish.legs[side].ankle.z > 0.2)
+    // The old knee-high limit kept the rear leg tucked underneath
+    // the belt. The shoe now reaches above the hip behind the pitcher.
+    const peak = pose(pitcher, 0.25)
+    const trail = peak.legs[side]
+    const rise = (trail.ankle.z - trail.hip.z) / profile(pitcher).stature
+    assert.ok(rise > 0.12 && rise < 0.32)
+    assert.ok(trail.ankle.y > trail.hip.y + 0.45)
+    assert.ok(finish.legs[side].ankle.z > finish.pelvis.z)
+    for (let i = 14; i <= 48; i++) {
+      const p = pose(pitcher, i / 100)
+      const { elbow, hand } = p.arms[side]
+      const { hip, knee } = p.legs[1 - side]
+      assert.ok(segmentDistance(elbow, hand, hip, knee) > 0.15, 'arm cuts through plant leg')
+    }
     assert.ok(pose(pitcher, 0.6).legs[side].ankle.z < 0.12)
     assert.deepEqual(pose(pitcher, 0), start)
   })
@@ -115,6 +124,33 @@ test('a close pickup stays in front of the chest and the free hand covers the we
       assert.ok(depth > 0.29)
     }
   }
+})
+
+test('fielders stay over the glove through the gather and tip into an overhand return', () => {
+  let checked = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      if (!e.target || e.throwAt == null || e.throwAt - e.at < 0.73 ||
+          e.height > 0.35 || e.diving || e.bag || e.tags?.length || e.touches?.length ||
+          ballAt(play.ball, e.throwAt).z < 1.25) continue
+      const pose = t => playerPose(play, e.actor, t, timing.contact, events, park.base)
+      const gather = pose(e.at + 0.25)
+      const spine = gather.neck.clone().sub(gather.pelvis)
+      assert.ok(spine.dot(forward(gather.head)) > 0.08)
+      assert.ok(gather.arms[gather.gloveArm].hand.z < gather.neck.z - 0.15)
+      const release = pose(e.throwAt)
+      const finish = pose(e.throwAt + 0.17)
+      assert.ok(release.neck.clone().sub(release.pelvis).dot(forward(release.head)) > 0.04)
+      const arm = release.arms[1 - release.gloveArm]
+      assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * profile(e.actor).stature)
+      assert.ok(finish.neck.z < release.neck.z - 0.07)
+      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > 0.25)
+      assert.deepEqual(pose(e.at + 0.25), gather)
+      checked++
+    }
+  }
+  assert.ok(checked, 'no ground-ball returns with a full gather')
 })
 
 test('the outfielder loads, plants and opens his fingers through the return', () => {

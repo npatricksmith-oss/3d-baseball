@@ -1,0 +1,40 @@
+id = "runs-007"
+title = "Caught fly for the third out scores no run even if the runner on third crossed home first"
+rules = ["OBR 5.08(a)(1)", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["runs", "catch"]
+
+[initial]
+inning = 4
+outs = 2
+bases = { third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 3.2
+agent = "A.3"
+base = 4
+expect_no_events = [{ event = "RunScored" }]
+[[step]]
+fact = "GloveSecured"
+t = 4.0
+fielder = "H.CF"
+pos = [0.0, 95.0]
+expect_events = [{ event = "Catch", fielder = "H.CF" }, { event = "RunnerOut", runner = "A.4", base = 0, kind = "FlyOut" }, { event = "HalfInningEnded", runs = 0 }]
+
+[expect]
+score = [0, 0]
+half = "bottom"
+outs = 0

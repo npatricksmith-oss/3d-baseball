@@ -114,7 +114,12 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     };
     let while_batter_short = |t: f64| first_touch.is_none_or(|ft| t < ft);
 
-    let batter_out = outs.iter().find(|o| o.runner() == batter);
+    let batter_out_ev = events.iter().find_map(|e| {
+        e.body_as_runner_out()
+            .filter(|o| o.runner() == batter)
+            .map(|o| (e.t(), o))
+    });
+    let batter_out = batter_out_ev.map(|(_, o)| o);
     let award = events
         .iter()
         .filter_map(|e| e.body_as_runner_advanced())
@@ -169,20 +174,35 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // Even a pre-labelled hit or choice cannot override a putout or an error on the
     // way to first. Rejudge choices from the play, including split force-out records.
     let outcome = match pa.result() {
-        // Existing game convention: passing a runner before the ball clears the fence
-        // leaves credit only for bases touched legally before the pass.
-        ev::PaResult::HomeRun if batter_out.is_some_and(|o| o.kind() == ev::OutKind::Passing) => {
+        // Existing game convention: passing a runner before the ball clears the fence or during
+        // the trot leaves credit only for consecutive bases touched legally before the pass.
+        ev::PaResult::HomeRun
+            if batter_out_ev.is_some_and(|(_, o)| o.kind() == ev::OutKind::Passing) =>
+        {
+            let (out_t, out) = batter_out_ev.unwrap();
+            let base_limit = if (1..=4).contains(&out.base()) {
+                out.base()
+            } else {
+                4
+            };
             match evidence.and_then(|e| e.touches()) {
                 None => Outcome::Undetermined,
-                Some(ts) => match ts
-                    .iter()
-                    .filter(|t| t.runner() == batter && (1..=3).contains(&t.base()))
-                    .map(|t| t.base())
-                    .max()
-                {
-                    Some(b) => Outcome::Hit(b),
-                    None => Outcome::Out,
-                },
+                Some(ts) => {
+                    let legal = (1..base_limit)
+                        .take_while(|&base| {
+                            ts.iter().any(|t| {
+                                t.runner() == batter
+                                    && t.base() == base
+                                    && (out_t <= 0.0 || t.t() <= out_t)
+                            })
+                        })
+                        .count() as u8;
+                    if legal == 0 {
+                        Outcome::Out
+                    } else {
+                        Outcome::Hit(legal)
+                    }
+                }
             }
         }
         ev::PaResult::Walk | ev::PaResult::IntentionalWalk => Outcome::Walk,

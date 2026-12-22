@@ -1,0 +1,56 @@
+id = "tag-012"
+title = "Batter-runner crosses the attempt line toward second, retreats, and is tagged out at first"
+rules = ["OBR Tag", "OBR 5.09(b)(4)", "rules-spec 5.5", "data-formats 4.3"]
+milestone = "M4"
+tags = ["tag", "overrun"]
+
+[initial]
+inning = 7
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 1.1
+what = "Ground"
+pos = [28.0, 60.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 4.0
+agent = "A.4"
+base = 1
+[[step]]
+fact = "RunnerPosition"
+t = 4.2
+runner = "A.4"
+pos = [16.5, 22.5]
+[[step]]
+fact = "RunnerPosition"
+t = 4.35
+runner = "A.4"
+pos = [18.0, 21.0]
+[[step]]
+fact = "TagContact"
+t = 4.45
+fielder = "H.1B"
+runner = "A.4"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.4", base = 1, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.5
+
+[expect]
+outs = 1
+bases = {}
+play = "Dead"

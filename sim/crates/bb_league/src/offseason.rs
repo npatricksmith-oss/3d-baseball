@@ -803,7 +803,18 @@ impl League {
         // the season's playing time goes on the records: a rookie is judged on the time he
         // had before it).
         self.close_season_honors();
-        let before: Vec<(PlayerId, String, crate::role::Role)> = self.people.values().map(|p| (p.player.id, p.player.full_name(), p.player.role)).collect();
+        let before: Vec<(PlayerId, String, crate::role::Role, Option<i32>)> = self
+            .people
+            .values()
+            .map(|p| {
+                (
+                    p.player.id,
+                    p.player.full_name(),
+                    p.player.role,
+                    Some(p.player.class_season - p.player.draft_age as i32),
+                )
+            })
+            .collect();
         // The season's playing time goes on each player's record before the clubs judge him.
         for (id, e) in self.played() {
             let x = self.exposure.entry(id).or_default();
@@ -815,7 +826,10 @@ impl League {
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
         // The players who left: their names stay, and the Hall of Fame takes the best.
-        let gone: Vec<_> = before.into_iter().filter(|(id, _, _)| !self.people.contains_key(id)).collect();
+        let gone: Vec<_> = before
+            .into_iter()
+            .filter(|(id, _, _, _)| !self.people.contains_key(id))
+            .collect();
         self.retire_honors(&gone, self.season);
         self.history.push(summary);
         for office in self.offices.values_mut() {

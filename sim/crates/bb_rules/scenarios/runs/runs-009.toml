@@ -1,0 +1,62 @@
+id = "runs-009"
+title = "Force removed by second out at first: later tag on runner from first is a time play and the earlier run counts"
+rules = ["OBR 5.08(a)", "OBR 5.09(b)(6)"]
+milestone = "M4"
+tags = ["runs", "force", "time-play"]
+
+[initial]
+inning = 7
+outs = 1
+bases = { first = "A.1", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseLeft"
+t = 0.5
+agent = "A.1"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [14.0, 20.0]
+[[step]]
+fact = "GloveSecured"
+t = 1.2
+fielder = "H.1B"
+pos = [18.0, 19.0]
+[[step]]
+fact = "BaseTouched"
+t = 1.5
+agent = "H.1B"
+base = 1
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.4", base = 1, kind = "Force" }]
+[[step]]
+fact = "BaseTouched"
+t = 2.2
+agent = "A.3"
+base = 4
+[[step]]
+fact = "TagContact"
+t = 2.6
+fielder = "H.SS"
+runner = "A.1"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.1", base = 2, kind = "Tag" }, { event = "RunScored", runner = "A.3" }, { event = "HalfInningEnded", runs = 1 }]
+
+[expect]
+score = [1, 0]
+half = "bottom"
+outs = 0

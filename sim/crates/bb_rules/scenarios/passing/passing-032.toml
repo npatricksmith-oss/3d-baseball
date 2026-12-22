@@ -1,0 +1,27 @@
+id = "passing-032"
+title = "Home-run trot, two outs: runner from third scores before batter (past first) passes runner on first for the third out (time play)"
+rules = ["OBR 5.09(b)(9)", "OBR 5.08(a)", "rules-spec 5.5", "rules-spec 6.4", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["passing", "homerun", "award-trot", "time-play"]
+initial = { inning = 6, outs = 2, batter = "A.4", bases = { first = "A.2", third = "A.3" }, defer_award_settlement = true }
+step = [
+  { fact = "PitchDelivered", t = 0.0 },
+  { fact = "BatContact", t = 0.42 },
+  { fact = "BallTouched", t = 4.8, what = "OutOfPlay", pos = [10.0, 125.0], in_flight = true, expect_events = [
+    { event = "BallDead", reason = "HomeRun" },
+  ] },
+  { fact = "BaseLeft", t = 5.0, agent = "A.3", base = 3 },
+  { fact = "BaseTouched", t = 7.5, agent = "A.4", base = 1 },
+  { fact = "BaseLeft", t = 7.6, agent = "A.4", base = 1 },
+  { fact = "BaseTouched", t = 8.0, agent = "A.3", base = 4 },
+  # A.2 has not left first yet; A.4 touches second and ends the inning as a time play.
+  { fact = "BaseTouched", t = 10.5, agent = "A.4", base = 2, expect_events = [
+    { event = "RunnerPassed", runner = "A.4", passed = "A.2" },
+    { event = "RunnerOut", runner = "A.4", base = 2, kind = "Tag" },
+    { event = "RunScored", runner = "A.3" },
+    { event = "PlateAppearanceEnded", batter = "A.4", result = "HomeRun" },
+    { event = "HalfInningEnded", runs = 1, left_on_base = 1 },
+  ] },
+  { fact = "PlayEndCheck", t = 12.0, expect_no_events = [{ event = "RunScored" }] },
+]
+expect = { score = [1, 0], inning = 6, half = "bottom", outs = 0, play = "Dead" }

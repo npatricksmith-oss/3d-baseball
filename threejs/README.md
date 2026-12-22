@@ -38,12 +38,20 @@ has loaded.
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
-- In an inning or whole-game replay, a **line score** card covers the field when a
-  half-inning ends and again after the last out of the game: a row for each club with
-  its runs by inning (nine columns, more in extra innings), then runs, hits and errors,
-  and an X for a last home half that was never batted. It stays up for five real
-  seconds at any speed, then the next half begins. **Pause** (or Space) holds the
-  countdown; **Enter** continues at once. Every figure is the simulator's box score,
+- In an inning or whole-game replay, a TV-style **banner** crosses the bottom of the
+  picture while the teams change sides (`change-banner.js`): the half that ended, a row
+  for each club with its runs by inning (nine columns, more in extra innings), then runs,
+  hits and errors, the next three hitters with their places in the
+  batting order, the pitcher they face and the time of day. No game has
+  a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
+  (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
+  between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
+  §2.2). A replay that starts partway through a game shows no time. A live practice
+  game knows only the first of the next hitters, so it shows one. The score box is
+  hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
+  half. After the last out of the game a **line score** card shows the same rows, with an
+  X for a last home half that was never batted. It stays up for five real seconds at any
+  speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
@@ -51,7 +59,9 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, staying on the fielder who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
+    Each change of sides uses the next of four cameras: high behind home, the third-base side,
+    center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -59,7 +69,7 @@ has loaded.
     to the base camera.
     A faint white strike-zone border sits over the midpoint of home plate
     during the pitcher/batter confrontation in **Broadcast** only (hidden in
-    all other cameras, after contact, and behind the between-innings card). It
+    all other cameras, after contact, and during the change of sides). It
     uses a fixed regulation size that does not vary with batter height: 17 in
     wide (home plate, MLB Official Baseball Rules) and 19.98–39.59 in high
     (27%–53.5% of a standard 6'2" batter, 2026 MLB ABS ratios). Toggle it with
@@ -100,8 +110,11 @@ pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
 one size whatever the clubs are called: a name too long for its cell is set
 smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
-play and the weather are in the line under the picture. The pitch speed is
-beside the named moments, or in that line on a narrow screen.
+play and the weather are in the line under the picture. Over-the-fence home runs
+show the hitter's full name, distance and exit speed once the ball lands (during
+the trot and after), and bang-bang base outs note the close out at the umpire's
+call (within 0.15 s). The pitch speed is beside the named moments, or in that
+line on a narrow screen.
 
 ## Weather
 
@@ -290,6 +303,13 @@ at each fixed deadline. The wrist and shoulder turn along quaternion arcs.
 In open running, the distance covered between footfalls drives stride
 progress. Over a bag or into a stop, the planned landing takes priority.
 The legs bend to reach the planted studs as the hips turn above them.
+As a runner reaches full speed, the chest rises out of the drive, the
+elbow draws behind the ribs and the hand follows it past the hip. Fielders
+keep a shorter delay so the glove is ready when they reach the ball.
+At ¼×, follow one cleat from toe-off to the next landing. The heel
+folds up behind the runner, the knee drives forward, then the shin
+unfolds and the toes come up. The extra lift fades on short steps,
+side shuffles and steps over the bag.
 
 ## Swing and first steps
 
@@ -301,8 +321,9 @@ is tossed gently toward the batting team's dugout on a walk or
 hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
 plate, turns his back toward the incoming ball and reacts to the height of
 the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
-on a low hit) while keeping his hands on the bat until he starts for first
-(`hbp.js`).
+on a low hit) while keeping his hands on the bat until he starts for first,
+and the ball glances off or drops onto the dirt and rolls to a stop (following
+any recorded post-impact path when present, `hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
@@ -402,18 +423,17 @@ The recording decides how fast a player moves. Runners there gain speed
 over about three seconds, but stop dead on a base, and fielders do not
 slow down to field a ground ball. The viewer shows those as recorded.
 
-## Three deliveries
+## Pitching from the windup and stretch
 
-Use **Pitcher** to watch the stride from the side and **Center field** to
-see the hips turn before the shoulders. With the bases empty, look for the
-pitcher who rocks back and pivots into a high knee lift. The other pitcher
-starts sideways with his hands up. With runners on, both shorten the lift
-and pitch from the stretch.
+Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
+pitcher rocks back and raises both hands with the front knee. The two
+windups have different knee heights. With runners on, watch the pitcher
+settle over the rubber and shorten the lift.
 
-Step through **Release** at ¼× speed. The front cleat lands about 0.14 s
-before the ball leaves the hand. The pitcher braces that leg and folds over
-it as the rear shoe rises to about knee height. Watch a taken pitch to see
-the rear shoe land, then the front shoe lift and step back toward the rubber.
+The front cleat lands about 0.14 s before **Release**. The pitcher braces
+that leg, tucks the glove under the chest and follows through past the
+front knee. The rear cleat rises above the belt as the torso folds, then
+comes down to take the weight before the front foot steps back.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays
@@ -431,6 +451,11 @@ on the run and follows through palm up as the pitcher covers first.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.
+Watch the next step at ¼×. With time for a full throw, the fielder
+stays bent over the glove as both hands come up, separates the hands
+and carries the chest over the lead leg through release. A quick feed
+shortens the gather. Tags and pivots on the bag keep their own timing.
+
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.
 On 7, the fly comes in at chest level in the replay. The outfielder
@@ -540,6 +565,15 @@ punched forward by the base umpire or the umpire nearest a caught fly), and
 pickoffs, starting at the exact instant a runner reaches home plate). Active
 calls also show in the replay status bar.
 
+While the teams change sides (`umpire-break.js`), each umpire finishes his call,
+lowers his arms and walks to a waiting spot: the plate umpire along a foul line
+about a third of the way to first or third, the second-base umpire just onto the
+outfield grass, and the corner umpires toward the grass near their own lines. The
+first two follow "Positioning between innings" in Baseball Ontario's
+[two-umpire manual](https://cloud.rampinteractive.com/stcatharinesbaseball/files/Umpires/2_Umpire_Positioning_Manual.pdf);
+the corner spots are an estimate. They stand easy, look around, keep clear of
+the players' paths, and are back in place before the next pitch.
+
 ## Dugouts, benches and side changes
 
 Both sunken dugouts (`dugouts.js`, home on the first-base side and visitors on
@@ -558,8 +592,8 @@ them. Both the first-base and third-base coaches stand in their boxes on the
 batting side.
 
 Between half-innings (`side-change.js`), players and both base coaches walk or
-jog off and onto the field on the replay clock (starting behind the five-second
-line-score card and inspectable with the **Change sides** cue). The leadoff
+jog off and onto the field on the replay clock (inspectable with the **Change
+sides** cue). The leadoff
 hitter waits in the dugout until a quarter-second after both his own fielding
 figure and the outgoing catcher reach the dugout before walking from the on-deck
 circle with his bat, and any incoming fielder (including the incoming catcher)

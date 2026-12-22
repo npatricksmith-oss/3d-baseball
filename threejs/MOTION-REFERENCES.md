@@ -374,6 +374,35 @@ before release to 0.54 s after it. The back foot lands first. The lead shoe
 then lifts about 16 cm, steps back and takes the weight for the final step.
 A play back to the pitcher shortens this recovery.
 
+## Comparing the launcher with live baseball
+
+In [Johnmaxmena2’s footage of Hyun-jin Ryu](https://commons.wikimedia.org/wiki/File:Hyun-jin_Ryu_Pitching_motion.webm)
+at 2.55–3.05 s, the hands come down from the face as the knee lowers.
+At 3.43–3.93 s the chest stays out over the front shoe while the back
+heel climbs and the throwing hand passes the front leg. In the launcher
+replay (seed 95860), the hands stayed near the belt and the trailing
+shoe stopped around knee height. The revised pitch carries the hands
+up with the lift and lets the back leg swing up behind the turning torso.
+
+In [MLB’s side view of a sprint to first](https://www.mlb.com/video/statcast-acuna-s-sprint-speed-c1978692883)
+at 11.9–13.5 s, the rear elbow leads the hand past the hip. Compare
+the batter running out the grounder to third in the same replay.
+The runner now carries the wrist delay through the middle of the swing
+and eases out of the forward lean as he reaches full speed.
+At 12.25–12.85 s, follow the trailing shoe. The heel comes up
+before the knee swings through. The shin opens later, with the toe
+up as the shoe comes down. In the replay these three movements
+now use separate parts of the time between toe-off and contact.
+
+Earlier in the same MLB clip, the glove is down by 2.65–2.82 s.
+At 2.98 s the fielder is still bent over the ball. He rises through
+3.15–3.32 s and throws at 3.65–3.82 s. The third baseman in the
+launcher replay pulled the glove straight to his chest and rocked
+backward. The revised pickup starts the glove down on the approach,
+brings both hands up under the chest and lets the chest carry
+forward through the throw. Compare a quick feed with a full throw
+to see how the available time changes the gather.
+
 ## Ground contact and throwing review (PR #520)
 
 The report pictures identify the situations. For movement timing use the

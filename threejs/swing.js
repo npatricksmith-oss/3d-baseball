@@ -547,7 +547,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       const release = spring(now - dropAt, lead ? 0.6 * phaseLag() : 0, lead ? releaseEnd : 0.35)
       arm.release = release
       // Open the fingers as the bat leaves the palm, then relax into the run.
-      arm.open = 0.35 + 0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
+      arm.open = MathUtils.lerp(0.35, arm.open, ease(now - dropAt, 0.4, 0.76) * ease(run.speed, 4.8, 7.6)) +
+        0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
       if (last && release < 1) letGo(last, torsoTurn, neck, arm, side)
       arms.push(arm)
       continue
