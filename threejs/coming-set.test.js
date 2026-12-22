@@ -68,9 +68,8 @@ test('he then brings his hands together, stops and only then lifts his leg', () 
 })
 
 test('he gets from the sign to the leg lift without a jump, in long and short recordings', () => {
-  const sampled = [-1, 1].flatMap((side) => pitches.filter((p) => p.side === side).slice(0, 6))
   // An old recording has no start time, so the viewer shows the last 2.3 s.
-  for (const p of [...sampled, ...sampled.map((q) => {
+  for (const p of [...pitches, ...pitches.map((q) => {
     const play = { ...q.play, deliveryStart: undefined }
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     return { ...q, play, pose: (t) => playerPose(play, pitcher, t, 0.45, [], games[0].park.base) }

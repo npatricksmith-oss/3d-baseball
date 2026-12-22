@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #600 · Between half innings of a practice game, "Due up" now lists the next three hitters.
 - 2026-12-22 · #585 · Infielders keep after a ball that they might reach and dive for it, instead of stopping as it goes by.
 - 2026-12-22 · #615 · Added a self-contained game settings module with team selection, playback speed, half-inning break duration, sound controls, safe persistence, and an accessible dialog controller.
 - 2026-12-22 · #613 · Kept each player's own appearance, number, build, and glove hand consistent across substitutions, pitching changes, and side changes without showing the same player on both the bench and field.
