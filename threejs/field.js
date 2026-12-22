@@ -968,7 +968,7 @@ function signTexture({ label, color, aspect }) {
   return configureCanvasTexture(canvas, T.SRGBColorSpace)
 }
 
-export function park(parent, p) {
+export function park(parent, p, fraction) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
   outerGrain.repeat.set(90, 90)
@@ -1048,7 +1048,7 @@ export function park(parent, p) {
   playingSurface(parent, p, bases, grain)
   backstop(parent, p)
   buildDugouts(parent, p)
-  stands(parent, p)
+  const updateCrowd = stands(parent, p, fraction)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
   const chalk = stdMesh(parent, markings(poles), {
@@ -1129,6 +1129,7 @@ export function park(parent, p) {
   for (const sign of parkSigns(p)) {
     stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
   }
+  return updateCrowd
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends

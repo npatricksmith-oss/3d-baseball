@@ -797,3 +797,8 @@ simulator’s playing surface.
 
 The round cuts at first and third stop at the chalk. Home plate keeps its
 full dirt circle. These visual changes leave the simulator’s surface calculations unchanged.
+
+### Stadium sound
+
+Press Play to hear the crowd. Use Mute or the volume slider to adjust
+sound. The stands and crowd volume respond together to play on the field.

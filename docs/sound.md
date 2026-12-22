@@ -59,9 +59,16 @@ The client reads every WAV file under the client's `Sounds` folder (client/Sound
 
 A phone recording works: speak each line two or three times, cut each take into its own file, and convert, e.g. `ffmpeg -i strike.m4a -ac 1 -ar 48000 umpire/strike.wav`.
 
-## 4. Not done yet
+## 4. Three.js sound
 
-- Crowd: a bed of crowd noise and its reactions to the play (PLAN §12: "crowd reacting to leverage").
+Press Play to start the stereo crowd. Its background level follows attendance.
+The same play events that move the fans raise the volume. The viewer makes
+the murmur in the browser with filtered noise and changing resonances.
+Mute and the volume slider control the mix. Pauses, inning cards and speeds
+above 2× silence it. No recordings or downloads are needed.
+
+## 5. Remaining work
+
 - The bat's whoosh on a miss, the ball off the backstop, a broken bat, the catcher's throw back to the pitcher.
 - Sound for the warning track (the wall's ground is grass in the bounce sounds).
 - The bounce and wall sounds are found from the ball's path, not from the sim's own contacts; a sim export of its ground and wall contacts would remove the guess (review 2026-12-09 P2-2).
