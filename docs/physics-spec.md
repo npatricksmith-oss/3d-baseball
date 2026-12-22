@@ -58,7 +58,7 @@ A unit test must encode this table. During this spec's cross-check, a sign error
 | Circumference | 0.231775 m (9.125 in) | 9–9¼ in | [S] |
 | Radius R | 0.036888 m | | [D] |
 | Cross-section A = πR² | 4.2748 × 10⁻³ m² | | [D] |
-| Moment of inertia I_b = α m R² | α = 0.4 | 0.35–0.42 | [E] uniform-sphere value (as used by Kensrud et al.); verify for a real baseball |
+| Moment of inertia I_b = α m R² | α = 0.4 | 0.35–0.42 | [E] uniform-sphere value (as used by Kensrud et al.); one collegiate ball measured 0.378, see [contact measurements](research/ball-contact-measurements.md) |
 
 Pass 1's R = 0.0366 m is replaced by 0.036888 m.
 
@@ -332,13 +332,13 @@ The ground is a **height function** h(x, y): zero everywhere except the pitcher'
 
 | Surface | e_n at reference speed | μ | e_t | Rolling resistance μ_r | Roughness σ_n | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Infield grass | 0.45 | 0.45 | 0.0 | 0.28 | 0.6° | [E] all |
+| Infield grass | 0.45 | 0.45 | 0.0 | 0.10 | 0.57° | [E] all |
 | Infield dirt | 0.50 | 0.55 | 0.0 | 0.22 | 1.5° | [E] |
-| Outfield grass | 0.42 | 0.45 | 0.0 | 0.14 | 0.8° | [E] |
-| Warning track | 0.48 | 0.60 | 0.0 | 0.10 | 1.5° | [E] |
+| Outfield grass | 0.45 | 0.45 | 0.0 | 0.10 | 0.57° | [E] |
+| Warning track | 0.50 | 0.55 | 0.0 | 0.22 | 1.5° | [E] dirt proxy for the track |
 | Artificial turf (park option) | 0.55 | 0.40 | 0.0 | 0.06 | 0.3° | [E] |
 
-Rolling resistance for infield grass and dirt was raised from 0.12 / 0.09 to 0.28 / 0.22 in M4 so that grounders stop in ~110 m (owner accepted 2026-11-11; real roll-out data is research item R4). The code has only these two surfaces so far; the other rows keep their first-draft values until they are implemented.
+The implemented surfaces are grass and dirt. Grass resistance changed from 0.28 to 0.10 on December 13. Dirt stays at 0.22. Artificial turf remains a proposal. See [measurements and limits](research/ball-contact-measurements.md) for bounce pace, roll, inertia and wood bat impact location and speed.
 
 **Reference layout (2026-12-04, OBR conformity).** Where the dirt and grass lie follows OBR 2.01 and its Appendix 1 (Diagrams 1 and 3), as `bb_physics::ground::Field::surface_at`: dirt in the 26-ft circle about home plate, the 18-ft mound circle centered 59 ft from the rear point of home, a 13-ft circle about each base, the base paths (6 ft wide, centered on the base lines) and, in fair ground, the skin between the inner grass and the outer grass line, which is a 95-ft radius about the center of the pitcher's plate (60.75 ft from home; OBR 2.01(a), the one mandatory grass line). The inner grass stands 3 ft inside the base lines (Diagram 1) and 2 ft inside the line from home to first (OBR 2.01(b): 18 to 24 inches). Grass everywhere else, foul ground included. So a ball hit straight at center crosses dirt to 13 ft, grass, the mound (50 to 68 ft), grass, then the skin from 114 ft (the cut about second) to 155.75 ft. *Until then the dirt was a 95-ft circle about home and the whole diamond was dirt.* The rolling law changes where the ball crosses an edge (§9.2).
 
