@@ -1,7 +1,11 @@
 import { Vector3 } from 'three'
-import { ballAt, batAt } from './tracks.js'
+import { BALL_RADIUS } from './ball-trail.js'
+import { ballAt, batAt, poseAt } from './tracks.js'
 import { stealSlide } from './field-slide.js'
 import { moundHeight } from './mound.js'
+import { pitchLocation } from './pitch-marker.js'
+import { STRIKE_ZONE } from './strike-zone.js'
+import { umpireSignals } from './umpires.js'
 
 function distance([x, y], [a, b], [c, d]) {
   const dx = c - a, dy = d - b
@@ -132,8 +136,186 @@ export function effect(context, kind) {
   return buffer
 }
 
+const voiceFallbacks = {
+  'umpire/strike': null,
+  'umpire/strike_three': 'umpire/strike',
+  'umpire/ball': null,
+  'umpire/ball_low': 'umpire/ball',
+  'umpire/ball_high': 'umpire/ball',
+  'umpire/ball_inside': 'umpire/ball',
+  'umpire/ball_outside': 'umpire/ball',
+  'umpire/ball_four': 'umpire/ball',
+  'umpire/hit_by_pitch': null,
+  'umpire/out': null,
+  'umpire/safe': null,
+  'umpire/foul': null,
+  'fielder/i_got_it': null,
+  'fielder/take_it': null,
+}
+const VOICE_GAIN = 0.9
+const FLY_CALL_MIN_HANG = 2.5
+const FLY_CALL_AFTER_CONTACT = 1.2
+const FLY_CALL_BEFORE_CATCH = 2.2
+const FLY_CALL_MIN_BEFORE_CATCH = 0.8
+const FLY_ANSWER_DELAY = 0.45
+const FLY_ANSWER_RANGE = 20
+
+export function isVoice(kind) {
+  return Object.hasOwn(voiceFallbacks, kind)
+}
+
+export function resolveVoice(kit, kind) {
+  let name = kind
+  while (name) {
+    const choices = kit.get(name)
+    if (choices?.length) return choices
+    name = voiceFallbacks[name] ?? null
+  }
+  return null
+}
+
+function isStrikeout(pitch, summary) {
+  if (/\bstrikeout\b/i.test(summary)) return true
+  const before = pitch?.before
+  const after = pitch?.after
+  if (before?.strikes !== 2 || !after) return false
+  const outsAdded =
+    after.inning !== before.inning || after.top !== before.top
+      ? 3 - before.outs
+      : after.outs - before.outs
+  return outsAdded > 0
+}
+
+function ballLocationCall(play, plate) {
+  if (!plate) return 'umpire/ball'
+  const r = BALL_RADIUS
+  const low = STRIKE_ZONE.bottom - (plate.z + r)
+  const high = (plate.z - r) - STRIKE_ZONE.top
+  const wide = Math.abs(plate.x) - r - STRIKE_ZONE.halfWidth
+  const most = Math.max(low, high, wide)
+  if (!(most > 0)) return 'umpire/ball'
+  if (most === low) return 'umpire/ball_low'
+  if (most === high) return 'umpire/ball_high'
+  const batter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
+  const batterX = batter?.track?.[0]?.[1]?.[0] ?? -0.8
+  // Sim coordinates: +x is the 1B-side box (left-handed batter), -x is the 3B-side box (right-handed batter).
+  const inside = (plate.x > 0) === (batterX > 0)
+  return inside ? 'umpire/ball_inside' : 'umpire/ball_outside'
+}
+
+export function voiceCues(play, info, park, sfxCues = null) {
+  const cues = []
+  const duration = play?.duration
+  const clampAt = (at) => (Number.isFinite(duration) ? Math.min(at, duration) : at)
+  const add = (kind, at) => {
+    if (!Number.isFinite(at)) return
+    cues.push({ kind, at: clampAt(at), speed: 0 })
+  }
+  const pitch = play?.pitch
+  const summary = play?.summary ?? ''
+  const events = info?.events ?? []
+  const signals = umpireSignals(play, events, park?.base)
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
+    const hbpAt = Number.isFinite(info?.ballEnd)
+      ? info.ballEnd
+      : pitchLocation(play)?.at ?? pitch?.decision ?? play.ball?.at(-1)?.[0]
+    add('umpire/hit_by_pitch', hbpAt)
+    return cues
+  }
+
+  let hasStrike = false
+  for (const sig of signals) {
+    if (sig.kind === 'strike') {
+      hasStrike = true
+      const three = sig.strikeThree || isStrikeout(pitch, summary)
+      add(three ? 'umpire/strike_three' : 'umpire/strike', sig.at)
+    } else if (sig.kind === 'out') {
+      add('umpire/out', sig.at)
+    } else if (sig.kind === 'safe') {
+      add('umpire/safe', sig.at)
+    } else if (sig.kind === 'foul') {
+      add('umpire/foul', sig.at)
+    }
+  }
+
+  const contact = pitch?.contact ?? info?.timing?.contact
+  if (pitch?.call === 'FoulTip' && !hasStrike) {
+    const receive = events.find((e) => e.receive)?.at ?? events[0]?.at
+    let callBase = receive
+    if (callBase == null && play.ball?.length) {
+      const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
+      callBase = crossing ? crossing[0] : play.ball.at(-1)[0]
+    }
+    callBase ??= contact ?? pitch.decision ?? 0.45
+    const at = Number.isFinite(duration)
+      ? Math.min(callBase + 0.04, Math.max(callBase, duration - 0.05))
+      : callBase + 0.04
+    add(isStrikeout(pitch, summary) ? 'umpire/strike_three' : 'umpire/strike', at)
+  } else if (pitch?.call === 'Ball' && contact == null) {
+    const plate = pitchLocation(play)
+    let callBase = events.find((e) => e.receive)?.at
+    if (callBase == null && play.ball?.length) {
+      const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
+      callBase = crossing ? crossing[0] : (plate?.at ?? play.ball.at(-1)[0])
+    }
+    callBase ??= plate?.at ?? pitch.decision ?? 0.45
+    const at = Number.isFinite(duration)
+      ? Math.min(callBase + 0.06, Math.max(callBase, duration - 0.05))
+      : callBase + 0.06
+    const isWalk = pitch.before?.balls === 3 || /^(?:walk|ball four)\b|\bwalks\b/i.test(summary)
+    add(isWalk ? 'umpire/ball_four' : ballLocationCall(play, plate), at)
+  }
+
+  // Fielders calling each other off on a long fly or pop-up caught in the air (docs/sound.md §2).
+  if (contact != null && pitch?.call !== 'Foul' && pitch?.call !== 'FoulTip') {
+    const first = events.find((e) => !e.receive && !e.reachOnly)
+    const hang = first ? first.at - contact : 0
+    if (first?.caughtInAir && hang >= FLY_CALL_MIN_HANG && (first.point?.z ?? 0) >= 0.3) {
+      const sfx = sfxCues ?? impacts(play, info, park)
+      const bounced = sfx.some((c) => c.kind.startsWith('bounce_') && c.at < first.at)
+      if (!bounced) {
+        const callAt = Math.min(
+          Math.max(contact + FLY_CALL_AFTER_CONTACT, first.at - FLY_CALL_BEFORE_CATCH),
+          first.at - FLY_CALL_MIN_BEFORE_CATCH,
+        )
+        add('fielder/i_got_it', callAt)
+        const catchPt = first.point
+        const caller = first.actor
+        if (caller?.track?.length && catchPt) {
+          const callerPos = poseAt(caller.track, callAt).position
+          const callerDist = Math.hypot(callerPos.x - catchPt.x, callerPos.y - catchPt.y)
+          let bestDist = Infinity
+          for (const actor of play.actors ?? []) {
+            if (!actor.fielding || actor.id === caller.id || !actor.track?.length) continue
+            const pos = poseAt(actor.track, callAt).position
+            const d = Math.hypot(pos.x - catchPt.x, pos.y - catchPt.y)
+            if (d < FLY_ANSWER_RANGE && d < 2 * callerDist + 5 && d < bestDist) {
+              bestDist = d
+            }
+          }
+          if (Number.isFinite(bestDist)) add('fielder/take_it', callAt + FLY_ANSWER_DELAY)
+        }
+      }
+    }
+  }
+
+  return cues.sort((a, b) => a.at - b.at)
+}
+
 export function playEffect(context, master, kit, fallback, cue, seed) {
   const { kind, speed } = cue
+  if (isVoice(kind)) {
+    const choices = resolveVoice(kit, kind)
+    if (!choices?.length) return null
+    const source = context.createBufferSource()
+    source.buffer = choices[seed % choices.length]
+    const gain = context.createGain()
+    gain.gain.value = VOICE_GAIN
+    source.playbackRate.value = 1
+    source.connect(gain).connect(master)
+    source.start()
+    return source
+  }
   const choices = kit.get(kind)
   const source = context.createBufferSource()
   if (choices?.length) source.buffer = choices[seed % choices.length]
@@ -149,16 +331,38 @@ export function playEffect(context, master, kit, fallback, cue, seed) {
   return source
 }
 
+function kitKey(file) {
+  const parts = (file.webkitRelativePath || file.name).replace(/\\/g, '/').split('/').filter(Boolean)
+  if (parts.length < 2 || !/\.wav$/i.test(parts.at(-1))) return null
+  const parent = parts.at(-2)
+  if (Object.hasOwn(voices, parent)) return parent
+  const grand = parts.at(-3)?.toLowerCase()
+  if (grand === 'umpire' || grand === 'fielder') {
+    const voice = `${grand}/${parent.toLowerCase()}`
+    return Object.hasOwn(voiceFallbacks, voice) ? voice : null
+  }
+  const dir = parent.toLowerCase()
+  if (dir === 'umpire' || dir === 'fielder') {
+    const stem = parts.at(-1).replace(/\.wav$/i, '').toLowerCase().replace(/_\d+$/, '')
+    const voice = `${dir}/${stem}`
+    return Object.hasOwn(voiceFallbacks, voice) ? voice : null
+  }
+  return null
+}
+
 export async function readKit(context, files) {
   const kit = new Map()
-  for (const file of Array.from(files).sort((a,b) => a.name.localeCompare(b.name))) {
-    const kind = file.webkitRelativePath.split('/').at(-2)
-    if (!Object.hasOwn(voices, kind) || !/\.wav$/i.test(file.name)) continue
+  const sorted = Array.from(files).sort((a, b) =>
+    a.name.localeCompare(b.name) || (a.webkitRelativePath ?? '').localeCompare(b.webkitRelativePath ?? ''),
+  )
+  for (const file of sorted) {
+    const kind = kitKey(file)
+    if (!kind) continue
     try {
       const sound = await context.decodeAudioData(await file.arrayBuffer())
       if (!kit.has(kind)) kit.set(kind, [])
       kit.get(kind).push(sound)
-    } catch { /* A corrupt take leaves the synthesized effect available. */ }
+    } catch { /* A corrupt take leaves the synthesized effect available, or a missing voice silent. */ }
   }
   return kit
 }

@@ -69,8 +69,9 @@ above 2× silence it. No recordings or downloads are needed.
 
 ### Field effects
 
-Choose **Sound kit** and pick the local `sfx` folder from §1.1. The browser
-decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
+Choose **Sound kit** and pick the local `sfx` folder from §1.1 (or a parent
+folder that also holds optional `umpire/` and `fielder/` voice folders). The
+browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
 `backstop`, `bounce_track` and `return` folders. It never uploads them.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
@@ -94,3 +95,30 @@ Each entry has `at` in replay seconds, optional `speed` in metres per second,
 and optionally a `point` and `surface` (grass, dirt or track) for ground hits
 or a `backstop` flag for wall hits. Each supplied array replaces inference
 for that type. A recorded `returnAt` overrides the estimated catcher return.
+
+### Umpire and fielder voices
+
+Voice clips stay outside the repository. Picking a folder that holds `umpire/`
+and `fielder/` (for example the parent `Sounds` folder alongside `sfx/`, or
+either voice folder directly) loads optional WAV takes locally in the browser
+and counts them on the **Sound kit** button alongside the `sfx` groups. Both
+`umpire/<name>.wav` (plus numbered takes like `strike_1.wav`, `strike_2.wav`
+as in §3) and `umpire/<name>/<take>.wav` subfolders work, and the same applies
+to `fielder/`. Supported names are `umpire/strike`, `umpire/strike_three`
+(falls back to `umpire/strike`), `umpire/ball` (fallback for `ball_low`,
+`ball_high`, `ball_inside`, `ball_outside` and `ball_four`),
+`umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`, `umpire/foul`,
+`fielder/i_got_it` and `fielder/take_it`. Missing or unreadable voice clips
+stay silent with no synthesized fallback.
+
+Pitch-location misses compare the ball's crossing against the fixed Three.js
+strike zone (`threejs/strike-zone.js`) and the batter's box side (`+x`
+first-base side for left-handed hitters, `-x` third-base side for
+right-handed hitters) to pick low, high, inside or outside. On a ball caught
+in the air at least 2.5 s after contact (with no prior bounce), the fielder
+making the catch calls `fielder/i_got_it` at `max(contact + 1.2, catch - 2.2)`
+seconds, and the nearest other fielder within 20 m of the catch (and not much
+further from it than the caller) answers `fielder/take_it` 0.45 s later.
+Take selection is deterministic per play seed and cue so replays pick the same
+take. Pause, mute, speeds above 2× and skips over half a second silence voices
+and avoid any burst of missed calls.
