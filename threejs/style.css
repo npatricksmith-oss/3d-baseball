@@ -1286,6 +1286,10 @@ body:has(#change-banner:not([hidden])) #manager {
   justify-self: end;
   margin-inline: 0 clamp(12px, 3vw, 44px);
 }
+body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])) {
+  justify-self: start;
+  margin-inline: clamp(12px, 3vw, 44px) 0;
+}
 #manager:has(#manager-panel:not([hidden])) #manager-line {
   display: none;
 }

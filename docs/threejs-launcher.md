@@ -116,8 +116,10 @@ count, is not saved, and never changes the league.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, fills
   open positions and makes late defensive changes for yours.
-- Press **Call time** (or **T**) to stop before the next pitch. Give your orders, then press
-  **Play ball**. A note says why when an order is not allowed.
+- Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
+  or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
+  pitch. While the ball is in play, the menu waits and opens when the play is over.
+- Give your orders, then press **Play ball**. A note says why when an order is not allowed.
 - **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to

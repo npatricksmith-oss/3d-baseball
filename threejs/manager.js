@@ -2,26 +2,31 @@
 // The simulator decides what is legal. This file sends orders and shows its answers.
 
 // How long the game waits after a pitch before the next one, in seconds. It is
-// the manager's chance to call time: longer when the next batter comes up.
+// the manager's chance to think: longer when the next batter comes up.
 export function nextWait(play) {
   const after = play.pitch?.after
   const sameBatter = after && (after.balls > 0 || after.strikes > 0) && !play.pitch.lineScore
   return sameBatter ? 0.8 : 2.4
 }
 
+// When the newest play lets the manager act, given the latest moment of it anyone has seen:
+// 'before' the pitch or throw leaves the hand, 'after' the play, or null while the ball is in play.
+export function managerMoment(play, seen) {
+  if (seen < play.ball[0][0]) return 'before'
+  return seen >= play.duration ? 'after' : null
+}
+
 // One live game. `ask` posts an action to the launcher. Every order names the
 // number of plays seen, so a repeated one can never land on another pitch.
-export function liveGame(ask, token, first) {
-  // states[i] is what the manager knows after play i.
-  const states = [first]
-  // The game opens with its first pitch already played. Nobody had thrown one before it.
-  const opening = { ...first, pitcher: { ...first.pitcher, pitches: 0, batters: 0, runs: 0 } }
+export function liveGame(ask, token, before, first) {
+  // states[i] is what the manager knows before play i, so the last one is about a play to come.
+  const states = [before, first]
   const latest = () => states.at(-1)
   let ended = false
   async function send(action, fields = {}) {
     game.busy = true
     try {
-      return await ask(action, { token, at: latest().at, ...fields })
+      return await ask(action, { token, ...fields })
     } finally {
       game.busy = false
     }
@@ -29,22 +34,33 @@ export function liveGame(ask, token, first) {
   const game = {
     busy: false,
     timeCalled: false,
+    // The menu is open before the newest pitch, which is computed but not seen yet.
+    early: false,
+    // An order took that pitch back. The next one replaces it.
+    takenBack: false,
     get over() {
       return latest().over
     },
     get state() {
-      return latest()
+      return game.early && !game.takenBack ? states.at(-2) : latest()
     },
     // What he knew before play i began, so that nothing gives the play away.
-    before: (i) => (i < 1 ? opening : states[Math.min(i, states.length) - 1]),
+    before: (i) => states[Math.min(i, states.length - 1)],
     async next() {
-      const { play, state } = await send('next')
+      const { play, state } = await send('next', { at: latest().at })
+      game.takenBack = false
       states.push(state)
       return play
     },
-    // An order between pitches: 'pitcher', 'hitter', 'runner', 'walk' or 'sign'.
+    // An order: 'pitcher', 'hitter', 'runner', 'walk' or 'sign'. A refused one changes nothing.
     async order(action, fields) {
-      states[states.length - 1] = (await send(action, fields)).state
+      const takeBack = game.early && !game.takenBack
+      const { state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) })
+      if (takeBack) {
+        states.pop()
+        game.takenBack = true
+      }
+      states[states.length - 1] = state
     },
     end() {
       if (ended) return
@@ -80,9 +96,9 @@ export function playerLine({ position, bats, bat, speed }) {
   return [position, side, bat, speed].join(' · ')
 }
 
-export function managerPanel(root, { waiting, play, stop }) {
+export function managerPanel(root, { open, play }) {
   const find = (id) => root.querySelector('#' + id)
-  const line = find('manager-line'), button = find('call-time'), panel = find('manager-panel')
+  const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
 
   function node(tag, text, className) {
@@ -97,13 +113,13 @@ export function managerPanel(root, { waiting, play, stop }) {
     el.onclick = click
     return el
   }
-  function label() {
-    button.textContent = live?.timeCalled ? 'Time after this pitch · Cancel' : 'Call time'
+  function label(soon) {
+    button.textContent = !live?.timeCalled ? 'Manager' : soon ? 'Opening the menu…' : 'Opens after this play · Cancel'
     button.hidden = !live || !panel.hidden
   }
   function close() {
     panel.hidden = true
-    if (live) live.timeCalled = false
+    if (live) live.timeCalled = live.early = false
     label()
   }
   // Send an order, then show the new state with `done`, or say why it was refused.
@@ -195,7 +211,7 @@ export function managerPanel(root, { waiting, play, stop }) {
     const status = node('p', message ?? (state.fielding ? state.stays : null) ?? '', 'manager-status')
     status.setAttribute('role', 'status')
     const [now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
-    panel.replaceChildren(node('h2', 'Time'), now, about, ...onBase(state), status, ...orders,
+    panel.replaceChildren(node('h2', 'Manager'), now, about, ...onBase(state), status, ...orders,
       action('Play ball', () => {
         close()
         play()
@@ -210,13 +226,16 @@ export function managerPanel(root, { waiting, play, stop }) {
       root.hidden = !live
       close()
     },
-    open() {
+    // Open the menu for the pitch to come, or `early` for the newest one, not thrown yet.
+    open(early) {
+      live.timeCalled = false
+      live.early = early
       panel.hidden = false
       label()
       draw()
       panel.querySelector('.primary').focus()
     },
-    // Play from anywhere else also ends the time-out.
+    // Play from anywhere else also closes the menu.
     resume() {
       if (live && !panel.hidden) close()
     },
@@ -225,13 +244,12 @@ export function managerPanel(root, { waiting, play, stop }) {
       if (!panel.hidden) {
         close()
         play()
-      } else if (waiting() && !live.busy) {
-        live.timeCalled = true
-        stop()
-        api.open()
       } else {
+        const opened = open()
+        if (opened === true) return
+        // The ball is in play: the menu opens when the play is over.
         live.timeCalled = !live.timeCalled
-        label()
+        label(opened === 'soon')
       }
     },
     // A new play is here. Say who took the mound.

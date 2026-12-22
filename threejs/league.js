@@ -227,14 +227,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.inert = tabs.inert = true
     status.textContent = 'Preparing the practice game… The first build can take a few minutes.'
     try {
-      const { recording, state, token } = await request('practice', { ...saved(), opponent, place })
+      const { recording, before, state, token } = await request('practice', { ...saved(), opponent, place })
       status.textContent = ''
       if (!dialog.open) {
         request('end', { token }).catch(() => {})
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, state))
+      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, before, state))
       if (!started) return
       watching = 'practice'
       launch.textContent = 'Back to Hub'

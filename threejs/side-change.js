@@ -68,13 +68,19 @@ function travelTime(dist, speed) {
 }
 
 // Match an outgoing actor to an incoming actor on the same club.
-// Uses playerId when present (league replays); falls back to slot matching in exhibitions.
+// Uses playerId when present (league replays); falls back to slot matching only in exhibitions.
 function matchesIncoming(outgoing, incoming) {
   if (((outgoing.id >> 8) & 1) !== ((incoming.id >> 8) & 1)) return false
-  if (outgoing.playerId != null && incoming.playerId != null) {
-    return outgoing.playerId === incoming.playerId
+  if (outgoing.playerId != null || incoming.playerId != null) {
+    return outgoing.playerId != null && outgoing.playerId === incoming.playerId
   }
   return (outgoing.id & 127) === (incoming.id & 127)
+}
+
+function throwingSideOf(actor, events, counterpart) {
+  if (actor.throwingSide != null) return actor.throwingSide
+  if (counterpart?.throwingSide != null) return counterpart.throwingSide
+  return events?.find((e) => e.actor?.id === actor.id && e.throwingSide != null)?.throwingSide ?? 1
 }
 
 // Compute the complete deterministic changeover schedule between two half-innings.
@@ -87,6 +93,8 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
   const nextBatting = battingTeamOf(nextPlay)
   const nextFielding = 1 - nextBatting
   const prevDur = prevPlay.duration ?? 0
+  const prevEvents = prevPlay.ball?.length && prevPlay.bat?.length ? review(prevPlay).events : []
+  const nextEvents = nextPlay.ball?.length && nextPlay.bat?.length ? review(nextPlay).events : []
 
   const movers = []
   const exitsByTeam = [[], []]
@@ -107,10 +115,12 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     const depart = 0.05 + (pos % 3) * 0.06
     const route = stairRoute(from, to, dugout, speed, false)
     const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+    const counterpart = (nextPlay.actors ?? []).find((a) => matchesIncoming(actor, a))
+    const side = throwingSideOf(actor, prevEvents, counterpart)
     const entry = {
       key: `exit-f-${actor.id}-${actor.playerId ?? 'x'}`,
       kind: 'exit-fielder',
-      actor,
+      actor: actor.throwingSide != null ? actor : { ...actor, throwingSide: side },
       team,
       from,
       to,
@@ -121,7 +131,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       hideBeforeDepart: false,
       stayAfterArrive: false,
       finalFacing: dugout.faceHeading,
-      gloveArm: actor.throwingSide < 0 ? 1 : 0,
+      gloveArm: side < 0 ? 1 : 0,
     }
     movers.push(entry)
     exitsByTeam[team].push(entry)
@@ -224,10 +234,11 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     const route = stairRoute(from, to, nextFieldDugout, speed, true)
     const arrive = depart + (route?.duration ?? travelTime(dist, speed))
     const finalFacing = angle(HOME.clone().sub(to))
+    const side = throwingSideOf(actor, nextEvents, matched?.actor)
     movers.push({
       key: `enter-f-${actor.id}-${actor.playerId ?? 'x'}`,
       kind: 'enter-fielder',
-      actor,
+      actor: actor.throwingSide != null ? actor : { ...actor, throwingSide: side },
       team: nextFielding,
       from,
       to,
@@ -238,7 +249,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       hideBeforeDepart: true,
       stayAfterArrive: true,
       finalFacing,
-      gloveArm: actor.throwingSide < 0 ? 1 : 0,
+      gloveArm: side < 0 ? 1 : 0,
     })
   }
 
@@ -319,7 +330,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
 
   return {
     duration,
-    umpires: umpireBreakPlan(prevPlay, nextPlay, review(prevPlay).events, movers, duration, base),
+    umpires: umpireBreakPlan(prevPlay, nextPlay, prevEvents, movers, duration, base),
     walkUpAt,
     prevBatting,
     prevFielding,

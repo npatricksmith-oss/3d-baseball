@@ -23,10 +23,19 @@ CAMERAS = {
     "birds-eye": "Birds-eye view",
 }
 MAX_BODY = 8192
+MAX_PLAY_ARCHIVE_BYTES = 2 * 1024 * 1024
 
 
 class FlagError(Exception):
     """A plain-words reason the report was refused."""
+
+
+def _is_finite(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _is_vec3(value):
+    return isinstance(value, list) and len(value) >= 3 and all(_is_finite(v) for v in value[:3])
 
 
 def _text(value, limit, name, required=False):
@@ -61,6 +70,8 @@ def clean(report):
         "camera": camera if camera in CAMERAS else "",
         "speed": speed if speed in (".25", ".5", "1", "2") else "",
     }
+    if report.get("walkBack") is True:
+        out["walk_back"] = True
     if league is not None:
         if not isinstance(league, dict):
             raise FlagError("The league details are not in the expected form.")
@@ -70,6 +81,121 @@ def clean(report):
             "teams": _text(league.get("teams"), 40, "teams"),
         }
     return out
+
+
+def clean_play_archive(raw_report, report, meta, *, commit=""):
+    """Validate optional standalone single-play archive payload. Returns None if playData is absent."""
+    if not isinstance(raw_report, dict) or raw_report.get("playData") is None:
+        return None
+    play_data = raw_report["playData"]
+    if not isinstance(play_data, dict):
+        raise FlagError("The saved play data is not in the expected form.")
+    index = play_data.get("index")
+    if type(index) is not int or index < 0:
+        raise FlagError("The saved play is missing its play number.")
+    duration = play_data.get("duration")
+    if not _is_finite(duration) or not 0 < duration <= 600:
+        raise FlagError("The saved play has an invalid duration.")
+    actors = play_data.get("actors")
+    if not isinstance(actors, list) or not actors:
+        raise FlagError("The saved play has no player tracks.")
+    for actor in actors:
+        if not isinstance(actor, dict) or not _is_finite(actor.get("id")):
+            raise FlagError("The saved play has an invalid player entry.")
+        track = actor.get("track")
+        if not isinstance(track, list) or not track:
+            raise FlagError("The saved play is missing a player track.")
+        for sample in track:
+            if not isinstance(sample, list) or len(sample) < 2 or not _is_finite(sample[0]) or not _is_vec3(sample[1]):
+                raise FlagError("The saved play has a corrupted player position.")
+    ball = play_data.get("ball")
+    if ball is not None:
+        if not isinstance(ball, list) or not ball:
+            raise FlagError("The saved play has an invalid ball track.")
+        for sample in ball:
+            if not isinstance(sample, list) or len(sample) < 2 or not _is_finite(sample[0]) or not _is_vec3(sample[1]):
+                raise FlagError("The saved play has a corrupted ball position.")
+
+    park = raw_report.get("park")
+    if not isinstance(park, dict):
+        raise FlagError("The saved play is missing its ballpark details.")
+    kits = raw_report.get("kits")
+    if kits is not None and not isinstance(kits, list):
+        raise FlagError("The saved play uniforms are not in the expected form.")
+    seed_raw = raw_report.get("seed")
+    if seed_raw is None:
+        seed = str(meta.get("seed") or "")
+    elif isinstance(seed_raw, str):
+        seed = seed_raw.strip()
+    else:
+        raise FlagError("The saved play seed must be text.")
+    if not seed or not seed.isascii() or not seed.isdigit() or len(seed) > 20 or int(seed) >= 2**64:
+        raise FlagError("The saved play seed is invalid.")
+    seed = str(int(seed))
+
+    game_commit = _text(raw_report.get("gameCommit") if raw_report.get("gameCommit") is not None else commit,
+                        64, "game version")
+    league = report.get("league")
+    matchup_raw = raw_report.get("matchup")
+    matchup = _text(matchup_raw if matchup_raw is not None else (league["teams"] if league else ""),
+                    120, "matchup")
+    day_raw = raw_report.get("day") if raw_report.get("day") is not None else (league["day"] if league else None)
+    if day_raw is not None and (type(day_raw) is not int or day_raw < 0):
+        raise FlagError("The saved play day must be a whole number.")
+    players = raw_report.get("players")
+    if players is not None and not isinstance(players, (list, dict)):
+        raise FlagError("The saved play players are not in the expected form.")
+    substitutions = raw_report.get("substitutions")
+    if substitutions is not None and not isinstance(substitutions, list):
+        raise FlagError("The saved play substitutions are not in the expected form.")
+
+    walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
+    archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
+
+    replay = {"seed": seed, "park": park, "plays": [play_data]}
+    if kits is not None:
+        replay["kits"] = kits
+    if day_raw is not None:
+        replay["day"] = day_raw
+    if matchup:
+        replay["matchup"] = matchup
+    if players is not None:
+        replay["players"] = players
+    if substitutions is not None:
+        replay["substitutions"] = substitutions
+    if game_commit:
+        replay["game_commit"] = game_commit
+    try:
+        raw_bytes = (json.dumps(replay, allow_nan=False) + "\n").encode("utf-8")
+    except (TypeError, ValueError) as error:
+        raise FlagError("The saved play data contains invalid values.") from error
+    if len(raw_bytes) > MAX_PLAY_ARCHIVE_BYTES:
+        raise FlagError("The saved play data is too large to save.")
+
+    archive_meta = {
+        "single_play": True,
+        "seed": seed,
+        "game_commit": game_commit,
+        "play": report["play"],
+        "play_label": report["play_label"],
+        "time": report["time"],
+        "camera": report["camera"],
+        "speed": report["speed"],
+        "walk_back": walk_back,
+        "note": report["note"],
+        "archive_link": archive_link,
+    }
+    if matchup:
+        archive_meta["matchup"] = matchup
+    if day_raw is not None:
+        archive_meta["day"] = day_raw
+    if league is not None:
+        archive_meta["league"] = league
+    if players is not None:
+        archive_meta["players"] = players
+    if substitutions is not None:
+        archive_meta["substitutions"] = substitutions
+    return {"replay": replay, "bytes": raw_bytes, "meta": archive_meta}
 
 
 def _quote(note):

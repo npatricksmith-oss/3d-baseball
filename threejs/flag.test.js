@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flagLink, isFlagSubmitShortcut, parseFlagLink } from './flag.js'
+import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink } from './flag.js'
 
 test('a flag link opens the same play, moment and camera', () => {
   const link = flagLink({ play: 40, t: 2.3456, camera: 'game' })
@@ -21,4 +21,64 @@ test('Ctrl+Enter and Cmd+Enter submit the flag dialog', () => {
   assert.equal(isFlagSubmitShortcut({ key: 'Enter', ctrlKey: true, altKey: true }), false)
   assert.equal(isFlagSubmitShortcut({ key: 'Enter', ctrlKey: true, repeat: true }), false)
   assert.equal(isFlagSubmitShortcut({ key: 'f', ctrlKey: true }), false)
+})
+
+test('flagPayload keeps legacy callers compatible and forwards optional single-play fields (#210)', () => {
+  const legacy = flagPayload(
+    { play: 3, label: 'Inning 1 · Pitch 4', t: 1.25, camera: 'broadcast', speed: '1' },
+    'Check the throw',
+    undefined,
+  )
+  assert.deepEqual(legacy, {
+    play: 3,
+    label: 'Inning 1 · Pitch 4',
+    t: 1.25,
+    time: 1.25,
+    camera: 'broadcast',
+    speed: '1',
+    note: 'Check the throw',
+  })
+  assert.equal('walkBack' in legacy, false)
+  assert.equal('picture' in legacy, false)
+
+  const playData = { index: 12, duration: 4.5, actors: [{ id: 1, track: [[0, [0, 0, 0]]] }], ball: [[0, [0, 0, 1]]] }
+  const full = flagPayload(
+    {
+      play: 11,
+      label: 'Inning 3 · Pitch 12',
+      t: 6.125,
+      camera: 'action',
+      speed: '.5',
+      league: { day: 14, teams: 'BOS @ NYC' },
+      seed: '999',
+      gameCommit: 'deadbeef01',
+      matchup: 'BOS @ NYC',
+      day: 14,
+      players: [{ id: 1, name: 'Diaz' }],
+      substitutions: [{ play: 8, out: 10, in: 22 }],
+      park: { base: 27.432 },
+      kits: [{ cap: '#112233' }],
+      playData,
+    },
+    'Walk-back pause check',
+    'data:image/jpeg;base64,AAAA',
+  )
+  assert.equal(full.time, 6.125)
+  assert.equal(full.walkBack, true)
+  assert.equal(full.seed, '999')
+  assert.equal(full.gameCommit, 'deadbeef01')
+  assert.equal(full.matchup, 'BOS @ NYC')
+  assert.equal(full.day, 14)
+  assert.deepEqual(full.substitutions, [{ play: 8, out: 10, in: 22 }])
+  assert.deepEqual(full.playData, playData)
+  assert.deepEqual(full.kits, [{ cap: '#112233' }])
+  assert.equal(full.picture, 'data:image/jpeg;base64,AAAA')
+
+  const prePitch = flagPayload(
+    { play: 11, label: 'Inning 3', t: -0.75, camera: 'broadcast', speed: '1', playData },
+    'Delivery start',
+    undefined,
+  )
+  assert.equal(prePitch.time, -0.75)
+  assert.equal('walkBack' in prePitch, false)
 })
