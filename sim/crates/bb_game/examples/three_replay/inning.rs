@@ -83,7 +83,23 @@ fn record(
     if game.st.half.batting() != side || game.finished() {
         play["pitch"]["lineScore"] = line_score(game, inning, side)?;
     }
+    if game.st.half.batting() != side && !game.finished() {
+        play["pitch"]["dueUp"] = due_up(game);
+    }
     Ok(play)
+}
+
+/// The next three hitters of the club about to bat, from its batting order as the half ends.
+/// A live game has only one pitch of the next half, so the viewer cannot read them from the plays.
+fn due_up(game: &Game) -> Value {
+    let side = game.st.half.batting();
+    (0..3)
+        .map(|k| {
+            let slot = (game.st.next_up[side] + k) % 9;
+            let player = game.rosters.player(game.st.lineup[side][slot]).unwrap();
+            json!({"order": slot + 1, "name": player.full_name()})
+        })
+        .collect()
 }
 
 /// The line score as the sim's box score reads it from the event log so far: runs by inning

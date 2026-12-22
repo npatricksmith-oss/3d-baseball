@@ -39,6 +39,27 @@ test('due up lists the next three hitters by their places in the batting order',
   assert.ok(starts.size > 1, 'every half began with the same place in the order')
 })
 
+test('a live game, which has only the next pitch, still lists three hitters', () => {
+  for (const i of breaks) {
+    const { hitters } = dueUp(plays.slice(0, i + 2), i)
+    assert.equal(hitters.length, 3)
+    assert.equal(hitters[0].name, plays[i + 1].pitch.batter)
+    hitters.forEach((h, k) => assert.equal(h.order, ((hitters[0].order - 1 + k) % 9) + 1))
+    assert.deepEqual(hitters.slice(1), plays[i].pitch.dueUp.slice(1))
+    // The hitter who is up may be a pinch hitter. His own name goes in place of the scheduled one.
+    const pinch = { ...plays[i + 1], pitch: { ...plays[i + 1].pitch, batter: 'Pinch Hitter' } }
+    const names = dueUp([...plays.slice(0, i + 1), pinch], i).hitters.map((h) => h.name)
+    assert.deepEqual(names, ['Pinch Hitter', ...hitters.slice(1).map((h) => h.name)])
+  }
+})
+
+test('a recording from before the batting order was kept lists the hitters it knows', () => {
+  const [i] = breaks
+  const old = plays.slice(0, i + 2)
+  old[i] = { ...old[i], pitch: { ...old[i].pitch, dueUp: undefined } }
+  assert.deepEqual(dueUp(old, i).hitters.map((h) => h.name), [plays[i + 1].pitch.batter])
+})
+
 test('the time of day counts the plays and the gaps between them, and only from the first pitch', () => {
   assert.equal(timeOfDay(0, 11 * 60 + 5), '11:05 AM')
   assert.equal(timeOfDay(59, 13 * 60 + 5), '1:05 PM')
