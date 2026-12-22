@@ -463,6 +463,32 @@ stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
 
+Over his last steps a fielder turns his chest to where the ball came from,
+steps across to get behind it and bends his knees. The rules for how he
+takes it are at the top of `catch-form.js`, for a player of average size:
+
+| Catch | When |
+| --- | --- |
+| Two hands (the default) | Crossing or drifting back at 4 m/s or less, with the ball within 22 cm of the middle of his chest after his last step across, and no more than 2 m up. |
+| One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
+| Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
+| Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
+
+His glove fingers point up from 0.95 m and down below it. The step across is
+at most 55 cm. A man still crossing at speed, or reaching wide, stays turned
+at most 50° from the ball and looks back at it.
+
+At any base a man taking a throw more than 25 cm off the bag keeps his
+throwing-side foot on it and steps at the throw with the other. His glove
+arm is straight once the throw is about 1.1 m out. For a throw above the
+shoulders he stays taller over a shorter step. When the ball comes in over
+the bag he sets the free foot back under himself instead. At first that is
+on the infield side, clear of the hitter's lane. He comes off the bag only
+when the recorded play moves him off it. The recorded play also decides
+where he stands and how fast he arrives, so a fielder who runs through a
+grounder in the replay still runs through it here.
+
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.
 On 7, the fly comes in at chest level in the replay. The outfielder
