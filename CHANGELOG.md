@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #559 · The outfield scoreboard follows the action and stays in sync when you rewind.
 - 2026-12-22 · #563 · The physics notes explain which measurements support how balls bounce and roll on turf and dirt.
 - 2026-12-22 · #557 · League games show the home club’s field and skyline when you switch parks.
 - 2026-12-22 · #555 · The raised mound, field textures and shading give the diamond and players more depth in wide shots.
