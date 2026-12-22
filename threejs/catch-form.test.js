@@ -146,3 +146,21 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
   assert.ok(bagOffset(found[0].event.bag.clone(), found[0].base).length() < 1e-6)
   t.diagnostic(`${found.length} stretches, ${far} at full reach`)
 })
+
+test('a replay saved without throwing hands still draws every man at a bag', () => {
+  const { park, plays } = wholeGame(5)
+  let near = 0
+  for (const saved of plays) {
+    const play = { ...saved, actors: saved.actors.map(({ throwingSide, ...actor }) => actor) }
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const event of events) {
+      if (!event.bag || event.throwingSide != null) continue
+      if (event.base === 1 && event.stretchDistance > 0.25 && event.stretchDistance < 1.1) near++
+      const pose = playerPose(play, event.actor, event.at, timing.contact, events, park.base)
+      const joints = [pose.pelvis, pose.neck, ...pose.legs.map((leg) => leg.ankle), ...pose.arms.map((arm) => arm.hand)]
+      assert.ok(joints.every((p) => Number.isFinite(p.x + p.y + p.z)), `play ${play.index}`)
+    }
+  }
+  assert.ok(near, 'no throws near first')
+})

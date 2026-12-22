@@ -119,7 +119,7 @@ export function receivingStance(event) {
   // to it, take the free foot to the infield side and leave him the lane.
   const infield = stepThrough && event.base === 1 ? new V(-1, 1, 0).normalize() : null
   if (infield) {
-    const land = point(bag, stepHeading, -event.throwingSide * 0.174, strideLength, 0).add(under).sub(bag)
+    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
     under.addScaledVector(infield, short * Math.max(0, 0.5 - land.dot(infield)))
   }
   // After a force the back foot still comes well clear of the bag.
