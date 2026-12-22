@@ -3,7 +3,29 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
-import { battingLines, clubGame, discoverLeagues, divisions, gameLabels, matchesResult, uniformsFor } from './league.js'
+import {
+  awardRows,
+  battingLines,
+  championRows,
+  clubDivision,
+  clubGame,
+  discoverLeagues,
+  divisions,
+  filterNews,
+  formatSignedRuns,
+  formatStatValue,
+  formatTradePlayers,
+  formatWhen,
+  gameLabels,
+  hallRows,
+  leaderRows,
+  matchesResult,
+  newsKindLabel,
+  newsOptions,
+  recordRows,
+  transactionRows,
+  uniformsFor,
+} from './league.js'
 import { cardRows } from './linescore.js'
 import { clubText } from './scoreboard.js'
 
@@ -115,4 +137,130 @@ test('a league game labels its line score with the nicknames the league sends', 
   const lineScore = { runs: [[1], []], total: [1, 0], hits: [2, 0], errors: [0, 0], final: false }
   const { rows } = cardRows({ pitch: { lineScore } }, labels.names)
   assert.deepEqual(rows.map((row) => row.code), ['Anchors', 'Bells'])
+})
+
+test('news filters cleanly by all, league, division, and club without colliding on division names', () => {
+  const clubs = [
+    { id: 0, name: 'Boston Lanterns', code: 'BOS', league: 'Liberty League', division: 'East' },
+    { id: 1, name: 'Philadelphia Bellringers', code: 'PHI', league: 'Frontier League', division: 'East' },
+    { id: 2, name: 'Chicago Smokestacks', code: 'CHS', league: 'Liberty League', division: 'Central' },
+  ]
+  const news = [
+    {
+      kind: 'trade',
+      text: 'Interleague trade',
+      clubIds: [0, 1],
+      divisions: ['Liberty League · East', 'Frontier League · East'],
+      leagues: ['Liberty League', 'Frontier League'],
+    },
+    {
+      kind: 'award',
+      text: 'Central MVP',
+      clubIds: [2],
+      divisions: ['Liberty League · Central'],
+      leagues: ['Liberty League'],
+    },
+    {
+      kind: 'hall',
+      text: 'League-wide Hall induction',
+      clubIds: [],
+      divisions: [],
+      leagues: [],
+    },
+  ]
+  const withClub = { clubs, myClub: 0 }
+  const noClub = { clubs, myClub: null }
+
+  assert.equal(clubDivision(clubs[0]), 'Liberty League · East')
+  assert.deepEqual(newsOptions(noClub), {
+    leagues: ['Frontier League', 'Liberty League'],
+    divisions: ['Frontier League · East', 'Liberty League · Central', 'Liberty League · East'],
+    clubs: [
+      { id: 0, name: 'Boston Lanterns', league: 'Liberty League', division: 'Liberty League · East' },
+      { id: 2, name: 'Chicago Smokestacks', league: 'Liberty League', division: 'Liberty League · Central' },
+      { id: 1, name: 'Philadelphia Bellringers', league: 'Frontier League', division: 'Frontier League · East' },
+    ],
+  })
+
+  assert.deepEqual(filterNews(news, { scope: 'all' }, noClub), news)
+  assert.deepEqual(filterNews(news, { scope: 'club' }, withClub), [news[0]])
+  assert.deepEqual(filterNews(news, { scope: 'club', clubId: 2 }, noClub), [news[1]])
+  assert.deepEqual(filterNews(news, { scope: 'club' }, noClub), [])
+
+  assert.deepEqual(filterNews(news, { scope: 'division' }, withClub), [news[0]])
+  assert.deepEqual(filterNews(news, { scope: 'division', division: 'Frontier League · East' }, noClub), [news[0]])
+  assert.deepEqual(filterNews(news, { scope: 'division' }, noClub), [])
+
+  assert.deepEqual(filterNews(news, { scope: 'league' }, withClub), [news[0], news[1]])
+  assert.deepEqual(filterNews(news, { scope: 'league', league: 'Frontier League' }, noClub), [news[0]])
+  assert.deepEqual(filterNews(news, { scope: 'league' }, noClub), [])
+  assert.deepEqual(filterNews(undefined, { scope: 'all' }, noClub), [])
+})
+
+test('history and news row helpers handle empty values, preseason trades, and signed runs', () => {
+  assert.equal(formatWhen(1, null), 'Season 1')
+  assert.equal(formatWhen(1, 0), 'Season 1 · Preseason')
+  assert.equal(formatWhen(2, 14), 'Season 2 · Day 14')
+  assert.equal(newsKindLabel('hall'), 'Hall of Fame')
+  assert.equal(formatStatValue(0.3124, 3), '.312')
+  assert.equal(formatStatValue(1, 3), '1.000')
+  assert.equal(formatStatValue(2.749, 2), '2.75')
+  assert.equal(formatStatValue(null, 0), '—')
+  assert.equal(formatSignedRuns(12.34), '+12.3')
+  assert.equal(formatSignedRuns(-0.04), '0.0')
+  assert.equal(formatSignedRuns(-4.2), '-4.2')
+  assert.equal(formatSignedRuns(NaN), '—')
+  assert.equal(formatTradePlayers([{ name: 'A' }, { name: 'B' }]), 'A, B')
+  assert.equal(formatTradePlayers([]), '—')
+
+  const view = {
+    myClub: 0,
+    clubs: [
+      { id: 0, code: 'BOS', name: 'Boston Lanterns' },
+      { id: 1, code: 'PHI', name: 'Philadelphia Bellringers' },
+    ],
+    transactions: [
+      {
+        season: 2,
+        day: 0,
+        clubA: 0,
+        clubB: 1,
+        clubAName: 'Boston Lanterns',
+        clubBName: 'Philadelphia Bellringers',
+        aGives: [{ id: 10, name: 'Player One' }],
+        bGives: [{ id: 11, name: 'Player Two' }],
+        cut: [{ club: 0, clubName: 'Boston Lanterns', id: 12, name: 'Player Cut' }],
+        signed: [{ club: 1, clubName: 'Philadelphia Bellringers', id: 13, name: 'Player Signed' }],
+      },
+    ],
+  }
+  assert.deepEqual(transactionRows(view), [
+    {
+      mine: true,
+      values: [
+        'Season 2 · Preseason',
+        'Boston Lanterns ↔ Philadelphia Bellringers',
+        'BOS sends Player One for Player Two',
+        'Cut: Player Cut (BOS); Signed: Player Signed (PHI)',
+      ],
+    },
+  ])
+  assert.deepEqual(championRows([{ season: 1, clubId: 0, club: 'Boston Lanterns', w: 95, l: 67, games: 162 }], 0), [
+    { mine: true, values: ['Season 1', 'Boston Lanterns', '95–67', 162] },
+  ])
+  assert.deepEqual(championRows([{ season: 1, clubId: null, club: null, w: null, l: null, games: 0 }], 0), [
+    { mine: false, values: ['Season 1', 'None', '—', 0] },
+  ])
+  assert.deepEqual(awardRows([{ season: 1, league: 'Liberty League', title: 'Most Valuable Player', player: 'P', clubId: 1, club: 'PHI', score: 4.5 }], 0), [
+    { mine: false, values: [1, 'Liberty League', 'Most Valuable Player', 'P', 'PHI', '+4.5'] },
+  ])
+  assert.deepEqual(recordRows([{ title: 'career home runs', scope: 'career', player: 'Slugger', season: null, value: 42, digits: 0 }]), [
+    { values: ['career home runs', 'Career', 'Slugger', '—', '42'] },
+  ])
+  assert.deepEqual(leaderRows([{ title: 'batting average', player: 'Hitter', team: 'BOS', value: 0.345, digits: 3 }]), [
+    { values: ['batting average', 'Hitter', 'BOS', '.345'] },
+  ])
+  assert.deepEqual(hallRows([{ player: 'Legend', position: 'SS', inducted: 9, seasons: 12, lastClubId: 0, lastClub: 'Boston Lanterns', score: 51.2 }], 0), [
+    { mine: true, values: ['Legend', 'SS', 9, 12, 'Boston Lanterns', '+51.2'] },
+  ])
 })
