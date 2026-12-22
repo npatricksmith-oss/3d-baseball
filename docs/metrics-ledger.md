@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-22, mound and surface layout (#560, `25971e8f`).** Runs per team-game 3.53 [3.49], K 19.1% [19.3%], BB 11.9% [12.0%], HR/PA 2.39% [2.30%], reached on BIP 27.7% [27.3%]. No rules warnings. The second set is 0.01 below the B3.1 floor. See §3.
+
 *2026-12-20, momentum-building runner acceleration (PR #443, `agy/batter-exit-and-runner-accel`, on `d4d6844`). Runs per team-game 3.54 → 3.61 [3.42 → 3.56], K 19.0% → 19.1% [19.5% → 19.2%], BB 11.9% → 12.0% [12.0% → 12.0%], HR/PA 2.44% → 2.47% [2.33% → 2.32%], reached on BIP 28.2% → 27.8% [28.0% → 27.6%], SB/CS 407/88 → 393/107 [393/96 → 372/85], pickoff outs 13 → 12 [14 → 14]. Zero rules warnings in either 300-game set. See §3.*
 
 *2026-12-20, #84 with #91 integrated (`1423f550`). Reference runs per team-game 3.53 [3.39], K 19.1% [19.5%], BB 11.9% [12.0%], HR/PA 2.45% [2.30%], reached on BIP 28.8% [28.4%]. No warnings in either set. See §3 for both comparisons.*
@@ -305,6 +307,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-22 (#175, #176, PR #560)
+
+The raised mound changes contact time and direction, while the drawn skin and warning track change which friction and restitution apply. Both 300-game sets ran on the [starting build](https://github.com/npatricksmith-oss/3d-baseball/actions/runs/51056648228) and [terrain build](https://github.com/npatricksmith-oss/3d-baseball/actions/runs/51058999479), `513be89d` → `25971e8f`. Zero rules warnings on all four runs.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.61 → 3.53 | 3.56 → 3.49 |
+| K% | 19.1 → 19.1 | 19.2 → 19.3 |
+| BB% | 12.0 → 11.9 | 12.0 → 12.0 |
+| HR/PA % | 2.47 → 2.39 | 2.32 → 2.30 |
+| Reached on BIP % | 27.8 → 27.7 | 27.6 → 27.3 |
+| GB hit rate | .235 → .234 | .225 → .224 |
+| LD hit rate | .619 → .610 | .618 → .621 |
+| FB hit rate | .063 → .068 | .076 → .072 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| PA/team-game | 38.4 → 38.2 | 37.7 → 37.5 |
+| Pitches/game | 285 → 283 | 278 → 277 |
+| Fouls/game | 29.5 → 29.5 | 28.8 → 28.8 |
+
+Both sets have slightly fewer reaches and homers. Changed plays alter subsequent matchups, including walks and strikeouts. The relative contribution of each surface to scoring is not explained by these totals. The second set falls just below B3.1, and the low fly-ball hit rate predates this change. Keep the geometric correction separate from scoring calibration.
 
 ### 2026-12-20 (momentum-building runner acceleration & batter exit transition, PR #443)
 
