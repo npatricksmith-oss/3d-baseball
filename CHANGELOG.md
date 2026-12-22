@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #568 · Night games have deeper shadows on the field and city lights beyond the stands.
 - 2026-12-22 · #566 · Night games show a brighter playing field against darker surroundings.
 - 2026-12-22 · #561 · Boundary checks cover throws into the seats and balls that bounce over the outfield fence.
 - 2026-12-22 · #564 · Outfielders leave room between their cleats when turning to throw after a catch.
