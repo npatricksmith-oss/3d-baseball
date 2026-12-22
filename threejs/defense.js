@@ -297,9 +297,10 @@ function afterMiss(event, events) {
 
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
-// and carries the arms round with it. The shoes go straight across,
-// so a foot planted in both stays planted.
-function handOver(from, to, u, way) {
+// and carries the arms round with it. The feet step across one after the
+// other, so a foot planted in both stays planted.
+function handOver(from, to, k, way) {
+  const u = ease(k, 0, 1)
   const turned = (a, b) => lerp(a, a + turn(way, b - a, 1), u)
   const pose = { ...to, pelvis: from.pelvis.clone().lerp(to.pelvis, u), hips: turned(from.hips, to.hips) }
   pose.chest = pose.hips + lerp(from.chest - from.hips, turn(0, to.chest - to.hips, 1), u)
@@ -334,8 +335,12 @@ function handOver(from, to, u, way) {
   pose.legs = to.legs.map((b, i) => {
     const a = from.legs[i]
     const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe), hip: mix(a.hip, b.hip) }
-    leg.ankle = a.ankle.clone().lerp(b.ankle, u)
-    if (a.print && b.print) leg.print = a.print.clone().lerp(b.print, u)
+    const step = i === to.gloveArm ? ease(k, 0, 0.55) : ease(k, 0.45, 1)
+    const gap = Math.hypot(a.ankle.x - b.ankle.x, a.ankle.y - b.ankle.y)
+    leg.ankle = a.ankle.clone().lerp(b.ankle, step)
+    const lift = Math.sin(Math.PI * step) * ease(gap, 0.03, 0.2)
+    leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
+    if (a.print && b.print) leg.print = a.print.clone().lerp(b.print, step)
     leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
     return leg
   })
@@ -358,7 +363,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   const to = playPose(play, actor, t, contact, change.next, base)
   if (t >= change.end) return to
   const [a, b] = [event, change.next].map((e) => playPose(play, actor, change.start, contact, e, base).hips)
-  return handOver(playPose(play, actor, t, contact, event, base), to, ease(t, change.start, change.end), turn(0, b - a, 1))
+  return handOver(playPose(play, actor, t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
 }
 
 // His body on one defensive play, or on none.

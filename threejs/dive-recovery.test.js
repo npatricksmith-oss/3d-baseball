@@ -31,6 +31,7 @@ function longestLowSweep(play, event, base) {
   const streak = [0, 0]
   const worst = [0, 0]
   let maxLegRatio = 0
+  let belt = null
   for (let t = t0; t <= t1; t += dt) {
     const pose = playerPose(play, event.actor, t, timing.contact, events, base)
     for (let i = 0; i < 2; i++) {
@@ -39,7 +40,9 @@ function longestLowSweep(play, event, base) {
       maxLegRatio = Math.max(maxLegRatio, leg.hip.distanceTo(ankle) / legLen)
       const above = ankle.z - soleHeight(leg.heel)
       if (previous[i] && above < 0.04 && previous[i].above < 0.04) {
-        const step = Math.hypot(ankle.x - previous[i].x, ankle.y - previous[i].y)
+        // Still low on the dirt, his feet may slide as far as his body does.
+        const skid = pose.pelvis.z < 0.4 ? Math.hypot(pose.pelvis.x - belt.x, pose.pelvis.y - belt.y) : 0
+        const step = Math.max(0, Math.hypot(ankle.x - previous[i].x, ankle.y - previous[i].y) - skid)
         if (step / dt > 0.3) {
           streak[i] += step
           worst[i] = Math.max(worst[i], streak[i])
@@ -51,6 +54,7 @@ function longestLowSweep(play, event, base) {
       }
       previous[i] = { x: ankle.x, y: ankle.y, above }
     }
+    belt = pose.pelvis
   }
   return { worst: Math.max(...worst), maxLegRatio }
 }

@@ -488,8 +488,8 @@ tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
 chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
 In the current reel on **play 9, Mendoza**, the third baseman fields low at
-1.964 s and throws directly to first at 3.097 s. The first baseman receives
-at 4.414 s. For a double play through second, try seed 97, play 27.
+1.964 s and throws directly to first at 3.081 s. The first baseman receives
+at 4.314 s. For a double play through second, try seed 97, play 27.
 Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
 For an underhand feed, try seed 48, play 3. The first baseman turns
 on the run and follows through palm up as the pitcher covers first.

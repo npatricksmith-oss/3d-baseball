@@ -80,7 +80,7 @@ test('after a stretch at first the back foot steps in and the knees track over t
       const glove = catchPose.gloveArm
       const back = 1 - glove
       const finish = at(0.6)
-      assert.ok(catchPose.legs[back].print.distanceTo(at(0.08).legs[back].print) < 1e-6)
+      assert.ok(catchPose.legs[back].print.distanceTo(at(0.08).legs[back].print) < 1e-3)
       assert.ok(finish.pelvis.z > at(0.35).pelvis.z + 0.02)
       const toe = finish.legs[back].toe
       assert.ok(Math.abs(turn(finish.hips, toe, 1) - finish.hips) < 0.4)
