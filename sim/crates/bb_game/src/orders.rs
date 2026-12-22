@@ -365,10 +365,10 @@ impl Game {
     }
 
     pub fn order_sign(&mut self, side: usize, sign: StealSign) -> Result<(), &'static str> {
-        if sign == StealSign::Steal {
-            if let Some(why) = self.cannot_steal(side) {
-                return Err(why);
-            }
+        if sign == StealSign::Steal
+            && let Some(why) = self.cannot_steal(side)
+        {
+            return Err(why);
         }
         self.signs[side] = sign;
         Ok(())
@@ -383,19 +383,18 @@ impl Game {
             // Every runner on first or second goes. With both on it is a double steal.
             StealSign::Steal if mask & 4 == 0 => {
                 *delay = false;
-                for k in [1, 2] {
+                for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
                     if mask & (1 << (k - 1)) != 0 {
-                        going[k] = OnThePitch::Go;
+                        *go = OnThePitch::Go;
                     }
                 }
             }
             StealSign::Steal => {}
             StealSign::Hold => {
                 *delay = false;
-                for k in 1..=3 {
+                for (k, go) in going.iter_mut().enumerate().skip(1) {
                     let forced = st.bases[..k].iter().all(Option::is_some);
-                    going[k] =
-                        bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
+                    *go = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
                 }
             }
         }
@@ -580,7 +579,6 @@ mod tests {
                 .find(|p| p.who.player_id == id)
                 .unwrap()
                 .lines[0]
-                .clone()
         };
         assert_eq!(line(reliever).ibb, 3);
         let b = bb_stats::box_score(&r.log).unwrap();
@@ -602,8 +600,8 @@ mod tests {
         let mut g = game_when(0, ready);
         g.order_sign(0, StealSign::Steal).unwrap();
         let going = g.plan().going;
-        for k in 1..=2 {
-            assert_eq!(going[k] == OnThePitch::Go, g.st.bases[k - 1].is_some());
+        for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
+            assert_eq!(*go == OnThePitch::Go, runner.is_some());
         }
         g.order_sign(0, StealSign::Hold).unwrap();
         assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));

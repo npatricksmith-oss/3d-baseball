@@ -507,7 +507,12 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
             }
         }
         // Nobody throws on an intentional walk, but it is still the pitcher's.
-        if p.pitcher.is_none() && events.iter().filter_map(|e| e.body_as_plate_appearance_ended()).any(|e| e.result() == ev::PaResult::IntentionalWalk) {
+        if p.pitcher.is_none()
+            && events
+                .iter()
+                .filter_map(|e| e.body_as_plate_appearance_ended())
+                .any(|e| e.result() == ev::PaResult::IntentionalWalk)
+        {
             p.pitcher = Some(((1 - r.side as u16) << 8) | 0x81);
         }
         // The side in the field for this record, and its pitcher. (The first record of a game

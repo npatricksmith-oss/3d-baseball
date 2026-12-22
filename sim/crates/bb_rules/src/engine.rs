@@ -518,13 +518,17 @@ pub fn pickoff(st: &mut RulesState, runner: AgentId, base: Base, touch: f64, tag
 /// appearance at any count, so it counts for the three-batter minimum.
 pub fn intentional_walk(st: &mut RulesState) -> Vec<Event> {
     if st.status != Status::InProgress || st.play != PlayState::Dead {
-        return vec![Event::RulesWarning { code: "invalid_intentional_walk" }];
+        return vec![Event::RulesWarning {
+            code: "invalid_intentional_walk",
+        }];
     }
     let fielding = 1 - st.half.batting();
     let mut ev = Vec::new();
     award_first(st, AdvanceCause::Walk, &mut ev);
     end_pa(st, PaResult::IntentionalWalk, &mut ev);
-    if let Some(l) = st.lineups.as_mut() { l.observe(fielding, false, &ev); }
+    if let Some(l) = st.lineups.as_mut() {
+        l.observe(fielding, false, &ev);
+    }
     ev
 }
 

@@ -1132,8 +1132,16 @@ impl Game {
         let throws = self.res.pickoffs.iter()
             .filter(|p| p.before_pitch < plays || (include_trailing_throws && p.before_pitch == plays))
             .count();
-        let walks = self.walks.iter().filter(|&&p| p < plays || (include_trailing_throws && p == plays)).count();
-        self.writer.snapshot(plays as usize + throws + walks, s[0].min(255) as u8, s[1].min(255) as u8)
+        let walks = self
+            .walks
+            .iter()
+            .filter(|&&p| p < plays || (include_trailing_throws && p == plays))
+            .count();
+        self.writer.snapshot(
+            plays as usize + throws + walks,
+            s[0].min(255) as u8,
+            s[1].min(255) as u8,
+        )
     }
 
     /// Close the log and tally the result from the rules events (PLAN §4.3).
