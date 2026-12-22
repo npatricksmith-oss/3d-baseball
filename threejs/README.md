@@ -97,7 +97,9 @@ between a top and a bottom arrow, the count, the bases, two outs and the
 pitcher's pitch count. Red marks the live half inning, the outs and the
 occupied bases. A white dot follows a runner once he leaves his base. The
 pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
-shows a dash in a recording that starts partway through a game. The matchup, the last
+shows a dash in a recording that starts partway through a game. The box keeps
+one size whatever the clubs are called: a name too long for its cell is set
+smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
 play and the weather are in the line under the picture. The pitch speed is
 beside the named moments, or in that line on a narrow screen.
 

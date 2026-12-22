@@ -39,13 +39,15 @@ export function worldToDiamond(x, y, baseDist = 27.432) {
   return { x: sx, y: sy }
 }
 
-function trackCrossesHome(track, baseDist) {
+// Whether a runner comes home on this track and, by time t, is already past
+// first base. A home run hitter is as near the plate when he starts as when he scores.
+function comingHome(track, t, baseDist) {
   if (!track || track.length < 2) return false
   const d = baseDist / Math.SQRT2
-  let rounded = false
-  for (const [, pos] of track) {
-    if (pos[1] > d * 0.9) rounded = true
-    if (rounded && Math.hypot(pos[0], pos[1]) < 3) return true
+  let rounded = Infinity
+  for (const [at, pos] of track) {
+    if (pos[1] > d * 0.9) rounded = Math.min(rounded, at)
+    if (rounded < Infinity && Math.hypot(pos[0], pos[1]) < 3) return t >= rounded
   }
   return false
 }
@@ -88,7 +90,7 @@ export function runnerDots(play, t = 0, done = false, baseDist = 27.432) {
     const pt = worldToDiamond(position.x, position.y, baseDist)
     let status = 'active'
     if (!isFoul && !afterSet.has(actor.id)) {
-      const scored = trackCrossesHome(actor.track, baseDist)
+      const scored = comingHome(actor.track, t, baseDist)
       if (scored && distFromHome < 3.5 && position.y < baseDist * 0.5) {
         status = 'scored'
       } else if (t >= (actor.track.at(-1)[0] ?? 0) - 0.15) {
@@ -270,6 +272,22 @@ export function clubText(color) {
   return (299 * r + 587 * g + 114 * b) / 1000 > 150 ? '#111111' : '#ffffff'
 }
 
+// Names keep one size unless one is too long for its cell. Then both shrink
+// together, so the box itself never grows. Returns the share of full size.
+export function nameFit(room, widths) {
+  return Math.min(1, ...widths.filter((w) => w > 0).map((w) => room / w))
+}
+
+function fitNames(board) {
+  const cells = [...(board.querySelectorAll?.('.team-code') ?? [])]
+  if (!cells.length) return
+  board.style.setProperty('--fit', 1)
+  const { paddingLeft, paddingRight } = getComputedStyle(cells[0])
+  const room = cells[0].clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+  if (room > 0)
+    board.style.setProperty('--fit', nameFit(room, cells.map((el) => el.firstElementChild.getBoundingClientRect().width)))
+}
+
 // `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
 export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors } = {}) {
@@ -304,6 +322,10 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     inner.textContent = text
     el.classList.toggle('wide', text.length > 1)
   }
+  sides.forEach((side, k) => cell(`.bug-team.${side} .team-code`, [away, home][k]))
+  fitNames(board)
+  // Measure again once the lettering has loaded.
+  globalThis.document?.fonts?.load("700 16px 'Score Box'").then(() => fitNames(board), () => {})
   let previous
   return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
@@ -324,7 +346,6 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     // The whole score in words, for screen readers.
     put('.bug-sr-score', `${final ? 'Final' : `${top ? '▲' : '▼'} ${inning}`}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`)
     sides.forEach((side, k) => {
-      cell(`.bug-team.${side} .team-code`, [away, home][k])
       cell(`.bug-team.${side} .team-score`, String(state.score[k]))
     })
     if (inningEl) {

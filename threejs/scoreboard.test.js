@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
-import { baseOccupancy, dotsOffBase, pitchCounts, pitchReadout, pitchesThrown, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
+import { baseOccupancy, dotsOffBase, nameFit, pitchCounts, pitchReadout, pitchesThrown, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
 import { exportReplay, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 
@@ -284,3 +284,25 @@ test('pitchReadout names the pitch type from a string or an enum code', () => {
   assert.equal(pitchReadout(fourSeamPlay, 0.42).text, '95 mph Four-seam')
 })
 
+test('a home run hitter is not marked as scored until he has run the bases', () => {
+  let homers = 0, green = 0
+  for (const { play } of [1, 2, 3].flatMap((seed) => wholeGame(seed).plays.map((play) => ({ play })))) {
+    if (play.pitch.call !== 'InPlay' || !/home run/i.test(play.summary)) continue
+    homers++
+    const { track } = play.actors.find((a) => a.id === play.batter)
+    const farthest = track.reduce((a, b) => (b[1][1] > a[1][1] ? b : a))[0]
+    for (let t = 0; t <= play.duration; t += 0.05) {
+      const dot = runnerDots(play, t).find((d) => d.id === play.batter)
+      if (dot?.status !== 'scored') continue
+      green++
+      assert.ok(t > farthest, `scored at ${t.toFixed(2)} s, at second base only at ${farthest.toFixed(2)} s`)
+    }
+  }
+  assert.ok(homers && green, `${homers} home runs, ${green} scoring moments`)
+})
+
+test('long club names shrink together to fit, and short ones stay full size', () => {
+  assert.equal(nameFit(100, [60, 90]), 1)
+  assert.equal(nameFit(100, [60, 125]), 0.8)
+  assert.equal(nameFit(100, [0, 0]), 1)
+})
