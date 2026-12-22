@@ -933,6 +933,23 @@ export function parkSigns({ id, name, fence, heights, height }) {
   return signs
 }
 
+// Read the measured fence at each pole and straightaway center. Place
+// the numbers just inside the poles so the yellow uprights stay clear.
+export function distanceMarkers({ fence, heights, height }) {
+  const last = fence.length - 1
+  const middle = fence.reduce((best, p, i) => Math.abs(p[0]) < Math.abs(fence[best][0]) ? i : best, 0)
+  const inset = Math.min(9, Math.floor(last / 8))
+  return [[0, inset], [middle, middle], [last, last - inset]].map(([measure, at]) => {
+    const [x, y] = fence[at]
+    const [x0, y0] = fence[Math.max(0, at - 1)]
+    const [x1, y1] = fence[Math.min(last, at + 1)]
+    const yaw = Math.atan2(y1 - y0, x1 - x0)
+    const h = Math.min(1.25, (heights?.[at] ?? height) * .58)
+    const feet = Math.round(Math.hypot(...fence[measure]) / .3048)
+    return { x: x + .06 * Math.sin(yaw), y: y - .06 * Math.cos(yaw), yaw, h, feet }
+  })
+}
+
 function signTexture({ label, color, aspect }) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -1103,6 +1120,12 @@ export function park(parent, p) {
   const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
   fenceMesh.castShadow = fenceMesh.receiveShadow = true
   parent.add(fenceMesh)
+  for (const { x, y, yaw, h, feet } of distanceMarkers(p)) {
+    const map = signTexture({ label: String(feet), color: '#112e32', aspect: 2.25 })
+    const panel = stdMesh(parent, new T.PlaneGeometry(2.25 * h, h), { map, roughness: 1 }, x, y, .85 * h)
+    panel.rotation.set(Math.PI / 2, 0, yaw, 'ZYX')
+    panel.name = 'fence-distance'
+  }
   for (const sign of parkSigns(p)) {
     stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
   }

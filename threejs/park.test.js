@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { fenceGeometry, foulGeometry } from './field.js'
+import { distanceMarkers, fenceGeometry, foulGeometry } from './field.js'
 import { fieldLights, lightTowerPositions, standOutline } from './stands.js'
 import { exportReplay } from './replay-fixtures.js'
 
@@ -24,6 +24,10 @@ test('the rendered boundary follows all exported fields, including the dugout ga
     assert.ok(park.name && !names.has(park.name))
     names.add(park.name)
     const { fence, heights, foulWalls } = park
+    const marks = distanceMarkers(park)
+    assert.deepEqual(marks.map(m => m.feet), [fence[0], fence[fence.length >> 1], fence.at(-1)]
+      .map(p => Math.round(Math.hypot(...p) / .3048)))
+    for (const m of marks) assert.ok(m.h > 0 && Number.isFinite(m.yaw))
     const fenceGeom = fenceGeometry(park)
     const front = fenceGeom.getAttribute('position')
     const uv = fenceGeom.getAttribute('uv')
