@@ -66,7 +66,8 @@ export function receivingStance(event) {
   // A toss directly over the bag keeps the ordinary square plant.
   // A high throw can be within normal reach. The force still needs a
   // planted cleat and a step away from the runner after the catch.
-  const stepThrough = event.base === 1 && event.stretchDistance > 0.25 && event.throwAt == null && !event.tags?.length &&
+  // At any base, not only first.
+  const stepThrough = event.stretchDistance > 0.25 && event.throwAt == null && !event.tags?.length &&
     !event.diving && center(at).distanceTo(bag) < 0.45 && center(at + 0.6).distanceTo(bag) < 0.9
   if (!relay && !stepThrough && (event.throwAt != null || !(event.stretchDistance > 1.1))) {
     stretches.set(event, null)
@@ -83,7 +84,11 @@ export function receivingStance(event) {
   const length = ease(event.stretchDistance, 1.1, 2.1)
   // Get the lead foot out before the torso reaches full extension.
   const short = stepThrough ? 1 - ease(event.stretchDistance, 1.05, 1.7) : 0
-  const strideLength = 0.532 + 0.664 * ease(event.stretchDistance, 1.1, 1.85)
+  // Step out long and low, but stay taller over a shorter step for a
+  // throw above the shoulders. The leg cannot reach that far from there.
+  const tall = ease(event.height, 1.5, 1.7)
+  const strideLength = 0.532 + 0.664 *
+    ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall))
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
   const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length
@@ -97,14 +102,34 @@ export function receivingStance(event) {
   const mound = angle(new V(-bag.x, 18.44 - bag.y, 0))
   // Throws from near home come straight down the running lane. Open
   // the stride into fair ground so the runner can pass the planted leg.
-  const open = turn(incoming, Math.PI / 4, 1) - incoming
+  // Only first base has that lane. Elsewhere step straight at the throw.
+  const open = event.base === 1 ? turn(incoming, Math.PI / 4, 1) - incoming : 0
   const square = short * (1 - ease(event.stretchDistance, 0.85, 1.1))
   const room = stepThrough ? clamp(open - 0.6, 0, 0.65) * (1 - ease(open, 1.3, 1.6)) : 0
   const turnIn = square * clamp(open, -0.55, 1)
   const stepHeading = incoming + (room ? Math.max(room, turnIn) : turnIn)
   const gloveWidth = 0.299
+  // He takes the ball in front of his chest. When it comes in over the
+  // bag or behind it, that puts his body behind the bag. Set the free
+  // foot back under him instead of stepping out and leaning away.
+  const body = event.point.clone().sub(bag).dot(forward(incoming)) - 0.39
+  const ahead = strideLength * Math.cos(stepHeading - incoming)
+  const under = forward(incoming).multiplyScalar(stepThrough ? clamp(body + 0.4 - ahead, -1.1, 0) : 0)
+  // At first the hitter runs straight through the bag. On a throw close
+  // to it, take the free foot to the infield side and leave him the lane.
+  const infield = stepThrough && event.base === 1 ? new V(-1, 1, 0).normalize() : null
+  if (infield) {
+    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
+    under.addScaledVector(infield, short * Math.max(0, 0.5 - land.dot(infield)))
+  }
+  // After a force the back foot still comes well clear of the bag.
+  const clearOf = (print) => {
+    const from = print.clone().sub(bag).setZ(0)
+    return from.length() < 0.42 ? from.setLength(0.42).add(bag).setZ(print.z) : print
+  }
   const plan = {
     stepThrough,
+    infield,
     stepHeading,
     short,
     mound,
@@ -121,7 +146,7 @@ export function receivingStance(event) {
       if (stepThrough) {
         const u = ease(dt, 0.08, 0.46)
         const ankle = point(bag, incoming, side * 0.063, edge, 0.092)
-        ankle.lerp(point(bag, stepHeading, side * 0.19, strideLength - 0.09, 0.092), u)
+        ankle.lerp(clearOf(point(bag, stepHeading, side * 0.19, strideLength - 0.09, 0.092).add(under)), u)
         ankle.z += 0.19 * Math.sin(Math.PI * u)
         return ankle
       }
@@ -151,6 +176,7 @@ export function receivingStance(event) {
       )
         .addScaledVector(ready, 1 - out)
         .addScaledVector(leave, settle)
+        .addScaledVector(under, stride)
     },
   }
   stretches.set(event, plan)

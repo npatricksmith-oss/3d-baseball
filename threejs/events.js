@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import { across, angle } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
+import { setForm } from './catch-form.js'
 
 // In older reels, infer possession from a ball following a player at
 // constant height. Require consecutive samples so a close pass, ground roll
@@ -27,10 +28,9 @@ function reception(ball, actor, at, base) {
   const point = ballAt(ball, at)
   const incoming = ballAt(ball, at - 0.12).sub(point)
   const offset = point.clone().sub(root(actor, at)).setZ(0)
-  const facing = offset.length() > 0.17 ? offset : incoming
   const bag = bases[base]
   return {
-    actor, at, height: point.z, point, incoming, facing, base, bag,
+    actor, at, height: point.z, point, incoming, base, bag,
     offset: offset.length(), touches: [], tags: [],
     stretchDistance: bag ? distance(point, bag) : 0,
     terminal: at === ball.at(-1)[0],
@@ -52,6 +52,10 @@ function recordedEvents(play, defenders) {
     const event = reception(ball, actor, c.at, c.base)
     event.diving = c.diving
     event.tags = c.tags ?? []
+    // Where the runner is when he is tagged, seen from the man with the ball.
+    const tag = event.tags[0]
+    const tagged = tag && play.actors.find((a) => a.id === tag.runner)
+    if (tagged) event.tagToward = root(tagged, tag.at).sub(root(actor, tag.at)).setZ(0)
     for (const touch of c.touches ?? [])
       event.touches.push({ ...touch, bag: bases[touch.base] })
     event.caughtInAir = c.caughtInAir
@@ -207,6 +211,9 @@ export function fieldingEvents(play, contact) {
     const offset = ballAt(play.ball, throwAt).sub(root(actor, throwAt))
     sides.set(actor, Math.sign(offset.dot(across(angle(target)))) || 1)
   }
-  for (const e of events) e.throwingSide = e.actor.throwingSide ?? sides.get(e.actor)
+  for (const e of events) {
+    e.throwingSide = e.actor.throwingSide ?? sides.get(e.actor)
+    setForm(e)
+  }
   return events
 }

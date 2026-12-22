@@ -46,8 +46,10 @@ has loaded.
   a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
   (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
   between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
-  §2.2). A replay that starts partway through a game shows no time. A live practice
-  game knows only the first of the next hitters, so it shows one. The score box is
+  §2.2). A replay that starts partway through a game shows no time. The hitters
+  come from the pitches that follow, so a pinch hitter has his own name. Where those run out,
+  as in a live practice game, the batting order fills the list (`dueUp`, exported with the
+  line score on the play that ends the half). The score box is
   hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
   half. After the last out of the game a **line score** card shows the same rows, with an
   X for a last home half that was never batted. It stays up for five real seconds at any
@@ -426,8 +428,10 @@ slow down to field a ground ball. The viewer shows those as recorded.
 
 Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
 pitcher rocks back and raises both hands with the front knee. The two
-windups have different knee heights. With runners on, watch the pitcher
-settle over the rubber and shorten the lift.
+windups have different knee heights. With runners on, he starts in the
+stretch. He stands tall while he looks in for the sign, with the glove at
+his front thigh and the ball at his side. Then his front foot comes in as
+his hands meet. He stops for about a second and shortens the lift.
 
 The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
@@ -454,6 +458,32 @@ Watch the next step at ¼×. With time for a full throw, the fielder
 stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
+
+Over his last steps a fielder turns his chest to where the ball came from,
+steps across to get behind it and bends his knees. The rules for how he
+takes it are at the top of `catch-form.js`, for a player of average size:
+
+| Catch | When |
+| --- | --- |
+| Two hands (the default) | Crossing or drifting back at 4 m/s or less, with the ball within 22 cm of the middle of his chest after his last step across, and no more than 2 m up. |
+| One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
+| Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
+| Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
+
+His glove fingers point up from 0.95 m and down below it. The step across is
+at most 55 cm. A man still crossing at speed, or reaching wide, stays turned
+at most 50° from the ball and looks back at it.
+
+At any base a man taking a throw more than 25 cm off the bag keeps his
+throwing-side foot on it and steps at the throw with the other. His glove
+arm is straight once the throw is about 1.1 m out. For a throw above the
+shoulders he stays taller over a shorter step. When the ball comes in over
+the bag he sets the free foot back under himself instead. At first that is
+on the infield side, clear of the hitter's lane. He comes off the bag only
+when the recorded play moves him off it. The recorded play also decides
+where he stands and how fast he arrives, so a fielder who runs through a
+grounder in the replay still runs through it here.
 
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.
