@@ -25,27 +25,26 @@ test('each of the 30 home clubs has its own city, and other parks have none', ()
   for (const park of [255, undefined, null, -1, 30, 1.5]) assert.equal(skylineGeometry(park), null)
 })
 
-// The score box in the top-left corner, from style.css: its margin,
-// padding, widest size and font. Allow a wrapped last play and the weather row.
-function scoreBox(width) {
+// The score box in the top-left corner, from style.css: its margins and its
+// size in ems. The title strip and the two rows come to 6.7 em.
+function scoreBox(width, page) {
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
   const rule = css.match(/\n#scoreboard \{([^}]*)\}/)[1]
-  const px = (pattern) => {
+  const read = (pattern) => {
     const match = rule.match(pattern)
     assert.ok(match, `style.css #scoreboard lacks ${pattern}`)
     return match.slice(1).map(Number)
   }
-  const [margin] = px(/margin: (\d+)px;/)
-  const [padY] = px(/padding: (\d+)px \d+px;/)
-  const [maxWidth, maxVw] = px(/max-width: min\((\d+)px, (\d+)vw\)/)
-  const [small, vw, large, lineHeight] = px(/font: \d+ clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)\/([\d.]+)/)
-  const font = Math.min(large, Math.max(small, (vw / 100) * width))
-  return {
-    left: margin,
-    top: margin,
-    right: margin + Math.min(maxWidth, (maxVw / 100) * width),
-    bottom: margin + 2 * padY + 5 * lineHeight * font + 25 + 6,
-  }
+  const clamp = (low, value, high) => Math.min(high, Math.max(low, value))
+  const vw = width / 100, vh = page / 100
+  const [small, perVw, perVh, large] = read(/font: \d+ clamp\((\d+)px, min\(([\d.]+)vw, ([\d.]+)dvh\), (\d+)px\)/)
+  const font = clamp(small, Math.min(perVw * vw, perVh * vh), large)
+  const [ems] = read(/width: ([\d.]+)em;/)
+  const [minTop, topVh, maxTop, minLeft, leftVw, maxLeft] =
+    read(/margin: clamp\((\d+)px, ([\d.]+)dvh, (\d+)px\) 0 0 clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)/)
+  const left = clamp(minLeft, leftVw * vw, maxLeft)
+  const top = clamp(minTop, topVh * vh, maxTop)
+  return { left, top, right: left + ems * font, bottom: top + 6.7 * font }
 }
 
 // Browser page sizes the owner uses: the laptop's 1280 x 800 page,
@@ -86,7 +85,7 @@ test('seen from behind home, no landmark stands behind the score box', () => {
     assert.ok(landmarks.length >= 8)
     for (const [width, page] of pages) {
       const height = page - 217
-      const box = scoreBox(width)
+      const box = scoreBox(width, page)
       for (const side of [-1, 1]) {
         const camera = behindHome(width, height, side)
         const point = new T.Vector3()
