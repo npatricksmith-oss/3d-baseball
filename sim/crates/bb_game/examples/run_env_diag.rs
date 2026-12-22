@@ -478,7 +478,7 @@ fn main() {
                                 agg.called_k += 1;
                             }
                         }
-                        PaResult::Walk => agg.bb += 1,
+                        PaResult::Walk | PaResult::IntentionalWalk => agg.bb += 1,
                         PaResult::HitByPitch => agg.hbp += 1,
                         PaResult::HomeRun => {
                             agg.hr += 1;

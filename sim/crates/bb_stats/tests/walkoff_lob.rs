@@ -127,6 +127,7 @@ fn append(
                             batter,
                             result: match result {
                                 PaResult::Walk => ev::PaResult::Walk,
+                                PaResult::IntentionalWalk => ev::PaResult::IntentionalWalk,
                                 PaResult::HitByPitch => ev::PaResult::HitByPitch,
                                 PaResult::Strikeout => ev::PaResult::Strikeout,
                                 PaResult::HomeRun => ev::PaResult::HomeRun,

@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #580 · Call for pinch hitters, pinch runners, intentional walks and steals in a practice game.
 - 2026-12-22 · #597 · Removed the written comparison with The Show 26 and MLB video, because its main problems are fixed.
 - 2026-12-22 · #587 · A hit ball now has a shadow directly beneath it that sharpens near the ground and stays softly visible on pop flies.
 - 2026-12-22 · #593 · The comparison with The Show 26 and MLB video now shows which problems at first base, on steals and on the mound are fixed.

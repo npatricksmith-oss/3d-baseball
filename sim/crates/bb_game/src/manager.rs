@@ -4,8 +4,9 @@
 //! deterministic and read only what a manager can see: the score, inning, outs and bases, his
 //! pitcher's pitch count, runs allowed, batters faced and visible tiredness, the three-batter
 //! obligation (D17), and his players' abilities and recent work (league-spec §3.3). The rules
-//! engine checks every batch (`bb_rules::subs`). A person can take over a side's pitching
-//! changes (`crate::orders`); the other calls for that side are still made here.
+//! engine checks every batch (`bb_rules::subs`). A person can take over a side
+//! (`crate::orders`): his are the pitching changes and rules 5 and 6. The computer still makes
+//! the calls of rules 1 and 4 for him.
 //!
 //! **In the field**
 //! 1. Fill every place left open by a pinch hitter or runner before the side takes the
@@ -46,7 +47,7 @@
 //! go about five to six innings and four or five pitchers a side pitch, as in MLB (2024:
 //! 5.2 innings and about 86 pitches a start).
 //!
-//! Not yet: double switches chosen for the batting order, intentional walks and other tactics,
+//! Not yet: double switches chosen for the batting order, the computer's own intentional walks and other tactics,
 //! platoon matchups, warm-ups in the bullpen (relievers enter ready), personalities, and win
 //! expectancy (agent-models §7–§8).
 
@@ -110,7 +111,7 @@ pub fn manage(g: &mut Game) {
     if !batch.is_empty() && g.substitute(fielding, &batch).is_err() {
         g.res.warnings.push("manager_batch_refused");
     }
-    if pa_start {
+    if pa_start && !g.person[batting] {
         let batch = offense(g, batting);
         if !batch.is_empty() && g.substitute(batting, &batch).is_err() {
             g.res.warnings.push("manager_batch_refused");
@@ -395,7 +396,7 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
     if is_pitcher {
         let starter = g.staffs[side].on_mound().starter;
         let relief_left = !pen(g, side).is_empty();
-        if relief_left && !g.person[side] && (inning >= 7 || (!starter && inning >= 6)) {
+        if relief_left && (inning >= 7 || (!starter && inning >= 6)) {
             if let Some(b) = best_bat(&bench) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);

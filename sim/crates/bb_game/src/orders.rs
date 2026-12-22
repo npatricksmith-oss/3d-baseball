@@ -1,6 +1,7 @@
-//! Orders from a person who manages one side (PLAN §10; first version: pitching changes).
+//! Orders from a person who manages one side (PLAN §10): pitching changes, pinch hitters and
+//! runners, intentional walks and steal signs.
 //!
-//! A person's side keeps the computer manager for every call except the pitching change
+//! The computer manager still fills open positions and makes late defensive changes for him
 //! (`crate::manager`). An order is made at a decision point, before the next pitch, and the
 //! rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
 //! is what a manager sees: names, roles, pitch counts and tiredness in words, never a number
@@ -10,8 +11,10 @@ use crate::bench::Job;
 use crate::game::Game;
 use crate::spec::{PenRole, PlayerSpec};
 use bb_agents::fatigue::F0;
+use bb_agents::running::{LEAGUE_TOP_SPEED_MPS, OnThePitch};
 use bb_observe::Hand;
 use bb_rules::subs::{PlayerId, Sub, SubReject};
+use bb_rules::{AgentId, Event, PlayState};
 
 /// The pitcher on the mound, as his manager sees him.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +36,69 @@ pub struct PenView {
     pub role: &'static str,
     pub condition: &'static str,
     pub pitches_yesterday: u16,
+}
+
+/// The sign a manager gives his runners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StealSign {
+    /// The runners decide.
+    #[default]
+    Free,
+    /// Go on the next pitch. A throw over does not use it up.
+    Steal,
+    /// Do not try to steal, until the sign changes. A runner still goes with a full-count pitch
+    /// when he must run on any batted ball.
+    Hold,
+}
+
+/// A hitter or runner as his manager sees him: words, never a hidden number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerView {
+    pub id: PlayerId,
+    pub name: String,
+    pub bats: &'static str,
+    pub position: &'static str,
+    pub bat: &'static str,
+    pub speed: &'static str,
+}
+
+/// Three words for an ability around the league average.
+fn word(value: f64, average: f64, edge: f64, words: [&'static str; 3]) -> &'static str {
+    if value >= average + edge {
+        words[0]
+    } else if value <= average - edge {
+        words[2]
+    } else {
+        words[1]
+    }
+}
+
+/// The league average `BatSpeed`, m/s (`BatterAttrs::default`).
+const AVERAGE_BAT_MPS: f64 = 32.0;
+
+fn view(p: &PlayerSpec) -> PlayerView {
+    PlayerView {
+        id: p.who.player_id,
+        name: p.who.full_name(),
+        bats: match p.who.bats {
+            bb_observe::Bats::Left => "L",
+            bb_observe::Bats::Right => "R",
+            bb_observe::Bats::Switch => "S",
+        },
+        position: p.who.position_code(),
+        bat: word(
+            p.batter.bat_speed,
+            AVERAGE_BAT_MPS,
+            0.5 * crate::manager::PH_EDGE_MPS,
+            ["Quick bat", "Average bat", "Slow bat"],
+        ),
+        speed: word(
+            p.run_speed,
+            LEAGUE_TOP_SPEED_MPS,
+            0.5 * crate::manager::PR_EDGE_MPS,
+            ["Fast", "Average speed", "Slow"],
+        ),
+    }
 }
 
 fn condition(fatigue: f64) -> &'static str {
@@ -59,7 +125,7 @@ fn refusal(r: SubReject) -> &'static str {
             "Your pitcher must stay in. A starter must finish his first batter. A reliever must face three batters or finish the half-inning."
         }
         SubReject::PlayerUnavailable => "That pitcher is not available.",
-        SubReject::IllegalNow => "You can change pitchers only between pitches.",
+        SubReject::IllegalNow => "You can make changes only between pitches.",
         SubReject::DhRule | SubReject::LineupIncomplete | SubReject::NotTracked => {
             "The rules do not allow that change."
         }
@@ -67,7 +133,7 @@ fn refusal(r: SubReject) -> &'static str {
 }
 
 impl Game {
-    /// A person makes this side's pitching changes from now on.
+    /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
         self.person[side] = true;
     }
@@ -149,6 +215,197 @@ impl Game {
         self.substitute(side, &[Sub::PitchingChange { player }])
             .map_err(refusal)
     }
+
+    fn player(&self, side: usize, id: PlayerId) -> Option<&PlayerSpec> {
+        let staff = &self.staffs[side];
+        staff.member(id).map(|m| &staff.members[m].spec)
+    }
+
+    /// The player at bat.
+    pub fn batter_view(&self) -> Option<PlayerView> {
+        let side = self.st.half.batting();
+        let l = self.st.lineups.as_ref()?;
+        self.player(side, l.sides[side].order[self.st.next_up[side]])
+            .map(view)
+    }
+
+    /// The runners, with their bases, first base first.
+    pub fn runners_view(&self) -> Vec<(u8, PlayerView)> {
+        (1..=3)
+            .filter_map(|base| Some((base, view(self.runner_on(base)?))))
+            .collect()
+    }
+
+    fn runner_on(&self, base: u8) -> Option<&PlayerSpec> {
+        let side = self.st.half.batting();
+        let agent: AgentId = (*self.st.bases.get(base.checked_sub(1)? as usize)?)?;
+        let slot = self.st.lineup[side].iter().position(|&a| a == agent)?;
+        self.player(side, self.st.lineups.as_ref()?.sides[side].order[slot])
+    }
+
+    /// The bench players who can still enter.
+    pub fn bench_view(&self, side: usize) -> Vec<PlayerView> {
+        let Some(l) = &self.st.lineups else {
+            return Vec::new();
+        };
+        self.staffs[side]
+            .members
+            .iter()
+            .filter(|m| {
+                m.job == Job::Bench && l.sides[side].available.contains(&m.spec.who.player_id)
+            })
+            .map(|m| view(&m.spec))
+            .collect()
+    }
+
+    fn bench_player(&self, side: usize, player: PlayerId) -> Result<(), &'static str> {
+        if self.finished() {
+            Err("The game is over.")
+        } else if self.st.half.batting() != side {
+            Err("Your club is in the field.")
+        } else if !self.bench_view(side).iter().any(|p| p.id == player) {
+            Err("That player is not available.")
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Send `player` up to bat for the man at bat. A repeat changes nothing.
+    pub fn order_hitter(&mut self, side: usize, player: PlayerId) -> Result<(), &'static str> {
+        if self.st.half.batting() == side && self.batter_view().is_some_and(|b| b.id == player) {
+            return Ok(());
+        }
+        self.bench_player(side, player)?;
+        self.substitute(side, &[Sub::PinchHitter { player }])
+            .map_err(refusal)
+    }
+
+    /// Send `player` in to run for the man on `base`. A repeat changes nothing.
+    pub fn order_runner(
+        &mut self,
+        side: usize,
+        base: u8,
+        player: PlayerId,
+    ) -> Result<(), &'static str> {
+        let on = self.runner_on(base).map(|p| p.who.player_id);
+        if self.st.half.batting() == side && on == Some(player) {
+            return Ok(());
+        }
+        self.bench_player(side, player)?;
+        if on.is_none() {
+            return Err("No runner is on that base.");
+        }
+        self.substitute(side, &[Sub::PinchRunner { base, player }])
+            .map_err(refusal)
+    }
+
+    /// Why `side` cannot walk the batter on purpose now, if it cannot.
+    pub fn cannot_walk(&self, side: usize) -> Option<&'static str> {
+        if self.finished() {
+            Some("The game is over.")
+        } else if self.st.half.batting() == side {
+            Some("Your club is at bat.")
+        } else if self.st.play != PlayState::Dead {
+            Some("You can order a walk only between pitches.")
+        } else if self.st.bases.iter().all(Option::is_some) {
+            // The rules allow it. A run (or a walk-off) with no play to show is not built.
+            Some("You cannot walk a batter on purpose with the bases full.")
+        } else {
+            None
+        }
+    }
+
+    /// Walk `batter` on purpose. No pitch is thrown. The order names the batter, so a repeat
+    /// never walks the next one too.
+    pub fn order_walk(&mut self, side: usize, batter: PlayerId) -> Result<(), &'static str> {
+        if let Some(why) = self.cannot_walk(side) {
+            return Err(why);
+        }
+        if self.batter_view().is_none_or(|b| b.id != batter) {
+            return Err("That batter is no longer up.");
+        }
+        let ev = bb_rules::intentional_walk(&mut self.st);
+        self.pending_rules.extend(ev.iter().cloned());
+        self.log.extend(ev);
+        let events: Vec<Event> = std::mem::take(&mut self.pending_rules);
+        self.credit_events(side, &events);
+        crate::eventlog::write_action(
+            &mut self.writer,
+            self.play + (self.res.pickoffs.len() + self.walks.len()) as u32,
+            self.play,
+            ((side as u16) << 8) | 0x81,
+            None,
+            &events,
+            None,
+            &[],
+        );
+        self.walks.push(self.play);
+        self.checks = 0;
+        Ok(())
+    }
+
+    pub fn steal_sign(&self, side: usize) -> StealSign {
+        self.signs[side]
+    }
+
+    /// Why nobody can steal on the next pitch, if nobody can.
+    pub fn cannot_steal(&self, side: usize) -> Option<&'static str> {
+        let [first, second, third] = self.st.bases.map(|b| b.is_some());
+        if self.finished() {
+            Some("The game is over.")
+        } else if self.st.half.batting() != side {
+            Some("Your club is in the field.")
+        } else if third {
+            Some("Your runners cannot steal while a runner is on third.")
+        } else if !first && !second {
+            Some("No runner is on base.")
+        } else {
+            None
+        }
+    }
+
+    pub fn order_sign(&mut self, side: usize, sign: StealSign) -> Result<(), &'static str> {
+        if sign == StealSign::Steal
+            && let Some(why) = self.cannot_steal(side)
+        {
+            return Err(why);
+        }
+        self.signs[side] = sign;
+        Ok(())
+    }
+
+    /// Apply the batting side's sign to what the runners chose for themselves. `mask` has a bit
+    /// for each occupied base.
+    pub(crate) fn obey_sign(&self, mask: u8, going: &mut [OnThePitch; 4], delay: &mut bool) {
+        let st = &self.st;
+        match self.signs[st.half.batting()] {
+            StealSign::Free => {}
+            // Every runner on first or second goes. With both on it is a double steal.
+            StealSign::Steal if mask & 4 == 0 => {
+                *delay = false;
+                for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
+                    if mask & (1 << (k - 1)) != 0 {
+                        *go = OnThePitch::Go;
+                    }
+                }
+            }
+            StealSign::Steal => {}
+            StealSign::Hold => {
+                *delay = false;
+                for (k, go) in going.iter_mut().enumerate().skip(1) {
+                    let forced = st.bases[..k].iter().all(Option::is_some);
+                    *go = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
+                }
+            }
+        }
+    }
+
+    /// A pitch was thrown to `side`: its steal sign is used up.
+    pub(crate) fn sign_used(&mut self, side: usize) {
+        if self.signs[side] == StealSign::Steal {
+            self.signs[side] = StealSign::Free;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -213,5 +470,180 @@ mod tests {
             g.finish().digest
         };
         assert_eq!(play(), play());
+    }
+
+    /// Play whole games with a person on `side` and call `act` at every moment that is `ready`.
+    /// Returns each finished game with its number of such moments; at least one must exist.
+    fn at_every(
+        side: usize,
+        ready: impl Fn(&Game) -> bool,
+        mut act: impl FnMut(&mut Game),
+    ) -> Vec<(crate::game::GameResult, u32)> {
+        let games: Vec<_> = (0..3)
+            .map(|seed| {
+                let mut g = Game::new(seed, true);
+                g.person_manages(side);
+                let mut moments = 0;
+                while !g.finished() {
+                    if ready(&g) {
+                        act(&mut g);
+                        moments += 1;
+                    }
+                    g.step_action();
+                }
+                assert!(g.res.warnings.is_empty(), "{:?}", g.res.warnings);
+                (g.finish(), moments)
+            })
+            .collect();
+        assert!(games.iter().any(|(_, n)| *n > 0), "no such moment");
+        games
+    }
+
+    #[test]
+    fn a_pinch_hitter_and_a_pinch_runner_enter_once() {
+        let ready = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.runners_view().len() == 1
+                && g.st.bases[0].is_some()
+                && g.bench_view(0).len() >= 3
+        };
+        at_every(0, ready, |g| {
+            let bench = g.bench_view(0);
+            let (hitter, runner) = (bench[0].id, bench[1].id);
+            for _ in 0..2 {
+                g.order_hitter(0, hitter).unwrap();
+                g.order_runner(0, 1, runner).unwrap();
+            }
+            assert_eq!(g.batter_view().unwrap().id, hitter);
+            assert_eq!(g.runners_view()[0].1.id, runner);
+            assert_eq!(g.bench_view(0).len(), bench.len() - 2);
+            assert!(g.order_hitter(0, runner).is_err(), "he is on base");
+            assert!(g.order_runner(0, 3, bench[2].id).is_err(), "nobody there");
+            assert!(g.order_hitter(1, bench[2].id).is_err(), "not at bat");
+        });
+    }
+
+    #[test]
+    fn an_intentional_walk_reaches_the_box_score_and_the_book() {
+        let ready =
+            |g: &Game| g.st.half.batting() == 0 && g.st.balls == 1 && g.st.bases == [None; 3];
+        let games = at_every(1, ready, |g| {
+            let batter = g.batter_view().unwrap();
+            let (pitches, faced) = (g.mound_view(1).pitches, g.mound_view(1).batters);
+            g.order_walk(1, batter.id).unwrap();
+            assert!(g.order_walk(1, batter.id).is_err(), "a repeat walks nobody");
+            assert_eq!(g.runners_view()[0].1.id, batter.id);
+            assert_ne!(g.batter_view().unwrap().id, batter.id);
+            assert_eq!((g.st.balls, g.st.strikes), (0, 0));
+            let mound = g.mound_view(1);
+            assert_eq!((mound.pitches, mound.batters), (pitches, faced + 1));
+            // The records so far, the walk included, are in the log at once.
+            bb_stats::box_score(&g.log_through(u32::MAX)).unwrap();
+        });
+        for (r, walks) in games {
+            let b = bb_stats::box_score(&r.log).unwrap();
+            assert_eq!(b.teams[0].bb + b.teams[1].bb, r.bb);
+            assert_eq!(
+                b.teams[0].bb,
+                b.pitching[1].iter().map(|p| p.bb).sum::<u32>()
+            );
+            let book = bb_stats::game::game_book(&r.log).unwrap();
+            let drawn = |side: usize| -> u32 {
+                let batters = &book.sides[side].batters;
+                batters.iter().map(|x| x.lines[0].ibb).sum()
+            };
+            let charged = |side: usize| -> u32 {
+                let pitchers = &book.sides[side].pitchers;
+                pitchers.iter().map(|x| x.lines[0].ibb).sum()
+            };
+            assert_eq!((drawn(0), drawn(1)), (walks, 0));
+            assert_eq!((charged(0), charged(1)), (0, walks));
+        }
+    }
+
+    #[test]
+    fn a_new_pitcher_can_walk_his_first_batter_and_full_bases_refuse() {
+        let ready = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.pitcher_must_stay(1).is_none()
+                && g.st.bases == [None; 3]
+                && !g.pen_view(1).is_empty()
+        };
+        let games = at_every(1, ready, |g| {
+            let reliever = g.pen_view(1)[0].id;
+            g.order_pitcher(1, reliever).unwrap();
+            for _ in 0..3 {
+                assert!(g.pitcher_must_stay(1).is_some(), "he owes three batters");
+                let up = g.batter_view().unwrap().id;
+                g.order_walk(1, up).unwrap();
+            }
+            assert!(g.pitcher_must_stay(1).is_none(), "he has faced three");
+            let up = g.batter_view().unwrap().id;
+            assert!(g.order_walk(1, up).is_err());
+        });
+        for (r, relievers) in games {
+            let book = bb_stats::game::game_book(&r.log).unwrap();
+            let walked: Vec<_> = book.sides[1]
+                .pitchers
+                .iter()
+                .map(|p| (p.who.player_id, p.lines[0].ibb))
+                .filter(|(_, ibb)| *ibb > 0)
+                .collect();
+            assert_eq!(walked.len() as u32, relievers);
+            let b = bb_stats::box_score(&r.log).unwrap();
+            for (id, ibb) in walked {
+                assert_eq!(ibb, 3);
+                let p = b.pitching[1].iter().find(|p| p.player_id == id).unwrap();
+                assert!(p.bb >= 3);
+            }
+        }
+    }
+
+    #[test]
+    fn runners_obey_the_steal_sign() {
+        let ready = |g: &Game| {
+            g.st.half.batting() == 0
+                && g.cannot_steal(0).is_none()
+                && g.st.outs < 2
+                && g.st.balls < 3
+        };
+        let mut used = 0;
+        at_every(0, ready, |g| {
+            g.order_sign(0, StealSign::Steal).unwrap();
+            let going = g.plan().going;
+            for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
+                assert_eq!(*go == OnThePitch::Go, runner.is_some());
+            }
+            g.order_sign(0, StealSign::Hold).unwrap();
+            assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
+            assert!(g.order_sign(1, StealSign::Steal).is_err(), "in the field");
+            g.order_sign(0, StealSign::Steal).unwrap();
+            // A throw over may come first, and may end the chance.
+            if matches!(g.step_action(), Some(crate::running::Action::Pitch(_))) {
+                assert_eq!(g.steal_sign(0), StealSign::Free, "one pitch uses it up");
+                used += 1;
+            } else {
+                assert_eq!(g.steal_sign(0), StealSign::Steal, "no pitch, still on");
+            }
+        });
+        assert!(used > 0);
+    }
+
+    #[test]
+    fn a_runner_told_to_hold_never_steals() {
+        for seed in 0..4 {
+            let mut g = Game::new(seed, false);
+            g.person_manages(0);
+            g.order_sign(0, StealSign::Hold).unwrap();
+            loop {
+                let mine = g.st.half.batting() == 0;
+                if mine && (g.st.balls, g.st.strikes) != (3, 2) {
+                    assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
+                }
+                if g.step_action().is_none() {
+                    break;
+                }
+            }
+        }
     }
 }
