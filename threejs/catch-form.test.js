@@ -128,7 +128,11 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
     const lead = pose.legs[pose.gloveArm]
     assert.ok(back.ankle.clone().setZ(0).distanceTo(event.bag) < 0.22, name + ' off the bag')
     const step = lead.ankle.clone().sub(back.ankle).setZ(0)
-    assert.ok(step.length() > 0.35, name + ' no stride')
+    // A ball over the bag needs no step out, only his feet under him.
+    const ahead = event.point.clone().sub(event.bag).dot(forward(event.form.from))
+    if (ahead > 0.6) assert.ok(step.length() > 0.35, name + ' no stride')
+    const trunk = pose.neck.clone().sub(pose.pelvis)
+    if (ahead > -0.5) assert.ok(trunk.dot(forward(event.form.from)) > -0.3 * trunk.z, name + ' leans back')
     if (event.stretchDistance <= CATCH.stretch) continue
     far++
     // He stays taller over a shorter step for a throw above his shoulders.

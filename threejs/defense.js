@@ -774,6 +774,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     load.lerp(neck, high * ease(event.stretchDistance, 0.55, 1))
     load.z = (0.87 + 0.10 * high) * style.stature
     pelvis.lerp(load, short)
+    // Never sit out in front of the shoulders.
+    pelvis.addScaledVector(front, -short * Math.max(0, pelvis.clone().sub(neck).dot(front)))
+    if (split.infield) {
+      const room = short * Math.max(0, 0.42 - pelvis.clone().sub(event.bag).dot(split.infield))
+      pelvis.addScaledVector(split.infield, room)
+      neck.addScaledVector(split.infield, 0.8 * room)
+    }
     const span = neck.clone().sub(pelvis)
     if (span.length() > 0.59 * style.stature) pelvis.copy(neck).sub(span.setLength(0.59 * style.stature))
   }
