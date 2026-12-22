@@ -130,6 +130,10 @@ function checkActionCam(play) {
   camera.up.set(0, 0, 1)
   const { timing, events } = review(play)
   const hitter = play.actors.find((a) => a.id === play.batter)
+  // The ball stays at its final knot even after the camera has left
+  // the stands. Check the new subject once the pan to the trot ends.
+  const homer = !events.length && /\bhome run\b/i.test(play.summary) && !/inside-the-park/i.test(play.summary)
+  const landing = homer ? play.ball.at(-1)[0] : Infinity
   for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
     for (let i = -144; i <= Math.ceil(play.duration * 60); i++) {
       const t = Math.min(i / 60, play.duration)
@@ -153,7 +157,12 @@ function checkActionCam(play) {
           `play ${play.index} at ${t} in ${shot.mode} (aspect ${aspect}): ${v.toArray()}`,
         )
       }
-      if (t >= play.ball[0][0]) check(ball)
+      if (t >= play.ball[0][0] && t <= landing + 2.25) check(ball)
+      if (t >= landing + 3.6) {
+        const runner = poseAt(hitter.track, t).position
+        check(runner.clone())
+        check(runner.setZ(2))
+      }
       if (t <= timing.contact) {
         const bat = swingBat(play, hitter, t)
         if (bat) check(new Vector3(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
