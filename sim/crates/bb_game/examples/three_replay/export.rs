@@ -16,9 +16,67 @@ fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
 }
 
+// Start and end on the replay clock, and the initial angular velocity in rad/s.
+type Spin = (f32, f32, [f32; 3]);
+
+// The timeline flattens live hits, catches and throws into one position track
+// without spin. The original batted path is valid only until the first glove
+// touch, including a deflection that never became a catch.
+fn batted_spin(step: &PitchStep, start: f32, end: f32, spin: &mut Vec<Spin>) {
+    let Some(path) = &step.batted else { return };
+    let stop = step
+        .facts
+        .iter()
+        .find_map(|fact| match fact {
+            bb_rules::Input::GloveSecured { t, .. }
+            | bb_rules::Input::BallTouched {
+                t,
+                what: bb_rules::Touch::Fielder { .. },
+            } => Some(*t as f32),
+            _ => None,
+        })
+        .unwrap_or(end)
+        .min(end);
+    for segment in &path.segments {
+        if let Segment::Flight { tr, .. } = segment {
+            let first = tr.first();
+            let from = start.max(first.t as f32);
+            let to = stop.min(tr.last().t as f32);
+            if from < to {
+                spin.push((from, to, first.s.w.to_array().map(|x| x as f32)));
+            }
+        }
+    }
+}
+
+pub fn ball_spin(play: tl::PlayTimeline<'_>, step: Option<&PitchStep>) -> Vec<Spin> {
+    let mut spin: Vec<Spin> = vec![];
+    for segment in play.ball().unwrap().segments().unwrap() {
+        let knots = segment.knots().unwrap();
+        // A steal takes over at plate crossing, before free flight ends.
+        if let Some(first) = knots.iter().next() {
+            let start = first.t();
+            spin.truncate(spin.partition_point(|s| s.0 < start));
+            if let Some(last) = spin.last_mut() {
+                last.1 = last.1.min(start);
+            }
+            let end = knots.get(knots.len() - 1).t();
+            if segment.mode() == tl::BallMode::Flight && start < end {
+                if let Some(w) = segment.spin_radps() {
+                    spin.push((start, end, xyz(w)));
+                } else if let Some(step) = step {
+                    batted_spin(step, start, end, &mut spin);
+                }
+            }
+        }
+    }
+    spin
+}
+
 pub fn replay(
     play: tl::PlayTimeline<'_>,
     catches: Vec<Value>,
+    spin: Vec<Spin>,
     rosters: &Rosters,
     slide: Option<bb_game::live::PivotSlide>,
 ) -> Value {
@@ -93,7 +151,8 @@ pub fn replay(
             "runner": s.runner, "fielder": s.fielder})),
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
         "speed": play.telemetry().map(|t| t.release_speed_mps()),
-        "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
+        "catches": catches, "ball": ball, "ballSpin": spin,
+        "actors": actors, "bat": bat, "batter": play.batter()
     })
 }
 
@@ -273,4 +332,96 @@ pub fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         return Err("game still tied at the simulator limit".into());
     }
     Ok(plays)
+}
+
+#[test]
+fn replay_preserves_pitch_and_batted_spin_until_a_fielder_intervenes() {
+    use bb_game::running::Action;
+    let (mut pitches, mut hits, mut hops) = (0, 0, 0);
+    let mut game = Game::new(1, true);
+    while let Some(action) = game.step_action() {
+        let Action::Pitch(mut step) = action else {
+            continue;
+        };
+        let bytes = timeline::encode(&step, &game.st, &game.rosters);
+        let play = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+        let json = replay(
+            play,
+            pitch_catches(&step),
+            ball_spin(play, Some(&step)),
+            &game.rosters,
+            step.viz.pivot_slide,
+        );
+        let spin: Vec<Spin> = serde_json::from_value(json["ballSpin"].clone()).unwrap();
+        let pitch = spin.first().unwrap();
+        assert_eq!(pitch.2, step.record.release.w.to_array().map(|x| x as f32));
+        assert!(spin.iter().all(|s| s.0 < s.1));
+        assert!(spin.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+        pitches += 1;
+
+        let Some(path) = &step.batted else {
+            // An unmeasured throw on a steal must not inherit the pitch's spin.
+            assert_eq!(spin.len(), 1);
+            if let Some(sample) = step.viz.batted.first() {
+                assert!(pitch.1 <= sample[0] as f32);
+            }
+            continue;
+        };
+        let contact = path.t_start() as f32;
+        assert_eq!(pitch.1, contact);
+        if step.viz.batted.len() < 2 {
+            continue;
+        }
+        let end = step.viz.batted.last().unwrap()[0] as f32;
+        let stop = step.facts.iter().fold(end, |stop, fact| match fact {
+            bb_rules::Input::GloveSecured { t, .. }
+            | bb_rules::Input::BallTouched {
+                t,
+                what: bb_rules::Touch::Fielder { .. },
+            } => stop.min(*t as f32),
+            _ => stop,
+        });
+        for segment in &path.segments {
+            let Segment::Flight { tr, .. } = segment else {
+                continue;
+            };
+            let at = tr.first().t as f32;
+            let to = stop.min(tr.last().t as f32);
+            if to > at {
+                let w = tr.first().s.w.to_array().map(|x| x as f32);
+                assert!(
+                    spin.contains(&(at, to, w)),
+                    "missing flight {at}..{to} in {spin:?}"
+                );
+                hops += usize::from(at > contact);
+            }
+        }
+        if step.viz.beyond.is_some() {
+            continue;
+        }
+        assert!(spin.iter().all(|s| s.1 <= stop));
+        let Some(flight) = spin.iter().find(|s| s.0 == contact) else {
+            continue;
+        };
+        hits += 1;
+        // Deflect each hit in mid-flight. The rest of its original path is hypothetical.
+        let t = (flight.0 + flight.1) / 2.;
+        step.facts.insert(
+            0,
+            bb_rules::Input::BallTouched {
+                t: t.into(),
+                what: bb_rules::Touch::Fielder {
+                    x: 0.,
+                    y: 0.,
+                    on_ground: false,
+                },
+            },
+        );
+        let clipped = ball_spin(play, Some(&step));
+        assert_eq!(clipped.last().unwrap().1, t);
+    }
+    assert!(
+        pitches > 0 && hits > 0 && hops > 0,
+        "{pitches} pitches, {hits} hits, {hops} hops"
+    );
 }

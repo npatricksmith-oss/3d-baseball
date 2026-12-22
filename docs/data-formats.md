@@ -356,6 +356,18 @@ One `PlayTimeline` per play, returned by the sim when the client advances (PLAN 
 
 **Three.js replay JSON.** The exporter writes `park.id` (0–29 or 255 for Cedar Hollow), `name`, and `wallColor` (24-bit sRGB). Each `fence[i]` point in metres has a corresponding `heights[i]` wall top in metres. The legacy `height` is the tallest point. The viewer uses it for the entire wall when an older replay lacks `heights`. The game supplies `elevationFt`. Clockwise from the right pole to the left, `foulWalls` gives each panel's `from` and `to` points and `height` in metres. A zero-height panel is a dugout opening with a separate `roof` height. Earlier replays without this list use the old backdrop. See [club parks](park-visuals.md#30-parks).
 
+Each play keeps the existing `ball` samples `[time, position, velocity]`. Its optional
+`ballSpin` list holds one `[start, end, [wx, wy, wz]]` per known flight. Times are
+seconds on the play clock, from `start` inclusive to `end` exclusive. The vector is
+the angular velocity at the start of that flight in simulation axes, in radians
+per second. At contact or on a hop, use the new vector immediately.
+
+The exporter reads `BallSegment.spin_radps`. When the timeline combines a live
+hit and the fielders' throws into one track without spin, it uses the simulated
+hit's individual flights through the first catch or deflection. A gap, an empty
+list or an older replay without `ballSpin` means spin is unknown. Never carry
+the previous vector into a roll, a glove or an unmeasured throw.
+
 ### 5.2 Structure
 
 ```fbs

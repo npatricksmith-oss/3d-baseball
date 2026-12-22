@@ -158,6 +158,7 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
             plays.push(replay(
                 play,
                 pitch_catches(&step),
+                export::ball_spin(play, Some(&step)),
                 &game.rosters,
                 step.viz.pivot_slide,
             ));

@@ -143,7 +143,7 @@ fn pickoff_replay(
             "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
         }));
     }
-    let mut p = replay(play, catches, &game.rosters, None);
+    let mut p = replay(play, catches, ball_spin(play, None), &game.rosters, None);
     // The root stops behind the reaching hand. Keep the actual end of the
     // glide, including a tag that cut it short, on the replay clock.
     if let Some(d) = pick.viz.runner_dives.first() {
@@ -176,6 +176,7 @@ fn pitch_replay(
     let mut p = replay(
         play,
         pitch_catches(step),
+        ball_spin(play, Some(step)),
         &game.rosters,
         step.viz.pivot_slide,
     );
