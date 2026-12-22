@@ -170,8 +170,8 @@ const gloveKeys = (split) => [
 // draws the front foot in as the hands meet and stops until the leg lift.
 // `come` and `stop` bound the move to the set. A recording that starts late
 // keeps the same order in less time. See MOTION-REFERENCES.md.
-function comingSet(play, lift) {
-  const start = Math.min(play.deliveryStart ?? -2.3, lift - 1.3)
+function comingSet(start, lift) {
+  start = Math.min(start, lift - 1.3)
   const pace = Math.min(1, (lift - start) / 2.6)
   return { come: lift - 1.75 * pace, stop: lift - 1.1 * pace }
 }
@@ -270,8 +270,14 @@ function limb(shoulder, axes, sideSign, [ab, hz, er, fl], upper, lower) {
   return { elbow, hand: elbow.clone().addScaledVector(fore, lower) }
 }
 
+// A throw over starts from the same sign and set as a pitch. Its step at
+// zero comes where the leg lift would, so read the delivery that much
+// earlier and stop just before the hands start up with the knee.
+const LIFT = timing(null, true).lift
+const throwOverClock = (t) => Math.min(t + LIFT, LIFT - 0.2)
+
 // The body before the reach to the recorded release point.
-function body(play, actor, t, style, stretch) {
+function body(play, actor, t, style, stretch, throwOver) {
   const origin = poseAt(actor.track, 0).position
   const release = new V(...play.ball[0][1])
   const hand = actor.throwingSide ?? (Math.sign(-release.x) || 1)
@@ -279,7 +285,7 @@ function body(play, actor, t, style, stretch) {
   const at = ([x, y, z]) => point(origin, home, hand * x, y * s, z * s)
   const heading = (deg) => home + hand * deg * rad
   const m = timing(style, stretch)
-  const sign = comingSet(play, m.lift)
+  const sign = comingSet((play.deliveryStart ?? -2.3) + (throwOver ? LIFT : 0), m.lift)
   const e = early(m, sign)
   const joined = stretch ? ease(t, sign.come, sign.stop) : 1
   const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys]))
@@ -367,13 +373,50 @@ function reachFor(play, actor, style, stretch) {
   return result
 }
 
-export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, fieldTurn }) {
-  const stretch = play.actors.some((a) => !a.fielding && a.id !== play.batter)
+// Turn of the head from the plate, degrees.
+const lookKeys = (m) => [
+  [-2.3, 14],
+  [m.lift, 10],
+  [m.top, 22],
+  [-0.3, 10],
+  [-0.14, 4],
+  [0, 0],
+  [0.15, -24],
+  [0.4, -14],
+  [0.8, 0],
+]
+const toeInSet = { back: 92, front: 78 }
+
+// Trunk and footprints of the set before a throw to a base, for the
+// throwing motion to start from.
+export function setBody(play, actor, t, style) {
+  const clock = throwOverClock(t)
+  const b = body(play, actor, clock, style, true, true)
+  const print = ([[, x, y]], toe) => ({ ankle: b.at([x, y, 0]).setZ(0.092), toe: b.heading(toe) })
+  return {
+    ...b,
+    head: b.heading(curve(clock, lookKeys(b.m))[0]),
+    back: print(b.e.back.slice(-1), toeInSet.back),
+    front: print(b.e.front.filter(([at]) => at === LIFT), toeInSet.front),
+  }
+}
+
+// The sign and the set before a throw to a base. The caller has already
+// given the trunk its share of the set and steps the feet from its prints.
+export function holdSet(play, actor, t, style, pose, weight) {
+  return delivery(play, actor, throwOverClock(t), style, pose, weight, {
+    throwOver: true, stepping: t > 0,
+  })
+}
+
+export function delivery(play, actor, t, style, pose, weight,
+  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false }) {
+  const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
   const { shift, residual } = reachFor(play, actor, style, stretch)
   // From before the front foot lands the hips and trunk carry the arm out
   // to the release point; afterwards they settle over the front leg.
   const carry = ease(t, -0.32, -0.02) * (1 - ease(t, 0.005, 0.39))
-  const b = place(body(play, actor, t, style, stretch), style, shift, carry)
+  const b = place(body(play, actor, t, style, stretch, throwOver), style, shift, carry)
   const { hand, at, heading, m, e } = b
   const s = style.stature
   const fieldNeck = pose.neck.clone()
@@ -381,23 +424,15 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   // Let the waistband tip with the lower back during the finish.
   const fold = ease(t, -0.055, 0.205) * (1 - ease(t, 0.26, 0.62))
   pose.hipPitch = lerp(pose.hipPitch ?? 0, 0.08 * fold, weight)
-  pose.pelvis.lerp(b.pelvis, weight)
-  pose.neck.lerp(b.neck, weight)
-  pose.chest = lerp(pose.chest, b.chest, weight)
-  pose.hips = lerp(pose.hips, b.hips, weight)
+  if (!throwOver) {
+    pose.pelvis.lerp(b.pelvis, weight)
+    pose.neck.lerp(b.neck, weight)
+    pose.chest = lerp(pose.chest, b.chest, weight)
+    pose.hips = lerp(pose.hips, b.hips, weight)
+  }
   // Eyes on the target through the stride; the head turns with the chest
   // only after release.
-  const look = curve(t, [
-    [-2.3, 14],
-    [m.lift, 10],
-    [m.top, 22],
-    [-0.3, 10],
-    [-0.14, 4],
-    [0, 0],
-    [0.15, -24],
-    [0.4, -14],
-    [0.8, 0],
-  ])[0]
+  const look = curve(t, lookKeys(m))[0]
   pose.head = lerp(pose.head, heading(look - 3 * followThrough(t)), weight)
   pose.look = lerp(pose.look, -0.065 - 0.18 * ease(t, 0, 0.31) + 0.14 * ease(t, 0.31, 0.8), weight)
 
@@ -419,6 +454,7 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   const frontPath = [...e.front, ...strideKeys(m.knee)]
   const backPath = [...e.back, ...driveKeys]
   for (const [i, side] of [-1, 1].entries()) {
+    if (stepping) break
     const back = side === hand
     const leg = pose.legs[i]
     const ankle = at(curve(t, back ? backPath : frontPath))
@@ -427,10 +463,10 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     // little closed where it lands.
     const toe = back
       ? curve(t, [
-          [-2.3, windup ? 0 : 92],
-          [-1.62, windup ? 0 : 92],
-          [-1.38, 92],
-          [-0.46, 92],
+          [-2.3, windup ? 0 : toeInSet.back],
+          [-1.62, windup ? 0 : toeInSet.back],
+          [-1.38, toeInSet.back],
+          [-0.46, toeInSet.back],
           [-0.23, 49],
           [-0.07, 35],
           [0, 24],
@@ -438,8 +474,8 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
           [0.5, 4],
         ])[0]
       : curve(t, [
-          [-2.3, windup ? 6 : 78],
-          [m.lift, windup ? 14 : 78],
+          [-2.3, windup ? 6 : toeInSet.front],
+          [m.lift, windup ? 14 : toeInSet.front],
           [m.top, 72],
           [-0.3, 80],
           [-0.17, 40],
@@ -466,7 +502,7 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     // fixed through follow-through, independent of the torso blend.
     ankle.z = soleHeight(heel) + Math.max(0, ankle.z - 0.092 * s) * (back ? ease(t, -0.14, 0.12) : 1)
     if (back) ankle.addScaledVector(across(home), hand * 0.124 * drop * ease(t, 0.25, 0.5))
-    const reset = back
+    const reset = throwOver ? 0 : back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       : ease(t, 0.54 - 0.037 * hurry, resetAt)
     const footWeight = 1 - reset
