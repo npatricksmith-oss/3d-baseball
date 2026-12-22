@@ -152,7 +152,7 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
-  const sound = stadiumSound(byId('mute'), byId('volume'))
+  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
   viewerReady = true
@@ -229,7 +229,7 @@ async function start(initial = null) {
   function run(on) {
     running = on
     if (on) sound.enable()
-    else sound.update(false, 0, 0)
+    else sound.update(false, 0, 0, elapsed)
     toggle.textContent = on ? 'Pause' : atEnd() ? 'Replay' : 'Play'
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
@@ -258,6 +258,7 @@ async function start(initial = null) {
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     info = review(play)
+    sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
     maxTime = sideChange ? play.duration + sideChange.duration : play.duration
@@ -374,10 +375,11 @@ async function start(initial = null) {
     mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
-    sound.update(running && !card.visible && rate <= 2, reaction(play, t, info, signals), attendance(data))
+    const cheering = reaction(play, t, info, signals)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame, reaction: reaction(play, t, info, signals),
+      plays: data.plays, boardFrame, reaction: cheering,
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
@@ -494,7 +496,7 @@ async function start(initial = null) {
     const canvas = document.querySelector('canvas')
     updateBoards(Math.min(t, play.duration))
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
-      plays: data.plays, boardFrame, reaction: reaction(play, t, info, signals),
+      plays: data.plays, boardFrame, reaction: cheering,
       night: lighting.value === 'night',
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
