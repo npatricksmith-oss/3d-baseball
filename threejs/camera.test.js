@@ -1235,3 +1235,219 @@ test('moving cameras hold a fielder who calls for the ball until he catches it',
   assert.ok(calls > 0, 'need fly balls a fielder calls for')
   ctx.diagnostic(`${calls} called balls`)
 })
+
+test('Broadcast cuts directly between consecutive base plays on double plays without flashing High Home (#589)', (t) => {
+  const isContestedBag = (play, event) => {
+    if (!event.bag) return false
+    const bag = event.bag.clone().setZ(0)
+    return play.actors.some((r) => {
+      if (r.fielding) return false
+      const p = poseAt(r.track, event.at).position.setZ(0)
+      const toBag = bag.clone().sub(p)
+      const d = toBag.length()
+      if (d <= 3.0) return true
+      const p0 = poseAt(r.track, event.at - 0.25).position.setZ(0)
+      const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+      return d <= 18 && closing >= 2.0
+    })
+  }
+  const isBaseEvent = (play, events, i) => {
+    const e = events[i]
+    if (!e) return false
+    const prev = i > 0 ? events[i - 1] : null
+    return !!(
+      e.tags?.length > 0 ||
+      (play.pivotSlide && e.actor.id === play.pivotSlide.fielder) ||
+      (e.bag && prev?.throwAt != null && isContestedBag(play, e))
+    )
+  }
+
+  let chainedPairs = 0
+  let longFlights = 0
+  let rundownsSeen = 0
+  let framesChecked = 0
+  const pool = [
+    ...sample,
+    wholeGame(1),
+    wholeGame(2),
+    wholeGame(3),
+    { park: defaultReel.park, plays: fieldPlays.tags },
+  ]
+  for (const { plays, park } of pool) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      for (let i = 0; i < events.length - 1; i++) {
+        const cur = events[i]
+        const next = events[i + 1]
+        if (cur.throwAt == null || !isBaseEvent(play, events, i) || !isBaseEvent(play, events, i + 1)) continue
+        const flight = next.at - cur.throwAt
+        const isPivot = !!(
+          play.pivotSlide &&
+          cur.actor.id === play.pivotSlide.fielder &&
+          cur.at <= play.pivotSlide.at &&
+          (cur.throwAt ?? Infinity) >= play.pivotSlide.at
+        )
+        const times = []
+        for (let time = cur.at; time <= next.at; time += 1 / 120) times.push(time)
+        if (times.at(-1) < next.at) times.push(next.at)
+
+        // An open-field rundown chase leaves the bag (> 2.2 m) for an off-bag tag (!next.bag),
+        // so returning to High Home keeps the running fielder in frame.
+        const leavesForOffBagTag =
+          !isPivot &&
+          !next.bag &&
+          !!cur.bag &&
+          !cur.tags?.length &&
+          times.some((time) => time > cur.at + 0.25 && poseAt(cur.actor.track, time).position.distanceTo(cur.bag) > 2.2)
+        if (leavesForOffBagTag) {
+          rundownsSeen++
+          continue
+        }
+
+        chainedPairs++
+        if (flight > 0.72) longFlights++
+        let sawNext = false
+        const forwardShots = []
+        for (const time of times) {
+          const shot = shotAt('broadcast', time, timing, events, play)
+          forwardShots.push(shot)
+          assert.equal(
+            shot.mode,
+            'broadcast-base',
+            `flashed to ${shot.mode} between base events ${i} and ${i + 1} at t=${time.toFixed(3)} on "${play.summary}"`,
+          )
+          assert.ok(
+            shot.index === i || shot.index === i + 1,
+            `unexpected base index ${shot.index} (expected ${i} or ${i + 1}) on "${play.summary}"`,
+          )
+          if (shot.index === i + 1) sawNext = true
+          else assert.ok(!sawNext, `camera jumped back from event ${i + 1} to ${i} on "${play.summary}"`)
+          const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
+          assert.ok(
+            frame.target.y - frame.position.y > 0,
+            `broadcast-base flipped during chained cut at t=${time.toFixed(3)} on "${play.summary}"`,
+          )
+          framesChecked++
+        }
+        assert.ok(sawNext, `never cut to event ${i + 1} on "${play.summary}"`)
+        for (let k = times.length - 1; k >= 0; k--) {
+          assert.deepEqual(
+            shotAt('broadcast', times[k], timing, events, play),
+            forwardShots[k],
+            `reverse seek differed at t=${times[k].toFixed(3)} on "${play.summary}"`,
+          )
+        }
+      }
+    }
+  }
+  assert.ok(chainedPairs > 0, 'need chained base-play pairs')
+  assert.ok(longFlights > 0, 'need chained base-play throws longer than 0.72 s')
+  assert.ok(rundownsSeen > 0, 'need rundown chase leaving the bag for an off-bag tag')
+  t.diagnostic(
+    `${chainedPairs} chained pairs (${longFlights} with flight > 0.72 s), ${rundownsSeen} off-bag rundown(s), ${framesChecked} frames checked`,
+  )
+})
+
+test('Broadcast handles synthetic chained DPs, pivot drift, triple plays, leaving-bag, empty-bag, and rundowns (#589)', () => {
+  const base = 27.432
+  const d = base / Math.SQRT2
+  const bag1 = new Vector3(d, d, 0)
+  const bag2 = new Vector3(0, 2 * d, 0)
+  const bag3 = new Vector3(-d, d, 0)
+  const bagH = new Vector3(0, 0, 0)
+  const staticTrack = (pos, end = 6) => [[0, [pos.x, pos.y, 0]], [end, [pos.x, pos.y, 0]]]
+  const timing = { contact: 0.2 }
+
+  const assertDirectChain = (play, events, fromIdx, toIdx, label) => {
+    const start = events[fromIdx].at
+    const end = events[toIdx].at
+    const shots = []
+    const times = []
+    let current = fromIdx
+    for (let time = start; time <= end; time += 1 / 120) {
+      const shot = shotAt('broadcast', time, timing, events, play)
+      assert.equal(shot.mode, 'broadcast-base', `${label}: flashed ${shot.mode} at t=${time.toFixed(3)}`)
+      assert.ok(shot.index >= current && shot.index <= toIdx, `${label}: bad index ${shot.index} at t=${time.toFixed(3)}`)
+      current = shot.index
+      times.push(time)
+      shots.push(shot)
+    }
+    assert.equal(current, toIdx, `${label}: did not reach final base index ${toIdx}`)
+    for (let k = times.length - 1; k >= 0; k--) {
+      assert.deepEqual(shotAt('broadcast', times[k], timing, events, play), shots[k], `${label}: seek mismatch`)
+    }
+  }
+
+  const ss = { id: 134, fielding: true, track: staticTrack(new Vector3(-6, 32, 0)) }
+  const pivot2B = {
+    id: 132,
+    fielding: true,
+    track: [
+      [0, [0, 2 * d, 0]],
+      [1.8, [0, 2 * d, 0]],
+      [2.1, [2.8, 2 * d, 0]],
+      [6, [2.8, 2 * d, 0]],
+    ],
+  }
+  const firstB = { id: 131, fielding: true, track: staticTrack(bag1) }
+  const thirdB = { id: 133, fielding: true, track: staticTrack(bag3) }
+  const catcher = { id: 130, fielding: true, track: staticTrack(bagH) }
+  const runner1 = { id: 2, fielding: false, track: staticTrack(bag2) }
+  const batter = { id: 1, fielding: false, track: staticTrack(bag1) }
+  const runner2 = { id: 3, fielding: false, track: staticTrack(bag3) }
+  const runner3 = { id: 4, fielding: false, track: staticTrack(bagH) }
+
+  // A. Synthetic 6-4-3 DP with 1.0 s throw flight and pivot drifting 2.8 m off 2B (no pivotSlide).
+  const dpPlay = {
+    batter: 1,
+    actors: [batter, runner1, ss, pivot2B, firstB],
+    ball: [[0, [0, 0, 1]], [6, [d, d, 1]]],
+  }
+  const dpEvents = [
+    { at: 0.9, throwAt: 1.2, base: null, bag: null, actor: ss, tags: [], touches: [], point: new Vector3(-6, 32, 1) },
+    { at: 1.7, throwAt: 2.4, base: 2, bag: bag2, actor: pivot2B, tags: [], touches: [], point: new Vector3(0, 2 * d, 1) },
+    { at: 3.4, throwAt: null, base: 1, bag: bag1, actor: firstB, tags: [], touches: [], point: new Vector3(d, d, 1) },
+  ]
+  assertDirectChain(dpPlay, dpEvents, 1, 2, '6-4-3 DP drift + long flight')
+
+  // B. Synthetic 5-4-3-2 triple play with consecutive long throws between bags.
+  const tpPlay = {
+    batter: 1,
+    actors: [batter, runner1, runner2, runner3, ss, thirdB, pivot2B, firstB, catcher],
+    ball: [[0, [0, 0, 1]], [6, [0, 0, 1]]],
+  }
+  const tpEvents = [
+    { at: 0.9, throwAt: 1.1, base: null, bag: null, actor: ss, tags: [], touches: [], point: new Vector3(-6, 32, 1) },
+    { at: 1.6, throwAt: 2.0, base: 3, bag: bag3, actor: thirdB, tags: [], touches: [], point: new Vector3(-d, d, 1) },
+    { at: 2.9, throwAt: 3.3, base: 2, bag: bag2, actor: pivot2B, tags: [], touches: [], point: new Vector3(0, 2 * d, 1) },
+    { at: 4.3, throwAt: 4.7, base: 1, bag: bag1, actor: firstB, tags: [], touches: [], point: new Vector3(d, d, 1) },
+    { at: 5.6, throwAt: null, base: 4, bag: bagH, actor: catcher, tags: [], touches: [], point: new Vector3(0, 0, 1) },
+  ]
+  assertDirectChain(tpPlay, tpEvents, 1, 4, '5-4-3-2 quadruple-bag chain')
+
+  // C. Non-chained base play leaving bag > 2.2 m still returns to High Home.
+  const nonChainedEvents = dpEvents.slice(0, 2).map((e, i) => (i === 1 ? { ...e, throwAt: null } : e))
+  assert.equal(shotAt('broadcast', 2.2, timing, nonChainedEvents, dpPlay).mode, 'broadcast-high')
+
+  // D. Throw from 2B to an empty 1B still returns to High Home after 2B release.
+  const emptyFirstPlay = { ...dpPlay, actors: [runner1, ss, pivot2B, firstB] }
+  assert.equal(shotAt('broadcast', 2.7, timing, dpEvents, emptyFirstPlay).mode, 'broadcast-high')
+  assert.equal(shotAt('broadcast', 3.4, timing, dpEvents, emptyFirstPlay).mode, 'broadcast-high')
+
+  // E. pivotSlide fielder drifting > 2.2 m off 2B stays on base cams straight into 1B.
+  const pivotSlidePlay = {
+    ...dpPlay,
+    pivotSlide: { fielder: pivot2B.id, at: 2.0, end: 2.5 },
+  }
+  assertDirectChain(pivotSlidePlay, dpEvents, 1, 2, 'pivotSlide DP drift')
+
+  // F. Rundown chase leaving bag > 2.2 m for an off-bag tag returns to High Home during the chase.
+  const rundownEvents = [
+    dpEvents[0],
+    dpEvents[1],
+    { at: 3.4, throwAt: null, base: null, bag: null, actor: firstB, tags: [{ at: 3.5, runner: 2 }], touches: [], point: new Vector3(10, 28, 1) },
+  ]
+  assert.equal(shotAt('broadcast', 2.2, timing, rundownEvents, dpPlay).mode, 'broadcast-high')
+  assert.deepEqual(shotAt('broadcast', 3.4, timing, rundownEvents, dpPlay), { mode: 'broadcast-base', index: 2 })
+})
