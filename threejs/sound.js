@@ -33,6 +33,7 @@ function hashSeed(gameSeed, playIndex) {
 
 export function stadiumSound(button, slider, kitButton, files) {
   let context, master, bed
+  let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
   let kit = new Map(), cues = [], seed = 0, previous
@@ -40,12 +41,16 @@ export function stadiumSound(button, slider, kitButton, files) {
     for (const source of sources) source.stop()
     sources.clear()
   }
+  function needsResume() {
+    return context.state === 'suspended' || context.state === 'interrupted'
+  }
   function enable() {
     if (!window.AudioContext) return
     // The browser may have interrupted or closed audio during a pause
     // (for example, while writing a play report). Keep the kit and cue clock.
     if (!context || context.state === 'closed') {
       sources.clear()
+      pendingResume = null
       context = new window.AudioContext()
       master = context.createGain()
       master.gain.value = 0
@@ -58,8 +63,15 @@ export function stadiumSound(button, slider, kitButton, files) {
       source.connect(bed)
       source.start()
     }
-    if (context.state === 'suspended' || context.state === 'interrupted') {
-      context.resume().catch(() => {})
+    if (needsResume()) {
+      // A new Play gesture can always try again, even if a previous request
+      // is waiting for permission. Limit automatic retries to one per second.
+      retryAt = performance.now() + 1000
+      const request = context.resume()
+      pendingResume = request
+      request.catch(() => {}).finally(() => {
+        if (pendingResume === request) pendingResume = null
+      })
     }
   }
   button.onclick = () => {
@@ -97,7 +109,12 @@ export function stadiumSound(button, slider, kitButton, files) {
       const from = previous
       previous = elapsed
       if (!context) return
-      if (!playing || muted || elapsed < from || elapsed - from > .5) stopEffects()
+      // The browser can interrupt audio just after Play returns from a report.
+      // Keep the cue clock moving without queuing effects on a frozen clock.
+      const audible = playing && !muted
+      if (audible && (context.state === 'closed' ||
+        (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
+      if (!audible || needsResume() || elapsed < from || elapsed - from > .5) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
@@ -114,7 +131,7 @@ export function stadiumSound(button, slider, kitButton, files) {
         source.onended = () => sources.delete(source)
       }
       const time = context.currentTime
-      master.gain.setTargetAtTime(playing && !muted ? Number(slider.value) : 0, time, .012)
+      master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
       bed.gain.setTargetAtTime((.105 + strength * .62) * attendance, time, .11)
     },
   }
