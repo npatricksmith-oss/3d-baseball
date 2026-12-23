@@ -73,25 +73,36 @@ test('he takes the stance the count, the bases and his own habit call for', () =
   assert.ok(Math.min(...some(seats.secondary, 'ready stance')) > Math.max(...seats.knee, ...seats.primary) + 0.01)
 })
 
-test('the bare hand is a hidden fist from release until the ball is in the mitt', () => {
-  for (const { actor, event, pose, stance, name } of some(received, 'pitch received')) {
-    for (let t = 0; t <= event.at; t += event.at / 12) {
+test('the bare hand is a fist behind him in every stance until he has stuck the catch', () => {
+  const seen = new Set()
+  for (const { event, pose, read, stance, name } of some(received, 'pitch received')) {
+    seen.add(stance)
+    const end = event.at + read.frameTime + CATCHER.stick
+    for (let t = -1; t <= end; t += (end + 1) / 24) {
       const p = pose(t)
       const { hand, fist } = bare(p)
       assert.equal(fist, 1, `${name}: hand open at ${t}`)
-      if (stance === 'secondary') {
-        // Behind the mitt, along the pitch.
-        const gap = mitt(p).hand.clone().sub(hand)
-        assert.ok(gap.y > 0.08, `${name}: ${gap.toArray()}`)
-        // A ball low and wide takes the mitt past where his other arm ends.
-        const stretched = hand.distanceTo(bare(p).shoulder) > 0.63 * profile(actor).stature
-        assert.ok(Math.hypot(gap.x, gap.z) < (stretched ? 0.2 : 0.09), `${name}: ${gap.toArray()}`)
-      } else {
-        // Behind the shin and under the thigh.
-        const leg = p.legs[1 - p.gloveArm]
-        assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, name)
-        assert.ok(hand.z < leg.knee.z - 0.05, name)
-      }
+      // Behind the shin and under the thigh, nowhere near the mitt.
+      const leg = p.legs[1 - p.gloveArm]
+      assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, `${name}: hand in front at ${t}`)
+      // Rising or lunging for a wide one, his arm runs out and lifts the hand.
+      const top = t < 0 ? leg.knee.z - 0.05 : Math.max(leg.knee.z, leg.hip.z)
+      assert.ok(hand.z < top, `${name}: hand too high at ${t}`)
+      assert.ok(hand.distanceTo(mitt(p).hand) > 0.35, `${name}: hand at the mitt at ${t}`)
+    }
+  }
+  assert.equal(seen.size, 3, `only ${[...seen]}`)
+})
+
+test('on a steal the bare hand starts behind him and is at the mitt for the catch', () => {
+  for (const { event, pose, name } of some(pitches.filter(({ read }) => read.thrown), 'steal')) {
+    const gap = (t) => bare(pose(t)).hand.distanceTo(mitt(pose(t)).hand)
+    assert.ok(gap(0) > 0.35, `${name}: hand at the mitt at release`)
+    assert.ok(gap(event.at) < 0.2, `${name}: hand ${gap(event.at).toFixed(2)} m from the mitt at the catch`)
+    // No faster than a quick hand moves.
+    for (let t = 0; t < event.at; t += 1 / 120) {
+      const speed = 120 * bare(pose(t)).hand.distanceTo(bare(pose(t + 1 / 120)).hand)
+      assert.ok(speed < 9, `${name}: hand moves ${speed.toFixed(1)} m/s at ${t.toFixed(2)}`)
     }
   }
 })
