@@ -1119,7 +1119,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     grid.className = 'hub-grid'
     content.append(
       node('h2', 'Edit ' + club.name + ' lineups'),
-      caption('Pick who plays each position. A bench player takes the batting place of the man he replaces.'),
+      caption('Pick who plays each position. A bench player takes the batting place of the man he replaces. In brackets: his usual position, and the side he bats from (L, R or S for both).'),
       actions, grid,
     )
 
@@ -1136,14 +1136,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
       POSITIONS.forEach((position, index) => {
         const select = node('select')
         select.dataset.control = position
+        select.setAttribute('aria-label', position)
         for (const p of players.values()) {
           const at = draft.defense.indexOf(p.id)
-          const text = p.name + ' · usually ' + p.usual + ' · bats ' + p.bats +
+          const text = p.name + ' (' + p.usual + ', ' + p.bats + ')' +
             (at < 0 ? ' · bench' : at === index ? '' : ' · now ' + POSITIONS[at])
           select.add(new Option(text, p.id, false, at === index))
         }
         select.onchange = () => change(placePlayer(draft, index, Number(select.value)), position)
-        const pair = node('label', position)
+        const pair = node('label')
+        pair.append(node('b', position))
         pair.className = 'lineup-place'
         pair.append(select)
         defense.append(pair)
@@ -1157,7 +1159,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
           const p = players.get(id)
           const row = node('li')
           row.append(node('div', (index + 1) + '. ' + p.name + ' · ' +
-            POSITIONS[draft.defense.indexOf(id)] + ' · bats ' + p.bats))
+            POSITIONS[draft.defense.indexOf(id)] + ' · ' + p.bats))
           for (const [step, arrow, word] of [[-1, '▲', 'up'], [1, '▼', 'down']]) {
             const move = button(arrow, () => change(moveBatter(draft, hand, index, step), hand + id + word))
             move.dataset.control = hand + id + word

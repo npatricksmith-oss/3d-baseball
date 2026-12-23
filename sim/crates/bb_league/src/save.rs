@@ -1276,8 +1276,7 @@ impl Save {
             return Ok(false);
         };
         let nine: BTreeSet<PlayerId> = field.iter().copied().chain([dh]).collect();
-        let hitter =
-            |id: &PlayerId| active.contains(id) && !l.people[id].player.role.is_pitcher();
+        let hitter = |id: &PlayerId| active.contains(id) && !l.people[id].player.role.is_pitcher();
         if nine.len() != 9
             || !nine.iter().all(hitter)
             || [order, vs_left]
@@ -1304,10 +1303,17 @@ impl Save {
         line: crate::lineup::Lineup,
     ) -> Result<bool, SaveError> {
         let t = club as usize;
-        if line == l.lineups[t] { return Ok(false); }
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if line == l.lineups[t] {
+            return Ok(false);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
-        tx.execute("UPDATE team_orders SET orders = ?1 WHERE team_id = ?2", params![lineup_bytes(&line), club])?;
+        tx.execute(
+            "UPDATE team_orders SET orders = ?1 WHERE team_id = ?2",
+            params![lineup_bytes(&line), club],
+        )?;
         seal(&tx, l.season)?;
         tx.commit()?;
         l.lineups[t] = line;

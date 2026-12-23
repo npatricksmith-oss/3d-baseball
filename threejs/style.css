@@ -1558,6 +1558,9 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   gap: 10px;
   margin: 6px 0;
 }
+#hub .lineup-place b {
+  width: 28px;
+}
 #hub .lineup-place select {
   flex: 1;
   min-width: 0;
