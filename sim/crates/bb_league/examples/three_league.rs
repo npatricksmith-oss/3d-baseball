@@ -9,10 +9,15 @@ use bb_league::{
     save::Save,
     schedule::{PLAYOFF_N, game_id},
     season::{GameRecord, League},
-    statbook::{Level, stat_def},
+    statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
 use bb_observe::{Bats, Hand};
+use bb_stats::{
+    game::{GameBook, game_book},
+    line::{BatLine, FldLine, PitLine},
+    rates::Constants,
+};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -486,17 +491,7 @@ fn todays_game(league: &League, club: TeamId) -> Option<&GameRecord> {
 // current depth chart alone cannot tell us who actually played.
 fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
     let score = save.box_score(game.game_id).map_err(|e| e.to_string())?;
-    Ok(json!([0, 1].map(|side: usize| {
-        let batters: Vec<_> = score.batting[side].iter().map(|b| json!({
-            "id": b.player_id, "name": b.name, "slot": b.batting_order, "position": b.position_code(),
-            "ab": b.ab, "r": b.runs, "h": b.h, "hr": b.hr, "rbi": b.rbi
-        })).collect();
-        let pitchers: Vec<_> = score.pitching[side].iter().map(|p| json!({
-            "id": p.player_id, "name": p.name, "starter": p.starter, "outs": p.outs,
-            "h": p.h, "r": p.r, "bb": p.bb, "k": p.k
-        })).collect();
-        json!({"batters": batters, "pitchers": pitchers})
-    })))
+    Ok(export::inning::box_teams(&score))
 }
 
 // The day is already final. Never run a second league day to get another
@@ -516,8 +511,11 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     }
     let plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
     // The season totals already hold this game, unless it is a playoff game.
-    let played = bb_stats::box_score(&game.log_through(u32::MAX)).map_err(|e| format!("{e:?}"))?;
+    let log = game.log_through(u32::MAX);
+    let played = bb_stats::box_score(&log).map_err(|e| format!("{e:?}"))?;
     let batting = season_batting(league, &game, (!g.playoff).then_some(&played));
+    let book = game_book(&log).map_err(|e| format!("{e:?}"))?;
+    let season = season_stats(league, [g.away, g.home], (!g.playoff).then_some(&book));
     let result = game.finish();
     if !result.complete
         || result.digest != g.digest
@@ -529,7 +527,7 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     let mut data = json!({
         "kits": kits(league, g.away, g.home), "game": id, "day": g.day, "away": g.away, "home": g.home,
         "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park,
-        "batting": batting, "inSeason": !g.playoff
+        "batting": batting, "seasonStats": season, "inSeason": !g.playoff
     });
     data["plays"] = Value::Array(plays);
     Ok(data)
@@ -559,6 +557,137 @@ fn season_batting(league: &League, game: &Game, counted: Option<&bb_stats::BoxSc
         }
     }
     Value::Object(out)
+}
+
+fn bat_row(b: &BatLine, fielding: &[(u8, FldLine)], c: &Constants) -> Value {
+    let mut row = json!({
+        "g": b.g, "pa": b.pa, "ab": b.ab, "r": b.r, "h": b.h, "doubles": b.d2, "triples": b.d3,
+        "hr": b.hr, "rbi": b.rbi, "bb": b.bb, "k": b.k, "sb": b.sb
+    });
+    for (name, key) in [
+        ("avg", "avg"),
+        ("obp", "obp"),
+        ("slg", "slg"),
+        ("ops", "ops"),
+        ("opsPlus", "ops+"),
+        ("war", "war"),
+    ] {
+        // A rate with nothing to divide by yet is null.
+        let value = (b.pa > 0).then(|| bat_value(key, b, fielding, c));
+        row[name] = json!(value.filter(|v| v.is_finite()));
+    }
+    row
+}
+
+fn pitch_row(p: &PitLine, c: &Constants) -> Value {
+    let mut row = json!({
+        "g": p.g, "gs": p.gs, "w": p.w, "l": p.l, "sv": p.sv, "outs": p.outs, "h": p.h, "r": p.r,
+        "er": p.er, "bb": p.bb, "k": p.k, "hr": p.hr
+    });
+    for (name, key) in [
+        ("era", "era"),
+        ("whip", "whip"),
+        ("eraPlus", "era+"),
+        ("war", "pwar"),
+    ] {
+        row[name] = json!(Some(pit_value(key, p, c)).filter(|v| v.is_finite()));
+    }
+    row
+}
+
+/// Both clubs' regular season before this game: the record, the club's totals and a line for
+/// each man who has played for it. `counted` is this game's book if the season includes it.
+/// Every figure comes from the league's statistics engine.
+fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>) -> Value {
+    let Some(book) = league.stat_book(league.season, Level::Big) else {
+        return Value::Null;
+    };
+    let constants = book.constants();
+    // Lines are whole-number counters, so taking one game out is exact.
+    let less = |all: Vec<u32>, game: Option<Vec<u32>>| -> Vec<u32> {
+        match game {
+            Some(game) => all.iter().zip(game).map(|(a, g)| a - g).collect(),
+            None => all,
+        }
+    };
+    let teams: Vec<_> = clubs
+        .into_iter()
+        .enumerate()
+        .map(|(side, club)| {
+            let today = counted.map(|g| &g.sides[side]);
+            let mut record = league.records[club as usize];
+            if let Some(g) = counted {
+                let (scored, allowed) = (g.sides[side].runs, g.sides[1 - side].runs);
+                record.rs -= scored;
+                record.ra -= allowed;
+                if scored > allowed {
+                    record.w -= 1;
+                } else {
+                    record.l -= 1;
+                }
+            }
+            let (mut bat, mut pit) = (BatLine::default(), PitLine::default());
+            let mut batters = vec![];
+            for (&(id, _), line) in book.bat.iter().filter(|((_, t), _)| *t == club) {
+                let game = today.and_then(|s| s.batters.iter().find(|b| b.who.player_id == id));
+                let line = BatLine::from_values(&less(
+                    line.values(),
+                    game.map(|b| b.lines[0].values()),
+                ));
+                bat.add(&line);
+                if line.pa == 0 {
+                    continue;
+                }
+                let fielding: Vec<_> = book
+                    .fld
+                    .range((id, club, 0)..=(id, club, u8::MAX))
+                    .map(|(&(_, _, position), line)| {
+                        let game = today.and_then(|s| {
+                            s.fielders
+                                .iter()
+                                .find(|f| f.who.player_id == id && f.who.position == position)
+                        });
+                        let line = less(line.values(), game.map(|f| f.line.values()));
+                        (position, FldLine::from_values(&line))
+                    })
+                    .collect();
+                let mut row = bat_row(&line, &fielding, &constants);
+                row["id"] = json!(id);
+                row["name"] = json!(league.name_of(id));
+                batters.push(row);
+            }
+            let mut pitchers = vec![];
+            for (&(id, _), line) in book.pit.iter().filter(|((_, t), _)| *t == club) {
+                let game = today.and_then(|s| s.pitchers.iter().find(|p| p.who.player_id == id));
+                let line = PitLine::from_values(&less(
+                    line.values(),
+                    game.map(|p| p.lines[0].values()),
+                ));
+                pit.add(&line);
+                if line.g == 0 {
+                    continue;
+                }
+                let mut row = pitch_row(&line, &constants);
+                row["id"] = json!(id);
+                row["name"] = json!(league.name_of(id));
+                pitchers.push(row);
+            }
+            // A club's own games, and no wins above replacement: those belong to its players.
+            let games = record.w + record.l;
+            let mut batting = bat_row(&bat, &[], &constants);
+            let mut pitching = pitch_row(&pit, &constants);
+            for row in [&mut batting, &mut pitching] {
+                row["g"] = json!(games);
+                row["war"] = Value::Null;
+            }
+            json!({
+                "club": club, "w": record.w, "l": record.l, "rs": record.rs, "ra": record.ra,
+                "batting": batting, "pitching": pitching,
+                "batters": batters, "pitchers": pitchers
+            })
+        })
+        .collect();
+    json!({"season": league.season, "teams": teams})
 }
 
 fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
@@ -840,7 +969,8 @@ fn practice(
         "recording": {
             "kits": kits(&league, away, home), "practice": true, "day": league.next_day(),
             "away": away, "home": home, "seed": seed.to_string(), "park": park,
-            "batting": batting, "inSeason": false, "plays": [first["play"]]
+            "batting": batting, "seasonStats": season_stats(&league, [away, home], None),
+            "inSeason": false, "plays": [first["play"]]
         },
         "before": before, "state": first["state"]
     });
@@ -1137,6 +1267,45 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
 }
 
 /// A replay and a practice game give every player's season as it stood before that game.
+/// The season tables of a recording hold the season as it was before the game: each man's
+/// counts, and club totals that are the sum of its men.
+#[cfg(test)]
+fn check_season_stats(
+    recording: &Value,
+    before: &std::collections::BTreeMap<u32, bb_league::season::BatStat>,
+) {
+    let teams = recording["seasonStats"]["teams"].as_array().unwrap();
+    assert_eq!(teams.len(), 2);
+    for (team, side) in teams.iter().zip(["away", "home"]) {
+        assert_eq!(team["club"], recording[side]);
+        assert_eq!(
+            team["batting"]["g"],
+            team["w"].as_u64().unwrap() + team["l"].as_u64().unwrap()
+        );
+        assert_eq!(team["batting"]["r"], team["rs"]);
+        assert_eq!(team["pitching"]["r"], team["ra"]);
+        for man in team["batters"].as_array().unwrap() {
+            let line = &before[&(man["id"].as_u64().unwrap() as u32)];
+            assert_eq!(
+                [&man["ab"], &man["h"], &man["hr"], &man["rbi"], &man["r"]],
+                [line.ab, line.h, line.hr, line.rbi, line.runs]
+            );
+            assert!(man["name"].as_str().is_some_and(|n| !n.is_empty()));
+            assert!(man["ops"].is_number());
+        }
+        for (table, total, keys) in [
+            ("batters", "batting", ["ab", "h", "hr", "rbi"]),
+            ("pitchers", "pitching", ["outs", "h", "r", "k"]),
+        ] {
+            for key in keys {
+                let men = team[table].as_array().unwrap().iter();
+                let sum: u64 = men.map(|m| m[key].as_u64().unwrap()).sum();
+                assert_eq!(team[total][key], sum, "{table} {key}");
+            }
+        }
+    }
+}
+
 #[test]
 fn games_carry_the_season_batting_from_before_them() {
     let dir = env::temp_dir().join(format!("three-batting-{}", std::process::id()));
@@ -1165,6 +1334,7 @@ fn games_carry_the_season_batting_from_before_them() {
                     "player {id}"
                 );
             }
+            check_season_stats(recording, season);
             // Only a regular-season game adds to the totals.
             assert_eq!(recording["inSeason"], recording["practice"] != true);
             // The hitter on every pitch who had batted this season is there.
