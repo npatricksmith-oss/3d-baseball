@@ -109,22 +109,31 @@ export function returnThrow(play, nextPlay) {
     duration: Math.max(play.duration, end),
     // When the glove pops, for the sound.
     returnAt: at,
-    returnThrow: { from, throwAt, at, end, catcher, pitcher, thrown, events, seen, next: nextSetup(nextPlay, catcher, pitcher) },
+    returnThrow: { from, throwAt, at, end, catcher, pitcher, thrown, events, seen, next: nextSetup(play, nextPlay, catcher, pitcher) },
   }
 }
 
-// How the two of them stand as the next pitch begins, if it is known and
-// they are still the ones playing.
-function nextSetup(play, catcher, pitcher) {
-  if (!play?.pitch) return null
-  const { timing, events, ballEnd } = review(play)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-  const start = play.deliveryStart ?? setupStart
-  const same = (man) => play.actors.find((a) => a.fielding && a.id === man.id && a.playerId === man.playerId)
+// How a man stands as the next pitch begins. A live game does not have that
+// pitch yet, and he can be about to leave the game. Then he sets up the way he
+// did for this pitch, with the count and the bases as they are now.
+function nextSetup(play, nextPlay, catcher, pitcher) {
+  const now = { ...play, index: (play.index ?? 0) + 1, pitch: { ...play.pitch, before: play.pitch.after } }
+  const setups = new Map()
+  const setup = (from) => {
+    if (!setups.has(from)) {
+      const { timing, events, ballEnd } = review(from)
+      const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, from.ball.at(-1)[0])
+      setups.set(from, { start: from.deliveryStart ?? setupStart, contact, events })
+    }
+    return setups.get(from)
+  }
+  const same = (man) => nextPlay?.pitch && nextPlay.actors.find((a) => a.fielding && a.id === man.id && a.playerId === man.playerId)
   return {
     pose(man, base) {
       const actor = same(man)
-      return actor ? playerPose(play, actor, start, contact, events, base) : null
+      const from = actor ? nextPlay : now
+      const { start, contact, events } = setup(from)
+      return playerPose(from, actor || man, start, contact, events, base)
     },
     ready: Boolean(same(catcher) && same(pitcher)),
   }
@@ -169,11 +178,11 @@ export function returnAt(play, t, base, park) {
     man = settle(down, man, (t - from) / RETURN.rise)
   }
   const back = throwAt + RETURN.watch
-  const crouch = t > back ? next?.pose(catcher, base) : null
+  const crouch = t > back ? next.pose(catcher, base) : null
   if (crouch) man = settle(man, crouch, (t - back) / (end - back))
 
   let taker = pose(pitcher, t)
-  const set = t > at + RETURN.gather ? next?.pose(pitcher, base) : null
+  const set = t > at + RETURN.gather ? next.pose(pitcher, base) : null
   if (set) taker = settle(taker, set, (t - at - RETURN.gather) / (end - at - RETURN.gather))
   delete taker.heldBall
 

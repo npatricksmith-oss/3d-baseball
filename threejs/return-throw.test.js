@@ -73,9 +73,12 @@ test('the ball goes from his mitt to his hand to the pitcher, without a jump', (
   }
 })
 
+// A live game gets its next pitch only after this one is over.
+const live = thrown.map(({ before, name }) => ({ play: returnThrow(before), name: `live ${name}` }))
+
 test('he stands up to throw and both are ready for the next pitch, with no limb jumping', () => {
   let ready = 0
-  for (const { play, name } of thrown) {
+  for (const { play, name } of [...thrown, ...live]) {
     const { from, throwAt, end, seen, next, catcher, pitcher } = play.returnThrow
     const start = fieldingAt(play, seen.events, from, seen.events[0].at).pose
     const up = returnAt(play, throwAt, park.base, park).poses.get(catcher.id)
@@ -100,8 +103,7 @@ test('he stands up to throw and both are ready for the next pitch, with no limb 
       }
       last = poses
     }
-    if (!next?.ready) continue
-    ready++
+    if (next.ready) ready++
     for (const man of [catcher, pitcher]) {
       const goal = next.pose(man, park.base)
       const done = last.get(man.id)
