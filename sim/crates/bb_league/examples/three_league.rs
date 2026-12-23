@@ -621,7 +621,7 @@ fn bat_row(b: &BatLine, fielding: &[(u8, FldLine)], c: &Constants) -> Value {
         ("war", "war"),
     ] {
         // A rate with nothing to divide by yet is null.
-        let value = (b.pa > 0).then(|| bat_value(key, b, fielding, c));
+        let value = (b.pa > 0 || key == "war").then(|| bat_value(key, b, fielding, c));
         row[name] = json!(value.filter(|v| v.is_finite()));
     }
     row
@@ -650,19 +650,13 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
     let Some(book) = league.stat_book(league.season, Level::Big) else {
         return Value::Null;
     };
+    let before = counted.map(|g| book.without_game(g, clubs));
+    let book = before.as_ref().unwrap_or(book);
     let constants = book.constants();
-    // Lines are whole-number counters, so taking one game out is exact.
-    let less = |all: Vec<u32>, game: Option<Vec<u32>>| -> Vec<u32> {
-        match game {
-            Some(game) => all.iter().zip(game).map(|(a, g)| a - g).collect(),
-            None => all,
-        }
-    };
     let teams: Vec<_> = clubs
         .into_iter()
         .enumerate()
         .map(|(side, club)| {
-            let today = counted.map(|g| &g.sides[side]);
             let mut record = league.records[club as usize];
             if let Some(g) = counted {
                 let (scored, allowed) = (g.sides[side].runs, g.sides[1 - side].runs);
@@ -674,52 +668,29 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
                     record.l -= 1;
                 }
             }
-            let (mut bat, mut pit) = (BatLine::default(), PitLine::default());
             let mut batters = vec![];
             for (&(id, _), line) in book.bat.iter().filter(|((_, t), _)| *t == club) {
-                let game = today.and_then(|s| s.batters.iter().find(|b| b.who.player_id == id));
-                let line =
-                    BatLine::from_values(&less(line.values(), game.map(|b| b.lines[0].values())));
-                bat.add(&line);
-                if line.pa == 0 {
-                    continue;
-                }
                 let fielding: Vec<_> = book
                     .fld
                     .range((id, club, 0)..=(id, club, u8::MAX))
-                    .map(|(&(_, _, position), line)| {
-                        let game = today.and_then(|s| {
-                            s.fielders
-                                .iter()
-                                .find(|f| f.who.player_id == id && f.who.position == position)
-                        });
-                        let line = less(line.values(), game.map(|f| f.line.values()));
-                        (position, FldLine::from_values(&line))
-                    })
+                    .map(|(key, line)| (key.2, *line))
                     .collect();
-                let mut row = bat_row(&line, &fielding, &constants);
+                let mut row = bat_row(line, &fielding, &constants);
                 row["id"] = json!(id);
                 row["name"] = json!(league.name_of(id));
                 batters.push(row);
             }
             let mut pitchers = vec![];
             for (&(id, _), line) in book.pit.iter().filter(|((_, t), _)| *t == club) {
-                let game = today.and_then(|s| s.pitchers.iter().find(|p| p.who.player_id == id));
-                let line =
-                    PitLine::from_values(&less(line.values(), game.map(|p| p.lines[0].values())));
-                pit.add(&line);
-                if line.g == 0 {
-                    continue;
-                }
-                let mut row = pitch_row(&line, &constants);
+                let mut row = pitch_row(line, &constants);
                 row["id"] = json!(id);
                 row["name"] = json!(league.name_of(id));
                 pitchers.push(row);
             }
             // A club's own games, and no wins above replacement: those belong to its players.
             let games = record.w + record.l;
-            let mut batting = bat_row(&bat, &[], &constants);
-            let mut pitching = pitch_row(&pit, &constants);
+            let mut batting = bat_row(&book.team_bat(club), &[], &constants);
+            let mut pitching = pitch_row(&book.team_pit(club), &constants);
             for row in [&mut batting, &mut pitching] {
                 row["g"] = json!(games);
                 row["war"] = Value::Null;
@@ -1471,10 +1442,11 @@ fn check_season_stats(
                 [line.ab, line.h, line.hr, line.rbi, line.runs]
             );
             assert!(man["name"].as_str().is_some_and(|n| !n.is_empty()));
-            assert!(man["ops"].is_number());
+            // A pinch runner or late fielder is listed too, with no average yet.
+            assert_eq!(man["ops"].is_number(), man["pa"] != 0);
         }
         for (table, total, keys) in [
-            ("batters", "batting", ["ab", "h", "hr", "rbi"]),
+            ("batters", "batting", ["r", "h", "sb", "rbi"]),
             ("pitchers", "pitching", ["outs", "h", "r", "k"]),
         ] {
             for key in keys {

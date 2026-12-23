@@ -243,7 +243,7 @@ def walkthrough(page, session, saves):
         batting = stats.locator("table").first
         expect(batting.locator("tbody tr")).to_have_count(len(team["batters"]) + 1)
         batting.get_by_role("button", name="AVG", exact=True).click()
-        best = max(b["avg"] for b in team["batters"])
+        best = max(b["avg"] for b in team["batters"] if b["avg"] is not None)
         assert f"{best:.3f}".removeprefix("0") in batting.locator("tbody tr").first.inner_text()
     screenshot("stats-season")
     page.keyboard.press("Escape")
