@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #658 · Two lines under the score box now show the batter's average and his day, and the pitcher's pitch count and last pitch speed.
 - 2026-12-23 · #653 · The viewer has a Fielder button that zooms in on the fielder making the play, so you can check his movements up close.
 - 2026-12-23 · #647 · CPU-controlled clubs now trade more actively during and between seasons after the scouted startup draft, while keeping full trade-exploit protection on offers from human managers.
 - 2026-12-23 · #645 · After a home run, a graphic now names the batter and shows his home runs and runs batted in, and how far, how high and how hard he hit it.
