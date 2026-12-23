@@ -109,8 +109,8 @@ function rhythm(prints, t, weight) {
 const heelStrike = (print) => -0.19 * print.rolling * (1 - 0.78 * print.jog)
 
 // As the heel comes up the back shoe turns toward the target with the hips.
-// It turns on the ball of the foot, which stays where it was planted.
-const BALL = 0.13
+// It turns just behind the ball of the foot, which stays where it was planted.
+const BALL = 0.1
 function onTheBall(print, t) {
   const toe = print.toe + print.pivot * ease(t, Math.max(print.land, print.off - 0.137), print.off)
   const ankle = print.ankle.clone()
@@ -279,7 +279,7 @@ function plan(event, pose, base) {
       run,
       low,
       drive,
-      pivot: drive ? -0.8 * sideOn * release.throwingSide : 0,
+      pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
         ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
