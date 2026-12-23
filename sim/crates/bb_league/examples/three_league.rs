@@ -515,6 +515,9 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
         park.as_object_mut().unwrap().remove("weather");
     }
     let plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
+    // The season totals already hold this game, unless it is a playoff game.
+    let played = bb_stats::box_score(&game.log_through(u32::MAX)).map_err(|e| format!("{e:?}"))?;
+    let batting = season_batting(league, &game, (!g.playoff).then_some(&played));
     let result = game.finish();
     if !result.complete
         || result.digest != g.digest
@@ -525,10 +528,36 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     }
     let mut data = json!({
         "kits": kits(league, g.away, g.home), "game": id, "day": g.day, "away": g.away, "home": g.home,
-        "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park
+        "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park,
+        "batting": batting
     });
     data["plays"] = Value::Array(plays);
     Ok(data)
+}
+
+/// Regular-season hits and at-bats before this game, by player id, for everyone who can play in
+/// it and has batted. `counted` is the box score of this game if the season totals include it.
+fn season_batting(league: &League, game: &Game, counted: Option<&bb_stats::BoxScore>) -> Value {
+    let mut out = serde_json::Map::new();
+    for team in &game.rosters.teams {
+        for player in team.players.iter().chain(&team.dh).chain(&team.extra) {
+            let id = player.player_id;
+            let Some(season) = league.stats.bat.get(&id) else {
+                continue;
+            };
+            let (mut h, mut ab) = (season.h, season.ab);
+            for line in counted.iter().flat_map(|b| b.batting.iter().flatten()) {
+                if line.player_id == id {
+                    h -= line.h;
+                    ab -= line.ab;
+                }
+            }
+            if ab > 0 {
+                out.insert(id.to_string(), json!([h, ab]));
+            }
+        }
+    }
+    Value::Object(out)
 }
 
 fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
@@ -795,6 +824,7 @@ fn practice(
         .ok_or("Choose another club in this league.")?;
     game.person_manages(side);
     let park = export::park(&game);
+    let batting = season_batting(&league, &game, None);
     let mut live = Practice {
         game,
         side,
@@ -809,7 +839,7 @@ fn practice(
         "recording": {
             "kits": kits(&league, away, home), "practice": true, "day": league.next_day(),
             "away": away, "home": home, "seed": seed.to_string(), "park": park,
-            "plays": [first["play"]]
+            "batting": batting, "plays": [first["play"]]
         },
         "before": before, "state": first["state"]
     });
@@ -1105,6 +1135,57 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A replay and a practice game give every player's season as it stood before that game.
+#[test]
+fn games_carry_the_season_batting_from_before_them() {
+    let dir = env::temp_dir().join(format!("three-batting-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("league.bbl");
+    let league = League::new(42, 4, 6).unwrap();
+    Save::create(&file, &league).unwrap().close().unwrap();
+    let [club, other] = [0, 1].map(|k| league.teams[k].id);
+    run("club", &file, Some(&club.to_string())).unwrap();
+    let mut before = league.stats.bat.clone();
+    let mut known = 0;
+    for _ in 0..3 {
+        let (save, league) = Save::open_read_only(&file).unwrap();
+        save.close().unwrap();
+        run("day", &file, Some(&league.next_day().to_string())).unwrap();
+        let (save, league) = Save::open_read_only(&file).unwrap();
+        save.close().unwrap();
+        let after = league.stats.bat.clone();
+        let check = |recording: &Value, season: &std::collections::BTreeMap<u32, _>| {
+            let batting = recording["batting"].as_object().unwrap();
+            for (id, line) in batting {
+                let bat: &bb_league::season::BatStat = &season[&id.parse().unwrap()];
+                assert_eq!(*line, json!([bat.h, bat.ab]), "player {id}");
+            }
+            // The hitter on every pitch who had batted this season is there.
+            for play in recording["plays"].as_array().unwrap() {
+                let mut actors = play["actors"].as_array().unwrap().iter();
+                let Some(hitter) =
+                    actors.find(|a| a["id"] == play["batter"] && a["fielding"] == false)
+                else {
+                    continue;
+                };
+                let id = hitter["playerId"].as_u64().unwrap() as u32;
+                let batted = season.get(&id).is_some_and(|b| b.ab > 0);
+                assert_eq!(batting.contains_key(&id.to_string()), batted);
+            }
+            batting.len()
+        };
+        if let Some(game) = todays_game(&league, club) {
+            let recording = run("replay", &file, Some(&game.game_id.to_string())).unwrap();
+            known += check(&recording, &before);
+        }
+        let (_, opening) = practice(&file, &other.to_string(), "home", "5").unwrap();
+        assert!(check(&opening["recording"], &after) > 0);
+        before = after;
+    }
+    assert!(known > 0, "no replay after the first day");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     let dir = env::temp_dir().join(format!("three-practice-{}", std::process::id()));
@@ -1266,14 +1347,17 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     // A tired pitcher who may leave and a runner on base late in a close game stop it. With the computer as manager,
     // nothing does.
     let (mut late, mut tired) = (0, 0);
-    for (seed, until) in [
-        ("5", "off"),
-        ("6", "off"),
-        ("7", "off"),
-        ("8", "off"),
-        ("5", "end"),
-    ] {
-        let (mut live, _) = practice(&file, &other, "home", seed).unwrap();
+    // (One game that the computer manages, then the manager's own games, at least four and
+    // on until both stops have been seen.)
+    for game in 0..40 {
+        if game > 4 && late > 0 && tired > 0 {
+            break;
+        }
+        let (seed, until) = match game {
+            0 => (5, "end"),
+            n => (n + 4, "off"),
+        };
+        let (mut live, _) = practice(&file, &other, "home", &seed.to_string()).unwrap();
         let auto = json!({"do": "auto", "at": 0, "until": until, "takeBack": true});
         let mut state = live.answer(&auto.to_string()).unwrap()["state"].clone();
         while state["over"] == false {
@@ -1303,7 +1387,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         }
         assert_eq!(state["auto"], until);
     }
-    assert!(late > 0 && tired > 0);
+    assert!(late > 0 && tired > 0, "{late} late, {tired} tired");
 
     // The other orders go through the same door: one walk, one pinch hitter and one steal sign.
     let (mut live, opening) = practice(&file, &other, "home", "6").unwrap();

@@ -49,7 +49,10 @@ has loaded.
   §2.2). A replay that starts partway through a game shows no time. The hitters
   come from the pitches that follow, so a pinch hitter has his own name. Where those run out,
   as in a live practice game, the batting order fills the list (`dueUp`, exported with the
-  line score on the play that ends the half). The score box is
+  line score on the play that ends the half). In a league game each of them has his regular-season
+  batting average before that game (`batting` in the recording), once he has an at-bat this season.
+  After his first at-bat of the game his hits and at-bats so far follow, such as 1-2. An exhibition's
+  players have no season, so they show only the game's figures. The score box is
   hidden while the banner shows. The banner stays for the whole change; **Enter** skips to the next
   half. After the last out of the game a **line score** card shows the same rows, with an
   X for a last home half that was never batted. It stays up for five real seconds at any
@@ -218,6 +221,10 @@ Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
 current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
 The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
+A play's `slides` list holds each slide into second or third that the simulation
+made (runner, base, start, touch, end, and when he is up). The viewer draws them
+feet first. A runner with nothing on him brakes onto the bag on his feet. A
+late slide that starts less than 1.5 m from the bag is drawn on his feet.
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect
@@ -242,18 +249,17 @@ The next pitch belongs to the seventh.
 `catcher.js` draws the catcher from his setup until the ball is thrown back
 or hit. All its numbers are in `CATCHER` at the top of that file.
 
-**Stance.** With nobody on and fewer than two strikes he relaxes. Three
-catchers in four put the glove-side knee on the dirt. The rest sit in a low
-squat with their feet about 48 cm apart. The choice comes from the player's
-id, so he does the same thing in every game. With a man on base or two
-strikes he comes up into a ready crouch: hips about 9 cm (4 in) higher than
-the low squat, feet about 60 cm apart, and the throwing foot 12 cm
-behind the other.
+**Stance.** Three catchers in four receive with the glove-side knee on the
+dirt. The choice comes from the player's id, so he does the same thing in
+every game. The others sit in a low squat with their feet about 48 cm apart
+when nobody is on. With a man on base they come up into a ready crouch: hips
+about 9 cm (4 in) higher than the low squat, feet about 60 cm apart, and the
+throwing foot 12 cm behind the other. A knee catcher stays on the knee with
+men on. Two strikes brings every catcher up into the ready crouch.
 
-The two stances follow coaching guides for catchers, and the knee follows
-[MLB.com, July 2025](https://www.mlb.com/news/explaining-the-one-knee-down-catching-stance), which counted 96% of pitches
-received on one knee in June 2025. Most big-league catchers now stay on the
-knee with men on too. The viewer brings them up, as Nathan's brief asks.
+The knee follows [MLB.com, July 2025](https://www.mlb.com/news/explaining-the-one-knee-down-catching-stance),
+which counted 96% of pitches received on one knee in June 2025, and Nathan's
+decision of December 22, 2026 to keep it with men on.
 
 While the pitcher gets ready he re-sets his feet: two to five short steps
 of 3 to 7 cm, one foot at a time. Each pitch has its own steps, and the same
@@ -263,8 +269,9 @@ Catchers vary in crouch depth, foot spacing and how high they draw back
 the throwing hand. League players keep their style across teams.
 
 **Bare hand.** It is a fist with the thumb folded in from the setup until
-the catch. In a relaxed stance it hides behind the shin guard. In the ready
-crouch it hides behind the mitt.
+the catch. With nobody on and fewer than two strikes it hides behind the
+shin guard. With a man on or two strikes it waits behind the mitt, ready to
+take the ball for a throw. The arm goes around his legs, never through them.
 
 **Mitt.** Replays omit the called location, so the viewer estimates a target
 inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
@@ -285,8 +292,9 @@ on high pitches and lie across his body, thumb underneath, on low ones.
 it at most 4.5 cm (1.8 in) toward the zone in 0.08 s. The pocket turns in up
 to 10 degrees at the corners. At the knees the wrist hinges up by up to
 22 degrees. A high pitch comes down by a third as much and never drifts up.
-Then the mitt, head and shoulders hold still for 0.33 s, and he brings the
-ball to his chest and his bare hand to it in 0.26 s. Many recordings of a
+Then the mitt, head and shoulders hold still for 0.33 s. After that he
+straightens up and brings the ball to his chest and his bare hand to it. That
+takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many recordings of a
 taken pitch end before that, so the viewer lets the catcher finish while
 everyone else waits.
 
@@ -474,6 +482,10 @@ windups have different knee heights. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
 his hands meet. He stops for about a second and shortens the lift.
+
+A pickoff starts with the same sign and set. At **Step** he turns with a low
+hop on the back foot, looks at the base, and strides to it. The ball leaves
+his hand at **Throw**.
 
 The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
@@ -808,6 +820,11 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   frames on each of those dives, with and without an elbow guard, and
   the mitt on each of the first baseman’s hands: the leather must be on
   the arm at the tag and clear of it in each of the 12 ms before.
+- `pickoff-set.test.js` plays whole games, four at a time, until two of them
+  have a throw over, and checks every throw over it finds. The pitcher's
+  shoes must be on the mound, he must be side-on and still in the set, and
+  his hand must be at the recorded release when the ball goes. It repeats the
+  checks for a left-hander and for a mirrored throw to third.
 - `lead.test.js` finds every runner who holds a lead in whole games 1–3
   and checks his stance at each base, where he looks, the level side
   shuffle and the front foot landing as the pitch arrives, the return

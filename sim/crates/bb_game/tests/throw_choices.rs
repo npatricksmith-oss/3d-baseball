@@ -1532,15 +1532,16 @@ fn double_cut_passed(text: &str) {
 }
 
 /// The double cut in real games (agent-models §5.7; owner Q35 (c): "the third baseman stays at
-/// third, the other middle infielder covers second"). Seeds 0–9 (0–7 until 2026-12-05, when
-/// fewer dropped throws left seven double cuts there), every play: at every tick at
+/// third, the other middle infielder covers second"). Seeds 0–13 (0–7 until 2026-12-05, when
+/// fewer dropped throws left seven double cuts there; 0–9 until 2026-12-22, when runners braking
+/// or sliding into second and third (#119) left seven), every play: at every tick at
 /// which the first baseman and a middle infielder are both out on the cutoff home with the ball
 /// down (the double cut), the third baseman covers third, the other middle infielder second, the
 /// catcher home, and no other infielder is on a cutoff. Third is never left open by it.
 #[test]
 fn in_real_games_the_double_cut_keeps_third_second_and_home_covered() {
     let mut plays = 0;
-    for seed in 0..10 {
+    for seed in 0..14 {
         let mut g = Game::new(seed, false);
         bb_game::live::job_trace::take();
         bb_game::live::job_trace::ON.with(|x| x.set(true));
@@ -1563,7 +1564,7 @@ fn in_real_games_the_double_cut_keeps_third_second_and_home_covered() {
         }
         bb_game::live::job_trace::ON.with(|x| x.set(false));
     }
-    assert!(plays >= 8, "the premise: double cuts in ten games ({plays})");
+    assert!(plays >= 8, "the premise: double cuts in fourteen games ({plays})");
 }
 
 

@@ -44,7 +44,8 @@ export function moundMesh(park) {
 
 // Player poses are in level-ground coordinates. Raise the rig once and
 // solve each leg relative to it. Keep the throwing hand on the recorded
-// release point instead of lifting the pitch itself.
+// release point instead of lifting the pitch itself. A throw to a base
+// leaves the hand after the replay's zero, at pose.releaseAt.
 export function fitMound(pose, park, t) {
   const lift = moundHeight(pose.pelvis.x, pose.pelvis.y, park)
   pose.moundLift = lift
@@ -62,7 +63,7 @@ export function fitMound(pose, park, t) {
   if (!lift) return
   for (const arm of pose.arms) {
     if (arm.ballGrip == null) continue
-    const drop = lift * (1 - T.MathUtils.smoothstep(Math.abs(t), 0, .12))
+    const drop = lift * (1 - T.MathUtils.smoothstep(Math.abs(t - (pose.releaseAt ?? 0)), 0, .12))
     arm.hand.z -= drop
     arm.elbow.z -= drop / 2
   }

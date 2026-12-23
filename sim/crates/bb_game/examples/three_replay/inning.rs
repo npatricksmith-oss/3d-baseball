@@ -81,23 +81,33 @@ fn record(
     };
     // The play that ends a half, or the game, carries the line score for the card shown after it.
     if game.st.half.batting() != side || game.finished() {
-        play["pitch"]["lineScore"] = line_score(game, inning, side)?;
-    }
-    if game.st.half.batting() != side && !game.finished() {
-        play["pitch"]["dueUp"] = due_up(game);
+        let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
+            .map_err(|e| format!("line score: {e:?}"))?;
+        if !game.finished() {
+            play["pitch"]["dueUp"] = due_up(game, &box_score);
+        }
+        play["pitch"]["lineScore"] = line_score(game, inning, side, box_score);
     }
     Ok(play)
 }
 
 /// The next three hitters of the club about to bat, from its batting order as the half ends.
 /// A live game has only one pitch of the next half, so the viewer cannot read them from the plays.
-fn due_up(game: &Game) -> Value {
+/// `today` is his hits and at-bats so far, null before his first at-bat.
+fn due_up(game: &Game, box_score: &bb_stats::BoxScore) -> Value {
     let side = game.st.half.batting();
     (0..3)
         .map(|k| {
             let slot = (game.st.next_up[side] + k) % 9;
             let player = game.rosters.player(game.st.lineup[side][slot]).unwrap();
-            json!({"order": slot + 1, "name": player.full_name()})
+            let today = box_score.batting[side]
+                .iter()
+                .find(|b| b.player_id == player.player_id && b.ab > 0)
+                .map(|b| [b.h, b.ab]);
+            json!({
+                "order": slot + 1, "name": player.full_name(),
+                "playerId": player.player_id, "today": today
+            })
         })
         .collect()
 }
@@ -107,9 +117,7 @@ fn due_up(game: &Game) -> Value {
 /// hits and errors. Read only; the game is not touched. The log already holds the start of the
 /// next half, so while the game goes on each side is cut to the halves played, `inning` for the
 /// side that just batted and for the home side after it, one fewer for the home side before it.
-fn line_score(game: &Game, inning: u8, side: usize) -> Result<Value, Box<dyn Error>> {
-    let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
-        .map_err(|e| format!("line score: {e:?}"))?;
+fn line_score(game: &Game, inning: u8, side: usize, box_score: bb_stats::BoxScore) -> Value {
     let mut runs = box_score.linescore;
     if !game.finished() {
         let played = [inning as usize, inning as usize - (side == 0) as usize];
@@ -117,13 +125,13 @@ fn line_score(game: &Game, inning: u8, side: usize) -> Result<Value, Box<dyn Err
             side_runs.truncate(n);
         }
     }
-    Ok(json!({
+    json!({
         "runs": runs,
         "total": box_score.teams.each_ref().map(|t| t.runs),
         "hits": box_score.teams.each_ref().map(|t| t.h),
         "errors": box_score.teams.each_ref().map(|t| t.errors),
         "final": game.finished(),
-    }))
+    })
 }
 
 fn pickoff_replay(
@@ -180,6 +188,7 @@ fn pitch_replay(
         &game.rosters,
         step.viz.pivot_slide,
     );
+    p["slides"] = slides(step);
     let name = |id| game.rosters.player(id).unwrap().full_name();
     let rec = &step.record;
     // The landing estimate in rec.call can be reversed on the field.

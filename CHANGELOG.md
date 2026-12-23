@@ -2,6 +2,13 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-22 · #629 · Catchers who receive on one knee now stay on the knee with runners on, with the bare hand ready behind the mitt, and the bare arm no longer passes through the raised leg.
+- 2026-12-22 · #624 · The "Due up" list between half innings now shows each hitter's season average in league games and his hits and at-bats today.
+- 2026-12-22 · #618 · On pickoff throws, the pitcher now stands on the mound in the set position before he turns, steps and throws to the base.
+- 2026-12-22 · #463 · Runners now round second and third by a few steps and come back, slow down onto the bag, or slide on close plays, instead of stopping dead on it.
+- 2026-12-22 · #630 · Game sound now recovers if the browser interrupts it just after you resume a flagged play.
+- 2026-12-22 · #603 · Automatic lineups, active 26-man rosters, farm lineups, batting-order splits, and the startup draft now use each club's scouting reports when scouting fog is on, with Easy, Normal, and Hard difficulty presets scaling scouting accuracy.
+- 2026-12-22 · #626 · A middle infielder now judges whether his partner can reach a ball only by what he can see, and a study of how far infielders dive on the run was added with no change to that reach.
 - 2026-12-22 · #617 · Change your fielders, get automatic stops and bench coach advice, or let the computer manage for a time in a practice game.
 - 2026-12-22 · #616 · Audited the Official Baseball Rules references for throw awards, infielders, and walk-offs, and ended walk-off games immediately once the final forced runner reaches base.
 - 2026-12-22 · #608 · Catchers now sit in a low or one-knee stance, hide the throwing hand, shift or step to wide pitches, block balls in the dirt and frame borderline pitches with a quiet, still mitt.

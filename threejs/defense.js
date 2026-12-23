@@ -25,9 +25,9 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance, stealStance } from './footwork.js'
-import { divingStop, diveStep, diveBack, feetFirst, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
-import { delivery } from './delivery.js'
+import { delivery, holdSet, setBody } from './delivery.js'
 import { setupStart } from './swing.js'
 import { fieldingEvents, missedDives } from './events.js'
 import { catcherDown, receivePitch } from './catcher.js'
@@ -286,6 +286,30 @@ export function gloveRoll(catcher, hold) {
   return -0.47 + 1.71 * catcher + 0.31 * hold
 }
 
+// Keep one event per throw, so that its footprints are planned once.
+const pickoffEvents = new WeakMap()
+function pickoffEvent(play, actor) {
+  if (!pickoffEvents.has(play)) {
+    const [throwAt, [, , height], velocity] = play.ball[0]
+    const { front, back, hand } = setBody(play, actor, 0, profile(actor))
+    const target = new V(...velocity)
+    pickoffEvents.set(play, {
+      actor, at: 0, throwAt, target, height,
+      pickoff: { front, back, aim: pickoffAim(target, hand) },
+    })
+  }
+  return pickoffEvents.get(play)
+}
+
+// How far the head turns from the chest while he looks in from the set.
+const NECK_TURN = 1.4
+
+// He turns from the plate to the base with his glove shoulder leading. For
+// second base that is the long way for his chest, never over his arm side.
+const plate = -Math.PI / 2
+const pickoffAim = (target, throwingSide) => turn(plate - 0.5 * throwingSide, angle(target), 1)
+const pickoffHeading = (aim, throwAt, t) => lerp(plate, aim, ease(t, 0, throwAt - 0.2))
+
 export function playerPose(play, actor, t, contact, events, base) {
   // A missed dive joins the player's own catches in the order they happen.
   const missed = missedDives(play).filter((e) => e.actor === actor)
@@ -294,8 +318,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
-    ? { actor, at: 0, throwAt: play.ball[0][0], target: new V(...play.ball[0][2]),
-        height: play.ball[0][1][2], pickoff: true }
+    ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
   const stepsAt = (time) => pickupSteps(
     event,
@@ -306,8 +329,18 @@ export function playerPose(play, actor, t, contact, events, base) {
   )
   const steps = stepsAt(t)
   const pose = poseFor(play, actor, t, contact, event, base, steps)
-  const slide = play.pivotSlide?.runner === actor.id ? play.pivotSlide : stealSlide(play, actor)
-  if (slide) feetFirst(pose, actor, slide, t, profile(actor))
+  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
+  // A slide into second or third on a ball in play. A runner forced out on
+  // the pivot is drawn by that slide alone.
+  if (play.pivotSlide?.runner !== actor.id) {
+    for (const slide of play.slides ?? []) {
+      const drawn = slide.runner === actor.id && slideIn(actor, slide)
+      if (drawn) feetFirst(pose, actor, drawn, t, profile(actor))
+    }
+  }
+  // A steal has no recorded slide style. Its slide is read from the track.
+  const steal = stealSlide(play, actor)
+  if (steal) feetFirst(pose, actor, steal, t, profile(actor))
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (event?.tags?.length === 1 && event.throwAt == null && play.pitch?.contact == null) {
     const runner = play.actors.find(a => a.id === event.tags[0].runner)
@@ -439,10 +472,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
   const turnAt = event ? squareFrom(event) : 0
-  const square = !event || event.receive ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, contact, contact + 0.25)
+  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, contact, contact + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
-  const heading = actor.fielding
+  // How much of the set position is left once he steps to throw to a base.
+  const setHold = event?.pickoff ? 1 - ease(t, 0, event.throwAt - 0.13) : 0
+  const inSet = setHold ? setBody(play, actor, t, style) : null
+  // How far the hips and the chest turn from side-on through a throw.
+  const lag = phaseLag()
+  const hipCoil = 0.817 - 1.231 * ease(release, -0.214, 0.012)
+  const coilAt = (delay) => 1.054 - 1.807 * ease(release - delay, -0.214, 0.005)
+  const heading = event?.pickoff
+    ? // Whole body together: his arms work from the chest he has turned so
+      // far, not from the way he will face at the throw.
+      lerp(
+        pickoffHeading(event.pickoff.aim, event.throwAt, t),
+        (inSet?.chest ?? 0) - throwingSide * throwMove * coilAt(1.38 * lag),
+        setHold,
+      )
+    : actor.fielding
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
     : // Waiting between the bags, he turns his chest part of the way to the
       // ball: most for a ball level with his shoulder, and not at all for
@@ -450,7 +498,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       run.face + WATCH_TURN * Math.sin(angle(towards) - run.face) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
-  const rotation = lerp(pace, run.pace, 0.55 * run.walk) * (1 - throwMove) * (1 - (dive?.weight ?? 0))
+  const rotation = lerp(pace, run.pace, 0.55 * run.walk) * (1 - throwMove) * (1 - setHold) * (1 - (dive?.weight ?? 0))
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   // A force needs a planted foot even when the catch needs no stretch.
@@ -597,13 +645,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Follow with the sternum, then settle the hips between the prints.
   const reset = split?.stepThrough ? clamp(turn(incoming, split.mound, 1) - incoming, -1.1, 1.1) : 0
   const extend = event?.bag ? throwingSide * stretch * (1 - recover) : 0
-  const lag = phaseLag()
   const finish = throwMove * (1 - toss) * followThrough(release)
   const hipTurn =
     heading + 0.039 * sway +
     0.937 * extend +
     (0.13 + 0.04 * run.sprint) * run.hipBeat * rotation +
-    throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
+    throwingSide * (throwMove - 0.68 * toss) * hipCoil +
+    (inSet ? setHold * (inSet.hips - inSet.chest) : 0)
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded
   // wrist path on its own clock so the ball still meets the fingertips.
@@ -614,8 +662,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) -
     (0.19 + 0.09 * run.sprint) * beat * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
-    throwingSide * (throwMove - 0.62 * toss) *
-      (1.054 - 1.807 * ease(release - delay, -0.214, 0.005))
+    throwingSide * (throwMove - 0.62 * toss) * coilAt(delay)
   const chest = upperTurn(run.chestBeat, 1.38 * lag)
   const shoulders = upperTurn(run.shoulderBeat, 1.55 * lag)
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -657,7 +704,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // by the release, with the hips a little lower through the stride.
     // A player throwing on the run, flipping the ball, turning a play
     // on a base or getting up from a dive has no such step.
-    const held = flip || event.bag || event.touches?.length || event.diving
+    const held = flip || event.pickoff || event.bag || event.touches?.length || event.diving
     const set = held ? 0 : 1 - ease(speed, 0.75, 3.9)
     const gathered =
       THROW_SHIFT * style.stature * set * ease(dt, 0, 0.12) *
@@ -797,6 +844,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     const span = neck.clone().sub(pelvis)
     if (span.length() > 0.59 * style.stature) pelvis.copy(neck).sub(span.setLength(0.59 * style.stature))
+  }
+  if (inSet) {
+    // He turns over his back foot first. Only then do the hips travel, so
+    // that they do not run to the recorded root and back before the throw.
+    const over = 1 - ease(t, 0.35 * event.throwAt, event.throwAt - 0.13)
+    pelvis.lerp(inSet.pelvis, over)
+    neck.lerp(inSet.neck, over)
   }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
@@ -1621,7 +1675,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     arms: [armPose(-1), armPose(1)],
     legs,
   }
-  const pitch = role === 1 && !event?.pickoff ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
+  if (event?.pickoff) {
+    if (setHold) {
+      holdSet(play, actor, t, style, pose, setHold)
+      // His eyes find the base before his shoulders get there.
+      if (t > 0) {
+        const eyes = lerp(inSet.head, event.pickoff.aim, ease(t, 0, 0.45 * event.throwAt))
+        pose.head = chest + clamp(eyes - chest, -NECK_TURN, NECK_TURN)
+      }
+    }
+    // The ball is in his hand until the throw, on the mound's slope too.
+    pose.releaseAt = event.throwAt
+    if (t < event.throwAt) pose.heldBall = pose.arms[throwingSide > 0 ? 1 : 0].hand
+    return pose
+  }
+  const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
   return pitch
     ? delivery(play, actor, t, style, pose, pitch, {
         resetAt,

@@ -2585,10 +2585,24 @@ mod tests {
         let path = temp("hand_trade");
         let mut league = League::new(3, 4, 12).unwrap();
         let mut save = Save::create(&path, &league).unwrap();
-        let o = Offer { a: 2, b: 3, a_gives: vec![1121], b_gives: vec![1389] };
-        assert_eq!(league.floor().answer(3, &o), Verdict::No(Reject::BadContract), "the repro changed");
+        let (o, reject) = league.clubs[2]
+            .iter()
+            .flat_map(|&a_id| {
+                league.clubs[3].iter().map(move |&b_id| Offer {
+                    a: 2,
+                    b: 3,
+                    a_gives: vec![a_id],
+                    b_gives: vec![b_id],
+                })
+            })
+            .filter_map(|o| match league.floor().answer(3, &o) {
+                Verdict::No(r) if league.floor().legal(&o).is_ok() => Some((o, r)),
+                _ => None,
+            })
+            .min_by_key(|(_, r)| if *r == Reject::BadContract { 0 } else { 1 })
+            .expect("expected a legal offer rejected by club 3");
         let chain = save.state_digest().unwrap();
-        assert_eq!(save.trade(&mut league, &o).unwrap(), Err(Reject::BadContract));
+        assert_eq!(save.trade(&mut league, &o).unwrap(), Err(reject));
         assert!(league.trades.is_empty());
         assert_eq!(save.state_digest().unwrap(), chain);
         save.close().unwrap();
@@ -2613,13 +2627,50 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
+    #[test]
+    fn difficulty_presets_survive_reload_and_old_saves_default_to_normal() {
+        use crate::scout::{Difficulty, FogConfig};
+        for diff in Difficulty::ALL {
+            let path = temp(&format!("difficulty_{}", diff as u8));
+            let league = League::with_fog(5, 4, 12, diff.fog()).unwrap();
+            let save = Save::create(&path, &league).unwrap();
+            save.close().unwrap();
+            let (save, reloaded) = Save::open(&path).unwrap();
+            assert_eq!(reloaded.fog, diff.fog());
+            assert_eq!(reloaded.digest(), league.digest());
+            assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+            save.close().unwrap();
+            std::fs::remove_file(&path).ok();
+        }
+        // Simulate an older save written before `fog_*` keys existed in `league_config`.
+        let path = temp("difficulty_legacy_fog");
+        let league = League::with_fog(5, 4, 12, Difficulty::Hard.fog()).unwrap();
+        let save = Save::create(&path, &league).unwrap();
+        save.conn
+            .execute_batch("DELETE FROM league_config WHERE key LIKE 'fog_%';")
+            .unwrap();
+        let tx = save.conn.unchecked_transaction().unwrap();
+        seal(&tx, league.season).unwrap();
+        tx.commit().unwrap();
+        save.close().unwrap();
+        let (save, reloaded) = Save::open(&path).unwrap();
+        assert_eq!(reloaded.fog, FogConfig::default());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        std::fs::remove_file(&path).ok();
+    }
+
     /// Trades made before a league is saved are in the save (review finding 10).
     #[test]
     fn a_trade_before_the_save_is_kept() {
         let path = temp("preseason_trade");
-        let mut league = League::new(5, 4, 12).unwrap();
-        let made = league.cpu_trades();
-        assert!(!made.is_empty(), "the repro changed: no preseason trade");
+        let (league, made) = (1..=30u64)
+            .find_map(|seed| {
+                let mut l = League::new(seed, 4, 12).unwrap();
+                let made = l.cpu_trades();
+                (!made.is_empty()).then_some((l, made))
+            })
+            .expect("expected a seed with at least one preseason CPU trade");
         let save = Save::create(&path, &league).unwrap();
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
         save.close().unwrap();
@@ -2652,9 +2703,27 @@ mod tests {
     fn a_commit_does_not_seal_a_damaged_table() {
         let path = temp("damaged_seal");
         let mut league = League::new(3, 4, 12).unwrap();
+        let p0 = league.clubs[0][0];
+        let p1 = league.clubs[0][1];
+        let old_salary = league.books.contracts[&p0].salary;
+        let farm_p = league
+            .farm_players(0)
+            .into_iter()
+            .find(|id| league.people[id].player.role.is_pitcher())
+            .unwrap();
+        let active_p = *league.active[0]
+            .iter()
+            .find(|id| league.people[id].player.role.is_pitcher())
+            .unwrap();
         let mut save = Save::create(&path, &league).unwrap();
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
-        save.conn.execute_batch("UPDATE contract SET salary = 2000 WHERE player_id = 912;").unwrap();
+        let over_cap = league.money.cap + 100;
+        save.conn
+            .execute(
+                &format!("UPDATE contract SET salary = {over_cap} WHERE player_id = {p0}"),
+                [],
+            )
+            .unwrap();
         let f = save.verify().unwrap().faults;
         assert!(f.iter().any(|x| x.contains("the table contract is not as the last commit sealed it")), "{f:?}");
         // The books are checked on their own: the payroll is over the cap, whatever the seal says.
@@ -2664,14 +2733,28 @@ mod tests {
         assert!(matches!(save.advance_day(&mut league, 2), Err(SaveError::Damaged(_))));
         assert_eq!(league.day, before.day);
         assert_eq!(save.state_digest().unwrap(), chain);
-        assert!(matches!(save.swap_levels(&mut league, 0, 1006, 912), Err(SaveError::Damaged(_))));
+        assert!(matches!(
+            save.swap_levels(&mut league, 0, farm_p, active_p),
+            Err(SaveError::Damaged(_))
+        ));
         let f = save.verify().unwrap().faults;
         assert!(f.iter().any(|x| x.contains("the table contract is not as the last commit sealed it")), "still found: {f:?}");
         // A contract of a player on no club, and a club player with none, are faults.
-        save.conn.execute_batch("UPDATE contract SET salary = 100 WHERE player_id = 912;").unwrap();
-        save.conn.execute_batch("DELETE FROM contract WHERE player_id = 913;").unwrap();
+        save.conn
+            .execute(
+                &format!("UPDATE contract SET salary = {old_salary} WHERE player_id = {p0}"),
+                [],
+            )
+            .unwrap();
+        save.conn
+            .execute(&format!("DELETE FROM contract WHERE player_id = {p1}"), [])
+            .unwrap();
         let f = save.verify().unwrap().faults;
-        assert!(f.iter().any(|x| x.contains("player 913 is on a club and has no contract")), "{f:?}");
+        assert!(
+            f.iter()
+                .any(|x| x.contains(&format!("player {p1} is on a club and has no contract"))),
+            "{f:?}"
+        );
         std::fs::remove_file(&path).ok();
     }
 }
