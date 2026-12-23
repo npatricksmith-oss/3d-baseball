@@ -50,7 +50,7 @@ use crate::season::{ClubRecord, DayError, GameRecord, League, Playoffs, PlayoffS
 use crate::stream::Seeds;
 use crate::teams::Team;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// "BBLG": marks a file as a league save (`PRAGMA application_id`).
@@ -1256,6 +1256,54 @@ impl Save {
                 swap(&mut line.dh);
             }
         }
+        self.commit_lineup(l, club, line)
+    }
+
+    /// Set the whole standing lineup in one write: the fielders at positions 2-9, the designated
+    /// hitter, and the batting order against each throwing hand. The rotation and the uniform
+    /// numbers stay as they are. `Ok(false)`: not nine different active hitters who are the
+    /// same in every list, or nothing changed. A refused lineup writes nothing.
+    pub fn set_lineup(
+        &mut self,
+        l: &mut League,
+        club: TeamId,
+        field: [PlayerId; 8],
+        dh: PlayerId,
+        order: [PlayerId; 9],
+        vs_left: [PlayerId; 9],
+    ) -> Result<bool, SaveError> {
+        let Some(active) = l.active.get(club as usize).filter(|_| !l.season_over()) else {
+            return Ok(false);
+        };
+        let nine: BTreeSet<PlayerId> = field.iter().copied().chain([dh]).collect();
+        let hitter =
+            |id: &PlayerId| active.contains(id) && !l.people[id].player.role.is_pitcher();
+        if nine.len() != 9
+            || !nine.iter().all(hitter)
+            || [order, vs_left]
+                .iter()
+                .any(|ids| ids.iter().copied().collect::<BTreeSet<_>>() != nine)
+        {
+            return Ok(false);
+        }
+        let line = crate::lineup::Lineup {
+            field,
+            dh,
+            order,
+            vs_left,
+            ..l.lineups[club as usize].clone()
+        };
+        self.commit_lineup(l, club, line)
+    }
+
+    /// Write a club's new standing lineup, if it differs from the old one.
+    fn commit_lineup(
+        &mut self,
+        l: &mut League,
+        club: TeamId,
+        line: crate::lineup::Lineup,
+    ) -> Result<bool, SaveError> {
+        let t = club as usize;
         if line == l.lineups[t] { return Ok(false); }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;

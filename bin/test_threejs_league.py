@@ -160,6 +160,23 @@ for line in sys.stdin:
             ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path, "1"],
         ])
 
+    def test_lineup_needs_three_lists_of_nine_different_players_and_the_current_save(self):
+        name = "Lineup"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        nine = list(range(2**32 - 9, 2**32))
+        good = dict(action="lineup", name=name, revision=view["revision"],
+                    defense=nine, vsRight=nine[::-1], vsLeft=nine)
+        for key in ("defense", "vsRight", "vsLeft"):
+            for bad in (None, "123456789", nine[:8], nine + [1], [nine[0]] * 9,
+                        nine[:8] + [2**32], nine[:8] + [-1], nine[:8] + [True], nine[:8] + ["1"], nine[:8] + [[]]):
+                self.post(dict(good, **{key: bad}), 409)
+        self.execute.assert_called_once()
+        saved = self.post(good)
+        self.assertNotEqual(saved["revision"], view["revision"])
+        self.post(good, 409)
+        action, _, card = self.execute.call_args.args[2]
+        self.assertEqual((action, json.loads(card)), ("lineup", [nine, nine[::-1], nine]))
+
     def test_scheduled_game_and_replay_require_current_revision_and_exact_target(self):
         name = "Home"
         view = self.post(dict(action="create", name=name, seed="1"))

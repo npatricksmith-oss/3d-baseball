@@ -218,7 +218,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "club", "watch", "replay", "practice"):
+            "list", "create", "open", "day", "club", "lineup", "watch", "replay", "practice"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -263,6 +263,13 @@ def request(saves, root, env, data, jobs):
                 if type(club) is not int or club not in range(30):
                     raise LeagueError("Choose a club in this league.")
                 args.append(str(club))
+            elif action == "lineup":
+                card = [data.get(key) for key in ("defense", "vsRight", "vsLeft")]
+                for ids in card:
+                    if (type(ids) is not list or len(ids) != 9 or len(set(map(str, ids))) != 9
+                            or not all(type(i) is int and 0 <= i < 2**32 for i in ids)):
+                        raise LeagueError("Choose nine different hitters for the lineup.")
+                args.append(json.dumps(card, separators=(",", ":")))
             elif action == "practice":
                 club = data.get("opponent")
                 if type(club) is not int or club not in range(30) or data.get("place") not in ("home", "away"):
