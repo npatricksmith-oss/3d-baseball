@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { crest, glide, planPath } from './camera-path.js'
 import { flyCallAt } from './events.js'
+import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
 import { clamp, ease, lerp } from './motion.js'
 import { standOutline } from './stands.js'
 import { coachBox } from './third-coach.js'
@@ -28,12 +29,11 @@ const LEGACY_VIEWS = {
   portrait: 'broadcast',
   runner: 'broadcast',
   pitcher: 'broadcast',
-  fielder: 'broadcast',
   receiver: 'broadcast',
 }
 
 export function resolveView(name) {
-  return LEGACY_VIEWS[name] ?? null
+  return FIELDER_VIEW.test(name) ? name : LEGACY_VIEWS[name] ?? null
 }
 
 function actorRoot(play, actor, t, base) {
@@ -468,6 +468,10 @@ function changeCamera(play) {
 
 export function shotAt(view, t, timing, events, play, sideChange = null) {
   const resolved = resolveView(view) ?? 'broadcast'
+  if (FIELDER_VIEW.test(resolved)) {
+    const shot = fielderShot(resolved, play, t, events, sideChange, cutAt)
+    if (shot) return shot
+  }
   if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
@@ -889,8 +893,9 @@ function planAction(play, events, aspect, base, metrics) {
 }
 
 // Compute camera framing (position, target, fov) in simulation coordinates (+X RF, +Y CF, +Z up).
-export function framing(play, t, shot, aspect, events, { base = 27.432, park } = {}) {
+export function framing(play, t, shot, aspect, events, { base = 27.432, park, orbit } = {}) {
   const { mode, index } = shot
+  if (mode === 'fielder') return fielderFrame(shot, aspect, park, orbit)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const side = Math.sign(hitter.track[0][1][0]) || 1
   const fit = Math.max(1, boxAspect / aspect)

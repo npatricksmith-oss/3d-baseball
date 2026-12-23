@@ -21,6 +21,10 @@ CAMERAS = {
     "stands-home": "Stands · Behind home",
     "stands-rf": "Stands · Right field side",
     "birds-eye": "Birds-eye view",
+    "fielder": "Fielder close-up",
+    **{f"fielder-{number}": f"Fielder close-up · {name}" for number, name in enumerate(
+        ("Pitcher", "Catcher", "First baseman", "Second baseman", "Third baseman",
+         "Shortstop", "Left fielder", "Center fielder", "Right fielder"), 1)},
 }
 SPEEDS = (".0625", ".25", ".5", "1", "2")
 MAX_BODY = 8192
