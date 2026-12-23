@@ -108,7 +108,7 @@ export function finishScorers(play, park, nextPlay) {
   const { events } = review(play)
   const signals = umpireSignals(play, events, base)
   // He is still walking while the viewer waits for the next batter.
-  const end = play.duration + (nextPlay ? breakLength([play, nextPlay], 0) : LAST_WAIT_S)
+  const end = (play.recordedEnd ?? play.duration) + (nextPlay ? breakLength([play, nextPlay], 0) : LAST_WAIT_S)
   const moved = new Map()
   const umpire = new Map()
   const umpireAt = (t) => {

@@ -2,9 +2,12 @@
 // signs, automatic stops, and time when the computer manages.
 // The simulator decides what is legal. This file sends orders and shows its answers.
 
+import { FOUL_BREAK_S } from './inning.js'
+
 // How long the game waits after a pitch before the next one, in seconds. It is
 // the manager's chance to think: longer when the next batter comes up.
 export function nextWait(play) {
+  if (play.pitch?.call === 'Foul' && play.pitch.contact != null) return FOUL_BREAK_S
   const after = play.pitch?.after
   const sameBatter = after && (after.balls > 0 || after.strikes > 0) && !play.pitch.lineScore
   return sameBatter ? 0.8 : 2.4

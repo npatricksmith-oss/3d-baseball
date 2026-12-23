@@ -1,6 +1,9 @@
 // Keep breaks on the replay clock so pause, speed and seek need no timers.
+// After a foul the ball and the players take three seconds to run down (7855/3).
+export const FOUL_BREAK_S = 3
 export function breakLength(plays, i) {
   if (!plays[i + 1]) return 0
+  if (plays[i].pitch?.call === 'Foul' && plays[i].pitch.contact != null) return FOUL_BREAK_S
   return plays[i].batter === plays[i + 1].batter ? 0.8 : 2.4
 }
 
