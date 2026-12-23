@@ -135,6 +135,9 @@ test('a foul ball travels on for three seconds while the umpire keeps his arms u
     assert.equal(breakLength([raw, next], 0), FOUL_BREAK_S)
     assert.equal(nextWait(raw), FOUL_BREAK_S)
     assert.ok(Math.abs(play.duration - raw.duration - FOUL_BREAK_S) < 1e-6)
+    // The newest pitch of a live game has no next pitch yet, and the game waits as long.
+    const live = easeDown(finishRunners(raw, park.base), park)
+    assert.ok(Math.abs(live.duration - raw.duration - nextWait(raw)) < 1e-6, 'a live foul runs its full time')
     const call = umpireSignals(play, review(play).events, park.base).find((s) => s.kind === 'foul')
     assert.ok(call && call.at + call.duration >= play.duration - 1e-6, 'his arms stay up')
     if (!play.deadBall) continue

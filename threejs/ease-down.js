@@ -1,7 +1,7 @@
 import { Vector3 as V } from 'three'
 import { angle, clamp, forward, turn } from './motion.js'
 import { BALL_RADIUS } from './ball-trail.js'
-import { breakLength } from './inning.js'
+import { breakLength, FOUL_BREAK_S } from './inning.js'
 import { isSideChange } from './side-change.js'
 import { scorers } from './scorer-finish.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -172,8 +172,9 @@ export function easeDown(play, park, nextPlay) {
   const { pitch, duration } = play
   if (!pitch || !play.actors) return play
   const foul = isFoul(play)
-  const wait = nextPlay && !isSideChange(play, nextPlay)
-    ? breakLength([play, nextPlay], 0) : EASE_LIMIT_S
+  // In a live game the next pitch is not there yet. A foul still has its three seconds.
+  const wait = foul ? FOUL_BREAK_S
+    : nextPlay && !isSideChange(play, nextPlay) ? breakLength([play, nextPlay], 0) : EASE_LIMIT_S
   const until = duration + (foul ? wait : Math.min(wait, EASE_LIMIT_S))
   const sides = walls(park)
   const d = (park?.base ?? 27.432) / Math.SQRT2
