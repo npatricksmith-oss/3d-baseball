@@ -107,8 +107,24 @@ server. You can also dismiss the message and finish the exhibition first.
 
 League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
 `~/.local/state/3d-baseball/threejs-leagues/`. Archived pages and standalone
-Vite builds have no league access. League copying, lineup editing, advancing
+Vite builds have no league access. League copying, setting the rotation, advancing
 by week and starting another season are still open work.
+
+### Edit your lineups
+
+Open **Lineups** and press **Edit lineups**. Changes count from My club's next league game.
+The last game's box score and replay keep the lineup that played.
+
+- **Positions:** pick who plays each position and who is the designated hitter. If you pick a man
+  who already starts, the two men change places. If you pick a bench player, he takes the place of
+  the man he replaces in both batting orders. The list shows where each man usually plays and
+  which side he bats from.
+- **Batting orders:** there is one order against right-handed starters and one against left-handed
+  starters. Press **▲** or **▼** to move a batter in one of them. The same nine men play in both.
+- Press **Save lineups** to write the lineup to the league, or **Cancel** to go back. The Hub asks
+  before it drops changes that you did not save.
+- A trade by your club, or a new season, sets the automatic lineup again. You cannot edit after the
+  season is complete.
 
 ### Manage a practice game
 
