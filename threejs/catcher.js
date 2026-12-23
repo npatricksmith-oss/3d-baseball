@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 as V } from 'three'
+import { Matrix4, Quaternion, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { across, clamp, ease, forward, joint, lerp, path, point, turn } from './motion.js'
 import { legTarget, soleHeight } from './legs.js'
@@ -31,6 +31,16 @@ export const CATCHER = Object.freeze({
   frameInside: [0.09, 0.02],
   frameOutside: [0.1, 0.16],
   frameShift: 0.045,
+  // A low pitch he carries farther, so it can be seen. The mitt is this far
+  // under the ball this long before the catch, and never stops coming up.
+  lowShift: 0.1,
+  lowTime: 0.14,
+  under: 0.1,
+  underTime: 0.15,
+  // He turns the mitt over, palm up, only for a ball this low at the mitt
+  // that missed the zone by this much, down or down and to the side.
+  palmUpHeight: 0.34,
+  palmUpMiss: 0.1,
   frameRoll: 0.17,
   frameHinge: 0.38,
   // The most the wrist cocks sideways, as a sine: 37 degrees.
@@ -50,17 +60,13 @@ export const CATCHER = Object.freeze({
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
 
 // With a man on, or two strikes, a ball in the dirt costs something: a base
-// or a batter running to first. A catcher who receives on a knee stays there
-// with men on, as most in the majors do (Nathan, 2026-12-22). Two strikes
-// brings everyone up. An old reel without the count takes the ready crouch.
+// or a batter running to first. Every catcher comes up into the ready crouch
+// (Nathan, 2026-12-23, #639). So does one on an old reel without the count.
 export function catcherStance(play, actor) {
   const before = play.pitch?.before
-  if (!before || before.strikes >= 2) return 'secondary'
-  if (kneels(actor)) return 'knee'
-  return menOn(play) ? 'secondary' : 'primary'
+  if (!before || before.strikes >= 2 || before.bases?.some((id) => id != null)) return 'secondary'
+  return kneels(actor) ? 'knee' : 'primary'
 }
-
-const menOn = (play) => Boolean(play.pitch?.before?.bases?.some((id) => id != null))
 
 // Nearly every big-league catcher now receives on a knee with nobody on.
 // Three in four do here. It stays with the player when he changes clubs.
@@ -104,7 +110,7 @@ export function readPitch(play, event, contact) {
   const cached = reads.get(play)
   if (cached && cached.event === event && cached.contact === contact) return cached
   const { ball, pitch } = play
-  const read = { event, contact, point: null, bounce: null, landed: false, block: false, frame: new V(), step: 0, borderline: 0 }
+  const read = { event, contact, point: null, bounce: null, landed: false, block: false, frame: new V(), frameTime: CATCHER.frameTime, step: 0, borderline: 0 }
   reads.set(play, read)
   if (!ball?.length || pitch?.call === 'Pickoff') return read
   const hit = pitch ? pitch.contact != null : true
@@ -137,8 +143,10 @@ export function readPitch(play, event, contact) {
   read.low = low
   if (wide > CATCHER.stepOutside)
     read.step = side * clamp(Math.abs(read.point.x) - 0.2, ...CATCHER.step)
+  read.palmUp = held != null && !read.block && !read.thrown && low > 0 &&
+    read.point.z < CATCHER.palmUpHeight && Math.hypot(Math.max(0, wide), low) > CATCHER.palmUpMiss
   // Frame only what could be called a strike.
-  if (!read.block && !read.thrown) {
+  if (!read.block && !read.thrown && !read.palmUp) {
     const near = 1 - ease(Math.max(wide, high, low), ...CATCHER.frameOutside)
     read.corner = -side * band(wide) * near
     read.lift = band(low) * near
@@ -147,6 +155,10 @@ export function readPitch(play, event, contact) {
     read.frame.set(read.corner, 0, read.lift - 0.35 * read.top)
     read.borderline = Math.min(1, read.frame.length())
     read.frame.multiplyScalar(CATCHER.frameShift).clampLength(0, CATCHER.frameShift)
+    // A low pitch keeps coming up, no higher than just inside the zone.
+    const room = Math.max(CATCHER.frameShift, STRIKE_ZONE.bottom + 0.03 - read.point.z)
+    read.frame.z = lerp(read.frame.z, Math.min(CATCHER.lowShift, room), read.lift)
+    read.frameTime = lerp(CATCHER.frameTime, CATCHER.lowTime, read.lift)
   }
   return read
 }
@@ -188,7 +200,7 @@ export function catcherDown(play, actor, event, t, contact) {
 
 // How long the picture must run for the held mitt and the hand to the ball.
 export function catcherDone(play, event) {
-  if (event?.receive) return event.at + CATCHER.frameTime + CATCHER.stick + CATCHER.transferFar
+  if (event?.receive) return event.at + readPitch(play, event, event.at).frameTime + CATCHER.stick + CATCHER.transferFar
   const { bounce } = readPitch(play, event, play.pitch?.contact ?? 0)
   return bounce ? bounce.meet + 0.65 : 0
 }
@@ -202,6 +214,24 @@ function mittFrame(heading, out, fingers, yaw, pitch) {
   f.addScaledVector(pocket, -f.dot(pocket)).normalize()
   const x = pocket.negate()
   return new Matrix4().makeBasis(x, f.clone().cross(x), f)
+}
+
+// The same mitt from the way the palm faces and roughly where the fingers go.
+function palmFrame(palm, fingers) {
+  const f = fingers.clone().addScaledVector(palm, -fingers.dot(palm)).normalize()
+  const x = palm.clone().negate()
+  return new Matrix4().makeBasis(x, f.clone().cross(x), f)
+}
+
+// One smooth turn from `a` to `c` by way of `b`. A straight blend would be
+// half a turn, which can go round either way from one frame to the next.
+function turnOver(a, b, c, u) {
+  const [p, q, r] = [a, b, c].map((m) => new Quaternion().setFromRotationMatrix(m))
+  const sum = [p, q, r].map((k, i) => {
+    const w = [(1 - u) ** 2, 2 * u * (1 - u), u * u][i] * (k.dot(q) < 0 ? -1 : 1)
+    return [k.x * w, k.y * w, k.z * w, k.w * w]
+  }).reduce((m, k) => m.map((v, i) => v + k[i]))
+  return new Matrix4().makeRotationFromQuaternion(new Quaternion(...sum).normalize())
 }
 
 // A wrist bends back a long way but only a little to either side. Swing the
@@ -237,15 +267,13 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const squat = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
   const knee = stance === 'knee'
   const ready = stance === 'secondary'
-  // The bare hand waits behind the mitt when there may be a throw to make.
-  const quick = ready || menOn(play)
   const caught = read.point ? t - read.at : -10
   const sees = read.point ? ease(t, 0.06, read.at - 0.03) : 0
   const blocks = read.block ? ease(caught, ...CATCHER.blockTime) : 0
 
   // After the hold he brings the ball to his chest and the bare hand to it.
-  const held = CATCHER.frameTime + CATCHER.stick
-  const transfer = quick ? CATCHER.transfer : CATCHER.transferFar
+  const held = read.frameTime + CATCHER.stick
+  const transfer = ready ? CATCHER.transfer : CATCHER.transferFar
   const gather = event?.receive && !read.block ? ease(caught, held, held + transfer) : 0
 
   // Small shifts of weight between signs, done before the pitcher strides.
@@ -396,16 +424,21 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const approach = meet.clone().sub(from)
     if (read.block) approach.z = meet.z
     // A block gets down early and waits there.
-    const early = read.block ? 0.06 : 0.055
+    const lift = read.lift ?? 0
+    const deep = read.palmUp ? 0.6 : lift
+    const early = read.block ? 0.06 : lerp(0.055, CATCHER.underTime, deep)
+    approach.z = Math.min(approach.z, meet.z - CATCHER.under * deep)
     const end = meet.clone().add(read.frame)
     const still = new V()
-    const through = end.clone().sub(approach).multiplyScalar(0.62 / (early + CATCHER.frameTime))
+    const through = end.clone().sub(approach).multiplyScalar(0.62 / (early + read.frameTime))
+    // Going under a low one, he never stops on the way down or at the ball.
+    const falling = approach.clone().sub(drop).multiplyScalar(deep / Math.max(0.1, read.at - early - CATCHER.dropTime))
     mitt = path(t, [
       [0, target, still],
-      [CATCHER.dropTime, drop, still],
-      [read.at - early, approach, through],
-      [read.at, meet, through],
-      [read.at + CATCHER.frameTime, end, still],
+      [CATCHER.dropTime, drop, falling],
+      [read.at - early, approach, through.clone().multiplyScalar(1 - deep)],
+      [read.at, meet, through.multiplyScalar(1 + 0.6 * lift)],
+      [read.at + read.frameTime, end, still],
       [read.at + 10, end, still],
     ])
   }
@@ -428,7 +461,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
 
   // The bare hand is a fist, out of the way of a foul tip until the catch.
   let fist
-  if (quick) {
+  if (ready) {
     // Straight behind the mitt, along the line of the pitch.
     fist = mitt.clone().addScaledVector(front, -0.165).addScaledVector(across(heading), throwing * 0.035)
     fist.z -= 0.035
@@ -445,13 +478,17 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   if (blocks) {
     const cover = mitt.clone().addScaledVector(front, -0.13)
     cover.z += 0.06
-    if (quick) fist.lerp(cover, blocks)
+    if (ready) fist.lerp(cover, blocks)
     else fist = around(fist, cover, blocks)
   }
   if (gather) {
-    if (quick) fist.lerp(beside(mitt), ease(gather, 0.12, 0.95))
+    if (ready) fist.lerp(beside(mitt), ease(gather, 0.12, 0.95))
     else fist = around(hidden, beside(chestHigh), gather)
   }
+
+  // For a ball near the dirt that nobody could call a strike he turns the mitt
+  // over, and turns it back as he brings the ball in.
+  const over = read.palmUp ? ease(t, 0.05, read.at - 0.04) * (1 - gather) : 0
 
   // Keep the bare arm inside its reach. The mitt always meets the ball.
   const roll = 0.03 * blocks
@@ -468,11 +505,13 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const elbowFor = (hand, behind) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
+      // Palm up, the elbow comes in behind the mitt.
+      if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over)
       if (blocks) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), blocks)
       const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build, !glove && !behind)
       return joint(shoulder, hand, clear, 0.343 * stature)
     }
-    if (glove || quick || !gather) return { shoulder, hand, elbow: elbowFor(hand, glove || quick ? 0 : 1) }
+    if (glove || ready || !gather) return { shoulder, hand, elbow: elbowFor(hand, glove || ready ? 0 : 1) }
     // Bringing the hand out from behind his leg, the elbow goes from its one
     // place to the other by way of a spot out behind him.
     const wish = mix(elbowFor(hidden, 1), elbowFor(beside(chestHigh), 0), gather)
@@ -485,9 +524,10 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   mine[1 - gloveIndex] = armAt(throwing, fist)
 
   // High in the zone the fingers point up. Lower, they lie across his body
-  // with the thumb under the ball. He never has to turn the mitt over.
-  const height = read.point && t > 0 ? lerp(target.z, read.point.z, sees) : target.z
-  const work = read.point ? ease(caught, -0.05, CATCHER.frameTime) : 0
+  // with the thumb under the ball. Only a ball near the dirt that nobody could
+  // call a strike makes him turn it over, by way of thumb up.
+  const height = read.point && t > 0 && !read.palmUp ? lerp(target.z, read.point.z, sees) : target.z
+  const work = read.point ? ease(caught, -0.05, read.frameTime) : 0
   const hinge = CATCHER.frameHinge * (read.lift ?? 0) * sees * (1 - work)
   const fingers = lerp(-0.5, -0.16 - 1.3 * (1 - ease(height, 0.27, 0.93)), show) - hinge
   // The pocket turns in from the corner, or up from the knees, as he catches.
@@ -496,8 +536,22 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const tip = 0.05 + 0.16 * (read.lift ?? 0) * (work - 0.5 * sees) - 0.1 * (read.top ?? 0) * work
   const forearm = mine[gloveIndex].hand.clone().sub(mine[gloveIndex].elbow).normalize()
   let frame = mittFrame(heading, out, withinWrist(fingers, forearm, heading, out), yaw, tip)
+  // Once the mitt starts to turn over, the falling forearm no longer steers it.
+  if (over) frame = blend(frame, mittFrame(heading, out, fingers, yaw, tip), ease(over, 0, 0.15))
   if (blocks) frame = blend(frame, mittFrame(heading, out, -Math.PI * 0.97, 0, -0.12), blocks)
   if (gather) frame = blend(frame, mittFrame(heading, out, -0.75, throwing * 0.75, 0.42), gather)
+  if (over) {
+    // The hand rolls over like a handshake: thumb up with the fingers toward
+    // the pitcher, then palm up with the fingers down along the forearm. The
+    // lower the ball, the flatter the palm. A ball on his glove side is met
+    // with the fingers out and the thumb on top.
+    const tilt = lerp(1, 0.5, ease(read.point.z, 0.13, 0.33))
+    const palm = front.clone().multiplyScalar(Math.cos(tilt)).setZ(Math.sin(tilt))
+    const aside = 0.8 * ease(out * wide, 0.05, 0.4)
+    const down = across(heading).multiplyScalar(out * aside).setZ(-0.6).addScaledVector(forearm, 1)
+    const shake = palmFrame(across(heading).multiplyScalar(throwing), front.clone().setZ(-0.2))
+    frame = turnOver(frame, shake, palmFrame(palm, down), over)
+  }
 
   // Eyes on the ball with a level, quiet head.
   const seen = t <= 0 || !read.point ? new V(...play.ball[0][1]) : ballAt(play.ball, Math.min(t, read.at))

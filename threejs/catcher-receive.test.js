@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 as V } from 'three'
+import { Quaternion, Vector3 as V } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { CATCHER, catcherDone, catcherStance, dirtBallAt, kneels, readPitch } from './catcher.js'
 import { playerPose } from './defense.js'
+import { lerp } from './motion.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -40,15 +41,15 @@ const gloveSide = (pose) => (pose.gloveArm === 0 ? -1 : 1)
 const deg = (a) => (a * 180) / Math.PI
 
 test('he takes the stance the count, the bases and his own habit call for', () => {
-  let kneeWithMenOn = 0
+  let crouchWithMenOn = 0
   const seats = { knee: [], primary: [], secondary: [] }
   for (const { play, actor, pose, stance, name } of pitches) {
     const { strikes, bases } = play.pitch.before
     const pressure = strikes === 2 || bases.some((id) => id != null)
-    // A knee catcher stays down with men on. Two strikes brings him up.
-    const expected = strikes === 2 ? 'secondary' : kneels(actor) ? 'knee' : pressure ? 'secondary' : 'primary'
+    // Men on or two strikes bring everyone up, a knee catcher too.
+    const expected = pressure ? 'secondary' : kneels(actor) ? 'knee' : 'primary'
     assert.equal(stance, expected, name)
-    if (stance === 'knee' && pressure) kneeWithMenOn++
+    if (kneels(actor) && strikes < 2 && pressure) crouchWithMenOn++
     const set = pose(-0.1)
     const [left, right] = set.legs
     const { stature } = profile(actor)
@@ -68,20 +69,23 @@ test('he takes the stance the count, the bases and his own habit call for', () =
     }
   }
   some(seats.knee, 'one-knee stance')
-  assert.ok(kneeWithMenOn, 'no catcher on a knee with men on')
+  assert.ok(crouchWithMenOn, 'no knee catcher found with men on')
   assert.ok(Math.min(...some(seats.secondary, 'ready stance')) > Math.max(...seats.knee, ...seats.primary) + 0.01)
 })
 
 test('the bare hand is a hidden fist from release until the ball is in the mitt', () => {
-  for (const { play, event, pose, stance, name } of some(received, 'pitch received')) {
+  for (const { actor, event, pose, stance, name } of some(received, 'pitch received')) {
     for (let t = 0; t <= event.at; t += event.at / 12) {
       const p = pose(t)
       const { hand, fist } = bare(p)
       assert.equal(fist, 1, `${name}: hand open at ${t}`)
-      if (stance === 'secondary' || play.pitch.before.bases.some((id) => id != null)) {
+      if (stance === 'secondary') {
         // Behind the mitt, along the pitch.
         const gap = mitt(p).hand.clone().sub(hand)
-        assert.ok(gap.y > 0.08 && Math.hypot(gap.x, gap.z) < 0.09, `${name}: ${gap.toArray()}`)
+        assert.ok(gap.y > 0.08, `${name}: ${gap.toArray()}`)
+        // A ball low and wide takes the mitt past where his other arm ends.
+        const stretched = hand.distanceTo(bare(p).shoulder) > 0.63 * profile(actor).stature
+        assert.ok(Math.hypot(gap.x, gap.z) < (stretched ? 0.2 : 0.09), `${name}: ${gap.toArray()}`)
       } else {
         // Behind the shin and under the thigh.
         const leg = p.legs[1 - p.gloveArm]
@@ -93,13 +97,15 @@ test('the bare hand is a hidden fist from release until the ball is in the mitt'
 })
 
 test('the mitt arm stays bent, with the elbow outside the mitt and never above it by much', () => {
-  for (const { actor, event, pose, name } of some(received, 'pitch received')) {
+  for (const { actor, event, pose, read, name } of some(received, 'pitch received')) {
     const p = pose(event.at)
     const arm = mitt(p)
     solveArm(arm, shoulderCap(p, arm), gloveSide(p) < 0 ? 1 : -1, profile(actor).stature, p.glove)
     const bend = deg(arm.shoulder.clone().sub(arm.elbow).angleTo(arm.wrist.clone().sub(arm.elbow)))
     assert.ok(bend > 45 && bend < 140, `${name}: elbow ${bend.toFixed(0)} deg`)
-    assert.ok((arm.elbow.x - arm.wrist.x) * gloveSide(p) > 0.03, `${name}: elbow jammed inside`)
+    // Palm up, the elbow is behind the mitt instead.
+    if (read.palmUp) assert.ok(arm.wrist.y > arm.elbow.y + 0.03, `${name}: elbow not behind the mitt`)
+    else assert.ok((arm.elbow.x - arm.wrist.x) * gloveSide(p) > 0.03, `${name}: elbow jammed inside`)
     if (event.point.z > 0.65) assert.ok(arm.elbow.z < arm.wrist.z + 0.06, `${name}: elbow above the mitt`)
     // Out in front of the chest.
     if (event.point.z > 0.4) assert.ok(arm.hand.y > p.neck.y + 0.15, name)
@@ -163,9 +169,11 @@ test('he frames only borderline pitches, a short way toward the zone', () => {
   let framed = 0
   for (const { event, pose, read, name } of some(received, 'pitch received')) {
     const from = mitt(pose(event.at)).hand
-    const to = mitt(pose(event.at + CATCHER.frameTime)).hand
+    const to = mitt(pose(event.at + read.frameTime)).hand
     const shift = to.clone().sub(from)
-    assert.ok(shift.length() <= CATCHER.frameShift + 0.002, `${name}: pulls ${shift.length()}`)
+    // Only a low pitch travels farther, and that is straight up.
+    const most = Math.hypot(CATCHER.frameShift, lerp(CATCHER.frameShift, CATCHER.lowShift, read.lift ?? 0))
+    assert.ok(Math.abs(shift.x) <= CATCHER.frameShift + 0.002 && shift.length() <= most + 0.002, `${name}: pulls ${shift.length()}`)
     const { x, z } = read.plate
     const off = Math.max(Math.abs(x) - STRIKE_ZONE.halfWidth, STRIKE_ZONE.bottom - z, z - STRIKE_ZONE.top)
     if (off > CATCHER.frameOutside[1] || off < -CATCHER.frameInside[0])
@@ -181,10 +189,67 @@ test('he frames only borderline pitches, a short way toward the zone', () => {
   assert.ok(framed, 'no borderline pitch found')
 })
 
+// Up to 10 cm (4 in) under the zone and over the plate: worth framing.
+const lowStrikes = received.filter(({ read }) => read.low > 0 && read.low < 0.1 && read.wide < 0 && !read.palmUp)
+
+test('he gets under a low pitch early and carries it up where it can be seen', () => {
+  for (const { event, pose, read, name } of some(lowStrikes, 'pitch just under the zone')) {
+    const height = (t) => mitt(pose(t)).hand.z
+    // Under the ball in good time, then up all the way through the catch.
+    let last = height(event.at - CATCHER.underTime)
+    assert.ok(last < event.point.z - 0.07, `${name}: only ${(event.point.z - last).toFixed(3)} m under it`)
+    for (let t = event.at - CATCHER.underTime + 0.01; t < event.at + read.frameTime; t += 0.01) {
+      assert.ok(height(t) > last - 0.001, `${name}: mitt dips at ${(t - event.at).toFixed(2)}`)
+      last = height(t)
+    }
+    const rise = height(event.at + read.frameTime) - event.point.z
+    assert.ok(rise > 0.07, `${name}: lifts it ${rise.toFixed(3)} m`)
+    assert.ok(height(event.at + read.frameTime) < STRIKE_ZONE.bottom + 0.05, `${name}: lifts it too far`)
+  }
+})
+
+test('he turns the mitt over only for a very low ball that missed badly', () => {
+  let over = 0
+  for (const { actor, event, pose, read, name } of some(received, 'pitch received')) {
+    const p = pose(event.at)
+    const arm = mitt(p)
+    solveArm(arm, shoulderCap(p, arm), p.gloveArm ? 1 : -1, profile(actor).stature, p.glove)
+    const { frame } = p.glove
+    const palm = new V(-1, 0, 0).transformDirection(frame)
+    const fingers = new V(0, 0, 1).transformDirection(frame)
+    const missed = Math.hypot(Math.max(0, read.wide), Math.max(0, read.low))
+    if (event.point.z < CATCHER.palmUpHeight && read.low > 0 && missed > CATCHER.palmUpMiss) {
+      over++
+      assert.ok(palm.z > 0.4 && palm.y > 0.4, `${name}: palm ${palm.toArray()}`)
+      assert.ok(fingers.z < -0.2, `${name}: fingers ${fingers.toArray()}`)
+      // A wrist only bends so far to the side.
+      const forearm = arm.wrist.clone().sub(arm.elbow).normalize()
+      const sideways = deg(Math.asin(Math.abs(forearm.dot(new V(0, 1, 0).transformDirection(frame)))))
+      assert.ok(sideways < 40, `${name}: wrist bent ${sideways.toFixed(0)} deg sideways`)
+      assert.ok(read.frame.length() < 1e-6, `${name}: frames a sure ball`)
+    } else assert.ok(palm.z < 0.2 && fingers.z > -0.35, `${name}: turned over for no reason`)
+  }
+  assert.ok(over, 'no very low ball found')
+})
+
+test('the mitt never flips over between two frames', () => {
+  for (const { play, actor, event, pose, name } of some(received, 'pitch received')) {
+    let previous
+    for (let t = 0; t <= catcherDone(play, event); t += 1 / 60) {
+      const p = pose(t)
+      const arm = mitt(p)
+      solveArm(arm, shoulderCap(p, arm), p.gloveArm ? 1 : -1, profile(actor).stature, p.glove)
+      const turn = new Quaternion().setFromRotationMatrix(p.glove.frame)
+      if (previous) assert.ok(deg(turn.angleTo(previous)) < 45, `${name}: turns ${deg(turn.angleTo(previous)).toFixed(0)} deg at ${t.toFixed(2)}`)
+      previous = turn
+    }
+  }
+})
+
 test('he sticks the catch: mitt, head and shoulders hold dead still', () => {
   assert.ok(CATCHER.stick >= 0.25 && CATCHER.stick <= 0.4)
-  for (const { play, event, pose, name } of some(received, 'pitch received')) {
-    const from = event.at + CATCHER.frameTime
+  for (const { play, event, pose, read, name } of some(received, 'pitch received')) {
+    const from = event.at + read.frameTime
     const set = pose(from)
     for (let t = from; t <= from + CATCHER.stick; t += 0.03) {
       const p = pose(t)
