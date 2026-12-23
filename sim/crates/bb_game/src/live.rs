@@ -13481,7 +13481,7 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let on = going[r.start as usize];
-            let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh };
+            let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh.off(r.start) };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
             let primary = primary_s(r.start, sizes[r.start as usize]);
             r.s = primary + gain;
@@ -24319,8 +24319,8 @@ mod tests {
         let mut entrants = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }];
         entrants.extend(runners.map(|(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: RUNNER_TAU }));
         let mut inp = input(&fx, entrants);
-        // A 2 m/s shuffle: from its first step 0.64 s before the release to the hop at 0.40 s,
-        // the contact here, it covers ½ · 2.0 · 1.04 = 1.04 m.
+        // A 2 m/s shuffle from its first step 0.64 s before the release to the contact here,
+        // 1.04 s later: he loses half the time his push takes to get him to speed.
         inp.runner_start.shuffle.speed_mps = 2.0;
         inp.record = true;
         let mut st = fx.st.clone();
@@ -24332,7 +24332,8 @@ mod tests {
             let (at_release, at_contact) = (track[0], track[contact]);
             assert!((at_release.0 + 0.64).abs() < 1e-9, "his first step at {:.3} s", at_release.0);
             assert!(track.windows(2).all(|pair| pair[0].0 < pair[1].0));
-            assert!(((at_contact.1 - at_release.1).dot(along) - 1.04).abs() < 1e-9);
+            let gain = 2.0 * (1.04 - 0.5 * 2.0 / bb_agents::running::SHUFFLE_ACCEL_MPS2[base as usize]);
+            assert!(((at_contact.1 - at_release.1).dot(along) - gain).abs() < 1e-9);
             let before = track[contact - 1];
             let approach_mps = (at_contact.1 - before.1).dot(along) / (at_contact.0 - before.0);
             assert!((approach_mps - 2.0).abs() < 0.2);
