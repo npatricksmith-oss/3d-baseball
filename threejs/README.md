@@ -417,6 +417,8 @@ runner: his trunk if he is up, the nearest leg if he is down. It gives with him
 for up to 0.3 s while he is in reach, and his body and arms push it aside if
 they come through it. Then the fielder lifts it in front of his shoulder to
 show the umpire the ball. With a throw still to make he takes it straight off.
+He and the runner keep moving for this after a short recording ends, except
+at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
 tag. The game lets the two men run through each other, so for about a tenth of
 a second after a head-on tag the glove can still be squeezed between them.

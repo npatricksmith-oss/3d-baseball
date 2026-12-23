@@ -207,8 +207,14 @@ export function tagGlove({ toward, lift, path, shown, lower }, t, pose, root) {
   }
 }
 
+const lastTags = (events) => events.filter((e) => e.throwAt == null).flatMap((e) => e.tags ?? [])
+
 // How long the picture must run to see the glove lifted after the last tag.
+// The recording can stop sooner.
 export function tagsShown(events) {
-  const tags = events.filter((e) => e.throwAt == null).flatMap((e) => e.tags ?? [])
+  const tags = lastTags(events)
   return tags.length ? Math.max(...tags.map((tag) => tag.at)) + HOLD_S + LIFT_S + SHOW_S : 0
 }
+
+// The runners who keep moving with the man who tagged them until then.
+export const taggedLast = (events) => new Set(lastTags(events).map((tag) => tag.runner))

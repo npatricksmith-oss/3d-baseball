@@ -7,7 +7,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
-import { TAG_REACH_M, tagsShown } from './body-tag.js'
+import { TAG_REACH_M, taggedLast, tagsShown } from './body-tag.js'
 import { stealSlide } from './field-slide.js'
 import { finishRunners } from './runner-finish.js'
 import { playerRig } from './rig.js'
@@ -123,6 +123,7 @@ test('after the last tag he lifts the glove to show the umpire, and then lowers 
     assert.ok(glove(shown).distanceTo(shown.arms[shown.gloveArm].shoulder) < 0.6, 'his arm is bent')
     assert.ok(shown.glove.close > 0.9, 'the ball is held')
     assert.ok(tagsShown(events) >= tag.at + 0.75, 'the picture runs that long')
+    assert.ok(taggedLast(events).has(tag.runner), 'the runner keeps moving until then')
   }
 })
 
