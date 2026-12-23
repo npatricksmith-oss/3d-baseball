@@ -394,6 +394,11 @@ fn runner_curve_spread(seen_axis: bool, flight: f64) -> [f64; 2] {
 /// it from first and third (checked against MLB tag-ups 2026-11-19); from second it is
 /// `RUNNER_TAG_FROM_SECOND`.
 const RUNNER_CATCH_CONFIDENCE: f64 = 0.80;
+/// A ball that leaves the bat no steeper than this is a line drive to a runner who sees it in
+/// the air, rad [SOURCED: Statcast's batted-ball classes, line drive 10-25°, fly ball above;
+/// one lower that an infielder may catch is a liner to him too] (agent-models §6.3, "He
+/// freezes on a line drive").
+const LINER_MAX_RAD: f64 = 25.0 * core::f64::consts::PI / 180.0;
 /// The catch score at which a runner on second goes back to tag up, by the outs before the
 /// catch: none, one (agent-models §6.3, "What he does") [E].
 /// - None out, 50% [fitted 2026-11-19: docs/calibration/2026-11-19-fly-read.md §3]. At 80% a
@@ -713,6 +718,13 @@ fn seen_interval(first: &SeenLook, now: f64, v: Vec3, cov: Mat3) -> Option<(Mat3
 }
 
 impl ContactLook {
+    /// How steeply the ball left the bat as he reads it: its climb now with gravity's share since
+    /// contact given back.
+    fn left_the_bat_rad(&self) -> f64 {
+        let v = self.motion.1;
+        m::atan2(v.z + 9.81 * self.view, m::hypot(v.x, v.y))
+    }
+
     /// This look with `seen` as what he keeps of his catch looks, and the axis he has seen
     /// worked out.
     fn with_seen(mut self, seen: Option<SeenLook>) -> Self {
@@ -2851,6 +2863,12 @@ struct Runner {
     /// stops or turns back. He plants out of it far quicker than out of a run
     /// (`ShuffleParams::stop_mps2`; agent-models §6.1).
     shuffling: bool,
+    /// His first look at the ball off the bat had it a line drive (`LINER_MAX_RAD`).
+    liner: bool,
+    /// Frozen on a line drive that may be caught (`Sim::freezes`): he holds where he planted.
+    frozen: bool,
+    /// He has seen what becomes of the liner he froze on, and is about to act on it.
+    thawing: bool,
     /// Waiting partway to the next base (base-path distance) to see whether a ball in the
     /// air is caught.
     hold_s: Option<f64>,
@@ -6062,6 +6080,7 @@ impl<'a> Sim<'a> {
 
     fn read_contact(&mut self, k: usize, look: ContactLook) {
         self.r[k].catch_look = look.kept();
+        self.r[k].liner = look.left_the_bat_rad() <= LINER_MAX_RAD;
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
         self.trace_catch_look(k, 0, score);
@@ -6217,6 +6236,17 @@ impl<'a> Sim<'a> {
             }
             return;
         }
+        if holding && self.r[k].frozen {
+            // What ends his freeze he acts on a reaction after he sees it, as he does the catch
+            // itself: he looks again then, and goes or comes back on that.
+            let ends = !self.freezes(k, &paths);
+            if ends && !self.r[k].thawing {
+                self.r[k].thawing = true;
+                self.r[k].fly_look = Some((self.t + RUNNER_CONTACT_REACT_S, n + 1));
+                return;
+            }
+            (self.r[k].frozen, self.r[k].thawing) = (!ends, false);
+        }
         if holding {
             if score >= self.tag_confidence(k) && !self.tag_is_hopeless(k, &paths) {
                 // Back on the bag before the earliest catch he reads as plausible.
@@ -6314,8 +6344,35 @@ impl<'a> Sim<'a> {
         })
     }
 
+    /// Whether runner `k` freezes on this look (agent-models §6.3, "He freezes on a line drive";
+    /// owner, #490): a line drive that an infielder may catch, and he cannot tell. He gives up
+    /// no ground until he sees it caught, or sees that it will be. A runner on second is taught
+    /// to go straight back on a head-high liner instead, so he keeps to `catch_hold_s`.
+    fn freezes(&self, k: usize, paths: &[Option<CatchRead>]) -> bool {
+        let plausible = |read: &CatchRead| {
+            read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE
+                && m::hypot(read.at.x, read.at.y) < INFIELD_R
+        };
+        let score = paths.iter().flatten().map(|read| read.score).sum::<f64>() / paths.len() as f64;
+        self.r[k].liner
+            && self.r[k].start != 2
+            && score < self.tag_confidence(k)
+            && paths.iter().flatten().any(plausible)
+    }
+
+    /// Where runner `k` comes to a stop if he plants now, base-path distance.
+    fn plant_s(&self, k: usize) -> f64 {
+        let r = &self.r[k];
+        r.s + r.direction * r.v * r.v / (2.0 * self.stop_rate(k))
+    }
+
     fn set_catch_hold(&mut self, k: usize, paths: &[Option<CatchRead>]) {
-        let hold = self.catch_hold_s(k, paths);
+        self.r[k].frozen = self.freezes(k, paths);
+        let hold = if self.r[k].frozen {
+            Some(self.plant_s(k))
+        } else {
+            self.catch_hold_s(k, paths)
+        };
         // A hold that moved by less than his reads' own look-to-look noise leaves him where he
         // is going (`HOLD_BAND_M`).
         if let (Some(new), Some(old)) = (hold, self.r[k].hold_s) {
@@ -13548,8 +13605,10 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         let mut r = rng(seed, play, 0x0200, Purpose::SurfaceBounce, k);
         (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
     });
-    let hold_first = inp.runner_start.hold_first.unwrap_or(st.bases[0].is_some());
-    let mut home = home_positions_for(inp.bats, hold_first, st.bases[1].is_some(), st.outs);
+    let on_first = st.bases[0].is_some();
+    let plays_for_first =
+        on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
+    let mut home = home_positions_for(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs);
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }
@@ -13657,6 +13716,9 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             waiting: false,
             reading_contact: false,
             shuffling: false,
+            liner: false,
+            frozen: false,
+            thawing: false,
             went_on_pitch: false,
             hold_s: if x.base == 0 { None } else { Some(lead_s(x.base)) },
             hold_from: None,
@@ -14148,6 +14210,7 @@ mod tests {
     mod doubled_off_tests;
     mod fielding_tests;
     mod keep_after_tests;
+    mod liner_freeze_tests;
     mod rounding_tests;
     mod shuffle_stop_tests;
     use super::*;
@@ -27488,7 +27551,7 @@ mod tests {
     }
 
     #[test]
-    fn first_baseman_still_holds_first_when_second_is_occupied() {
+    fn first_baseman_plays_behind_the_runner_when_second_is_occupied() {
         for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {
             let fx_e = fixture(&[]);
             let mut st_e = fx_e.st.clone();
@@ -27520,9 +27583,18 @@ mod tests {
                 let mut inp = input(&fx, runners);
                 inp.bats = bats;
                 let sim = new_sim(&inp, &mut st);
-                assert_eq!(sim.f[2].pos, sim_13.f[2].pos, "{bats:?} {label}: 1B should still hold the runner");
-                assert!(sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(), "{bats:?} {label}: 2B stays at DP depth");
-                assert!(sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(), "{bats:?} {label}: SS stays at DP depth");
+                assert_eq!(
+                    sim.f[2].pos, sim_empty.f[2].pos,
+                    "{bats:?} {label}: 1B plays behind the runner"
+                );
+                assert!(
+                    sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(),
+                    "{bats:?} {label}: 2B stays at DP depth"
+                );
+                assert!(
+                    sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(),
+                    "{bats:?} {label}: SS stays at DP depth"
+                );
             }
         }
     }

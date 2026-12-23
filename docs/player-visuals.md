@@ -203,7 +203,7 @@ The batter holds his bat and swings it. `BbMotion::Swing` in `BbPose.{h,cpp}`; t
 
 ## 10. Step 5 as built (2026-11-16): throws and catches in the field
 
-**Three.js recovery at first (#374).** After a final stretch of at least 1.2 m on a throw up to 1.8 m high, the receiver keeps his glove-side foot planted. His trailing foot leaves the bag 0.08 s after the catch and lands toward the throw by 0.46 s. His hips settle between his feet by 0.49 s. This applies when he stays near first. Tags, dives, relays and carries keep their own footwork.
+**Three.js recovery at first (#374).** After a final stretch of at least 1.2 m on a throw up to 1.8 m high, the receiver keeps his glove-side foot planted. His trailing foot leaves the bag 0.08 s after the catch and lands toward the throw by 0.46 s. His hips settle between his feet by 0.49 s. This applies when he stays near first. Tags, dives, relays and carries keep their own footwork. *Where that landing would be on the bag, at any base, he lands 0.42 m from its middle, off the front or the back and no more than 0.23 m to the side, so his feet stay under him (2026-12-23, #490; before, off the side, they could be almost 0.6 m apart with the knees falling in).*
 
 Every fielder gets ready, puts his glove on the ball, brings it in to his hand and throws it. `BbMotion::Field` in `BbPose.{h,cpp}`; who catches and throws when is read from the timeline in `BbDirector` (`NoteCatches`, `AddThrow`).
 

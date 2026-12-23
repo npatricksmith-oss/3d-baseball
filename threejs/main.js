@@ -2,6 +2,7 @@ import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
+import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { closeupToggles, spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
@@ -430,7 +431,7 @@ async function start(initial = null) {
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
     maxTime = sideChange ? play.duration + sideChange.duration
-      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play))
+      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime

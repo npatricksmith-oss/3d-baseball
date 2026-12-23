@@ -10,6 +10,7 @@ import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
+import { taggedLast } from './body-tag.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
@@ -232,8 +233,10 @@ function createScene(renderer, canvas, data, athlete) {
     const fieldTime = Math.min(playTime, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const received = sequence[0]?.receive
+    // So does the man with the last tag, until he has shown the glove.
+    const tagged = taggedLast(sequence)
     const fielding = changing ? null
-      : fieldingAt(play, sequence, received ? mittTime : playTime, contact, data.park.base)
+      : fieldingAt(play, sequence, received || tagged.size ? mittTime : playTime, contact, data.park.base)
     const dirtBall = changing || sequence.length ? null : dirtBallAt(play, null, contact, mittTime)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
@@ -372,14 +375,14 @@ function createScene(renderer, canvas, data, athlete) {
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
         else if (batting && actor === hitter) {
-          const clock = actor.scoredAt == null ? hitterTime : t
+          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t : hitterTime
           pose = swingPose(play, actor, clock, batting, data.park.base)
         }
         else if (actor === fielding?.actor) pose = fielding.pose
         else {
           const role = actor.fielding ? actor.id & 127 : 0
           // A man who has scored walks on while the others wait for the next pitch.
-          const clock = actor.scoredAt != null ? t
+          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t
             : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
           pose = playerPose(play, actor, clock, contact, sequence, data.park.base)
         }
