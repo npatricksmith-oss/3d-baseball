@@ -502,6 +502,39 @@ export function battingLines(lineup) {
   }))
 }
 
+export const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']
+
+// A lineup being edited: who plays each of POSITIONS, and the batting order for each hand, by player id.
+export function lineupDraft(lineup) {
+  const ids = (players) => players.map((p) => p.id)
+  return {
+    defense: POSITIONS.map((position) => lineup.vsRight.find((p) => p.position === position).id),
+    vsRight: ids(lineup.vsRight),
+    vsLeft: ids(lineup.vsLeft),
+  }
+}
+
+// Put a player at a position. A starter changes places with the man there. A bench player
+// takes that man's place in both batting orders too.
+export function placePlayer(draft, index, id) {
+  const out = draft.defense[index]
+  const swap = (ids) => ids.map((other) => other === out ? id : other === id ? out : other)
+  const starts = draft.defense.includes(id)
+  return {
+    defense: swap(draft.defense),
+    vsRight: starts ? draft.vsRight : swap(draft.vsRight),
+    vsLeft: starts ? draft.vsLeft : swap(draft.vsLeft),
+  }
+}
+
+// Move one batter up (-1) or down (+1) in the order against one hand.
+export function moveBatter(draft, hand, index, step) {
+  const order = [...draft[hand]]
+  const [player] = order.splice(index, 1)
+  order.splice(index + step, 0, player)
+  return { ...draft, [hand]: order }
+}
+
 function field(form, label, control) {
   const pair = node('label', label)
   pair.append(control)
@@ -536,6 +569,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
   let openPlayer = null
+  let draft = null
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -568,7 +602,17 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (view) load('open', { name: view.name })
     else load('list', {}, 'Leagues')
   }
-  el('hub-close').onclick = () => dialog.close()
+  // The lineup on screen is only in the page until Save lineups.
+  function unsaved() {
+    return draft && JSON.stringify(draft) !== JSON.stringify(lineupDraft(view.lineup))
+  }
+  function mayLeave() {
+    if (unsaved() && !confirm('Leave without saving your lineups?')) return false
+    draft = null
+    return true
+  }
+  el('hub-close').onclick = () => { if (mayLeave()) dialog.close() }
+  dialog.oncancel = (event) => { if (!mayLeave()) event.preventDefault() }
   dialog.onclose = () => {
     if (!watching) history.replaceState(null, '')
   }
@@ -582,7 +626,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = advancing
+    status.textContent = action === 'lineup' ? 'Saving your lineups…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : 'Opening league… The first build can take a few minutes.'
     try {
@@ -591,6 +635,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       } else if (action !== 'replay') {
         const previousName = view?.name
         view = await request(action, fields)
+        draft = null
         if (!previousName || previousName !== view.name) {
           newsFilter = { scope: 'all', league: null, division: null, clubId: null }
           tableSorts = new Map()
@@ -616,7 +661,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       }
       show(next)
     } catch (error) {
-      if (view) show('Hub')
+      if (view) show(draft ? 'Lineups' : 'Hub')
       status.textContent = error.message + ' '
       // A lost response may still mean a successful commit. Offer a read
       // of the saved day so the player can recover without a second write.
@@ -1059,6 +1104,78 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return section
   }
 
+  function editLineups() {
+    const players = new Map([...view.lineup.vsRight, ...view.lineup.bench].map((p) => [p.id, p]))
+    const actions = node('div')
+    actions.className = 'hub-actions'
+    const save = button('Save lineups', () => {
+      if (unsaved()) return load('lineup', { ...saved(), ...draft }, 'Lineups')
+      draft = null
+      show('Lineups')
+    })
+    save.className = 'primary'
+    actions.append(save, button('Cancel', () => { if (mayLeave()) show('Lineups') }))
+    const grid = node('div')
+    grid.className = 'hub-grid'
+    content.append(
+      node('h2', 'Edit ' + club.name + ' lineups'),
+      caption('Pick who plays each position. A bench player takes the batting place of the man he replaces. In brackets: his usual position, and the side he bats from (L, R or S for both).'),
+      actions, grid,
+    )
+
+    // Redraw after each change, and keep the keyboard on the control that made it.
+    function change(next, focus) {
+      draft = next
+      draw()
+      grid.querySelector('[data-control="' + focus + '"]:not(:disabled)')?.focus()
+    }
+
+    function draw() {
+      const defense = node('div')
+      defense.append(node('h2', 'Positions'))
+      POSITIONS.forEach((position, index) => {
+        const select = node('select')
+        select.dataset.control = position
+        select.setAttribute('aria-label', position)
+        for (const p of players.values()) {
+          const at = draft.defense.indexOf(p.id)
+          const text = p.name + ' (' + p.usual + ', ' + p.bats + ')' +
+            (at < 0 ? ' · bench' : at === index ? '' : ' · now ' + POSITIONS[at])
+          select.add(new Option(text, p.id, false, at === index))
+        }
+        select.onchange = () => change(placePlayer(draft, index, Number(select.value)), position)
+        const pair = node('label')
+        pair.append(node('b', position))
+        pair.className = 'lineup-place'
+        pair.append(select)
+        defense.append(pair)
+      })
+      grid.replaceChildren(defense)
+      for (const [hand, title] of [['vsRight', 'Order vs right-handers'], ['vsLeft', 'Order vs left-handers']]) {
+        const column = node('div')
+        const list = node('ol')
+        list.className = 'lineup-order'
+        draft[hand].forEach((id, index) => {
+          const p = players.get(id)
+          const row = node('li')
+          row.append(node('div', (index + 1) + '. ' + p.name + ' · ' +
+            POSITIONS[draft.defense.indexOf(id)] + ' · ' + p.bats))
+          for (const [step, arrow, word] of [[-1, '▲', 'up'], [1, '▼', 'down']]) {
+            const move = button(arrow, () => change(moveBatter(draft, hand, index, step), hand + id + word))
+            move.dataset.control = hand + id + word
+            move.setAttribute('aria-label', 'Move ' + p.name + ' ' + word + ' ' + title.replace('Order ', ''))
+            move.disabled = index + step < 0 || index + step >= draft[hand].length
+            row.append(move)
+          }
+          list.append(row)
+        })
+        column.append(node('h2', title), list)
+        grid.append(column)
+      }
+    }
+    draw()
+  }
+
   function safeFilePart(value) {
     return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
   }
@@ -1207,7 +1324,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'News', 'History']
       if (view.box) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
-        const tab = button(title, () => title === 'Leagues' ? load('list', {}, title) : show(title))
+        const tab = button(title, () => {
+          if (title !== screen && !mayLeave()) return
+          if (title === 'Leagues') load('list', {}, title)
+          else show(title)
+        })
         if (title === screen) tab.setAttribute('aria-current', 'page')
         tabs.append(tab)
       }
@@ -1262,10 +1383,20 @@ export function leagueMenu(pause, watch, backToExhibition) {
       )
       return
     }
+    if (draft) return editLineups()
     const existingCard = renderPlayerCard()
     if (existingCard) {
       existingCard.dataset.playerCard = 'true'
       content.append(existingCard)
+    }
+    if (!view.complete) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(button('Edit lineups', () => {
+        draft = lineupDraft(view.lineup)
+        show('Lineups')
+      }))
+      content.append(actions)
     }
     for (const [key, opponent] of [['vsRight', 'right-handers'], ['vsLeft', 'left-handers']]) {
       const wrap = node('div')
@@ -1291,5 +1422,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       wrap.append(tbl)
       content.append(node('h2', club.code + ' vs ' + opponent), wrap)
     }
+    const bench = view.lineup.bench.map((p) => ({ values: [p.name, p.usual, p.bats] }))
+    if (bench.length) content.append(node('h2', 'Bench'), tableWrap(['Batter', 'Usual position', 'Bats'], bench, [0, 1]))
   }
 }
