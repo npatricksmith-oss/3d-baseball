@@ -108,6 +108,17 @@ function rhythm(prints, t, weight) {
 
 const heelStrike = (print) => -0.19 * print.rolling * (1 - 0.78 * print.jog)
 
+// As the heel comes up the back shoe turns toward the target with the hips.
+// It turns on the ball of the foot, which stays where it was planted.
+const BALL = 0.13
+function onTheBall(print, t) {
+  const toe = print.toe + print.pivot * ease(t, Math.max(print.land, print.off - 0.137), print.off)
+  const ankle = print.ankle.clone()
+    .addScaledVector(forward(print.toe), BALL)
+    .addScaledVector(forward(toe), -BALL)
+  return { ...print, toe, ankle }
+}
+
 const pickups = new WeakMap()
 function plan(event, pose, base) {
   const { throwAt } = event
@@ -175,21 +186,32 @@ function plan(event, pose, base) {
       ankle.lerp(center.setZ(0.092), returning)
       toe = lerp(toe, heading + side * (0.084 - 0.047 * jog), returning)
     }
+    const sideOn = throwStep ? release.sideOn ?? 0 : 0
     if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
-      const brace = point(pelvis, aim, side * 0.17, outfield ? 0.368 : 0.318, 0).setZ(0.092)
+      // A harder throw takes a longer step. Running, he is already moving.
+      const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * ease(speed, 0.75, 3.4))
+      const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer, 0).setZ(0.092)
       ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * ease(speed, 0.55, 3.4))
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
     // Stay on the push-off foot until the front cleat lands. A
     // moving throw needs an earlier push and a shorter follow-through.
     const drive = throwStep && i === releaseIndex - 1
+    // He plants the back foot across the line of the throw and pushes off
+    // its inside edge. The front foot lands a little closed.
+    if (sideOn && (drive || i === releaseIndex)) {
+      const aim = turn(heading, angle(event.target), 1)
+      toe = lerp(toe, aim + release.throwingSide * (drive ? 1.2 : 0.3), sideOn)
+    }
     if (drive) {
       const still =
         (1 - ease(lateral, 0.58, 2.65)) *
-        (1 - ease(rate, 1.29, 6.65)) *
+        (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
         (1 - ease(speed, 0.8, 3.25))
       off = lerp(off, throwAt - 0.026, still)
+      // Get it down in time to stand on while the other foot strides.
+      land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
     }
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
@@ -199,7 +221,7 @@ function plan(event, pose, base) {
       const time = throwAt - event.at
       const set = event.bag || event.touches?.length || event.diving
         ? 0
-        : plant * ease(time, 0.42, 0.62)
+        : Math.max(plant * ease(time, 0.42, 0.62), 0.5 * sideOn)
       land = lerp(Math.max(land, throwAt - 0.097), throwAt - 0.14, set)
     }
     if (throwStep && i === releaseIndex + 1) {
@@ -257,6 +279,7 @@ function plan(event, pose, base) {
       run,
       low,
       drive,
+      pivot: drive ? -0.8 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
         ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
@@ -267,6 +290,7 @@ function plan(event, pose, base) {
       returning,
       rolling,
       jog,
+      stride: i === releaseIndex ? sideOn : 0,
       brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
@@ -331,8 +355,8 @@ export function pickupSteps(event, t, sample, split, base) {
         0,
         list.findLastIndex((s) => t >= s.land),
       )
-      const a = list[i],
-        b = list[i + 1]
+      const b = list[i + 1]
+      const a = b && list[i].pivot ? onTheBall(list[i], t) : list[i]
       // Roll over the ball of the rear foot as the hips move toward
       // the brace. The front studs hold their original world position.
       // A shortened support interval also shortens the push.
@@ -387,9 +411,15 @@ export function pickupSteps(event, t, sample, split, base) {
             0,
           )
       sweep.z = 0.092
+      // Before a throw he picks the lead foot up in front of the back leg,
+      // on the side his chest faces, then steps out with it at the target.
+      if (b.stride) {
+        const lifted = point(pelvis, angle(event.target), -side * 0.18, 0.02, 0)
+        sweep.lerp(lifted.setZ(0.092), b.stride)
+      }
       const leave = lerp(0.39, 0.291, run)
       // Start a long step back into the throwing drive early.
-      const land = b.drive ? 0.33 : 0.61
+      const land = b.drive ? 0.33 : lerp(0.61, 0.5, b.stride)
       ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace ? 0.39 : 1))
       const out = across(hips).multiplyScalar(side)
       const edge = ankle.clone().sub(pelvis).dot(out)
@@ -401,7 +431,9 @@ export function pickupSteps(event, t, sample, split, base) {
       ankle.addScaledVector(out, space)
       // A swinging shoe clears the dirt even from a crouch. Skimming
       // it along the ground at a run reads as sliding.
-      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift
+      // The stride into a throw reaches out low.
+      const reaching = 1 - 0.55 * b.stride * ease(u, 0.28, 0.7)
+      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
