@@ -146,18 +146,26 @@ fn he_does_not_break_on_a_liner_an_infielder_may_catch() {
             sim.read_contact(1, look);
             let paths = sim.runner_catch_paths(look);
             if !sim.infielder_may_catch_liner(1, &paths) {
-                gone += u32::from(sim.r[1].goal > base && sim.r[1].hold_s.is_none() && !sim.r[1].tag_up);
+                gone += u32::from(
+                    sim.r[1].goal > base && sim.r[1].hold_s.is_none() && !sim.r[1].tag_up,
+                );
                 return;
             }
             unlikely += u32::from(Sim::catch_score(&paths) <= 1.0 - RUNNER_CATCH_CONFIDENCE);
             let r = &sim.r[1];
-            assert!(r.hold_s.is_some() || r.tag_up, "from {base} he goes on a ball that may be caught");
+            assert!(
+                r.hold_s.is_some() || r.tag_up,
+                "from {base} he goes on a ball that may be caught"
+            );
             if base == 2 {
                 assert!(!r.frozen, "from second he goes back");
             }
         });
         assert!(unlikely > 0, "base {base}: no such liner");
-        assert!(gone > 0, "base {base}: he never goes on a liner over the infield");
+        assert!(
+            gone > 0,
+            "base {base}: he never goes on a liner over the infield"
+        );
     }
 }
 
@@ -168,7 +176,8 @@ fn he_stays_frozen_while_an_infielder_may_still_catch_it() {
     first_looks(1, |sim, _| {
         let s = sim.r[1].s;
         let r = &mut sim.r[1];
-        (r.liner, r.frozen, r.hold_s, r.goal, r.v, r.shuffling) = (true, true, Some(s), 2, 0.0, false);
+        (r.liner, r.frozen, r.hold_s, r.goal, r.v, r.shuffling) =
+            (true, true, Some(s), 2, 0.0, false);
         // The look he is about to take.
         let paths = sim.runner_catch_paths(sim.observe_ball(1, FLY_LOOK_SUB));
         sim.fly_relook(1, 0);

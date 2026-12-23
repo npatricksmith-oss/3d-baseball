@@ -17,7 +17,16 @@ use bb_rules::{Event, Input, OutKind};
 /// The play on the runner who started on `base` after the catch at `ts` (see the file's head).
 fn play_on_him(facts: &[Input], occupied: [bool; 3], base: u8, id: u16, ts: f64) -> String {
     let pos = |f: u16| (f & 0x7f) as u8;
-    let at = facts.iter().find_map(|f| if let Input::GloveSecured { x, y, .. } = f { Some((*x, *y)) } else { None }).unwrap_or((f64::NAN, f64::NAN));
+    let at = facts
+        .iter()
+        .find_map(|f| {
+            if let Input::GloveSecured { x, y, .. } = f {
+                Some((*x, *y))
+            } else {
+                None
+            }
+        })
+        .unwrap_or((f64::NAN, f64::NAN));
     let throw = facts.iter().find_map(|f| match f {
         Input::BallReleasedFromGlove { t, fielder, .. } if *t >= ts => Some((*t, pos(*fielder))),
         _ => None,
@@ -30,15 +39,34 @@ fn play_on_him(facts: &[Input], occupied: [bool; 3], base: u8, id: u16, ts: f64)
     });
     let touch = |hers: &dyn Fn(u16, bool) -> bool| {
         facts.iter().find_map(|f| match f {
-            Input::BaseTouched { t, agent, base: b, holding_ball } if *t >= ts && *b == base && hers(*agent, *holding_ball) => Some((*t, pos(*agent))),
+            Input::BaseTouched {
+                t,
+                agent,
+                base: b,
+                holding_ball,
+            } if *t >= ts && *b == base && hers(*agent, *holding_ball) => Some((*t, pos(*agent))),
             _ => None,
         })
     };
     let (cover, him) = (touch(&|a, ball| a != id && ball), touch(&|a, _| a == id));
-    let on: String = (1..=3).filter(|b| occupied[b - 1]).map(|b| b.to_string()).collect();
+    let on: String = (1..=3)
+        .filter(|b| occupied[b - 1])
+        .map(|b| b.to_string())
+        .collect();
     let since = |e: Option<(f64, u8)>| e.map_or(f64::NAN, |e| e.0 - ts);
     let who = |e: Option<(f64, u8)>| e.map_or(0, |e| e.1);
-    format!(" {on} {:.1} {:.1} {:.2} {} {} {:.2} {} {:.2} {:.2}", at.0, at.1, since(throw), who(throw), who(got), since(got), who(cover), since(cover), since(him))
+    format!(
+        " {on} {:.1} {:.1} {:.2} {} {} {:.2} {} {:.2} {:.2}",
+        at.0,
+        at.1,
+        since(throw),
+        who(throw),
+        who(got),
+        since(got),
+        who(cover),
+        since(cover),
+        since(him)
+    )
 }
 
 fn main() {

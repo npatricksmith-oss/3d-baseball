@@ -2768,7 +2768,7 @@ struct Fielder {
     /// state and is cleared while he still holds the ball: Codex hurried-throws review #1).
     took_diving: bool,
     /// How hard he stops out of a step or two to turn straight back, m/s² (agent-models §5.3):
-    /// `BRAKE`, or the plant of a man with a runner to double off (`Sim::plants_to_double_off`).
+    /// `BRAKE`, or the plant of a man with a runner to double off (`Sim::turn_back_mps2`).
     turn_back_mps2: f64,
     /// A stretch at the catch was visible to the runner.
     catch_stretched: bool,
@@ -5150,8 +5150,9 @@ fn ball_passed_him(pos: Vec3, p: Vec3, bv: Vec3) -> bool {
 fn plant_step(pos: Vec3, vel: Vec3, target: Vec3, stop: f64) -> Option<(Vec3, Vec3)> {
     let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
     let speed = vel.norm();
-    let turns_back = speed > 1e-6 && speed <= STOP_REVERSE_MPS && vel.dot(to) < STOP_REVERSE_COS * speed * to.norm();
-    (stop > BRAKE && turns_back).then(|| {
+    let slow = speed > 1e-6 && speed <= STOP_REVERSE_MPS;
+    let behind = vel.dot(to) < STOP_REVERSE_COS * speed * to.norm();
+    (stop > BRAKE && slow && behind).then(|| {
         let vel = vel * ((speed - stop * DT).max(0.0) / speed);
         (pos + vel * DT, vel)
     })
@@ -5995,7 +5996,11 @@ impl<'a> Sim<'a> {
     /// same share of either.
     fn stop_rate(&self, k: usize) -> f64 {
         let brake = runner_brake(self.inp.field);
-        if self.r[k].shuffling { brake.max(self.plant_mps2()) } else { brake }
+        if self.r[k].shuffling {
+            brake.max(self.plant_mps2())
+        } else {
+            brake
+        }
     }
 
     /// How hard an athlete stops out of a step or two when he plants a foot to go straight back,
@@ -6004,10 +6009,14 @@ impl<'a> Sim<'a> {
         self.inp.runner_start.shuffle.stop_mps2 * runner_brake(self.inp.field) / BRAKE
     }
 
-    /// Whether infielder `by`, holding a ball he caught in the air, has a runner to double off
-    /// (agent-models §5.3): he plants hard to turn back to the bag.
-    fn plants_to_double_off(&self, by: usize) -> bool {
-        by < 6 && (0..self.r.len()).any(|k| self.owes_retouch(k))
+    /// How hard `by`, holding the ball, stops out of a step or two to turn straight back
+    /// (agent-models §5.3): an infielder with a runner to double off plants for the bag.
+    fn turn_back_mps2(&self, by: usize) -> f64 {
+        if by < 6 && (0..self.r.len()).any(|k| self.owes_retouch(k)) {
+            self.plant_mps2()
+        } else {
+            BRAKE
+        }
     }
 
     /// Runner `k`'s time from now until he is planted on base `b` behind him.
@@ -12330,7 +12339,7 @@ impl<'a> Sim<'a> {
     /// The fielder holding the ball: throw, run it to a base, tag a runner, or hold.
     fn holder_act(&mut self) {
         let Ball::Held { by } = self.ball else { return };
-        self.f[by].turn_back_mps2 = if self.plants_to_double_off(by) { self.plant_mps2() } else { BRAKE };
+        self.f[by].turn_back_mps2 = self.turn_back_mps2(by);
         // Getting the bag at second with the ball starts a double-play pivot (agent-models
         // §5.5): for a man who took the feed off the bag, and for one who carried it there
         // himself (he plants, turns and throws; no release on the touch tick).

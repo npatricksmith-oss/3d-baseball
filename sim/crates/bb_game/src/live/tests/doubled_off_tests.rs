@@ -382,7 +382,10 @@ fn a_man_with_a_runner_to_double_off_plants_to_turn_back_to_the_bag() {
         sim.move_fielders();
         let lost = speed - sim.f[FIRST_BASEMAN].vel.norm();
         let hardest = if plants { sim.plant_mps2() } else { BRAKE };
-        assert!((lost - (hardest * DT).min(speed)).abs() < 1e-6, "at {speed} m/s he lost {lost} in a tick");
+        assert!(
+            (lost - (hardest * DT).min(speed)).abs() < 1e-6,
+            "at {speed} m/s he lost {lost} in a tick"
+        );
         let takes = |fd: &Fielder| {
             let (mut fd, mut t) = (fd.clone(), 0.0);
             while (fd.pos - bag).norm() > 0.6 {
@@ -395,7 +398,10 @@ fn a_man_with_a_runner_to_double_off_plants_to_turn_back_to_the_bag() {
         (braking.pos, braking.vel) = fielder_step(&braking, sim.t, inp.t_contact);
         let gained = takes(&braking) - takes(&sim.f[FIRST_BASEMAN]);
         assert!(gained > 0.0, "at {speed} m/s he gains nothing");
-        assert!((sooner - gained).abs() < 0.05, "at {speed} m/s he expects to gain {sooner:.3} s, he gains {gained:.3}");
+        assert!(
+            (sooner - gained).abs() < 0.05,
+            "at {speed} m/s he expects to gain {sooner:.3} s, he gains {gained:.3}"
+        );
     }
 }
 
@@ -409,11 +415,24 @@ fn only_a_man_with_a_runner_to_double_off_plants_so() {
     let mut sim = after_the_catch(&inp, &mut st, (FIRST_BASEMAN, 1), (2.5, 7.0, 0.0));
     sim.holder_act();
     for (i, f) in sim.f.iter().enumerate() {
-        assert_eq!(f.turn_back_mps2 > BRAKE, i == FIRST_BASEMAN, "fielder {}", i + 1);
+        assert_eq!(
+            f.turn_back_mps2 > BRAKE,
+            i == FIRST_BASEMAN,
+            "fielder {}",
+            i + 1
+        );
     }
     let t = sim.t;
-    sim.emit(Input::BaseTouched { t, agent: RUNNER, base: 1, holding_ball: false });
+    sim.emit(Input::BaseTouched {
+        t,
+        agent: RUNNER,
+        base: 1,
+        holding_ball: false,
+    });
     (sim.r[1].s, sim.r[1].v) = (BASE_L, 0.0);
     sim.holder_act();
-    assert_eq!(sim.f[FIRST_BASEMAN].turn_back_mps2, BRAKE, "he is back: no play");
+    assert_eq!(
+        sim.f[FIRST_BASEMAN].turn_back_mps2, BRAKE,
+        "he is back: no play"
+    );
 }
