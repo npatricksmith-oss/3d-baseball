@@ -11755,8 +11755,8 @@ impl<'a> Sim<'a> {
                 if signed > 0.0 && r.overrun == OverrunPhase::None {
                     // He takes the path round the bag from where its swing starts; a runner who
                     // decides to go on later runs the line and turns at the bag.
-                    let round_next = rounds || swings_out;
-                    if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && round_next {
+                    let round = rounds || swings_out;
+                    if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && round {
                         let u = prev - nb as f64 * BASE_L;
                         if u >= -rp.w && u < -rp.w + 0.3 {
                             (r.round_bag, r.wide_in) = (Some(nb as u8), false);
