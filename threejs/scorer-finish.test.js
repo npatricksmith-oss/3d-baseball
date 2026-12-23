@@ -76,12 +76,14 @@ test('visitors go behind the plate umpire and all keep clear of the others', () 
   for (const { raw, park, play, actor, label } of shown) {
     const { events } = review(play)
     const signals = umpireSignals(play, events, park.base)
+    let past = false
     for (let t = actor.scoredAt; t <= actor.track.at(-1)[0]; t += 0.05) {
       const p = at(actor.track, t)
-      if (p.length() < 1) continue
+      if (p.length() < 1) { past = true; continue }
       const umpire = umpireSpot(0, play, t, events, signals, park.base).position
       assert.ok(p.distanceTo(umpire) > 0.7, `${label} meets the umpire at ${t}`)
-      if (raw.pitch.before.top && Math.abs(p.x - umpire.x) < 0.1) {
+      // Coming down the line he may still be level with the umpire behind the plate.
+      if (past && raw.pitch.before.top && Math.abs(p.x - umpire.x) < 0.1) {
         around++
         assert.ok(p.y < umpire.y - 1, `${label} passes in front of the umpire`)
       }
