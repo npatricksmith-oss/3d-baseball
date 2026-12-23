@@ -523,10 +523,16 @@ export function gait(
   // Once he has left his lead, a runner who stops between the bags to see
   // whether a ball is caught or gets through waits ready to go either way:
   // feet apart, knees bent, chest toward the ball.
+  const still = (at) => 1 - ease(velocity(at), 0.25, 1.2)
+  // Caught at full speed by the third out, he stops dead. Turn him to the
+  // ball over the next third of a second, not in the two frames that takes.
+  // Setting off again is as quick as before.
+  const settled = (at) =>
+    Math.min(still(at), Array.from({ length: 8 }, (_, i) => still(at - 0.05 * i)).reduce((a, b) => a + b) / 8)
   const watching = (at) =>
     plan && !stealing && Number.isFinite(breakAt)
       ? ease(at, breakAt + 0.4, breakAt + 0.9) *
-        (1 - ease(velocity(at), 0.25, 1.2)) *
+        settled(at) *
         ease(Math.min(bagDistance(center(at), base), Math.hypot(center(at).x, center(at).y)), 1, 1.8)
       : 0
   const watch = watching(t)
