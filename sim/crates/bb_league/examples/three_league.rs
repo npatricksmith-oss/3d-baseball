@@ -517,6 +517,36 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
     })))
 }
 
+/// Put back the lineups that started a finished game, from its log. My club's manager can
+/// change the standing lineup after the game, and the replay needs the one that played.
+fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
+    for (side, club) in [game.away, game.home].into_iter().enumerate() {
+        // A substitute's line comes after the starter's in the same batting place. The numbers
+        // in the header are the scorer's: 2-9 in the field and 10 for the designated hitter.
+        let lines = &score.batting[side];
+        let starters = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+            .map(|slot| lines.iter().find(|l| u32::from(l.batting_order) == slot));
+        let at = |place: usize| {
+            let man = starters
+                .iter()
+                .flatten()
+                .find(|l| usize::from(l.position) == place);
+            man.map(|l| l.player_id)
+        };
+        let field: Option<Vec<u32>> = (2..=9).map(at).collect();
+        let (Some(field), Some(dh)) = (field, at(10)) else {
+            continue;
+        };
+        let order = starters.map(|l| l.map_or(0, |l| l.player_id));
+        let line = &mut league.lineups[club as usize];
+        line.field.copy_from_slice(&field);
+        line.dh = dh;
+        // Only the order for the opposing starter's hand is read, and this game used one.
+        line.order = order;
+        line.vs_left = order;
+    }
+}
+
 // The day is already final. Never run a second league day to get another
 // copy of a recording, even if the first response was lost.
 fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
@@ -953,11 +983,15 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
         }
         ("replay", Some(id)) => {
             let id = id.parse().map_err(|_| "Invalid game number.")?;
-            let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            let (save, mut league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
             let club = save
                 .my_club()
                 .map_err(|e| e.to_string())?
                 .ok_or("Choose My club.")?;
+            if let Some(game) = todays_game(&league, club).cloned() {
+                let score = save.box_score(game.game_id).map_err(|e| e.to_string())?;
+                restore_starters(&mut league, &game, &score);
+            }
             return replay(&league, club, id);
         }
         _ => return Err(USAGE.into()),
@@ -1271,6 +1305,18 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
                 .any(|b| b["id"] == *id && b["slot"] == slot + 1)
         );
     }
+
+    // Editing again after the game changes the next one, never the replay of this one, even
+    // from the other club's side.
+    let id = game.game_id.to_string();
+    let recording = run("replay", &file, Some(&id)).unwrap();
+    let edited = run("lineup", &file, Some(&same)).unwrap();
+    assert_eq!(ids(&edited["lineup"]["vsRight"]), line.order);
+    assert_eq!(edited["box"], view["box"]);
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+    let other = if side == 0 { game.home } else { game.away };
+    run("club", &file, Some(&other.to_string())).unwrap();
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

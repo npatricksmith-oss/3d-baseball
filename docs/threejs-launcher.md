@@ -113,6 +113,7 @@ by week and starting another season are still open work.
 ### Edit your lineups
 
 Open **Lineups** and press **Edit lineups**. Changes count from My club's next league game.
+The last game's box score and replay keep the lineup that played.
 
 - **Positions:** pick who plays each position and who is the designated hitter. If you pick a man
   who already starts, the two men change places. If you pick a bench player, he takes the place of
