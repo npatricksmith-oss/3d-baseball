@@ -52,6 +52,8 @@ Scoring did not clearly change (300 games per set, [ledger](../metrics-ledger.md
 
 ## Open
 
+*The first two were taken up the same day ([note](2026-12-23-liner-freeze.md)).*
+
 - Pitchers still double off the runner on first too often: 21 of 25 (84%), against 57% in the major leagues. The liner is on him in half a second, so the runner has only just reacted. Few plays.
 - Second basemen now double off fewer runners than in the major leagues, at both bases.
 - The runner still does not land his shuffle as the pitch arrives (#487).

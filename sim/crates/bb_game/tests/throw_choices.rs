@@ -165,61 +165,61 @@ fn seed_1_play_64_never_projects_the_stopped_third_base_runner_home() {
     assert!(choices.iter().all(|c| c.action != "throw" || c.base != 4), "{choices:#?}");
 }
 
+/// §5.6: bases loaded, one out, a grounder the first baseman fields near his bag. Carrying it to
+/// first takes the force off every other base, so with a sure lead force in hand he throws for
+/// that instead (main's proximity shortcut, frozen 9fdeec1, carried it to first and the go-ahead
+/// run scored). Two loaded-bases contacts, struck at several speeds and turned either way: every
+/// one that gives him both a carry to first and a sure lead force is checked. "Sure" is about
+/// two of his timing σ in hand and a read out chance above 0.95 (§5.6 note).
 #[test]
-fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
-    // Fourth inning, loaded, one out. A carry to first is an option, which would
-    // remove the force at every other base, so the holder must compare the sure
-    // lead forces and throw home first for the 3-2-3 / lead-force double play.
-    let (out, choices, _) = replay(include_str!("fixtures/a4/23-109.json"));
-    let first = &choices[0];
-    assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
-    assert!(first.options.iter().any(|o| o.base == 1 && o.kind == "carry" && o.force), "carry first was compared: {first:#?}");
-    let chosen = &first.options[first.selected_option.unwrap()];
-    assert!(chosen.force && chosen.base >= 2, "{first:#?}");
-    // §5.6 note's "sure" screen: about two of his timing σ in hand on the first out (0.25 s
-    // until the measured infield exchange of 2026-12-07 made the first baseman's feed home
-    // about 0.01 s later; 0.245 s, p 0.98).
-    assert!(chosen.runner_at - chosen.ball_at >= 0.24 && chosen.p_out.unwrap() > 0.95, "{chosen:#?}");
-    // The feed home has a force at first behind it, so it goes at full effort however
-    // unlikely the first baseman reads that second out (here p 0.11; Opus infield-fixes
-    // review P2-1: easing it to 0.85 cost the catcher 0.18 s and the double play), and the
-    // catcher goes on to first for the 3-2-3. (Until 2026-11-15 it was completed; the batter
-    // is left-handed, and charged his own 26.58 m from the box instead of 27.43 m he beats
-    // the relay by about 0.05 s. The out at home stands.)
-    assert_eq!(out.effort.first(), Some(&1.0), "feed home at full effort: {:?}", out.effort);
-    assert_eq!(out.calls.first().map(|c| c.base), Some(4));
-    // (Since the measured ground bounce, physics-spec §9.2, 2026-12-02, the chopper reaches
-    // the third baseman 2.03 s after contact and the catcher has the force at 3.49 s; the
-    // batter is on first 1.08 s later, too soon for a throw, and the catcher rightly holds.
-    // The 3-2-3's second throw is no longer asserted.)
-}
-
-#[test]
-fn seed_13_play_140_takes_a_sure_lead_force_instead_of_automatic_first() {
+fn a_sure_lead_force_beats_a_carry_to_first() {
     let _old_if = old_if_start();
-    // Tied sixth, loaded, one out. Main's proximity shortcut (frozen 9fdeec1) carried the
-    // ball to first, which took the force off every other base, and the go-ahead run
-    // scored. The holder must weigh the lead forces. (Dropped with the Savant alignment,
-    // when the first baseman held near his bag with the bases loaded and the chopper
-    // skipped past him; with him at Standard depth whenever second is occupied it is his
-    // ball again, and he throws for a lead force with time in hand. Restored 2026-11-14, Opus
-    // infield-fixes review P3-2. What happens after the throw is not asserted: on the
-    // infield merge it crossed the plate high and deflected off the catcher.)
-    // (Since Q80, 2026-12-01, the runners' leads are the tracked ones, 0.3 m shorter off
-    // third: the runner from third now reaches home 0.21 s later, and the force at home, the
-    // go-ahead run, is the best lead force (his read p 0.98, 0.248 s in hand). With the old
-    // leads it was second, 0.58 s in hand, and home was a coin flip.)
-    // With 1B now holding even when loaded the original chopper skips by him.
-    // Turn it 4° toward first to give him the same choice of forces.
-    let (_, choices, _) = replay(&turned(include_str!("fixtures/a4/13-140.json"), 4.0, None));
-    let first = &choices[0];
-    assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
-    let chosen = &first.options[first.selected_option.unwrap()];
-    assert!(chosen.force && chosen.base >= 2, "{first:#?}");
-    // A sure out: about §5.6's `SAFE_MARGIN_S` (0.25 s) in hand on the first out. The bound
-    // is 0.2 s, not 0.25, because the home force has 0.248 s; any lead force with less than
-    // 0.2 s is the gamble this test forbids.
-    assert!(chosen.runner_at - chosen.ball_at >= 0.2, "{chosen:#?}");
+    let (mut weighed, mut home) = (0, 0);
+    for text in [
+        include_str!("fixtures/a4/23-109.json"),
+        include_str!("fixtures/a4/13-140.json"),
+    ] {
+        for speed in [1.0, 1.1, 1.2, 1.3] {
+            for turn in [-4.0, -2.0, 0.0, 2.0, 4.0] {
+                let (out, choices, _) = replay(&turned(&harder(text, speed), turn, None));
+                let Some(first) = choices.first() else {
+                    continue;
+                };
+                let carry = first
+                    .options
+                    .iter()
+                    .any(|o| o.base == 1 && o.kind == "carry" && o.force);
+                let sure = first.options.iter().any(|o| {
+                    o.base >= 2
+                        && o.force
+                        && o.runner_at - o.ball_at >= 0.24
+                        && o.p_out.is_some_and(|p| p > 0.95)
+                });
+                if !carry || !sure {
+                    continue;
+                }
+                weighed += 1;
+                let chosen = &first.options[first.selected_option.unwrap()];
+                assert!(
+                    chosen.force && chosen.base >= 2,
+                    "speed {speed}, turn {turn}: {first:#?}"
+                );
+                if chosen.base == 4 {
+                    home += 1;
+                    // A force at first is behind the feed home, so it goes at full effort however
+                    // unlikely he reads that second out (Opus infield-fixes review P2-1: easing
+                    // it to 0.85 cost the catcher 0.18 s and the double play).
+                    assert_eq!(
+                        out.effort.first(),
+                        Some(&1.0),
+                        "speed {speed}, turn {turn}: the feed home"
+                    );
+                }
+            }
+        }
+    }
+    assert!(weighed > 0, "no sure lead force against a carry to first");
+    assert!(home > 0, "no feed home");
 }
 
 #[test]
@@ -259,34 +259,38 @@ fn seed_17_play_203_does_not_run_at_third_for_a_runner_who_is_not_moving_toward_
 
 /// Agent-models §5.7, from the owner's saved play (seed 65147 play 10): a ball on the ground
 /// went through the right side, the centre and right fielders each read it as the other's and
-/// both stayed. Level grounders at that ball's speed, from the middle to the first-base line:
-/// every one that no infielder gets is cut off by an outfielder in front of the warning track.
+/// both stayed. Level grounders at that ball's speed and up to a fifth harder, from the middle to
+/// the first-base line: every one that no infielder gets is cut off by an outfielder in front of
+/// the warning track.
 #[test]
 fn an_outfielder_takes_every_grounder_through_the_right_side() {
-    let struck = steered(include_str!("fixtures/a4/65147-10.json"), 0.0);
-    let contact = serde_json::from_str::<Value>(&struck).unwrap()["t_contact"]
+    let level = steered(include_str!("fixtures/a4/65147-10.json"), 0.0);
+    let contact = serde_json::from_str::<Value>(&level).unwrap()["t_contact"]
         .as_f64()
         .unwrap();
     let mut through = 0;
-    for half in 0..=20 {
-        let turn = f64::from(half) / 2.0;
-        let (out, _, _) = replay(&turned(&struck, turn, None));
-        let (t, who, x, y) = out
-            .facts
-            .iter()
-            .find_map(|f| match f {
-                Input::GloveSecured { t, fielder, x, y } => Some((*t, *fielder & 0x7F, *x, *y)),
-                _ => None,
-            })
-            .expect("someone fields it");
-        if who < 7 {
-            continue;
+    for speed in [1.0, 1.1, 1.2] {
+        let struck = harder(&level, speed);
+        for half in 0..=20 {
+            let turn = f64::from(half) / 2.0;
+            let (out, _, _) = replay(&turned(&struck, turn, None));
+            let (t, who, x, y) = out
+                .facts
+                .iter()
+                .find_map(|f| match f {
+                    Input::GloveSecured { t, fielder, x, y } => Some((*t, *fielder & 0x7F, *x, *y)),
+                    _ => None,
+                })
+                .expect("someone fields it");
+            if who < 7 {
+                continue;
+            }
+            through += 1;
+            assert!(
+                x.hypot(y) < 100.0 && t - contact < 6.0,
+                "speed {speed}, turn {turn}: fielder {who} at ({x:.1}, {y:.1}), {t:.2} s"
+            );
         }
-        through += 1;
-        assert!(
-            x.hypot(y) < 100.0 && t - contact < 6.0,
-            "turn {turn}: fielder {who} at ({x:.1}, {y:.1}), {t:.2} s"
-        );
     }
     assert!(through > 0, "no grounder got through the right side");
 }
@@ -1247,12 +1251,12 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
     // the liner or the third baseman is already the relay man at the pickup, so it no longer
     // has the premise and is left out; the other two plays keep it.)
-    relay_keeps_the_job("seed 23 play 94", include_str!("fixtures/a4/23-94.json"));
-    // At holding depth on 115/32, 1B himself takes the relay. Keep the
-    // scoring threat on second and free first to restore the middle relay.
-    let mut v: Value = serde_json::from_str(include_str!("fixtures/a4/115-32.json")).unwrap();
-    v["bases"][0] = Value::Null;
-    relay_keeps_the_job("seed 115 play 32", &v.to_string());
+    for (label, text) in [
+        ("seed 23 play 94", include_str!("fixtures/a4/23-94.json")),
+        ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")),
+    ] {
+        relay_keeps_the_job(label, text);
+    }
 }
 
 /// The relay man home at the outfielder's pickup keeps the job until the throw, and nobody

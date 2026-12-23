@@ -25,8 +25,18 @@ pub struct Delivery {
     pub set: Option<f64>,
     /// First motion committing the pitcher to the plate.
     pub commit: f64,
+    /// The first baseman holds the runner on first at the bag: second is open for him to steal
+    /// (agent-models §5.9).
     pub hold_first: bool,
     pub runners: [Option<u16>; 3],
+}
+
+impl Delivery {
+    /// Whether the infield plays for the runner on first: held, or with second occupied too
+    /// (nobody holds him, but the double play is on). Not on defensive indifference.
+    pub fn plays_for_first(&self) -> bool {
+        self.hold_first || (self.runners[0].is_some() && self.runners[1].is_some())
+    }
 }
 
 pub(crate) struct Plan {
@@ -102,13 +112,13 @@ impl Game {
             runners: st.bases,
             set: (mask != 0).then_some(commit - hold),
             commit,
-            hold_first: mask & 1 != 0 && !indifferent,
+            hold_first: mask & 3 == 1 && !indifferent,
         };
         let mut leads = [LeadSize::Normal; 4];
         let mut going = [OnThePitch::Shuffle; 4];
         let mut lean = [0.0; 4];
         let mut margins = [f64::NEG_INFINITY; 4];
-        let home = home_positions_for(bats, delivery.hold_first, mask & 2 != 0, st.outs);
+        let home = home_positions_for(bats, delivery.plays_for_first(), mask & 2 != 0, st.outs);
         let catcher = self.res.weather.fielder(self.fattrs[field][1]);
         let cover = steal::second_base_cover(bats);
         let mut delay = false;
@@ -308,6 +318,10 @@ impl Game {
         for (i, r) in self.st.bases.iter().enumerate() {
             let Some(id) = *r else { continue };
             let base = (i + 1) as u8;
+            // Nobody is at first to take a throw unless the first baseman holds the runner.
+            if base == 1 && !plan.delivery.hold_first {
+                continue;
+            }
             let lead = run::primary_lead_m(base, plan.leads[i + 1]);
             let early = plan.lead_start[i + 1] < set;
             // An early departure draws attention even if he has already
@@ -335,7 +349,7 @@ impl Game {
         let (base, id, lead, lean, move_s) = target?;
         let bag = base_pos(base);
         let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
-        let mut home = home_positions_for(bats, plan.delivery.hold_first, self.st.bases[1].is_some(), self.st.outs);
+        let mut home = home_positions_for(bats, plan.delivery.plays_for_first(), self.st.bases[1].is_some(), self.st.outs);
         if plan.delivery.hold_first {
             home[2] = hold_spot();
         }

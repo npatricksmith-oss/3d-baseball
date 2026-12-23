@@ -113,6 +113,9 @@ export function solveLeg(leg, ground = 0) {
     ankle.addScaledVector(transverse, shift * roll)
     ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(bank)))
     leg.knee = kneeAt(hip, ankle, toe, length, opening)
+    // Rolling the shoe moves the knee, so check the ankle's bend again.
+    const rolled = leg.knee.clone().sub(ankle)
+    limitFlex(leg, rolled, Math.atan2(rolled.dot(ahead), rolled.z))
   }
   return leg
 }
