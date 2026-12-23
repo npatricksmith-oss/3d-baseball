@@ -1283,7 +1283,11 @@ export function gait(
       // the wall before the foot settles on the dirt beside the bag.
       const settling = next <= duration && bagDistance(to.ankle, base) > 0.23 + 0.13
       if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling)) {
-        const end = Math.min(u, 1 - u)
+        // A quick short step has little time to clear the edge. Give the
+        // shoe up to 0.04 s to come up, and hold it from the wall until it
+        // has, but keep most of the step for the swing itself.
+        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
+        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
