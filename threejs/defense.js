@@ -35,6 +35,7 @@ import { setupStart } from './swing.js'
 import { fieldingEvents, missedDives } from './events.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
+import { drawWaveOff } from './wave-off.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -518,6 +519,7 @@ function playPose(play, actor, t, contact, event, base) {
     glove.turn = grip.turn * glove.weight
     glove.deviation = grip.deviation * glove.weight
   }
+  if (play.firstBaseCall) drawWaveOff(pose, play, actor, event, t, profile(actor))
   if (actor.fielding && (actor.id & 127) === 2) {
     const settle = catcherFeet(play, actor, t)
     receivePitch(pose, play, actor, event, t, contact, profile(actor), settle)

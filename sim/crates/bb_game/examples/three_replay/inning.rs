@@ -284,6 +284,10 @@ fn pitch_replay(
     if !missed.is_empty() {
         p["missedDives"] = json!(missed);
     }
+    // The first baseman waves the pitcher off: he takes the ball to the bag himself.
+    if let Some((at, id, _)) = step.viz.first_base_call {
+        p["firstBaseCall"] = json!({"at": at as f32, "id": id});
+    }
     if let Some(at) = ordinary_receive(step, call) {
         let catcher = ((1 - side as u16) << 8) | 0x82;
         p["catches"] = json!([{"id": catcher, "at": at, "caughtInAir": true, "receive": true}]);

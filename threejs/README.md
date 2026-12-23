@@ -889,6 +889,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   a foot at the catch if he touched the bag then. If he carries the ball to
   a base, **Touch** jumps to that later step. Try seed 1, play 31 to see
   the pickup at 1.683 s and the touch at first at 3.783 s.
+- When the first baseman keeps a grounder and waves the pitcher off, the
+  exporter records who called and when (`firstBaseCall`). `wave-off.js`
+  keeps the ball in his glove and raises his free hand, open palm to the
+  pitcher, then brings it down before he steps on the bag. The game already
+  has the pitcher pull up 0.3 s after the call. Expect about two a game: try
+  whole game 1, pitch 32. The times of the raise are estimates by eye.
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
