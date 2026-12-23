@@ -270,7 +270,7 @@ function createScene(renderer, canvas, data, athlete) {
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {
-      base: data.park.base, park: data.park,
+      base: data.park.base, park: data.park, orbit: extra?.orbit,
     })
     const { target, fov } = main
     const fovScale = aim(camera, frustum, main, width / height)
@@ -395,6 +395,7 @@ function createScene(renderer, canvas, data, athlete) {
         'broadcast-base': 11,
         'broadcast-coach': 12,
         action: 32,
+        fielder: 6,
         'stands-lf': 68,
         'stands-home': 68,
         'stands-rf': 68,

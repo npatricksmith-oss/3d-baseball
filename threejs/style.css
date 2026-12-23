@@ -32,6 +32,13 @@ canvas {
   width: 100vw;
   height: 100%;
 }
+canvas.orbits {
+  cursor: grab;
+  touch-action: none;
+}
+canvas.orbits:active {
+  cursor: grabbing;
+}
 header,
 main,
 .brand,
@@ -84,11 +91,13 @@ header {
 #view {
   min-width: 192px;
 }
-#zone-toggle {
+#zone-toggle,
+#fielder-toggle {
   flex-shrink: 0;
   white-space: nowrap;
 }
-#zone-toggle[aria-pressed='true'] {
+#zone-toggle[aria-pressed='true'],
+#fielder-toggle[aria-pressed='true'] {
   border-color: #ffffff80;
   background: #364c62;
   color: #fff;
@@ -538,6 +547,37 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
 }
 #scoreboard .bug-pitches {
   font-size: 1.35em;
+}
+/* The batter, and under him the pitcher, each on his club's color. */
+#scoreboard .bug-footer {
+  margin-top: 0.15em;
+  background: #1b1d20f5;
+  box-shadow: 0 2px 8px #0008;
+}
+#scoreboard .bug-footer div {
+  display: flex;
+  align-items: center;
+  height: 1.9em;
+  gap: 0.6em;
+  padding-right: 0.6em;
+  font-size: 1.2em;
+  white-space: nowrap;
+}
+#scoreboard .bug-footer div + div {
+  border-top: 1px solid #ffffff40;
+}
+#scoreboard .bug-footer :is(.bug-batter, .bug-pitcher) {
+  display: grid;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 0.6em;
+  background: var(--club, #253748);
+  color: var(--club-text, #fff);
+  text-transform: uppercase;
+  text-box: normal;
+}
+#scoreboard .bug-footer :is(.bug-batter-day, .bug-pitcher-speed) {
+  margin-left: auto;
 }
 #scoreboard .bases-diamond {
   width: 3.1em;
