@@ -647,7 +647,18 @@ A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto
 the front leg by the release. Step through play 9 from 2.7 s at ¼× in
-**Fielder**. A throw on the run, an underhand flip, a turn on a base and a
+**Fielder**.
+
+With that time he also turns side-on. His glove shoulder points at the
+target, his back shoe goes down across the line of the throw, and his lead
+foot steps out at the target. His hips open as that foot comes down and his
+chest follows about 40 ms later, so that his upper body twists against his
+hips by up to about 45 degrees. The harder the throw, the bigger the turn
+and the step: the full size comes at 33 m/s (about 74 mph) off the hand, as
+from third to first or from the outfield to a base. The angles come from
+measured infielders. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+A throw on the run, an underhand flip, a turn on a base and a
 throw after a dive keep their own footwork. A fielder scooping a grounder
 on the move takes long planted strides through the ball and lifts each
 shoe clear to its next print.
