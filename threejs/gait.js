@@ -1259,7 +1259,9 @@ export function gait(
         const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
         const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
-        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
+        // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
+        // was a few millimetres under the shoulder, and was lifted in one step.
+        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.1 * clearance)
       }
       // At mid-swing a folded ankle can be high while the toe still
       // points down into the shoulder. Clear it before crossing the rim.
