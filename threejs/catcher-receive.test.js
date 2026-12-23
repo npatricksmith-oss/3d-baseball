@@ -73,25 +73,51 @@ test('he takes the stance the count, the bases and his own habit call for', () =
   assert.ok(Math.min(...some(seats.secondary, 'ready stance')) > Math.max(...seats.knee, ...seats.primary) + 0.01)
 })
 
-test('the bare hand is a hidden fist from release until the ball is in the mitt', () => {
-  for (const { actor, event, pose, stance, name } of some(received, 'pitch received')) {
-    for (let t = 0; t <= event.at; t += event.at / 12) {
+test('the bare hand is a fist behind him in every stance until he has stuck the catch', () => {
+  const seen = new Set()
+  for (const { event, pose, read, stance, name } of some(received, 'pitch received')) {
+    seen.add(stance)
+    const end = event.at + read.frameTime + CATCHER.stick
+    for (let t = -1; t <= end; t += (end + 1) / 24) {
       const p = pose(t)
       const { hand, fist } = bare(p)
       assert.equal(fist, 1, `${name}: hand open at ${t}`)
-      if (stance === 'secondary') {
-        // Behind the mitt, along the pitch.
-        const gap = mitt(p).hand.clone().sub(hand)
-        assert.ok(gap.y > 0.08, `${name}: ${gap.toArray()}`)
-        // A ball low and wide takes the mitt past where his other arm ends.
-        const stretched = hand.distanceTo(bare(p).shoulder) > 0.63 * profile(actor).stature
-        assert.ok(Math.hypot(gap.x, gap.z) < (stretched ? 0.2 : 0.09), `${name}: ${gap.toArray()}`)
-      } else {
-        // Behind the shin and under the thigh.
-        const leg = p.legs[1 - p.gloveArm]
-        assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, name)
-        assert.ok(hand.z < leg.knee.z - 0.05, name)
+      // Behind the shin and under the thigh, nowhere near the mitt.
+      const leg = p.legs[1 - p.gloveArm]
+      assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, `${name}: hand in front at ${t}`)
+      // Rising or lunging for a wide one, his arm runs out and lifts the hand.
+      const top = t < 0 ? leg.knee.z - 0.05 : Math.max(leg.knee.z, leg.hip.z)
+      assert.ok(hand.z < top, `${name}: hand too high at ${t}`)
+      assert.ok(hand.distanceTo(mitt(p).hand) > 0.35, `${name}: hand at the mitt at ${t}`)
+    }
+  }
+  assert.equal(seen.size, 3, `only ${[...seen]}`)
+})
+
+test('on a steal the bare hand comes smoothly from behind him to the mitt before the catch', () => {
+  for (const { actor, event, pose, name } of some(pitches.filter(({ read }) => read.thrown), 'steal')) {
+    // The arm as it is drawn, at its true length.
+    const drawn = (t) => {
+      const p = pose(t)
+      solveArm(bare(p), shoulderCap(p, bare(p)), p.gloveArm ? -1 : 1, profile(actor).stature, null)
+      return { arm: bare(p), legs: p.legs, gap: bare(p).hand.distanceTo(mitt(p).hand) }
+    }
+    const start = event.at + CATCHER.stealReach[0]
+    assert.ok(drawn(start).gap > 0.35, `${name}: hand already at the mitt`)
+    assert.ok(drawn(event.at).gap < 0.25, `${name}: hand ${drawn(event.at).gap.toFixed(2)} m from the mitt at the catch`)
+    let last = drawn(start)
+    for (let t = start + 1 / 60; t < event.at; t += 1 / 60) {
+      const now = drawn(t)
+      for (const part of ['hand', 'elbow']) {
+        const speed = 60 * now.arm[part].distanceTo(last.arm[part])
+        assert.ok(speed < 9, `${name}: ${part} moves ${speed.toFixed(1)} m/s at ${(t - event.at).toFixed(2)}`)
       }
+      const { shoulder, elbow, hand } = now.arm
+      for (const { hip, knee, ankle } of now.legs)
+        for (const [a, b] of [[hip, knee], [knee, ankle]])
+          for (const [c, d] of [[shoulder.clone().lerp(elbow, 0.4), elbow], [elbow, hand]])
+            assert.ok(segmentDistance(c, d, a, b) > 0.07, `${name}: arm through a leg at ${(t - event.at).toFixed(2)}`)
+      last = now
     }
   }
 })
