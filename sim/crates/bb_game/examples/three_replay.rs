@@ -1,11 +1,13 @@
 //! Export an exhibition from the same BBTL timelines consumed by the native client.
 use bb_game::{game::Game, park, timeline, weather::Conditions};
+use bb_league::{
+    attr::Attr,
+    bootstrap::Person,
+    exhibition::{BATTING, Exhibition, FIELDING, PITCHING, RUNNING, exhibition, shown},
+};
 use bb_schema::tl;
 use serde_json::{Value, json};
 use std::{error::Error, fs, io::Write};
-
-// Retain the existing exhibition format, including archived viewer compatibility.
-const LEAGUE_ROSTERS: bool = false;
 
 #[path = "three_replay/export.rs"]
 mod export;
@@ -34,7 +36,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Conditions::default()
     };
-    let mut game = Game::with_park(seed, true, &Default::default(), weather, index);
+    let clubs = exhibition(seed).map_err(|e| format!("no clubs for this seed: {e:?}"))?;
+    let mut game = Game::from_spec_park(seed, true, &clubs.spec, weather, index)
+        .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?;
     let plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -53,9 +57,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
         }
     };
+    let mut plays = plays;
+    dress(&mut plays, &clubs);
     let park = export::park(&game);
-    let replay =
-        serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?;
+    let replay = serde_json::to_vec(&json!({
+        "seed": seed.to_string(), "park": park, "players": players(&clubs), "plays": plays
+    }))?;
     if stdout {
         std::io::stdout().lock().write_all(&replay)?;
     } else {
@@ -63,6 +70,177 @@ fn main() -> Result<(), Box<dyn Error>> {
         fs::write("public/replay.json", replay)?;
     }
     Ok(())
+}
+
+/// His body as the viewer draws it: ratios to its base model (threejs/PLAYER-STUDY.md,
+/// "Player builds"). The simulator gives his height, weight and strength. How much each one
+/// changes the drawing is art direction, kept inside the range the motion is checked for.
+fn physique(person: &Person) -> Value {
+    let role = person.player.role;
+    let grade = |a| (person.attrs.grade(a, role) - 50.0) / 20.0;
+    let height = person.attrs.get(Attr::Height);
+    let bmi = person.attrs.get(Attr::Mass) / (height * height);
+    // One spread among ballplayers is about 1.9; a man two spreads out is as slim or as thick
+    // as anyone is drawn.
+    let heavy = ((bmi - 27.0) / 3.5).clamp(-1.0, 1.0);
+    let power = if role.is_pitcher() {
+        Attr::ArmSpeed
+    } else {
+        Attr::BatSpeed
+    };
+    let strong = grade(power).clamp(-1.0, 1.0);
+    let quick = grade(Attr::Speed).clamp(-1.0, 1.0);
+    let ratio =
+        |x: f64, low: f64, high: f64| json!((x.clamp(low, high) * 1000.0).round() / 1000.0);
+    // A belly and thick legs show far more on a big man than narrow ones do on a slim man.
+    let soft = |up: f64, down: f64| if heavy > 0.0 { up * heavy } else { down * heavy };
+    json!({
+        // 1.75 m to 1.99 m, about two spreads either side of the average man, fills the range.
+        "stature": ratio(0.96 + 0.10 * (height - 1.75) / 0.24, 0.96, 1.06),
+        "build": ratio(1.02 + 0.10 * heavy, 0.92, 1.13),
+        "neck": ratio(1.0 + 0.08 * heavy + 0.05 * strong, 0.88, 1.14),
+        "chest": ratio(1.0 + 0.08 * heavy + 0.06 * strong, 0.88, 1.14),
+        "depth": ratio(1.0 + soft(0.24, 0.12) + 0.03 * strong, 0.86, 1.24),
+        "waist": ratio(1.0 + soft(0.26, 0.14) - 0.03 * quick, 0.86, 1.24),
+        "hips": ratio(1.0 + soft(0.18, 0.12), 0.86, 1.24),
+        "arm": ratio(1.0 + 0.08 * heavy + 0.08 * strong, 0.88, 1.14),
+        "thigh": ratio(1.0 + soft(0.18, 0.12) + 0.04 * strong, 0.86, 1.24),
+        "calf": ratio(1.0 + 0.10 * heavy + 0.04 * quick, 0.88, 1.14),
+    })
+}
+
+/// Give every appearance of a player his own body.
+fn dress(plays: &mut [Value], clubs: &Exhibition) {
+    let mut bodies = std::collections::BTreeMap::new();
+    for play in plays {
+        for actor in play["actors"].as_array_mut().into_iter().flatten() {
+            let Some(id) = actor["playerId"].as_u64() else {
+                continue;
+            };
+            let id = id as u32;
+            let body = bodies
+                .entry(id)
+                .or_insert_with(|| physique(&clubs.people[&id]));
+            actor["physique"] = body.clone();
+        }
+    }
+}
+
+/// Everyone in the exhibition with his true abilities, by the id his actors carry. Only an
+/// exhibition has them: a league keeps a player's truth behind its scouts (league-spec §8).
+fn players(clubs: &Exhibition) -> Vec<Value> {
+    let mut out = vec![];
+    for team in &clubs.spec.rosters().teams {
+        for p in team.all().chain(&team.extra) {
+            let person = &clubs.people[&p.player_id];
+            let role = person.player.role;
+            let grades = |attrs: &[Attr]| -> Value {
+                attrs
+                    .iter()
+                    .map(|&a| (a.name().to_string(), json!(shown(&person.attrs, a, role))))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
+            };
+            let mut player = json!({
+                "id": p.player_id, "side": team.side, "name": p.full_name(), "number": p.number,
+                "position": if role.is_pitcher() { role.code() } else { p.position_code() },
+                "age": person.player.age(clubs.season),
+                "heightM": person.attrs.get(Attr::Height), "massKg": person.attrs.get(Attr::Mass),
+                "running": grades(&RUNNING), "fielding": grades(&FIELDING),
+            });
+            // A designated hitter bats for the pitcher, so nobody does both.
+            if role.is_pitcher() {
+                player["pitching"] = grades(&PITCHING);
+                player["fastballMps"] = json!(person.attrs.get(Attr::ArmSpeed));
+                player["pitches"] = person.player.arsenal.iter().map(|x| x.ty.code()).collect();
+            } else {
+                player["batting"] = grades(&BATTING);
+            }
+            out.push(player);
+        }
+    }
+    out
+}
+
+#[test]
+fn every_man_on_the_field_has_his_ratings() {
+    let (mut relievers, mut hitters) = (0, 0);
+    for seed in 0..3 {
+        let clubs = exhibition(seed).unwrap();
+        let players = players(&clubs);
+        let find = |id: &Value| players.iter().find(|p| p["id"] == *id);
+        let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
+        let mut starters = [Value::Null, Value::Null];
+        for play in whole_game(&mut game).unwrap() {
+            for actor in play["actors"].as_array().unwrap() {
+                let id = actor["id"].as_u64().unwrap();
+                let side = id >> 8;
+                if side > 1 {
+                    continue; // an umpire
+                }
+                let p = find(&actor["playerId"]).expect("a player without ratings");
+                assert_eq!(p["side"], side);
+                assert_eq!(p["number"], actor["number"]);
+                if id & 0xFF == 0x81 {
+                    assert_eq!(p["name"], play["pitch"]["pitcher"]);
+                    assert!(p["pitching"].is_object() && !p["pitches"].as_array().unwrap().is_empty());
+                    let starter = &mut starters[side as usize];
+                    if starter.is_null() {
+                        *starter = p["id"].clone();
+                    }
+                    relievers += usize::from(*starter != p["id"]);
+                }
+                if actor["id"] == play["batter"] {
+                    assert_eq!(p["name"], play["pitch"]["batter"]);
+                    assert!(p["batting"].is_object());
+                    hitters += 1;
+                }
+            }
+        }
+    }
+    assert!(relievers > 0 && hitters > 0);
+}
+
+#[test]
+fn bodies_follow_height_and_weight_and_stay_with_the_player() {
+    let mut checked = 0;
+    for seed in 0..3 {
+        let clubs = exhibition(seed).unwrap();
+        let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
+        let mut plays = inning::export(&mut game, 1, "both").unwrap();
+        dress(&mut plays, &clubs);
+        for play in &plays {
+            for actor in play["actors"].as_array().unwrap() {
+                let Some(id) = actor["playerId"].as_u64() else {
+                    assert_eq!(actor["physique"], Value::Null);
+                    continue;
+                };
+                assert_eq!(actor["physique"], physique(&clubs.people[&(id as u32)]));
+                checked += 1;
+            }
+        }
+        // Taller is drawn taller and heavier for his height is drawn wider, for any two men.
+        let men: Vec<_> = clubs.people.values().map(|p| {
+            let (h, m) = (p.attrs.get(Attr::Height), p.attrs.get(Attr::Mass));
+            let body = physique(p);
+            for (key, low, high) in [("stature", 0.96, 1.06), ("build", 0.92, 1.13), ("waist", 0.86, 1.24)] {
+                assert!((low..=high).contains(&body[key].as_f64().unwrap()));
+            }
+            (h, m / (h * h), body["stature"].as_f64().unwrap(), body["build"].as_f64().unwrap())
+        }).collect();
+        for a in &men {
+            for b in &men {
+                assert!(a.0 < b.0 || a.2 >= b.2);
+                assert!(a.1 < b.1 || a.3 >= b.3);
+            }
+        }
+        let spread = |f: fn(&(f64, f64, f64, f64)) -> f64| {
+            let v: std::collections::BTreeSet<_> = men.iter().map(|m| (f(m) * 100.0).round() as i32).collect();
+            v.len()
+        };
+        assert!(spread(|m| m.2) >= 8 && spread(|m| m.3) >= 12);
+    }
+    assert!(checked > 0);
 }
 
 #[test]

@@ -21,8 +21,6 @@ use std::{
     process::ExitCode,
 };
 
-const LEAGUE_ROSTERS: bool = true;
-
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
 

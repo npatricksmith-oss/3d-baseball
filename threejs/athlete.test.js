@@ -297,7 +297,7 @@ test('changing muscle and waist size changes the silhouette without moving conta
     return { markers, radii }
   }
   for (const far of [false, true]) {
-    const lean = measure(0.92, far), strong = measure(1.1, far)
+    const lean = measure(0.86, far), strong = measure(1.24, far)
     lean.markers.forEach((p, i) => assert.ok(p.distanceTo(strong.markers[i]) < 1e-6))
     lean.radii.forEach((r, i) => assert.ok(r > 0 && strong.radii[i] > r))
   }

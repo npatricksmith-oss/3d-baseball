@@ -49,3 +49,7 @@ export function zoneToggles(event) {
   return plainKey(event, 'KeyZ')
 }
 
+// R shows or hides the players' ratings when focus is not in a text input.
+export function ratingsToggles(event) {
+  return plainKey(event, 'KeyR')
+}
