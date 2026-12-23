@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #697 · When the first baseman takes a grounder to the bag himself, he now holds up his hand to tell the pitcher "I got it".
+- 2026-12-23 · #668 · Runners now round second and third on a curve without a sudden slow-down, and a batter runs hard round first when he has time to get back.
 - 2026-12-23 · #693 · You can now edit your club's lineups in the League Hub, with a separate batting order against left- and right-handed starters.
 - 2026-12-23 · #694 · In the viewer, fielders no longer turn toward the play before the ball is hit.
 - 2026-12-23 · #677 · When more than one fielding position is open after pinch hitters or runners enter, the computer manager now pairs waiting players with the positions that fit them best instead of using list order.
