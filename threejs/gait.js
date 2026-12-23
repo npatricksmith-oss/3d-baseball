@@ -914,10 +914,14 @@ export function gait(
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
     // window. Bring the print onto the top if the runner is over it, or
-    // passes over it at any moment of this step.
-    const over = () =>
-      bagDistance(center(mid), base) < 0.32 ||
-      [0.1, 0.3, 0.7, 0.9].some((u) => bagDistance(center(at + u * hold), base) < 0.28)
+    // passes over it during this step and runs on. A man coming back to
+    // the bag ends his step there and keeps this foot on the dirt.
+    const offBag = (u) => bagDistance(center(at + u * hold), base)
+    const over = () => {
+      if (bagDistance(center(mid), base) < 0.32) return true
+      const least = Math.min(...[0.1, 0.3, 0.7, 0.9].map(offBag))
+      return least < 0.28 && Math.min(offBag(0), offBag(1)) > least + 0.05
+    }
     if (base && speed > 1.8 && over()) {
       const offset = bagOffset(ankle, base)
       const extent = (Math.abs(offset.x) + Math.abs(offset.y)) / Math.SQRT2
