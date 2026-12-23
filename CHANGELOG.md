@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #647 · CPU-controlled clubs now trade more actively during and between seasons after the scouted startup draft, while keeping full trade-exploit protection on offers from human managers.
 - 2026-12-23 · #645 · After a home run, a graphic now names the batter and shows his home runs and runs batted in, and how far, how high and how hard he hit it.
 - 2026-12-23 · #644 · The catcher gets under low pitches and lifts them toward the zone, turns his mitt palm up for very low balls, and crouches instead of kneeling with men on.
 - 2026-12-23 · #646 · Runners go from first to third on a single a little more often, about as often as before they began to slide and turn at second.
