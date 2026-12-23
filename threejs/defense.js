@@ -368,7 +368,7 @@ function afterMiss(event, events) {
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
 // other, so a foot planted in both stays planted.
-function handOver(from, to, k, way) {
+export function handOver(from, to, k, way) {
   const u = ease(k, 0, 1)
   const turned = (a, b) => lerp(a, a + turn(way, b - a, 1), u)
   const pose = { ...to, pelvis: from.pelvis.clone().lerp(to.pelvis, u), hips: turned(from.hips, to.hips) }
