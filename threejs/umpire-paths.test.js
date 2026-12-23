@@ -11,7 +11,7 @@ import { umpireSignals, umpireSpot } from './umpires.js'
 // Umpires must stay out of the way of the play (Nathan, #662).
 const game = wholeGame(71339)
 const { base } = game.park
-const plays = [...game.plays, ...reels(1, 2, 3)].map((play) => {
+const plays = [...game.plays, ...reels(1, 2, 3, 4, 5)].map((play) => {
   const { events } = review(play)
   return { play, events, signals: umpireSignals(play, events, base) }
 })
