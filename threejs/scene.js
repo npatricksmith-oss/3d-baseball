@@ -12,6 +12,8 @@ import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
+import { bounceEffects } from './ball-bounce.js'
+import { orientBall, seamTexture, spinInset } from './ball-spin.js'
 import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
@@ -94,8 +96,11 @@ function createScene(renderer, canvas, data, athlete) {
     ground.updateMatrixWorld(true)
     far.scene.add(ground)
   }
-  const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 20, 16), '#fffdf2')
+  const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 48, 32), '#fffdf2')
   const drawBallShadow = ballShadow(world, data.park)
+  ball.material.map = seamTexture()
+  const spin = spinInset(ball)
+  const drawBounce = bounceEffects(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
   // A high fly can project to less than a pixel. Draw a small soft
@@ -237,6 +242,7 @@ function createScene(renderer, canvas, data, athlete) {
       ? hbpBallAt(hbpBall, playTime)
       : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
     ball.position.copy(ballPos)
+    const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || Boolean(fielding?.pose.received) || playTime <= ballEnd)
@@ -282,8 +288,10 @@ function createScene(renderer, canvas, data, athlete) {
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     scene.fog.near = wideView ? 140 : 68
     scene.fog.far = wideView ? 420 : 262
+    const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
     if (trail.visible) {
-      const span = Math.min(TRAIL_SPAN, playTime - flight.start)
+      // Start the outgoing streak at the wall so it never cuts the corner.
+      const span = Math.min(TRAIL_SPAN, playTime - Math.max(flight.start, wall ?? -Infinity))
       for (let i = 0; i < trailCount; i++) {
         const at = playTime - span * (1 - i / (trailCount - 1))
         trailPoints[i].copy(i === trailCount - 1 ? ball.position : ballAt(play.ball, at))
@@ -406,6 +414,8 @@ function createScene(renderer, canvas, data, athlete) {
     drawBallShadow(ball, flight, timing, main.position, fovScale, height)
     renderer.render(scene, camera)
 
+    if (extra?.spinCloseup && spinning && flight && ball.visible)
+      spin.draw(renderer, camera, width, height, inset)
     insetFrame.hidden = !inset
     if (!inset) return
     const { x, y, w, h, start } = inset
@@ -431,7 +441,7 @@ function createScene(renderer, canvas, data, athlete) {
     for (const move of rigs.values()) move.dispose()
     lighting.dispose()
     const resources = new Set()
-    for (const root of [scene, far.scene]) root.traverse(obj => {
+    for (const root of [scene, far.scene, spin.scene]) root.traverse(obj => {
       if (obj.isInstancedMesh) resources.add(obj)
       if (obj.geometry && !obj.isSprite) resources.add(obj.geometry)
       for (const m of [obj.material].flat()) {

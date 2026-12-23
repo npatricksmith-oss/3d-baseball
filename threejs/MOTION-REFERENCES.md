@@ -277,13 +277,18 @@ walked back to his base with his back to the infield.
 | First base: taut and coiled, chest square. Second base: the loosest and most upright, chest angled to home. Third base: chest to the infield, a quiet walking lead down the line. | Each base has its own stance. From first he sits lowest and square to the line. From second he stands a little taller with his chest turned toward home. From third he turns partly down the line and takes narrower walked steps as the pitch is thrown. |
 | From second the head swivels to check the middle infielders, then locks on the pitcher. | As he walks out to his lead from second he looks over the shoulder nearer third for the shortstop, then watches the pitcher. |
 | Secondary lead: side shuffles with the hips and head level, feet never crossing, landing wide as the ball reaches the hitting zone. | The foot nearer the next base stays in front. The hips keep one height through the shuffle. That front foot lands as the pitch arrives, with the feet wide. |
-| Pitch taken: brake, shuffle back and return without turning the back to the infield, watching the catcher. | He keeps his chest to the infield all the way back and side-steps to his base. His head follows the ball into the catcher's mitt. |
+| Pitch taken or missed, including the [return report](https://github.com/npatricksmith-oss/3d-baseball/issues/642). | He follows the pitch to the mitt and brakes. He glances toward the bag, rises and loosens his arms as he steps back, then looks in again. The hips and shoulders turn opposite ways with each step. His chest stays toward the infield. |
 | Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
 
-The simulation still decides where the runner is at each moment, and the
-viewer draws it as recorded. Parts of the brief need the simulation to
-change first. Each has an issue:
+The simulation sets the return path and when the runner reaches his
+primary lead. From third he crosses into fair ground on the way back
+([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
+The viewer varies the line of footfalls by up to 9.5 cm to either side
+of the usual prints. It leaves the recorded hip position on the field
+unchanged. Each shoe keeps its placement until it lifts.
+
+Parts of the brief still need changes to the simulation.
 
 - The leads from first (3.1 m) and second (4.1 m) are inside the brief's
   ranges. The lead from third (2.1 m) is one to two metres short, and the
@@ -294,9 +299,6 @@ change first. Each has an issue:
   keep following. A real runner has landed by then. From third he
   side-steps, where the brief asks for a walking lead
   ([#487](https://github.com/npatricksmith-oss/3d-baseball/issues/487)).
-- After a taken pitch the runner on third returns in foul ground, not a
-  step inside the line
-  ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
 - A foul ball ends the recording at the call, so no walk back is drawn
   ([#489](https://github.com/npatricksmith-oss/3d-baseball/issues/489)).
 - There is no freeze on a line drive and no contact play from third

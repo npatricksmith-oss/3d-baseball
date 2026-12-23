@@ -403,7 +403,7 @@ def _valid_common_play_fields(record):
         return False
     if record.get("camera", "") not in ("", *threejs_flags.CAMERAS):
         return False
-    if record.get("speed", "") not in ("", ".25", ".5", "1", "2"):
+    if record.get("speed", "") not in ("", *threejs_flags.SPEEDS):
         return False
     day = record.get("day")
     if day is not None and (type(day) is not int or day < 0):
