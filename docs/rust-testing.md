@@ -44,7 +44,9 @@ cargo clippy --workspace --all-targets --locked
 ```
 
 The [Rust workflow](../.github/workflows/rust.yml) runs **Tests** and **Quality**
-on matching pull requests to main and pushes to main. On pull requests it checks
+on every pull request to main and on matching pushes to main. A pull request that
+leaves the simulator files alone passes both in under a minute without running them,
+so that **Tests** can be required before a merge. On other pull requests it checks
 the proposed merge against the base. On pushes it compares with the first parent.
 Use **Actions → Rust → Run workflow** to rerun on a selected branch.
 

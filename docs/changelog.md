@@ -22,6 +22,6 @@ To correct a sentence, edit the original PR description and run **Actions → Co
 
 ## Repository settings and tests
 
-- The `main` branch requires **Changelog line** from GitHub Actions (`ruleset 30041927`). Keep the job name in sync with the repository rule.
-- For the direct push to `main` to succeed under branch rules, the ruleset must allow GitHub Actions (or the configured bot/token) to bypass the **Changelog line** check, or `CHANGELOG.md` commits must be exempted.
+- When `ruleset 30041927` is active, `main` requires the checks it lists, from GitHub Actions: **Changelog line** and **Tests** ([Rust testing](rust-testing.md)). Keep the job names in sync with the rule.
+- The collector pushes straight to `main`, so its commit needs those checks too. It first pushes the commit to the temporary branch `bot/changelog`, confirms that only `CHANGELOG.md` changed, reports the checks as passed, then pushes to `main`. If you add a required check to the rule, add its name to the list in `.github/workflows/changelog.yml`.
 - Run `python3 bin/test_changelog.py` from the repository root to test the check and collector offline.
