@@ -10,9 +10,9 @@
 //!
 //! **In the field**
 //! 1. Fill every place left open by a pinch hitter or runner before the side takes the
-//!    field: a reliever into a pinch hitter's slot if the pitcher was batted for (no DH);
-//!    otherwise the pinch player stays in at that position, except that a bench catcher
-//!    catches.
+//!    field, pairing waiting players with open positions by best fit: a reliever into a
+//!    pinch hitter's slot if the pitcher was batted for (no DH); otherwise the pinch
+//!    player stays in at that position, except that a bench catcher catches.
 //! 2. Pull the pitcher (normally between batters, always subject to D17) when:
 //!    - **a starter** has thrown [`STARTER_PITCHES`] pitches, is past [`PULL_FATIGUE`], has
 //!      allowed [`STARTER_RUNS`] runs, or has faced [`STARTER_BATTERS`] batters (three times
@@ -129,27 +129,7 @@ pub(crate) fn fill_open_places(g: &Game, side: usize, reliever: Option<PlayerId>
     if g.st.half.batting() == side || l.open_positions().is_empty() {
         return Vec::new();
     }
-    let mut batch = defense(g, side, false);
-    if let Some(player) = reliever {
-        for sub in &mut batch {
-            let slot = match *sub {
-                Sub::Defensive {
-                    position: 1, slot, ..
-                } => slot,
-                Sub::Switch {
-                    player: out,
-                    position: 1,
-                } => l.slot_of(out).map(|s| s as u8),
-                _ => continue,
-            };
-            *sub = Sub::Defensive {
-                player,
-                position: 1,
-                slot,
-            };
-        }
-    }
-    batch
+    defense_with_reliever(g, side, false, reliever)
 }
 
 /// What the AI manager would do for a person's `side` at this decision point (the bench coach).
@@ -343,18 +323,252 @@ pub(crate) fn range(f: &crate::play::FielderAttrs) -> f64 {
     f.speed - 10.0 * f.reaction
 }
 
+/// Base fit score for putting a player whose usual position is `own` (1–10) at `pos` (1–9).
+fn base_position_fit(own: u8, pos: u8) -> i32 {
+    if own == pos {
+        return 100;
+    }
+    match (own, pos) {
+        // Keep pitchers off everyday positions if any position player can take them.
+        (1, _) => -100,
+        // Emergency pitching with no reliever: keep non-pitchers equal so the best fielders stay
+        // in the field.
+        (_, 1) => 0,
+        // Catchers: stay behind the plate when possible; otherwise corners before up-the-middle.
+        (2, 3) => 65,
+        (2, 5) => 55,
+        (2, 7 | 9) => 45,
+        (2, 4) => 40,
+        (2, 6 | 8) => 35,
+        // Emergency catching with no bench catcher: infielders/DH ahead of outfielders.
+        (_, 2) => match own {
+            3..=6 | 10 => 15,
+            _ => 10,
+        },
+        // First basemen.
+        (3, 5) => 65,
+        (3, 7 | 9) => 50,
+        (3, 4) => 40,
+        (3, 6) => 30,
+        (3, 8) => 20,
+        // Second basemen.
+        (4, 6) => 85,
+        (4, 3) => 75,
+        (4, 5) => 70,
+        (4, 7 | 9) => 50,
+        (4, 8) => 30,
+        // Third basemen.
+        (5, 3) => 75,
+        (5, 4) => 70,
+        (5, 6) => 65,
+        (5, 7 | 9) => 50,
+        (5, 8) => 25,
+        // Shortstops.
+        (6, 4) => 85,
+        (6, 5) => 80,
+        (6, 3) => 75,
+        (6, 7 | 9) => 50,
+        (6, 8) => 35,
+        // Left fielders.
+        (7, 9) => 80,
+        (7, 8) => 70,
+        (7, 3) => 55,
+        (7, 5) => 35,
+        (7, 4) => 30,
+        (7, 6) => 15,
+        // Center fielders.
+        (8, 7 | 9) => 85,
+        (8, 3) => 50,
+        (8, 4) => 35,
+        (8, 5) => 30,
+        (8, 6) => 20,
+        // Right fielders.
+        (9, 7) => 80,
+        (9, 8) => 70,
+        (9, 3) => 55,
+        (9, 5) => 35,
+        (9, 4) => 30,
+        (9, 6) => 15,
+        // Designated hitter (or anything unexpected).
+        (_, 3) => 60,
+        (_, 7 | 9) => 55,
+        (_, 5) => 45,
+        (_, 4) => 40,
+        (_, 8) => 35,
+        (_, 6) => 25,
+        _ => 0,
+    }
+}
+
+/// Fit score for pairing `p` with open position `pos`, accounting for replacements: a reliever
+/// replaces whoever takes `1`, and a bench catcher replaces a non-catcher paired with `2`.
+fn position_fit(p: &crate::spec::PlayerSpec, pos: u8, reliever: bool, bench_catcher: bool) -> i32 {
+    let own = p.who.position;
+    if pos == 1 && reliever {
+        return 0;
+    }
+    if pos == 2 && own != 2 && bench_catcher {
+        return 0;
+    }
+    let mut score = base_position_fit(own, pos);
+    // Avoid putting a left-handed thrower at C, 2B, 3B, or SS out of position (roster.rs).
+    if own != pos && matches!(pos, 2 | 4 | 5 | 6) && p.who.throws == bb_observe::Hand::Left {
+        score -= 15;
+    }
+    score
+}
+
+/// Relative defensive range demand used only to break equal position-fit ties.
+fn position_demand(pos: u8) -> i64 {
+    match pos {
+        6 => 6,
+        8 => 5,
+        4 => 4,
+        5 => 3,
+        7 | 9 => 2,
+        3 => 1,
+        _ => 0,
+    }
+}
+
+/// Quantized range (mm/s equivalent) for deterministic, transitive tie-breaking.
+fn range_units(f: &crate::play::FielderAttrs) -> i64 {
+    let r = range(f);
+    if r.is_finite() {
+        (r.clamp(-1e6, 1e6) * 1000.0).round() as i64
+    } else {
+        0
+    }
+}
+
+/// Pair `open` positions with `waiting` players to maximize total position fit, then weighted
+/// defensive range on ties, then earliest list order (matching `open.iter().zip(&waiting)` when
+/// scores are equal). Returns pairs in `open` order.
+fn pair_open_positions(
+    g: &Game,
+    side: usize,
+    open: &[u8],
+    waiting: &[PlayerId],
+    reliever: bool,
+    bench_catcher: bool,
+) -> Vec<(u8, PlayerId)> {
+    let m = open.len();
+    let n = waiting.len();
+    if m == 0 || n == 0 {
+        return Vec::new();
+    }
+    if m == 1 && n == 1 {
+        return vec![(open[0], waiting[0])];
+    }
+    assert!(m <= 9 && n <= 9, "at most nine positions and batting slots");
+    let k = m.min(n);
+    let states = 1usize << n;
+    let mut dp: Vec<Option<(i32, i64, std::cmp::Reverse<u64>)>> = vec![None; states];
+    dp[0] = Some((0, 0, std::cmp::Reverse(0)));
+    for (i, &pos) in open.iter().enumerate() {
+        let shift = 4 * (m - 1 - i);
+        let left = m - i;
+        let mut next: Vec<Option<(i32, i64, std::cmp::Reverse<u64>)>> = vec![None; states];
+        for (mask, cur) in dp.into_iter().enumerate() {
+            let Some((fit, rng, std::cmp::Reverse(assign))) = cur else {
+                continue;
+            };
+            let chosen = mask.count_ones() as usize;
+            // Only skip open[i] when there are more open spots than waiting players.
+            if chosen + left > k {
+                let cand = (fit, rng, std::cmp::Reverse(assign | (0xFu64 << shift)));
+                if next[mask].is_none_or(|b| cand > b) {
+                    next[mask] = Some(cand);
+                }
+            }
+            if chosen < k {
+                for (j, &w) in waiting.iter().enumerate() {
+                    if (mask & (1 << j)) != 0 {
+                        continue;
+                    }
+                    let p = spec(g, side, w);
+                    let df = position_fit(p, pos, reliever, bench_catcher);
+                    let plays = !(pos == 1 && reliever)
+                        && !(pos == 2 && p.who.position != 2 && bench_catcher);
+                    let dr = if plays {
+                        position_demand(pos) * range_units(&p.fielder)
+                    } else {
+                        0
+                    };
+                    let cand = (
+                        fit + df,
+                        rng + dr,
+                        std::cmp::Reverse(assign | ((j as u64) << shift)),
+                    );
+                    let nmask = mask | (1 << j);
+                    if next[nmask].is_none_or(|b| cand > b) {
+                        next[nmask] = Some(cand);
+                    }
+                }
+            }
+        }
+        dp = next;
+    }
+    let (_, _, std::cmp::Reverse(best_assign)) = dp
+        .into_iter()
+        .enumerate()
+        .filter_map(|(mask, s)| (mask.count_ones() as usize == k).then_some(s).flatten())
+        .max()
+        .expect("a pairing exists");
+    let mut pairs = Vec::with_capacity(k);
+    for (i, &pos) in open.iter().enumerate() {
+        let j = ((best_assign >> (4 * (m - 1 - i))) & 0xF) as usize;
+        if j < n {
+            pairs.push((pos, waiting[j]));
+        }
+    }
+    pairs
+}
+
 /// The calls of the side in the field (rules 1–4).
 fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
+    defense_with_reliever(g, side, pa_start, None)
+}
+
+fn defense_with_reliever(
+    g: &Game,
+    side: usize,
+    pa_start: bool,
+    reliever_override: Option<PlayerId>,
+) -> Vec<Sub> {
     let l = g.st.lineups.as_ref().expect("lineups").sides[side].clone();
     let mut batch = Vec::new();
     let mut new_pitcher = false;
-    // 1. Fill open places.
+    // 1. Fill open places by best fit.
     let open = l.open_positions();
     let waiting = l.without_position();
-    for (&pos, &w) in open.iter().zip(&waiting) {
+    let reliever = open
+        .contains(&1)
+        .then(|| {
+            reliever_override
+                .or_else(|| choose_reliever(g, side))
+                .or_else(|| pen(g, side).first().map(|x| x.0))
+        })
+        .flatten();
+    let bench_catcher = open
+        .contains(&2)
+        .then(|| {
+            bench(g, side)
+                .into_iter()
+                .find(|&b| spec(g, side, b).who.position == 2)
+        })
+        .flatten();
+    for (pos, w) in pair_open_positions(
+        g,
+        side,
+        &open,
+        &waiting,
+        reliever.is_some(),
+        bench_catcher.is_some(),
+    ) {
         let slot = l.slot_of(w).map(|s| s as u8);
         if pos == 1 {
-            match choose_reliever(g, side).or_else(|| pen(g, side).first().map(|x| x.0)) {
+            match reliever {
                 Some(r) => batch.push(Sub::Defensive {
                     player: r,
                     position: 1,
@@ -366,15 +580,8 @@ fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
                 }),
             }
             new_pitcher = true;
-        } else {
-            let catcher = (pos == 2 && spec(g, side, w).who.position != 2)
-                .then(|| {
-                    bench(g, side)
-                        .into_iter()
-                        .find(|&b| spec(g, side, b).who.position == 2)
-                })
-                .flatten();
-            match catcher {
+        } else if pos == 2 && spec(g, side, w).who.position != 2 {
+            match bench_catcher {
                 Some(c) => batch.push(Sub::Defensive {
                     player: c,
                     position: 2,
@@ -382,9 +589,14 @@ fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
                 }),
                 None => batch.push(Sub::Switch {
                     player: w,
-                    position: pos,
+                    position: 2,
                 }),
             }
+        } else {
+            batch.push(Sub::Switch {
+                player: w,
+                position: pos,
+            });
         }
     }
     // 2–3. Only the emergency limit can interrupt a plate appearance.
@@ -552,4 +764,376 @@ fn extra_innings_keep_the_last_spare_for_an_emergency() {
     g.staffs[side].arm.effort = 0.0;
     g.st.inning = 9;
     assert_eq!(choose_reliever(&g, side), Some(id));
+}
+
+#[cfg(test)]
+mod position_fit_tests {
+    use super::*;
+    use bb_observe::Hand;
+
+    struct Setup {
+        g: Game,
+        side: usize,
+        waiting: Vec<PlayerId>,
+        reliever: Option<PlayerId>,
+        bench_catcher: Option<PlayerId>,
+    }
+
+    /// Build a dead-ball defense state where `open` positions are vacant and `waiting` players
+    /// (natural position, throwing hand, top speed) sit in batting order without a position.
+    fn setup(
+        open: &[u8],
+        waiting_specs: &[(u8, Hand, f64)],
+        with_reliever: bool,
+        with_bench_catcher: bool,
+    ) -> Setup {
+        assert_eq!(open.len(), waiting_specs.len());
+        let mut g = Game::new(9, false);
+        let side = 1 - g.st.half.batting();
+
+        // Collect enough bench members (create extra synthetic members only if needed).
+        let need_bench = waiting_specs.len() + usize::from(with_bench_catcher);
+        while g.staffs[side]
+            .members
+            .iter()
+            .filter(|m| m.job == Job::Bench)
+            .count()
+            < need_bench
+        {
+            let mut m = g.staffs[side]
+                .members
+                .iter()
+                .find(|m| m.job == Job::Bench)
+                .unwrap()
+                .clone();
+            m.spec.who.player_id = g.staffs[side]
+                .members
+                .iter()
+                .map(|x| x.spec.who.player_id)
+                .max()
+                .unwrap()
+                + 1;
+            g.staffs[side].members.push(m);
+        }
+
+        let bench_ids: Vec<PlayerId> = g.staffs[side]
+            .members
+            .iter()
+            .filter(|m| m.job == Job::Bench)
+            .map(|m| m.spec.who.player_id)
+            .collect();
+        let waiting: Vec<PlayerId> = bench_ids[..waiting_specs.len()].to_vec();
+        for (&id, &(pos, throws, speed)) in waiting.iter().zip(waiting_specs) {
+            let idx = g.staffs[side].member(id).unwrap();
+            let sp = &mut g.staffs[side].members[idx].spec;
+            sp.who.position = pos;
+            sp.who.throws = throws;
+            sp.fielder.speed = speed;
+            sp.fielder.reaction = 0.20;
+            sp.fielder.throws = throws;
+        }
+
+        let bench_catcher = with_bench_catcher.then(|| {
+            let id = bench_ids[waiting_specs.len()];
+            let idx = g.staffs[side].member(id).unwrap();
+            let sp = &mut g.staffs[side].members[idx].spec;
+            sp.who.position = 2;
+            sp.who.throws = Hand::Right;
+            id
+        });
+
+        let reliever = with_reliever.then(|| {
+            let m = g.staffs[side]
+                .members
+                .iter_mut()
+                .find(|m| matches!(m.job, Job::Pen(_)))
+                .unwrap();
+            m.spec.load = Default::default();
+            m.spec.who.player_id
+        });
+
+        let mut available = Vec::new();
+        if let Some(c) = bench_catcher {
+            available.push(c);
+        }
+        if let Some(r) = reliever {
+            available.push(r);
+        }
+
+        let l = &mut g.st.lineups.as_mut().unwrap().sides[side];
+        l.ob.met = true;
+        let mut slots: Vec<usize> = open
+            .iter()
+            .map(|&pos| {
+                let out = l.field[pos as usize - 1];
+                l.removed.push(out);
+                l.slot_of(out).expect("no DH in seed game")
+            })
+            .collect();
+        slots.sort_unstable();
+        for (&slot, &w) in slots.iter().zip(&waiting) {
+            l.order[slot] = w;
+        }
+        l.available = available;
+
+        let mut want_open = open.to_vec();
+        want_open.sort_unstable();
+        assert_eq!(l.open_positions(), want_open);
+        assert_eq!(l.without_position(), waiting);
+
+        Setup {
+            g,
+            side,
+            waiting,
+            reliever,
+            bench_catcher,
+        }
+    }
+
+    fn apply_fills(s: &mut Setup, reliever_override: Option<PlayerId>) {
+        let batch = fill_open_places(&s.g, s.side, reliever_override);
+        let again = fill_open_places(&s.g, s.side, reliever_override);
+        assert_eq!(batch, again, "pairing must be deterministic");
+        s.g.substitute(s.side, &batch).unwrap();
+        let l = &s.g.st.lineups.as_ref().unwrap().sides[s.side];
+        assert!(l.complete());
+    }
+
+    fn at(s: &Setup, pos: u8) -> PlayerId {
+        s.g.st.lineups.as_ref().unwrap().sides[s.side].field[pos as usize - 1]
+    }
+
+    #[test]
+    fn exact_positions_win_over_list_order() {
+        let mut s = setup(
+            &[3, 6, 8],
+            &[
+                (8, Hand::Right, 8.2),
+                (3, Hand::Right, 7.9),
+                (6, Hand::Right, 7.9),
+            ],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 8), s.waiting[0]);
+        assert_eq!(at(&s, 3), s.waiting[1]);
+        assert_eq!(at(&s, 6), s.waiting[2]);
+    }
+
+    #[test]
+    fn secondary_group_fit_beats_list_order() {
+        // 2B and LF open; RF and SS waiting -> SS plays 2B, RF plays LF.
+        let mut s = setup(
+            &[4, 7],
+            &[(9, Hand::Right, 8.2), (6, Hand::Right, 7.9)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 4), s.waiting[1]);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+
+        // LF and CF open; RF and 3B waiting -> outfielder RF plays CF, 3B plays LF.
+        let mut s = setup(
+            &[7, 8],
+            &[(9, Hand::Right, 8.2), (5, Hand::Right, 7.9)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 8), s.waiting[0]);
+        assert_eq!(at(&s, 7), s.waiting[1]);
+
+        // 1B and 3B open; 2B and RF waiting -> infielder 2B plays 3B, outfielder RF plays 1B.
+        let mut s = setup(
+            &[3, 5],
+            &[(4, Hand::Right, 7.9), (9, Hand::Right, 8.2)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 5), s.waiting[0]);
+        assert_eq!(at(&s, 3), s.waiting[1]);
+    }
+
+    #[test]
+    fn catcher_is_kept_behind_the_plate_without_burning_bench_catcher() {
+        let mut s = setup(
+            &[2, 7],
+            &[(7, Hand::Right, 8.2), (2, Hand::Right, 7.9)],
+            false,
+            true,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 2), s.waiting[1]);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+        let l = &s.g.st.lineups.as_ref().unwrap().sides[s.side];
+        assert!(l.available.contains(&s.bench_catcher.unwrap()));
+    }
+
+    #[test]
+    fn bench_catcher_replaces_worse_fit_when_no_catcher_waits() {
+        let mut s = setup(
+            &[2, 7],
+            &[(3, Hand::Right, 7.9), (9, Hand::Right, 8.2)],
+            false,
+            true,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 2), s.bench_catcher.unwrap());
+        assert_eq!(at(&s, 7), s.waiting[1]);
+    }
+
+    #[test]
+    fn without_bench_catcher_infielder_catches_and_outfielder_stays_in_outfield() {
+        let mut s = setup(
+            &[2, 7],
+            &[(9, Hand::Right, 8.2), (3, Hand::Right, 7.9)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 2), s.waiting[1]);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+    }
+
+    #[test]
+    fn reliever_replaces_worse_fit_for_open_field_spot() {
+        let mut s = setup(
+            &[1, 7],
+            &[(7, Hand::Right, 8.2), (4, Hand::Right, 7.9)],
+            true,
+            false,
+        );
+        let reliever = s.reliever.unwrap();
+        let replaced_slot = s.g.st.lineups.as_ref().unwrap().sides[s.side]
+            .slot_of(s.waiting[1])
+            .unwrap();
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 1), reliever);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+        assert_eq!(
+            s.g.st.lineups.as_ref().unwrap().sides[s.side].slot_of(reliever),
+            Some(replaced_slot)
+        );
+    }
+
+    #[test]
+    fn reliever_and_bench_catcher_keep_waiting_catcher_catching() {
+        let mut s = setup(
+            &[1, 2],
+            &[(9, Hand::Right, 8.2), (2, Hand::Right, 7.9)],
+            true,
+            true,
+        );
+        let reliever = s.reliever.unwrap();
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 1), reliever);
+        assert_eq!(at(&s, 2), s.waiting[1]);
+        let l = &s.g.st.lineups.as_ref().unwrap().sides[s.side];
+        assert!(l.available.contains(&s.bench_catcher.unwrap()));
+    }
+
+    #[test]
+    fn manual_reliever_override_is_used_in_fit_pairing() {
+        let mut s = setup(
+            &[1, 7],
+            &[(7, Hand::Right, 8.2), (4, Hand::Right, 7.9)],
+            false,
+            false,
+        );
+        let chosen = s.g.staffs[s.side]
+            .members
+            .iter()
+            .find(|m| matches!(m.job, Job::Pen(_)))
+            .unwrap()
+            .spec
+            .who
+            .player_id;
+        s.g.st.lineups.as_mut().unwrap().sides[s.side]
+            .available
+            .push(chosen);
+        apply_fills(&mut s, Some(chosen));
+        assert_eq!(at(&s, 1), chosen);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+    }
+
+    #[test]
+    fn without_reliever_natural_pitcher_takes_the_mound() {
+        let mut s = setup(
+            &[1, 7],
+            &[(7, Hand::Right, 8.2), (1, Hand::Right, 7.9)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 1), s.waiting[1]);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+    }
+
+    #[test]
+    fn right_handed_thrower_takes_second_over_left_handed_thrower() {
+        let mut s = setup(
+            &[3, 4],
+            &[(7, Hand::Left, 8.2), (7, Hand::Right, 8.2)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 3), s.waiting[0]);
+        assert_eq!(at(&s, 4), s.waiting[1]);
+    }
+
+    #[test]
+    fn range_breaks_position_fit_ties_for_harder_spot_and_replacement() {
+        let mut s = setup(
+            &[7, 8],
+            &[(9, Hand::Right, 7.8), (9, Hand::Right, 8.6)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 7), s.waiting[0]);
+        assert_eq!(at(&s, 8), s.waiting[1]);
+
+        let mut s = setup(
+            &[1, 7],
+            &[(9, Hand::Right, 7.8), (9, Hand::Right, 8.6)],
+            true,
+            false,
+        );
+        let reliever = s.reliever.unwrap();
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 1), reliever);
+        assert_eq!(at(&s, 7), s.waiting[1]);
+    }
+
+    #[test]
+    fn complete_ties_keep_list_order_and_unequal_slices_pick_best_pairs() {
+        let mut s = setup(
+            &[4, 7],
+            &[(7, Hand::Right, 8.2), (7, Hand::Right, 8.2)],
+            false,
+            false,
+        );
+        apply_fills(&mut s, None);
+        assert_eq!(at(&s, 4), s.waiting[0]);
+        assert_eq!(at(&s, 7), s.waiting[1]);
+
+        let s = setup(
+            &[4, 7],
+            &[(3, Hand::Right, 7.9), (9, Hand::Right, 8.2)],
+            false,
+            false,
+        );
+        assert_eq!(
+            pair_open_positions(&s.g, s.side, &[4, 7], &[s.waiting[1]], false, false),
+            vec![(7, s.waiting[1])]
+        );
+        assert_eq!(
+            pair_open_positions(&s.g, s.side, &[7], &s.waiting, false, false),
+            vec![(7, s.waiting[1])]
+        );
+    }
 }
