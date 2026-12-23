@@ -1153,6 +1153,7 @@ export function gait(
       from.lead,
       to.lead,
     )
+    let overEdge = 0
     let tilt = heel
     if (shortStep) {
       const turnAway = Math.abs(to.toe - from.toe)
@@ -1261,7 +1262,8 @@ export function gait(
         const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
-        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.1 * clearance)
+        overEdge = 0.1 * clearance
+        ankle.z = Math.max(ankle.z, soleHeight(tilt) + overEdge)
       }
       // At mid-swing a folded ankle can be high while the toe still
       // points down into the shoulder. Clear it before crossing the rim.
@@ -1277,7 +1279,9 @@ export function gait(
     const studs = ankle.clone().addScaledVector(forward(toe), -studShift(tilt))
     const gone = Math.hypot(studs.x - from.ankle.x, studs.y - from.ankle.y)
     const left = Math.hypot(studs.x - to.ankle.x, studs.y - to.ankle.y)
-    const clear = Math.min(0.3 * Math.min(gone, left), 0.05)
+    // A leg at full stretch tips the toe down. The solver keeps `clear`
+    // through that, so it has to hold the lift over a bag edge as well.
+    const clear = Math.max(Math.min(0.3 * Math.min(gone, left), 0.05), overEdge)
     ankle.z = Math.max(ankle.z, soleHeight(tilt) + clear)
     return { ankle, toe, heel: tilt, clear }
   }

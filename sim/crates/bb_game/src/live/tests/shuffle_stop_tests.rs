@@ -124,7 +124,7 @@ fn a_hold_a_step_ahead_is_reached_without_a_run() {
 fn wet_dirt_takes_the_same_share_of_either_stop() {
     let fx = fixture(&[(RUNNER, 1)]);
     let inp = input(&fx, runners(fx.st.batter, 1));
-    let mut field = inp.field.clone();
+    let mut field = *inp.field;
     field.wet = true;
     let wet = LiveInput {
         field: &field,
@@ -159,7 +159,11 @@ fn a_fielder_expects_a_shuffling_runner_back_when_he_gets_there() {
         let r = &sim.r[1];
         let own = runner_time_from(r.s - BASE_L, -r.v, r.vmax, r.tau);
         let quicker = own - judged;
-        assert_eq!(quicker > 0.25, shuffling, "{judged:.2} s against {own:.2} s");
+        assert_eq!(
+            quicker > 0.25,
+            shuffling,
+            "{judged:.2} s against {own:.2} s"
+        );
         assert!(quicker > -1e-9);
     }
 }

@@ -829,6 +829,9 @@ mod tests {
         eprintln!(
             "uncaught 3rd strikes in {games} games: {seen} (outs at 1B: {outs_at_first}, reached: {reached})"
         );
-        assert!(seen >= 1, "no uncaught third strikes found in {games} games");
+        assert!(
+            seen >= 1,
+            "no uncaught third strikes found in {games} games"
+        );
     }
 }

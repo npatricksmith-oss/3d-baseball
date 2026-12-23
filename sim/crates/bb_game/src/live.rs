@@ -5967,7 +5967,14 @@ impl<'a> Sim<'a> {
         let r = &self.r[k];
         let off = r.s - b as f64 * BASE_L;
         let brake = runner_brake(self.inp.field);
-        turn_back_time(off, r.direction * r.v, r.vmax, r.tau, self.stop_rate(k), brake)
+        turn_back_time(
+            off,
+            r.direction * r.v,
+            r.vmax,
+            r.tau,
+            self.stop_rate(k),
+            brake,
+        )
     }
 
     fn catch_hold_s(&self, k: usize, paths: &[Option<CatchRead>]) -> Option<f64> {
@@ -6000,27 +6007,29 @@ impl<'a> Sim<'a> {
         if races.is_empty() {
             return None;
         }
-        let recoverable = |target: f64| races.iter().all(|&(catch, budget)| {
-            let mut s = r.s;
-            let mut v = speed;
-            let mut shuffling = r.shuffling;
-            // Carry the intended hold through the catch and the reaction. The first
-            // step in the return then uses whatever signed speed remains.
-            let mut t = self.t;
-            let react = catch + RUNNER_CATCH_CALL_REACT_S;
-            while t < react - 1e-9 && (s != target || v != 0.0) {
-                let before = v;
-                (s, v) = if shuffling {
-                    shuffle_step(s, v, target, (r.vmax, r.tau), self.stop_rate(k), brake)
-                } else {
-                    stop_step(s, v, target, r.vmax, r.tau, brake)
-                };
-                shuffling &= stays_in_shuffle(before, v);
-                t += DT;
-            }
-            let rate = if shuffling { self.stop_rate(k) } else { brake };
-            turn_back_time(s - bag_s, v, r.vmax, r.tau, rate, brake) <= budget
-        });
+        let recoverable = |target: f64| {
+            races.iter().all(|&(catch, budget)| {
+                let mut s = r.s;
+                let mut v = speed;
+                let mut shuffling = r.shuffling;
+                // Carry the intended hold through the catch and the reaction. The first
+                // step in the return then uses whatever signed speed remains.
+                let mut t = self.t;
+                let react = catch + RUNNER_CATCH_CALL_REACT_S;
+                while t < react - 1e-9 && (s != target || v != 0.0) {
+                    let before = v;
+                    (s, v) = if shuffling {
+                        shuffle_step(s, v, target, (r.vmax, r.tau), self.stop_rate(k), brake)
+                    } else {
+                        stop_step(s, v, target, r.vmax, r.tau, brake)
+                    };
+                    shuffling &= stays_in_shuffle(before, v);
+                    t += DT;
+                }
+                let rate = if shuffling { self.stop_rate(k) } else { brake };
+                turn_back_time(s - bag_s, v, r.vmax, r.tau, rate, brake) <= budget
+            })
+        };
 
         if recoverable(far) {
             return Some(far);
@@ -12030,7 +12039,14 @@ impl<'a> Sim<'a> {
         }
         let r = &self.r[k];
         let toward = -(r.direction * r.v);
-        let (rem, v, glide, touched) = dive_tick(r.s - bs, toward, r.dive.map(|d| d.v), r.vmax, r.tau, self.stop_rate(k));
+        let (rem, v, glide, touched) = dive_tick(
+            r.s - bs,
+            toward,
+            r.dive.map(|d| d.v),
+            r.vmax,
+            r.tau,
+            self.stop_rate(k),
+        );
         let (now, prev) = (self.t, r.s);
         let r = &mut self.r[k];
         r.shuffling &= stays_in_shuffle(-toward, -v);
@@ -22707,11 +22723,19 @@ mod tests {
         }).expect("legally retouched");
         // The stopping distance out of a 3 m/s shuffle is about 0.44 m. Even an immediate
         // turn from a 6.3 m lead cannot beat the roughly 1.64 s appeal.
-        assert!((0.4..0.45).contains(&(peak - lead)), "braking drift {}", peak - lead);
+        assert!(
+            (0.4..0.45).contains(&(peak - lead)),
+            "braking drift {}",
+            peak - lead
+        );
         // Acceleration to about 6 m/s, braking, and the final slow step put the earliest return
         // near 2.3 s after the catch (2.6 s when he braked out of the shuffle as out of a run: he
         // now stops 0.34 s sooner).
-        assert!((2.1..2.5).contains(&(retouch - call)), "retouch after {}", retouch - call);
+        assert!(
+            (2.1..2.5).contains(&(retouch - call)),
+            "retouch after {}",
+            retouch - call
+        );
     }
 
     #[test]
@@ -24195,7 +24219,11 @@ mod tests {
         // Out of the shuffle 2 m/s stops at 10.2 m/s² after 0.196 m, to within one tick's
         // integration error. At 0.5 s he is on his way back.
         assert!(runner.direction < 0.0 && runner.s < peak);
-        assert!((0.196 - 2.0 * DT..0.196 + 2.0 * DT).contains(&(peak - reaction_pos)), "drifted {}", peak - reaction_pos);
+        assert!(
+            (0.196 - 2.0 * DT..0.196 + 2.0 * DT).contains(&(peak - reaction_pos)),
+            "drifted {}",
+            peak - reaction_pos
+        );
     }
 
     // With two out a catch ends the inning: the runner on second runs on contact on a high
