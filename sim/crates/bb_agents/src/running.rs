@@ -272,7 +272,12 @@ pub struct AdvanceParams {
 
 impl Default for AdvanceParams {
     fn default() -> Self {
-        Self { sigma_race_s: 0.20, caution_z: 1.0, send_two_out_z: -0.2, first_to_third_z: 0.5 }
+        Self {
+            sigma_race_s: 0.20,
+            caution_z: 1.0,
+            send_two_out_z: -0.2,
+            first_to_third_z: 0.5,
+        }
     }
 }
 
@@ -283,8 +288,14 @@ impl AdvanceParams {
     /// `first_to_third_z` for the runner from first going to third.
     pub fn for_decision(&self, start: u8, next: u8, outs: u8) -> Self {
         match (start, next) {
-            (2, 4) if outs >= 2 => Self { caution_z: self.send_two_out_z, ..*self },
-            (1, 3) => Self { caution_z: self.first_to_third_z, ..*self },
+            (2, 4) if outs >= 2 => Self {
+                caution_z: self.send_two_out_z,
+                ..*self
+            },
+            (1, 3) => Self {
+                caution_z: self.first_to_third_z,
+                ..*self
+            },
             _ => *self,
         }
     }
@@ -785,11 +796,23 @@ mod advance_tests {
     fn a_runner_from_first_is_a_little_bolder_going_to_third() {
         let p = AdvanceParams::default();
         for outs in 0..3u8 {
-            let v = AdvanceValues { hold: run_expectancy(0b011, outs), safe: run_expectancy(0b101, outs), out: run_expectancy(0b001, outs + 1) };
-            let least = |q: AdvanceParams| (0..200).map(|i| i as f64 * 0.01).find(|&m| q.goes(m, &v)).expect("a sure base is taken");
+            let v = AdvanceValues {
+                hold: run_expectancy(0b011, outs),
+                safe: run_expectancy(0b101, outs),
+                out: run_expectancy(0b001, outs + 1),
+            };
+            let least = |q: AdvanceParams| {
+                (0..200)
+                    .map(|i| i as f64 * 0.01)
+                    .find(|&m| q.goes(m, &v))
+                    .expect("a sure base is taken")
+            };
             let (own, general) = (least(p.for_decision(1, 3, outs)), least(p));
             assert!(own > 0.0, "{outs} out: he holds on an even race");
-            assert!((general - own - (p.caution_z - p.first_to_third_z) * p.sigma_race_s).abs() < 0.011, "{outs} out: goes with {own} s in hand, the general caution {general} s");
+            assert!(
+                (general - own - (p.caution_z - p.first_to_third_z) * p.sigma_race_s).abs() < 0.011,
+                "{outs} out: goes with {own} s in hand, the general caution {general} s"
+            );
             assert!(own < general, "{outs} out: bolder than the general caution");
         }
     }

@@ -23979,39 +23979,87 @@ mod tests {
         let ball_s = |d: f64| {
             let (at, third) = (dir * d, base_pos(3));
             let origin = throw_release_point(at, third, rf.throws);
-            rf.transfer + solve_throw(&fx0.env, origin.z, THROW_CATCH_Z, m::hypot(third.x - origin.x, third.y - origin.y), rf.arm).expect("in reach").t_flight + tag_s
+            rf.transfer
+                + solve_throw(
+                    &fx0.env,
+                    origin.z,
+                    THROW_CATCH_Z,
+                    m::hypot(third.x - origin.x, third.y - origin.y),
+                    rf.arm,
+                )
+                .expect("in reach")
+                .t_flight
+                + tag_s
         };
         let went = |start: u8, in_hand_s: f64, advance: bb_agents::running::AdvanceParams| {
             let (mut lo, mut hi) = (30.0, 110.0);
             for _ in 0..60 {
                 let mid = 0.5 * (lo + hi);
-                if ball_s(mid) - runner_s < in_hand_s { lo = mid } else { hi = mid }
+                if ball_s(mid) - runner_s < in_hand_s {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
             }
             let d = 0.5 * (lo + hi);
-            (0..200u32).filter(|&play| {
-                let fx = fixture(&[(0x0007, start)]);
-                let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: start, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-                (inp.play, inp.advance) = (play, advance);
-                let mut st = fx.st.clone();
-                let mut sim = new_sim(&inp, &mut st);
-                sim.t = 3.0;
-                (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L, 0.0, 1);
-                (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (2.0 * BASE_L, 7.0, 1.0, 2, None);
-                sim.f[RF].pos = dir * d;
-                sim.f[RF].target = sim.f[RF].pos;
-                sim.ball = Ball::Held { by: RF };
-                sim.out.secured.push((sim.t, sim.f[RF].id));
-                sim.runner_decide(1, 2);
-                sim.r[1].goal == 3
-            }).count()
+            (0..200u32)
+                .filter(|&play| {
+                    let fx = fixture(&[(0x0007, start)]);
+                    let mut inp = input(
+                        &fx,
+                        vec![
+                            RunnerIn {
+                                id: fx.st.batter,
+                                base: 0,
+                                speed: 8.2,
+                                tau_s: bb_agents::running::LEAGUE_TAU_S,
+                            },
+                            RunnerIn {
+                                id: 0x0007,
+                                base: start,
+                                speed: 8.2,
+                                tau_s: bb_agents::running::LEAGUE_TAU_S,
+                            },
+                        ],
+                    );
+                    (inp.play, inp.advance) = (play, advance);
+                    let mut st = fx.st.clone();
+                    let mut sim = new_sim(&inp, &mut st);
+                    sim.t = 3.0;
+                    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L, 0.0, 1);
+                    (
+                        sim.r[1].s,
+                        sim.r[1].v,
+                        sim.r[1].direction,
+                        sim.r[1].goal,
+                        sim.r[1].hold_s,
+                    ) = (2.0 * BASE_L, 7.0, 1.0, 2, None);
+                    sim.f[RF].pos = dir * d;
+                    sim.f[RF].target = sim.f[RF].pos;
+                    sim.ball = Ball::Held { by: RF };
+                    sim.out.secured.push((sim.t, sim.f[RF].id));
+                    sim.runner_decide(1, 2);
+                    sim.r[1].goal == 3
+                })
+                .count()
         };
         let now = bb_agents::running::AdvanceParams::default();
-        let old = bb_agents::running::AdvanceParams { first_to_third_z: now.caution_z, ..now };
+        let old = bb_agents::running::AdvanceParams {
+            first_to_third_z: now.caution_z,
+            ..now
+        };
         let (n, o, beaten) = (went(1, 0.3, now), went(1, 0.3, old), went(1, -0.5, now));
         println!("0.3 s in hand: {n} of 200, general caution {o}; 0.5 s behind: {beaten}");
-        assert!(n >= o + 30, "0.3 s in hand: goes on {n} of 200 reads, at the general caution {o}");
+        assert!(
+            n >= o + 30,
+            "0.3 s in hand: goes on {n} of 200 reads, at the general caution {o}"
+        );
         assert!(beaten <= 6, "0.5 s behind: goes on {beaten} of 200 reads");
-        assert_eq!(went(2, 0.3, now), went(2, 0.3, old), "a runner from second keeps the general caution");
+        assert_eq!(
+            went(2, 0.3, now),
+            went(2, 0.3, old),
+            "a runner from second keeps the general caution"
+        );
     }
 
     // Nobody stops at home: a runner arriving at third is not held up by a runner ahead who
