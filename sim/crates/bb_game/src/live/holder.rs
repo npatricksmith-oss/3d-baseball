@@ -174,7 +174,7 @@ impl Sim<'_> {
     /// from where he is and how he is moving: a typical runner, who carries on as he is until he
     /// has seen the catch (`RUNNER_CATCH_CALL_REACT_S` after it), then has to stop if he is
     /// still going the other way.
-    fn retouch_eta(&self, k: usize) -> f64 {
+    pub(super) fn retouch_eta(&self, k: usize) -> f64 {
         let r = &self.r[k];
         let off = r.s - r.start as f64 * BASE_L;
         let back = (-off.signum() * r.direction * r.v).min(TYPICAL_RUNNER_SPEED);

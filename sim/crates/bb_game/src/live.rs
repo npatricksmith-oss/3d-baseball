@@ -3592,6 +3592,18 @@ fn stays_in_shuffle(before: f64, after: f64) -> bool {
     after > 0.0 && after <= before + 1e-9
 }
 
+/// [`stop_step`] for a runner still in his shuffle, who plants at `stop`. He breaks into a run
+/// only with the room to stop out of one (at `brake`); nearer his spot he shuffles on to where
+/// he plants.
+fn shuffle_step(s: f64, v: f64, goal: f64, legs: (f64, f64), stop: f64, brake: f64) -> (f64, f64) {
+    let run = stop_step(s, v, goal, legs.0, legs.1, brake);
+    if run.1 > v {
+        return run;
+    }
+    let plant = stop_step(s, v, goal, legs.0, legs.1, stop.max(brake));
+    if plant.1 > v { (s + v * DT, v) } else { plant }
+}
+
 /// Time to plant at a base `d` metres behind a runner moving away from it at `v_fwd` (negative:
 /// already on his way back), who stops his forward motion at `stop` and the return at `brake`.
 fn turn_back_time(d: f64, v_fwd: f64, v_max: f64, tau: f64, stop: f64, brake: f64) -> f64 {
@@ -5998,8 +6010,11 @@ impl<'a> Sim<'a> {
             let react = catch + RUNNER_CATCH_CALL_REACT_S;
             while t < react - 1e-9 && (s != target || v != 0.0) {
                 let before = v;
-                let rate = if shuffling { self.stop_rate(k) } else { brake };
-                (s, v) = stop_step(s, v, target, r.vmax, r.tau, rate);
+                (s, v) = if shuffling {
+                    shuffle_step(s, v, target, (r.vmax, r.tau), self.stop_rate(k), brake)
+                } else {
+                    stop_step(s, v, target, r.vmax, r.tau, brake)
+                };
                 shuffling &= stays_in_shuffle(before, v);
                 t += DT;
             }
@@ -11686,7 +11701,13 @@ impl<'a> Sim<'a> {
                 // A runner going partway runs out to his hold on his own legs, as his hold check
                 // (`catch_hold_s`) plans it (2026-12-09: he crept at a shuffle's 3 m/s until
                 // then, unsourced for this; partway-run note §3).
-                let (nxt, v) = stop_step(prev, r.direction * r.v, goal_s, r.vmax, tau, brake);
+                let v = r.direction * r.v;
+                let (nxt, v) = if r.shuffling {
+                    let run = runner_brake(self.inp.field);
+                    shuffle_step(prev, v, goal_s, (r.vmax, tau), brake, run)
+                } else {
+                    stop_step(prev, v, goal_s, r.vmax, tau, brake)
+                };
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
                     Some(b) if (nxt - goal_s).abs() > 1e-9 => {
@@ -14100,6 +14121,7 @@ mod tests {
     mod doubled_off_tests;
     mod fielding_tests;
     mod keep_after_tests;
+    mod shuffle_stop_tests;
     use super::*;
 
     thread_local! {
