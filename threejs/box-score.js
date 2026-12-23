@@ -1,6 +1,6 @@
 // Self-contained live and final in-game box score module (#274, docs/hud.md §5 step 4).
-// Aggregates strictly from recorded plays (never spoiling the current play before `done`)
-// or passes through an authoritative league-log `serverBox` without double-counting.
+// Shows the simulator's own box score, which each play carries (`pitch.box`), and never spoils
+// the current play before `done`. A recording made before that was exported is counted from its plays.
 import { cardRows } from './linescore.js'
 import { scoreHistory } from './park-board.js'
 import { clubText, startsGame } from './scoreboard.js'
@@ -202,9 +202,9 @@ function sumField(rows, key) {
 
 function buildLineScore(plays, end, codes, fallbackHistory, final) {
   for (let j = end; j >= 0; j--) {
-    const ls = plays[j]?.pitch?.lineScore
+    const ls = plays[j]?.pitch?.box?.line ?? plays[j]?.pitch?.lineScore
     if (ls) {
-      const { columns, rows } = cardRows(plays[j], codes)
+      const { columns, rows } = cardRows({ pitch: { lineScore: ls } }, codes)
       return {
         columns,
         rows: rows.map((row) => ({ ...row, e: row.e ?? '—' })),
@@ -280,6 +280,7 @@ function buildFromServerBox(serverBox, codes, plays, end, state, final) {
         ip: formatInnings(outs),
         h: p.h ?? null,
         r: p.r ?? null,
+        er: p.er ?? null,
         bb: p.bb ?? null,
         k: p.k ?? null,
         hr: p.hr ?? null,
@@ -325,7 +326,8 @@ function buildFromServerBox(serverBox, codes, plays, end, state, final) {
 }
 
 // Compute a complete live or final box score from `plays[0..=end]` (never spoiling
-// the current play before `done`), or pass through `serverBox` faithfully when given.
+// the current play before `done`), or pass through the box score the play carries
+// (or `serverBox`, when given) faithfully.
 export function computeBoxScore(plays, index, done = false, codes = ['Away', 'Home'], { live = false, serverBox = null, baseDist = 27.432 } = {}) {
   const safePlays = Array.isArray(plays) ? plays : []
   const labels = [codes?.[0] ?? 'Away', codes?.[1] ?? 'Home']
@@ -340,8 +342,9 @@ export function computeBoxScore(plays, index, done = false, codes = ['Away', 'Ho
       (!live || current?.pitch?.lineScore?.final),
   )
 
-  if (serverBox) {
-    return buildFromServerBox(serverBox, labels, safePlays, end, state, final)
+  const recorded = serverBox ?? safePlays[end]?.pitch?.box?.teams
+  if (recorded) {
+    return buildFromServerBox(recorded, labels, safePlays, end, state, final)
   }
 
   const partial = safePlays.length > 0 && !startsGame(safePlays)
@@ -675,9 +678,9 @@ export function renderBoxScore(box, { colors } = {}) {
 
     if (team.pitchers.length) {
       const pRows = team.pitchers.map((p) => ({
-        values: [p.name, p.ip, p.h, p.r, p.bb, p.k, p.pitches],
+        values: [p.name, p.ip, p.h, p.r, p.er, p.bb, p.k, p.pitches],
       }))
-      section.append(makeTable(['Pitcher', 'IP', 'H', 'R', 'BB', 'K', 'P'], pRows, [0]))
+      section.append(makeTable(['Pitcher', 'IP', 'H', 'R', 'ER', 'BB', 'K', 'P'], pRows, [0]))
     } else {
       section.append(el('div', 'No pitches completed yet.', 'box-empty'))
     }
@@ -686,80 +689,4 @@ export function renderBoxScore(box, { colors } = {}) {
   }
   root.append(grid)
   return root
-}
-
-function isEditableTarget(target) {
-  if (!target) return false
-  const tag = (target.tagName ?? '').toUpperCase()
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable)
-}
-
-export function boxScoreOverlay(container, { onToggle } = {}) {
-  let open = false
-  let lastBox = null
-  let lastColors = null
-
-  function syncVisibility() {
-    if (!container) return
-    container.hidden = !open
-    container.setAttribute?.('aria-hidden', String(!open))
-  }
-
-  function paint() {
-    if (!container || !open) return
-    container.replaceChildren(renderBoxScore(lastBox, { colors: lastColors }))
-  }
-
-  function setOpen(next) {
-    if (open === next) return
-    open = next
-    syncVisibility()
-    if (open) paint()
-    onToggle?.(open)
-  }
-
-  syncVisibility()
-
-  return {
-    get visible() {
-      return open
-    },
-    open() {
-      setOpen(true)
-    },
-    close() {
-      setOpen(false)
-    },
-    toggle() {
-      setOpen(!open)
-    },
-    update(box, colors = lastColors) {
-      if (box === lastBox && colors === lastColors) return
-      lastBox = box
-      lastColors = colors
-      if (open) paint()
-    },
-    handleKey(event) {
-      if (!event || event.ctrlKey || event.metaKey || event.altKey) return false
-      if (isEditableTarget(event.target)) return false
-      if (event.key === 'Tab') {
-        event.preventDefault?.()
-        setOpen(!open)
-        return true
-      }
-      if (event.key === 'Escape' && open) {
-        event.preventDefault?.()
-        setOpen(false)
-        return true
-      }
-      return false
-    },
-    destroy() {
-      open = false
-      lastBox = null
-      lastColors = null
-      syncVisibility()
-      container?.replaceChildren?.()
-    },
-  }
 }

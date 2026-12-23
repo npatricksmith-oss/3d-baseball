@@ -678,10 +678,8 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
             let mut batters = vec![];
             for (&(id, _), line) in book.bat.iter().filter(|((_, t), _)| *t == club) {
                 let game = today.and_then(|s| s.batters.iter().find(|b| b.who.player_id == id));
-                let line = BatLine::from_values(&less(
-                    line.values(),
-                    game.map(|b| b.lines[0].values()),
-                ));
+                let line =
+                    BatLine::from_values(&less(line.values(), game.map(|b| b.lines[0].values())));
                 bat.add(&line);
                 if line.pa == 0 {
                     continue;
@@ -707,10 +705,8 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
             let mut pitchers = vec![];
             for (&(id, _), line) in book.pit.iter().filter(|((_, t), _)| *t == club) {
                 let game = today.and_then(|s| s.pitchers.iter().find(|p| p.who.player_id == id));
-                let line = PitLine::from_values(&less(
-                    line.values(),
-                    game.map(|p| p.lines[0].values()),
-                ));
+                let line =
+                    PitLine::from_values(&less(line.values(), game.map(|p| p.lines[0].values())));
                 pit.add(&line);
                 if line.g == 0 {
                     continue;
