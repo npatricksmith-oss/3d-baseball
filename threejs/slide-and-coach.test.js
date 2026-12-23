@@ -3,6 +3,7 @@ import test from 'node:test'
 import { PerspectiveCamera, Vector3 as V } from 'three'
 import { framing } from './camera.js'
 import { playerPose } from './defense.js'
+import { soleHeight } from './legs.js'
 import { fitToBase } from './motion.js'
 import { coachBox, coachPose, signAt, thirdCoach } from './third-coach.js'
 import { review } from './review.js'
@@ -120,7 +121,21 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
     assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
     assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    // The last running stride gives way to a raised leading heel.
+    // Check the whole descent, including the part before he sits down.
+    let extended = 0
+    for (let t = start; t < at; t += 1 / 120) {
+      const p = pose(t)
+      const [left, right] = p.legs
+      if (p.pelvis.z < 0.35 || right.ankle.clone().sub(left.ankle).dot(dir) < 0.48) continue
+      extended++
+      assert.ok(right.ankle.z - soleHeight(right.heel) > 0.004, 'the leading heel clears the dirt')
+    }
+    assert.ok(extended, 'the leading foot comes forward before the runner sits down')
     const touch = pose(at)
+    const [left, right] = touch.arms
+    for (const joint of ['hand', 'elbow'])
+      assert.ok(left[joint].clone().sub(right[joint]).dot(dir) > 0.05, 'left arm balances the right leg')
     assert.ok(touch.pelvis.z < 0.3, `seat ${touch.pelvis.z.toFixed(2)} m up at the touch`)
     // His seat trails on the side he came from, and his leading foot is at the bag.
     assert.ok(touch.pelvis.clone().sub(bag).dot(dir) < -0.6)

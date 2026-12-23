@@ -335,12 +335,19 @@ export function feetFirst(pose, actor, slide, t, style) {
     if (slide.stepUp && !i) ankle.z += slide.stepUp * 4 * stand * (1 - stand)
     const toe = turn(leg.toe, heading + (i ? 0 : -0.54), weight)
     const heel = lerp(leg.heel, (i ? -1.19 : -0.25) * (1 - gather), weight)
-    pose.legs[i] = legTarget(hip, ankle, toe, heel, pose.hips, leg.length, leg.opening)
+    // As the right foot comes forward, pitching its toe up can put the
+    // heel in the dirt before the runner is down. Carry it clear through
+    // the transition, leaving the recorded touch and final plant alone.
+    const clear = slide.reach && i ? 0.04 * 4 * down * (1 - down) : 0
+    pose.legs[i] = legTarget(hip, ankle, toe, heel, pose.hips, leg.length, leg.opening, clear)
     pose.legs[i].runner = true
 
     const arm = pose.arms[i]
     arm.shoulder.lerp(point(pose.neck, heading, side * 0.205 * build, 0, -0.04), weight)
-    arm.hand.lerp(point(arm.shoulder, heading, side * 0.363, 0.32, 0.18 - 0.48 * gather), weight)
+    // Keep the left arm ahead opposite the extended right leg until
+    // the runner draws his feet back under him to stand.
+    const counter = slide.reach ? 0.1 * (1 - gather) : 0
+    arm.hand.lerp(point(arm.shoulder, heading, side * 0.363, 0.32 - side * counter, 0.18 - 0.48 * gather), weight)
     const pole = point(new V(), heading, side, -0.3, -0.75)
     arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.343 * stature), weight)
     arm.open = lerp(arm.open, 0.89, weight)
