@@ -1,5 +1,5 @@
 import { matching, overruns, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
-import { exportReplay, savedPlays } from './replay-fixtures.js'
+import { exportReplay, savedPlays, wholeGame } from './replay-fixtures.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -547,12 +547,18 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
 
 // Check the skinned fingers against the flat top of first, not just the
 // hand target. A wrist can be over the bag while the fingers miss it.
-// Sample whole innings, retaining every contested dive back to first.
-// The recorded times decide who won, including on older throws.
-const liveDives = [[75, 1], [75, 3], [98, 6], [223, 2]]
-  .flatMap(([seed, inning]) => exportReplay(seed, inning).plays)
-  .filter((p) => p.dive && p.dive.runner === p.pitch.before.bases[0] &&
-    p.catches?.some((c) => c.tags?.some((tag) => tag.runner === p.dive.runner)))
+// Scan whole games, retaining every contested dive back to first, until
+// they hold a dive that beat the tag and one that did not. The recorded
+// times decide who won, including on older throws. Games 5 and 21 come
+// first only because they had both when this was written.
+const beatTag = (p) => p.dive.touch <= p.catches[0].tags[0].at
+const liveDives = []
+for (const seed of new Set([5, 21, ...Array.from({ length: 80 }, (_, i) => i + 1)])) {
+  if (liveDives.some(beatTag) && !liveDives.every(beatTag)) break
+  liveDives.push(...wholeGame(seed).plays
+    .filter((p) => p.dive && p.dive.runner === p.pitch.before.bases[0] &&
+      p.catches?.some((c) => c.tags?.some((tag) => tag.runner === p.dive.runner))))
+}
 const dives = [...liveDives, ...savedPlays.pickoffs]
 
 function pickoffAtFirst(play) {

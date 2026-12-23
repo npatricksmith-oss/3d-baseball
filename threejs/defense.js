@@ -25,7 +25,7 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance, stealStance } from './footwork.js'
-import { divingStop, diveStep, diveBack, feetFirst, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { setupStart } from './swing.js'
@@ -306,8 +306,18 @@ export function playerPose(play, actor, t, contact, events, base) {
   )
   const steps = stepsAt(t)
   const pose = poseFor(play, actor, t, contact, event, base, steps)
-  const slide = play.pivotSlide?.runner === actor.id ? play.pivotSlide : stealSlide(play, actor)
-  if (slide) feetFirst(pose, actor, slide, t, profile(actor))
+  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
+  // A slide into second or third on a ball in play. A runner forced out on
+  // the pivot is drawn by that slide alone.
+  if (play.pivotSlide?.runner !== actor.id) {
+    for (const slide of play.slides ?? []) {
+      const drawn = slide.runner === actor.id && slideIn(actor, slide)
+      if (drawn) feetFirst(pose, actor, drawn, t, profile(actor))
+    }
+  }
+  // A steal has no recorded slide style. Its slide is read from the track.
+  const steal = stealSlide(play, actor)
+  if (steal) feetFirst(pose, actor, steal, t, profile(actor))
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (event?.tags?.length === 1 && event.throwAt == null && play.pitch?.contact == null) {
     const runner = play.actors.find(a => a.id === event.tags[0].runner)

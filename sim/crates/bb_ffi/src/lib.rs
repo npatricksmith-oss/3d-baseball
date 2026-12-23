@@ -1178,7 +1178,9 @@ mod tests {
         // every swing-take pair (review P3-5): bit-for-bit identical bat frames up to
         // `min(t_decide_swing, t_decide_take)`.
         // Keyed by the player and his batting id (a pinch hitter bats under the id of the man he
-        // replaced, rules-spec §9): `player << 16 | id`.
+        // replaced, rules-spec §9): `player << 16 | id`, and by the box he stands in on that
+        // pitch (a switch hitter sets up on the other side against a pitcher of the other hand:
+        // that is no tell).
         let mut all_swings: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         let mut all_takes: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         loop {
@@ -1213,13 +1215,24 @@ mod tests {
                 assert!(f.bat_knob[2] > 1.0, "play {} at {t:.3} s: knob at {:?}", info.play_index, f.bat_knob);
                 t += 0.005;
             }
+            let key = u64::from(f0.bat_knob[0] > 0.0) << 48
+                | ((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16)
+                | step.batter as u64;
             if let Some(sw) = &rec.swing {
                 swings += 1;
-                loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
-                all_swings.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                loads += (sw.t_start() - rec.t_decide
+                    < bb_agents::batter::Perception::default().latency)
+                    as u32;
+                all_swings
+                    .entry(key)
+                    .or_default()
+                    .push((bytes.clone(), t_decide));
             } else {
                 takes += 1;
-                all_takes.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                all_takes
+                    .entry(key)
+                    .or_default()
+                    .push((bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {

@@ -1166,7 +1166,17 @@ mod tests {
             assert!(l.books.payroll(c as TeamId, club, 2) <= l.money.cap);
         }
         assert_eq!(l.books.contracts.len(), 4 * 46);
-        assert!(rep.drafted.iter().all(|(_, id)| !l.people.contains_key(id) || !l.clubs.iter().flatten().any(|x| x == id) || l.books.contracts[id].rookie));
+        // A drafted player is on his rookie deal, unless his club cut him and another took him
+        // from the pool at his last ask.
+        for (_, id) in &rep.drafted {
+            let on_a_club = l.clubs.iter().flatten().any(|x| x == id);
+            let cut = rep.cut.iter().any(|(_, x)| x == id);
+            let pooled = cut && rep.signed.iter().any(|(_, x)| x == id);
+            assert!(
+                !on_a_club || pooled || l.books.contracts[id].rookie,
+                "drafted player {id}"
+            );
+        }
         assert!(!rep.resigned.is_empty() && l.free_agents.iter().all(|id| l.books.asks.contains_key(id)));
         l.play_out(4).unwrap();
         assert!(l.season_over());

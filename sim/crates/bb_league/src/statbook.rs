@@ -1716,6 +1716,13 @@ mod tests {
         });
         assert_eq!(a, b);
         assert_ne!(a[0], other);
+        // The same roster and payroll decisions, whatever the seasons' statistics were.
+        let same = |got: &OffseasonSnap, expected: &OffseasonSnap| {
+            got.clubs == expected.clubs
+                && got.payrolls == expected.payrolls
+                && got.dead == expected.dead
+                && got.free_agents == expected.free_agents
+        };
         let mut no_stats = after_s1;
         let mut changed = false;
         for (i, expected) in a.iter().enumerate() {
@@ -1724,15 +1731,25 @@ mod tests {
             }
             no_stats.book = StatBook::default();
             no_stats.offseason(&cfg).unwrap();
-            let got = snap(&no_stats);
-            if got.clubs != expected.clubs
-                || got.payrolls != expected.payrolls
-                || got.dead != expected.dead
-                || got.free_agents != expected.free_agents
-            {
+            if !same(&snap(&no_stats), expected) {
                 changed = true;
                 break;
             }
+        }
+        // Two clubs and a one-round season give little evidence, so all three winters can come
+        // out the same without it. Then look at the first winter of leagues with more clubs
+        // and games, until one differs.
+        for seed in 14..20 {
+            if changed {
+                break;
+            }
+            let mut with = League::new(seed, 6, 2).unwrap();
+            with.play_out(1).unwrap();
+            let mut without = with.clone();
+            without.book = StatBook::default();
+            with.offseason(&cfg).unwrap();
+            without.offseason(&cfg).unwrap();
+            changed = !same(&snap(&without), &snap(&with));
         }
         assert!(
             changed,
