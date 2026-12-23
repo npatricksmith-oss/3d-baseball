@@ -1,4 +1,4 @@
-import { exportReplay, savedPlays } from './replay-fixtures.js'
+import { exportReplay, savedPlays } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'

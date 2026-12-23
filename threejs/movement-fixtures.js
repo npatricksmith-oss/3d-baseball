@@ -1,6 +1,6 @@
 // Test input selectors. Keep all occurrences within the sampled reels and
 // stop the test if the action disappears from the sample.
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay } from './pool-games.js'
 import { review } from './review.js'
 
 export function matching(items, action, predicate) {

@@ -7,8 +7,8 @@ import { soleHeight } from './legs.js'
 import { fitToBase } from './motion.js'
 import { coachBox, coachPose, signAt, thirdCoach } from './third-coach.js'
 import { review } from './review.js'
-import { inning } from './inning-fixture.js'
-import { wholeGame } from './replay-fixtures.js'
+import { inning } from './pool-games.js'
+import { wholeGame } from './pool-games.js'
 import { poseAt } from './tracks.js'
 
 const base = 27.432

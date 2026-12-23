@@ -1,8 +1,7 @@
 import { matching, reels, relays, scoringDoubles } from './movement-fixtures.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { profile } from './profiles.js'
@@ -14,7 +13,7 @@ import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fieldingAt } from './tags.js'
 
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 for (const play of plays) {
   const { contact } = swingTiming(play)
   const event = fieldingWindow(play, contact)

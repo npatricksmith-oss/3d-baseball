@@ -18,6 +18,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // The launcher supplies an exclusively opened file as stdout. Keep the
     // existing npm export command independent of the launcher's workspace.
     let stdout = args.next_if(|arg| arg == "--stdout").is_some();
+    // The viewer's motion tests search a fixed pool of games for rare plays. That pool keeps
+    // the average players it was chosen with, unnamed by id. Nobody watches these games.
+    let average = args.next_if(|arg| arg == "--average-players").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
     let index = if args.next_if(|a| a == "--park").is_some() {
         let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
@@ -36,10 +39,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Conditions::default()
     };
-    let clubs = exhibition(seed).map_err(|e| format!("no clubs for this seed: {e:?}"))?;
-    let mut game = Game::from_spec_park(seed, true, &clubs.spec, weather, index)
-        .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?;
-    let plays = match args.next().as_deref() {
+    let clubs = (!average)
+        .then(|| exhibition(seed))
+        .transpose()
+        .map_err(|e| format!("no clubs for this seed: {e:?}"))?;
+    let mut game = match &clubs {
+        Some(clubs) => Game::from_spec_park(seed, true, &clubs.spec, weather, index)
+            .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?,
+        None => Game::with_park(seed, true, &Default::default(), weather, index),
+    };
+    let mut plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
         Some("--inning") => {
@@ -52,16 +61,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
+                "expected [--average-players] SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
                     .into(),
             );
         }
     };
-    let mut plays = plays;
-    dress(&mut plays, &clubs);
+    match &clubs {
+        Some(clubs) => dress(&mut plays, clubs),
+        None => forget_ids(&mut plays),
+    }
     let park = export::park(&game);
     let replay = serde_json::to_vec(&json!({
-        "seed": seed.to_string(), "park": park, "players": players(&clubs), "plays": plays
+        "seed": seed.to_string(), "park": park,
+        "players": clubs.as_ref().map(players), "plays": plays
     }))?;
     if stdout {
         std::io::stdout().lock().write_all(&replay)?;
@@ -90,10 +102,15 @@ fn physique(person: &Person) -> Value {
     };
     let strong = grade(power).clamp(-1.0, 1.0);
     let quick = grade(Attr::Speed).clamp(-1.0, 1.0);
-    let ratio =
-        |x: f64, low: f64, high: f64| json!((x.clamp(low, high) * 1000.0).round() / 1000.0);
+    let ratio = |x: f64, low: f64, high: f64| json!((x.clamp(low, high) * 1000.0).round() / 1000.0);
     // A belly and thick legs show far more on a big man than narrow ones do on a slim man.
-    let soft = |up: f64, down: f64| if heavy > 0.0 { up * heavy } else { down * heavy };
+    let soft = |up: f64, down: f64| {
+        if heavy > 0.0 {
+            up * heavy
+        } else {
+            down * heavy
+        }
+    };
     json!({
         // 1.75 m to 1.99 m, about two spreads either side of the average man, fills the range.
         "stature": ratio(0.96 + 0.10 * (height - 1.75) / 0.24, 0.96, 1.06),
@@ -122,6 +139,18 @@ fn dress(plays: &mut [Value], clubs: &Exhibition) {
                 .entry(id)
                 .or_insert_with(|| physique(&clubs.people[&id]));
             actor["physique"] = body.clone();
+        }
+    }
+}
+
+/// The average players of the test pool are known by their places in the lineup only.
+fn forget_ids(plays: &mut [Value]) {
+    for play in plays {
+        for actor in play["actors"].as_array_mut().into_iter().flatten() {
+            if let Some(actor) = actor.as_object_mut() {
+                actor.remove("playerId");
+                actor.remove("number");
+            }
         }
     }
 }
@@ -183,7 +212,9 @@ fn every_man_on_the_field_has_his_ratings() {
                 assert_eq!(p["number"], actor["number"]);
                 if id & 0xFF == 0x81 {
                     assert_eq!(p["name"], play["pitch"]["pitcher"]);
-                    assert!(p["pitching"].is_object() && !p["pitches"].as_array().unwrap().is_empty());
+                    assert!(
+                        p["pitching"].is_object() && !p["pitches"].as_array().unwrap().is_empty()
+                    );
                     let starter = &mut starters[side as usize];
                     if starter.is_null() {
                         *starter = p["id"].clone();
@@ -220,14 +251,27 @@ fn bodies_follow_height_and_weight_and_stay_with_the_player() {
             }
         }
         // Taller is drawn taller and heavier for his height is drawn wider, for any two men.
-        let men: Vec<_> = clubs.people.values().map(|p| {
-            let (h, m) = (p.attrs.get(Attr::Height), p.attrs.get(Attr::Mass));
-            let body = physique(p);
-            for (key, low, high) in [("stature", 0.96, 1.06), ("build", 0.92, 1.13), ("waist", 0.86, 1.24)] {
-                assert!((low..=high).contains(&body[key].as_f64().unwrap()));
-            }
-            (h, m / (h * h), body["stature"].as_f64().unwrap(), body["build"].as_f64().unwrap())
-        }).collect();
+        let men: Vec<_> = clubs
+            .people
+            .values()
+            .map(|p| {
+                let (h, m) = (p.attrs.get(Attr::Height), p.attrs.get(Attr::Mass));
+                let body = physique(p);
+                for (key, low, high) in [
+                    ("stature", 0.96, 1.06),
+                    ("build", 0.92, 1.13),
+                    ("waist", 0.86, 1.24),
+                ] {
+                    assert!((low..=high).contains(&body[key].as_f64().unwrap()));
+                }
+                (
+                    h,
+                    m / (h * h),
+                    body["stature"].as_f64().unwrap(),
+                    body["build"].as_f64().unwrap(),
+                )
+            })
+            .collect();
         for a in &men {
             for b in &men {
                 assert!(a.0 < b.0 || a.2 >= b.2);
@@ -235,7 +279,8 @@ fn bodies_follow_height_and_weight_and_stay_with_the_player() {
             }
         }
         let spread = |f: fn(&(f64, f64, f64, f64)) -> f64| {
-            let v: std::collections::BTreeSet<_> = men.iter().map(|m| (f(m) * 100.0).round() as i32).collect();
+            let v: std::collections::BTreeSet<_> =
+                men.iter().map(|m| (f(m) * 100.0).round() as i32).collect();
             v.len()
         };
         assert!(spread(|m| m.2) >= 8 && spread(|m| m.3) >= 12);

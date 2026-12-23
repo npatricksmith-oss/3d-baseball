@@ -1,5 +1,5 @@
 import { matching, overruns, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
-import { exportReplay, savedPlays, wholeGame } from './replay-fixtures.js'
+import { exportReplay, savedPlays, wholeGame, reel } from './pool-games.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -19,7 +19,7 @@ const { scene } = await new GLTFLoader().parseAsync(
   '',
 )
 const athlete = { scene, maps: {} }
-const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
+const { plays, park } = reel()
 
 // Exercise the actual rendered cloth, including the reflected box and both
 // cuff lengths. The skeleton must update on a seek without rendering a frame

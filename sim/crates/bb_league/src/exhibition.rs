@@ -72,7 +72,11 @@ pub fn exhibition(seed: u64) -> Result<Exhibition, ScheduleError> {
             &|_| Default::default(),
         )
     });
-    Ok(Exhibition { spec: GameSpec { teams, game_id: 0 }, people: league.people, season: league.season })
+    Ok(Exhibition {
+        spec: GameSpec { teams, game_id: 0 },
+        people: league.people,
+        season: league.season,
+    })
 }
 
 /// A grade as it is shown: a whole number from 20 to 80 (agent-models §1.2).
@@ -87,7 +91,17 @@ mod tests {
     use std::collections::BTreeSet;
 
     fn everyone(e: &Exhibition) -> Vec<PlayerId> {
-        e.spec.rosters().teams.iter().flat_map(|t| t.all().chain(&t.extra).map(|p| p.player_id).collect::<Vec<_>>()).collect()
+        e.spec
+            .rosters()
+            .teams
+            .iter()
+            .flat_map(|t| {
+                t.all()
+                    .chain(&t.extra)
+                    .map(|p| p.player_id)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     #[test]
@@ -101,7 +115,10 @@ mod tests {
             let again = exhibition(seed).unwrap();
             assert_eq!(e.spec.rosters(), again.spec.rosters());
             assert!(ids.iter().all(|id| e.people[id] == again.people[id]));
-            assert_ne!(e.spec.rosters(), exhibition(seed ^ 1).unwrap().spec.rosters());
+            assert_ne!(
+                e.spec.rosters(),
+                exhibition(seed ^ 1).unwrap().spec.rosters()
+            );
         }
     }
 
@@ -112,7 +129,12 @@ mod tests {
         for seed in 0..4 {
             let e = exhibition(seed).unwrap();
             let ids = everyone(&e);
-            for (attrs, pitchers) in [(&PITCHING[..], true), (&BATTING, false), (&RUNNING, false), (&FIELDING, false)] {
+            for (attrs, pitchers) in [
+                (&PITCHING[..], true),
+                (&BATTING, false),
+                (&RUNNING, false),
+                (&FIELDING, false),
+            ] {
                 for &attr in attrs {
                     let grades: BTreeSet<u8> = ids
                         .iter()
@@ -120,7 +142,11 @@ mod tests {
                         .filter(|p| p.player.role.is_pitcher() == pitchers)
                         .map(|p| shown(&p.attrs, attr, p.player.role))
                         .collect();
-                    assert!(grades.len() >= 5, "seed {seed}, {}: {grades:?}", attr.name());
+                    assert!(
+                        grades.len() >= 5,
+                        "seed {seed}, {}: {grades:?}",
+                        attr.name()
+                    );
                     assert!(grades.iter().all(|g| (20..=80).contains(g)));
                 }
             }

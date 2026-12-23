@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { inning } from './inning-fixture.js'
+import { inning, reel } from './pool-games.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
@@ -17,7 +17,7 @@ const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
   '',
 )
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 const degrees = 180 / Math.PI
 const hz = 60
 const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)

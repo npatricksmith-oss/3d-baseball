@@ -18,9 +18,9 @@ import {
   dugoutSpecs,
   onDeckCircle,
 } from './dugouts.js'
-import { inning } from './inning-fixture.js'
+import { inning } from './pool-games.js'
 import { profile } from './profiles.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay } from './pool-games.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import {

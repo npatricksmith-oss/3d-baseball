@@ -59,6 +59,12 @@ The old launcher can load the new page while it is still running. If you see
 press Ctrl+C and run the command again. Refreshing the tab alone keeps the old
 server. You can also dismiss the message and finish the exhibition first.
 
+### See the players' ratings
+
+While an exhibition plays, click **Ratings** or press **R** to show or hide what each player can do.
+Every exhibition player has his own abilities, height and weight, and is drawn to that size.
+League games don't show ratings.
+
 ### Try a scheduled game
 
 1. Open **3D Baseball (Three.js)** and choose **Watch a new game**. The short
@@ -307,6 +313,6 @@ check, one-time restart in terminal and window modes, saving and
 listing, serving and stopping. With Rust installed, it checks that one seed exports identical bytes
 twice. After `npm ci` in `threejs/`, it also checks that the model and textures load after reopening a save.
 Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check
-the exporter, including seed 7's 287 pitches and 3–2 walk-off in the 11th, the pickoff ending the sixth
-in seed 98 and a game starting in inning 31.
+the exporter, including walk-offs, extra innings, every player's ratings and body, pickoffs that end an inning
+and a game starting in inning 31.
 Set `BB_SKIP_SLOW=1` to skip the export check.
