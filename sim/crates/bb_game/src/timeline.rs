@@ -942,6 +942,41 @@ mod tests {
         assert!(checked >= 3, "only {checked} walks with runners on");
     }
 
+    // A man rounding a base at full speed as his home run leaves keeps running, wherever the
+    // ball finds him just before or just after the bag.
+    #[test]
+    fn a_man_rounding_a_base_as_his_home_run_leaves_keeps_running() {
+        const BASE_L: f64 = 27.432;
+        for base in 1u8..=2 {
+            let bag = crate::play::base_pos(base);
+            let next = crate::live::path_pos(base as f64 * BASE_L + 1.0) - bag;
+            let before = bag - crate::live::path_pos(base as f64 * BASE_L - 1.0);
+            // The path he rounds on crosses the bag halfway between the line he came on and
+            // the next one (`RoundPath`); a tight turn crosses it nearer the line he came on.
+            for turned in [0.35, 0.5, 0.65] {
+                let way = before * (1.0 - turned) + next * turned;
+                let way = way * (1.0 / way.norm());
+                for past_cm in -30..=60 {
+                    let at = |t: f64| bag + way * (0.01 * past_cm as f64 + 7.0 * (t - 5.0));
+                    let mut track: Vec<(f64, bb_math::Vec3)> = (0..=10)
+                        .map(|k| 4.0 + 0.1 * k as f64)
+                        .map(|t| (t, at(t)))
+                        .collect();
+                    running::award_jog(&mut track, 0, 4, 5.4, 4.8);
+                    let end = track.last().unwrap().0 - 2.5;
+                    for w in track.windows(2).filter(|w| w[1].0 < end) {
+                        let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
+                        assert!(
+                            v > 2.0,
+                            "base {base}, turned {turned}, {past_cm} cm past: down to {v:.2} m/s at {:.2} s",
+                            w[1].0
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     // A hitter running when his fly ball leaves the park goes on into his trot. He does not
     // stop dead as it clears the fence, stand, and start again (found 2026-12-20: seed 17
     // play 146 and seed 3 play 232 went from a run to standing in one step).

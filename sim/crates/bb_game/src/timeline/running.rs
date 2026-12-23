@@ -153,6 +153,15 @@ pub(super) const JOG_ACCEL: f64 = 3.0;
 /// the call and starts from rest. Faster, he is running and goes on.
 const RUNNING_MPS: f64 = 1.0;
 
+/// The least distance ahead at which a running man joins the base path, m [E]: about two
+/// running strides. Presentation only.
+const JOIN_M: f64 = 4.0;
+
+/// The cosine of the widest angle, 72 degrees, between the way a man runs and his way to the
+/// next base for him to be going there [E]. A man who rounds a base crosses it at about 45
+/// degrees, more on a tight turn; one who runs straight on through first is at 90 or more.
+const SAME_WAY: f64 = 0.3;
+
 pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f64, pace: f64) {
     const BASE_L: f64 = 27.432;
     // Never before his own take has stopped (his shuffle's braking can outlast the call).
@@ -198,17 +207,33 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
     // ahead of him, farther ahead if he is running, and no farther than the next base: he
     // has to touch it. He does not step sideways to the path's nearest point and turn there.
     let speed = velocity.norm();
-    let next_base = ((s0 / BASE_L + 1e-9) as u8 + 1) as f64 * BASE_L;
-    let s_on = (s0 + if speed > RUNNING_MPS { 4.0 } else { 2.0 } * best)
-        .min(next_base)
-        .min(s_hi);
+    let mut next_base = ((s0 / BASE_L + 1e-9) as u8 + 1) as f64 * BASE_L;
+    // The nearest point is found in steps of 0.25 m, so a man just past a base can come out
+    // just short of it. Running away from it, he has touched it and is on his way to the next.
+    if speed > RUNNING_MPS
+        && next_base < s_hi
+        && next_base - s0 < 0.25
+        && (crate::live::path_pos(next_base) - here).dot(velocity) < 0.0
+    {
+        s0 = next_base;
+        next_base += BASE_L;
+    }
+    // A running man joins the path at least `JOIN_M` ahead. Rounding a base he can be only
+    // centimetres from the path, and a point that near lies off to his side: he would seem to
+    // be running another way, and stop.
+    let lead = if speed > RUNNING_MPS {
+        (4.0 * best).max(JOIN_M)
+    } else {
+        2.0 * best
+    };
+    let s_on = (s0 + lead).min(next_base).min(s_hi);
     let on = crate::live::path_pos(s_on);
     let to_path = (on - here).norm();
     let length = to_path + (s_hi - s_on);
     if length <= 0.0 {
         return;
     }
-    // A man the dead ball finds running that way, within 60 degrees (the hitter and the
+    // A man the dead ball finds running that way, within `SAME_WAY` (the hitter and the
     // runners on a home run, anyone when a throw goes out of play), does not stop to start
     // again: he goes on from where his track ends, at the speed he has, and eases to the
     // jog's pace.
@@ -218,7 +243,7 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
         let step = (s_hi - s_on).min(0.25);
         (crate::live::path_pos(s_on + step) - on) / step
     };
-    let (t_jog, v0) = if speed > RUNNING_MPS && velocity.dot(ahead) > 0.5 * speed {
+    let (t_jog, v0) = if speed > RUNNING_MPS && velocity.dot(ahead) > SAME_WAY * speed {
         (t_last, speed)
     } else {
         (t_jog, 0.0)
