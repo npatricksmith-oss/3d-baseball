@@ -11795,7 +11795,8 @@ impl<'a> Sim<'a> {
                     // Rounding his goal to decide there (or to take his turn), he comes through
                     // it no faster than he could still stop or turn back from. The batter-runner
                     // does that at first from the speed of his path if his turn has the room.
-                    if (1..=3).contains(&nb) && nb as u8 == goal && rounds && !hard_turn {
+                    let slows = rounds && !hard_turn;
+                    if (1..=3).contains(&nb) && nb as u8 == goal && slows {
                         let u = prev - nb as f64 * BASE_L;
                         let d = match r.round_bag {
                             Some(b) if b == nb as u8 => rp.run_len(u, 0.0, r.wide_in, false),

@@ -84,7 +84,7 @@ fn the_batter_runner_slows_at_first_only_when_he_may_have_to_get_back() {
     let mut deep = before_the_swing(0);
     let corner = Vec3::new(66.0, 74.0, 0.04);
     for f in &mut deep.f {
-        f.pos = f.pos * 0.8;
+        f.pos *= 0.8;
     }
     loose_ball(&mut deep, 2.7, corner, Vec3::new(1.0, 1.0, 0.0));
     let (v, path) = to_the_bag(&mut deep, 0);
