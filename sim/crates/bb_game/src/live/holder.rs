@@ -181,6 +181,13 @@ impl Sim<'_> {
         let aware = self.caught_at.unwrap_or(self.t) + RUNNER_CATCH_CALL_REACT_S;
         let unaware = (aware - self.t).max(0.0);
         let left = off.abs() - back * unaware;
+        if r.shuffling && back < 0.0 {
+            // Still in his shuffle, as anyone can see: he plants and goes.
+            let stop = self.stop_rate(k);
+            let drift = back * back / (2.0 * stop);
+            let run = runner_time_from(left + drift, 0.0, TYPICAL_RUNNER_SPEED, RUNNER_TAU);
+            return unaware - back / stop + run;
+        }
         unaware + runner_time_from(left, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
     }
 
