@@ -9,6 +9,8 @@ import { flyCallAt } from './events.js'
 import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
+import { finishRunners } from './runner-finish.js'
+import { finishScorers } from './scorer-finish.js'
 import { firstCoachBox } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -1234,6 +1236,41 @@ test('moving cameras hold a fielder who calls for the ball until he catches it',
   }
   assert.ok(calls > 0, 'need fly balls a fielder calls for')
   ctx.diagnostic(`${calls} called balls`)
+})
+
+test('Broadcast keeps one camera side for the whole of each shot at a base', (t) => {
+  let shots = 0
+  let crossings = 0
+  for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) {
+    for (const [n, recorded] of plays.entries()) {
+      // Prepare the play as the viewer does: a slide into second it adds here
+      // hands the shot to the double-play camera.
+      const play = finishScorers(finishRunners(recorded, park.base), park, plays[n + 1])
+      const { timing, events } = review(play)
+      if (!timing && !events.length) continue
+      const seen = new Map()
+      for (let at = timing?.contact ?? 0; at <= play.duration; at += 1 / 60) {
+        const shot = shotAt('broadcast', at, timing, events, play)
+        const event = shot.mode === 'broadcast-base' ? events[shot.index] : null
+        if (!event) continue
+        const { position } = framing(play, at, shot, 16 / 9, events, { base: park.base, park })
+        const man = poseAt(event.actor.track, at).position.x
+        const last = seen.get(shot.index)
+        if (last) {
+          const jump = position.distanceTo(last.position)
+          assert.ok(
+            jump < 3,
+            `${play.summary}: camera jumped ${jump.toFixed(1)} m at ${at.toFixed(2)} s in one shot at a base`,
+          )
+          if (event.base === 2 && Math.sign(man) !== Math.sign(last.man)) crossings++
+        } else shots++
+        seen.set(shot.index, { position: position.clone(), man })
+      }
+    }
+  }
+  assert.ok(shots > 30, `expected many shots at a base, saw ${shots}`)
+  assert.ok(crossings > 0, 'expected a fielder to cross the middle of second base during a shot')
+  t.diagnostic(`${shots} shots at a base, ${crossings} crossings of second base`)
 })
 
 test('Broadcast cuts directly between consecutive base plays on double plays without flashing High Home (#589)', (t) => {

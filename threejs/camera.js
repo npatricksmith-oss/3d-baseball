@@ -1000,7 +1000,9 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
         position.copy(target).addScaledVector(new V(9.5, -4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
       } else if (event.base === 2 || (!event.base && Math.abs(bag.x) < 6 && bag.y > 24)) {
         // Play at 2nd base (steal, force, tag): high infield angle from 1st/3rd side.
-        const camSide = event.actor && actorRoot(play, event.actor, t, base).x >= 0 ? -1 : 1
+        // Pick the side once, from where he takes the ball. Reading it every
+        // frame threw the camera across the infield as he crossed the bag.
+        const camSide = event.actor && actorRoot(play, event.actor, event.at, base).x >= 0 ? -1 : 1
         position
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
