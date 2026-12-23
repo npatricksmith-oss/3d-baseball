@@ -1175,8 +1175,14 @@ mod tests {
             }
             let cut = rep.cut.iter().any(|(_, x)| x == id);
             let pooled = rep.signed.iter().any(|(_, x)| x == id);
-            assert!(!cut || pooled, "drafted {id} was cut and is back without signing");
-            assert_eq!(l.books.contracts[id].rookie, !cut, "drafted {id}, cut: {cut}");
+            assert!(
+                !cut || pooled,
+                "drafted {id} was cut and is back without signing"
+            );
+            assert_eq!(
+                l.books.contracts[id].rookie, !cut,
+                "drafted {id}, cut: {cut}"
+            );
         }
         assert!(!rep.resigned.is_empty() && l.free_agents.iter().all(|id| l.books.asks.contains_key(id)));
         l.play_out(4).unwrap();
