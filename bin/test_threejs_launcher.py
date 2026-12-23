@@ -1429,6 +1429,12 @@ class SavedPlays(unittest.TestCase):
             "Seed 42, inning 3 (top) · Inning 3 · Pitch 41/62 · Mendoza · 2.346 s · Action cam",
         )
 
+    def test_spin_closeup_speed_survives_flag_and_saved_play_checks(self):
+        fields = app.threejs_flags.clean(self.make_record(speed=".0625"))
+        self.assertEqual(fields["speed"], ".0625")
+        self.write("spin.json", self.make_record(speed=fields["speed"]))
+        self.assertEqual([p["name"] for p in app.list_saved_plays(self.saves)], ["spin.json"])
+
     def test_list_skips_bad_records_and_symlinks(self):
         good = self.write("good.json", self.make_record())
         bad_cases = [

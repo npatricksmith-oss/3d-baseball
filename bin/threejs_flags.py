@@ -22,6 +22,7 @@ CAMERAS = {
     "stands-rf": "Stands · Right field side",
     "birds-eye": "Birds-eye view",
 }
+SPEEDS = (".0625", ".25", ".5", "1", "2")
 MAX_BODY = 8192
 MAX_PLAY_ARCHIVE_BYTES = 2 * 1024 * 1024
 
@@ -68,7 +69,7 @@ def clean(report):
         "play_label": _text(report.get("label"), 200, "play label"),
         "time": round(float(moment), 3),
         "camera": camera if camera in CAMERAS else "",
-        "speed": speed if speed in (".25", ".5", "1", "2") else "",
+        "speed": speed if speed in SPEEDS else "",
     }
     if report.get("walkBack") is True:
         out["walk_back"] = True

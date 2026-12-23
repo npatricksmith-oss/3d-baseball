@@ -514,7 +514,7 @@ async function start(initial = null) {
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
-      night: lighting.value === 'night',
+      night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
     })
@@ -532,6 +532,7 @@ async function start(initial = null) {
   speed.onchange = () => {
     advance(performance.now())
     rate = Number(speed.value)
+    schedule()
   }
   time.onpointerdown = () => run(false)
   time.oninput = () => seek(time.valueAsNumber)
@@ -647,7 +648,7 @@ async function start(initial = null) {
     updateBoards(Math.min(t, play.duration))
     render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
-      night: lighting.value === 'night',
+      night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
       sideChange,
     })
