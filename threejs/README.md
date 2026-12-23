@@ -267,6 +267,10 @@ Fielders turn no farther round than a play needs. A man taking slow steps
 under a fly faces the ball, and his turns over the whole play are chosen
 together so that small ones do not add up to a full circle (`watchBall` in
 `motion.js`, checked by `keep-sight.test.js`).
+No infielder or outfielder turns, or lifts a foot from a set stance, for the
+play until the ball is hit. The umpires and the cameras wait too
+(`first-look.test.js` draws each batted ball with and without what follows
+contact and compares the two).
 
 Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
 current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
