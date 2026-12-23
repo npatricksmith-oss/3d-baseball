@@ -1251,6 +1251,79 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   }
 }
 
+/* The home run graphic (#622), in the place and style of the banner between innings. */
+#home-run {
+  grid-area: 2 / 1;
+  z-index: 1;
+  place-self: end center;
+  display: flex;
+  align-items: stretch;
+  max-width: 96vw;
+  margin-bottom: clamp(8px, 1.8dvh, 22px);
+  font: 700 clamp(11px, min(1.12vw, 2.2dvh), 25px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
+  color: #fff;
+  background: #1b1d20f5;
+  border-top: 0.2em solid var(--gold);
+  box-shadow: 0 4px 18px #000a;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: banner-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#home-run[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #home-run {
+    animation: none;
+  }
+}
+#home-run small {
+  font-size: 0.75em;
+  opacity: 0.8;
+}
+#home-run .title {
+  display: grid;
+  place-items: center;
+  width: 4.6em;
+  padding: 0 0.6em;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 1.35em;
+  line-height: 1.05;
+  text-align: center;
+  white-space: normal;
+}
+#home-run .hitter {
+  display: grid;
+  align-content: center;
+  gap: 0.4em;
+  padding: 0.8em 1.2em;
+  background: var(--club, #253748);
+  color: var(--club-text, #fff);
+}
+#home-run .hitter strong {
+  font-size: 1.5em;
+}
+#home-run .figure {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.4em;
+  padding: 0.8em 1.1em;
+}
+#home-run .figure + .figure {
+  border-left: 1px solid #ffffff30;
+}
+#home-run .figure b {
+  font-size: 2em;
+}
+#home-run .figure span {
+  color: var(--soft);
+  font-size: 0.85em;
+}
+
 /* The line score between halves (#281). */
 #line-score {
   z-index: 2;

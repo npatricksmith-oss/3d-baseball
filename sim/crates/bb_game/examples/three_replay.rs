@@ -323,6 +323,43 @@ fn half_ending_plays_name_the_next_three_hitters() {
     );
 }
 
+/// Every home run, and no other play, names its hitter's home runs and runs batted in today.
+/// Checked on every home run found, not on a chosen play.
+#[test]
+fn home_runs_carry_the_hitters_figures_for_today() {
+    let (mut found, mut earlier) = (0, 0);
+    for seed in 1..=12 {
+        let plays = whole_game(&mut Game::new(seed, true)).unwrap();
+        let mut today = std::collections::BTreeMap::new();
+        for (i, play) in plays.iter().enumerate() {
+            let pitch = &play["pitch"];
+            let summary = play["summary"].as_str().unwrap().to_lowercase();
+            let homer = summary.contains("home run");
+            assert_eq!(pitch["homeRun"].is_object(), homer, "seed {seed}, {i}");
+            if !homer {
+                continue;
+            }
+            found += 1;
+            let [hr, rbi] = [0, 1].map(|k| pitch["homeRun"]["today"][k].as_u64().unwrap());
+            let id = pitch["homeRun"]["playerId"].as_u64().unwrap();
+            let (last_hr, last_rbi) = today.insert(id, (hr, rbi)).unwrap_or((0, 0));
+            // Every run on a home run is batted in by the hitter.
+            let runs = |when: &str| -> u64 {
+                let runs = pitch[when]["score"].as_array().unwrap();
+                runs.iter().map(|r| r.as_u64().unwrap()).sum()
+            };
+            let scored = runs("after") - runs("before");
+            assert!((1..=4).contains(&scored));
+            earlier += usize::from(rbi > scored);
+            assert_eq!(hr, last_hr + 1, "seed {seed}, {i}");
+            assert!(rbi >= last_rbi + scored, "seed {seed}, {i}");
+            assert!(pitch["projectedDistanceM"].as_f64().unwrap() > 60.0);
+        }
+    }
+    assert!(found >= 10, "{found} home runs");
+    assert!(earlier > 0, "nobody had batted in a run before");
+}
+
 /// The line score on each play that ends a half, read from the box score, and an X for an
 /// unplayed last home half. Checked on every game found, not on a chosen play.
 #[test]
