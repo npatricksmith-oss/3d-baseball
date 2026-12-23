@@ -12179,7 +12179,12 @@ impl<'a> Sim<'a> {
         // his trot in only while he has no play.
         self.f[by].asks = None;
         self.f[by].jog_in = false;
-        self.f[by].step_in = None;
+        // A step into a throw is taken afresh each tick (below). Where it is not taken again
+        // (inside a toss of the bag, or the play changed), he pulls up: he does not run on to
+        // the base he was stepping at.
+        if self.f[by].step_in.take().is_some() {
+            self.f[by].target = stop_point(&self.f[by]);
+        }
         // Tag any runner within reach who is off a base.
         for k in 0..self.r.len() {
             let fd = &self.f[by];
@@ -27995,6 +28000,85 @@ mod tests {
             "only {slowed} of {routine} under control"
         );
         assert!(outs.1 >= outs.0, "outs {} -> {}", outs.0, outs.1);
+    }
+
+    /// agent-models §5.5: a fielder stepping into a throw who is no longer stepping pulls up.
+    /// He does not run on to the base: not when the step brings him inside a toss of it, before
+    /// or as he lets go, and not when the play goes away before he throws.
+    #[test]
+    fn a_step_into_a_throw_never_runs_on_to_the_base() {
+        let fx = fixture(&[]);
+        let bag = base_pos(1);
+        let (mut released_inside, mut called_off) = (0, 0);
+        // The catcher inside the diamond and the second baseman on the way to second.
+        let inside = base_pos(2) - bag - bag.normalized() * BASE_L;
+        for (holder, from) in [(1, inside), (3, base_pos(2) - bag)] {
+            for call_off in [false, true] {
+                for k in 1..=12 {
+                    let inp = input(
+                        &fx,
+                        vec![RunnerIn {
+                            id: fx.st.batter,
+                            base: 0,
+                            speed: 8.2,
+                            tau_s: bb_agents::running::LEAGUE_TAU_S,
+                        }],
+                    );
+                    let mut st = fx.st.clone();
+                    let mut sim = new_sim(&inp, &mut st);
+                    sim.t = 1.5;
+                    let start =
+                        bag + from.normalized() * (throwing::TOSS_MAX_M + 0.1 * f64::from(k));
+                    held_at(&mut sim, holder, start);
+                    sim.f[2].pos = bag;
+                    // The batter runs to first, 1.5 s short of it: too late to carry the ball
+                    // there, in good time for a throw.
+                    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 1.5, 8.2, 1);
+                    let toward = (bag - start).normalized();
+                    let fd = &mut sim.f[holder];
+                    (fd.vel, fd.catch_vel, fd.face) = (toward * 2.5, toward * 2.5, Some(toward));
+                    (fd.up_at, sim.secured_at) = (sim.t, sim.t);
+                    (fd.set_base, fd.set_quick) = (fd.a.transfer, fd.a.transfer_quick);
+                    // Where braking would stop him, taken as he stops stepping.
+                    let mut pull_up = None;
+                    for _ in 0..240 {
+                        let was = sim.f[holder].step_in.is_some();
+                        if call_off && was {
+                            sim.r[0].out = true;
+                        }
+                        let stop = stop_point(&sim.f[holder]);
+                        sim.holder_act();
+                        let held = matches!(sim.ball, Ball::Held { .. });
+                        if pull_up.is_none() && was && (sim.f[holder].step_in.is_none()) {
+                            pull_up = Some(stop);
+                            called_off += u32::from(held && call_off);
+                            released_inside += u32::from(
+                                !call_off
+                                    && (bag - sim.f[holder].pos).norm() <= throwing::TOSS_MAX_M,
+                            );
+                        }
+                        // With no play at all he may be sent elsewhere (a trot in).
+                        if let Some(p) = pull_up
+                            && !sim.f[holder].jog_in
+                        {
+                            assert!(
+                                (sim.f[holder].target - bag).norm() > 1.0
+                                    && (sim.f[holder].pos - p).norm() < 1.0,
+                                "fielder {holder} from {k} dm outside a toss, play called off {call_off}: {:.2} m from the bag, heading {:.2} m from it",
+                                (bag - sim.f[holder].pos).norm(),
+                                (bag - sim.f[holder].target).norm(),
+                            );
+                        }
+                        sim.move_fielders();
+                        sim.t += DT;
+                    }
+                }
+            }
+        }
+        assert!(
+            released_inside >= 3 && called_off >= 3,
+            "{released_inside} stepped inside a toss, {called_off} called off"
+        );
     }
 
     /// agent-models §5.2, under control: with no time in hand he takes it as before. Slow rollers

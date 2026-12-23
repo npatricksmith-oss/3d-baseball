@@ -36,9 +36,8 @@ function apart(p1, q1, p2, q2) {
 }
 
 // Shin and lower thigh are each about 10 cm through, so with their
-// middles this far apart there is daylight between them. (Nearly all
-// clear by 16 cm. A few on fouls brush past at about 11.)
-const CLEAR = 0.105
+// middles this far apart there is daylight between them.
+const CLEAR = 0.12
 const ran = { first: 0, third: 0 }
 const walked = { first: 0, third: 0 }
 

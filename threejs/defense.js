@@ -985,6 +985,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       phase: run.phase,
     }
   const feet = [-1, 1].map(run.foot)
+  // Where his back shoe stood as he took the throw he steps through.
+  const planted = split?.stepThrough && dt > 0 && dt < 0.2
+    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm)
+      .legs[throwingSide > 0 ? 1 : 0].print
+    : null
   // A stationary pivot can have the release over the bag or a full
   // stride ahead. Set both prints once in the outgoing direction.
   const pivotDepth = split?.pivot
@@ -1210,6 +1215,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       throwMove,
     )
     withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
+    // His back shoe stays where it was at the catch until it steps
+    // off. At full stretch the shifting hips would drag it along.
+    if (planted && !glove) {
+      const pinned = 1 - ease(dt, 0.08, 0.2)
+      ankle.x += (planted.x - ankle.x) * pinned
+      ankle.y += (planted.y - ankle.y) * pinned
+    }
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a
