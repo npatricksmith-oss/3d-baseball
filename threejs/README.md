@@ -263,6 +263,11 @@ another look later. **Receive** or **Touch** marks the play at second, while
 **Slide** shows the heel arriving after the force. Step between them to see
 the fielder clear the line. A throw to first depends on the time left.
 
+Fielders turn no farther round than a play needs. A man taking slow steps
+under a fly faces the ball, and his turns over the whole play are chosen
+together so that small ones do not add up to a full circle (`watchBall` in
+`motion.js`, checked by `keep-sight.test.js`).
+
 Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
 current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
 The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
