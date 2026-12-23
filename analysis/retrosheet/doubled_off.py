@@ -4,12 +4,16 @@
 # just before the final X in the pitch string: hit-and-run, steal). Counts runners on base ('n')
 # and those doubled off ('do': out in the fielding string after the catch, or rXr in the
 # advances). Quick base-state tracker (rough on walks and odd plays), standard library only.
-# Usage: python3 -I analysis/retrosheet/doubled_off.py <dir with *.EVA/*.EVN>
+# The rows headed 'infield liners' split the L plays by fielder, the runner's base and the bases
+# occupied, runners not going on the pitch (2026-12-23, docs/calibration/2026-12-23-liner-freeze.md);
+# several directories are pooled.
+# Usage: python3 -I analysis/retrosheet/doubled_off.py <dir with *.EVA/*.EVN> [more dirs]
 # Event files: https://raw.githubusercontent.com/chadwickbureau/retrosheet/master/seasons/2024/2024NYA.EVA
 import sys,glob,re,collections
 C=collections.Counter()
+B=collections.defaultdict(lambda:[0,0])
 games=0
-for fn in sorted(glob.glob(sys.argv[1]+'/*.EV*')):
+for fn in sorted(f for d in sys.argv[1:] for f in glob.glob(d+'/*.EV*')):
     key=None
     for line in open(fn,encoding='latin1'):
         f=line.rstrip('\n').split(',')
@@ -37,6 +41,11 @@ for fn in sorted(glob.glob(sys.argv[1]+'/*.EV*')):
                     k2=(typ,fld,'went' if went else 'still')
                     C[k2+('n',)]+=1
                     if str(r) in outr: C[k2+('do',)]+=1
+                    if typ=='LD' and fld=='IF' and not went:
+                        on=''.join(str(b) for b in (1,2,3) if bases[b])
+                        for occ in (on,'any'):
+                            B[m.group(1),r,occ][1]+=1
+                            B[m.group(1),r,occ][0]+=str(r) in outr
         # base tracking: crude, reuse simple state from following parser lines is complex; use runner info from 'radj'? skip
         # update outs and bases crudely
         # simplest: bases from next line not available; approximate with advances
@@ -76,3 +85,5 @@ for fn in sorted(glob.glob(sys.argv[1]+'/*.EV*')):
         bases=newb
 for k in sorted(C): print(k,C[k])
 print('games',games)
+print('infield liners: fielder, runner on, bases occupied, doubled off/runners')
+for k in sorted(B): print(*k,f'{B[k][0]}/{B[k][1]} {100*B[k][0]/B[k][1]:.0f}%')
