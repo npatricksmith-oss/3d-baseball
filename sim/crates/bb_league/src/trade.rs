@@ -107,8 +107,9 @@ pub struct TradeConfig {
     /// Fog pricing between two CPU clubs in their weekly trades (§7.4 item 6), as a share
     /// of `buy_low` and `sell_high`: how careful the club that makes the offer is, and how
     /// careful the club that answers it is (1: as careful as with any offer; 0: the center
-    /// of its ranges). **Build rule, not in the spec: 0.15 each** (the owner's choice of
-    /// 2026-12-14, "Make CPU clubs trade more"; the first build had one quarter).
+    /// of its ranges). **Build rule, not in the spec: 0.05 each** (the owner's choice of
+    /// 2026-12-23 after #323 switched the startup draft to scouting views; previously 0.15
+    /// from 2026-12-14 and 0.25 in the first build).
     ///
     /// Why: full care on both sides stops every trade between CPU clubs (a club's low end
     /// of a player is far below the other club's high end of him). The care is there to
@@ -118,16 +119,19 @@ pub struct TradeConfig {
     /// Player") goes to [`Floor::answer`] on the league's floor and is answered with full
     /// care, so the greedy-trader result does not change.
     ///
-    /// Measured before opening day in three 30-club leagues (`measure_trades`): at 1 no
-    /// trade; at 1/4, 1 to 8 trades and then none (the fog off gave 3); at 0.15, 19 to 36;
-    /// at 0, about 12 a week with no end (clubs trade on their scouting errors).
+    /// Measured before opening day in three 30-club leagues before #323 (`measure_trades`):
+    /// at 1 no trade; at 1/4, 1 to 8 trades and then none (the fog off gave 3); at 0.15,
+    /// 19 to 36; at 0, about 12 a week with no end (clubs trade on their scouting errors).
+    /// After #323 across 30-club 162-game seasons (seeds 7 and 8, Seasons 1–2): at 0.15,
+    /// 1.8 trades/season; at 0.05, 4.5 trades/season (stops on its own; human greedy trader
+    /// still 0 trades and +$0.00M); at 0.00, 33.0 trades/season (churns with -$13.7M worst loss).
     pub cpu_offer_care: f64,
     pub cpu_answer_care: f64,
 }
 
 impl Default for TradeConfig {
     fn default() -> Self {
-        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.15, cpu_answer_care: 0.15 }
+        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.05, cpu_answer_care: 0.05 }
     }
 }
 
@@ -1046,10 +1050,11 @@ mod tests {
     }
 
     /// §7.4 item 6 with the fog on (build rule [C], `TradeConfig::cpu_offer_care`): with full
-    /// care on both sides the CPU clubs of a 30-club league make no trade; with 0.15 of the
-    /// care (the owner's choice) they trade, and the trades stop by themselves (they do not
-    /// trade back and forth on their scouting errors). Every club stays whole. An offer from outside the
-    /// weekly job is still answered with full care.
+    /// care on both sides the CPU clubs of a 30-club league make no trade; with 0.05 of the
+    /// care (the owner's choice of 2026-12-23 after the scouted startup draft) they trade,
+    /// and the trades stop by themselves (they do not trade back and forth on their scouting
+    /// errors). Every club stays whole. An offer from outside the weekly job is still
+    /// answered with full care.
     #[test]
     fn with_the_fog_on_cpu_clubs_trade_and_then_stop() {
         let mut careful = League::new(8, 30, 162).unwrap();
@@ -1058,20 +1063,7 @@ mod tests {
         careful.trade_cfg.cpu_answer_care = 1.0;
         assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
         let mut l = League::new(8, 30, 162).unwrap();
-        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.15, 0.15, 1.0, 1.0));
-        // With the scouted startup draft, the winner's curse means clubs already own the players
-        // their scouts liked most, so at 0.15 care preseason CPU trading stops immediately (0 on
-        // seed 8, 1 on seed 7). Keep the owner's 0.15 default untouched and verify both 0.15 (no
-        // runaway trades, whole clubs) and 0.05 (trades happen, no round trip, stops by itself).
-        assert!(
-            l.cpu_trades().is_empty()
-                || l.clubs
-                    .iter()
-                    .enumerate()
-                    .all(|(t, c)| c.len() == 46 && l.levels_whole(t as TeamId))
-        );
-        l.trade_cfg.cpu_offer_care = 0.05;
-        l.trade_cfg.cpu_answer_care = 0.05;
+        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.05, 0.05, 1.0, 1.0));
         let mut per_week = Vec::new();
         for _ in 0..8 {
             let made = l.cpu_trades();
