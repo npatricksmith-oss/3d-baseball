@@ -322,10 +322,12 @@ before the pitcher lifts his leg. A knee on the dirt stays where it is.
 Catchers vary in crouch depth, foot spacing and how high they draw back
 the throwing hand. League players keep their style across teams.
 
-**Bare hand.** It is a fist with the thumb folded in from the setup until
-the catch. With nobody on and fewer than two strikes it hides behind the
-shin guard. With a man on or two strikes it waits behind the mitt, ready to
-take the ball for a throw. The arm goes around his legs, never through them.
+**Bare hand.** It is a fist with the thumb folded in, put away behind his
+throwing-side shin guard in every stance, men on or not (Nathan, December 23,
+2026). It stays there until he has held the catch, then comes to the ball. On
+a steal it comes up from 0.65 to 0.25 s before the catch, so it is waiting
+behind the mitt when he lunges for the ball. On a block it covers the back of the mitt. The arm goes
+around his legs, never through them.
 
 **Mitt.** Replays omit the called location, so the viewer estimates a target
 inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
@@ -650,7 +652,18 @@ A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto
 the front leg by the release. Step through play 9 from 2.7 s at ¼× in
-**Fielder**. A throw on the run, an underhand flip, a turn on a base and a
+**Fielder**.
+
+With that time he also turns side-on. His glove shoulder points at the
+target, his back shoe goes down across the line of the throw, and his lead
+foot steps out at the target. His hips open as that foot comes down and his
+chest follows about 40 ms later, so that his upper body twists against his
+hips by up to about 45 degrees. The harder the throw, the bigger the turn
+and the step: the full size comes at 33 m/s (about 74 mph) off the hand, as
+from third to first or from the outfield to a base. The angles come from
+measured infielders. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+A throw on the run, an underhand flip, a turn on a base and a
 throw after a dive keep their own footwork. A fielder scooping a grounder
 on the move takes long planted strides through the ball and lifts each
 shoe clear to its next print.

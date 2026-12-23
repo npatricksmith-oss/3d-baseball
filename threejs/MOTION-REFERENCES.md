@@ -452,3 +452,23 @@ and the existing studies. The new clip and saved plays still need a viewing.
 The viewer follows the recorded paths and ball timing. The shape of the
 turn at third (#510), the slide decision (#504) and the stance after
 pitching (#469) are separate from these changes.
+
+## Turn and step of a fielder's throw (PR #660)
+
+Nathan, 2026-12-23: fielders did not twist the upper body against the lower
+body or step at the target with the lead foot, and a hard throw needs a big
+step and a big turn. The shoulders were only about 60 degrees side-on, the
+hips 45, and both shoes pointed at the target.
+
+| Source | Measured | In the viewer (full-effort throw) |
+| --- | --- | --- |
+| [Miyanishi, Sakurai and Endo 2015](https://doi.org/10.5432/jjpehss.14108), 16 college infielders, shortstop to first | As the front foot lands: chest 109 ± 10 degrees closed, hips 83 ± 17. At release: chest 22 ± 7 past square, hips about square. | Chest 100, hips 75, 175 ms before release. Chest 13 past square, hips 4. |
+| The same | Fastest turn: hips 688 ± 139 degrees a second, chest 1058 ± 120. The hips peak first (42% and 60% of the way from landing to release). | Hips peak about 30 ms before the chest. |
+| [Miyanishi and Endo 2015](https://ojs.ub.uni-konstanz.de/cpa/article/download/6602/5963) | Front foot down 177 ms before release. Hips already 93 degrees closed as the back foot lands, 176 ms earlier. | Front foot down 140 ms before release, as set in PR #520. Back foot down 340 ms before release. |
+| [Perry Hill's infield manual](https://goldglovedefense.com/wp-content/uploads/2020/04/Perry-Hills-Infield-System-Training-Manual.pdf) and [a coaching workbook](https://cdn1.sportngin.com/attachments/document/0090/1480/Villages_baseball_fundamentals_workbook.pdf) | Back foot to front foot, then front foot to the target. The back foot is across the line of the throw. | The lead foot lifts beside the back leg, then steps out. The back shoe starts 69 degrees closed and turns on its ball. |
+
+Not from a source: how the turn and step shrink for an easier throw. They are
+full at 33 m/s off the hand, the speed of the measured infielders, and
+smallest at 22 m/s. The measured infielders
+stride about 76% of their height. Ours is shorter, because the recording sets
+where the ball leaves the hand and where he stands.

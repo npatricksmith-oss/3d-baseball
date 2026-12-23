@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #660 · Fielders now turn side-on, step at the target with the lead foot and twist the upper body on their throws, with a bigger turn and step on harder throws.
+- 2026-12-23 · #657 · The catcher keeps his throwing hand tucked behind his leg on every pitch, including with runners on, and brings it out only to take the ball, block or throw.
 - 2026-12-23 · #656 · The fielder who covers second or third on a steal now straddles the bag, gives a low target and puts the glove down in front of the bag for the tag.
 - 2026-12-23 · #658 · Two lines under the score box now show the batter's average and his day, and the pitcher's pitch count and last pitch speed.
 - 2026-12-23 · #653 · The viewer has a Fielder button that zooms in on the fielder making the play, so you can check his movements up close.
