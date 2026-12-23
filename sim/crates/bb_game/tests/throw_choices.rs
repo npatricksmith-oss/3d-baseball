@@ -265,7 +265,10 @@ fn seed_17_play_203_does_not_run_at_third_for_a_runner_who_is_not_moving_toward_
 fn an_outfielder_takes_every_grounder_through_the_right_side() {
     // 1.1 times as hard since 2026-12-23: with first and second occupied the first baseman plays
     // back, and he and the second baseman reach every one at the ball's own speed.
-    let struck = harder(&steered(include_str!("fixtures/a4/65147-10.json"), 0.0), 1.1);
+    let struck = harder(
+        &steered(include_str!("fixtures/a4/65147-10.json"), 0.0),
+        1.1,
+    );
     let contact = serde_json::from_str::<Value>(&struck).unwrap()["t_contact"]
         .as_f64()
         .unwrap();
@@ -1249,7 +1252,10 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
     // the liner or the third baseman is already the relay man at the pickup, so it no longer
     // has the premise and is left out; the other two plays keep it.)
-    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json"))] {
+    for (label, text) in [
+        ("seed 23 play 94", include_str!("fixtures/a4/23-94.json")),
+        ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")),
+    ] {
         relay_keeps_the_job(label, text);
     }
 }

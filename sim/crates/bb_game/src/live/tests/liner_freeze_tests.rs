@@ -62,7 +62,13 @@ fn he_holds_his_ground_on_a_liner_in_doubt_from_first_and_third() {
 
 #[test]
 fn he_tells_a_liner_from_a_fly_by_how_it_left_the_bat() {
-    for (up_deg, liner) in [(6.0, true), (15.0, true), (22.0, true), (30.0, false), (45.0, false)] {
+    for (up_deg, liner) in [
+        (6.0, true),
+        (15.0, true),
+        (22.0, true),
+        (30.0, false),
+        (45.0, false),
+    ] {
         let fx = fixture(&[(RUNNER, 1)]);
         let inp = LiveInput {
             ball: hit(38.0, up_deg, Vec3::new(0.1, 1.0, 0.0)),
@@ -73,7 +79,12 @@ fn he_tells_a_liner_from_a_fly_by_how_it_left_the_bat() {
         sim.t = inp.t_contact + RUNNER_CONTACT_REACT_S;
         let look = sim.ball_look_from(sim.runner_pos(&sim.r[1]), [0.0; 4]);
         let read = look.left_the_bat_rad();
-        assert_eq!(read <= LINER_MAX_RAD, liner, "{up_deg}° read as {:.1}°", read.to_degrees());
+        assert_eq!(
+            read <= LINER_MAX_RAD,
+            liner,
+            "{up_deg}° read as {:.1}°",
+            read.to_degrees()
+        );
     }
 }
 
@@ -93,7 +104,10 @@ fn he_leaves_the_freeze_a_reaction_after_he_sees_how_it_ends() {
     (r.reading_contact, r.shuffling, r.v) = (false, false, 0.0);
     (r.liner, r.frozen, r.hold_s, r.goal) = (true, true, Some(r.s), 2);
     sim.fly_relook(1, 0);
-    assert!(sim.r[1].thawing && sim.r[1].hold_s.is_some(), "he has only just seen it");
+    assert!(
+        sim.r[1].thawing && sim.r[1].hold_s.is_some(),
+        "he has only just seen it"
+    );
     let (next, n) = sim.r[1].fly_look.unwrap();
     assert!((next - sim.t - RUNNER_CONTACT_REACT_S).abs() < 1e-9 && n == 1);
     sim.t = next;

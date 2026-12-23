@@ -6346,9 +6346,15 @@ impl<'a> Sim<'a> {
     /// no ground until he sees it caught, or sees that it will be. A runner on second is taught
     /// to go straight back on a head-high liner instead, so he keeps to `catch_hold_s`.
     fn freezes(&self, k: usize, paths: &[Option<CatchRead>]) -> bool {
-        let plausible = |read: &CatchRead| read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE && m::hypot(read.at.x, read.at.y) < INFIELD_R;
+        let plausible = |read: &CatchRead| {
+            read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE
+                && m::hypot(read.at.x, read.at.y) < INFIELD_R
+        };
         let score = paths.iter().flatten().map(|read| read.score).sum::<f64>() / paths.len() as f64;
-        self.r[k].liner && self.r[k].start != 2 && score < self.tag_confidence(k) && paths.iter().flatten().any(plausible)
+        self.r[k].liner
+            && self.r[k].start != 2
+            && score < self.tag_confidence(k)
+            && paths.iter().flatten().any(plausible)
     }
 
     /// Where runner `k` comes to a stop if he plants now, base-path distance.
@@ -13592,7 +13598,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
     });
     let on_first = st.bases[0].is_some();
-    let plays_for_first = on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
+    let plays_for_first =
+        on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
     let mut home = home_positions_for(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs);
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
@@ -27566,9 +27573,18 @@ mod tests {
                 let mut inp = input(&fx, runners);
                 inp.bats = bats;
                 let sim = new_sim(&inp, &mut st);
-                assert_eq!(sim.f[2].pos, sim_empty.f[2].pos, "{bats:?} {label}: 1B plays behind the runner");
-                assert!(sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(), "{bats:?} {label}: 2B stays at DP depth");
-                assert!(sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(), "{bats:?} {label}: SS stays at DP depth");
+                assert_eq!(
+                    sim.f[2].pos, sim_empty.f[2].pos,
+                    "{bats:?} {label}: 1B plays behind the runner"
+                );
+                assert!(
+                    sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(),
+                    "{bats:?} {label}: 2B stays at DP depth"
+                );
+                assert!(
+                    sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(),
+                    "{bats:?} {label}: SS stays at DP depth"
+                );
             }
         }
     }

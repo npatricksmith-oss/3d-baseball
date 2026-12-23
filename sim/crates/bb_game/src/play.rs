@@ -376,7 +376,12 @@ fn polar_m(d_ft: f64, deg: f64) -> Vec3 {
 /// Pre-pitch positions indexed by position number − 1 (P, C, 1B, 2B, 3B, SS, LF, CF, RF)
 /// for batter plate side `bats` and base-out state `(runner_on_first, runner_on_second, outs)`
 /// (agent-models §5.9). `runner_on_first`: one the defense plays for (`Delivery::plays_for_first`).
-pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_on_second: bool, outs: u8) -> [Vec3; 9] {
+pub fn home_positions_for(
+    bats: bb_observe::Hand,
+    runner_on_first: bool,
+    runner_on_second: bool,
+    outs: u8,
+) -> [Vec3; 9] {
     let align = if runner_on_first && outs < 2 {
         InfieldAlignment::DoublePlay
     } else {
@@ -390,7 +395,11 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
         InfieldAlignment::Standard => std,
         InfieldAlignment::DoublePlay => dp,
     };
-    inf[0] = if runner_on_first && !runner_on_second { dp[0] } else { std[0] };
+    inf[0] = if runner_on_first && !runner_on_second {
+        dp[0]
+    } else {
+        std[0]
+    };
     let of = match bats {
         bb_observe::Hand::Right => SAVANT_OUTFIELD_RHB,
         bb_observe::Hand::Left => SAVANT_OUTFIELD_LHB,
