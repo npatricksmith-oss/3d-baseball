@@ -16737,6 +16737,8 @@ mod tests {
             sim.r[1].s = 2.0 * BASE_L + 4.0;
             sim.r[1].direction = 1.0;
             sim.r[1].v = 6.0;
+            // At 6 m/s he is in a run, not in his shuffle.
+            sim.r[1].shuffling = false;
             sim.step_dive(1, 2);
             assert!(sim.r[1].dive.is_none());
             (hold, sim.r[1].v)
@@ -22686,7 +22688,7 @@ mod tests {
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
         sim.emit(Input::BaseLeft { t: sim.t, agent: R, base: 1 });
         sim.move_runners();
-        assert!((sim.r[1].v - (3.0 - 4.75 / 60.0)).abs() < 1e-9);
+        assert!((sim.r[1].v - (3.0 - 10.2 / 60.0)).abs() < 1e-9);
         let mut peak = sim.r[1].s;
         for tick in 1..210 {
             sim.t = 0.9 + f64::from(tick) / 60.0;
@@ -22703,13 +22705,13 @@ mod tests {
             Input::BaseTouched { agent: R, base: 1, t, holding_ball: false } if t > call => Some(t),
             _ => None,
         }).expect("legally retouched");
-        // The stopping distance from 3 m/s is about 0.95 m. Even an immediate
+        // The stopping distance out of a 3 m/s shuffle is about 0.44 m. Even an immediate
         // turn from a 6.3 m lead cannot beat the roughly 1.64 s appeal.
-        assert!((0.9..0.95).contains(&(peak - lead)), "braking drift {}", peak - lead);
+        assert!((0.4..0.45).contains(&(peak - lead)), "braking drift {}", peak - lead);
         // Acceleration to about 6 m/s, braking, and the final slow step put the earliest return
-        // near 2.6 s after the catch (2.9 s from the 8.0 m lead before owner Q80: the 1.7 m less
-        // to run back at about 6 m/s is about 0.3 s).
-        assert!((2.4..2.8).contains(&(retouch - call)), "retouch after {}", retouch - call);
+        // near 2.3 s after the catch (2.6 s when he braked out of the shuffle as out of a run: he
+        // now stops 0.34 s sooner).
+        assert!((2.1..2.5).contains(&(retouch - call)), "retouch after {}", retouch - call);
     }
 
     #[test]
@@ -24181,17 +24183,19 @@ mod tests {
         // Fourteen steps at 2 m/s precede the fifteenth tick, the signal reaction.
         assert!((sim.r[1].s - start - 14.0 * 2.0 / 60.0).abs() < 1e-9);
         let reaction_pos = sim.r[1].s;
+        let mut peak = reaction_pos;
         for _ in 0..30 {
             sim.t += DT;
             sim.move_runners();
+            peak = peak.max(sim.r[1].s);
         }
         let runner = &sim.r[1];
         assert!(runner.retouch && !runner.reading_contact);
         assert_eq!(runner.goal, 2);
-        // 2 m/s brakes to zero in 0.421 s after 0.421 m, to within one tick's
-        // integration error. At 0.5 s he has begun returning.
-        assert!(runner.direction < 0.0);
-        assert!((0.33..0.44).contains(&(runner.s - reaction_pos)));
+        // Out of the shuffle 2 m/s stops at 10.2 m/s² after 0.196 m, to within one tick's
+        // integration error. At 0.5 s he is on his way back.
+        assert!(runner.direction < 0.0 && runner.s < peak);
+        assert!((0.196 - 2.0 * DT..0.196 + 2.0 * DT).contains(&(peak - reaction_pos)), "drifted {}", peak - reaction_pos);
     }
 
     // With two out a catch ends the inning: the runner on second runs on contact on a high
