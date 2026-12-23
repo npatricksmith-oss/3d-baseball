@@ -734,7 +734,13 @@ mod tests {
         let mut seen = 0usize;
         let mut outs_at_first = 0usize;
         let mut reached = 0usize;
-        for seed in 0u64..40 {
+        // He runs on about one in 120 games, so play on past 40 games until one has it.
+        let mut games = 0usize;
+        for seed in 0u64..600 {
+            if seed >= 40 && seen > 0 {
+                break;
+            }
+            games += 1;
             let mut g = crate::game::Game::new(seed, true);
             while let Some(step) = g.step_pitch() {
                 let uncaught = step.batted.is_none()
@@ -821,8 +827,11 @@ mod tests {
             assert_eq!(book.base_mismatches, 0, "seed {seed} base mismatch");
         }
         eprintln!(
-            "uncaught 3rd strikes in 40 games: {seen} (outs at 1B: {outs_at_first}, reached: {reached})"
+            "uncaught 3rd strikes in {games} games: {seen} (outs at 1B: {outs_at_first}, reached: {reached})"
         );
-        assert!(seen >= 1, "no uncaught third strikes found in 40 games");
+        assert!(
+            seen >= 1,
+            "no uncaught third strikes found in {games} games"
+        );
     }
 }

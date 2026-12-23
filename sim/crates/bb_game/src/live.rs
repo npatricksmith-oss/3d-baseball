@@ -2846,6 +2846,10 @@ struct Runner {
     /// He went with the pitch (agent-models §6.1): already running at contact, he keeps
     /// accelerating while he reads the ball instead of coasting.
     went_on_pitch: bool,
+    /// Still in the shuffle he came into the play with: from contact until he breaks into a run,
+    /// stops or turns back. He plants out of it far quicker than out of a run
+    /// (`ShuffleParams::stop_mps2`; agent-models §6.1).
+    shuffling: bool,
     /// Waiting partway to the next base (base-path distance) to see whether a ball in the
     /// air is caught.
     hold_s: Option<f64>,
@@ -3580,6 +3584,34 @@ fn run_time_to_stop(d: f64, v0: f64, v_max: f64, tau: f64, brake: f64) -> f64 {
         t += DT;
     }
     t
+}
+
+/// Whether a runner in his shuffle is still in it after a tick that took his signed speed from
+/// `before` to `after`: not once he speeds up (he has broken into a run), stops or turns back.
+fn stays_in_shuffle(before: f64, after: f64) -> bool {
+    after > 0.0 && after <= before + 1e-9
+}
+
+/// [`stop_step`] for a runner still in his shuffle, who plants at `stop`. He breaks into a run
+/// only with the room to stop out of one (at `brake`); nearer his spot he shuffles on to where
+/// he plants.
+fn shuffle_step(s: f64, v: f64, goal: f64, legs: (f64, f64), stop: f64, brake: f64) -> (f64, f64) {
+    let run = stop_step(s, v, goal, legs.0, legs.1, brake);
+    if run.1 > v {
+        return run;
+    }
+    let plant = stop_step(s, v, goal, legs.0, legs.1, stop.max(brake));
+    if plant.1 > v { (s + v * DT, v) } else { plant }
+}
+
+/// Time to plant at a base `d` metres behind a runner moving away from it at `v_fwd` (negative:
+/// already on his way back), who stops his forward motion at `stop` and the return at `brake`.
+fn turn_back_time(d: f64, v_fwd: f64, v_max: f64, tau: f64, stop: f64, brake: f64) -> f64 {
+    if v_fwd <= 0.0 || stop <= brake {
+        return run_time_to_stop(d, -v_fwd, v_max, tau, brake);
+    }
+    let drift = v_fwd * v_fwd / (2.0 * stop);
+    v_fwd / stop + run_time_to_stop(d + drift, 0.0, v_max, tau, brake)
 }
 
 /// Diagnostics (`BB_RUNDOWN_TRACE` set): one line to stderr as each runner's rundown begins and
@@ -5918,6 +5950,33 @@ impl<'a> Sim<'a> {
         best
     }
 
+    /// How hard runner `k` stops the way he is going, m/s²: planting out of the shuffle he came
+    /// into the play with, or braking out of a run (agent-models §6.1). Wet footing takes the
+    /// same share of either.
+    fn stop_rate(&self, k: usize) -> f64 {
+        let brake = runner_brake(self.inp.field);
+        if self.r[k].shuffling {
+            brake.max(self.inp.runner_start.shuffle.stop_mps2 * brake / BRAKE)
+        } else {
+            brake
+        }
+    }
+
+    /// Runner `k`'s time from now until he is planted on base `b` behind him.
+    fn time_back(&self, k: usize, b: u8) -> f64 {
+        let r = &self.r[k];
+        let off = r.s - b as f64 * BASE_L;
+        let brake = runner_brake(self.inp.field);
+        turn_back_time(
+            off,
+            r.direction * r.v,
+            r.vmax,
+            r.tau,
+            self.stop_rate(k),
+            brake,
+        )
+    }
+
     fn catch_hold_s(&self, k: usize, paths: &[Option<CatchRead>]) -> Option<f64> {
         let r = &self.r[k];
         let brake = runner_brake(self.inp.field);
@@ -5932,7 +5991,7 @@ impl<'a> Sim<'a> {
         if r.start == 3 {
             let tag = self.inp.tag_up;
             let to_home = tag_up_time(tag, tag.react_s, BASE_L, r.vmax, r.tau);
-            let to_bag = run_time_to_stop(off, -speed, r.vmax, r.tau, brake);
+            let to_bag = turn_back_time(off, speed, r.vmax, r.tau, self.stop_rate(k), brake);
             if plausible.clone().any(|read| {
                 read.t - self.t >= to_bag
                     && TYPICAL_TRANSFER + typical_throw_time(read.at.norm(), self.cut_seen(None, read.at, 4)) + tag.typical_tag_s + tag_extra_at(4) >= to_home
@@ -5948,19 +6007,29 @@ impl<'a> Sim<'a> {
         if races.is_empty() {
             return None;
         }
-        let recoverable = |target: f64| races.iter().all(|&(catch, budget)| {
-            let mut s = r.s;
-            let mut v = speed;
-            // Carry the intended hold through the catch and the reaction. The first
-            // step in the return then uses whatever signed speed remains.
-            let mut t = self.t;
-            let react = catch + RUNNER_CATCH_CALL_REACT_S;
-            while t < react - 1e-9 && (s != target || v != 0.0) {
-                (s, v) = stop_step(s, v, target, r.vmax, r.tau, brake);
-                t += DT;
-            }
-            run_time_to_stop(s - bag_s, -v, r.vmax, r.tau, brake) <= budget
-        });
+        let recoverable = |target: f64| {
+            races.iter().all(|&(catch, budget)| {
+                let mut s = r.s;
+                let mut v = speed;
+                let mut shuffling = r.shuffling;
+                // Carry the intended hold through the catch and the reaction. The first
+                // step in the return then uses whatever signed speed remains.
+                let mut t = self.t;
+                let react = catch + RUNNER_CATCH_CALL_REACT_S;
+                while t < react - 1e-9 && (s != target || v != 0.0) {
+                    let before = v;
+                    (s, v) = if shuffling {
+                        shuffle_step(s, v, target, (r.vmax, r.tau), self.stop_rate(k), brake)
+                    } else {
+                        stop_step(s, v, target, r.vmax, r.tau, brake)
+                    };
+                    shuffling &= stays_in_shuffle(before, v);
+                    t += DT;
+                }
+                let rate = if shuffling { self.stop_rate(k) } else { brake };
+                turn_back_time(s - bag_s, v, r.vmax, r.tau, rate, brake) <= budget
+            })
+        };
 
         if recoverable(far) {
             return Some(far);
@@ -6149,7 +6218,7 @@ impl<'a> Sim<'a> {
             if score >= self.tag_confidence(k) && !self.tag_is_hopeless(k, &paths) {
                 // Back on the bag before the earliest catch he reads as plausible.
                 let r = &self.r[k];
-                let to_bag = run_time_to_stop(r.s - r.start as f64 * BASE_L, -(r.v * r.direction), r.vmax, r.tau, runner_brake(self.inp.field));
+                let to_bag = self.time_back(k, r.start);
                 let catch = paths.iter().flatten().filter(|read| read.score > 1.0 - RUNNER_CATCH_CONFIDENCE).map(|read| read.t).fold(f64::INFINITY, f64::min);
                 if self.t + to_bag <= catch {
                     let r = &mut self.r[k];
@@ -11097,7 +11166,7 @@ impl<'a> Sim<'a> {
         // Going on, by the rest of the path round the bag behind him if he is on it (review
         // P3-7): the same legs.
         let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { runner_time_from(d_on, v_fwd, r.vmax, r.tau) };
-        let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau, runner_brake(self.inp.field));
+        let t_back = self.time_back(k, from);
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
         let (ball_on, ball_back) = self.runner_ball_races(k, 2 * n + 1, (next, self.t + t_on), (from, self.t + t_back));
@@ -11517,7 +11586,7 @@ impl<'a> Sim<'a> {
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
             // choice lapses with any change of goal, or before take-off if the holder is visibly
             // jogging the ball in and the runner still has room to brake (owner's 67906/17).
-            let brake = runner_brake(self.inp.field);
+            let brake = self.stop_rate(k);
             let jogging_in = self.holder_jogging_in();
             let r = &self.r[k];
             let cancel_no_threat = jogging_in
@@ -11643,7 +11712,13 @@ impl<'a> Sim<'a> {
                 // A runner going partway runs out to his hold on his own legs, as his hold check
                 // (`catch_hold_s`) plans it (2026-12-09: he crept at a shuffle's 3 m/s until
                 // then, unsourced for this; partway-run note §3).
-                let (nxt, v) = stop_step(prev, r.direction * r.v, goal_s, r.vmax, tau, brake);
+                let v = r.direction * r.v;
+                let (nxt, v) = if r.shuffling {
+                    let run = runner_brake(self.inp.field);
+                    shuffle_step(prev, v, goal_s, (r.vmax, tau), brake, run)
+                } else {
+                    stop_step(prev, v, goal_s, r.vmax, tau, brake)
+                };
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
                     Some(b) if (nxt - goal_s).abs() > 1e-9 => {
@@ -11764,6 +11839,7 @@ impl<'a> Sim<'a> {
             // 1000003052 play 31, 2026-12-06: 0.85 µm short of second at 4.9 m/s).
             let nxt = if !stopping && dir > 0.0 && nxt < goal_s && goal_s - nxt < 1e-6 { goal_s } else { nxt };
             let mdir = (nxt - prev).signum();
+            r.shuffling &= stays_in_shuffle(r.direction * r.v, stop_speed);
             if mdir != 0.0 {
                 r.direction = mdir;
             }
@@ -11965,9 +12041,17 @@ impl<'a> Sim<'a> {
         }
         let r = &self.r[k];
         let toward = -(r.direction * r.v);
-        let (rem, v, glide, touched) = dive_tick(r.s - bs, toward, r.dive.map(|d| d.v), r.vmax, r.tau, runner_brake(self.inp.field));
+        let (rem, v, glide, touched) = dive_tick(
+            r.s - bs,
+            toward,
+            r.dive.map(|d| d.v),
+            r.vmax,
+            r.tau,
+            self.stop_rate(k),
+        );
         let (now, prev) = (self.t, r.s);
         let r = &mut self.r[k];
+        r.shuffling &= stays_in_shuffle(-toward, -v);
         if r.v == 0.0 && v != 0.0 {
             r.moving_since = now;
         }
@@ -12082,7 +12166,7 @@ impl<'a> Sim<'a> {
         let Some(fd) = self.f.iter().find(|f| f.id == catcher) else { return };
         let at = fd.pos;
         let ball = t_catch + TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(b).x - at.x, base_pos(b).y - at.y), self.cut_seen(None, at, b));
-        let mine = self.t + run_time_to_stop(r.s - bs, -(r.direction * r.v), r.vmax, r.tau, runner_brake(self.inp.field));
+        let mine = self.t + self.time_back(k, b);
         if ball - mine < DIVE_CLOSE_S {
             self.r[k].dive_to = Some(b);
         }
@@ -13348,6 +13432,7 @@ impl<'a> Sim<'a> {
             r.hold_s = None;
             r.reading_contact = true;
             r.went_on_pitch = on == bb_agents::running::OnThePitch::Go;
+            r.shuffling = !r.went_on_pitch;
             if self.inp.record {
                 let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, r.tau, contact);
                 // The live play records him from contact on.
@@ -13563,6 +13648,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             retouch: false,
             waiting: false,
             reading_contact: false,
+            shuffling: false,
             went_on_pitch: false,
             hold_s: if x.base == 0 { None } else { Some(lead_s(x.base)) },
             hold_from: None,
@@ -14053,6 +14139,7 @@ mod tests {
     mod doubled_off_tests;
     mod fielding_tests;
     mod keep_after_tests;
+    mod shuffle_stop_tests;
     use super::*;
 
     thread_local! {
@@ -16668,6 +16755,8 @@ mod tests {
             sim.r[1].s = 2.0 * BASE_L + 4.0;
             sim.r[1].direction = 1.0;
             sim.r[1].v = 6.0;
+            // At 6 m/s he is in a run, not in his shuffle.
+            sim.r[1].shuffling = false;
             sim.step_dive(1, 2);
             assert!(sim.r[1].dive.is_none());
             (hold, sim.r[1].v)
@@ -22617,7 +22706,7 @@ mod tests {
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
         sim.emit(Input::BaseLeft { t: sim.t, agent: R, base: 1 });
         sim.move_runners();
-        assert!((sim.r[1].v - (3.0 - 4.75 / 60.0)).abs() < 1e-9);
+        assert!((sim.r[1].v - (3.0 - 10.2 / 60.0)).abs() < 1e-9);
         let mut peak = sim.r[1].s;
         for tick in 1..210 {
             sim.t = 0.9 + f64::from(tick) / 60.0;
@@ -22634,13 +22723,21 @@ mod tests {
             Input::BaseTouched { agent: R, base: 1, t, holding_ball: false } if t > call => Some(t),
             _ => None,
         }).expect("legally retouched");
-        // The stopping distance from 3 m/s is about 0.95 m. Even an immediate
+        // The stopping distance out of a 3 m/s shuffle is about 0.44 m. Even an immediate
         // turn from a 6.3 m lead cannot beat the roughly 1.64 s appeal.
-        assert!((0.9..0.95).contains(&(peak - lead)), "braking drift {}", peak - lead);
+        assert!(
+            (0.4..0.45).contains(&(peak - lead)),
+            "braking drift {}",
+            peak - lead
+        );
         // Acceleration to about 6 m/s, braking, and the final slow step put the earliest return
-        // near 2.6 s after the catch (2.9 s from the 8.0 m lead before owner Q80: the 1.7 m less
-        // to run back at about 6 m/s is about 0.3 s).
-        assert!((2.4..2.8).contains(&(retouch - call)), "retouch after {}", retouch - call);
+        // near 2.3 s after the catch (2.6 s when he braked out of the shuffle as out of a run: he
+        // now stops 0.34 s sooner).
+        assert!(
+            (2.1..2.5).contains(&(retouch - call)),
+            "retouch after {}",
+            retouch - call
+        );
     }
 
     #[test]
@@ -24212,17 +24309,23 @@ mod tests {
         // Fourteen steps at 2 m/s precede the fifteenth tick, the signal reaction.
         assert!((sim.r[1].s - start - 14.0 * 2.0 / 60.0).abs() < 1e-9);
         let reaction_pos = sim.r[1].s;
+        let mut peak = reaction_pos;
         for _ in 0..30 {
             sim.t += DT;
             sim.move_runners();
+            peak = peak.max(sim.r[1].s);
         }
         let runner = &sim.r[1];
         assert!(runner.retouch && !runner.reading_contact);
         assert_eq!(runner.goal, 2);
-        // 2 m/s brakes to zero in 0.421 s after 0.421 m, to within one tick's
-        // integration error. At 0.5 s he has begun returning.
-        assert!(runner.direction < 0.0);
-        assert!((0.33..0.44).contains(&(runner.s - reaction_pos)));
+        // Out of the shuffle 2 m/s stops at 10.2 m/s² after 0.196 m, to within one tick's
+        // integration error. At 0.5 s he is on his way back.
+        assert!(runner.direction < 0.0 && runner.s < peak);
+        assert!(
+            (0.196 - 2.0 * DT..0.196 + 2.0 * DT).contains(&(peak - reaction_pos)),
+            "drifted {}",
+            peak - reaction_pos
+        );
     }
 
     // With two out a catch ends the inning: the runner on second runs on contact on a high

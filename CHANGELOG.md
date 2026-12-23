@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #633 · Runners on base react to line drives at infielders and get back to their base about as often as in the major leagues.
+- 2026-12-23 · #643 · Runners now glance back, straighten up and swing their arms as they take slightly different steps back toward the bag after a pitch.
 - 2026-12-23 · #632 · The ball shows red stitches and recorded spin, with a slow-motion close-up and clearer bounces on dirt and off walls.
 - 2026-12-23 · #635 · Runners lift their leading heel and reach with the opposite arm as they slide into second or third.
 - 2026-12-23 · #620 · A fielder who catches a line drive now runs to the bag or throws to double off a runner who is off his base, instead of walking the ball in.

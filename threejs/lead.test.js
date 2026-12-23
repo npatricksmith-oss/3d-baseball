@@ -40,14 +40,19 @@ const leads = games.flatMap(({ plays }) => plays).flatMap((play) => {
     while (set > actor.track[0][0] && speed(set) <= 0.05) set -= 0.02
     const last = actor.track.at(-1)[0]
     let farthest = 0
+    let peakAt = goes
     let fastest = 0
     for (let t = goes; t <= last; t += 0.05) {
-      farthest = Math.max(farthest, gone(t))
+      const distance = gone(t)
+      if (distance > farthest) {
+        farthest = distance
+        peakAt = t
+      }
       fastest = Math.max(fastest, speed(t))
     }
     return {
       play, actor, from, line, along, inward: forward(line - Math.PI / 2), arrives, goes, set, last,
-      gone, speed, farthest, fastest, held: goes - set,
+      gone, speed, farthest, peakAt, fastest, held: goes - set,
       stature: profile(actor).stature,
       pose: (t) => playerPose(play, actor, t, arrives, events, park.base),
       where: (t) => ' at ' + t.toFixed(2) + ' s, runner from ' + from + ', play ' + play.index + ' (' + play.summary + ')',
@@ -158,6 +163,50 @@ test('after a taken pitch he goes back without turning his back to the infield',
         assert.ok(right.clone().sub(left).dot(lead.along) > 0.12 * lead.stature, 'his feet come together or cross' + lead.where(t))
     }
   }
+})
+
+test('runners rise, look back and swing their arms on the way back from a secondary lead', (ctx) => {
+  const returns = some(leads.filter((l) =>
+    l.play.pitch.contact == null && l.fastest < 4.5 && l.gone(l.last) < l.farthest - 0.5),
+    'return after a take or a miss')
+  const paths = []
+  const postures = []
+  const range = (values) => Math.max(...values) - Math.min(...values)
+  for (const l of returns) {
+    const where = l.where(l.peakAt)
+    const frames = []
+    for (let t = l.peakAt; t < l.last; t += 1 / 30) frames.push(l.pose(t))
+    const low = l.pose(l.arrives)
+    const lean = (p) => p.neck.clone().sub(p.pelvis).setZ(0).length() / l.stature
+    const upright = Math.min(...frames.map(lean))
+    postures.push(upright)
+    assert.ok(lean(low) - upright > 0.06, 'he stays bent forward' + where)
+    assert.ok(Math.max(...frames.map(p => p.pelvis.z)) > low.pelvis.z + 0.03 * l.stature, 'he stays low' + where)
+    assert.ok(range(frames.map(p => wrap(p.head - low.head))) > 0.13, 'his head stays still' + where)
+    assert.ok(range(frames.map(p => wrap(p.chest - p.hips))) > 0.2, 'his waist stays rigid' + where)
+    // Compare hand travel relative to each shoulder so simply standing
+    // taller or turning the whole body cannot count as an arm swing.
+    const swing = frames.map(p => {
+      const [left, right] = p.arms.map(a => a.hand.clone().sub(a.shoulder).dot(forward(p.chest)))
+      return left - right
+    })
+    assert.ok(Math.min(...swing) < -0.07 && Math.max(...swing) > 0.07, 'his arms do not alternate' + where)
+    const mid = (l.peakAt + l.last) / 2
+    const pose = l.pose(mid)
+    // From first the recorded return is straight. Measure where he
+    // steps across that line, allowing the two shoes their usual stagger.
+    if (l.from === 1) {
+      const [left, right] = feet(pose)
+      const path = left.clone().lerp(right, 0.5).sub(pose.pelvis).dot(l.inward)
+      assert.ok(Math.abs(path) < 0.18, 'he strays too far from his route' + where)
+      paths.push(path)
+    }
+    assert.ok(Math.abs(l.pose(l.last).pelvis.z - low.pelvis.z) < 0.01, 'he never resets his stance' + where)
+    assert.deepEqual(l.pose(mid), pose, 'rewinding changes the step' + where)
+  }
+  assert.ok(Math.min(...postures) < 0.05 && Math.max(...postures) > 0.1, 'he always rises the same amount')
+  assert.ok(range(some(paths, 'return from first')) > 0.1, 'he always retraces the same steps')
+  ctx.diagnostic(returns.length + ' returns after takes and misses')
 })
 
 test('a runner turns up the line only after the ball is hit, then runs facing where he goes', () => {

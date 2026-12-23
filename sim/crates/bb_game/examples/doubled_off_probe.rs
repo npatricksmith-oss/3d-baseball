@@ -2,13 +2,18 @@
 //! comparison with Retrosheet 2024 (analysis/retrosheet/runners_on_bip.py, out_back on LD/AIR
 //! by infield/outfield). One line per runner on base with fewer than two out on a caught fair
 //! ball: `R seed play launch_deg ev_mps first_fielder hang_s start_base appeal(0/1)`.
-//! `-- [games] [set]` as `caught_probe`.
+//! `-- [games] [set]` as `caught_probe`. With a third argument (`why`), each line goes on with
+//! what the runner did: ` off_at_contact mps_at_contact first_look_score off_at_catch
+//! mps_at_catch back_s went_s` (m, m/s and s; `back_s`: from the catch until he is on his base
+//! again, NaN if he never was; `went_s`: from contact until he first moved back, NaN likewise).
+use bb_game::live::runner_trace::{capture, take_catch_looks};
 use bb_rules::{Event, Input, OutKind};
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let games: u64 = a.first().and_then(|s| s.parse().ok()).unwrap_or(300);
     let set: u64 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let why = a.get(2).is_some();
     let threads = 4usize;
     let seeds: Vec<u64> = (0..games).map(|i| set * 1_000_003 + i).collect();
     let hs: Vec<_> = seeds
@@ -23,7 +28,16 @@ fn main() {
                     loop {
                         let bases = g.st.bases;
                         let outs = g.st.outs;
-                        let Some(step) = g.step_pitch() else { break };
+                        let (step, ticks, looks) = if why {
+                            let ((step, looks), ticks) = capture(|| {
+                                let step = g.step_pitch();
+                                (step, take_catch_looks())
+                            });
+                            (step, ticks, looks)
+                        } else {
+                            (g.step_pitch(), Vec::new(), Vec::new())
+                        };
+                        let Some(step) = step else { break };
                         let Some((ev, launch, _)) = step.record.batted else { continue };
                         if outs >= 2 || !step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true })) {
                             continue;
@@ -36,7 +50,18 @@ fn main() {
                         for s in 1..=3u8 {
                             let Some(id) = bases[s as usize - 1] else { continue };
                             let app = step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, kind: OutKind::Appeal, .. } if *runner == id));
-                            lines.push(format!("R {seed} {} {:.1} {:.1} {first} {:.2} {s} {}", step.play, launch.to_degrees(), ev, ts - t0, u8::from(app)));
+                            let mut line = format!("R {seed} {} {:.1} {:.1} {first} {:.2} {s} {}", step.play, launch.to_degrees(), ev, ts - t0, u8::from(app));
+                            if why {
+                                let bag = f64::from(s) * 27.432;
+                                let his: Vec<_> = ticks.iter().filter(|x| x.runner == id).collect();
+                                let at = |t: f64| his.iter().rfind(|x| x.t <= t + 1e-6).or(his.first()).map_or((f64::NAN, f64::NAN), |x| (x.s - bag, x.signed_mps));
+                                let score = looks.iter().find(|x| x.runner == id && x.look == 0).map_or(f64::NAN, |x| x.score);
+                                let back = his.iter().find(|x| x.t >= ts && (x.s - bag).abs() < 0.05).map_or(f64::NAN, |x| x.t - ts);
+                                let went = his.iter().find(|x| x.signed_mps < 0.0).map_or(f64::NAN, |x| x.t - t0);
+                                let (c, k) = (at(t0), at(ts));
+                                line += &format!(" {:.2} {:.2} {score:.2} {:.2} {:.2} {back:.2} {went:.2}", c.0, c.1, k.0, k.1);
+                            }
+                            lines.push(line);
                         }
                     }
                 }

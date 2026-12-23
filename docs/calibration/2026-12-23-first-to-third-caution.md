@@ -52,6 +52,9 @@ games that play out differently, so the last column is rough.
 to the MLB rate (31.7% in 2024, [decision-model note §1.1](2026-11-15-runner-decision-model.md)),
 but by the wrong road, as the next section says.
 
+**Checked again with #633** (runners plant and get back on a line drive), 600 games:
+first to third 24.4% at 1.0 and 27.3% at 0.5, runs 3.16 → 3.20 [3.43 → 3.43].
+
 ## What is open
 
 **Runners who go are thrown out too often.** Of those who go, about 10% are out, at 1.0
