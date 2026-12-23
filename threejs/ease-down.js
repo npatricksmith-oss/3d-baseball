@@ -260,7 +260,8 @@ export function easeDown(play, park, nextPlay) {
     const velocity = lastVelocity(track)
     const speed = velocity.length()
     let knots
-    const slide = slides?.find((s) => s.runner === id)
+    // One he has got up from again no longer counts.
+    const slide = slides?.find((s) => s.runner === id && !(s.up < last))
     if (slide) {
       if (Math.abs(slide.end - last) > 0.05) continue
       knots = slideIn(track, velocity, slide.base > 3 ? new V() : bags[slide.base - 1])
