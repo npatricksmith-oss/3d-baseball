@@ -65,6 +65,20 @@ const OLD_IF_REACTION_S: f64 = 0.25;
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    static OLD_LEADS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Replays in this scope have the runner on first about where he was at contact before
+/// 2026-12-23 (docs/calibration/2026-12-23-runner-leads.md): the same shuffle, 0.22 s later.
+struct OldLeads;
+fn old_leads() -> OldLeads {
+    OLD_LEADS.with(|c| c.set(true));
+    OldLeads
+}
+impl Drop for OldLeads {
+    fn drop(&mut self) {
+        OLD_LEADS.with(|c| c.set(false));
+    }
 }
 
 /// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`]).
@@ -133,6 +147,10 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     runners.extend(st.bases.iter().enumerate().filter_map(|(i, id)| id.map(|id| RunnerIn { id, base: i as u8 + 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S })));
     let env = FlightEnv::default_env();
     let field = Field::default();
+    let mut runner_start = bb_game::live::RunnerStartParams::default();
+    if OLD_LEADS.with(|c| c.get()) {
+        runner_start.shuffle.jump_s += 0.22;
+    }
     let inp = LiveInput {
         env: &env,
         field: &field,
@@ -149,7 +167,7 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         seed,
         play: v["play"].as_u64().unwrap() as u32,
         record: true,
-        runner_start: Default::default(),
+        runner_start,
         tag_up: Default::default(), advance: Default::default(), of_home: Some(old_of_spots()),
     };
     let (out, choices) = capture(|| simulate_live(&inp, &mut st));
@@ -445,9 +463,12 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 /// the second baseman would get there as from a standing start. From the man's visible motion
 /// (agent-models §5.5, the receiver's estimate) he takes the lead runner, the force at second
 /// with time to spare (the note's counterfactual: 0.43 s). No double play: the second baseman
-/// takes the bag moving away from first.
+/// takes the bag moving away from first. With the tracked leads (2026-12-23) the runner is
+/// 0.7 m nearer second and the force there is a near tie, so the play keeps the old lead: it
+/// tests the shortstop's estimate of his second baseman.
 #[test]
 fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
+    let _leads = old_leads();
     let (out, choices, _) = replay(include_str!("fixtures/a4/51001-66.json"));
     assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
     let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
