@@ -35,4 +35,6 @@ The review of PR #620 found a fourth fault. The holder judged an appeal throw ov
 
 ## Open
 
+*Fixed on 2026-12-23: the runner now stops out of his shuffle as quickly as men measured doing it, and the total is 14% ([note](2026-12-23-stop-out-of-the-shuffle.md)).*
+
 **Runners are now doubled off too often.** The total is about one and a half times the major-league rate. Pitchers (runner on first, 89% against 57%) and shortstops (runner on second) were already well above it before this change, so the likely cause is on the runner's side: how far off he is at the catch and how soon he gets back. In the traced plays he was 5-7 m off and needed about 1.9 s. This was not studied here. The fielders' mistakes had hidden part of it.
