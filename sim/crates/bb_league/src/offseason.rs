@@ -46,11 +46,11 @@ use crate::attr::ATTR_COUNT;
 use crate::bootstrap::{Person, role_quota, typical_farm_rank};
 use crate::codec::{Dec, DecodeError};
 use crate::develop::{DevConfig, develop, public_projection, scheduled};
-use crate::farm::{Farm, farm_lineups};
+use crate::farm::{Farm, farm_lineups_seen};
 use crate::generate::{GenConfig, generate};
 use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
 use crate::scout::{Exposure, FogConfig, Lens, PUBLIC, View};
-use crate::lineup::{auto_active, auto_lineup_of};
+use crate::lineup::{auto_active_seen, auto_lineup_seen};
 use crate::money::{Books, ClubView, Contract, Market, Money, MoneyConfig};
 use crate::names::NameSet;
 use crate::player::{Enc, PlayerId, TeamId};
@@ -838,16 +838,47 @@ impl League {
         self.season += 1;
         let n = self.teams.len() as u16;
         self.schedule = if n == 30 && self.games_each == 162 { full_season(&self.teams, &self.seeds, self.season)? } else { small_season(n, self.games_each, &self.seeds, self.season)? };
-        self.lineups = self.clubs.iter().enumerate().map(|(t, c)| auto_lineup_of(&self.people, c, &model).ok_or(OffError::NoLineup { club: t as TeamId, farm: false })).collect::<Result<_, _>>()?;
-        self.active = self.clubs.iter().zip(&self.lineups).map(|(c, l)| auto_active(&self.people, c, l, &model, self.season)).collect();
+        let (lineups, active, farm_sides) = {
+            let lens = Lens::new(
+                &self.people,
+                &self.clubs,
+                self.exposure.clone(),
+                self.seeds.stream(),
+                self.fog,
+                self.season,
+            );
+            let lineups: Vec<_> = self
+                .clubs
+                .iter()
+                .enumerate()
+                .map(|(t, c)| {
+                    auto_lineup_seen(&lens, t as TeamId, c, &model).ok_or(OffError::NoLineup {
+                        club: t as TeamId,
+                        farm: false,
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            let active: Vec<Vec<PlayerId>> = self
+                .clubs
+                .iter()
+                .zip(&lineups)
+                .enumerate()
+                .map(|(t, (c, l))| auto_active_seen(&lens, t as TeamId, c, l, &model, self.season))
+                .collect();
+            let farm_sides = farm_lineups_seen(&lens, &self.clubs, &active, &model)
+                .map_err(|club| OffError::NoLineup { club, farm: true })?;
+            (lineups, active, farm_sides)
+        };
+        self.lineups = lineups;
+        self.active = active;
         // Both levels of every club have their shape (§3.1 items 1 and 2).
         if let Some(club) = (0..self.clubs.len()).find(|t| !self.levels_whole(*t as TeamId)) {
             return Err(OffError::Levels { club: club as TeamId });
         }
-        let farm_sides = farm_lineups(&self.people, &self.clubs, &self.active, &model).map_err(|club| OffError::NoLineup { club, farm: true })?;
         self.farm = Farm::new(&self.seeds, self.season, self.schedule.days, farm_sides)?;
-        // Read last year's splits before the closed books discard them.
-        self.rank_with_splits(0..self.clubs.len(), &model);
+        // Read last year's splits before the closed books discard them; `self.exposure` already
+        // includes the finished season's playing time.
+        self.rank_with_splits_for(0..self.clubs.len(), &model, false);
         self.book.close_season(self.season - 1);
         self.return_day.clear();
         self.pool_since.clear();
@@ -906,9 +937,27 @@ mod tests {
         let mut books: Option<Books> = None;
         let mut pay_rows = Vec::new();
         for season in 1..=50 {
-            let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(&people, c, &model).unwrap()).collect();
-            let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(&people, c, l, &model, season)).collect();
-            let farm = crate::farm::farm_lineups(&people, &clubs, &active, &model).unwrap();
+            let pre_exposure = if exposure.is_empty() {
+                crate::scout::startup_exposure(&people, &[], season)
+            } else {
+                exposure.clone()
+            };
+            let (lineups, active, farm) = {
+                let lens = Lens::new(&people, &clubs, pre_exposure, seeds.stream(), fog, season);
+                let lineups: Vec<_> = clubs
+                    .iter()
+                    .enumerate()
+                    .map(|(t, c)| auto_lineup_seen(&lens, t as TeamId, c, &model).unwrap())
+                    .collect();
+                let active: Vec<Vec<PlayerId>> = clubs
+                    .iter()
+                    .zip(&lineups)
+                    .enumerate()
+                    .map(|(t, (c, l))| auto_active_seen(&lens, t as TeamId, c, l, &model, season))
+                    .collect();
+                let farm = farm_lineups_seen(&lens, &clubs, &active, &model).unwrap();
+                (lineups, active, farm)
+            };
             let regulars: std::collections::BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.order).collect();
             let pitchers: std::collections::BTreeSet<PlayerId> = people.values().filter(|p| p.player.role.is_pitcher()).map(|p| p.player.id).collect();
             for (f, a) in farm.iter().zip(&active) {
@@ -949,9 +998,23 @@ mod tests {
             pay_rows.push((season + 1, pay[0], pay[15], pay[29], dead, rep.resigned.len(), rep.released.len(), rep.fa_signed.len(), rep.signed.len(), rep.cut.len(), free_agents.len()));
             for (t, club) in clubs.iter().enumerate() {
                 assert_eq!(club.len(), 46, "season {season}, club {t}");
-                let pitchers = club.iter().filter(|id| people[*id].player.role.is_pitcher()).count();
-                assert!((21..=25).contains(&pitchers), "season {season}, club {t}: {pitchers} pitchers");
-                assert!(auto_lineup_of(&people, club, &model).is_some());
+                let pitchers = club
+                    .iter()
+                    .filter(|id| people[*id].player.role.is_pitcher())
+                    .count();
+                assert!(
+                    (21..=25).contains(&pitchers),
+                    "season {season}, club {t}: {pitchers} pitchers"
+                );
+                let lens = Lens::new(
+                    &people,
+                    &clubs,
+                    exposure.clone(),
+                    seeds.stream(),
+                    fog,
+                    season + 1,
+                );
+                assert!(auto_lineup_seen(&lens, t as TeamId, club, &model).is_some());
             }
             // Everyone alive is on a club or in the pool, once.
             let mut seen: Vec<PlayerId> = clubs.iter().flatten().chain(&free_agents).copied().collect();
@@ -1103,7 +1166,17 @@ mod tests {
             assert!(l.books.payroll(c as TeamId, club, 2) <= l.money.cap);
         }
         assert_eq!(l.books.contracts.len(), 4 * 46);
-        assert!(rep.drafted.iter().all(|(_, id)| !l.people.contains_key(id) || !l.clubs.iter().flatten().any(|x| x == id) || l.books.contracts[id].rookie));
+        // A drafted player is on his rookie deal, unless his club cut him and another took him
+        // from the pool at his last ask.
+        for (_, id) in &rep.drafted {
+            let on_a_club = l.clubs.iter().flatten().any(|x| x == id);
+            let cut = rep.cut.iter().any(|(_, x)| x == id);
+            let pooled = cut && rep.signed.iter().any(|(_, x)| x == id);
+            assert!(
+                !on_a_club || pooled || l.books.contracts[id].rookie,
+                "drafted player {id}"
+            );
+        }
         assert!(!rep.resigned.is_empty() && l.free_agents.iter().all(|id| l.books.asks.contains_key(id)));
         l.play_out(4).unwrap();
         assert!(l.season_over());
@@ -1125,8 +1198,18 @@ mod tests {
         let (mut fa, mut next) = (s.free_agents, s.next_player_id);
         let (money, gm_cfg) = (MoneyConfig::default(), GmConfig::default());
         let whole = |people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], season: i32| {
-            let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(people, c, &model).expect("a whole club has a lineup")).collect();
-            let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(people, c, l, &model, season)).collect();
+            let lineups: Vec<_> = clubs
+                .iter()
+                .map(|c| {
+                    crate::lineup::auto_lineup_of(people, c, &model)
+                        .expect("a whole club has a lineup")
+                })
+                .collect();
+            let active: Vec<Vec<PlayerId>> = clubs
+                .iter()
+                .zip(&lineups)
+                .map(|(c, l)| crate::lineup::auto_active(people, c, l, &model, season))
+                .collect();
             for (t, (club, a)) in clubs.iter().zip(&active).enumerate() {
                 let pitchers = |ids: &[PlayerId]| ids.iter().filter(|id| people[*id].player.role.is_pitcher()).count();
                 assert_eq!(club.len(), cfg.club_size, "season {season}, club {t}");
@@ -1189,10 +1272,31 @@ mod tests {
             let (mut fa, mut next) = (s.free_agents, s.next_player_id);
             let order: Vec<TeamId> = (0..teams).rev().collect();
             let (money, gm_cfg) = (MoneyConfig::default(), GmConfig::default());
-            let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(&people, c, &model).unwrap()).collect();
-            let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(&people, c, l, &model, 1)).collect();
-            let mut books = crate::money::startup_books(&seeds, &Lens::truth(&people, 1), &clubs, &active, 1, &model, &money);
-            let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
+            let lineups: Vec<_> = clubs
+                .iter()
+                .map(|c| crate::lineup::auto_lineup_of(&people, c, &model).unwrap())
+                .collect();
+            let active: Vec<Vec<PlayerId>> = clubs
+                .iter()
+                .zip(&lineups)
+                .map(|(c, l)| crate::lineup::auto_active(&people, c, l, &model, 1))
+                .collect();
+            let mut books = crate::money::startup_books(
+                &seeds,
+                &Lens::truth(&people, 1),
+                &clubs,
+                &active,
+                1,
+                &model,
+                &money,
+            );
+            let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams)
+                .into_iter()
+                .map(|personality| Gm {
+                    personality,
+                    mode: crate::gm::Mode::Balanced,
+                })
+                .collect();
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
             let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
             let mut front = Front { offices: &BTreeMap::new(), books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
@@ -1225,20 +1329,43 @@ mod tests {
     fn a_midseason_cut_does_not_retire_that_winter() {
         let mut l = League::new(3, 2, 3).unwrap();
         assert!(l.play_day(1).unwrap());
-        let o = crate::trade::Offer { a: 1, b: 0, a_gives: vec![712, 664], b_gives: vec![681] };
-        let rec = l.trade(&o).expect("the trade is legal");
-        assert!(rec.cut.iter().any(|(_, id)| *id == 664), "the repro changed: {:?}", rec.cut);
-        assert!(l.free_agents.contains(&664) && l.pool_since.contains_key(&664));
+        let cheapest_hitters = |club: usize, n: usize| {
+            let mut v: Vec<PlayerId> = l.clubs[club]
+                .iter()
+                .copied()
+                .filter(|id| !l.people[id].player.role.is_pitcher())
+                .collect();
+            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
+            v.truncate(n);
+            v
+        };
+        let o = crate::trade::Offer {
+            a: 1,
+            b: 0,
+            a_gives: cheapest_hitters(1, 2),
+            b_gives: cheapest_hitters(0, 1),
+        };
+        let rec = l.trade(&o).expect("a legal two-for-one trade");
+        let cut = rec
+            .cut
+            .iter()
+            .find(|(t, _)| *t == 0)
+            .map(|&(_, id)| id)
+            .expect("receiving club cuts a player");
+        assert!(l.free_agents.contains(&cut) && l.pool_since.contains_key(&cut));
         l.play_out(1).unwrap();
         let rep = l.offseason(&OffConfig::default()).unwrap();
-        assert!(!rep.retired_unsigned.contains(&664), "player 664 retired after four plate appearances");
-        assert!(l.people.contains_key(&664));
+        assert!(
+            !rep.retired_unsigned.contains(&cut),
+            "player {cut} retired after a midseason cut"
+        );
+        assert!(l.people.contains_key(&cut));
         assert!(l.pool_since.is_empty());
         // One who stays unsigned through the next whole season does retire.
-        if l.free_agents.contains(&664) {
+        if l.free_agents.contains(&cut) {
             l.play_out(1).unwrap();
             let rep = l.offseason(&OffConfig::default()).unwrap();
-            assert!(rep.retired_unsigned.contains(&664));
+            assert!(rep.retired_unsigned.contains(&cut));
         }
     }
 }

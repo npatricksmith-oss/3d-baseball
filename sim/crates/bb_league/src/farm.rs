@@ -19,10 +19,11 @@
 //! one game of the season at either level and the two levels' game seeds differ.
 
 use crate::bootstrap::Person;
-use crate::lineup::{ACTIVE, Lineup, auto_lineup_of};
+use crate::lineup::{ACTIVE, Lineup, auto_lineup_seen};
 use crate::player::{PlayerId, TeamId};
 pub use crate::schedule::is_farm;
 use crate::schedule::{FARM_N, FARM_N_MAX, Schedule, ScheduleError, ScheduledGame, Series, game_id};
+use crate::scout::Lens;
 use crate::season::{ClubRecord, GameRecord, League, Stats};
 use crate::stream::{Seeds, rng, shuffle};
 use crate::value::ValueModel;
@@ -218,19 +219,37 @@ pub struct Farm {
     pub stats: Stats,
 }
 
-/// Each farm club's automatic lineup: the club's players who are not on its active roster.
+/// Each farm club's automatic lineup as its parent club's scouts see its players. With the
+/// fog off this matches [`farm_lineups`] identically.
 /// `Err`: this club's farm cannot field a side and a rotation (a farm club has at least eight
 /// hitters and eight pitchers, league-spec §3.1 item 2).
-pub fn farm_lineups(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Result<Vec<Lineup>, TeamId> {
+pub fn farm_lineups_seen(
+    lens: &Lens,
+    clubs: &[Vec<PlayerId>],
+    active: &[Vec<PlayerId>],
+    model: &ValueModel,
+) -> Result<Vec<Lineup>, TeamId> {
     clubs
         .iter()
         .zip(active)
         .enumerate()
         .map(|(t, (club, on))| {
             let farm: Vec<PlayerId> = club.iter().copied().filter(|id| !on.contains(id)).collect();
-            auto_lineup_of(people, &farm, model).ok_or(t as TeamId)
+            auto_lineup_seen(lens, t as TeamId, &farm, model).ok_or(t as TeamId)
         })
         .collect()
+}
+
+/// Each farm club's automatic lineup from its players' truth (tests and labs).
+/// `Err`: this club's farm cannot field a side and a rotation (a farm club has at least eight
+/// hitters and eight pitchers, league-spec §3.1 item 2).
+pub fn farm_lineups(
+    people: &BTreeMap<PlayerId, Person>,
+    clubs: &[Vec<PlayerId>],
+    active: &[Vec<PlayerId>],
+    model: &ValueModel,
+) -> Result<Vec<Lineup>, TeamId> {
+    farm_lineups_seen(&Lens::truth(people, 0), clubs, active, model)
 }
 
 impl Farm {
@@ -323,7 +342,16 @@ impl League {
             return Err(MoveError::FarmShape);
         }
         let model = ValueModel::first();
-        let (Some(big), Some(small)) = (auto_lineup_of(&self.people, &active, &model), auto_lineup_of(&self.people, &farm, &model)) else { return Err(MoveError::ActiveShape) };
+        let (big, small) = {
+            let lens = self.lens();
+            let Some(big) = auto_lineup_seen(&lens, club, &active, &model) else {
+                return Err(MoveError::ActiveShape);
+            };
+            let Some(small) = auto_lineup_seen(&lens, club, &farm, &model) else {
+                return Err(MoveError::ActiveShape);
+            };
+            (big, small)
+        };
         self.lineups[c] = big;
         self.farm.lineups[c] = small;
         self.rank_with_splits(std::iter::once(c), &model);

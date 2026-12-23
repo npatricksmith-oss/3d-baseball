@@ -373,7 +373,7 @@ async function start(initial = null) {
   }
   function readBanner() {
     breakBanner = sideChange &&
-      bannerFor(data.plays, Number(list.value), gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'])
+      bannerFor(data.plays, Number(list.value), gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
   }
   function select() {
     card.hide()

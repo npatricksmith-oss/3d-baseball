@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FIRST_PITCH_MIN, HALF_GAP_S, PITCH_GAP_S, bannerFor, dueUp, elapsedGameTime, timeOfDay } from './change-banner.js'
+import { FIRST_PITCH_MIN, HALF_GAP_S, PITCH_GAP_S, average, bannerFor, dueUp, elapsedGameTime, timeOfDay } from './change-banner.js'
 import { wholeGame } from './replay-fixtures.js'
 import { isSideChange } from './side-change.js'
 
@@ -45,7 +45,7 @@ test('a live game, which has only the next pitch, still lists three hitters', ()
     assert.equal(hitters.length, 3)
     assert.equal(hitters[0].name, plays[i + 1].pitch.batter)
     hitters.forEach((h, k) => assert.equal(h.order, ((hitters[0].order - 1 + k) % 9) + 1))
-    assert.deepEqual(hitters.slice(1), plays[i].pitch.dueUp.slice(1))
+    assert.deepEqual(hitters.slice(1).map((h) => h.name), plays[i].pitch.dueUp.slice(1).map((h) => h.name))
     // The hitter who is up may be a pinch hitter. His own name goes in place of the scheduled one.
     const pinch = { ...plays[i + 1], pitch: { ...plays[i + 1].pitch, batter: 'Pinch Hitter' } }
     const names = dueUp([...plays.slice(0, i + 1), pinch], i).hitters.map((h) => h.name)
@@ -58,6 +58,41 @@ test('a recording from before the batting order was kept lists the hitters it kn
   const old = plays.slice(0, i + 2)
   old[i] = { ...old[i], pitch: { ...old[i].pitch, dueUp: undefined } }
   assert.deepEqual(dueUp(old, i).hitters.map((h) => h.name), [plays[i + 1].pitch.batter])
+})
+
+test('each hitter due up has his own season average and his hits and at-bats today', () => {
+  assert.equal(average([0, 4]), '.000')
+  assert.equal(average([25, 88]), '.284')
+  assert.equal(average([3, 3]), '1.000')
+  assert.equal(average([0, 0]), '')
+  assert.equal(average(undefined), '')
+  let lines = 0, followed = 0
+  for (const i of breaks) {
+    const scheduled = plays[i].pitch.dueUp
+    // Give every man a different season, so that a mix-up shows.
+    const batting = Object.fromEntries(scheduled.map((h, k) => [h.playerId, [20 + k, 100]]))
+    const { hitters } = dueUp(plays.slice(0, i + 2), i, 3, batting)
+    for (const h of hitters) {
+      const k = scheduled.findIndex((s) => s.order === h.order && s.name === h.name)
+      // This exhibition's plays leave out the id of the man who is up, so he has no season to find.
+      assert.equal(h.average, h.playerId == null ? '' : `.${20 + k}0`)
+      assert.equal(h.today, scheduled[k]?.today?.join('-') ?? '')
+      lines += Boolean(h.today)
+    }
+    // An exhibition has no season. Read from the pitches that follow, every man who is still in
+    // his place in the order has the figures the simulator gave him, and nobody else has any.
+    for (const h of dueUp(plays, i).hitters) {
+      const same = scheduled.find((s) => s.order === h.order && s.name === h.name)
+      assert.equal(h.average, '')
+      assert.equal(h.today, same?.today?.join('-') ?? '')
+      followed += Boolean(h.today)
+    }
+    // A pinch hitter does not take over the figures of the man he bats for.
+    const actors = plays[i + 1].actors.map((a) => a.id === plays[i + 1].batter && !a.fielding ? { ...a, playerId: -1 } : a)
+    const pinch = dueUp([...plays.slice(0, i + 1), { ...plays[i + 1], actors }], i, 3, { ...batting, '-1': [1, 4] }).hitters[0]
+    assert.deepEqual([pinch.average, pinch.today], ['.250', ''])
+  }
+  assert.ok(lines > 0 && followed > lines / 2, `${lines} and ${followed} hitters due up had batted before`)
 })
 
 test('the time of day counts the plays and the gaps between them, and only from the first pitch', () => {

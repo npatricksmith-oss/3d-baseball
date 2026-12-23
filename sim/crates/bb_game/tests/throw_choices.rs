@@ -257,30 +257,38 @@ fn seed_17_play_203_does_not_run_at_third_for_a_runner_who_is_not_moving_toward_
     }
 }
 
+/// Agent-models §5.7, from the owner's saved play (seed 65147 play 10): a ball on the ground
+/// went through the right side, the centre and right fielders each read it as the other's and
+/// both stayed. Level grounders at that ball's speed, from the middle to the first-base line:
+/// every one that no infielder gets is cut off by an outfielder in front of the warning track.
 #[test]
-fn seed_65147_play_10_an_outfielder_takes_a_grounder_through_the_hole_both_left_to_the_other() {
-    // Agent-models §5.7, the owner's saved play (seed 65147 play 10): a chopper off the plate
-    // goes through the right side. The centre and right fielders each read it as the other's
-    // and both stayed; the right fielder now cuts it off in front of the warning track.
-    // (Frozen 2026-11-20 from `4f18c47`, where the game still reached this ball: it was a
-    // whole-game replay in live.rs, and the catch-throw review fixes changed earlier plays.)
-    // (Turned 1° toward first since 2026-12-01: with the jump at contact leaning on the bat's
-    // evidence alone (Q84) the second baseman no longer leans toward second at contact, and
-    // gets to the ball as played 46 m out, a play a real second baseman makes. 1° toward first
-    // it goes between him and the first baseman, who takes it at 1.5°.)
-    // (Struck level, was 22° down, since the measured ground bounce, physics-spec §9.2,
-    // 2026-12-02: the chopper off the plate now dies on the infield.)
-    // (3° toward first since 2026-12-22, #158: the second baseman now keeps after the ball at 1°
-    // and gets it.)
-    let text = &steered(&turned(include_str!("fixtures/a4/65147-10.json"), 3.0, None), 0.0);
-    let (out, _, _) = replay(text);
-    let contact = serde_json::from_str::<Value>(text).unwrap()["t_contact"].as_f64().unwrap();
-    let (t, who, x, y) = out.facts.iter().find_map(|f| match f {
-        Input::GloveSecured { t, fielder, x, y } => Some((*t, *fielder, *x, *y)),
-        _ => None,
-    }).expect("someone fields it");
-    assert_eq!(who & 0x7F, 9, "fielder {who} secured it first at ({x:.1}, {y:.1})");
-    assert!(x.hypot(y) < 100.0 && t - contact < 6.0, "fielded at ({x:.1}, {y:.1}), {t:.2} s");
+fn an_outfielder_takes_every_grounder_through_the_right_side() {
+    let struck = steered(include_str!("fixtures/a4/65147-10.json"), 0.0);
+    let contact = serde_json::from_str::<Value>(&struck).unwrap()["t_contact"]
+        .as_f64()
+        .unwrap();
+    let mut through = 0;
+    for half in 0..=20 {
+        let turn = f64::from(half) / 2.0;
+        let (out, _, _) = replay(&turned(&struck, turn, None));
+        let (t, who, x, y) = out
+            .facts
+            .iter()
+            .find_map(|f| match f {
+                Input::GloveSecured { t, fielder, x, y } => Some((*t, *fielder & 0x7F, *x, *y)),
+                _ => None,
+            })
+            .expect("someone fields it");
+        if who < 7 {
+            continue;
+        }
+        through += 1;
+        assert!(
+            x.hypot(y) < 100.0 && t - contact < 6.0,
+            "turn {turn}: fielder {who} at ({x:.1}, {y:.1}), {t:.2} s"
+        );
+    }
+    assert!(through > 0, "no grounder got through the right side");
 }
 
 #[test]
@@ -579,21 +587,45 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
     assert!(p.y.hypot(p.x) > ticks[0].pos[out_man].y.hypot(ticks[0].pos[out_man].x), "he went out: from {:?} to {p:?}", ticks[0].pos[out_man]);
 }
 
-/// Seed 51001 play 102, the owner's saved play (calibration note 2026-11-20-saved-plays-51001
-/// §3; frozen from main `904c1ea`, a left-handed batter): none out, bases empty, a 98 mph
-/// grounder up the middle on the second baseman's side, out of his reach, fielded by the centre
-/// fielder at 88 m. On main the first call gave second to the shortstop and the second baseman
-/// nothing, so he stood for 0.75 s; then the deep-ball rule sent the shortstop out toward third
-/// and second fell back to the second baseman. Now (agent-models §5.7, a ground ball through
-/// the infield) the second baseman goes out as the cutoff for second at the first call and the
-/// shortstop covers second.
+/// From the owner's saved play 102 of seed 51001 (calibration note 2026-11-20-saved-plays-51001
+/// §3; a left-handed batter): none out, bases empty, a hard grounder on the second baseman's
+/// side that nobody in the infield can get. On main `904c1ea` the first call gave second to the
+/// shortstop and the second baseman nothing, so he stood for 0.75 s; then the deep-ball rule
+/// sent the shortstop out toward third and second fell back to the second baseman. Now
+/// (agent-models §5.7, a ground ball through the infield) the second baseman goes out as the
+/// cutoff for second at the first call and the shortstop covers second. Checked on every such
+/// grounder of three speeds that passes second plainly on his side (5 m or more), with no
+/// infielder going for it and an outfielder fielding it in front of him.
 #[test]
-fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortstop_covers() {
+fn clean_grounders_through_the_right_side_send_the_second_baseman_out() {
     let _old_if = old_if_start();
-    // (Turned 1° toward third since 2026-12-22, #158: as struck he now goes after it himself
-    // before he goes out, and this is the ball that nobody has a chance at.)
-    let struck = harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER);
-    check_ground_single_jobs(&turned(&struck, -1.0, None), 3, 5, 8);
+    const SECOND_M: f64 = 38.795;
+    let mut clean = 0;
+    for pace in [1.05, 1.10, 1.15] {
+        let contact = harder(include_str!("fixtures/a4/51001-102.json"), pace);
+        for quarter in -12..=12 {
+            let text = turned(&contact, f64::from(quarter) / 4.0, None);
+            let (ticks, _, by, out) = loose_jobs(&text);
+            let side = out
+                .facts
+                .iter()
+                .find_map(|f| match *f {
+                    Input::GloveSecured { x, y, .. } => Some(x / x.hypot(y) * SECOND_M),
+                    _ => None,
+                })
+                .unwrap();
+            let chased = ticks.iter().any(|k| k.job[..6].contains(&1));
+            if by < 7 || !fielded_in_front(&out) || chased || side < 5.0 {
+                continue;
+            }
+            check_ground_single_jobs(&text, 3, 5, by);
+            clean += 1;
+        }
+    }
+    assert!(
+        clean > 0,
+        "no clean ground single through the second baseman's side"
+    );
 }
 
 /// Play 102 struck this much harder since the air's drag began to act on a ball on the ground
@@ -1500,15 +1532,16 @@ fn double_cut_passed(text: &str) {
 }
 
 /// The double cut in real games (agent-models §5.7; owner Q35 (c): "the third baseman stays at
-/// third, the other middle infielder covers second"). Seeds 0–9 (0–7 until 2026-12-05, when
-/// fewer dropped throws left seven double cuts there), every play: at every tick at
+/// third, the other middle infielder covers second"). Seeds 0–13 (0–7 until 2026-12-05, when
+/// fewer dropped throws left seven double cuts there; 0–9 until 2026-12-22, when runners braking
+/// or sliding into second and third (#119) left seven), every play: at every tick at
 /// which the first baseman and a middle infielder are both out on the cutoff home with the ball
 /// down (the double cut), the third baseman covers third, the other middle infielder second, the
 /// catcher home, and no other infielder is on a cutoff. Third is never left open by it.
 #[test]
 fn in_real_games_the_double_cut_keeps_third_second_and_home_covered() {
     let mut plays = 0;
-    for seed in 0..10 {
+    for seed in 0..14 {
         let mut g = Game::new(seed, false);
         bb_game::live::job_trace::take();
         bb_game::live::job_trace::ON.with(|x| x.set(true));
@@ -1531,7 +1564,7 @@ fn in_real_games_the_double_cut_keeps_third_second_and_home_covered() {
         }
         bb_game::live::job_trace::ON.with(|x| x.set(false));
     }
-    assert!(plays >= 8, "the premise: double cuts in ten games ({plays})");
+    assert!(plays >= 8, "the premise: double cuts in fourteen games ({plays})");
 }
 
 

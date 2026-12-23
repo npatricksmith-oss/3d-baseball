@@ -39,6 +39,8 @@ export const CATCHER = Object.freeze({
   frameTime: 0.08,
   stick: 0.33,
   transfer: 0.26,
+  // From behind his leg, with nobody on to hurry him.
+  transferFar: 0.38,
   // How deep the ball meets the mitt in the export (three_replay).
   gloveDepth: -0.43,
   // From the shoulder to the pocket, as a share of stature. Straight is 0.66.
@@ -48,13 +50,17 @@ export const CATCHER = Object.freeze({
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
 
 // With a man on, or two strikes, a ball in the dirt costs something: a base
-// or a batter running to first. An old reel without the count takes this one.
+// or a batter running to first. A catcher who receives on a knee stays there
+// with men on, as most in the majors do (Nathan, 2026-12-22). Two strikes
+// brings everyone up. An old reel without the count takes the ready crouch.
 export function catcherStance(play, actor) {
   const before = play.pitch?.before
-  const relaxed = before && before.strikes < 2 && !before.bases?.some((id) => id != null)
-  if (!relaxed) return 'secondary'
-  return kneels(actor) ? 'knee' : 'primary'
+  if (!before || before.strikes >= 2) return 'secondary'
+  if (kneels(actor)) return 'knee'
+  return menOn(play) ? 'secondary' : 'primary'
 }
+
+const menOn = (play) => Boolean(play.pitch?.before?.bases?.some((id) => id != null))
 
 // Nearly every big-league catcher now receives on a knee with nobody on.
 // Three in four do here. It stays with the player when he changes clubs.
@@ -182,7 +188,7 @@ export function catcherDown(play, actor, event, t, contact) {
 
 // How long the picture must run for the held mitt and the hand to the ball.
 export function catcherDone(play, event) {
-  if (event?.receive) return event.at + CATCHER.frameTime + CATCHER.stick + CATCHER.transfer
+  if (event?.receive) return event.at + CATCHER.frameTime + CATCHER.stick + CATCHER.transferFar
   const { bounce } = readPitch(play, event, play.pitch?.contact ?? 0)
   return bounce ? bounce.meet + 0.65 : 0
 }
@@ -231,9 +237,16 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const squat = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
   const knee = stance === 'knee'
   const ready = stance === 'secondary'
+  // The bare hand waits behind the mitt when there may be a throw to make.
+  const quick = ready || menOn(play)
   const caught = read.point ? t - read.at : -10
   const sees = read.point ? ease(t, 0.06, read.at - 0.03) : 0
   const blocks = read.block ? ease(caught, ...CATCHER.blockTime) : 0
+
+  // After the hold he brings the ball to his chest and the bare hand to it.
+  const held = CATCHER.frameTime + CATCHER.stick
+  const transfer = quick ? CATCHER.transfer : CATCHER.transferFar
+  const gather = event?.receive && !read.block ? ease(caught, held, held + transfer) : 0
 
   // Small shifts of weight between signs, done before the pitcher strides.
   const rock = (1 - ease(t, -0.85, -0.12)) *
@@ -290,8 +303,10 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
       straighten(pelvis, neck, spine)
       sit()
     }
-    pelvis.lerpVectors(from.pelvis, pelvis, sees)
-    neck.lerpVectors(from.neck, neck, sees)
+    // He straightens up again as he takes the ball out.
+    const bent = sees * (1 - gather)
+    pelvis.lerpVectors(from.pelvis, pelvis, bent)
+    neck.lerpVectors(from.neck, neck, bent)
     straighten(pelvis, neck, spine)
     sit()
   }
@@ -394,25 +409,26 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
       [read.at + 10, end, still],
     ])
   }
-  // After the hold he brings the ball to his chest and the bare hand to it.
-  const held = CATCHER.frameTime + CATCHER.stick
-  const gather = event?.receive && !read.block ? ease(caught, held, held + CATCHER.transfer) : 0
+  const chestHigh = point(neck, chest, throwing * 0.02, 0.27, -0.1)
   if (gather) {
-    mitt = mix(mitt, point(neck, chest, throwing * 0.02, 0.27, -0.2), gather)
+    mitt = mix(mitt, chestHigh, gather)
   }
 
-  // From behind his leg the hand comes up outside the knee, not through it.
+  // From behind his leg the hand comes straight up past the hip, then
+  // forward over the thigh. It never goes through the leg.
+  const front = forward(heading)
   function around(from, to, u) {
     const { hip, knee: cap } = legs[throwing > 0 ? 1 : 0]
-    const over = mix(hip, cap, 0.45).addScaledVector(across(heading), throwing * 0.27)
-    over.z += 0.2
-    return mix(from, over, u).lerp(mix(over, to, u), u)
+    const top = Math.max(hip.z, cap.z)
+    const up = from.clone().addScaledVector(across(heading), throwing * 0.18).setZ(top + 0.15)
+    const over = mix(from, to, 0.7).addScaledVector(across(heading), throwing * 0.05).setZ(top + 0.22)
+    const [a, b, c] = [mix(from, up, u), mix(up, over, u), mix(over, to, u)]
+    return mix(mix(a, b, u), mix(b, c, u), u)
   }
 
   // The bare hand is a fist, out of the way of a foul tip until the catch.
-  const front = forward(heading)
   let fist
-  if (ready) {
+  if (quick) {
     // Straight behind the mitt, along the line of the pitch.
     fist = mitt.clone().addScaledVector(front, -0.165).addScaledVector(across(heading), throwing * 0.035)
     fist.z -= 0.035
@@ -421,19 +437,20 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   } else {
     // Behind the shin guard, below the thigh.
     const leg = legs[throwing > 0 ? 1 : 0]
-    fist = leg.ankle.clone().addScaledVector(front, -0.13).addScaledVector(across(heading), throwing * 0.035)
+    fist = leg.ankle.clone().addScaledVector(front, -0.13).addScaledVector(across(heading), throwing * (knee ? 0.06 : 0.13))
     fist.z += 0.17 * stature
   }
+  const hidden = fist.clone()
+  const beside = (pocket) => pocket.clone().addScaledVector(across(chest), throwing * 0.085).addScaledVector(front, 0.01)
   if (blocks) {
     const cover = mitt.clone().addScaledVector(front, -0.13)
     cover.z += 0.06
-    if (ready) fist.lerp(cover, blocks)
+    if (quick) fist.lerp(cover, blocks)
     else fist = around(fist, cover, blocks)
   }
   if (gather) {
-    const meet = mitt.clone().addScaledVector(across(chest), throwing * 0.085).addScaledVector(front, 0.01)
-    if (ready) fist.lerp(meet, ease(gather, 0.12, 0.95))
-    else fist = around(fist, meet, gather)
+    if (quick) fist.lerp(beside(mitt), ease(gather, 0.12, 0.95))
+    else fist = around(hidden, beside(chestHigh), gather)
   }
 
   // Keep the bare arm inside its reach. The mitt always meets the ball.
@@ -448,12 +465,19 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
       hand = shoulder.clone().add(span)
     }
     // Elbow out and under. Behind the leg the bare elbow points back.
-    const behind = glove || ready ? 0 : 1 - gather
-    const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
-      lerp(-0.8, -0.1, behind))
-    if (blocks) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), blocks)
-    const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build)
-    return { shoulder, hand, elbow: joint(shoulder, hand, clear, 0.343 * stature) }
+    const elbowFor = (hand, behind) => {
+      const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
+        lerp(-0.8, -0.1, behind))
+      if (blocks) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), blocks)
+      const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build, !glove && !behind)
+      return joint(shoulder, hand, clear, 0.343 * stature)
+    }
+    if (glove || quick || !gather) return { shoulder, hand, elbow: elbowFor(hand, glove || quick ? 0 : 1) }
+    // Bringing the hand out from behind his leg, the elbow goes from its one
+    // place to the other by way of a spot out behind him.
+    const wish = mix(elbowFor(hidden, 1), elbowFor(beside(chestHigh), 0), gather)
+      .add(point(new V(), heading, side * 0.3, -0.3, 0.3).multiplyScalar(Math.sin(Math.PI * gather)))
+    return { shoulder, hand, elbow: joint(shoulder, hand, wish.sub(shoulder.clone().lerp(hand, 0.5)), 0.343 * stature) }
   }
   const gloveIndex = pose.gloveArm
   const mine = []
@@ -532,7 +556,7 @@ function blend(a, b, u) {
 
 // Turn the elbow about the line from shoulder to hand, outward from its
 // natural place, until the arm clears both legs.
-function clearance(shoulder, hand, pole, legs, side, heading, stature, build) {
+function clearance(shoulder, hand, pole, legs, side, heading, stature, build, tucks) {
   const axis = hand.clone().sub(shoulder).normalize()
   const flat = pole.clone().addScaledVector(axis, -pole.dot(axis)).normalize()
   const want = (0.135 + 0.02) * build
@@ -549,9 +573,10 @@ function clearance(shoulder, hand, pole, legs, side, heading, stature, build) {
   // Weigh every place by how clear it is, so the elbow glides between them.
   const sum = new V()
   const outward = across(heading).multiplyScalar(side)
-  for (let i = -6; i <= 6; i++) {
+  const [N, W, K, O] = tucks ? [14, 400, 0.3, 0.8] : [6, 260, 0.5, 0.8]
+  for (let i = -N; i <= N; i++) {
     const { miss, turned } = short(i * 0.14)
-    sum.addScaledVector(turned, Math.exp(-260 * miss - 0.5 * Math.abs(i) + 0.8 * outward.dot(turned)))
+    sum.addScaledVector(turned, Math.exp(-W * miss - K * Math.abs(i) + O * outward.dot(turned)))
   }
   return sum.lengthSq() > 1e-12 ? sum.normalize() : flat
 }
