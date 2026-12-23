@@ -174,13 +174,20 @@ impl Sim<'_> {
     /// from where he is and how he is moving: a typical runner, who carries on as he is until he
     /// has seen the catch (`RUNNER_CATCH_CALL_REACT_S` after it), then has to stop if he is
     /// still going the other way.
-    fn retouch_eta(&self, k: usize) -> f64 {
+    pub(super) fn retouch_eta(&self, k: usize) -> f64 {
         let r = &self.r[k];
         let off = r.s - r.start as f64 * BASE_L;
         let back = (-off.signum() * r.direction * r.v).min(TYPICAL_RUNNER_SPEED);
         let aware = self.caught_at.unwrap_or(self.t) + RUNNER_CATCH_CALL_REACT_S;
         let unaware = (aware - self.t).max(0.0);
         let left = off.abs() - back * unaware;
+        if r.shuffling && back < 0.0 {
+            // Still in his shuffle, as anyone can see: he plants and goes.
+            let stop = self.stop_rate(k);
+            let drift = back * back / (2.0 * stop);
+            let run = runner_time_from(left + drift, 0.0, TYPICAL_RUNNER_SPEED, RUNNER_TAU);
+            return unaware - back / stop + run;
+        }
         unaware + runner_time_from(left, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
     }
 

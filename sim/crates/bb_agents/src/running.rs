@@ -614,11 +614,26 @@ pub struct ShuffleParams {
     /// first, the second a check). With the shuffle's start (−0.64 s) he was 9 ft short of
     /// them at the release.
     pub steal_go_s: f64,
+    /// How hard he stops out of the shuffle, m/s² [SOURCED]: he plants his lead foot wide and
+    /// pushes back. Twelve men side-shuffling at full effort, told to plant and go straight
+    /// back, slowed their centre of mass from 1.84 to about 0.05 m/s over 48.7% of a 0.36 s
+    /// ground contact (Han, Lee, Park & Park 2026, Korean J. Sport Sci. 37(2):367-376, Table 2
+    /// and Fig. 3). An athlete stopping out of a run manages 4.2-5.0 (`throwing::BRAKE_MPS2`).
+    pub stop_mps2: f64,
 }
 
 impl Default for ShuffleParams {
     fn default() -> Self {
-        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.40, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0, steal_go_s: -1.10 }
+        Self {
+            commit_s: 0.84,
+            jump_s: 0.20,
+            hop_s: 0.40,
+            speed_mps: 3.0,
+            take_react_s: 0.20,
+            return_mps: 2.0,
+            steal_go_s: -1.10,
+            stop_mps2: 10.2,
+        }
     }
 }
 

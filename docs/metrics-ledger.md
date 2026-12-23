@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, getting back on a line drive (#490, PR #633).** Runs per team-game 3.16 [3.43], K 19.1% [19.3%], BB 11.7% [12.0%], HR/PA 2.29% [2.35%], reached on BIP 26.2% [26.6%], GB hit .214 [.210] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as before. The starting build, main `56bc19cc`, is the first measured with #463, #596 and #625 together. See §3.
+
 **2026-12-22, doubling a runner off after a catch (#596, PR #620).** Runs per team-game 3.39 [3.40], K 19.1% [19.3%], BB 11.7% [11.9%], HR/PA 2.46% [2.31%], reached on BIP 26.7% [26.9%], GB hit .220 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as before. See §3.
 
 **2026-12-22, infielders under control (#308, PR #625).** Runs per team-game 3.26 [3.45], K 19.0% [19.1%], BB 11.8% [11.9%], HR/PA 2.33% [2.30%], reached on BIP 26.3% [26.2%], GB hit .213 [.211] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. Measured on main `234c3e31`, before #463; the two changes together have not been measured. See §3.
@@ -315,6 +317,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-23 (getting back on a line drive, #490, PR #633)
+
+A runner still in his shuffle at contact plants and stops at the measured 10.2 m/s², not at a sprinter's 4.75 ([note](calibration/2026-12-23-stop-out-of-the-shuffle.md)). Main `56bc19cc` against `140138f0`, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.20 → 3.16 | 3.44 → 3.43 |
+| K% | 19.1 → 19.1 | 19.4 → 19.3 |
+| BB% | 11.7 → 11.7 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.29 | 2.31 → 2.35 |
+| Reached on BIP % | 26.1 → 26.2 | 26.6 → 26.6 |
+| GB hit rate | .213 → .214 | .212 → .210 |
+| LD hit rate | .600 → .604 | .609 → .606 |
+| FB hit rate | .065 → .068 | .070 → .070 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| LD with 2+ outs | .007 → .005 | .004 → .004 |
+| PA/team-game | 37.9 → 37.5 | 37.8 → 37.8 |
+| Pitches/game | 279 → 277 | 278 → 278 |
+
+No clear change in scoring. Runners doubled off on infield liners fell from 26% to 14% of those on base, against 16% in the major leagues (`doubled_off_probe`, 1,200 games). **Open:** pitchers still double off too many and second basemen too few; see the note.
 
 ### 2026-12-22 (doubling a runner off after a catch, #596, PR #620)
 
