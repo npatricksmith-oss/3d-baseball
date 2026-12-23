@@ -24,6 +24,7 @@ mod come_in;
 mod holder;
 mod keep_after;
 mod pivot_slide;
+mod rounding;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use pivot_slide::PivotSlide;
@@ -2940,6 +2941,8 @@ struct Runner {
     /// The bag he last looked on from before it (agent-models §6.2): coming round his goal
     /// to decide there, he looks at the play where he must start to slow for it.
     early_look: Option<u8>,
+    /// The batter-runner's choice to come round first at the speed of his path (`Sim::hard_turn`).
+    hard_turn: Option<bool>,
     /// How he comes into the base he is running to (agent-models §6.2, "Coming into a
     /// base"): the base, his choice, and what he had seen of the play when he made it (the
     /// secured and released counts). A change in either is something new, and he chooses
@@ -11742,6 +11745,8 @@ impl<'a> Sim<'a> {
                 Ball::Thrown { to_base, .. } => Some(to_base),
                 _ => None,
             };
+            let swings_out = self.swings_out(k);
+            let hard_turn = self.hard_turn(k);
             let (now, tag) = (self.t, self.inp.tag_up);
             let r = &mut self.r[k];
             let gap = goal_s - r.s;
@@ -11851,7 +11856,8 @@ impl<'a> Sim<'a> {
                 if signed > 0.0 && r.overrun == OverrunPhase::None {
                     // He takes the path round the bag from where its swing starts; a runner who
                     // decides to go on later runs the line and turns at the bag.
-                    if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && rounds {
+                    let round = rounds || swings_out;
+                    if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && round {
                         let u = prev - nb as f64 * BASE_L;
                         if u >= -rp.w && u < -rp.w + 0.3 {
                             (r.round_bag, r.wide_in) = (Some(nb as u8), false);
@@ -11888,8 +11894,10 @@ impl<'a> Sim<'a> {
                         None => f64::INFINITY,
                     };
                     // Rounding his goal to decide there (or to take his turn), he comes through
-                    // it no faster than he could still stop or turn back from.
-                    if (1..=3).contains(&nb) && nb as u8 == goal && rounds {
+                    // it no faster than he could still stop or turn back from. The batter-runner
+                    // does that at first from the speed of his path if his turn has the room.
+                    let slows = rounds && !hard_turn;
+                    if (1..=3).contains(&nb) && nb as u8 == goal && slows {
                         let u = prev - nb as f64 * BASE_L;
                         let d = match r.round_bag {
                             Some(b) if b == nb as u8 => rp.run_len(u, 0.0, r.wide_in, false),
@@ -13785,6 +13793,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             turn_blocked: false,
             rundown: None,
             early_look: None,
+            hard_turn: None,
         })
         .collect();
     let mut actors: Vec<(AgentId, Vec<(f64, Vec3)>)> = inp.fielders.iter().map(|&id| (id, Vec::new())).collect();
@@ -14249,6 +14258,7 @@ mod tests {
     mod fielding_tests;
     mod keep_after_tests;
     mod liner_freeze_tests;
+    mod rounding_tests;
     mod shuffle_stop_tests;
     use super::*;
 

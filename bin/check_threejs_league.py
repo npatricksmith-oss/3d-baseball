@@ -27,6 +27,9 @@ def check_day(before, after):
     result, = [g for g in after["games"] if after["myClub"] in (g["home"], g["away"])]
     box = after["box"][int(result["home"] == after["myClub"])]
     batters = {p["id"]: p for p in box["batters"]}
+    starters = [p["id"] for p in after["lineup"]["vsRight"]]
+    assert sorted(starters) == sorted(p["id"] for p in before["lineup"]["vsRight"])
+    assert set(starters) <= set(batters)
     for order in after["lineup"].values():
         for player in order:
             line = batters.get(player["id"], {})
@@ -113,6 +116,26 @@ def walkthrough(page, session, saves):
         click("Save club")
     before = selected.value.json()
     assert before["myClub"] == club
+    # Swap the catcher with a bench player and move the leadoff man against each hand.
+    click("Lineups")
+    click("Edit lineups")
+    sub = before["lineup"]["bench"][0]
+    catcher, = [p for p in before["lineup"]["vsRight"] if p["position"] == "C"]
+    page.get_by_label("C", exact=True).select_option(str(sub["id"]))
+    for column in ("vsRight", "vsLeft"):
+        page.locator(f"[data-control^={column}][data-control$=down]").first.click()
+    screenshot("edit-lineups")
+    with capture("lineup") as edited:
+        click("Save lineups")
+    old, before = before["lineup"], edited.value.json()
+    for column in ("vsRight", "vsLeft"):
+        wanted = [sub["id"] if p["id"] == catcher["id"] else p["id"] for p in old[column]]
+        wanted[:2] = wanted[1::-1]
+        assert [p["id"] for p in before["lineup"][column]] == wanted
+    assert catcher["id"] in [p["id"] for p in before["lineup"]["bench"]]
+    expect(page.get_by_role("button", name="Edit lineups")).to_be_visible()
+    screenshot("lineups")
+    print("Edited and saved both batting orders.")
     click("My club")
     screenshot("matchup")
     print("Watching the scheduled game for club", club)
