@@ -49,8 +49,18 @@ function footfalls(event, sample) {
     )
     if (!prev.side) prev.side = count % 2 ? -target.side : target.side
     else if ((count % 2 ? -prev.side : prev.side) !== target.side) count++
-    for (let j = 1; j < count; j++)
-      prints.push({ at: lerp(prev.at, target.at, j / count), side: j % 2 ? -prev.side : prev.side })
+    // An infielder with time does not patter. He comes out of the pickup on
+    // a quick step, shuffles side-on, then plants and strides as quickly.
+    const time = target.at - prev.at
+    const patient = target.release && !event.bag && !touches.length && !event.pickoff &&
+      (event.actor.id & 127) <= 6 && sample(target.at).sideOn > 0 && time / (count - 2) < 0.37
+    if (patient && count > 5) count -= 2
+    const beat = time / (count + (patient ? 0.5 * (count - 2) : 0))
+    let next = prev.at
+    for (let j = 1; j < count; j++) {
+      next += beat * (patient && j > 1 ? 1.5 : 1)
+      prints.push({ at: next, side: j % 2 ? -prev.side : prev.side })
+    }
     prints.push(target)
   }
   const first = prints[0]
@@ -187,6 +197,13 @@ function plan(event, pose, base) {
       toe = lerp(toe, heading + side * (0.084 - 0.047 * jog), returning)
     }
     const sideOn = throwStep ? release.sideOn ?? 0 : 0
+    // Once he is side-on his shoes point across the throw too, a little
+    // farther apart, and he shuffles from one to the other.
+    if (throwStep && t > event.at && i < releaseIndex - 1 && frame.windUp) {
+      const sideways = angle(event.target) + release.throwingSide * (side === release.throwingSide ? 1.35 : 0.95)
+      toe = turn(toe, sideways, frame.windUp)
+      ankle.addScaledVector(across(hips), side * 0.06 * frame.windUp)
+    }
     if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
       // A harder throw takes a longer step. Running, he is already moving.

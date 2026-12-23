@@ -472,3 +472,8 @@ full at 33 m/s off the hand, the speed of the measured infielders, and
 smallest at 22 m/s. The measured infielders
 stride about 76% of their height. Ours is shorter, because the recording sets
 where the ball leaves the hand and where he stands.
+
+An infielder with the ball in hand early turns side-on as he comes up and
+shuffles at the target. The back-foot, front-foot order is from the infield
+manuals in the table. When he starts (0.26 s after the pickup) and the pace of
+the shuffle are our choice, with no source.
