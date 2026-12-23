@@ -511,6 +511,15 @@ recorded route never reaches the destination, the viewer eases the last
 nine metres of the approach onto the bag. **Lead runner** follows that same
 route, including its look ahead through the turn. The replay data stays unchanged.
 
+The recording ends when the play is over, often with men still on the run.
+`ease-down.js` adds to the viewer's copy: fielders and runners brake over a few
+steps (4.5 m/s² if nobody is in the way, up to 2 s) before the teams change
+sides or the next pitch. After a foul there are three seconds (`FOUL_BREAK_S`):
+the ball falls, hops and rolls on, the umpire keeps his arms up, and the batter
+and runners turn and walk back. The braking and the ball's hops are estimates.
+`play.recordedEnd` is when the recording stopped. The simulator's part of every
+route is unchanged.
+
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
 his own dugout. The home club turns toward first base. The visitors walk in a
