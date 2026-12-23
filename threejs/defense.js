@@ -494,6 +494,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         pitch: play.pitch,
         duration: play.duration,
         leadUntil: contact,
+        playIndex: play.index,
         stature: style.stature,
       })
   // Once a catch sets the footfalls, use their clock for the hips,
@@ -569,7 +570,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       run.face + WATCH_TURN * Math.sin(angle(towards) - run.face) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
-  const rotation = lerp(pace, run.pace, 0.55 * run.walk) * (1 - throwMove) * (1 - setHold) * (1 - (dive?.weight ?? 0))
+  // Carry the belt and shoulders with each step back from the lead.
+  const stepTurn = 0.55 * run.walk + 0.45 * (run.lead?.back ?? 0)
+  const rotation = lerp(pace, run.pace, stepTurn) * (1 - throwMove) * (1 - setHold) * (1 - (dive?.weight ?? 0))
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   // A force needs a planted foot even when the catch needs no stretch.
@@ -1006,6 +1009,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     heading + (watching && back.head * watching) + reset * ease(dt, 0.085, 0.34) - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+  // Check the way back over the left shoulder.
+  const checkBase = run.lead?.glance ?? 0
+  head -= checkBase
   // The pitcher has his back to a runner on second. As he takes his lead
   // the runner looks over the shoulder nearer third for the shortstop,
   // then watches the pitcher.
@@ -1034,7 +1040,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Keep a runner's eyes up when a relay passes close behind him.
   const look = actor.fielding
     ? ballLook
-    : lerp(lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6)), -0.05, check)
+    : lerp(lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
 
   const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
   const settle = role === 2 ? catcherFeet(play, actor, t) : [still, still]
