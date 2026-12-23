@@ -1,5 +1,4 @@
-import { across, angle, clamp, course, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget, withinReach } from './legs.js'
+import { across, angle, clamp, course, ease, forward, lerp, point, turn } from './motion.js'
 import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
@@ -209,65 +208,4 @@ function doublePlay(event, incoming, dt, side, glove, depth) {
     .lerp(f(aim, 0.261, 0.107 - depth * 0.281), kick)
   ankle.z += 0.174 * Math.sin(Math.PI * turnStep) + 0.235 * (kick - land)
   return { ankle, toe: lerp(incoming + side * 0.62, aim + side * 0.32, turnStep) }
-}
-
-// A steal arrives along the lead leg. Set both shoes beside that line,
-// with the glove side nearer the incoming runner. On a wide throw the
-// first step takes the catch and the second closes the gap to the tag.
-export function stealStance(pose, event, slide, t, style) {
-  const { at } = event
-  const tag = event.tags[0].at
-  if (t <= at - 0.73) return
-  const { heading } = slide
-  const glove = pose.gloveArm ? 1 : -1
-  const face = heading + glove * Math.PI / 2
-  const toward = forward(face)
-  const lane = forward(heading)
-  const spot = slide.spot
-  const settle = ease(t, at - 0.73, at - 0.12)
-  const load = ease(t, Math.max(at, tag - 0.43), tag - 0.018)
-  const clear = ease(t, tag + 0.045, tag + 0.44)
-  const high = ease(event.height, 0.3, 1.45)
-  const scale = style.stature
-  const center = spot.clone().addScaledVector(toward, -0.69 * scale)
-  const shift = event.point.clone().sub(center).setZ(0)
-  shift.setLength(Math.min(1.04, Math.max(0, shift.length() - 0.55)))
-  const hips = center.clone().addScaledVector(shift, 1 - load)
-    .addScaledVector(toward, 0.1 * load - 0.32 * clear)
-    .addScaledVector(lane, 0.10 - 0.05 * load + 0.12 * clear)
-  hips.z = scale * (0.62 + 0.21 * high * (1 - load) - 0.11 * load + 0.31 * clear)
-  const bend = 0.22 * ease(shift.length(), 0.55, 1) * (1 - load) + 0.81 - 0.43 * high * (1 - load) + 0.25 * load - 0.75 * clear
-  const aim = turn(face, angle(event.point.clone().sub(center)), 1)
-  const chest = lerp(aim, face, load)
-  const neck = point(hips, chest, 0, 0.51 * scale * Math.sin(bend), 0.51 * scale * Math.cos(bend))
-  pose.pelvis.lerp(hips, settle)
-  pose.neck.lerp(neck, settle)
-  pose.hips = turn(pose.hips, face, settle)
-  pose.chest = turn(pose.chest, chest, settle)
-  pose.head = turn(pose.head, chest, settle)
-  pose.look = lerp(pose.look, -0.25 - 0.32 * load + 0.42 * clear, settle)
-
-  for (const [i, side] of [-1, 1].entries()) {
-    const active = i === pose.gloveArm
-    const plant = active ? ease(t, at - 0.46, at - 0.15) : ease(t, at - 0.73, at - 0.46)
-    const step = active ? ease(t, Math.max(at, tag - 0.43), tag - 0.025) : ease(t, tag + 0.04, tag + 0.33)
-    const print = point(center, face, side * 0.35, active ? 0.17 : -0.04, 0.092)
-    print.addScaledVector(shift, active ? 1 - step : 0.44 * (1 - step))
-    if (!active) print.addScaledVector(toward, -0.27 * step)
-    const leg = pose.legs[i]
-    const ankle = leg.print.clone().lerp(print, plant)
-    ankle.z += 0.13 * Math.sin(Math.PI * plant) +
-      (active ? Math.min(0.14, shift.length() * 0.36) : 0.1) * Math.sin(Math.PI * step)
-    const hip = leg.hip.clone().lerp(point(hips, face, side * style.build * 0.109, 0, 0), settle)
-    withinReach(hip, ankle, leg.length, 1 - settle)
-    pose.legs[i] = legTarget(hip, ankle, turn(leg.toe, face + side * 0.38, plant),
-      leg.pitch * (1 - plant), pose.hips, leg.length, leg.opening)
-    const arm = pose.arms[i]
-    arm.shoulder.lerp(point(neck, chest, side * style.build * 0.2, 0, active ? -0.09 : 0), settle)
-    const present = ease(t, at - 0.42, at - 0.06) * (1 - load)
-    const hand = active ? point(neck, face, side * 0.14, 0.31, -0.25).lerp(event.point, present)
-      : point(neck, face, side * 0.43, -0.26, -0.24)
-    arm.hand.lerp(hand, settle)
-    arm.elbow.lerp(joint(arm.shoulder, arm.hand, point(new V(), face, side, -0.4, -0.6), 0.343 * scale), settle)
-  }
 }

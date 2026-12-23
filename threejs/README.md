@@ -373,9 +373,23 @@ inning 1, pitch 17 (index 16).
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The export gives its end point and time without a
 slide style, so the runner goes feet first. His heel stops on the recorded
-touch or earlier out. For a single tag with no return throw, the receiver
-sets up alongside the slide, sweeps the closed glove onto the leading
-shin and steps clear. A dive back on a pickoff keeps its own motion.
+touch or earlier out. The man who covers the bag (`steal-cover.js`):
+
+- moves toward it square to the hitter with both hands in front of him, and
+  sprints once the pitch has gone by. He slows down over his last steps, so
+  he comes to rest up to a third of a second after the recorded arrival.
+- straddles the bag, low, with his chest to the throw and his glove up as a
+  target. At third he turns toward the mound, which keeps his feet out of the
+  runner's path there.
+- leaves the straddle only for a throw he cannot reach from it, then comes
+  back to the bag.
+- puts the glove down at the front edge with its back to the runner. A runner
+  who is out slides his shoe into it. If the runner is on the bag before the
+  tag, the glove comes down on his shin. Then he lifts it away.
+
+His route, the catch and the tag time are the game's. The game has him at up
+to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
+shuffle. A dive back on a pickoff keeps its own motion.
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when

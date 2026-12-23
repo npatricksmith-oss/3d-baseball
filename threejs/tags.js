@@ -70,21 +70,9 @@ function sweep(play, event, t, pose, base) {
     const point = poseAt(actor.track, t).position
     let laid
     if (slide) {
-      // Meet the top of the leading shin, not the centre of the bag.
-      // Aim at the tag-time limb so the web intercepts a moving slide.
-      const leg = playerPose(play, runner, tag.at, event.at, [event], base).legs[1]
-      fitToBase(leg, base)
-      const along = leg.knee.clone().sub(leg.ankle).normalize()
-      const transverse = along.clone().cross(new V(0, 0, 1)).normalize()
-      const normal = transverse.clone().cross(along)
-      laid = { arm: new Matrix4().makeBasis(transverse, along, normal) }
-      point.copy(leg.ankle).lerp(leg.knee, 0.46)
-      // The closed mitt meets a thicker surface over a trouser cuff
-      // than over a high sock. Approach along the moving shin normal.
-      const { build, socks } = profile(runner)
-      const depth = (socks ? 0.166 : 0.187) + 0.055 * (build - 1)
-      point.addScaledVector(normal, depth + 0.23 * Math.tanh(22 * Math.abs(tag.at - t)))
-      offset.copy(point).sub(plant).setZ(0)
+      laid = slideTag(play, runner, tag.at, event, base, slide)
+      point.copy(laid.target).add(laid.approach(tag.at - t))
+      offset.copy(laid.target).sub(plant).setZ(0)
     } else if (diving) {
       laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
       const { target, heading } = laid
@@ -102,7 +90,7 @@ function sweep(play, event, t, pose, base) {
       point.add(offset).setZ(event.terminal ? 0.52 : 0.9)
     }
     reach(pose, actor, point, weight, { plant, offset })
-    if (laid) layMitt(pose, actor, laid.arm, weight)
+    if (laid) layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
@@ -150,20 +138,65 @@ function diveTag(play, runner, at, event, base, gloveArm) {
   return { heading: dive.chest, target, arm: new Matrix4().makeBasis(across, along, off) }
 }
 
+// The tag on a man sliding into second or third (#655). The back of the
+// glove is toward him and the fingers point down. Out short of the bag, he
+// slides his shoe into a glove that is already down in front of it. If he
+// is on the bag first, the glove comes down on his shin at its front edge.
+// How far the pocket is from his ankle and his shin when the leather just
+// touches, measured on the drawn players of every build.
+const TAG_SHOE = 0.215
+const TAG_SHIN = 0.155
+function slideTag(play, runner, at, event, base, slide) {
+  const leg = playerPose(play, runner, at, event.at, [event], base).legs[1]
+  fitToBase(leg, base)
+  const down = new V(0, 0, -1)
+  if (at <= slide.end + 0.001) {
+    const back = forward(slide.heading).negate().addScaledVector(down, -0.25).normalize()
+    const fingers = down.clone().addScaledVector(back, -down.dot(back)).normalize()
+    const target = leg.ankle.clone().addScaledVector(forward(slide.heading), TAG_SHOE)
+    target.z = 0.2
+    return {
+      target, fingers: 0,
+      arm: new Matrix4().makeBasis(fingers, back.clone().cross(fingers), back),
+      // Down first, then hold it there for him.
+      approach: (left) => new V(0, 0, 0.2 * ease(left, 0.03, 0.16)),
+    }
+  }
+  const along = leg.knee.clone().sub(leg.ankle).normalize()
+  // By a late tag he is getting up over the bag. Reach his shin from the
+  // fielder's side then, not down through his lap.
+  const risen = ease(at - slide.end, 0.3, 0.8)
+  const holder = playerPose(play, event.actor, at, event.at, [event], base)
+  const hint = holder.pelvis.clone().sub(leg.knee).setZ(0).normalize().multiplyScalar(risen)
+  hint.z = 1 - risen
+  const normal = hint.addScaledVector(along, -along.dot(hint)).normalize()
+  const tilt = 0.7 * (1 - risen)
+  const back = normal.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(along, Math.sin(tilt))
+  const fingers = along.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(normal, -Math.sin(tilt))
+  if (fingers.z > 0.5) fingers.negate()
+  const target = leg.ankle.clone().lerp(leg.knee, 0.46)
+    .addScaledVector(normal, TAG_SHIN)
+  return {
+    target, fingers: 0,
+    arm: new Matrix4().makeBasis(fingers, back.clone().cross(fingers), back),
+    approach: (left) => normal.clone().multiplyScalar(0.24 * Math.tanh(18 * Math.abs(left))),
+  }
+}
+
 // Lay the closed mitt on the runner's arm the same way on every tag,
 // wherever the first baseman's shoulder happens to be: only his wrist
 // turns to suit. Held at a set angle to his own forearm instead, the
 // mitt met the arm with a different part of the leather on each play,
 // early on some and not at all on others. `arm` holds the three
 // directions of the runner's arm; `weight` runs 0 to 1 into the tag.
-function layMitt(pose, actor, arm, weight) {
+function layMitt(pose, actor, arm, weight, turned = TAG_FINGERS) {
   const side = pose.gloveArm ? 1 : -1
   const reach = pose.arms[pose.gloveArm]
   const glove = pose.glove
   const { stature } = profile(actor)
   // Swing the elbow out as before. A right-hand mitt needs more turn.
   const swing = lerp(glove.turn ?? 0, pose.gloveArm ? 1.365 : 0.82, weight)
-  const fingers = new V(Math.cos(TAG_FINGERS), -Math.sin(TAG_FINGERS), 0)
+  const fingers = new V(Math.cos(turned), -Math.sin(turned), 0)
   const web = new V(0, 0, 1)
   const laid = arm.clone().multiply(new Matrix4().makeBasis(web, fingers.clone().cross(web), fingers))
   const wrist = wristFor(pose, reach, side, stature, laid, glove, swing, weight)
