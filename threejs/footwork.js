@@ -122,10 +122,17 @@ export function receivingStance(event) {
     const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
     under.addScaledVector(infield, short * Math.max(0, 0.5 - land.dot(infield)))
   }
-  // After a force the back foot still comes well clear of the bag.
+  // After a force the back foot still comes well clear of the bag. Go
+  // off its front or back, not far out to the side: that would leave his
+  // feet too wide apart and his knees falling in.
   const clearOf = (print) => {
     const from = print.clone().sub(bag).setZ(0)
-    return from.length() < 0.42 ? from.setLength(0.42).add(bag).setZ(print.z) : print
+    if (from.length() >= 0.42) return print
+    const ahead = forward(stepHeading)
+    const out = across(stepHeading)
+    const wide = clamp(from.setLength(0.42).dot(out), -0.23, 0.23)
+    const deep = Math.sqrt(0.42 ** 2 - wide ** 2) * (from.dot(ahead) < -0.05 ? -1 : 1)
+    return bag.clone().addScaledVector(out, wide).addScaledVector(ahead, deep).setZ(print.z)
   }
   const plan = {
     stepThrough,

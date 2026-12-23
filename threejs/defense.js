@@ -1442,6 +1442,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.lerp(tuck, recover)
     }
     if (dive) hand.lerp(glove ? dive.web : dive.brace, dive.weight)
+    // On a low ball a little to one side, the shoulder of his empty hand
+    // slides forward so the hand can still get down over the glove.
+    if (!glove && field && form?.kind === 'two') {
+      const down = hand.clone().sub(shoulder)
+      const short = clamp(down.length() - 0.72 * style.stature, 0, 0.08)
+      shoulder.addScaledVector(down.normalize(), short * field)
+    }
     if (field || slide || dive) {
       const reach = hand
         .clone()
