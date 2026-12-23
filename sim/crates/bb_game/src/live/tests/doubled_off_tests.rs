@@ -123,6 +123,76 @@ fn a_runner_who_has_gone_back_is_no_longer_the_play_there() {
     );
 }
 
+/// The appeal is made when the man with the ball touches the bag, so a throw to a man still
+/// short of it is not over when he catches it (Codex PR #620 review).
+#[test]
+fn an_appeal_throw_is_timed_to_the_receivers_touch_of_the_bag() {
+    let mut short_of_the_bag = 0;
+    for (by, base) in [(FIRST_BASEMAN, 1), (3, 2), (4, 3)] {
+        for off_bag in [-1.45, -1.25, -1.0, 1.0, 1.25, 1.45] {
+            let fx = fixture(&[(RUNNER, base)]);
+            let mut inp = input(&fx, runners(fx.st.batter, base));
+            for a in inp.fattrs.iter_mut() {
+                a.arm_sigma = 0.0;
+            }
+            let mut st = fx.st.clone();
+            let mut sim = after_the_catch(&inp, &mut st, (by, base), (6.0, 6.0, 0.0));
+            // Set long ago: he throws at once, so his two estimates are of this throw.
+            sim.f[by].up_at = sim.t - 5.0;
+            let bag = base_pos(base);
+            let throw = |sim: &Sim| {
+                let options = sim.holder_options(by);
+                *options.iter().find(|o| !o.carry).expect("a throw there")
+            };
+            let receiver = throw(&sim).receiver;
+            let across = Vec3::new(-bag.y, bag.x, 0.0).normalized();
+            let fd = &mut sim.f[receiver];
+            (fd.pos, fd.vel, fd.target) = (bag + across * off_bag, Vec3::ZERO, bag);
+            let estimate = throw(&sim);
+            assert_eq!((estimate.receiver, estimate.through), (receiver, false));
+
+            sim.throw_to(by, bag, base, receiver, false, 1.0);
+            let id = sim.f[receiver].id;
+            let (mut taken_at_m, mut touched) = (None, None);
+            for _ in 0..240 {
+                sim.update_thrown();
+                sim.try_captures();
+                if taken_at_m.is_none() && matches!(sim.ball, Ball::Held { by } if by == receiver) {
+                    taken_at_m = Some((sim.f[receiver].pos - bag).norm());
+                }
+                sim.holder_act();
+                touched = sim.out.facts.iter().find_map(|f| match *f {
+                    Input::BaseTouched {
+                        t,
+                        agent,
+                        holding_ball: true,
+                        ..
+                    } if agent == id => Some(t),
+                    _ => None,
+                });
+                if touched.is_some() {
+                    break;
+                }
+                sim.move_fielders();
+                sim.t += DT;
+            }
+            let case = format!("base {base}, receiver {off_bag} m off the bag");
+            let touched = touched.unwrap_or_else(|| panic!("{case}: no appeal"));
+            short_of_the_bag += u32::from(taken_at_m.expect("he took it") >= BAG_TOUCH_M);
+            for at in [estimate.ball_at, estimate.set_ball_at] {
+                assert!(
+                    at >= touched - 2.0 * DT && at <= touched + 0.15,
+                    "{case}: the holder expects the out at {at:.3}, it is made at {touched:.3}"
+                );
+            }
+        }
+    }
+    assert!(
+        short_of_the_bag >= 9,
+        "only {short_of_the_bag} throws taken short of the bag"
+    );
+}
+
 /// Hard liners at and beside the first baseman holding a runner on first, each played out in
 /// full with its own reads, given to `see`.
 fn liners_at_first(mut see: impl FnMut(&LiveInput, LiveOutput)) {

@@ -29,6 +29,10 @@ On the short liner to left of `a_runner_is_not_doubled_off_on_liners_the_left_fi
 
 The simulator's group is chosen by launch angle and the major-league group by the scorer's label, so the two are not exactly the same balls.
 
+## Review fix: the throw waits for the touch
+
+The review of PR #620 found a fourth fault. The holder judged an appeal throw over when the covering man caught it, which may be up to 1.5 m from the bag. The out needs that man to touch the bag, so the estimate now waits for him to get there, as it already did for a force. The figures above were measured before this fix and before `main` was merged in again. They were not measured again.
+
 ## Open
 
 **Runners are now doubled off too often.** The total is about one and a half times the major-league rate. Pitchers (runner on first, 89% against 57%) and shortstops (runner on second) were already well above it before this change, so the likely cause is on the runner's side: how far off he is at the catch and how soon he gets back. In the traced plays he was 5-7 m off and needed about 1.9 s. This was not studied here. The fielders' mistakes had hidden part of it.
