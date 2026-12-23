@@ -120,8 +120,9 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // stance, `sight(t)` the direction to the ball, `until` when the ball is
 // taken and `taking` the way he faces if he is the one who takes it, and
 // when he starts to turn there. Steps after that do not count: his chest
-// no longer follows them.
-export function watchBall(track, facing, sight, until, taking) {
+// no longer follows them. Nobody turns for a step he takes after `contact`
+// until the ball has been hit: that would give the play away (#164).
+export function watchBall(track, facing, sight, until, taking, contact = -Infinity) {
   if (watched.has(track)) return
   const steps = travel(track)
   // Keep the break from the ready stance. After it, a man who only
@@ -144,13 +145,14 @@ export function watchBall(track, facing, sight, until, taking) {
   // whole play against how long each turn is. A few of the best sets of
   // turns so far are enough to carry from one step to the next.
   let plans = [{ heading: facing, turned: 0, lo: facing, hi: facing, cost: 0 }]
-  for (const { heading } of choices) {
+  for (const { heading, start } of choices) {
     const next = []
     for (const from of plans) {
       const near = turn(from.heading, heading, 1)
       const change = near - from.heading
-      // The other way round, unless that is all but a full circle.
-      const ways = Math.abs(change) > 0.8 ? [near, near - Math.sign(change) * 2 * Math.PI] : [near]
+      // The other way round, unless that is all but a full circle. Before
+      // the ball is hit he cannot know which way the play will take him.
+      const ways = Math.abs(change) > 0.8 && !(start < contact) ? [near, near - Math.sign(change) * 2 * Math.PI] : [near]
       for (const way of ways) {
         const turned = from.turned + (way - from.heading) ** 2
         const lo = Math.min(from.lo, way)
@@ -167,7 +169,7 @@ export function watchBall(track, facing, sight, until, taking) {
   for (const step of steps) {
     const prev = keys.at(-1)?.heading ?? facing
     const heading = chosen.get(step) ?? turn(prev, step.heading, 1)
-    keys.push({ start: step.start, heading, change: heading - prev })
+    keys.push({ start: step.start, heading, change: heading - prev, from: step.start < contact ? -Infinity : contact })
   }
   watched.set(track, {
     ...withFirst(keys.filter((key, i) => !i || Math.abs(key.change) > 0.0001)),
@@ -179,11 +181,11 @@ export function watchBall(track, facing, sight, until, taking) {
 function courseAngle(keys, t, turnWindow) {
   let heading = keys[0].heading
   for (let i = 1; i < keys.length && keys[i].start < t + turnWindow; i++) {
-    const { start, change } = keys[i]
+    const { start, change, from = -Infinity } = keys[i]
     // Give a runner several steps to reverse after running through
     // the bag. Ordinary corners and defensive reactions stay quick.
     const span = lerp(0.2, turnWindow, ease(Math.abs(change), 0.95, 2.75))
-    heading += change * ease(t, start - span, start + span)
+    heading += change * ease(t, Math.max(from, start - span), start + span)
   }
   return heading
 }

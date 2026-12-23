@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.24 → 3.80 [3.32 → 3.83], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.37% [2.35%], reached on BIP 29.4% [29.3%], GB hit .266 [.256] (MLB .242). No rules warnings. See §3.
 
+**2026-12-23, matching waiting players to open positions by fit (#675, PR #677).** Measured on `4a17dd2` (before #650 merged). Runs per team-game 3.20 → 3.19 [3.43 → 3.42], K 19.1% [19.3%], BB 11.7% → 11.6% [12.1%], HR/PA 2.29% [2.35%], reached on BIP 26.3% [26.6% → 26.4%], GB hit .215 [.210 → .207] (MLB about .24), substitutions/game 13.53 → 13.44 [13.41 → 13.33]. No rules warnings. Both sets stay below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, [runners freeze on a liner, the first baseman plays back with second occupied](calibration/2026-12-23-liner-freeze.md) (#490, PR #650).** Runs per team-game 3.20 → 3.24 [3.43 → 3.32], K 19.2% [19.2%], BB 11.7% [12.0%], HR/PA 2.34% [2.35%], reached on BIP 26.3% [26.0%], GB hit .211 [.205] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners a little bolder from first to third](calibration/2026-12-23-first-to-third-caution.md) (PR #646).** Runs per team-game 3.20 → 3.22 [3.44 → 3.45], K 19.0% [19.3%], BB 11.7% [12.0%], HR/PA 2.34% [2.32%], reached on BIP 26.2% [26.5%], GB hit .214 [.211] (MLB about .24). First to third on a single 25.2% → 28.5% [24.7% → 27.3%]. On main with #633 as well: runs 3.20 [3.43], first to third 28.8% [25.8%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -344,6 +346,30 @@ Infielders, the pitcher and the catcher get up to speed with the same time const
 | Pitches/game | 277 → 284 | 279 → 288 |
 
 The missing ground-ball hits were balls through the infield: .124 → .166 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .172 → .230, MLB .242. Open: the overall rate is above MLB because too many of our grounders go up the middle; infield hits .097 against .074; infielders still reach 1–2.5 m too far on the hardest balls; double plays a point low.
+
+### 2026-12-23 (match waiting players to open positions by fit, #675, PR #677)
+
+The computer manager pairs waiting players with open fielding positions by fit (natural position, secondary unit, throwing hand, range tie-break, list order on ties) instead of list order, keeping the existing reliever and bench-catcher handling. Measured against `4a17dd2` (before #650 merged), 300 games per set.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.20 → 3.19 | 3.43 → 3.42 |
+| K% | 19.1 → 19.1 | 19.3 → 19.3 |
+| BB% | 11.7 → 11.6 | 12.1 → 12.1 |
+| HR/PA % | 2.29 → 2.29 | 2.35 → 2.35 |
+| Reached on BIP % | 26.3 → 26.3 | 26.6 → 26.4 |
+| GB hit rate | .215 → .215 | .210 → .207 |
+| LD hit rate | .606 → .607 | .605 → .608 |
+| FB hit rate | .067 → .068 | .070 → .072 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| PA/team-game | 37.8 → 37.7 | 37.8 → 37.6 |
+| Pitches/game | 279 → 278 | 278 → 277 |
+| Pitchers/team-game | 4.56 → 4.54 | 4.53 → 4.52 |
+| Substitutions/game | 13.53 → 13.44 | 13.41 → 13.33 |
+| SB / CS | 393 / 110 → 395 / 107 | 382 / 84 → 383 / 87 |
+| Rules warnings | 0 → 0 | 0 → 0 |
+
+Cause: multi-position openings after pinch hitters/runners no longer assign players in list order, avoiding unnecessary swaps and bench-catcher pulls (substitutions/game −0.09 [−0.08]). Run and batting shifts are within noise. **Open:** nothing new; both sets remain below the B3.1 scoring floor as on main.
 
 ### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)
 
