@@ -16,6 +16,8 @@ test('season tables put the regulars first and keep the club total apart', () =>
   assert.equal(shown.OPS, '1.024')
   assert.equal(shown['OPS+'], '132')
   assert.equal(shown.WAR, '0.4')
+  const [, fixedWar] = BATTING.at(-1)
+  assert.deepEqual([-0.04, -0.4].map(fixedWar.show), ['0.0', '-0.4'])
   assert.equal(total[0], 'Club')
   assert.equal(total.at(-1), '—')
   assert.deepEqual(men.map((m) => m.name), ['Bench', 'Regular'])

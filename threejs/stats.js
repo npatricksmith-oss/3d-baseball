@@ -6,7 +6,7 @@ import { nextSortState, sortRows } from './league.js'
 import { clubText } from './scoreboard.js'
 
 const count = (key) => ({ key, show: (v) => (v == null ? '—' : String(v)) })
-const fixed = (key, digits) => ({ key, show: (v) => (v == null ? '—' : v.toFixed(digits)) })
+const fixed = (key, digits) => ({ key, show: (v) => (v == null ? '—' : v.toFixed(digits).replace(/^-(?=[0.]+$)/, '')) })
 // Averages are written without the zero: .284, but 1.024.
 const average = (key) => ({ key, show: (v) => (v == null ? '—' : v.toFixed(3).replace(/^0/, '')) })
 

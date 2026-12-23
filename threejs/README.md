@@ -67,6 +67,15 @@ has loaded.
   speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
+- **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
+  it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
+  batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
+  shown. It opens by itself after the final line score card. In a league game or a practice game
+  each club also has a **season** page: its record, a line for each batter and pitcher with OPS+,
+  ERA+ and WAR, and the club's totals. These are the regular season before this game. Click a
+  column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
+  [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
+  counts the box score from the plays, which can miss a substitute who did not bat.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
