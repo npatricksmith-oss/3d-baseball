@@ -464,7 +464,9 @@ test('close outs appear at the umpire call without marking routine outs', () => 
 
 test('caption preserves scorer-backed fielder choice, passing, error, and dead-ball conflict text verbatim', () => {
   let fcChecked = 0
-  for (let seed = 1; seed <= 8; seed++) {
+  // About one game in twenty has one, so it goes on past the first games
+  // until it finds one.
+  for (let seed = 1; seed <= 8 || (!fcChecked && seed <= 100); seed++) {
     for (const play of wholeGame(seed).plays) {
       if (!/fielder.?s choice/i.test(play.summary ?? '')) continue
       fcChecked++

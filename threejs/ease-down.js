@@ -260,7 +260,8 @@ export function easeDown(play, park, nextPlay) {
     const velocity = lastVelocity(track)
     const speed = velocity.length()
     let knots
-    const slide = slides?.find((s) => s.runner === id)
+    // One he has got up from again no longer counts.
+    const slide = slides?.find((s) => s.runner === id && !(s.up < last))
     if (slide) {
       if (Math.abs(slide.end - last) > 0.05) continue
       knots = slideIn(track, velocity, slide.base > 3 ? new V() : bags[slide.base - 1])
@@ -275,6 +276,13 @@ export function easeDown(play, park, nextPlay) {
       const side = new V(here.y - to.y, to.x - here.x, 0).normalize()
       knots = waitShort(id, clearest(id, BRAKE.flatMap((brake) => BEND.flatMap((bend) => AROUND.map((off) => () =>
         walkBack(track, velocity, to.clone().addScaledVector(side, off), until, { brake, bend }))))))
+      // With men in every way back he slows down where he is and lets them pass.
+      const room = roomOn(id, knots)
+      if (room < EASE_ROOM_M) {
+        const stop = clearest(id, BEND.flatMap((bend) => BRAKE.map((brake) => () =>
+          coast(track, velocity, brake, bend, until))))
+        if (roomOn(id, stop) > room + 0.1) knots = stop
+      }
     } else {
       if (speed < MOVING_MPS) continue
       // A man bent over the ball he has just taken plants and stops sooner.
