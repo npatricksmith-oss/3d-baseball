@@ -9,7 +9,7 @@ import { exportReplay } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerPose } from './defense.js'
-import { fitMound } from './mound.js'
+import { fitMound, moundHeight } from './mound.js'
 import { isSideChange, sideChangePlan, sideChangeState } from './side-change.js'
 import { moverMotion } from './change-steps.js'
 
@@ -108,8 +108,14 @@ test('dragging and scrolling stay within useful limits', () => {
   const far = orbitBy(START_ORBIT, { up: 9, closer: 99 })
   assert.ok(far.tilt < Math.PI / 2 && far.zoom <= 3)
   const low = orbitBy(START_ORBIT, { up: -9, closer: 0.001 })
-  const { play, park, timing, events } = all[0]
-  const shot = shotAt('fielder-1', 0, timing, events, play)
-  const { position } = framing(play, 0, shot, 1.6, events, { park, orbit: low })
-  assert.ok(position.z > 0.2, 'the camera stays above the ground')
+  let checked = 0
+  for (const { play, park, timing, events } of all)
+    for (const actor of play.actors.filter((a) => a.fielding)) {
+      const shot = shotAt('fielder-' + role(actor), 0, timing, events, play)
+      const { position } = framing(play, 0, shot, 1.6, events, { park, orbit: low })
+      const ground = moundHeight(position.x, position.y, park)
+      assert.ok(position.z > ground + 0.2, 'the camera stays above the ground and the mound')
+      checked++
+    }
+  assert.ok(checked, 'need fielders')
 })
