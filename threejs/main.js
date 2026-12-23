@@ -1,6 +1,7 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
+import { finishScorers, scorersDone } from './scorer-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { closeupToggles, spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
@@ -419,8 +420,8 @@ async function start(initial = null) {
   function select() {
     card.hide()
     cardDone = -1
-    play = finishRunners(data.plays[list.value], data.park.base)
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
+    play = finishScorers(finishRunners(data.plays[list.value], data.park.base), data.park, nextPlay)
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
@@ -429,7 +430,7 @@ async function start(initial = null) {
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
     maxTime = sideChange ? play.duration + sideChange.duration
-      : Math.max(play.duration, catcherDone(play, info.events[0]))
+      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play))
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
@@ -471,6 +472,8 @@ async function start(initial = null) {
           if (elapsed >= maxTime) jump(index + 1)
         } else {
           let action = advancePitch(data.plays, index, elapsed)
+          // Let a man who won the game walk away from the plate before the replay stops.
+          if (action === 'stop' && t < maxTime) action = 'play'
           if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
             card.show(play, gameNames, running)
             return dt

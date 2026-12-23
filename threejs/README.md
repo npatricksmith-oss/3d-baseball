@@ -498,6 +498,14 @@ resumes the original rhythm. If the scoreboard credits an advance and the
 recorded route never reaches the destination, the viewer eases the last
 nine metres of the approach onto the bag. **Lead runner** follows that same
 route, including its look ahead through the turn. The replay data stays unchanged.
+
+The recording stops a man who scores on home plate. `scorer-finish.js` carries
+the viewer's copy on: he runs through the plate, brakes to a walk and goes to
+his own dugout. The home club turns toward first base. The visitors walk in a
+long arc behind the plate umpire toward third. The route keeps clear of the
+umpire, the catcher and the other runners, and goes on through the pause before
+the next batter. A tag at the plate comes first. The cameras, the calls and the
+score box still use the recorded route.
 If only the bevel of a cleat would catch the wall, the runner plants it
 farther onto the rounded shoulder. A shoe swinging back across the bag
 from outside still lifts to clear it, even when the toe points down.
@@ -662,6 +670,12 @@ hips by up to about 45 degrees. The harder the throw, the bigger the turn
 and the step: the full size comes at 33 m/s (about 74 mph) off the hand, as
 from third to first or from the outfield to a base. The angles come from
 measured infielders. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+An infielder who has the ball for longer does not wait square to the plate.
+He starts to turn about a quarter of a second after the pickup, brings both
+hands up to his chest, and shuffles at the target side-on until he plants his
+back foot and throws. He takes fewer, slower steps than he runs with. For an
+example, look at seed 32209, play 5 with the Fielder close-up.
 
 A throw on the run, an underhand flip, a turn on a base and a
 throw after a dive keep their own footwork. A fielder scooping a grounder

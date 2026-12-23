@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { playerPose } from './defense.js'
+import { angle, turn } from './motion.js'
+import { wholeGames } from './replay-fixtures.js'
+import { review } from './review.js'
+import { ballAt, poseAt } from './tracks.js'
+
+const degrees = 180 / Math.PI
+
+// Every overhand throw by an infielder who has the ball for a second or more
+// after a pickup, in four games, that is not made on the run.
+const throws = []
+for (const { park, plays } of await wholeGames([3, 5, 9, 97])) {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const e of events) {
+      const { actor, at, throwAt } = e
+      const role = actor.id & 127
+      if (role < 3 || role > 6 || throwAt == null || throwAt - at < 1 || !e.target || e.bag || e.diving ||
+          e.riseAt || e.touches?.length || e.tags?.length || ballAt(play.ball, throwAt).z < 1.25) continue
+      const pace = poseAt(actor.track, throwAt + 0.1).position
+        .distanceTo(poseAt(actor.track, throwAt - 0.1).position) / 0.2
+      if (pace > 2) continue
+      const release = ballAt(play.ball, throwAt)
+      const hard = ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04 > 29
+      const hand = actor.throwingSide ?? e.throwingSide ?? 1
+      const aim = angle(e.target)
+      throws.push({
+        e, hard, hand,
+        pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
+        // Degrees away from facing the target, glove shoulder leading.
+        closed: (heading) => hand * turn(0, heading - aim, 1) * degrees,
+        label: `play ${play.index} fielder ${actor.id}`,
+      })
+    }
+  }
+}
+
+test('an infielder with time turns his glove shoulder to the target well before he throws', () => {
+  assert.ok(throws.some(({ hard }) => hard), 'no hard throws after a long hold')
+  for (const { e, hard, pose, closed, label } of throws) {
+    const least = hard ? 60 : 35
+    // From here until the ordinary windup he waits side-on, not square to the plate.
+    const { hips, chest } = pose(-0.45)
+    assert.ok(closed(chest) > least, `${label}: chest only ${closed(chest).toFixed(0)} degrees side-on`)
+    assert.ok(closed(hips) > least, `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
+    let last
+    for (let t = e.at; t <= e.throwAt; t += 1 / 120) {
+      const p = pose(t - e.throwAt)
+      if (last) for (const part of ['hips', 'chest'])
+        assert.ok(Math.abs(p[part] - last[part]) * 120 < 22, `${label}: ${part} snap round at ${(t - e.at).toFixed(2)}`)
+      last = p
+    }
+  }
+})
+
+test('he shuffles with his shoes across the throw and does not patter', () => {
+  for (const { e, hard, hand, pose, closed, label } of throws) {
+    const landings = []
+    let last
+    for (let t = e.at; t <= e.throwAt; t += 1 / 120) {
+      const p = pose(t - e.throwAt)
+      if (last) p.legs.forEach(({ ankle }, i) => {
+        if (ankle.z < 0.095 && last.legs[i].ankle.z >= 0.095) landings.push({ t, i })
+      })
+      last = p
+    }
+    const most = Math.max(5, Math.ceil((e.throwAt - e.at) / 0.29))
+    assert.ok(landings.length <= most, `${label}: ${landings.length} steps in ${(e.throwAt - e.at).toFixed(2)} s`)
+    if (!hard) continue
+    const back = pose(-0.3).legs[hand > 0 ? 1 : 0]
+    assert.ok(closed(back.toe) > 35, `${label}: back shoe points at the target`)
+  }
+})
