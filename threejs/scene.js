@@ -4,6 +4,7 @@ import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
+import { deadBallAt } from './ease-down.js'
 import { ballAt } from './tracks.js'
 import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
@@ -241,14 +242,16 @@ function createScene(renderer, canvas, data, athlete) {
     const hitter = play.actors.find((a) => a.id === play.batter)
     const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
     const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
-    const ballPos = fielding?.ball ?? dirtBall ?? (deflecting
+    // A foul ball goes on after the recording lets go of it.
+    const dead = changing ? null : deadBallAt(play, playTime)
+    const ballPos = dead ?? fielding?.ball ?? dirtBall ?? (deflecting
       ? hbpBallAt(hbpBall, playTime)
       : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
     ball.position.copy(ballPos)
     const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
-    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || Boolean(fielding?.pose.received) || playTime <= ballEnd)
+    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
     // A runner returning to a base can outlast a stationary hitter's bat track.
     // A hitter who held up his swing is still bringing the bat back.
     const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
@@ -267,12 +270,12 @@ function createScene(renderer, canvas, data, athlete) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    const shot = shotAt(view, t, timing, sequence, play, sideChange)
+    const shot = shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
-    const main = framing(play, fieldTime, shot, width / height, sequence, {
+    const main = framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, park: data.park, orbit: extra?.orbit,
     })
     const { target, fov } = main
