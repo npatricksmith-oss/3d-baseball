@@ -479,6 +479,10 @@ stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
 his hands meet. He stops for about a second and shortens the lift.
 
+A pickoff starts with the same sign and set. At **Step** he turns with a low
+hop on the back foot, looks at the base, and strides to it. The ball leaves
+his hand at **Throw**.
+
 The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
 front knee. The rear cleat rises above the belt as the torso folds, then
@@ -812,6 +816,11 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   frames on each of those dives, with and without an elbow guard, and
   the mitt on each of the first baseman’s hands: the leather must be on
   the arm at the tag and clear of it in each of the 12 ms before.
+- `pickoff-set.test.js` plays whole games, four at a time, until two of them
+  have a throw over, and checks every throw over it finds. The pitcher's
+  shoes must be on the mound, he must be side-on and still in the set, and
+  his hand must be at the recorded release when the ball goes. It repeats the
+  checks for a left-hander and for a mirrored throw to third.
 - `lead.test.js` finds every runner who holds a lead in whole games 1–3
   and checks his stance at each base, where he looks, the level side
   shuffle and the front foot landing as the pitch arrives, the return
