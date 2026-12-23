@@ -355,13 +355,27 @@ impl Sim<'_> {
             // Touching his base with the ball is enough on a runner who has not retouched it
             // (OBR 5.09(b)(5)), as it is for a force: no tag.
             let touch = force || appeal;
-            let carry_tag = if touch { 0.0 } else { fd.a.tag_apply_s + crate::play::tag_extra_at(base) };
+            let carry_tag = if touch {
+                0.0
+            } else {
+                fd.a.tag_apply_s + crate::play::tag_extra_at(base)
+            };
             let carry_ball_at = self.t.max(carry_ready) + run_time_to(self.inp.field, fd, target, 0.6) + carry_tag;
-            let throw_tag = if touch { 0.0 } else { self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base) };
+            let throw_tag = if touch {
+                0.0
+            } else {
+                self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base)
+            };
             // The appeal is made at the touch too (`holder_act`), so like a force (`throw_race`)
             // it waits for a man who takes the throw short of the bag to get to it. Kept to
             // this option: a tag play at the same base needs no touch.
-            let touch_at = if appeal { self.cover_reach(race.receiver, base, f64::INFINITY, BAG_TOUCH_M).0 + 0.05 } else { f64::NEG_INFINITY };
+            let touch_at = if appeal {
+                self.cover_reach(race.receiver, base, f64::INFINITY, BAG_TOUCH_M)
+                    .0
+                    + 0.05
+            } else {
+                f64::NEG_INFINITY
+            };
             let throw_ball_at = race.ball_at.max(touch_at) + throw_tag;
             // A carry to a forced runner's bag is a force touch. To an unforced runner's bag
             // it is a tag plan: be on the bag before him and tag him as he comes in (the tag
@@ -373,7 +387,11 @@ impl Sim<'_> {
             if params.carry_max_m > 0.0 && (distance < params.carry_max_m || carry_ball_at < throw_ball_at) {
                 add(true, carry_ball_at, carry_ball_at);
             }
-            add(false, throw_ball_at, race.set_ball_at.max(touch_at) + throw_tag);
+            add(
+                false,
+                throw_ball_at,
+                race.set_ball_at.max(touch_at) + throw_tag,
+            );
         }
         options
     }
