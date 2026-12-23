@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #677 · When more than one fielding position is open after pinch hitters or runners enter, the computer manager now pairs waiting players with the positions that fit them best instead of using list order.
 - 2026-12-23 · #682 · In live practice games, the ball and players keep moving for the full three seconds after a foul.
 - 2026-12-23 · #679 · Players ease to a stop after third outs and foul balls, and a foul ball keeps going for about three seconds.
 - 2026-12-23 · #678 · The Broadcast camera now turns far enough to follow foul balls toward the seats.
