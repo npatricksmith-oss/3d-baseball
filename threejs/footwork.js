@@ -1,4 +1,4 @@
-import { across, angle, clamp, course, ease, forward, lerp, point, turn } from './motion.js'
+import { across, angle, clamp, course, ease, forward, lerp, point, receiving, turn } from './motion.js'
 import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
@@ -73,7 +73,7 @@ export function receivingStance(event) {
     return null
   }
   const incoming = angle(event.facing)
-  const end = turn(course(track, at - 0.98)?.heading ?? incoming, incoming, 1)
+  const end = receiving(track, at, incoming, course(track, at - 0.98)?.heading ?? incoming)
   // Players still running into position take the last two steps later.
   const late = ease(center(at - 0.56).distanceTo(bag), 0.27, 0.79)
   const delay = 0.105 * late

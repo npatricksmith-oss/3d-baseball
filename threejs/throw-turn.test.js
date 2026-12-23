@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { playerPose } from './defense.js'
+import { angle, turn } from './motion.js'
+import { wholeGames } from './replay-fixtures.js'
+import { review } from './review.js'
+import { ballAt, poseAt } from './tracks.js'
+
+const degrees = 180 / Math.PI
+
+// Every overhand throw a fielder had time to set himself for, in two games.
+const throws = []
+for (const { park, plays } of await wholeGames([3, 5])) {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const e of events) {
+      const { actor, throwAt } = e
+      if (throwAt == null || throwAt - e.at < 0.62 || !e.target || e.bag || e.diving || e.riseAt ||
+          e.touches?.length || e.receive || ballAt(play.ball, throwAt).z < 1.25) continue
+      const release = ballAt(play.ball, throwAt)
+      const speed = ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04
+      const pace = poseAt(actor.track, throwAt + 0.1).position
+        .distanceTo(poseAt(actor.track, throwAt - 0.1).position) / 0.2
+      const pose = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
+      const hand = actor.throwingSide ?? e.throwingSide ?? 1
+      const aim = angle(e.target)
+      // Degrees away from facing the target, glove shoulder leading.
+      const closed = (heading) => hand * turn(0, heading - aim, 1) * degrees
+      const toward = e.target.clone().setZ(0).normalize()
+      const lead = hand > 0 ? 0 : 1
+      const label = `play ${play.index} fielder ${actor.id}`
+      // His own way toward the target over the step. He can be going away from it.
+      const travel = poseAt(actor.track, throwAt).position
+        .sub(poseAt(actor.track, throwAt - 0.4).position).dot(toward)
+      throws.push({ e, speed, pace, pose, closed, toward, travel, lead, label })
+    }
+  }
+}
+
+test('a fielder turns side-on, then his hips open before his chest', () => {
+  assert.ok(throws.length, 'no overhand throws with time to set')
+  for (const { pose, closed, label } of throws) {
+    const { hips, chest } = pose(-0.18)
+    assert.ok(closed(chest) > 55, `${label}: chest only ${closed(chest).toFixed(0)} degrees side-on`)
+    assert.ok(closed(hips) > 45, `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
+    let most = 0, last
+    for (let dt = -0.6; dt <= 0.4; dt += 1 / 120) {
+      const p = pose(dt)
+      if (dt > -0.2 && dt < 0) most = Math.max(most, closed(p.chest) - closed(p.hips))
+      if (last) for (const part of ['hips', 'chest'])
+        assert.ok(Math.abs(p[part] - last[part]) * 120 < 22, `${label}: ${part} snap round at ${dt.toFixed(2)}`)
+      last = p
+    }
+    assert.ok(most > 35 && most < 60, `${label}: upper body twists ${most.toFixed(0)} degrees`)
+    assert.ok(closed(pose(0).chest) < 5, `${label}: chest not round at release`)
+  }
+})
+
+test('he steps at the target with his lead foot', () => {
+  let steps = 0
+  for (const { pose, toward, travel, lead, label } of throws) {
+    if (travel < -0.05) continue
+    steps++
+    const along = (dt) => pose(dt).legs[lead].ankle.dot(toward)
+    const start = Math.min(...[-0.35, -0.3, -0.25, -0.2].map(along))
+    const { legs } = pose(-0.03)
+    assert.ok(along(-0.03) - start > 0.4, `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
+    assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
+    const spread = legs[lead].ankle.clone().sub(pose(-0.14).legs[1 - lead].ankle).dot(toward)
+    assert.ok(spread > 0.75, `${label}: feet only ${spread.toFixed(2)} m apart`)
+  }
+  assert.ok(steps, 'no throws toward the target')
+})
+
+test('a hard throw takes a bigger turn and a longer step than an easy one', () => {
+  const mean = (list) => list.reduce((sum, x) => sum + x, 0) / list.length
+  const still = throws.filter(({ pace }) => pace < 1.4)
+  const hard = still.filter(({ speed }) => speed > 33)
+  const easy = still.filter(({ speed }) => speed < 29)
+  assert.ok(hard.length && easy.length, 'need hard and easy throws')
+  const chest = ({ pose, closed }) => closed(pose(-0.18).chest)
+  const step = ({ pose, toward, lead }) => {
+    const { legs, pelvis } = pose(-0.03)
+    return legs[lead].ankle.clone().sub(pelvis).dot(toward)
+  }
+  assert.ok(mean(hard.map(chest)) > mean(easy.map(chest)) + 5)
+  assert.ok(mean(hard.map(step)) > mean(easy.map(step)) + 0.02)
+})
