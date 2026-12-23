@@ -1,4 +1,4 @@
-import { exportReplay, savedPlays } from './replay-fixtures.js'
+import { exportReplay, rareFielding, savedPlays } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
@@ -22,7 +22,7 @@ function recordedPlays() {
   samples = reels.flatMap(({ plays, park }) =>
     plays.filter((p) => !p.pitch || p.pitch.call === 'InPlay').map((p) => analyze(p, park)),
   )
-  for (const p of savedPlays.feeds) samples.push(analyze(p, inning.park))
+  for (const p of [...savedPlays.feeds, ...rareFielding.divingCatches]) samples.push(analyze(p, inning.park))
   return samples
 }
 

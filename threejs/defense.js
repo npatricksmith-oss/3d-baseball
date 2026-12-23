@@ -361,6 +361,28 @@ function afterMiss(event, events) {
   return { next, start: Math.max(event.at + 0.1, end - 0.55), end }
 }
 
+// A man who steps off the bag after a force keeps his feet there while he is
+// near it. If the recording then has him carry the ball in, he walks with it.
+const walkOffs = new WeakMap()
+function afterForce(event) {
+  if (!event || event.missed) return null
+  if (!walkOffs.has(event)) {
+    let change = null
+    if (receivingStance(relayEvent(event))?.stepThrough) {
+      const { track } = event.actor
+      const settled = event.at + 0.6
+      const spot = poseAt(track, settled).position
+      for (let t = settled; t < track.at(-1)[0]; t += 0.05)
+        if (poseAt(track, t).position.distanceTo(spot) > 0.45) {
+          change = { next: null, start: t, end: t + 0.6 }
+          break
+        }
+    }
+    walkOffs.set(event, change)
+  }
+  return walkOffs.get(event)
+}
+
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
@@ -470,7 +492,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
   if (actor.fielding && (actor.id & 127) > 2) keepSight(play, actor, contact, events)
-  const change = missed.length ? afterMiss(event, events) : null
+  const change = (missed.length ? afterMiss(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
   const to = playPose(play, actor, t, contact, change.next, base)
   if (t >= change.end) return to
@@ -570,7 +592,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const hurry = role === 1 && event ? 1 - ease(event.at, 1.04, 1.37) : 0
   const recovery = offMound ? lerp(0.809, 0.846, ease(route.start, 0.715, 0.79)) : 0.846
   const resetAt = lerp(recovery, 0.726, hurry)
-  const first = offMound ? resetAt : route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
+  // A later break waits until the recovery foot is down: the other shoe
+  // lifts 0.21 s before the first step, and the recovery takes 0.175 s.
+  const settled = role === 1 && !offMound ? resetAt + 0.385 : -Infinity
+  const first = offMound ? resetAt : route ? Math.max(route.start + 0.088, settled) : -0.79 - (actor.id % 7) * 0.037
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const returning = rhythm?.returning ?? 0
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
@@ -974,7 +999,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))
       const leave = gatherLow * ease(dt, 0.003, 0.15)
-      const lean = Math.max(0, need.length() - 0.686 * style.stature) * field * (1 - leave)
+      // He takes a low ball well away from him with a nearly straight arm.
+      const arm = 0.686 + 0.026 * low * ease(event.offset ?? 0, 0.5, 0.65) * (event.bag || event.diving ? 0 : 1)
+      const lean = Math.max(0, need.length() - arm * style.stature) * field * (1 - leave)
       neck.addScaledVector(need.normalize(), lean)
       const spine = neck.clone().sub(pelvis)
       if (spine.length() < 0.463 * style.stature)
@@ -1696,7 +1723,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           const radius = (glove ? (isShin ? 0.22 : 0.205) : isShin ? 0.19 : 0.185) * style.build
           // The farther behind the leg the hand is, the sooner it starts round.
           const behind = Math.max(0, -along)
-          const lateralWeight = 1 - ease(perp, radius * 0.75, radius * 1.35 + 1.2 * behind)
+          const lateralWeight = 1 - ease(perp, radius * 0.75, radius * 1.9 + 1.2 * behind)
           const margin = radius - along
           const push = (margin + Math.hypot(margin, 0.025)) * 0.5 * handClear * lateralWeight
           if (push > 0) {

@@ -13,12 +13,18 @@ import { umpireSignals, umpireSpot } from './umpires.js'
 export const SCORER_WALK_MPS = 1.65
 export const SCORER_ROOM_M = 0.9
 const BRAKE = 4 // m/s2, as client/ brakes a scorer past home
+const TURN = 7 // m/s2, the sideways grip of an average player (agent-models §5.3)
 const SPEED_UP = 1.5
 const DT = 0.05
 // How far he keeps straight on before he turns, and the tightest curve he
 // walks, in metres. The first pair that keeps him clear of everyone wins.
 const STRAIGHT = [[2.5, 3.5, 4.5, 6, 7.5], [0.5, 1.5, 2.5, 3.5, 4.5, 6]]
 const RADIUS = [3, 4, 2]
+// He starts to slow at the plate, or this many metres past it to get by a
+// fielder who is running across behind home.
+const RUN_ON = [0, 2, 4]
+// He may also bear off to one side of that fielder, in radians.
+const VEER = [0, -0.35, 0.35]
 // After the last pitch there is no next batter to wait for.
 const LAST_WAIT_S = 2.4
 const AT_HOME = 0.05
@@ -72,7 +78,7 @@ function letGo(play, { id, track }) {
   return null
 }
 
-function route({ from, heading, speed, at, yaw }, to, straight, radius, end) {
+function route({ from, heading, speed, at, yaw }, to, straight, radius, runOn, veer, end) {
   const p = from.clone()
   const knots = []
   let way = heading
@@ -80,13 +86,13 @@ function route({ from, heading, speed, at, yaw }, to, straight, radius, end) {
   for (let t = at + DT; t <= end + 1e-9; t += DT) {
     const left = p.distanceTo(to)
     if (left < 0.05) break
-    const pace = speed > SCORER_WALK_MPS
+    const pace = runOn && gone < runOn ? speed : speed > SCORER_WALK_MPS
       ? Math.max(SCORER_WALK_MPS, speed - BRAKE * DT)
       : Math.min(SCORER_WALK_MPS, speed + SPEED_UP * DT)
     speed = Math.min(pace, Math.sqrt(2 * SPEED_UP * left))
-    if (gone >= straight) {
-      const aim = angle(to.clone().sub(p)) - way
-      const most = Math.min(speed / radius, BRAKE / speed) * DT
+    if (gone >= straight || veer) {
+      const aim = (gone >= straight ? angle(to.clone().sub(p)) : heading + veer) - way
+      const most = Math.min(speed / radius, TURN / speed) * DT
       way += clamp(Math.atan2(Math.sin(aim), Math.cos(aim)), -most, most)
     }
     const step = Math.min(left, speed * DT)
@@ -121,8 +127,8 @@ export function finishScorers(play, park, nextPlay) {
     if (!dugout) continue
     const to = dugout.threshold.clone().setZ(0)
     let best = null
-    search: for (const radius of RADIUS) for (const straight of STRAIGHT[team]) {
-      const knots = route(start, to, straight, radius, end)
+    search: for (const veer of VEER) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of STRAIGHT[team]) {
+      const knots = route(start, to, straight, radius, runOn, veer, end)
       let room = Infinity
       for (const [t, xyz] of knots) {
         const p = new V(...xyz)

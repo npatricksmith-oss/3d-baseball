@@ -377,8 +377,11 @@ export function pickupSteps(event, t, sample, split, base) {
       // Roll over the ball of the rear foot as the hips move toward
       // the brace. The front studs hold their original world position.
       // A shortened support interval also shortens the push.
-      const push = (0.414 * a.push + a.rolling * (0.46 + 0.3 * a.jog)) *
-        ease(a.off - a.land, 0.04, 0.13)
+      // A shoe turning on its ball always has the heel a little off the dirt.
+      const push = Math.max(
+        (0.414 * a.push + a.rolling * (0.46 + 0.3 * a.jog)) * ease(a.off - a.land, 0.04, 0.13),
+        0.12 * ease(Math.abs(a.pivot), 0, 0.2),
+      )
       if (!b || t <= a.off) {
         const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off) +
           heelStrike(a) * (1 - ease(t, a.land, a.land + 0.089))
@@ -435,8 +438,10 @@ export function pickupSteps(event, t, sample, split, base) {
         sweep.lerp(lifted.setZ(0.092), b.stride)
       }
       const leave = lerp(0.39, 0.291, run)
-      // Start a long step back into the throwing drive early.
-      const land = b.drive ? 0.33 : lerp(0.61, 0.5, b.stride)
+      // Start a long step back into the throwing drive early, and a long
+      // or hurried stride at the target too, so the knee does not snap out.
+      const hurry = ease(distance / (b.land - a.off), 3, 5)
+      const land = b.drive ? 0.33 : lerp(0.61, 0.5 - 0.22 * hurry, b.stride)
       ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace ? 0.39 : 1))
       const out = across(hips).multiplyScalar(side)
       const edge = ankle.clone().sub(pelvis).dot(out)
@@ -446,6 +451,17 @@ export function pickupSteps(event, t, sample, split, base) {
       const lane = a.outfield && event.throwAt != null && b.land > event.at && a.off < event.throwAt ? 0.2 : 0.16
       const space = Math.max(0, lane - edge) * lift
       ankle.addScaledVector(out, space)
+      // Stepping at the target, the lead shoe goes round the shoe he stands
+      // on, on the side where it will land, not over the top of it.
+      const stand = b.stride && steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land)?.ankle
+      if (stand) {
+        const aim = angle(event.target)
+        const beside = across(aim).multiplyScalar(Math.sign(b.ankle.clone().sub(stand).dot(across(aim))) || side)
+        const from = ankle.clone().sub(stand)
+        const level = 1 - ease(Math.abs(from.dot(forward(aim))), 0.08, 0.32)
+        const margin = 0.21 - from.dot(beside)
+        ankle.addScaledVector(beside, 0.5 * (margin + Math.hypot(margin, 0.03)) * level * lift * b.stride)
+      }
       // A swinging shoe clears the dirt even from a crouch. Skimming
       // it along the ground at a run reads as sliding.
       // The stride into a throw reaches out low.

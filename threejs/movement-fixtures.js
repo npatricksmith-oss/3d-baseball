@@ -1,7 +1,8 @@
 // Test input selectors. Keep all occurrences within the sampled reels and
 // stop the test if the action disappears from the sample.
+import { Vector3 } from 'three'
 import { exportReplay } from './replay-fixtures.js'
-import { review } from './review.js'
+import { poseAt } from './tracks.js'
 
 export function matching(items, action, predicate) {
   const found = items.filter(predicate)
@@ -13,11 +14,29 @@ export function reels(...seeds) {
   return seeds.flatMap((seed) => exportReplay(seed).plays)
 }
 
+// A rare action: read one game after another until some of them have it, so
+// the check does not depend on which games still do.
+const searches = new Map()
+export function firstWith(action, predicate, seed = 1, wanted = 2, games = 150) {
+  if (!searches.has(action)) {
+    const found = []
+    for (const last = seed + games; seed < last && found.length < wanted; seed++)
+      found.push(...reels(seed).filter(predicate))
+    searches.set(action, matching(found, action, () => true))
+  }
+  return structuredClone(searches.get(action))
+}
+
+// A pivot by a man standing on second. One who takes the feed on the run
+// crosses the bag with other steps.
 export function relays() {
-  return matching(reels(97), 'a relay at second to first', (p) => {
-    const { events } = review(p)
-    return events.some((e, i) => e.base === 2 && e.throwAt && events[i + 1]?.base === 1)
-  })
+  const second = new Vector3(0, 27.432 * Math.SQRT2, 0)
+  return firstWith('a relay at second to first', ({ catches = [], actors }) =>
+    catches.some((e, i) => {
+      if (e.base !== 2 || !e.throwAt || catches[i + 1]?.base !== 1) return false
+      const { track } = actors.find((a) => a.id === e.id)
+      return [e.at, e.throwAt + 0.32].every((t) => poseAt(track, t).position.distanceTo(second) < 0.12)
+    }), 136, 3)
 }
 
 export function firstToHome(play) {

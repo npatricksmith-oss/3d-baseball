@@ -909,7 +909,9 @@ export function gait(
     // A foot that lands under or behind the hips never puts its heel
     // down: the heel is already as high as the leg's reach needs.
     const off = travel - landing0 + pushBack
-    const heelStart = 0.08 * stature
+    // On a print that landed well ahead of him the heel has less room to
+    // rise in, so it starts sooner rather than snapping up.
+    const heelStart = Math.min(0.08 * stature, off - 0.26)
     const landed = rise * ease(pushBack - landing0, heelStart, off)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
