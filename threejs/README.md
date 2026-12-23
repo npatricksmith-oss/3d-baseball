@@ -97,6 +97,14 @@ has loaded.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
+- **Fielder** (or the **C** key) turns a close-up of one fielder on and off, to check how he
+  moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
+  the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
+  until he is up. The list beside the button stays with one position instead. The camera keeps
+  one direction while he moves, so any turn you see is his own. Drag the picture to turn around
+  him, scroll to zoom and double-click to go back to the first angle. A flagged play keeps the
+  close-up and the chosen position, but not the angle you dragged to; the picture shows that.
+  Choosing from the Camera menu turns the close-up off.
 
 The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
@@ -142,7 +150,20 @@ occupied bases. A white dot follows a runner once he leaves his base. The
 pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
 one size whatever the clubs are called: a name too long for its cell is set
-smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
+smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
+
+Two lines under the box name the men at work, each on his club's color:
+
+- **The batter:** last name, batting average and his day so far, such as “1-3, HR, 2 RBI”. His day
+  changes when the play ends. The average is his regular season before this game, the same figure as on the
+  change-of-sides banner. It shows only in league games and once he has an at-bat this season.
+  Exhibition players have no season.
+- **The pitcher:** last name, pitches thrown and the speed of his last pitch. The speed changes when
+  the ball reaches the plate or the bat, and stays until his next pitch gets there.
+
+A recording that starts partway through a game leaves out the batter's day and the pitch count.
+
+The matchup, the last
 play and the weather are in the line under the picture. Over-the-fence home runs
 show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
@@ -296,10 +317,12 @@ before the pitcher lifts his leg. A knee on the dirt stays where it is.
 Catchers vary in crouch depth, foot spacing and how high they draw back
 the throwing hand. League players keep their style across teams.
 
-**Bare hand.** It is a fist with the thumb folded in from the setup until
-the catch. With nobody on and fewer than two strikes it hides behind the
-shin guard. With a man on or two strikes it waits behind the mitt, ready to
-take the ball for a throw. The arm goes around his legs, never through them.
+**Bare hand.** It is a fist with the thumb folded in, put away behind his
+throwing-side shin guard in every stance, men on or not (Nathan, December 23,
+2026). It stays there until he has held the catch, then comes to the ball. On
+a steal it comes up from 0.65 to 0.25 s before the catch, so it is waiting
+behind the mitt when he lunges for the ball. On a block it covers the back of the mitt. The arm goes
+around his legs, never through them.
 
 **Mitt.** Replays omit the called location, so the viewer estimates a target
 inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
@@ -365,9 +388,23 @@ inning 1, pitch 17 (index 16).
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The export gives its end point and time without a
 slide style, so the runner goes feet first. His heel stops on the recorded
-touch or earlier out. For a single tag with no return throw, the receiver
-sets up alongside the slide, sweeps the closed glove onto the leading
-shin and steps clear. A dive back on a pickoff keeps its own motion.
+touch or earlier out. The man who covers the bag (`steal-cover.js`):
+
+- moves toward it square to the hitter with both hands in front of him, and
+  sprints once the pitch has gone by. He slows down over his last steps, so
+  he comes to rest up to a third of a second after the recorded arrival.
+- straddles the bag, low, with his chest to the throw and his glove up as a
+  target. At third he turns toward the mound, which keeps his feet out of the
+  runner's path there.
+- leaves the straddle only for a throw he cannot reach from it, then comes
+  back to the bag.
+- puts the glove down at the front edge with its back to the runner. A runner
+  who is out slides his shoe into it. If the runner is on the bag before the
+  tag, the glove comes down on his shin. Then he lifts it away.
+
+His route, the catch and the tag time are the game's. The game has him at up
+to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
+shuffle. A dive back on a pickoff keeps its own motion.
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when

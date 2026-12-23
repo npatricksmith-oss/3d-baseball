@@ -7,6 +7,8 @@ import {
   caption,
   dotsOffBase,
   dueUp,
+  lastName,
+  lastPitchMph,
   formatBatterDay,
   formatMatchup,
   matchupDetails,
@@ -681,8 +683,8 @@ test('scoreboard updates optional matchup, batter-day, due-up, comment, replay, 
   })
 
   const s0 = show(0, false)
-  assert.equal(extra['.bug-batter'].textContent, '#24 SS Smith')
-  assert.equal(extra['.bug-pitcher'].textContent, '#31 P Jones')
+  assert.equal(extra['.bug-batter'].textContent, 'Smith')
+  assert.equal(extra['.bug-pitcher'].textContent, 'Jones')
   assert.equal(extra['.bug-batter'].vars['--club'], '#f2c14e')
   assert.equal(extra['.bug-batter'].vars['--club-text'], '#111111')
   assert.equal(extra['.bug-pitcher'].vars['--club'], '#0c2340')
@@ -705,4 +707,65 @@ test('scoreboard updates optional matchup, batter-day, due-up, comment, replay, 
   assert.equal(extra['.bug-replay'].textContent, 'REPLAY')
   assert.equal(extra['.bug-replay'].hidden, false)
   assert.equal(extra['.bug-due-up'].hidden, true)
+})
+
+test('the last pitch speed is the one the pitcher on the mound threw last, shown when the pitch gets there', () => {
+  const { plays } = wholeGame(7)
+  const side = (p) => p.pitch.before.top + p.pitch.pitcher
+  let first = 0, changed = 0
+  plays.forEach((play, i) => {
+    const earlier = plays.slice(0, i).filter((p) => side(p) === side(play) && p.pitch.call !== 'Pickoff' && p.speed != null).at(-1)
+    const before = earlier ? Math.round(earlier.speed * 2.23694) : null
+    const info = review(play)
+    assert.equal(lastPitchMph(plays, i, play.ball[0][0], false, info), before)
+    const thrown = play.pitch.call !== 'Pickoff' && play.speed != null
+    const after = thrown ? Math.round(play.speed * 2.23694) : before
+    assert.equal(lastPitchMph(plays, i, play.duration, true, info), after)
+    first += !earlier
+    changed += after !== before
+  })
+  assert.ok(first >= 2 && changed > 50, `${first} first pitches, ${changed} changes`)
+})
+
+test("the footer's hits and at-bats are the simulator's own", () => {
+  const { plays } = wholeGame(7)
+  let checked = 0
+  plays.forEach((play, i) => {
+    for (const due of play.pitch.dueUp ?? []) {
+      // The last time he was up before this break.
+      const j = plays.slice(0, i + 1).findLastIndex((p) => p.batter != null && (p.batter & 127) === due.order &&
+        p.pitch.before.top !== play.pitch.before.top && p.pitch.batter === due.name)
+      if (j < 0 || !due.today) continue
+      const { h, ab } = batterDay(plays, j, true)
+      assert.deepEqual([h, ab], due.today)
+      checked++
+    }
+  })
+  assert.ok(checked > 10, `${checked} hitters`)
+})
+
+test("the footer shows last names, the season average in a league game, and the pitcher's count and speed", () => {
+  assert.equal(lastName('Trevor Evans'), 'Evans')
+  assert.equal(lastName('Luis De La Cruz'), 'De La Cruz')
+  assert.equal(lastName('Evans'), 'Evans')
+  assert.equal(lastName(undefined), '')
+  const { plays: game } = wholeGame(7)
+  // Exhibition hitters have no player id. Give them one, as a league recording does.
+  const plays = game.map((p) => ({ ...p, actors: p.actors.map((a) => a.fielding ? a : { ...a, playerId: a.id }) }))
+  const names = ['batter', 'batter-average', 'batter-day', 'pitcher', 'pitcher-count', 'pitcher-speed']
+  const read = (options, i) => {
+    const box = fakeBoard()
+    const cells = Object.fromEntries(names.map((n) => ['.bug-' + n, { hidden: false, textContent: '', style: { setProperty() {} } }]))
+    const board = { style: { setProperty() {} }, querySelector: (s) => cells[s] ?? box.board.querySelector(s) }
+    scoreboard(plays, board, undefined, undefined, options)(i, true)
+    return cells
+  }
+  const batting = { [plays[0].batter]: [25, 88] }
+  const league = read({ batting }, 0)
+  assert.equal(league['.bug-batter'].textContent, lastName(plays[0].pitch.batter))
+  assert.equal(league['.bug-batter-average'].textContent, '.284')
+  assert.equal(league['.bug-pitcher'].textContent, lastName(plays[0].pitch.pitcher))
+  assert.equal(league['.bug-pitcher-count'].textContent, '1 pitch')
+  assert.equal(league['.bug-pitcher-speed'].textContent, `Last ${Math.round(plays[0].speed * 2.23694)} mph`)
+  assert.equal(read({}, 0)['.bug-batter-average'].hidden, true)
 })

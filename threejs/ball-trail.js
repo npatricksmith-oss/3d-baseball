@@ -30,7 +30,7 @@ export function ballFlight(play, t, { timing, events = [] } = {}) {
 // the ball's movement. Every other camera shows each flight.
 export function trailShown(flight, mode) {
   if (!flight) return false
-  return !(flight.pitch && /^(action|broadcast)/.test(mode))
+  return !(flight.pitch && /^(action|broadcast|fielder)/.test(mode))
 }
 
 // The soft glint behind a far ball. `truePx` is the ball's real diameter on

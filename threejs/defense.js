@@ -24,7 +24,8 @@ import { gait, matchFieldSteps, runningArm, runningTorso, WATCH_SINK } from './g
 const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
-import { coveringStance, receivingStance, stealStance } from './footwork.js'
+import { coveringStance, receivingStance } from './footwork.js'
+import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery, holdSet, setBody } from './delivery.js'
@@ -413,11 +414,8 @@ function playPose(play, actor, t, contact, event, base) {
   const steal = stealSlide(play, actor)
   if (steal) feetFirst(pose, actor, steal, t, profile(actor))
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
-  if (event?.tags?.length === 1 && event.throwAt == null && play.pitch?.contact == null) {
-    const runner = play.actors.find(a => a.id === event.tags[0].runner)
-    const steal = stealSlide(play, runner)
-    if (steal) stealStance(pose, event, steal, t, profile(actor))
-  }
+  const covering = stealCover(play, actor, event, base)
+  if (covering) straddle(pose, covering, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(
@@ -464,6 +462,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const split = receivingStance(stanceEvent)
   const cover =
     split ??
+    stealCover(play, actor, event, base) ??
     (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
   const brace = cover && !split ? cover.brace(t) : 0
   const style = profile(actor)

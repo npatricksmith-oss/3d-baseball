@@ -149,12 +149,14 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     const dive = playerPose(play, runner, tag.at, event.at, [event])
     assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
   } else if (stealSlide(play, runner)) {
-    // A low throw can already be near the shin. Check the actual leg,
-    // including the height of the bag, instead of a minimum sweep.
+    // steal-cover.test.js checks the leather itself. Here the ball must be
+    // beside the actual leading leg, including the height of the bag.
     const leg = playerPose(play, runner, tag.at, events[0].at, events).legs[1]
     fitToBase(leg, 27.432)
-    const gap = point.distanceTo(leg.ankle.clone().lerp(leg.knee, 0.46))
-    assert.ok(gap > 0.14 && gap < 0.21)
+    const shin = leg.knee.clone().sub(leg.ankle)
+    const along = Math.min(1, Math.max(0, point.clone().sub(leg.ankle).dot(shin) / shin.lengthSq()))
+    const gap = point.distanceTo(leg.ankle.clone().addScaledVector(shin, along))
+    assert.ok(gap > 0.12 && gap < 0.26)
   } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
   if (!stealSlide(play, runner)) assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
