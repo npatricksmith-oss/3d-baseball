@@ -12377,11 +12377,23 @@ impl<'a> Sim<'a> {
             Some(o) if o.continuation.is_some() || self.flip_throw(by, tgt) => (1.0, race.direct),
             Some(o) => {
                 let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
-                let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s + tag_extra_at(b) };
+                // Timed as the play was weighed (`holder_options`): on a runner who has not
+                // retouched there is no tag, and the out waits for the man to get to the bag.
+                let appeal = self.owes_retouch(o.runner);
+                let tag = if o.force || appeal {
+                    0.0
+                } else {
+                    self.f[receiver].a.tag_apply_s + tag_extra_at(b)
+                };
+                let bag_at = if appeal {
+                    self.cover_reach(receiver, b, f64::INFINITY, BAG_TOUCH_M).0
+                } else {
+                    f64::NEG_INFINITY
+                };
                 let cut = self.cut_seen(Some(by), fd.pos, b);
                 let aim = self.feed_aim(by, tgt, Some(receiver));
                 let arrives = |e: f64| self.t + self.leg_time(fd.pos, aim, e * v, cut);
-                let ball_at = |e: f64| arrives(e).max(race.receiver_at) + 0.05 + tag;
+                let ball_at = |e: f64| arrives(e).max(race.receiver_at).max(bag_at) + 0.05 + tag;
                 let effort = (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0);
                 // A pitcher running through the catch can pass the lead point if
                 // we wait for a full-speed throw, then ease the feed.

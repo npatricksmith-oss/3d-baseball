@@ -123,6 +123,36 @@ fn a_runner_who_has_gone_back_is_no_longer_the_play_there() {
     );
 }
 
+/// Plays a throw in the air on until `receiver` makes the appeal: when he did, and how far from
+/// the bag he was as he took the ball.
+fn play_to_the_appeal(sim: &mut Sim, receiver: usize, base: u8) -> (f64, f64) {
+    let (id, bag) = (sim.f[receiver].id, base_pos(base));
+    let mut taken_at_m = None;
+    for _ in 0..240 {
+        sim.update_thrown();
+        sim.try_captures();
+        if taken_at_m.is_none() && matches!(sim.ball, Ball::Held { by } if by == receiver) {
+            taken_at_m = Some((sim.f[receiver].pos - bag).norm());
+        }
+        sim.holder_act();
+        let touched = sim.out.facts.iter().find_map(|f| match *f {
+            Input::BaseTouched {
+                t,
+                agent,
+                holding_ball: true,
+                ..
+            } if agent == id => Some(t),
+            _ => None,
+        });
+        if let Some(t) = touched {
+            return (t, taken_at_m.expect("he took it"));
+        }
+        sim.move_fielders();
+        sim.t += DT;
+    }
+    panic!("base {base}: no appeal");
+}
+
 /// The appeal is made when the man with the ball touches the bag, so a throw to a man still
 /// short of it is not over when he catches it (Codex PR #620 review).
 #[test]
@@ -152,33 +182,9 @@ fn an_appeal_throw_is_timed_to_the_receivers_touch_of_the_bag() {
             assert_eq!((estimate.receiver, estimate.through), (receiver, false));
 
             sim.throw_to(by, bag, base, receiver, false, 1.0);
-            let id = sim.f[receiver].id;
-            let (mut taken_at_m, mut touched) = (None, None);
-            for _ in 0..240 {
-                sim.update_thrown();
-                sim.try_captures();
-                if taken_at_m.is_none() && matches!(sim.ball, Ball::Held { by } if by == receiver) {
-                    taken_at_m = Some((sim.f[receiver].pos - bag).norm());
-                }
-                sim.holder_act();
-                touched = sim.out.facts.iter().find_map(|f| match *f {
-                    Input::BaseTouched {
-                        t,
-                        agent,
-                        holding_ball: true,
-                        ..
-                    } if agent == id => Some(t),
-                    _ => None,
-                });
-                if touched.is_some() {
-                    break;
-                }
-                sim.move_fielders();
-                sim.t += DT;
-            }
+            let (touched, taken_at_m) = play_to_the_appeal(&mut sim, receiver, base);
             let case = format!("base {base}, receiver {off_bag} m off the bag");
-            let touched = touched.unwrap_or_else(|| panic!("{case}: no appeal"));
-            short_of_the_bag += u32::from(taken_at_m.expect("he took it") >= BAG_TOUCH_M);
+            short_of_the_bag += u32::from(taken_at_m >= BAG_TOUCH_M);
             for at in [estimate.ball_at, estimate.set_ball_at] {
                 assert!(
                     at >= touched - 2.0 * DT && at <= touched + 0.15,
@@ -190,6 +196,82 @@ fn an_appeal_throw_is_timed_to_the_receivers_touch_of_the_bag() {
     assert!(
         short_of_the_bag >= 9,
         "only {short_of_the_bag} throws taken short of the bag"
+    );
+}
+
+/// How hard he throws to double a runner off goes by the same timing as the choice of play: no
+/// tag, and the out made when the man taking it is on the bag (Codex PR #620 review).
+#[test]
+fn an_appeal_is_thrown_no_harder_than_the_bag_touch_needs() {
+    let (mut eased, mut full, mut full_short_of_the_bag) = (0, 0, 0);
+    for (by, base) in [(FIRST_BASEMAN, 1), (3, 2), (4, 3)] {
+        let fx = fixture(&[(RUNNER, base)]);
+        let mut inp = input(&fx, runners(fx.st.batter, base));
+        for a in inp.fattrs.iter_mut() {
+            a.arm_sigma = 0.0;
+        }
+        let bag = base_pos(base);
+        // Away from the runner.
+        let aside = Vec3::new(bag.y, -bag.x, 0.0).normalized();
+        for from_bag in [8.0, 12.0, 20.0] {
+            for short in [0.0, 1.45] {
+                // He is set and throws at once; the man taking it is `short` m from the bag.
+                let place = |sim: &mut Sim| {
+                    sim.f[by].up_at = sim.t - 5.0;
+                    let options = sim.holder_options(by);
+                    let throw = options.iter().find(|o| !o.carry).expect("a throw there");
+                    let (receiver, runner_at) = (throw.receiver, throw.runner_at);
+                    let fd = &mut sim.f[receiver];
+                    (fd.pos, fd.vel, fd.target) = (bag + aside * short, Vec3::ZERO, bag);
+                    (receiver, runner_at)
+                };
+                // When the appeal is made on a throw at `effort`, played out.
+                let made_at = |effort: f64| {
+                    let mut st = fx.st.clone();
+                    let mut sim = after_the_catch(&inp, &mut st, (by, base), (from_bag, 6.0, 0.0));
+                    let (receiver, _) = place(&mut sim);
+                    sim.throw_to(by, bag, base, receiver, false, effort);
+                    play_to_the_appeal(&mut sim, receiver, base).0
+                };
+                let (easy, hard) = (made_at(throwing::EFFORT_MIN), made_at(1.0));
+                for step in 2..=100 {
+                    let off = f64::from(step) * 0.1;
+                    let mut st = fx.st.clone();
+                    let mut sim = after_the_catch(&inp, &mut st, (by, base), (from_bag, off, 0.0));
+                    let (_, runner_at) = place(&mut sim);
+                    sim.holder_act();
+                    if sim.out.released.is_empty() {
+                        continue;
+                    }
+                    let effort = *sim.out.effort.last().expect("he threw");
+                    let case = format!(
+                        "base {base}, from {from_bag} m, receiver {short} m short, \
+                         runner back at {runner_at:.3}, easy throw {easy:.3}, hard {hard:.3}"
+                    );
+                    // His estimate is of the ball at the bag, plus a moment: the man there
+                    // gloves it a little sooner, so allow for that as the test above does.
+                    if runner_at - easy >= SAFE_MARGIN_S + 0.15 {
+                        eased += 1;
+                        assert!(
+                            (effort - throwing::EFFORT_MIN).abs() < 1e-9,
+                            "{case}: an easy throw will do, he threw at {effort}"
+                        );
+                    }
+                    if runner_at - hard <= SAFE_MARGIN_S - 0.1 {
+                        full += 1;
+                        full_short_of_the_bag += u32::from(short > 0.0);
+                        assert!(
+                            (effort - 1.0).abs() < 1e-9,
+                            "{case}: no time to spare, he threw at {effort}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        eased > 0 && full > 0 && full_short_of_the_bag > 0,
+        "eased {eased}, full {full}, full with the man short of the bag {full_short_of_the_bag}"
     );
 }
 
