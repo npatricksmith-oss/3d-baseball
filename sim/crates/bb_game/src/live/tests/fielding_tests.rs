@@ -252,7 +252,8 @@ fn first_base_call_survives_timeline_encoding() {
     let (game, step) = (0..40)
         .find_map(|seed| {
             let mut game = crate::game::Game::new(seed, true);
-            let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.viz.first_base_call.is_some())?;
+            let step = std::iter::from_fn(|| game.step_pitch())
+                .find(|s| s.viz.first_base_call.is_some())?;
             Some((game, step))
         })
         .expect("a first baseman's call in 40 games");

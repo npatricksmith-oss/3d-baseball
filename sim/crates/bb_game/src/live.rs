@@ -24336,7 +24336,8 @@ mod tests {
             let (at_release, at_contact) = (track[0], track[contact]);
             assert!((at_release.0 + 0.64).abs() < 1e-9, "his first step at {:.3} s", at_release.0);
             assert!(track.windows(2).all(|pair| pair[0].0 < pair[1].0));
-            let gain = 2.0 * (1.04 - 0.5 * 2.0 / bb_agents::running::SHUFFLE_ACCEL_MPS2[base as usize]);
+            let push = bb_agents::running::SHUFFLE_ACCEL_MPS2[base as usize];
+            let gain = 2.0 * (1.04 - 0.5 * 2.0 / push);
             assert!(((at_contact.1 - at_release.1).dot(along) - gain).abs() < 1e-9);
             let before = track[contact - 1];
             let approach_mps = (at_contact.1 - before.1).dot(along) / (at_contact.0 - before.0);
