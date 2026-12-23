@@ -45,9 +45,7 @@ impl Sim<'_> {
         }
         let v = r.v.min(m::sqrt(RUNNER_A_LAT * ROUND_RADIUS_M));
         let t_bag = self.t + 2.0 * d / (r.v + v);
-        let hard = self
-            .turn_depth(k, 1, t_bag, v, r.decisions + 1)
-            .is_some();
+        let hard = self.turn_depth(k, 1, t_bag, v, r.decisions + 1).is_some();
         self.r[k].hard_turn = Some(hard);
         hard
     }

@@ -55,7 +55,11 @@ fn a_runner_swings_out_for_a_ball_on_its_way_to_the_outfield() {
     loose_ball(&mut sim, 1.6, at, Vec3::new(24.0, 24.0, 3.0));
     let (v, path) = to_the_bag(&mut sim, 1);
     assert!(path, "he ran straight at the bag");
-    assert!(sim.r[1].goal == 3 && v > 6.5, "{v:.2} m/s, goal {}", sim.r[1].goal);
+    assert!(
+        sim.r[1].goal == 3 && v > 6.5,
+        "{v:.2} m/s, goal {}",
+        sim.r[1].goal
+    );
 }
 
 // The same runner on a slow grounder at the shortstop runs straight in.
