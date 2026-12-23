@@ -262,7 +262,7 @@ export function stealSlide(play, actor) {
     const tagged = play.catches?.some(c => c.tags?.some(tag => tag.runner === actor.id))
     if (end - start <= 0.451 && (tagged || end - start >= 0.449) &&
         delta.length() > 1 && delta.x < 0 && (from ? delta.y < 0 : delta.y > 0)) {
-      slide = { start, end, heading: angle(delta), spot: new V(...to), speed: delta.length() / (end - start) }
+      slide = { from, start, end, heading: angle(delta), spot: new V(...to), speed: delta.length() / (end - start) }
     }
     break
   }
