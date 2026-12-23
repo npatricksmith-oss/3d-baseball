@@ -94,15 +94,30 @@ test('the bare hand is a fist behind him in every stance until he has stuck the 
   assert.equal(seen.size, 3, `only ${[...seen]}`)
 })
 
-test('on a steal the bare hand starts behind him and is at the mitt for the catch', () => {
-  for (const { event, pose, name } of some(pitches.filter(({ read }) => read.thrown), 'steal')) {
-    const gap = (t) => bare(pose(t)).hand.distanceTo(mitt(pose(t)).hand)
-    assert.ok(gap(0) > 0.35, `${name}: hand at the mitt at release`)
-    assert.ok(gap(event.at) < 0.2, `${name}: hand ${gap(event.at).toFixed(2)} m from the mitt at the catch`)
-    // No faster than a quick hand moves.
-    for (let t = 0; t < event.at; t += 1 / 120) {
-      const speed = 120 * bare(pose(t)).hand.distanceTo(bare(pose(t + 1 / 120)).hand)
-      assert.ok(speed < 9, `${name}: hand moves ${speed.toFixed(1)} m/s at ${t.toFixed(2)}`)
+test('on a steal the bare hand comes smoothly from behind him to the mitt before the catch', () => {
+  for (const { actor, event, pose, name } of some(pitches.filter(({ read }) => read.thrown), 'steal')) {
+    // The arm as it is drawn, at its true length.
+    const drawn = (t) => {
+      const p = pose(t)
+      solveArm(bare(p), shoulderCap(p, bare(p)), p.gloveArm ? -1 : 1, profile(actor).stature, null)
+      return { arm: bare(p), legs: p.legs, gap: bare(p).hand.distanceTo(mitt(p).hand) }
+    }
+    const start = event.at + CATCHER.stealReach[0]
+    assert.ok(drawn(start).gap > 0.35, `${name}: hand already at the mitt`)
+    assert.ok(drawn(event.at).gap < 0.25, `${name}: hand ${drawn(event.at).gap.toFixed(2)} m from the mitt at the catch`)
+    let last = drawn(start)
+    for (let t = start + 1 / 60; t < event.at; t += 1 / 60) {
+      const now = drawn(t)
+      for (const part of ['hand', 'elbow']) {
+        const speed = 60 * now.arm[part].distanceTo(last.arm[part])
+        assert.ok(speed < 9, `${name}: ${part} moves ${speed.toFixed(1)} m/s at ${(t - event.at).toFixed(2)}`)
+      }
+      const { shoulder, elbow, hand } = now.arm
+      for (const { hip, knee, ankle } of now.legs)
+        for (const [a, b] of [[hip, knee], [knee, ankle]])
+          for (const [c, d] of [[shoulder.clone().lerp(elbow, 0.4), elbow], [elbow, hand]])
+            assert.ok(segmentDistance(c, d, a, b) > 0.07, `${name}: arm through a leg at ${(t - event.at).toFixed(2)}`)
+      last = now
     }
   }
 })

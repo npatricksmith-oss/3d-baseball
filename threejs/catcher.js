@@ -48,9 +48,11 @@ export const CATCHER = Object.freeze({
   // The mitt finishes its small move, then holds dead still.
   frameTime: 0.08,
   stick: 0.33,
-  // Bringing the bare hand from behind his leg to the ball. With a runner
-  // stealing he starts this long before the catch instead.
+  // Bringing the bare hand from behind his leg to the ball.
   transfer: 0.38,
+  // With a runner stealing it comes up before the catch, and is there before
+  // he lunges: any later and his elbow has to whip around his own chest.
+  stealReach: [-0.65, -0.25],
   // How deep the ball meets the mitt in the export (three_replay).
   gloveDepth: -0.43,
   // From the shoulder to the pocket, as a share of stature. Straight is 0.66.
@@ -473,7 +475,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   }
   // How far the hand has come from there to the mitt, and where it meets it:
   // beside the pocket for a held ball, behind the mitt for one to throw.
-  const bring = read.thrown ? ease(caught, -CATCHER.transfer, 0) : gather
+  const bring = read.thrown ? ease(caught, ...CATCHER.stealReach) : gather
   const meets = read.thrown
     ? mitt.clone().addScaledVector(front, -0.165).addScaledVector(across(heading), throwing * 0.035)
     : chestHigh.clone().addScaledVector(across(chest), throwing * 0.085).addScaledVector(front, 0.01)

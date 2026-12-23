@@ -299,8 +299,8 @@ the throwing hand. League players keep their style across teams.
 **Bare hand.** It is a fist with the thumb folded in, put away behind his
 throwing-side shin guard in every stance, men on or not (Nathan, December 23,
 2026). It stays there until he has held the catch, then comes to the ball. On
-a steal it starts forward 0.38 s before the catch, so it is at the mitt when
-the ball gets there. On a block it covers the back of the mitt. The arm goes
+a steal it comes up from 0.65 to 0.25 s before the catch, so it is waiting
+behind the mitt when he lunges for the ball. On a block it covers the back of the mitt. The arm goes
 around his legs, never through them.
 
 **Mitt.** Replays omit the called location, so the viewer estimates a target
