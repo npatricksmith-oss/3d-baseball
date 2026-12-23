@@ -248,6 +248,7 @@ mod tests {
         // Send runners on marginal attempts too, to exercise both sides of the tag.
         let aggressive = bb_agents::running::AdvanceParams {
             caution_z: -1.0,
+            first_to_third_z: -1.0,
             ..Default::default()
         };
         for seed in 0..4 {

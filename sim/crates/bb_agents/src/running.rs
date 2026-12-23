@@ -259,20 +259,34 @@ pub struct AdvanceParams {
     /// and his read at third of a charging outfielder's throw is about 0.2 s hopeful (note
     /// §2a), so a corrected read needs a new fit (Q38 review P2-1, P3-3).
     pub send_two_out_z: f64,
+    /// Caution of a runner who started on first deciding on third [E, fitted] (agent-models
+    /// §6.3, "First to third"; Nathan, 2026-12-23: a little bolder). He takes this look before
+    /// he slides or brakes into second, not on the bag (§6.2, "Coming into a base", #463), so
+    /// he commits about 0.4 s earlier. `caution_z` was set when he decided on the bag. With it
+    /// first to third on a single fell 28% to 25%. 0.5 gives the 28% back in 600 games, and
+    /// about 9 in 10 of the runners it adds are safe, better than the run table's break-even
+    /// with none or one out (76%, 74%). At 0.0 and -0.5 the runners added are safe less often
+    /// (82%, 74%) (`docs/calibration/2026-12-23-first-to-third-caution.md`).
+    pub first_to_third_z: f64,
 }
 
 impl Default for AdvanceParams {
     fn default() -> Self {
-        Self { sigma_race_s: 0.20, caution_z: 1.0, send_two_out_z: -0.2 }
+        Self { sigma_race_s: 0.20, caution_z: 1.0, send_two_out_z: -0.2, first_to_third_z: 0.5 }
     }
 }
 
 impl AdvanceParams {
     /// The parameters for a runner who started the play on base `start` deciding to go on to
     /// base `next` (4: home) with `outs` on the board as he sees them: the two-out send's
-    /// caution in place of `caution_z` for the runner from second going home.
+    /// caution in place of `caution_z` for the runner from second going home, and
+    /// `first_to_third_z` for the runner from first going to third.
     pub fn for_decision(&self, start: u8, next: u8, outs: u8) -> Self {
-        if start == 2 && next == 4 && outs >= 2 { Self { caution_z: self.send_two_out_z, ..*self } } else { *self }
+        match (start, next) {
+            (2, 4) if outs >= 2 => Self { caution_z: self.send_two_out_z, ..*self },
+            (1, 3) => Self { caution_z: self.first_to_third_z, ..*self },
+            _ => *self,
+        }
     }
 
     /// His belief that he is safe with `margin_s` in hand (the ball's believed arrival, tag
@@ -758,8 +772,25 @@ mod advance_tests {
         assert!(p.for_decision(2, 4, 2).goes(close, &v(2)), "the two-out send takes him");
         assert!(!p.for_decision(2, 4, 1).goes(close, &v(1)), "one out: he holds");
         assert!(!p.for_decision(2, 4, 2).goes(0.25 - 0.7, &v(2)), "clearly beaten: he holds");
-        for (start, next) in [(1u8, 3u8), (1, 4), (0, 2), (2, 3)] {
+        for (start, next) in [(1u8, 4u8), (0, 2), (0, 3), (2, 3)] {
             assert_eq!(p.for_decision(start, next, 2), p, "{start} to {next} keeps the general caution");
+        }
+    }
+
+    // First to third (agent-models §6.3): with the batter behind him on first, none out, a
+    // runner from first goes on a race for third that the general caution would refuse, at
+    // any number of outs he is no more careful than it, and he still holds when he believes
+    // the race is even or lost.
+    #[test]
+    fn a_runner_from_first_is_a_little_bolder_going_to_third() {
+        let p = AdvanceParams::default();
+        for outs in 0..3u8 {
+            let v = AdvanceValues { hold: run_expectancy(0b011, outs), safe: run_expectancy(0b101, outs), out: run_expectancy(0b001, outs + 1) };
+            let least = |q: AdvanceParams| (0..200).map(|i| i as f64 * 0.01).find(|&m| q.goes(m, &v)).expect("a sure base is taken");
+            let (own, general) = (least(p.for_decision(1, 3, outs)), least(p));
+            assert!(own > 0.0, "{outs} out: he holds on an even race");
+            assert!((general - own - (p.caution_z - p.first_to_third_z) * p.sigma_race_s).abs() < 0.011, "{outs} out: goes with {own} s in hand, the general caution {general} s");
+            assert!(own < general, "{outs} out: bolder than the general caution");
         }
     }
 
