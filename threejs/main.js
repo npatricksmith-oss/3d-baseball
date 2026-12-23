@@ -240,6 +240,7 @@ async function start(initial = null) {
       title: live ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game',
       colors: clubColors,
       live: !!live,
+      batting: data.batting,
     })
     controls = inningControls(data.plays, jump)
   }

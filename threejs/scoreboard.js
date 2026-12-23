@@ -479,6 +479,16 @@ function parsePlateAppearance(play) {
   return null
 }
 
+// Hits and at-bats as a batting average: .284, or nothing before the first at-bat.
+export function average([hits, atBats] = []) {
+  return atBats > 0 ? (hits / atBats).toFixed(3).replace(/^0/, '') : ''
+}
+
+// The name without its first word: Evans, De La Cruz. A single name stays whole.
+export function lastName(name) {
+  return String(name ?? '').trim().replace(/^\S+\s+/, '')
+}
+
 // Format a batter's game line in broadcast order: H-AB, HR, 3B, 2B, RBI, BB, HBP, K.
 export function formatBatterDay(line) {
   if (!line || !line.pa) return 'first time up'
@@ -567,14 +577,18 @@ export function startsGame(plays) {
     !opening.score.some(Boolean) && !opening.bases?.some((id) => id != null)
 }
 
+function pitcherKey(play) {
+  const actor = play.actors?.find((a) => a.fielding && (a.id & 127) === 1)
+  return play.pitch.before.top + '/' + (actor?.playerId ?? play.pitch.pitcher)
+}
+
 // For each play, the pitches its pitcher had thrown in the game before it.
 // A recording that starts partway through a game cannot know: null.
 export function pitchCounts(plays) {
   if (!startsGame(plays)) return null
   const thrown = new Map()
   return plays.map((play) => {
-    const actor = play.actors?.find((a) => a.fielding && (a.id & 127) === 1)
-    const key = play.pitch.before.top + '/' + (actor?.playerId ?? play.pitch.pitcher)
+    const key = pitcherKey(play)
     const count = thrown.get(key) ?? 0
     if (!isNonPitch(play.pitch)) thrown.set(key, count + 1)
     return count
@@ -587,6 +601,18 @@ export function pitchesThrown(plays, counts, i, t, done) {
   const { pitch, ball } = plays[i]
   const released = !isNonPitch(pitch) && (t == null ? done : t >= (ball?.[0]?.[0] ?? 0))
   return counts[i] + Number(released)
+}
+
+// Speed in mph of the newest pitch by the man on the mound, or null before his first
+// in this recording. The pitch in progress counts once its own speed is shown (pitchReadout).
+export function lastPitchMph(plays, i, t, done, info = null) {
+  const shown = t == null ? done : pitchReadout(plays[i], t, info).visible
+  const key = pitcherKey(plays[i])
+  for (let j = shown ? i : i - 1; j >= 0; j--) {
+    const { pitch, speed } = plays[j]
+    if (speed != null && !isNonPitch(pitch) && pitcherKey(plays[j]) === key) return Math.round(speed * MPS_TO_MPH)
+  }
+  return null
 }
 
 // Dark letters on a pale club color, white on the rest.
@@ -613,7 +639,8 @@ function fitNames(board) {
 
 // `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel } = {}) {
+// `batting` holds each man's season hits and at-bats before this game, by player id.
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel, batting } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
@@ -669,6 +696,9 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     }
     const thrown = pitchesThrown(plays, counts, i, t, done)
     put('.bug-pitches', 'P: ' + (thrown ?? '–'))
+    putOptional('.bug-pitcher-count', thrown == null ? '' : `${thrown} ${thrown === 1 ? 'pitch' : 'pitches'}`)
+    const mph = lastPitchMph(plays, i, t, done, info)
+    putOptional('.bug-pitcher-speed', mph == null ? '' : `Last ${mph} mph`)
     const hrAt = t != null ? homeRunCallAt(play) : null
     const hrCalled = !done && hrAt != null && t >= hrAt - 1e-7
     const activeClose = !done && t != null && signals?.length
@@ -744,8 +774,10 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
     }
     put('.score-count', `${balls}-${strikes}`)
-    putOptional('.bug-batter', formatPlayerTag(matchup.batter))
-    putOptional('.bug-pitcher', formatPlayerTag(matchup.pitcher))
+    putOptional('.bug-batter', lastName(matchup.batter.name))
+    putOptional('.bug-pitcher', lastName(matchup.pitcher.name))
+    const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
+    putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
     putOptional('.bug-batter-day', day?.text ?? '')
     putOptional('.bug-due-up', nextUp.text)
     putOptional('.bug-comment', commentText)

@@ -150,7 +150,20 @@ occupied bases. A white dot follows a runner once he leaves his base. The
 pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
 one size whatever the clubs are called: a name too long for its cell is set
-smaller, and the other with it. Its lettering ships with the viewer (`fonts/`). The matchup, the last
+smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
+
+Two lines under the box name the men at work, each on his club's color:
+
+- **The batter:** last name, batting average and his day so far, such as “1-3, HR, 2 RBI”. His day
+  changes when the play ends. The average is his regular season before this game, the same figure as on the
+  change-of-sides banner. It shows only in league games and once he has an at-bat this season.
+  Exhibition players have no season.
+- **The pitcher:** last name, pitches thrown and the speed of his last pitch. The speed changes when
+  the ball reaches the plate or the bat, and stays until his next pitch gets there.
+
+A recording that starts partway through a game leaves out the batter's day and the pitch count.
+
+The matchup, the last
 play and the weather are in the line under the picture. Over-the-fence home runs
 show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's

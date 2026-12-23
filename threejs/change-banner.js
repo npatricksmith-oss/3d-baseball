@@ -2,7 +2,7 @@
 // sides (#571). It takes the place of the score box, which main.js hides, and
 // of the line-score card, whose figures it shows (linescore.js).
 import { cardFor, cardRows, cardTitle } from './linescore.js'
-import { startsGame } from './scoreboard.js'
+import { average, startsGame } from './scoreboard.js'
 
 // Time between plays, seconds [E]: the elapsed game time of data-formats.md §2.2.
 // The recording holds only the plays, so the gaps are fixed, not measured.
@@ -30,11 +30,6 @@ export function timeOfDay(seconds, firstPitch = FIRST_PITCH_MIN.day) {
   const minutes = Math.floor(firstPitch + seconds / 60) % (24 * 60)
   const hour = Math.floor(minutes / 60)
   return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
-}
-
-// Hits and at-bats as a batting average: .284, or nothing before the first at-bat.
-export function average([hits, atBats] = []) {
-  return atBats > 0 ? (hits / atBats).toFixed(3).replace(/^0/, '') : ''
 }
 
 // Who bats in the half about to start, the next three hitters with their places
