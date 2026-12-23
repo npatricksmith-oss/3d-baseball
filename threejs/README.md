@@ -484,8 +484,14 @@ and turned toward home from second, turned partly down the line from
 third. From second he first looks over his shoulder for the shortstop. As
 the pitch is thrown he side-steps toward the next base without bouncing or
 crossing his feet, and his front foot lands as the pitch arrives. On a
-taken pitch he side-steps back and never turns his back to the infield. On
-a hit he crosses over and runs only once the ball is off the bat. A runner
+take or a swing and miss, a runner coming back toward his base rises out
+of the crouch, sometimes nearly upright. He glances back, lets his arms
+swing and shifts his weight with each step, keeping his chest toward the
+infield. His feet can trace a slight arc either way along the recorded
+route. How tall he stands and where he steps vary by runner and pitch.
+He settles back into his original lead as he stops.
+
+On a hit he crosses over and runs only once the ball is off the bat. A runner
 who stops between two bases to watch a fly ball waits with his feet apart
 and knees bent, turned toward the ball. Use **Lead runner** at ¼× on any
 pitch with men on base. The
@@ -857,7 +863,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   shuffle and the front foot landing as the pitch arrives, the return
   after a taken pitch with his chest to the infield, the turn up the line
   only after the ball is hit, and the waiting stance of a runner who stops
-  between two bases.
+  between two bases. On returns after takes and misses it checks the rise,
+  head turn, waist rotation, arm swing, variation in the steps and posture,
+  and that rewinding gives the same pose.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
