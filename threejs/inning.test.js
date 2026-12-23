@@ -59,7 +59,7 @@ let recordings
 function matching(description, predicate) {
   recordings ??= [
     ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
-    [49, 7], [55, 6], [71, 1],
+    [49, 7], [55, 6], [71, 1], [48, 2],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -165,7 +165,8 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
 }
 
 // Sample the same ball the scene draws, including both sides of each tag
-// and the return to recorded flight. At 5 ms, 10 cm allows a 20 m/s arm.
+// and the return to recorded flight. At 5 ms, 11 cm allows a 20 m/s arm
+// on a man stepping into his throw at 2 m/s.
 function checkPossession(play, events, contact, event) {
   const at = (t) => fieldingAt(play, events, t, contact)
   const end = event.throwAt ?? play.duration
@@ -175,7 +176,7 @@ function checkPossession(play, events, contact, event) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < 0.1, `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < 0.11, `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
     if (t === event.at) assert.ok(step < 0.001)
     assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))

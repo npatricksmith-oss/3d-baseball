@@ -164,3 +164,30 @@ test('a replay saved without throwing hands still draws every man at a bag', () 
   }
   assert.ok(near, 'no throws near first')
 })
+
+test('neither hand jumps as he goes down for a ball', (t) => {
+  let count = 0
+  for (const seed of [7, 10]) {
+    const { park, plays } = wholeGame(seed)
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      for (const event of events) {
+        if (event.receive || event.bag || event.diving || event.throwAt == null && !event.form) continue
+        count++
+        let before
+        for (let dt = -0.6; dt < 0; dt += 1 / 120) {
+          const { arms, gloveArm } = playerPose(play, event.actor, event.at + dt, timing.contact, events, park.base)
+          arms.forEach(({ hand }, i) => {
+            const speed = before ? hand.distanceTo(before[i].hand) * 120 : 0
+            // The empty hand is lighter and swings up faster.
+            assert.ok(speed < (i === gloveArm ? 25 : 38), `game ${seed} play ${play.index} ${dt.toFixed(2)} s: ${i === gloveArm ? 'glove' : 'bare'} hand ${speed.toFixed(0)} m/s`)
+          })
+          before = arms
+        }
+      }
+    }
+  }
+  assert.ok(count > 0, 'no catches')
+  t.diagnostic(`${count} catches`)
+})

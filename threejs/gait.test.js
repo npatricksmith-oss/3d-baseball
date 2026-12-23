@@ -12,6 +12,7 @@ import { savedRunningPlays, runningReel } from './running-fixtures.js'
 import { cleatRise } from './cleat.js'
 import { soleHeight } from './legs.js'
 import { playerPose } from './defense.js'
+import { slideIn } from './field-slide.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 import { bagOffset, course, fitToBase, forward, across } from './motion.js'
@@ -402,10 +403,14 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
       const direction = returning ? line + Math.PI : line
       assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.96)
       const stop = pose(play.duration)
+      // A slide carries his hips off the recorded place until he is up.
+      const slide = play.slides?.find((s) => s.runner === a.id)
+      const drawn = slide && slideIn(a, slide)
       let prev
       for (let t = -1.5; t < play.duration; t += 1 / 120) {
         const p = pose(t)
-        assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 1e-6)
+        if (!drawn || t <= drawn.start || t >= (drawn.up ?? drawn.end + 1.18))
+          assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 1e-6)
         assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
         for (const [i, { ankle, hip }] of p.legs.entries()) {
           assert.ok(ankle.distanceTo(hip) < 0.98 * profile(a).stature)

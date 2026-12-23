@@ -523,10 +523,16 @@ export function gait(
   // Once he has left his lead, a runner who stops between the bags to see
   // whether a ball is caught or gets through waits ready to go either way:
   // feet apart, knees bent, chest toward the ball.
+  const still = (at) => 1 - ease(velocity(at), 0.25, 1.2)
+  // Caught at full speed by the third out, he stops dead. Turn him to the
+  // ball over the next third of a second, not in the two frames that takes.
+  // Setting off again is as quick as before.
+  const settled = (at) =>
+    Math.min(still(at), Array.from({ length: 8 }, (_, i) => still(at - 0.05 * i)).reduce((a, b) => a + b) / 8)
   const watching = (at) =>
     plan && !stealing && Number.isFinite(breakAt)
       ? ease(at, breakAt + 0.4, breakAt + 0.9) *
-        (1 - ease(velocity(at), 0.25, 1.2)) *
+        settled(at) *
         ease(Math.min(bagDistance(center(at), base), Math.hypot(center(at).x, center(at).y)), 1, 1.8)
       : 0
   const watch = watching(t)
@@ -1253,7 +1259,9 @@ export function gait(
         const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
         const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
-        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
+        // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
+        // was a few millimetres under the shoulder, and was lifted in one step.
+        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.1 * clearance)
       }
       // At mid-swing a folded ankle can be high while the toe still
       // points down into the shoulder. Clear it before crossing the rim.

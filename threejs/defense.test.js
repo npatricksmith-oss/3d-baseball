@@ -12,6 +12,7 @@ import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
+import { fieldingAt } from './tags.js'
 
 const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
 for (const play of plays) {
@@ -99,8 +100,9 @@ for (const play of plays) {
     assert.deepEqual(field, pose(actor, at))
     if (!event.diving && !throwAt && height < 0.4)
       assert.ok(
+        // The ball as drawn: the recording holds a kept ball at his chest.
         pose(actor, at + 0.01).arms[field.gloveArm].hand.distanceTo(
-          ballAt(play.ball, at + 0.01),
+          fieldingAt(play, [event], at + 0.01, contact)?.ball ?? ballAt(play.ball, at + 0.01),
         ) < 0.25,
       )
   })

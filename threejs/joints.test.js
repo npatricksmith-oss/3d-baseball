@@ -177,6 +177,9 @@ for (const play of plays) {
       const flip = new Matrix4().makeScale(mirror, 1, 1)
       const { stature } = profile(actor)
       let previous
+      // A slide into second or third tucks the trailing leg under him, which
+      // turns that thigh up to about 137 degrees from rest.
+      const slide = play.slides?.find((s) => s.runner === actor.id)
       for (let j = Math.round(setupStart * hz); j <= Math.ceil(play.duration * hz); j++) {
         const t = Math.min(j / hz, play.duration)
         const p = pose(t)
@@ -214,7 +217,9 @@ for (const play of plays) {
           if (!limit) continue
           const joint = frame[b.name]
           joint.local = frame[b.parent.name].world.clone().invert().multiply(joint.world)
-          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, limit[0])
+          const sliding = slide && t > slide.start && t < (slide.at == null ? slide.end + 1.18 : slide.up)
+          const most = sliding && b.name.startsWith('thigh') ? 140 : limit[0]
+          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, most)
           if (!previous) continue
           for (const space of ['local', 'world']) {
             const delta = previous[b.name][space].angleTo(joint[space]) * degrees
