@@ -632,7 +632,11 @@ mod tests {
         use bb_rules::{Event, Input, OutKind};
         let mut count = 0;
         // Faster legs bring more runners into the slide window during a feed.
-        for seed in 0..5 {
+        // At least five games, then on to the first close force (about one in two games).
+        for seed in 0..40 {
+            if seed >= 5 && count > 0 {
+                break;
+            }
             let mut game = Game::new(seed, true).with_runner_speed(|_| 9.6);
             let mut plain = Game::new(seed, false).with_runner_speed(|_| 9.6);
             while let Some(step) = game.step_pitch() {
@@ -988,6 +992,19 @@ mod tests {
                 let Some(running) = speeds.iter().position(|s| s.1 > 3.0) else {
                     continue;
                 };
+                // He may have pulled up at first when the ball leaves (behind a runner tagging
+                // up, or on his turn): he is not running then.
+                let gone_at = step.facts.iter().rev().find_map(|f| match f {
+                    bb_rules::Input::BallTouched { t, .. } => Some(*t),
+                    _ => None,
+                });
+                let held_up = gone_at.is_some_and(|gone| {
+                    step.facts.iter().any(|f| matches!(f, bb_rules::Input::BaseTouched { t, agent, .. } if *agent == step.batter && *t < gone))
+                        && speeds.iter().rfind(|s| s.0 <= gone + 0.02).is_some_and(|s| s.1 <= 3.0)
+                });
+                if held_up {
+                    continue;
+                }
                 let braking = knots.last().unwrap().0 - 2.5;
                 for &(t, v) in speeds[running..].iter().filter(|s| s.0 < braking) {
                     assert!(

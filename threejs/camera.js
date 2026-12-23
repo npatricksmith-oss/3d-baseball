@@ -586,13 +586,15 @@ export const HIGH_FOV = Object.freeze({ contact: 25, tight: 13.5, open: 23, max:
 // line to second base; PAN_KNEE is where it starts to slow.
 export const PAN_LIMIT = (20 * Math.PI) / 180
 const PAN_KNEE = (12 * Math.PI) / 180
+// A foul ball is followed into the side seats (Nathan 2026-12-23).
+export const FOUL_PAN_LIMIT = (65 * Math.PI) / 180
 
 // Smooth, monotonic limit on the pan bearing: unchanged inside the knee,
-// easing into PAN_LIMIT and never past it.
-export function panLimit(bearing) {
+// easing into the limit and never past it.
+export function panLimit(bearing, limit = PAN_LIMIT) {
   const a = Math.abs(bearing)
   if (a <= PAN_KNEE) return bearing
-  const room = PAN_LIMIT - PAN_KNEE
+  const room = limit - PAN_KNEE
   return Math.sign(bearing) * (PAN_KNEE + room * Math.tanh((a - PAN_KNEE) / room))
 }
 
@@ -691,7 +693,9 @@ function planHigh(play, events, aspect, base, metrics) {
     // Stop the pan at a fixed bearing toward each corner (Nathan 2026-12-21).
     // Past that point the ball and fielder move across the frame instead of the
     // camera turning to keep them centered, so it never swings into the side stands.
-    return { ground, range: rangeOf(ground), distance: rangeOf(aim), bearing: panLimit(bearingOf(aim)), elsewhere }
+    // Only a foul ball is followed there.
+    const bearing = panLimit(bearingOf(aim), analysis.isFoul ? FOUL_PAN_LIMIT : PAN_LIMIT)
+    return { ground, range: rangeOf(ground), distance: rangeOf(aim), bearing, elsewhere }
   }
   // Vertical angles from the mount to the turf, the men and the ball.
   const angles = (live, range) => {
@@ -1000,7 +1004,9 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
         position.copy(target).addScaledVector(new V(9.5, -4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
       } else if (event.base === 2 || (!event.base && Math.abs(bag.x) < 6 && bag.y > 24)) {
         // Play at 2nd base (steal, force, tag): high infield angle from 1st/3rd side.
-        const camSide = event.actor && actorRoot(play, event.actor, t, base).x >= 0 ? -1 : 1
+        // Pick the side once, from where he takes the ball. Reading it every
+        // frame threw the camera across the infield as he crossed the bag.
+        const camSide = event.actor && actorRoot(play, event.actor, event.at, base).x >= 0 ? -1 : 1
         position
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)

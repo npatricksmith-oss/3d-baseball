@@ -40,8 +40,8 @@ export function reaction(play, t, info, signals) {
       swell(signal.at, close ? .96 : .63)
     else if (signal.kind === 'strike') swell(signal.at, .19)
   }
-  if (t >= play.duration && before && play.pitch.after.score.some((n, i) => n > before.score[i]))
-    level = Math.max(level, Math.exp(-(t - play.duration) / 2))
+  if (t >= (play.recordedEnd ?? play.duration) && before && play.pitch.after.score.some((n, i) => n > before.score[i]))
+    level = Math.max(level, Math.exp(-(t - (play.recordedEnd ?? play.duration)) / 2))
   return level
 }
 

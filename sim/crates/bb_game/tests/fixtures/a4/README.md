@@ -10,14 +10,9 @@ average fielders with their generated roster hands, default park/atmosphere and
 future changed game's earlier pitches.
 
 - `1-64`: stop at third must not create a home destination.
-- `23-109`: fourth inning, one out and loaded; a carry to first is an option,
-  which removes the other forces, and the holder must weigh the sure lead force
-  home instead (`[4, 1]`; the feed home goes at full effort, a force at first being
-  behind it).
-- `13-140`: tied sixth, one out and loaded; the original case of the same choice.
-  It was dropped with the Savant alignment, when the +35.4° chopper skipped past a
-  first baseman holding near his bag, and restored on 2026-11-14 once he played at
-  Standard depth with second occupied. Only the choice is asserted.
+- `23-109` and `13-140`: one out and loaded, a grounder to the first baseman. A
+  carry to first is an option, which removes the other forces. The test strikes both
+  at several speeds and angles and checks every one that also has a sure lead force.
 - `3-140`: tied sixth, one out, runners first/third; preserve a likely
   throw-second/throw-first double play against a single home tag (replaces
   frozen `9fdeec1` `70-157`, whose 102 mph +11.0° LHB grounder shoots cleanly

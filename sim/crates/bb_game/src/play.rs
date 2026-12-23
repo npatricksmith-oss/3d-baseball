@@ -302,8 +302,10 @@ pub enum InfieldAlignment {
 /// - LHB Standard (`batSide=L&firstBase=0&shift=0`, n=19,287)
 /// - LHB DP       (`batSide=L&firstBase=1&shift=0`, n=6,172)
 ///
-/// Use the first-only sample for 1B after releasing a hold on any runner
-/// at first [E]. Only the other infielders revert to standard with two out.
+/// `firstBase=1` is `"1B Only"`. With second occupied too (first and second, or loaded) the
+/// runner on first has no base to steal, so 1B plays behind him at `Standard` depth while the
+/// others keep `DoublePlay`; with second open he releases from the bag to the first-only spot
+/// [E], with two out too. Only the other infielders revert to standard with two out.
 pub const SAVANT_INFIELD_RHB_STANDARD: [(f64, f64); 4] = [
     (114.1, 29.6),  // 1B
     (152.9, 6.8),   // 2B
@@ -373,8 +375,13 @@ fn polar_m(d_ft: f64, deg: f64) -> Vec3 {
 
 /// Pre-pitch positions indexed by position number − 1 (P, C, 1B, 2B, 3B, SS, LF, CF, RF)
 /// for batter plate side `bats` and base-out state `(runner_on_first, runner_on_second, outs)`
-/// (agent-models §5.9).
-pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, _runner_on_second: bool, outs: u8) -> [Vec3; 9] {
+/// (agent-models §5.9). `runner_on_first`: one the defense plays for (`Delivery::plays_for_first`).
+pub fn home_positions_for(
+    bats: bb_observe::Hand,
+    runner_on_first: bool,
+    runner_on_second: bool,
+    outs: u8,
+) -> [Vec3; 9] {
     let align = if runner_on_first && outs < 2 {
         InfieldAlignment::DoublePlay
     } else {
@@ -388,9 +395,11 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, _runner
         InfieldAlignment::Standard => std,
         InfieldAlignment::DoublePlay => dp,
     };
-    if runner_on_first {
-        inf[0] = dp[0];
-    }
+    inf[0] = if runner_on_first && !runner_on_second {
+        dp[0]
+    } else {
+        std[0]
+    };
     let of = match bats {
         bb_observe::Hand::Right => SAVANT_OUTFIELD_RHB,
         bb_observe::Hand::Left => SAVANT_OUTFIELD_LHB,
@@ -681,12 +690,13 @@ mod attr_tests {
                     "{bats:?} DP pos {i}: ({:.4}, {:.4}), want ({wx:.4}, {wy:.4})", dp_0[i].x, dp_0[i].y);
                 assert!(dp_0[i].norm() < std_want_d[i - 2].0 * 0.3048, "infielder {i} plays shallower at DP depth");
             }
-            // Still holds a runner with second occupied.
-            assert_eq!(dp_r12[2], dp_0[2]);
+            // With second occupied too, 1B plays behind the runner, with two out as well.
+            assert_eq!(dp_r12[2], std_p[2]);
+            assert_eq!(home_positions_for(bats, true, true, 2), std_p);
             for i in [3, 4, 5] {
                 assert_eq!(dp_r12[i], dp_1[i]);
             }
-            // 1B holds near 1B bag (~1.9–2.2 m vs ~11 m standard).
+            // 1B holds near 1B bag (~1.9–2.2 m vs ~11 m standard) only with second open.
             assert!((dp_0[2] - bag1).norm() < 2.3);
             assert!((std_p[2] - bag1).norm() > 10.5);
         }

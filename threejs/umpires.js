@@ -448,7 +448,8 @@ function computeSignals(play, events, base) {
     const pos = ballAt(play.ball, Math.min(landAt, lastBall)).setZ(0)
     add({
       at: Math.min(landAt + UMPIRE_CALL_LAG, duration),
-      duration: SIGNAL_DURATION,
+      // He keeps his arms up while everyone eases to a stop (7855/3).
+      duration: Math.max(SIGNAL_DURATION, duration - landAt),
       umpire: nearestUmpire(pos, true),
       kind: 'foul',
       point: pos,

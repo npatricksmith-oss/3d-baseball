@@ -4,6 +4,7 @@ import { fieldPlays } from './replay-fixtures.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { STRIKE_ZONE } from './strike-zone.js'
+import { segmentDistance } from './arms.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { stealSlide } from './field-slide.js'
@@ -157,8 +158,17 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     const along = Math.min(1, Math.max(0, point.clone().sub(leg.ankle).dot(shin) / shin.lengthSq()))
     const gap = point.distanceTo(leg.ankle.clone().addScaledVector(shin, along))
     assert.ok(gap > 0.12 && gap < 0.26)
-  } else assert.ok(point.clone().setZ(0).distanceTo(poseAt(runner.track, tag.at).position) < 0.24)
-  if (!stealSlide(play, runner)) assert.ok(point.distanceTo(event.point) > 0.25)
+  } else {
+    // body-tag.test.js checks the leather itself. Here the ball must be a
+    // glove's thickness from him, not inside him.
+    const him = playerPose(play, runner, tag.at, timing?.contact ?? events[0].at, events)
+    const parts = [[him.pelvis, him.neck], ...him.arms.flatMap((a) => [[a.shoulder, a.elbow], [a.elbow, a.hand]]),
+      ...him.legs.flatMap((l) => [[l.hip, l.knee], [l.knee, l.ankle]])]
+    const gap = Math.min(...parts.map(([a, b]) => segmentDistance(point, point, a, b)))
+    assert.ok(gap > 0.09 && gap < 0.4, `${gap} m from him`)
+  }
+  // He carries the ball to a dive. A man on his feet can be met where it was caught.
+  if (play.dive?.runner === runnerId) assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
   assert.ok(at(event.at).distanceTo(event.point) < 0.001)

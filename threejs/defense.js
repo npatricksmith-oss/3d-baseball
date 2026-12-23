@@ -714,8 +714,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // as the front foot comes down and the chest holds back until they have
   // started. He is side-on before his hands reach the top of the backswing.
   // His weight goes back first, so that the stride travels forward.
+  // With his back to the target he has more than half a turn to make, so he
+  // starts it sooner.
   const { sideOn, effort, turnFrom, turnTo } = throwForm(play, event)
-  const windUp = sideOn * ease(release, turnFrom, turnTo) * ease(dt, 0.02, 0.26) *
+  const round = sideOn ? Math.abs(turn(0, outgoing - incoming, 1) + throwingSide * 1.73) : 0
+  const turnStart = Math.min(turnFrom, -0.5 - 0.15 * ease(round, 3.2, 4.6))
+  const windUp = sideOn * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -1548,6 +1552,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.lerp(tuck, recover)
     }
     if (dive) hand.lerp(glove ? dive.web : dive.brace, dive.weight)
+    // On a low ball a little to one side, the shoulder of his empty hand
+    // slides forward so the hand can still get down over the glove.
+    if (!glove && field && form?.kind === 'two') {
+      const down = hand.clone().sub(shoulder)
+      const short = clamp(down.length() - 0.72 * style.stature, 0, 0.08)
+      shoulder.addScaledVector(down.normalize(), short * field)
+    }
     if (field || slide || dive) {
       const reach = hand
         .clone()

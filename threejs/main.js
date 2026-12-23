@@ -1,7 +1,9 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
+import { easeDown } from './ease-down.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
+import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { closeupToggles, spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
@@ -421,7 +423,8 @@ async function start(initial = null) {
     card.hide()
     cardDone = -1
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
-    play = finishScorers(finishRunners(data.plays[list.value], data.park.base), data.park, nextPlay)
+    const recorded = finishRunners(data.plays[list.value], data.park.base)
+    play = finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay)
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
@@ -430,7 +433,7 @@ async function start(initial = null) {
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
     maxTime = sideChange ? play.duration + sideChange.duration
-      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play))
+      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
@@ -467,7 +470,7 @@ async function start(initial = null) {
         if (atLiveEnd()) {
           // One slow frame may reach the end of the play and of the wait after it.
           seen = Math.max(seen, t)
-          if (elapsed >= play.duration + nextWait(play) && !(manager.stops() && openManager())) nextLivePitch()
+          if (elapsed >= Math.max(play.duration, (play.recordedEnd ?? play.duration) + nextWait(play)) && !(manager.stops() && openManager())) nextLivePitch()
         } else if (sideChange) {
           if (elapsed >= maxTime) jump(index + 1)
         } else {

@@ -1,0 +1,309 @@
+import { Vector3 as V } from 'three'
+import { angle, clamp, forward, turn } from './motion.js'
+import { BALL_RADIUS } from './ball-trail.js'
+import { breakLength, FOUL_BREAK_S } from './inning.js'
+import { isSideChange } from './side-change.js'
+import { scorers } from './scorer-finish.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// The simulator stops recording when the play is over, with men still on the
+// run. Let them slow down over a few steps, and let a foul ball travel on,
+// instead of freezing (Nathan, 7855/198 and 7855/3, #121). Only the viewer's
+// copy changes. `recordedEnd` keeps the moment the recording stopped.
+export const EASE_LIMIT_S = 2
+export const EASE_WALK_MPS = 1.5
+export const EASE_ROOM_M = 0.9
+// How hard a man brakes (m/s2): gently if nobody is in his way, then harder, then with a bend.
+const BRAKE = [4.5, 6, 8, 11]
+const BEND = [0, 0.35, -0.35, 0.7, -0.7, 1.2, -1.2]
+// Ways round a man standing on his way back, in metres to the side of his base.
+const AROUND = [0, 1.2, -1.2, 2.4, -2.4, 4, -4]
+const BRAKE_RAMP_S = 0.2
+const WALL_ROOM_M = 0.6
+const MOVING_MPS = 0.5
+const DT = 0.05
+const G = 9.81
+
+const isFoul = (play) => play.pitch?.call === 'Foul' && play.pitch.contact != null
+
+function nearest([ax, ay], [bx, by], x, y) {
+  const dx = bx - ax
+  const dy = by - ay
+  const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1)
+  return Math.hypot(x - ax - u * dx, y - ay - u * dy)
+}
+
+function walls(park) {
+  const { fence = [], foulWalls = [] } = park ?? {}
+  return [
+    ...fence.slice(1).map((to, i) => ({ from: fence[i], to, height: park.heights?.[i] ?? park.height ?? 2.4 })),
+    ...foulWalls.map((w) => ({ from: w.from, to: w.to, height: w.height || w.roof || 0 })),
+  ]
+}
+
+const wallRoom = (sides, x, y) =>
+  Math.min(Infinity, ...sides.map((w) => nearest(w.from, w.to, x, y)))
+
+// The velocity of his last recorded steps.
+function lastVelocity(track) {
+  const [end, xyz] = track.at(-1)
+  const at = Math.max(track[0][0], end - 0.1)
+  if (end - at < 0.02) return new V()
+  return new V(...xyz).sub(poseAt(track, at).position).setZ(0).divideScalar(end - at)
+}
+
+function coast(track, velocity, brake, bend, until) {
+  const [start, xyz, yaw] = track.at(-1)
+  const p = new V(...xyz)
+  const knots = []
+  let speed = velocity.length()
+  let way = angle(velocity)
+  const total = speed / brake
+  for (let t = start + DT; speed > 0 && t <= until + 1e-6; t += DT) {
+    const next = Math.max(0, speed - brake * Math.min(1, (t - start) / BRAKE_RAMP_S) * DT)
+    way += (bend * DT) / Math.max(DT, total)
+    p.addScaledVector(forward(way), ((speed + next) / 2) * DT)
+    speed = next
+    knots.push([t, p.toArray(), yaw])
+  }
+  return knots
+}
+
+// After a foul he slows to a walk, comes round and walks back to his place.
+function walkBack(track, velocity, to, until, { brake, bend }) {
+  const [start, xyz, yaw] = track.at(-1)
+  const p = new V(...xyz)
+  const knots = []
+  let speed = velocity.length()
+  const running = speed / brake
+  let way = speed > MOVING_MPS ? angle(velocity) : angle(to.clone().sub(p))
+  for (let t = start + DT; t <= until + 1e-6; t += DT) {
+    const left = Math.hypot(to.x - p.x, to.y - p.y)
+    if (left < 0.05) break
+    const aim = turn(way, angle(to.clone().sub(p)), 1) - way
+    const back = Math.cos(aim) < 0.5
+    const most = Math.min(EASE_WALK_MPS, Math.sqrt(3 * left))
+    speed = speed > most
+      ? Math.max(most, speed - brake * Math.min(1, (t - start) / BRAKE_RAMP_S) * DT)
+      : Math.min(most, speed + 2 * DT)
+    // Hold the line until he is nearly down to a walk, then make the turn.
+    const rate = speed > 3 && back ? 0 : 2.4
+    way += rate ? clamp(aim, -rate * DT, rate * DT) : (bend * DT) / running
+    p.addScaledVector(forward(way), Math.min(left, speed * DT))
+    knots.push([t, p.toArray(), yaw])
+  }
+  return knots
+}
+
+// Nothing in the recording says where a dead ball goes. Let it fall, hop,
+// roll and die, with a wall in the way if it is lower than the wall.
+export function deadBallTrack(play, park, until) {
+  const [start, xyz, velocity] = play.ball.at(-1)
+  const p = new V(...xyz)
+  const v = new V(...velocity)
+  const sides = walls(park)
+  // One that has cleared the low wall comes down in the seats.
+  const seats = p.z > 0.6 && wallRoom(sides, p.x, p.y) < 0.6
+  const floor = seats ? Math.max(BALL_RADIUS, p.z - 0.4) : BALL_RADIUS
+  const track = [[start, p.toArray(), v.toArray()]]
+  const dt = 1 / 60
+  for (let t = start + dt; t <= until + 1e-6; t += dt) {
+    const from = p.clone()
+    if (p.z > floor + 0.005 || v.z > 0) v.z -= G * dt
+    p.addScaledVector(v, dt)
+    if (p.z <= floor) {
+      p.z = floor
+      const grip = seats ? 0.35 : 0.72
+      if (v.z < -1) {
+        v.x *= grip
+        v.y *= grip
+        v.z *= -(seats ? 0.3 : 0.42)
+      } else {
+        v.z = 0
+        const speed = Math.hypot(v.x, v.y)
+        const slower = Math.max(0, speed - (seats ? 8 : 1 + 0.012 * speed * speed) * dt)
+        const keep = speed > 0 ? slower / speed : 0
+        v.x *= keep
+        v.y *= keep
+      }
+    }
+    if (!seats) {
+      const wall = sides.find((w) => p.z < w.height && nearest(w.from, w.to, p.x, p.y) < 0.12 &&
+        nearest(w.from, w.to, p.x, p.y) < nearest(w.from, w.to, from.x, from.y))
+      if (wall) {
+        const along = new V(wall.to[0] - wall.from[0], wall.to[1] - wall.from[1], 0).normalize()
+        const slide = 0.6 * (v.x * along.x + v.y * along.y)
+        const out = new V(-along.y, along.x, 0)
+        const push = -0.35 * (v.x * out.x + v.y * out.y)
+        v.set(slide * along.x + push * out.x, slide * along.y + push * out.y, v.z)
+        p.set(from.x, from.y, p.z)
+      }
+    }
+    track.push([t, p.toArray(), v.toArray()])
+  }
+  return track
+}
+
+// The last out can cut a slide short of the bag. Let the dirt stop him there.
+function slideIn(track, velocity, bag) {
+  const [start, xyz, yaw] = track.at(-1)
+  const from = new V(...xyz)
+  const left = Math.hypot(bag.x - from.x, bag.y - from.y)
+  const speed = velocity.length()
+  const line = bag.clone().sub(from).setZ(0).normalize()
+  if (speed < 2.5 || left < 0.2 || left > 4 || line.dot(velocity) < 0.9 * speed) return []
+  const brake = clamp(speed ** 2 / (2 * left), 5, 14)
+  const time = speed / brake
+  const far = Math.min(left, (speed * time) / 2)
+  const knots = []
+  for (let i = 1; i <= 10; i++) {
+    const u = i / 10
+    knots.push([start + u * time, from.clone().addScaledVector(line, far * u * (2 - u)).toArray(), yaw])
+  }
+  return knots
+}
+
+// Has the recording more for this man to do after his last step?
+const busyAfter = (play, id, at) => play.catches?.some((c) => c.id === id &&
+  [c.at, c.throwAt, ...(c.touches ?? []).map((e) => e.at), ...(c.tags ?? []).map((e) => e.at)]
+    .some((t) => t > at + 0.02))
+
+export function easeDown(play, park, nextPlay) {
+  const { pitch, duration } = play
+  if (!pitch || !play.actors) return play
+  const foul = isFoul(play)
+  // In a live game the next pitch is not there yet. A foul still has its three seconds.
+  const wait = foul ? FOUL_BREAK_S
+    : nextPlay && !isSideChange(play, nextPlay) ? breakLength([play, nextPlay], 0) : EASE_LIMIT_S
+  const until = duration + (foul ? wait : Math.min(wait, EASE_LIMIT_S))
+  const sides = walls(park)
+  const d = (park?.base ?? 27.432) / Math.SQRT2
+  const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
+  const scored = new Set(scorers(play).map((a) => a.id))
+  const held = new Set([play.dive?.runner, play.pivotSlide?.runner])
+  let slides = play.slides
+  const tracks = new Map(play.actors.map((a) => [a.id, a.track]))
+  let end = foul ? until : duration
+
+  // Everyone's place at each moment, looked up once for each route.
+  const from = Math.min(...play.actors.map((a) => a.track.at(-1)[0]))
+  const count = Math.ceil((until - from) / DT) + 2
+  const spots = new Map()
+  const place = (id) => {
+    const track = tracks.get(id)
+    if (spots.get(id)?.track !== track) spots.set(id, {
+      track, at: Array.from({ length: count }, (_, i) => poseAt(track, from + i * DT).position),
+    })
+    return spots.get(id).at
+  }
+  const gapAt = (id, [t, [x, y]]) => {
+    const i = clamp(Math.round((t - from) / DT), 0, count - 1)
+    let gap = Infinity
+    for (const other of tracks.keys()) {
+      if (other === id) continue
+      const q = place(other)[i]
+      gap = Math.min(gap, (q.x - x) ** 2 + (q.y - y) ** 2)
+    }
+    return Math.sqrt(gap)
+  }
+  // How near a route comes to anyone else, or to a wall. Where he ends up, he
+  // stands until the next pitch. Nobody eases down for more than 20 metres.
+  const roomOn = (id, route) => {
+    if (!route.length) return gapAt(id, tracks.get(id).at(-1))
+    const [, [x0, y0]] = tracks.get(id).at(-1)
+    const near = sides.filter((w) => nearest(w.from, w.to, x0, y0) < 20)
+    let room = Infinity
+    for (const knot of route)
+      room = Math.min(room, gapAt(id, knot), wallRoom(near, knot[1][0], knot[1][1]) + EASE_ROOM_M - WALL_ROOM_M)
+    const [last, spot] = route.at(-1)
+    for (let t = last + 2 * DT; t < until; t += 2 * DT) room = Math.min(room, gapAt(id, [t, spot]))
+    return room
+  }
+  // The first of these routes that keeps clear of everyone, or the clearest.
+  const clearest = (id, routes) => {
+    let best = null
+    for (const make of routes) {
+      const route = make()
+      const room = roomOn(id, route)
+      if (!best || room > best.room + 0.01) best = { route, room }
+      if (room >= EASE_ROOM_M) break
+    }
+    return best.route
+  }
+
+  // Somebody can still stand where he is walking to. He waits a step short of him.
+  const waitShort = (id, route) => {
+    const room = roomOn(id, route)
+    if (room >= EASE_ROOM_M) return route
+    for (let i = 1; i < route.length; i++) {
+      const [t, [x, y]] = route[i]
+      const [t0, [x0, y0]] = route[i - 1]
+      const walking = Math.hypot(x - x0, y - y0) / (t - t0) <= EASE_WALK_MPS + 0.1
+      if (walking && roomOn(id, route.slice(0, i)) > room + 0.1 && gapAt(id, route[i]) < EASE_ROOM_M)
+        return route.slice(0, i)
+    }
+    return route
+  }
+
+  // Fielders keep out of the way of men walking back, so the runners go first.
+  const order = [...play.actors].sort((a, b) => Number(a.fielding) - Number(b.fielding))
+  for (const actor of order) {
+    const { id, track, fielding } = actor
+    const last = track.at(-1)[0]
+    if (scored.has(id) || held.has(id)) continue
+    // An earlier step has already carried him past the recording.
+    if (last > duration + 0.02) {
+      end = Math.max(end, Math.min(last, until))
+      continue
+    }
+    if (track.length < 2 || busyAfter(play, id, last)) continue
+    const velocity = lastVelocity(track)
+    const speed = velocity.length()
+    let knots
+    const slide = slides?.find((s) => s.runner === id)
+    if (slide) {
+      if (Math.abs(slide.end - last) > 0.05) continue
+      knots = slideIn(track, velocity, slide.base > 3 ? new V() : bags[slide.base - 1])
+      if (!knots.length) continue
+      const later = knots.at(-1)[0] - slide.end
+      slides = slides.map((s) => (s === slide ? { ...s, end: s.end + later, up: s.up + later } : s))
+    } else if (foul && !fielding) {
+      const start = pitch.before.bases.indexOf(id)
+      const to = start < 0 ? new V(...track[0][1]).setZ(0) : bags[start]
+      const here = new V(...track.at(-1)[1])
+      if (speed < MOVING_MPS && here.distanceTo(to) < 1) continue
+      const side = new V(here.y - to.y, to.x - here.x, 0).normalize()
+      knots = waitShort(id, clearest(id, BRAKE.flatMap((brake) => BEND.flatMap((bend) => AROUND.map((off) => () =>
+        walkBack(track, velocity, to.clone().addScaledVector(side, off), until, { brake, bend }))))))
+    } else {
+      if (speed < MOVING_MPS) continue
+      // A man bent over the ball he has just taken plants and stops sooner.
+      const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25)
+      const brakes = taking ? BRAKE.slice(3) : BRAKE
+      knots = clearest(id, BEND.flatMap((bend) => brakes.map((brake) => () =>
+        coast(track, velocity, brake, bend, until))))
+    }
+    if (!knots.length) continue
+    tracks.set(id, [...track, ...knots])
+    end = Math.max(end, knots.at(-1)[0])
+  }
+
+  if (end <= duration && play.actors.every((a) => tracks.get(a.id) === a.track)) return play
+  const deadBall = foul && !play.catches?.length && play.ball.length > 1
+    ? deadBallTrack(play, park, end) : undefined
+  const next = {
+    ...play,
+    recordedEnd: duration,
+    duration: end,
+    deadBall,
+    slides,
+    actors: play.actors.map((a) => (tracks.get(a.id) === a.track ? a : { ...a, track: tracks.get(a.id) })),
+  }
+  // The cameras stay with the ball after the umpires have ruled on it.
+  if (deadBall) next.followed = { ...next, ball: [...play.ball, ...deadBall.slice(1)] }
+  return next
+}
+
+// Where the ball is once the recording has let go of it.
+export const deadBallAt = (play, t) =>
+  play.deadBall && t > play.deadBall[0][0] ? ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0])) : null

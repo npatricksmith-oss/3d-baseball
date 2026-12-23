@@ -585,7 +585,7 @@ impl Game {
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle };
         if record {
             let fside = 1 - side as u16;
-            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.hold_first, st.bases[1].is_some(), st.outs);
+            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.plays_for_first(), st.bases[1].is_some(), st.outs);
             viz.standing.extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
             // The runners at their primary leads, where each stands until his first shuffle step.
             viz.standing.extend(st.bases.iter().enumerate().filter_map(|(i, r)| {
@@ -655,7 +655,7 @@ impl Game {
 
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
-            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.hold_first, bases_before[1].is_some(), outs_before as u8);
+            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.plays_for_first(), bases_before[1].is_some(), outs_before as u8);
             let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
             let mut batter_threw = false;
             if let Some(batter_id) = sp.batter_runner {

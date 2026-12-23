@@ -1,6 +1,7 @@
 import { canGather, gatherBall } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
+import { bodyTag, tagGlove } from './body-tag.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
@@ -27,7 +28,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
   }
   if (t < at) return { actor, pose }
 
-  sweep(play, event, t, pose, base)
+  sweep(play, event, t, pose, base, contact, events)
   const glove = pose.arms[pose.gloveArm].hand
   if (throwAt == null) return { actor, pose, ball: glove }
   if (canGather(event)) return { actor, pose, ball: gatherBall(pose, event, t) }
@@ -50,7 +51,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
 // TagContact supplies the time and runner, but no glove track. Sweep from
 // the recorded catch or carry to the near side of the runner. Work relative
 // to the holder so a fielder chasing a runner keeps moving during the tag.
-function sweep(play, event, t, pose, base) {
+function sweep(play, event, t, pose, base, contact, events) {
   for (const [i, tag] of event.tags.entries()) {
     const previous = event.tags[i - 1]
     const next = event.tags[i + 1]
@@ -60,9 +61,15 @@ function sweep(play, event, t, pose, base) {
     const diving = play.dive?.runner === tag.runner
     const runner = play.actors.find((a) => a.id === tag.runner)
     const slide = end === Infinity && stealSlide(play, runner)
-    const hold = !slide && !diving && end === Infinity && tag.at >= play.ball.at(-1)[0]
+    const upright = !slide && !diving
+    const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
+      body: playerPose(play, runner, at, contact, events, base),
+      fielder: playerPose(play, event.actor, at, contact, events, base),
+    }))
+    if (upright && !plan) continue
+    const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
     const weight = ease(t, start, tag.at) *
-      (hold ? 1 : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
+      (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
     if (!weight) continue
     const { actor } = event
     const plant = poseAt(actor.track, tag.at).position
@@ -86,10 +93,11 @@ function sweep(play, event, t, pose, base) {
         .addScaledVector(across(heading), 0.9 * lift)
         .setZ(target.z + lift)
     } else {
-      offset.setLength(Math.max(0, offset.length() - 0.17))
-      point.add(offset).setZ(event.terminal ? 0.52 : 0.9)
+      offset.copy(plan.offset).setZ(0)
+      point.add(held.point)
+      laid = { arm: held.arm, fingers: 0 }
     }
-    reach(pose, actor, point, weight, { plant, offset })
+    reach(pose, actor, point, weight, { plant, offset, step: weight * (held?.out ?? 1) })
     if (laid) layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
@@ -217,7 +225,7 @@ function reach(pose, actor, point, weight, tag) {
   // arm is straight. The glove and shoulder approach their targets together.
   const lean = (tag ? point : arm.hand).clone().sub(arm.shoulder)
   lean.setLength(Math.max(0, lean.length() - 2 * length) * weight)
-  if (tag) tagStance(pose, tag, weight, lean, stature)
+  if (tag) tagStance(pose, tag, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
   const other = pose.arms[1 - pose.gloveArm]
@@ -229,9 +237,12 @@ function reach(pose, actor, point, weight, tag) {
 
 // Bend from the waist, keeping the spine the same length. Carry the
 // remaining reach through both hips and refit the knees over the prints.
-function tagStance(pose, { plant, offset }, weight, lean, stature) {
+function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const stride = ease(offset.length() / stature, 1, 1.45)
   if (!stride && !lean.lengthSq()) return
+  // Sink into a long stride so the back leg does not have to stretch.
+  const step = ease(out, 0, 0.94)
+  lean.z -= 0.14 * stature * stride * step
   const spine = pose.neck.clone().sub(pose.pelvis)
   const bend = lean.clone().clampLength(0, 0.32 * stature)
   const tilted = spine.clone().add(bend).setLength(spine.length())
@@ -245,7 +256,6 @@ function tagStance(pose, { plant, offset }, weight, lean, stature) {
     const heading = angle(offset)
     const side = pose.gloveArm ? 1 : -1
     const landing = point(plant, heading, side * 0.22, offset.length() - 0.6, 0.092)
-    const step = ease(weight, 0, 0.94)
     leg.print.lerp(landing, stride * step)
     leg.print.z += 0.12 * stride * Math.sin(Math.PI * step)
     leg.toe = turn(leg.toe, heading, stride * step)

@@ -29,7 +29,9 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-23, matching waiting players to open positions by fit (#675, PR #677).** Runs per team-game 3.20 → 3.19 [3.43 → 3.42], K 19.1% [19.3%], BB 11.7% → 11.6% [12.1%], HR/PA 2.29% [2.35%], reached on BIP 26.3% [26.6% → 26.4%], GB hit .215 [.210 → .207] (MLB about .24), substitutions/game 13.53 → 13.44 [13.41 → 13.33]. No rules warnings. Both sets stay below the B3.1 floor, as on main. See §3.
+**2026-12-23, matching waiting players to open positions by fit (#675, PR #677).** Measured on `4a17dd2` (before #650 merged). Runs per team-game 3.20 → 3.19 [3.43 → 3.42], K 19.1% [19.3%], BB 11.7% → 11.6% [12.1%], HR/PA 2.29% [2.35%], reached on BIP 26.3% [26.6% → 26.4%], GB hit .215 [.210 → .207] (MLB about .24), substitutions/game 13.53 → 13.44 [13.41 → 13.33]. No rules warnings. Both sets stay below the B3.1 floor, as on main. See §3.
+
+**2026-12-23, [runners freeze on a liner, the first baseman plays back with second occupied](calibration/2026-12-23-liner-freeze.md) (#490, PR #650).** Runs per team-game 3.20 → 3.24 [3.43 → 3.32], K 19.2% [19.2%], BB 11.7% [12.0%], HR/PA 2.34% [2.35%], reached on BIP 26.3% [26.0%], GB hit .211 [.205] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners a little bolder from first to third](calibration/2026-12-23-first-to-third-caution.md) (PR #646).** Runs per team-game 3.20 → 3.22 [3.44 → 3.45], K 19.0% [19.3%], BB 11.7% [12.0%], HR/PA 2.34% [2.32%], reached on BIP 26.2% [26.5%], GB hit .214 [.211] (MLB about .24). First to third on a single 25.2% → 28.5% [24.7% → 27.3%]. On main with #633 as well: runs 3.20 [3.43], first to third 28.8% [25.8%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -324,7 +326,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-23 (match waiting players to open positions by fit, #675, PR #677)
 
-The computer manager pairs waiting players with open fielding positions by fit (natural position, secondary unit, throwing hand, range tie-break, list order on ties) instead of list order, keeping the existing reliever and bench-catcher handling. Measured against `origin/main` `4a17dd2`, 300 games per set.
+The computer manager pairs waiting players with open fielding positions by fit (natural position, secondary unit, throwing hand, range tie-break, list order on ties) instead of list order, keeping the existing reliever and bench-catcher handling. Measured against `4a17dd2` (before #650 merged), 300 games per set.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
@@ -345,6 +347,28 @@ The computer manager pairs waiting players with open fielding positions by fit (
 | Rules warnings | 0 → 0 | 0 → 0 |
 
 Cause: multi-position openings after pinch hitters/runners no longer assign players in list order, avoiding unnecessary swaps and bench-catcher pulls (substitutions/game −0.09 [−0.08]). Run and batting shifts are within noise. **Open:** nothing new; both sets remain below the B3.1 scoring floor as on main.
+
+### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)
+
+A runner on first or third who cannot tell whether an infielder will catch a liner stays where he planted. The first baseman no longer holds a runner on first when second is occupied ([note](calibration/2026-12-23-liner-freeze.md)). Main `01250b70` against `ba7efa86`, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.20 → 3.24 | 3.43 → 3.32 |
+| K% | 19.1 → 19.2 | 19.3 → 19.2 |
+| BB% | 11.7 → 11.7 | 12.1 → 12.0 |
+| HR/PA % | 2.29 → 2.34 | 2.35 → 2.35 |
+| Reached on BIP % | 26.3 → 26.3 | 26.6 → 26.0 |
+| GB hit rate | .215 → .211 | .210 → .205 |
+| LD hit rate | .606 → .611 | .605 → .601 |
+| FB hit rate | .067 → .069 | .070 → .071 |
+| PU hit rate | .003 → .001 | .000 → .000 |
+| LD with 2+ outs | .005 → .005 | .004 → .005 |
+| PA/team-game | 37.8 → 37.5 | 37.8 → 37.9 |
+| Pitches/game | 279 → 277 | 278 → 279 |
+| Throws over (300 games) | 74 → 43 | 64 → 41 |
+
+No clear change in scoring. The grounder hit rate is .004-.005 lower in both sets, a little farther from the major leagues; a first baseman playing back reaches more. Pitchers doubled off 67% of runners on first (90% before, MLB 65%) and second basemen 17% (5% before, MLB 17%), 1,620 games.
 
 ### 2026-12-23 (runners a little bolder from first to third, PR #646)
 

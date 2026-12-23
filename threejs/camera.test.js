@@ -2,13 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { CHANGE_CAMERAS, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
+import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
 import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
+import { finishRunners } from './runner-finish.js'
+import { finishScorers } from './scorer-finish.js'
 import { firstCoachBox } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -469,6 +471,9 @@ test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mo
   )
 })
 
+// A foul nobody caught. A caught foul pop-up stays on the fielder (#569).
+const looseFoul = (play, events) => play.pitch?.call === 'Foul' && !events.length
+
 test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {
   let corner = 0, cornerIn = 0, firsts = 0, frames = 0
   for (const { plays, park } of sample) {
@@ -488,7 +493,9 @@ test('Broadcast High Home zooms in after contact and stops panning short of the 
           first = false
         }
         assert.ok(fov <= HIGH_FOV.max + 1e-9)
-        // The pan never turns past the limit toward either corner.
+        // The pan never turns past the limit toward either corner, except
+        // after a foul ball, which has a wider limit and its own test.
+        if (looseFoul(play, events)) continue
         const yaw = Math.atan2(target.x - position.x, target.y - position.y)
         assert.ok(Math.abs(yaw) <= PAN_LIMIT + 1e-9, `pan ${((yaw * 180) / Math.PI).toFixed(1)} deg`)
         frames++
@@ -507,13 +514,44 @@ test('Broadcast High Home zooms in after contact and stops panning short of the 
   assert.ok(firsts > 0 && frames > 0, 'need High Home frames')
   assert.ok(corner > 0, 'need balls hit toward the corners')
   assert.ok(cornerIn / corner > 0.85, `corner ball in frame only ${cornerIn}/${corner}`)
-  // The limit is smooth: no jumps and never past PAN_LIMIT.
-  for (let b = -1.2; b < 1.2; b += 0.01) {
-    assert.ok(Math.abs(panLimit(b)) <= PAN_LIMIT)
-    assert.ok(Math.abs(panLimit(b + 0.01) - panLimit(b)) <= 0.0101)
-    assert.ok(panLimit(b + 0.01) >= panLimit(b))
+  // The limit is smooth: no jumps and never past it.
+  for (const limit of [PAN_LIMIT, FOUL_PAN_LIMIT]) {
+    for (let b = -2; b < 2; b += 0.01) {
+      assert.ok(Math.abs(panLimit(b, limit)) <= limit)
+      assert.ok(Math.abs(panLimit(b + 0.01, limit) - panLimit(b, limit)) <= 0.0101)
+      assert.ok(panLimit(b + 0.01, limit) >= panLimit(b, limit))
+    }
   }
   t.diagnostic(`${frames} High Home frames, ${firsts} cuts, ball in frame ${cornerIn}/${corner} corner frames`)
+})
+
+// Nathan, 2026-12-23: follow foul balls into the side seats.
+test('Broadcast turns past the corners to keep a foul ball in the picture', (t) => {
+  let fouls = 0, wide = 0, frames = 0, seen = 0
+  for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing || !looseFoul(play, events)) continue
+      fouls++
+      let most = 0
+      for (let time = timing.contact + 0.25; time <= play.ball.at(-1)[0]; time += 1 / 30) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        if (shot.mode !== 'broadcast-high') continue
+        const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
+        const { position, target } = frame
+        const yaw = Math.abs(Math.atan2(target.x - position.x, target.y - position.y))
+        assert.ok(yaw <= FOUL_PAN_LIMIT + 1e-9, `pan ${((yaw * 180) / Math.PI).toFixed(1)} deg`)
+        most = Math.max(most, yaw)
+        const p = ballAt(play.ball, time).project(makeCamera(frame, 16 / 9))
+        if (p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) seen++
+        frames++
+      }
+      if (most > PAN_LIMIT + 0.05) wide++
+    }
+  }
+  assert.ok(fouls > 20 && wide > 5, `need sharp fouls (${fouls} fouls, ${wide} past the corner limit)`)
+  assert.ok(seen / frames > 0.98, `foul ball in the picture only ${seen}/${frames} frames`)
+  t.diagnostic(`${fouls} fouls, ${wide} past the corner limit, ball in the picture ${seen}/${frames} frames`)
 })
 
 test('Broadcast keeps the lead runner in the inset only during the pitch', (t) => {
@@ -1234,6 +1272,41 @@ test('moving cameras hold a fielder who calls for the ball until he catches it',
   }
   assert.ok(calls > 0, 'need fly balls a fielder calls for')
   ctx.diagnostic(`${calls} called balls`)
+})
+
+test('Broadcast keeps one camera side for the whole of each shot at a base', (t) => {
+  let shots = 0
+  let crossings = 0
+  for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) {
+    for (const [n, recorded] of plays.entries()) {
+      // Prepare the play as the viewer does: a slide into second it adds here
+      // hands the shot to the double-play camera.
+      const play = finishScorers(finishRunners(recorded, park.base), park, plays[n + 1])
+      const { timing, events } = review(play)
+      if (!timing && !events.length) continue
+      const seen = new Map()
+      for (let at = timing?.contact ?? 0; at <= play.duration; at += 1 / 60) {
+        const shot = shotAt('broadcast', at, timing, events, play)
+        const event = shot.mode === 'broadcast-base' ? events[shot.index] : null
+        if (!event) continue
+        const { position } = framing(play, at, shot, 16 / 9, events, { base: park.base, park })
+        const man = poseAt(event.actor.track, at).position.x
+        const last = seen.get(shot.index)
+        if (last) {
+          const jump = position.distanceTo(last.position)
+          assert.ok(
+            jump < 3,
+            `${play.summary}: camera jumped ${jump.toFixed(1)} m at ${at.toFixed(2)} s in one shot at a base`,
+          )
+          if (event.base === 2 && Math.sign(man) !== Math.sign(last.man)) crossings++
+        } else shots++
+        seen.set(shot.index, { position: position.clone(), man })
+      }
+    }
+  }
+  assert.ok(shots > 30, `expected many shots at a base, saw ${shots}`)
+  assert.ok(crossings > 0, 'expected a fielder to cross the middle of second base during a shot')
+  t.diagnostic(`${shots} shots at a base, ${crossings} crossings of second base`)
 })
 
 test('Broadcast cuts directly between consecutive base plays on double plays without flashing High Home (#589)', (t) => {
