@@ -411,6 +411,16 @@ His route, the catch and the tag time are the game's. The game has him at up
 to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
 shuffle. A dive back on a pickoff keeps its own motion.
 
+On every other tag (`body-tag.js`), a runner caught between bases, coming home
+or sliding in on a ball in play, the glove stops where it meets the drawn
+runner: his trunk if he is up, the nearest leg if he is down. It gives with him
+for up to 0.3 s while he is in reach, and his body and arms push it aside if
+they come through it. Then the fielder lifts it in front of his shoulder to
+show the umpire the ball. With a throw still to make he takes it straight off.
+The hold and the lift are the viewer's; the recording has only the time of the
+tag. The game lets the two men run through each other, so for about a tenth of
+a second after a head-on tag the glove can still be squeezed between them.
+
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
 the ball rolls across the line.
