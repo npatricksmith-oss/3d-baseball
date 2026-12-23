@@ -10930,7 +10930,8 @@ impl<'a> Sim<'a> {
         // until then he waits at his base.
         let blocked = !must && self.base_uncleared_ahead(k, next);
         // His margin by his read, weighed against what the base is worth (§6.3).
-        // With two out the coach's send home has its own caution (`send_two_out_z`, Q38 (a)).
+        // With two out the coach's send home has its own caution (`send_two_out_z`, Q38 (a)),
+        // and so has a runner from first going to third (`first_to_third_z`).
         let adv = self.inp.advance.for_decision(self.r[k].start, next, self.runner_outs(k));
         let margin = t_ball - (self.t + t_run) + noise;
         let values = self.advance_values(k, at_base, self.t + t_run);
@@ -11177,7 +11178,8 @@ impl<'a> Sim<'a> {
         // Whether he believes he makes each base at all (better than even), and which he
         // chooses by what each is worth (§6.3).
         // With two out the coach's send home has its own caution on the way home only; the way
-        // back keeps the general caution (`send_two_out_z`, Q38 (a); review P3-1).
+        // back keeps the general caution (`send_two_out_z`, Q38 (a); review P3-1). The same
+        // for a runner from first on his way to third (`first_to_third_z`).
         let adv = &self.inp.advance;
         let caution_on = adv.for_decision(start, next, self.runner_outs(k)).caution_z;
         let (go_on, go_back) = (adv.p_safe(m_on) > 0.5, adv.p_safe(m_back) > 0.5);
@@ -24055,6 +24057,106 @@ mod tests {
         assert!(one <= 60, "0.1 s behind, one out: sent on {one} of 200 reads");
         let beaten = sent(2, 0.7, now);
         assert!(beaten <= 6, "0.7 s behind, two out: sent on {beaten} of 200 reads");
+    }
+
+    // First to third (agent-models §6.3, `first_to_third_z`): a runner from first coming to
+    // second at speed, the right fielder with the ball. The benchmark race is his legs from
+    // second against the fielder's exchange, a clean throw to third and the tag. Each case is
+    // run over 200 timing draws. With a little time in hand he goes on more reads than at the
+    // general caution; a runner beaten by half a second still holds. A runner who started on
+    // second is decided by the general caution, whatever this one is.
+    #[test]
+    fn a_runner_from_first_goes_to_third_on_a_closer_race_than_the_general_caution_allows() {
+        const RF: usize = 8;
+        let fx0 = fixture(&[(0x0007, 1)]);
+        let rf = FielderAttrs::average(RF);
+        let dir = Vec3::new(0.55, 1.0, 0.0) * (1.0 / m::hypot(0.55, 1.0));
+        let runner_s = run_time_from(BASE_L, 7.0, 8.2, bb_agents::running::LEAGUE_TAU_S);
+        let tag_s = bb_agents::running::TagUpParams::default().typical_tag_s + tag_extra_at(3);
+        let ball_s = |d: f64| {
+            let (at, third) = (dir * d, base_pos(3));
+            let origin = throw_release_point(at, third, rf.throws);
+            rf.transfer
+                + solve_throw(
+                    &fx0.env,
+                    origin.z,
+                    THROW_CATCH_Z,
+                    m::hypot(third.x - origin.x, third.y - origin.y),
+                    rf.arm,
+                )
+                .expect("in reach")
+                .t_flight
+                + tag_s
+        };
+        let went = |start: u8, in_hand_s: f64, advance: bb_agents::running::AdvanceParams| {
+            let (mut lo, mut hi) = (30.0, 110.0);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if ball_s(mid) - runner_s < in_hand_s {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
+            }
+            let d = 0.5 * (lo + hi);
+            (0..200u32)
+                .filter(|&play| {
+                    let fx = fixture(&[(0x0007, start)]);
+                    let mut inp = input(
+                        &fx,
+                        vec![
+                            RunnerIn {
+                                id: fx.st.batter,
+                                base: 0,
+                                speed: 8.2,
+                                tau_s: bb_agents::running::LEAGUE_TAU_S,
+                            },
+                            RunnerIn {
+                                id: 0x0007,
+                                base: start,
+                                speed: 8.2,
+                                tau_s: bb_agents::running::LEAGUE_TAU_S,
+                            },
+                        ],
+                    );
+                    (inp.play, inp.advance) = (play, advance);
+                    let mut st = fx.st.clone();
+                    let mut sim = new_sim(&inp, &mut st);
+                    sim.t = 3.0;
+                    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L, 0.0, 1);
+                    (
+                        sim.r[1].s,
+                        sim.r[1].v,
+                        sim.r[1].direction,
+                        sim.r[1].goal,
+                        sim.r[1].hold_s,
+                    ) = (2.0 * BASE_L, 7.0, 1.0, 2, None);
+                    sim.f[RF].pos = dir * d;
+                    sim.f[RF].target = sim.f[RF].pos;
+                    sim.ball = Ball::Held { by: RF };
+                    sim.out.secured.push((sim.t, sim.f[RF].id));
+                    sim.runner_decide(1, 2);
+                    sim.r[1].goal == 3
+                })
+                .count()
+        };
+        let now = bb_agents::running::AdvanceParams::default();
+        let old = bb_agents::running::AdvanceParams {
+            first_to_third_z: now.caution_z,
+            ..now
+        };
+        let (n, o, beaten) = (went(1, 0.3, now), went(1, 0.3, old), went(1, -0.5, now));
+        println!("0.3 s in hand: {n} of 200, general caution {o}; 0.5 s behind: {beaten}");
+        assert!(
+            n >= o + 30,
+            "0.3 s in hand: goes on {n} of 200 reads, at the general caution {o}"
+        );
+        assert!(beaten <= 6, "0.5 s behind: goes on {beaten} of 200 reads");
+        assert_eq!(
+            went(2, 0.3, now),
+            went(2, 0.3, old),
+            "a runner from second keeps the general caution"
+        );
     }
 
     // Nobody stops at home: a runner arriving at third is not held up by a runner ahead who

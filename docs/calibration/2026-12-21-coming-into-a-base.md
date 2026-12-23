@@ -209,8 +209,8 @@ those put many more runners out.
 ## What is open
 
 - **The length of the turn** at second and third has no source.
-- **First to third** is still 2 to 4 points below main. The go thresholds
-  could be fitted again with this arrival model.
+- **First to third** was 2 to 4 points below main. *Done 2026-12-23:* runners
+  need less in hand for third ([note](2026-12-23-first-to-third-caution.md)).
 - A steal still ends with a stop on the bag (its slide is drawn by the
   viewer). A runner going back to his base at a run still stops dead on it.
 - A runner who eases in and then sees a throw can slide late, a step from

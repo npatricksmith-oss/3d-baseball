@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, [runners a little bolder from first to third](calibration/2026-12-23-first-to-third-caution.md) (PR #646).** Runs per team-game 3.20 → 3.22 [3.44 → 3.45], K 19.0% [19.3%], BB 11.7% [12.0%], HR/PA 2.34% [2.32%], reached on BIP 26.2% [26.5%], GB hit .214 [.211] (MLB about .24). First to third on a single 25.2% → 28.5% [24.7% → 27.3%]. On main with #633 as well: runs 3.20 [3.43], first to third 28.8% [25.8%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, getting back on a line drive (#490, PR #633).** Runs per team-game 3.16 [3.43], K 19.1% [19.3%], BB 11.7% [12.0%], HR/PA 2.29% [2.35%], reached on BIP 26.2% [26.6%], GB hit .214 [.210] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as before. The starting build, main `56bc19cc`, is the first measured with #463, #596 and #625 together. See §3.
 
 **2026-12-22, doubling a runner off after a catch (#596, PR #620).** Runs per team-game 3.39 [3.40], K 19.1% [19.3%], BB 11.7% [11.9%], HR/PA 2.46% [2.31%], reached on BIP 26.7% [26.9%], GB hit .220 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as before. See §3.
@@ -317,6 +319,32 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-23 (runners a little bolder from first to third, PR #646)
+
+A runner from first needs about 0.1 s less in hand to go to third (`first_to_third_z` 0.5 in place of the general caution 1.0, [note](calibration/2026-12-23-first-to-third-caution.md)). Main `61b7568` against `53113cd`, 300 games per set.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.20 → 3.22 | 3.44 → 3.45 |
+| K% | 19.1 → 19.0 | 19.4 → 19.3 |
+| BB% | 11.7 → 11.7 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.34 | 2.31 → 2.32 |
+| Reached on BIP % | 26.1 → 26.2 | 26.6 → 26.5 |
+| GB hit rate | .213 → .214 | .212 → .211 |
+| LD hit rate | .600 → .601 | .609 → .607 |
+| FB hit rate | .065 → .065 | .070 → .070 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| PA/team-game | 37.9 → 37.9 | 37.8 → 37.9 |
+| Pitches/game | 279 → 279 | 278 → 279 |
+| SB / CS | 396 / 107 → 396 / 107 | 390 / 79 → 390 / 80 |
+| Rules warnings | 0 → 0 | 0 → 0 |
+| First to third on a single (`extra_base_rates`) | 232 of 920 → 263 of 924 | 227 of 920 → 251 of 919 |
+| Out on those plays | 20 → 25 | 30 → 32 |
+
+Cause: the new value only. It gives back the first-to-third advances #463 took. The change in runs is inside the noise. **Open:** about 10% of the runners who go are put out, before and after, against 3–4% in MLB. The race to third is too close, and this does not repair it.
+
+**On main with #633 merged in** (`extra_base_rates`, 300 games per set, this value alone changed): first to third 229 of 909 → 266 of 924 [217 of 921 → 237 of 920], out 21 → 27 [31 → 33], runs 3.16 → 3.20 [3.43 → 3.43], no rules warnings.
 
 ### 2026-12-23 (getting back on a line drive, #490, PR #633)
 
