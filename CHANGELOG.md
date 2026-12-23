@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #645 · After a home run, a graphic now names the batter and shows his home runs and runs batted in, and how far, how high and how hard he hit it.
+- 2026-12-23 · #644 · The catcher gets under low pitches and lifts them toward the zone, turns his mitt palm up for very low balls, and crouches instead of kneeling with men on.
 - 2026-12-23 · #646 · Runners go from first to third on a single a little more often, about as often as before they began to slide and turn at second.
 - 2026-12-23 · #633 · Runners on base react to line drives at infielders and get back to their base about as often as in the major leagues.
 - 2026-12-23 · #643 · Runners now glance back, straighten up and swing their arms as they take slightly different steps back toward the bag after a pitch.
