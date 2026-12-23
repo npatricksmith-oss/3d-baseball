@@ -84,3 +84,4 @@ Nothing public gives a runner's speed at contact. #487 stays open.
 - Runners on third: no tracked lead, and the old slower move.
 - Runners doubled off second by the shortstop: about twice the major-league rate, before and after.
 - Doubled off on outfield flies: 1 of 2,390 here (before 2 of 2,414), MLB 0.29%, so about 7.
+- In the viewer, a man who scores passes a pitcher who runs to back up home within 0.7 m on about 3 in 100 runs. Runners now reach home a little sooner, so the two meet more often.
