@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Measured on #680. Runs per team-game 3.82 → 3.79 [3.87 → 3.88], K 19.1% [19.4%], BB 11.9% [12.1%], HR/PA 2.35% [2.34%], reached on BIP 29.3% [29.4%], GB hit .264 [.257] (MLB .242). No rules warnings. See §3.
+
 **2026-12-23, [runners freeze on a liner, the first baseman plays back with second occupied](calibration/2026-12-23-liner-freeze.md) (#490, PR #650).** Runs per team-game 3.20 → 3.24 [3.43 → 3.32], K 19.2% [19.2%], BB 11.7% [12.0%], HR/PA 2.34% [2.35%], reached on BIP 26.3% [26.0%], GB hit .211 [.205] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners a little bolder from first to third](calibration/2026-12-23-first-to-third-caution.md) (PR #646).** Runs per team-game 3.20 → 3.22 [3.44 → 3.45], K 19.0% [19.3%], BB 11.7% [12.0%], HR/PA 2.34% [2.32%], reached on BIP 26.2% [26.5%], GB hit .214 [.211] (MLB about .24). First to third on a single 25.2% → 28.5% [24.7% → 27.3%]. On main with #633 as well: runs 3.20 [3.43], first to third 28.8% [25.8%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -321,6 +323,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
+
+A runner no longer leaves for the next base on a line drive that an infielder may catch, and an infielder with a runner to double off stops harder to turn back to the bag ([note](calibration/2026-12-23-liner-double-offs.md)). PR #680 at `58e0dfca` against the same with this change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.82 → 3.79 | 3.87 → 3.88 |
+| K% | 19.1 → 19.1 | 19.4 → 19.4 |
+| BB% | 11.9 → 11.9 | 12.1 → 12.1 |
+| HR/PA % | 2.36 → 2.35 | 2.36 → 2.34 |
+| Reached on BIP % | 29.3 → 29.3 | 29.4 → 29.4 |
+| GB hit rate | .264 → .264 | .257 → .257 |
+| LD hit rate | .627 → .627 | .617 → .619 |
+| FB hit rate | .077 → .077 | .078 → .077 |
+| PU hit rate | .000 → .000 | .003 → .003 |
+| LD with 2+ outs | .004 → .003 | .004 → .004 |
+| PA/team-game | 38.6 → 38.5 | 39.2 → 39.2 |
+| Pitches/game | 285 → 285 | 289 → 289 |
+
+No change in scoring. In 1,620 games the first baseman doubles off a lone runner on first 36 times in 47 (24 in 45 before, MLB 69%). **Open:** the third baseman is low (1 of 90, MLB 7%); the runner's lead is still moving at contact (#487).
 
 ### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)
 
