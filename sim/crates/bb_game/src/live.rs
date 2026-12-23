@@ -1384,6 +1384,17 @@ const SETUP_THROUGH_MPS: f64 = 4.0;
 /// chaser looks for a better take, s; the step he looks at, s; how much earlier a later take
 /// must have him ready to be worth it, s (a tie goes to the intercept) [E, unsourced].
 const APPROACH_LOOK_S: f64 = 1.5;
+/// The speed an infielder with time in hand slows to for a ball on the ground, m/s [E, unsourced]
+/// (agent-models §5.2, under control): coaching has him slow his last two steps and field the
+/// ball moving through it, not stopped. It is under the plant's free speed (`PLANT_FREE_MPS`),
+/// so he owes no plant in any direction.
+const CONTROL_MPS: f64 = 2.5;
+/// The speed toward his target of a man throwing without a run-up, m/s (agent-models §5.5):
+/// 1.5 m/s in standing throws, against 3.0 m/s with a run-up (`throwing::HOP_MPS`; Wagner et
+/// al. 2011, Table 1). The least an infielder steps toward his throw at.
+const STEP_THROW_MPS: f64 = 1.5;
+/// A later take must bring him in at least this much slower to be worth waiting for, m/s [E].
+const CONTROL_STEP_MPS: f64 = 0.25;
 const APPROACH_STEP_S: f64 = 0.04;
 const APPROACH_GAIN_S: f64 = 0.01;
 /// The gather (agent-models §5.2; double-race note §5): an outfielder takes a slow ball on the
@@ -2782,6 +2793,8 @@ struct Fielder {
     /// Holding the ball with no play: he trots it in toward the pitcher (owner Q79,
     /// agent-models §5.6). Set by `Sim::holder_act` each tick it applies.
     jog_in: bool,
+    /// Stepping toward his throw while he gets set, at most this fast, m/s (agent-models §5.5).
+    step_in: Option<f64>,
     /// Holding the ball in a rundown: he runs at the runner flat out, not braking for his
     /// target (agent-models §6.4, "The rundown"). Set by `Sim::holder_act` each tick it applies.
     chase_runner: bool,
@@ -4949,6 +4962,14 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         let a = FielderAttrs { speed: fd.a.speed.min(JOG_IN_MPS), ..fd.a };
         return step_toward(fd.pos, fd.vel, fd.target, &a, true, JOG_IN_SHORT_M, f64::INFINITY);
     }
+    if let Some(v) = fd.step_in {
+        // Getting set to throw (agent-models §5.5), his feet go to his target: no stop.
+        let a = FielderAttrs {
+            speed: fd.a.speed.min(v),
+            ..fd.a
+        };
+        return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
+    }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
         // Covering a base with a force pending there (agent-models §5.3, §5.5): he brakes onto
         // the bag only when he is early for the throw, otherwise crosses it.
@@ -6670,6 +6691,25 @@ impl<'a> Sim<'a> {
         // (Past the end of its path the ball lies still: a ball he reaches after it has stopped
         // has no deadline, and his time in hand there grows with the time he takes.)
         let t_last = fd.t_int + APPROACH_LOOK_S;
+        // An infielder with time in hand takes it under control (`control_deadline`).
+        #[cfg(test)]
+        let no_control = tests::NO_CONTROL.with(|c| c.get());
+        #[cfg(not(test))]
+        let no_control = false;
+        let deadline: [Option<f64>; 5] = core::array::from_fn(|b| {
+            if i < 6 && !no_control && b > 0 && bases & 1 << b != 0 {
+                self.control_deadline(&st, b as u8)
+            } else {
+                None
+            }
+        });
+        let latest = deadline
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        // The take under control: (ready, take point, ball time, arrival speed).
+        let mut controlled: Option<(f64, Vec3, f64, f64)> = None;
         // A ball coming at him (at his intercept it is moving toward where he is) he takes in
         // front of him, never at a point it reaches after passing him: a real fielder does not
         // back off a ball he can take in front of him (`ball_passed_him`).
@@ -6684,7 +6724,8 @@ impl<'a> Sim<'a> {
         let mut first = true;
         let mut t = fd.t_int;
         while t <= t_last + 1e-9 {
-            if best.is_some_and(|b| t >= b.0) {
+            let settled = controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest;
+            if settled && best.is_some_and(|b| t >= b.0) {
                 break;
             }
             let (b, bv) = pred.at(t);
@@ -6694,7 +6735,15 @@ impl<'a> Sim<'a> {
             let ok = !passed && catch_limit(field, b).is_some_and(|limit| b.z <= limit);
             // No take here can beat the best so far if even arriving set it would not (the throw's
             // length alone): skip the reach estimate.
-            let hopeless = !first && best.is_some_and(|bb| t + each.clone().map(|k| (base_pos(k) - p).norm() / arm).fold(f64::INFINITY, f64::min) >= bb.0 - APPROACH_GAIN_S);
+            let hopeless = settled
+                && !first
+                && best.is_some_and(|bb| {
+                    t + each
+                        .clone()
+                        .map(|k| (base_pos(k) - p).norm() / arm)
+                        .fold(f64::INFINITY, f64::min)
+                        >= bb.0 - APPROACH_GAIN_S
+                });
             if ok && !hopeless {
                 let g = run_gap(field, &st, p, (t - start - wall_delay(field, &st, p, REACH * 0.7)).max(0.0), REACH * 0.7);
                 if g <= 0.0 {
@@ -6720,6 +6769,17 @@ impl<'a> Sim<'a> {
                     // Past his intercept he brakes with his time in hand (`braked_take`).
                     let vc = if first { Some(v) } else { braked_take(&st, p, v, slack) };
                     let straight = vc.map_or(f64::INFINITY, |vc| t + each.clone().map(|k| at_base(p, along * vc, k)).fold(f64::INFINITY, f64::min));
+                    // Under control: the first take down to `CONTROL_MPS` that leaves a set throw its
+                    // margin; with none, the slowest that does. (Down to it he brakes no further.)
+                    if let Some(vc) = vc.map(|vc| if first { v } else { vc })
+                        && controlled
+                            .is_none_or(|c| c.3 > CONTROL_MPS && vc < c.3 - CONTROL_STEP_MPS)
+                        && deadline.iter().enumerate().any(|(k, d)| {
+                            d.is_some_and(|d| t + at_base(p, along * vc, k as u8) <= d)
+                        })
+                    {
+                        controlled = Some((straight, p, t, vc));
+                    }
                     let take = (straight, if first { f64::INFINITY } else { vc.unwrap_or(v) });
                     // Rounding it for the base: from w = p − ROUND_M·u, then through p toward the
                     // base. Its cost against running straight in: the extra way at his speed, and
@@ -6783,6 +6843,14 @@ impl<'a> Sim<'a> {
                 best = Some((r.0, r.1, r.2, r.3, Some(r.4)));
                 unpaced = r.5;
             }
+        }
+        // Time in hand goes to his feet, not to an earlier throw. (Already rounding it, he stays on
+        // his way through it.)
+        if let Some(c) = controlled.filter(|c| {
+            rounding.is_none() && best.is_none_or(|b| b.2 < c.2 && b.3 > c.3 + CONTROL_STEP_MPS)
+        }) {
+            best = Some((c.0, c.1, c.2, c.3, None));
+            unpaced = false;
         }
         best.filter(|b| b.3.is_finite() || b.4.is_some()).map(|b| Approach { at: b.1, t_ball: b.2, arrive: b.3, round: b.4, through: false, unpaced })
     }
@@ -9544,6 +9612,10 @@ impl<'a> Sim<'a> {
                 fd.t_int = f64::INFINITY;
                 fd.approach = None;
                 fd.setup = 0;
+                // Nor is he in doubt where it comes down: kept, that margin (`fielder_step`)
+                // stopped a man carrying a caught liner metres short of the bag (#596).
+                fd.doubt_read = None;
+                fd.doubt.take();
                 if let Ball::Thrown { to_base, relay, .. } = self.ball {
                     let relay = relay || cutting;
                     // A receiver steps straight to the bag; a relay man stays put. Either goes
@@ -12111,6 +12183,12 @@ impl<'a> Sim<'a> {
         // his trot in only while he has no play.
         self.f[by].asks = None;
         self.f[by].jog_in = false;
+        // A step into a throw is taken afresh each tick (below). Where it is not taken again
+        // (inside a toss of the bag, or the play changed), he pulls up: he does not run on to
+        // the base he was stepping at.
+        if self.f[by].step_in.take().is_some() {
+            self.f[by].target = stop_point(&self.f[by]);
+        }
         // Tag any runner within reach who is off a base.
         for k in 0..self.r.len() {
             let fd = &self.f[by];
@@ -12316,6 +12394,12 @@ impl<'a> Sim<'a> {
             && let Some(slide) = self.current_slide(by)
         {
             self.f[by].target = slide.clear_to;
+        } else if self.steps_into_throw(by, base_pos(b)) {
+            // What speed he took the ball with toward his target he keeps, up to the crow hop's.
+            let to = base_pos(b) - fd.pos;
+            let along = fd.catch_vel.dot(Vec3::new(to.x, to.y, 0.0).normalized());
+            self.f[by].target = base_pos(b);
+            self.f[by].step_in = Some(along.clamp(STEP_THROW_MPS, throwing::HOP_MPS));
         }
         if self.t < fd.up_at {
             return;
@@ -12373,11 +12457,23 @@ impl<'a> Sim<'a> {
             Some(o) if o.continuation.is_some() || self.flip_throw(by, tgt) => (1.0, race.direct),
             Some(o) => {
                 let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
-                let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s + tag_extra_at(b) };
+                // Timed as the play was weighed (`holder_options`): on a runner who has not
+                // retouched there is no tag, and the out waits for the man to get to the bag.
+                let appeal = self.owes_retouch(o.runner);
+                let tag = if o.force || appeal {
+                    0.0
+                } else {
+                    self.f[receiver].a.tag_apply_s + tag_extra_at(b)
+                };
+                let bag_at = if appeal {
+                    self.cover_reach(receiver, b, f64::INFINITY, BAG_TOUCH_M).0
+                } else {
+                    f64::NEG_INFINITY
+                };
                 let cut = self.cut_seen(Some(by), fd.pos, b);
                 let aim = self.feed_aim(by, tgt, Some(receiver));
                 let arrives = |e: f64| self.t + self.leg_time(fd.pos, aim, e * v, cut);
-                let ball_at = |e: f64| arrives(e).max(race.receiver_at) + 0.05 + tag;
+                let ball_at = |e: f64| arrives(e).max(race.receiver_at).max(bag_at) + 0.05 + tag;
                 let effort = (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0);
                 // A pitcher running through the catch can pass the lead point if
                 // we wait for a full-speed throw, then ease the feed.
@@ -12425,6 +12521,9 @@ impl<'a> Sim<'a> {
             || r.dive.is_some()
             || r.slide.is_some()
         {
+            return None;
+        }
+        if self.owes_retouch(k) {
             return None;
         }
         let lo = (r.s / BASE_L).floor();
@@ -12808,6 +12907,49 @@ impl<'a> Sim<'a> {
             .min_by(|&a, &c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c)))
     }
 
+    /// Whether an infielder holding a batted ball steps toward his throw to `tgt` while he gets
+    /// set (agent-models §5.5): on his feet, for a throw longer than a toss. A receiver at a
+    /// bag, a relay man and a pivot man have their own footwork.
+    fn steps_into_throw(&self, by: usize, tgt: Vec3) -> bool {
+        #[cfg(test)]
+        if tests::NO_CONTROL.with(|c| c.get()) {
+            return false;
+        }
+        let fd = &self.f[by];
+        by < 6
+            && self.t >= fd.up_at
+            && !fd.catch_received_throw
+            && !fd.took_diving
+            && !fd.pivot
+            && !fd.relayed
+            && m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y) > throwing::TOSS_MAX_M
+    }
+
+    /// The time by which an infielder's throw must be ready to leave from a take for base `b`
+    /// (his plant and the throw at his arm counted after it), for him to have time in hand there
+    /// (agent-models §5.2, under control): a set throw still beats the runner by
+    /// `SAFE_MARGIN_S`, by what everyone sees of the runner now and a league-typical runner's
+    /// legs. With a force ahead of the batter and fewer than two out, the pivot's throw to
+    /// first must beat the batter by as much too: a double play leaves no time to spare.
+    /// None without a runner forced to that base.
+    fn control_deadline(&self, st: &Fielder, b: u8) -> Option<f64> {
+        let eta = |start: u8, b: u8| {
+            self.r
+                .iter()
+                .find(|r| r.start == start && !r.out && !r.scored)
+                .map(|r| self.t + runner_eta_to(r.s, b, r.v))
+        };
+        let own = st.a.transfer + 0.05 + SAFE_MARGIN_S;
+        let lead = eta(b - 1, b)? - own;
+        if b == 1 || self.st.outs >= 2 {
+            return Some(lead);
+        }
+        let avg = FielderAttrs::average(3);
+        let on = throwing::pivot_s(avg.transfer_quick)
+            + throw_time(THROW_EFFORT * avg.arm, (base_pos(1) - base_pos(b)).norm());
+        Some(eta(0, 1).map_or(lead, |batter| lead.min(batter - own - on)))
+    }
+
     /// A holder who gives up a carry pulls up where braking stops him (agent-models §5.6 A4);
     /// any other target (a receiver's step to his bag, the catch's own stop) is left alone.
     fn abandon_carry(&mut self, by: usize) {
@@ -12953,6 +13095,10 @@ impl<'a> Sim<'a> {
         let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, fd.throws);
         self.f[by].throws += 1;
         self.f[by].jog_in = false;
+        if self.f[by].step_in.take().is_some() {
+            // His follow-through: the step into the throw dies out where braking stops him.
+            self.f[by].target = stop_point(&self.f[by]);
+        }
         self.f[by].carry_touch = None;
         let su = self.set_up_for(by, tgt);
         let hurry = su.hurry(self.t - fd.up_at);
@@ -13384,6 +13530,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 deep_conv: 0,
                 feed_at: f64::INFINITY,
                 jog_in: false,
+                step_in: None,
                 chase_runner: false,
                 rundown_value: None,
             }
@@ -13901,6 +14048,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 #[cfg(test)]
 mod tests {
     mod come_in_tests;
+    mod doubled_off_tests;
     mod fielding_tests;
     mod keep_after_tests;
     use super::*;
@@ -13911,6 +14059,8 @@ mod tests {
         /// Test switch: chasers go straight at their intercept (the approach of agent-models
         /// §5.2 off), for old-versus-new comparisons.
         pub(super) static NO_APPROACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// Fielding before 2026-12-22: no slowing with time in hand, no step toward the throw.
+        pub(super) static NO_CONTROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Test switch: the approach without rounding the ball (agent-models §5.2).
         pub(super) static NO_ROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Test switch: outfielders take a slow ball on the run (the gather of agent-models
@@ -17122,6 +17272,9 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
+        // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
+        let what = Touch::Ground { x: -5.0, y: 95.0 };
+        sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
         // The closer deep relay man (2B against RHB for CF x = -5 m) is already on his spot;
         // the runner is past third, jogging home (not moved by this test, so the play stays open).
@@ -17255,7 +17408,7 @@ mod tests {
     fn double_cut_set(sim: &mut Sim, at: Vec3) -> usize {
         const R: AgentId = 0x0007;
         sim.t = 5.0;
-        sim.out.facts.push(Input::BallTouched { t: 3.0, what: Touch::Ground { x: 0.0, y: 95.0 } });
+        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: 0.0, y: 95.0 } });
         held_at(sim, CF, at);
         sim.update_relay();
         jobs_become_known(sim);
@@ -17925,6 +18078,9 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
+        // A hit: without its bounce the relay man's catch of the throw would be a caught fly.
+        let what = Touch::Ground { x: -5.0, y: 95.0 };
+        sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
         sim.f[B2].pos = sim.f[B2].target;
         sim.f[1].pos = base_pos(4);
@@ -22350,7 +22506,9 @@ mod tests {
     // of his run, often diving, and the runner, whose read gave a fielder no reach past his arm,
     // was doubled off on 2 (the rule was none); the test ball was moved to 41.5 m/s for a day.
     // His read now counts the dive in its last half second: 1 of 17
-    // (docs/calibration/2026-12-13-last-moment-catches.md).
+    // (docs/calibration/2026-12-13-last-moment-catches.md). Since #596 the fielder throws straight
+    // to the base he left: 13 → 22 of 514, so the same limit is checked on more catches
+    // (docs/calibration/2026-12-22-double-off-after-a-catch.md).
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -22364,7 +22522,7 @@ mod tests {
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
             assert!(((Vec3::new(x, y, 0.0) - lf).dot(h) - beyond).abs() < 1.0, "lands {:.1} m beyond him", (Vec3::new(x, y, 0.0) - lf).dot(h));
             let (mut caught, mut doubled) = (0, 0);
-            for key in 0..24u64 {
+            for key in 0..144u64 {
                 let mut inp = input(&fx, vec![
                     RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
                     RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU },
@@ -22376,11 +22534,11 @@ mod tests {
                 caught += u32::from(out.events.contains(&Event::Catch { fielder: inp.fielders[6] }));
                 doubled += out.events.iter().filter(|e| matches!(e, Event::RunnerOut { runner: R, kind: OutKind::Appeal, .. })).count();
             }
-            assert!(caught >= 16, "{speed} m/s at {la_deg}°: the left fielder caught {caught} of 24");
-            // At most one: MLB runners not going on the pitch are doubled off on about 1% of
+            assert!(caught >= 96, "{speed} m/s at {la_deg}°: the left fielder caught {caught} of 144");
+            // At most one in 17: MLB runners not going on the pitch are doubled off on about 1% of
             // outfield liners caught with them on base (Retrosheet 2024), more on one taken at
             // the end of a run; the short one is caught about 70% of the time, often diving.
-            assert!(doubled <= 1, "{speed} m/s at {la_deg}°: doubled off {doubled} times in {caught} catches");
+            assert!(doubled * 17 <= caught as usize, "{speed} m/s at {la_deg}°: doubled off {doubled} times in {caught} catches");
         }
     }
 
@@ -27757,6 +27915,228 @@ mod tests {
         let (a, b) = (track[k - 1], track[k]);
         let vel = (b.1 - a.1) * (1.0 / (b.0 - a.0));
         (t, b.1, vel, out.released.first().map_or(f64::NAN, |r| r.0))
+    }
+
+    /// One ground ball to the left side, played out with `on_base`: who secured it and when, his
+    /// velocity then, his velocity toward the base he threw to as he let it go, and the outs.
+    /// `control`: taking it under control and stepping into the throw (agent-models §5.2, §5.5).
+    fn controlled_grounder(
+        v: Vec3,
+        on_base: &[(AgentId, u8)],
+        speed: f64,
+        control: bool,
+    ) -> Option<(AgentId, f64, Vec3, Option<f64>, u8)> {
+        let fx = fixture(on_base);
+        let tau_s = bb_agents::running::LEAGUE_TAU_S;
+        let mut runners = vec![RunnerIn {
+            id: fx.st.batter,
+            base: 0,
+            speed,
+            tau_s,
+        }];
+        runners.extend(on_base.iter().map(|&(id, base)| RunnerIn {
+            id,
+            base,
+            speed,
+            tau_s,
+        }));
+        let mut inp = input(&fx, runners);
+        inp.ball = BallState {
+            r: Vec3::new(0.0, 0.6, 0.6),
+            v,
+            w: Vec3::ZERO,
+        };
+        let mut st = fx.st.clone();
+        NO_CONTROL.with(|c| c.set(!control));
+        let out = simulate_live(
+            &LiveInput {
+                record: true,
+                ..inp
+            },
+            &mut st,
+        );
+        NO_CONTROL.with(|c| c.set(false));
+        let &(t, who) = out.secured.first()?;
+        let track = &out.actors[(who & 0x7f) as usize - 1].1;
+        let vel = |t: f64| {
+            let k = track
+                .iter()
+                .rposition(|(tt, _)| *tt <= t + 1e-9)
+                .unwrap()
+                .max(1);
+            (track[k].1 - track[k - 1].1) * (1.0 / (track[k].0 - track[k - 1].0))
+        };
+        let let_go = out
+            .scorer_throws
+            .first()
+            .filter(|f| f.thrower == who)
+            .map(|f| {
+                let to = f.target - f.origin;
+                vel(f.t).dot(Vec3::new(to.x, to.y, 0.0).normalized())
+            });
+        Some((who, t, vel(t), let_go, st.outs))
+    }
+
+    /// agent-models §5.2, under control: with a slow batter and nobody on, the infielders of the
+    /// left side slow into routine ground balls they used to take at a run, the same man taking
+    /// each, and no out is lost by it. As they let the throw go they are stepping toward it
+    /// (§5.5), where they stood still or drifted.
+    #[test]
+    fn infielders_take_routine_grounders_under_control_and_step_into_the_throw() {
+        let (mut routine, mut slowed, mut thrown, mut outs) = (0, 0, 0, (0, 0));
+        for deg in (-40..=-6).step_by(2) {
+            for ev in [26.0, 30.0, 34.0, 38.0] {
+                let a = f64::from(deg).to_radians();
+                let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
+                let (Some(old), Some(new)) = (
+                    controlled_grounder(v, &[], 7.6, false),
+                    controlled_grounder(v, &[], 7.6, true),
+                ) else {
+                    continue;
+                };
+                if !(2..=6).contains(&(old.0 & 0x7f)) {
+                    continue;
+                }
+                outs = (outs.0 + old.4, outs.1 + new.4);
+                if old.2.norm() > CONTROL_MPS + 1.0 {
+                    routine += 1;
+                    slowed += u32::from(
+                        new.0 == old.0
+                            && new.2.norm() <= CONTROL_MPS + 0.6
+                            && new.1 >= old.1 - 1e-9,
+                    );
+                }
+                if let Some(along) = new.3 {
+                    thrown += 1;
+                    assert!(
+                        along > 0.5,
+                        "{ev} m/s at {deg} deg: he lets go moving {along:.2} m/s toward his throw"
+                    );
+                }
+            }
+        }
+        eprintln!(
+            "{slowed} of {routine} taken at a run before are under control; {thrown} throws; outs {} -> {}",
+            outs.0, outs.1
+        );
+        assert!(
+            routine >= 10 && thrown >= 20,
+            "{routine} taken at a run, {thrown} throws"
+        );
+        assert!(
+            slowed * 2 >= routine,
+            "only {slowed} of {routine} under control"
+        );
+        assert!(outs.1 >= outs.0, "outs {} -> {}", outs.0, outs.1);
+    }
+
+    /// agent-models §5.5: a fielder stepping into a throw who is no longer stepping pulls up.
+    /// He does not run on to the base: not when the step brings him inside a toss of it, before
+    /// or as he lets go, and not when the play goes away before he throws.
+    #[test]
+    fn a_step_into_a_throw_never_runs_on_to_the_base() {
+        let fx = fixture(&[]);
+        let bag = base_pos(1);
+        let (mut released_inside, mut called_off) = (0, 0);
+        // The catcher inside the diamond and the second baseman on the way to second.
+        let inside = base_pos(2) - bag - bag.normalized() * BASE_L;
+        for (holder, from) in [(1, inside), (3, base_pos(2) - bag)] {
+            for call_off in [false, true] {
+                for k in 1..=12 {
+                    let inp = input(
+                        &fx,
+                        vec![RunnerIn {
+                            id: fx.st.batter,
+                            base: 0,
+                            speed: 8.2,
+                            tau_s: bb_agents::running::LEAGUE_TAU_S,
+                        }],
+                    );
+                    let mut st = fx.st.clone();
+                    let mut sim = new_sim(&inp, &mut st);
+                    sim.t = 1.5;
+                    let start =
+                        bag + from.normalized() * (throwing::TOSS_MAX_M + 0.1 * f64::from(k));
+                    held_at(&mut sim, holder, start);
+                    sim.f[2].pos = bag;
+                    // The batter runs to first, 1.5 s short of it: too late to carry the ball
+                    // there, in good time for a throw.
+                    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 1.5, 8.2, 1);
+                    let toward = (bag - start).normalized();
+                    let fd = &mut sim.f[holder];
+                    (fd.vel, fd.catch_vel, fd.face) = (toward * 2.5, toward * 2.5, Some(toward));
+                    (fd.up_at, sim.secured_at) = (sim.t, sim.t);
+                    (fd.set_base, fd.set_quick) = (fd.a.transfer, fd.a.transfer_quick);
+                    // Where braking would stop him, taken as he stops stepping.
+                    let mut pull_up = None;
+                    for _ in 0..240 {
+                        let was = sim.f[holder].step_in.is_some();
+                        if call_off && was {
+                            sim.r[0].out = true;
+                        }
+                        let stop = stop_point(&sim.f[holder]);
+                        sim.holder_act();
+                        let held = matches!(sim.ball, Ball::Held { .. });
+                        if pull_up.is_none() && was && (sim.f[holder].step_in.is_none()) {
+                            pull_up = Some(stop);
+                            called_off += u32::from(held && call_off);
+                            released_inside += u32::from(
+                                !call_off
+                                    && (bag - sim.f[holder].pos).norm() <= throwing::TOSS_MAX_M,
+                            );
+                        }
+                        // With no play at all he may be sent elsewhere (a trot in).
+                        if let Some(p) = pull_up
+                            && !sim.f[holder].jog_in
+                        {
+                            assert!(
+                                (sim.f[holder].target - bag).norm() > 1.0
+                                    && (sim.f[holder].pos - p).norm() < 1.0,
+                                "fielder {holder} from {k} dm outside a toss, play called off {call_off}: {:.2} m from the bag, heading {:.2} m from it",
+                                (bag - sim.f[holder].pos).norm(),
+                                (bag - sim.f[holder].target).norm(),
+                            );
+                        }
+                        sim.move_fielders();
+                        sim.t += DT;
+                    }
+                }
+            }
+        }
+        assert!(
+            released_inside >= 3 && called_off >= 3,
+            "{released_inside} stepped inside a toss, {called_off} called off"
+        );
+    }
+
+    /// agent-models §5.2, under control: with no time in hand he takes it as before. Slow rollers
+    /// with a fast batter: each is secured at the same moment with the rule as without it.
+    #[test]
+    fn an_infielder_still_charges_a_slow_roller() {
+        let mut checked = 0;
+        for deg in (-40..=-10).step_by(5) {
+            for ev in [12.0, 14.0, 16.0] {
+                let a = f64::from(deg).to_radians();
+                let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
+                let (Some(old), Some(new)) = (
+                    controlled_grounder(v, &[], 9.0, false),
+                    controlled_grounder(v, &[], 9.0, true),
+                ) else {
+                    continue;
+                };
+                if (3..=6).contains(&(old.0 & 0x7f)) {
+                    checked += 1;
+                    assert_eq!(new.0, old.0, "{ev} m/s at {deg} deg: another man took it");
+                    assert!(
+                        (new.1 - old.1).abs() < 1e-9,
+                        "{ev} m/s at {deg} deg: taken at {:.3} s, {:.3} s before",
+                        new.1,
+                        old.1
+                    );
+                }
+            }
+        }
+        assert!(checked >= 5, "{checked} slow rollers to the infielders");
     }
 
     /// agent-models §5.2, rounding the ball: the plan's cost of a rounded take (`round_cost`: the

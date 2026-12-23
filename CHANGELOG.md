@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #635 · Runners lift their leading heel and reach with the opposite arm as they slide into second or third.
+- 2026-12-23 · #620 · A fielder who catches a line drive now runs to the bag or throws to double off a runner who is off his base, instead of walking the ball in.
+- 2026-12-22 · #625 · Infielders now slow down and field routine grounders under control, then step into the throw, and a fielder who misses with a dive gets up smoothly into his next play.
 - 2026-12-22 · #631 · Browser replays now save how fast the ball spins and which way it turns on pitches and batted flights.
 - 2026-12-22 · #629 · Catchers who receive on one knee now stay on the knee with runners on, with the bare hand ready behind the mitt, and the bare arm no longer passes through the raised leg.
 - 2026-12-22 · #624 · The "Due up" list between half innings now shows each hitter's season average in league games and his hits and at-bats today.

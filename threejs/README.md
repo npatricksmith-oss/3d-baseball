@@ -243,8 +243,10 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second or third that the simulation
 made (runner, base, start, touch, end, and when he is up). The viewer draws them
-feet first. A runner with nothing on him brakes onto the bag on his feet. A
-late slide that starts less than 1.5 m from the bag is drawn on his feet.
+feet first. As the runner drops, he lifts his right heel clear of the dirt
+and reaches forward with his left arm for balance. A runner with nothing
+on him brakes onto the bag on his feet. A late slide that starts less than
+1.5 m from the bag is drawn on his feet.
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect
@@ -520,11 +522,11 @@ tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
 chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
 In the current reel on **play 9, Mendoza**, the third baseman fields low at
-1.964 s and throws directly to first at 3.097 s. The first baseman receives
-at 4.414 s. For a double play through second, try seed 97, play 27.
+1.964 s and throws directly to first at 3.081 s. The first baseman receives
+at 4.314 s. For a double play through second, try seed 97, play 27.
 Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
-For an underhand feed, try seed 48, play 3. The first baseman turns
-on the run and follows through palm up as the pitcher covers first.
+For an underhand feed, try seed 45, play 19. The pitcher turns
+and follows through palm up as he flips it to the first baseman.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.
@@ -532,6 +534,11 @@ Watch the next step at ¼×. With time for a full throw, the fielder
 stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
+
+An infielder with time to spare slows into a routine grounder, takes it with
+both hands and steps toward the base as he throws. On a slow roller or a close
+play he still charges it. After a dive that missed, he turns into his next play
+as he gets up, and has the glove down before the ball gets there.
 
 Over his last steps a fielder turns his chest to where the ball came from,
 steps across to get behind it and bends his knees. The rules for how he

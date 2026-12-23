@@ -3,6 +3,7 @@ import test from 'node:test'
 import { PerspectiveCamera, Vector3 as V } from 'three'
 import { framing } from './camera.js'
 import { playerPose } from './defense.js'
+import { soleHeight } from './legs.js'
 import { fitToBase } from './motion.js'
 import { coachBox, coachPose, signAt, thirdCoach } from './third-coach.js'
 import { review } from './review.js'
@@ -120,7 +121,21 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
     assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
     assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    // The last running stride gives way to a raised leading heel.
+    // Check the whole descent, including the part before he sits down.
+    let extended = 0
+    for (let t = start; t < at; t += 1 / 120) {
+      const p = pose(t)
+      const [left, right] = p.legs
+      if (p.pelvis.z < 0.35 || right.ankle.clone().sub(left.ankle).dot(dir) < 0.48) continue
+      extended++
+      assert.ok(right.ankle.z - soleHeight(right.heel) > 0.004, 'the leading heel clears the dirt')
+    }
+    assert.ok(extended, 'the leading foot comes forward before the runner sits down')
     const touch = pose(at)
+    const [left, right] = touch.arms
+    for (const joint of ['hand', 'elbow'])
+      assert.ok(left[joint].clone().sub(right[joint]).dot(dir) > 0.05, 'left arm balances the right leg')
     assert.ok(touch.pelvis.z < 0.3, `seat ${touch.pelvis.z.toFixed(2)} m up at the touch`)
     // His seat trails on the side he came from, and his leading foot is at the bag.
     assert.ok(touch.pelvis.clone().sub(bag).dot(dir) < -0.6)
@@ -149,11 +164,15 @@ test('every exported slide is drawn low at its touch and names a runner on his w
         assert.ok(bags[slide.base], `a slide into base ${slide.base}`)
         assert.ok(slide.start < slide.end && Math.abs(slide.up - slide.end - 0.6) < 1e-3)
         if (slide.at == null) continue
-        touched++
         assert.ok(slide.start < slide.at && slide.at <= slide.end + 1e-3)
-        const { timing, events } = review(play)
-        const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
-        assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
+        // Up to speed only a step or so from the bag, he has no room to get
+        // down and is drawn on his feet (slideIn in field-slide.js).
+        if (poseAt(runner.track, slide.start).position.distanceTo(bags[slide.base]) >= 1.5) {
+          touched++
+          const { timing, events } = review(play)
+          const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
+          assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
+        }
         // The track has a sample every 0.1 s: he is at rest on the bag by the next one,
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue

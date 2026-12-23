@@ -153,6 +153,37 @@ impl Sim<'_> {
         }
     }
 
+    /// Whether runner `k` still has to go back to the base he started on: he was off it at the
+    /// catch and has not touched it since (OBR 5.09(b)(5)). Everyone sees all of this.
+    pub(super) fn owes_retouch(&self, k: usize) -> bool {
+        let r = &self.r[k];
+        let Some(call) = self.caught_at else {
+            return false;
+        };
+        let retouch = |f: &Input| {
+            matches!(f, Input::BaseTouched { t, agent, base, holding_ball: false }
+                if *t >= call && *agent == r.id && *base == r.start)
+        };
+        (1..=3).contains(&r.start)
+            && r.off_base_at_catch
+            && !r.out
+            && !self.out.facts.iter().any(retouch)
+    }
+
+    /// How long runner `k` needs to get back to the base he started on, as a fielder judges it
+    /// from where he is and how he is moving: a typical runner, who carries on as he is until he
+    /// has seen the catch (`RUNNER_CATCH_CALL_REACT_S` after it), then has to stop if he is
+    /// still going the other way.
+    fn retouch_eta(&self, k: usize) -> f64 {
+        let r = &self.r[k];
+        let off = r.s - r.start as f64 * BASE_L;
+        let back = (-off.signum() * r.direction * r.v).min(TYPICAL_RUNNER_SPEED);
+        let aware = self.caught_at.unwrap_or(self.t) + RUNNER_CATCH_CALL_REACT_S;
+        let unaware = (aware - self.t).max(0.0);
+        let left = off.abs() - back * unaware;
+        unaware + runner_time_from(left, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
+    }
+
     /// One subsequent force at first. It survives a force elsewhere; retiring the
     /// batter first removes it. No private intention or future physical path is read.
     fn force_continuation(&self, by: usize, option: &HolderOption) -> Option<(f64, f64)> {
@@ -267,9 +298,22 @@ impl Sim<'_> {
             if r.out || r.scored || r.overrun != OverrunPhase::None {
                 continue;
             }
-            // Crucially, route/receiver optimization cannot invent a destination.
-            let Some(base) = visible_target(r, params) else { continue };
-            let runner_at = self.t + runner_eta_to(r.s, base, r.v);
+            // Crucially, route/receiver optimization cannot invent a destination. A runner the
+            // catch found off his base has to go back to it, whichever way he is moving and
+            // while he still stands in his lead: everyone knows where the play on him is.
+            let appeal = self.owes_retouch(k);
+            let target = if appeal {
+                Some(r.start)
+            } else {
+                visible_target(r, params)
+            };
+            let Some(base) = target else { continue };
+            let eta = if appeal {
+                self.retouch_eta(k)
+            } else {
+                runner_eta_to(r.s, base, r.v)
+            };
+            let runner_at = self.t + eta;
             let force = self.forced(k) && base == r.start + 1 && r.s < base as f64 * BASE_L;
             let target = base_pos(base);
             let distance = (target - fd.pos).norm();
@@ -308,10 +352,31 @@ impl Sim<'_> {
                 options.push(option);
             };
             let carry_ready = if fd.dove { fd.ready_at } else { fd.up_at };
-            let carry_tag = if force { 0.0 } else { fd.a.tag_apply_s + crate::play::tag_extra_at(base) };
+            // Touching his base with the ball is enough on a runner who has not retouched it
+            // (OBR 5.09(b)(5)), as it is for a force: no tag.
+            let touch = force || appeal;
+            let carry_tag = if touch {
+                0.0
+            } else {
+                fd.a.tag_apply_s + crate::play::tag_extra_at(base)
+            };
             let carry_ball_at = self.t.max(carry_ready) + run_time_to(self.inp.field, fd, target, 0.6) + carry_tag;
-            let throw_tag = if force { 0.0 } else { self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base) };
-            let throw_ball_at = race.ball_at + throw_tag;
+            let throw_tag = if touch {
+                0.0
+            } else {
+                self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base)
+            };
+            // The appeal is made at the touch too (`holder_act`), so like a force (`throw_race`)
+            // it waits for a man who takes the throw short of the bag to get to it. Kept to
+            // this option: a tag play at the same base needs no touch.
+            let touch_at = if appeal {
+                self.cover_reach(race.receiver, base, f64::INFINITY, BAG_TOUCH_M)
+                    .0
+                    + 0.05
+            } else {
+                f64::NEG_INFINITY
+            };
+            let throw_ball_at = race.ball_at.max(touch_at) + throw_tag;
             // A carry to a forced runner's bag is a force touch. To an unforced runner's bag
             // it is a tag plan: be on the bag before him and tag him as he comes in (the tag
             // itself is glove/runner contact within `tag_reach_m` in holder_act). It is
@@ -322,7 +387,11 @@ impl Sim<'_> {
             if params.carry_max_m > 0.0 && (distance < params.carry_max_m || carry_ball_at < throw_ball_at) {
                 add(true, carry_ball_at, carry_ball_at);
             }
-            add(false, throw_ball_at, race.set_ball_at + throw_tag);
+            add(
+                false,
+                throw_ball_at,
+                race.set_ball_at.max(touch_at) + throw_tag,
+            );
         }
         options
     }

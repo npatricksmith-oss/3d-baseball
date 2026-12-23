@@ -169,6 +169,59 @@ function letGo(last, chest, neck, arm, side) {
 
 // After planning, only the first step needs a second pose.
 // Always take it at the release instant, including on backward seeks.
+// The trousers are about 7 cm from the bone to the cloth at the knee,
+// so bones closer than this put one leg of them through the other.
+const KNEES_APART = 0.14
+
+// Where two straight bones come closest, as the gap from the second to
+// the first.
+function between(p1, q1, p2, q2) {
+  const d1 = q1.clone().sub(p1)
+  const d2 = q2.clone().sub(p2)
+  const r = p1.clone().sub(p2)
+  const a = d1.lengthSq()
+  const e = d2.lengthSq()
+  const b = d1.dot(d2)
+  const c = d1.dot(r)
+  const f = d2.dot(r)
+  const den = a * e - b * b
+  let s = den > 1e-12 ? MathUtils.clamp((b * f - c * e) / den, 0, 1) : 0
+  let u = (b * s + f) / e
+  if (u < 0 || u > 1) {
+    u = MathUtils.clamp(u, 0, 1)
+    s = MathUtils.clamp((b * u - c) / a, 0, 1)
+  }
+  return p1.clone().addScaledVector(d1, s).sub(p2.clone().addScaledVector(d2, u))
+}
+
+// Legs crossing on the way out of the box can put one knee through the
+// other leg. Swing each knee about the line from its hip to its ankle,
+// away from the other leg, as far as they are short of room. The hips,
+// the feet and the lengths of the bones stay as they were.
+function partKnees(a, b) {
+  for (let pass = 0; pass < 3; pass++) {
+    for (const [leg, other] of [[a, b], [b, a]]) {
+      // The other shin, and the other thigh below its top part.
+      const low = leg.hip.clone().copy(other.hip).lerp(other.knee, 0.4)
+      for (const [from, to] of [[other.knee, other.ankle], [low, other.knee]]) {
+        const gap = between(leg.knee, leg.ankle, from, to)
+        const short = KNEES_APART - gap.length()
+        if (short <= 0) continue
+        const axis = leg.ankle.clone().sub(leg.hip).normalize()
+        const out = leg.knee.clone().sub(leg.hip)
+        out.addScaledVector(axis, -out.dot(axis))
+        const radius = out.length()
+        if (radius < 1e-6) continue
+        // Turning the knee this way moves it away fastest. The share of
+        // it that points away fades to nothing where turning cannot help.
+        const round = axis.clone().cross(out).normalize()
+        const angle = (short * round.dot(gap.normalize())) / Math.max(radius, 0.1)
+        leg.knee.sub(leg.hip).applyAxisAngle(axis, angle).add(leg.hip)
+      }
+    }
+  }
+}
+
 export function swingPose(play, actor, t, timing, base) {
   const dropAt = batReleaseTime(timing, actor.track) ?? timing.finish
   const last =
@@ -598,6 +651,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     battingArms(play.bat, mirror, timing, t, arms, stature, (at) =>
       pose(play, actor, at, timing, base, null, true),
     )
+  partKnees(...legs)
   return {
     mirror,
     pelvis,
