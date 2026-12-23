@@ -41,6 +41,11 @@ has loaded.
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
+- After a home run, a TV-style **graphic** (`home-run-card.js`) names the hitter one second after the
+  ball comes down and stays until the play ends. It shows his home runs and runs batted in today, the
+  projected distance (to field level, as if there were no seats), the greatest height above the field, and the speed off the bat. A league game also shows
+  his regular-season totals; they include this game when it counts toward the season, but not in a
+  practice or playoff game. Exhibition players have no season, so only today's figures appear.
 - In an inning or whole-game replay, a TV-style **banner** crosses the bottom of the
   picture while the teams change sides (`change-banner.js`): the half that ended, a row
   for each club with its runs by inning (nine columns, more in extra innings), then runs,

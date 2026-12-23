@@ -352,7 +352,9 @@ test('home run captions reveal hitter, distance, and exit speed at the call and 
       const signals = umpireSignals(play, info.events, game.park.base)
       const contact = play.pitch.contact
       const last = play.ball.at(-1)
-      const expectedDist = Math.round(Math.hypot(last[1][0], last[1][1]) * 3.28084)
+      // The projected distance, which a ball that stops in the seats does not reach.
+      const expectedDist = Math.round(play.pitch.projectedDistanceM * 3.28084)
+      assert.ok(expectedDist >= Math.floor(Math.hypot(last[1][0], last[1][1]) * 3.28084))
       const expectedMph = expectedExitMph(play, contact)
 
       // Before the ball clears/lands, do not spoil the home run.

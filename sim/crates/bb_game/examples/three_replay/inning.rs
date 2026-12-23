@@ -79,6 +79,12 @@ fn record(
         Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
         Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
     };
+    if play["summary"]
+        .as_str()
+        .is_some_and(|s| s.to_lowercase().contains("home run"))
+    {
+        play["pitch"]["homeRun"] = home_run_line(game, side, &play["batter"])?;
+    }
     // The play that ends a half, or the game, carries the line score for the card shown after it.
     if game.st.half.batting() != side || game.finished() {
         let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
@@ -89,6 +95,23 @@ fn record(
         play["pitch"]["lineScore"] = line_score(game, inning, side, box_score);
     }
     Ok(play)
+}
+
+/// The hitter of a home run and his home runs and runs batted in today, this one included.
+fn home_run_line(game: &Game, side: usize, batter: &Value) -> Result<Value, Box<dyn Error>> {
+    let agent = batter.as_u64().ok_or("home run without a batter")? as u16;
+    let id = game
+        .rosters
+        .player(agent)
+        .ok_or("unknown batter")?
+        .player_id;
+    let box_score =
+        bb_stats::box_score(&game.log_through(u32::MAX)).map_err(|e| format!("home run: {e:?}"))?;
+    let line = box_score.batting[side]
+        .iter()
+        .find(|b| b.player_id == id)
+        .ok_or("home run missing from the box score")?;
+    Ok(json!({"playerId": id, "today": [line.hr, line.rbi]}))
 }
 
 /// The next three hitters of the club about to bat, from its batting order as the half ends.
@@ -213,6 +236,13 @@ fn pitch_replay(
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32)
     });
+    if p["summary"]
+        .as_str()
+        .is_some_and(|s| s.to_lowercase().contains("home run"))
+    {
+        // Where it would come down at field level with nothing in its way (physics-spec §12).
+        p["pitch"]["projectedDistanceM"] = json!(rec.projected_distance_m);
+    }
     let missed = missed_dives(step);
     if !missed.is_empty() {
         p["missedDives"] = json!(missed);

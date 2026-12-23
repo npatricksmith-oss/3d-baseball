@@ -529,14 +529,14 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     let mut data = json!({
         "kits": kits(league, g.away, g.home), "game": id, "day": g.day, "away": g.away, "home": g.home,
         "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park,
-        "batting": batting
+        "batting": batting, "inSeason": !g.playoff
     });
     data["plays"] = Value::Array(plays);
     Ok(data)
 }
 
-/// Regular-season hits and at-bats before this game, by player id, for everyone who can play in
-/// it and has batted. `counted` is the box score of this game if the season totals include it.
+/// Regular-season hits, at-bats, home runs and runs batted in before this game, by player id,
+/// for everyone who can play in it and has any. `counted` is the box score of this game if the season totals include it.
 fn season_batting(league: &League, game: &Game, counted: Option<&bb_stats::BoxScore>) -> Value {
     let mut out = serde_json::Map::new();
     for team in &game.rosters.teams {
@@ -545,15 +545,16 @@ fn season_batting(league: &League, game: &Game, counted: Option<&bb_stats::BoxSc
             let Some(season) = league.stats.bat.get(&id) else {
                 continue;
             };
-            let (mut h, mut ab) = (season.h, season.ab);
+            let mut sums = [season.h, season.ab, season.hr, season.rbi];
             for line in counted.iter().flat_map(|b| b.batting.iter().flatten()) {
                 if line.player_id == id {
-                    h -= line.h;
-                    ab -= line.ab;
+                    for (sum, today) in sums.iter_mut().zip([line.h, line.ab, line.hr, line.rbi]) {
+                        *sum -= today;
+                    }
                 }
             }
-            if ab > 0 {
-                out.insert(id.to_string(), json!([h, ab]));
+            if sums != [0; 4] {
+                out.insert(id.to_string(), json!(sums));
             }
         }
     }
@@ -839,7 +840,7 @@ fn practice(
         "recording": {
             "kits": kits(&league, away, home), "practice": true, "day": league.next_day(),
             "away": away, "home": home, "seed": seed.to_string(), "park": park,
-            "batting": batting, "plays": [first["play"]]
+            "batting": batting, "inSeason": false, "plays": [first["play"]]
         },
         "before": before, "state": first["state"]
     });
@@ -1158,8 +1159,14 @@ fn games_carry_the_season_batting_from_before_them() {
             let batting = recording["batting"].as_object().unwrap();
             for (id, line) in batting {
                 let bat: &bb_league::season::BatStat = &season[&id.parse().unwrap()];
-                assert_eq!(*line, json!([bat.h, bat.ab]), "player {id}");
+                assert_eq!(
+                    *line,
+                    json!([bat.h, bat.ab, bat.hr, bat.rbi]),
+                    "player {id}"
+                );
             }
+            // Only a regular-season game adds to the totals.
+            assert_eq!(recording["inSeason"], recording["practice"] != true);
             // The hitter on every pitch who had batted this season is there.
             for play in recording["plays"].as_array().unwrap() {
                 let mut actors = play["actors"].as_array().unwrap().iter();
@@ -1169,7 +1176,9 @@ fn games_carry_the_season_batting_from_before_them() {
                     continue;
                 };
                 let id = hitter["playerId"].as_u64().unwrap() as u32;
-                let batted = season.get(&id).is_some_and(|b| b.ab > 0);
+                let batted = season
+                    .get(&id)
+                    .is_some_and(|b| [b.h, b.ab, b.hr, b.rbi] != [0; 4]);
                 assert_eq!(batting.contains_key(&id.to_string()), batted);
             }
             batting.len()

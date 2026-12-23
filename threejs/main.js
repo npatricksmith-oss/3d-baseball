@@ -8,6 +8,7 @@ import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
+import { homeRunCard, homeRunFor } from './home-run-card.js'
 import { managerMoment, managerPanel, nextWait } from './manager.js'
 import { catcherDone } from './catcher.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
@@ -162,6 +163,7 @@ async function start(initial = null) {
   viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   const banner = changeBanner(byId('change-banner'))
+  const homeRun = homeRunCard(byId('home-run'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
   const manager = managerPanel(byId('manager'), {
@@ -254,6 +256,7 @@ async function start(initial = null) {
     maxTime,
     sideChange = null,
     breakBanner = null,
+    homer = null,
     info,
     signals = [],
     t,
@@ -383,6 +386,7 @@ async function start(initial = null) {
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
+    homer = homeRunFor(play, data)
     sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
@@ -486,7 +490,9 @@ async function start(initial = null) {
     const changing = Boolean(sideChange && t > play.duration)
     const sign = changing ? null : signAt(play, t)
     const call = changing ? null : activeCall(signals, t)
-    banner.show(changing ? breakBanner : null, clubColors?.map((color) => ({ color, text: clubText(color) })))
+    const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
+    banner.show(changing ? breakBanner : null, clubs)
+    homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
     if (inning) byId('scoreboard').hidden = changing && !!breakBanner
     byId('phase').textContent = changing
       ? 'Changing sides · Enter to skip'

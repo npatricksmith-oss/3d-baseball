@@ -10,7 +10,7 @@ function isOverFenceHomeRun(play) {
   return /\bhome run\b/i.test(summary) && !/inside-the-park/i.test(summary)
 }
 
-function contactTime(play) {
+export function contactTime(play) {
   if (play?.pitch?.contact != null) return play.pitch.contact
   if (play?.pitch && play.pitch.contact == null) return null
   const ball = play?.ball ?? []
@@ -22,7 +22,7 @@ function contactTime(play) {
 
 // Projected/landing home run distance (ft) from explicit telemetry when
 // present, otherwise the final ball knot's horizontal distance from home.
-function homeRunDistanceFt(play, contactAt) {
+export function homeRunDistanceFt(play, contactAt) {
   const p = play?.pitch
   const explicitFt = p?.distanceFt ?? play?.distanceFt
   if (Number.isFinite(explicitFt) && explicitFt > 0) return explicitFt
@@ -36,7 +36,7 @@ function homeRunDistanceFt(play, contactAt) {
   return Number.isFinite(distM) && distM >= 50 ? distM * M_TO_FT : null
 }
 
-function homeRunCallAt(play) {
+export function homeRunCallAt(play) {
   if (!isOverFenceHomeRun(play)) return null
   const contactAt = contactTime(play)
   const last = play?.ball?.at(-1)
@@ -304,7 +304,7 @@ function plateCrossingTime(ball) {
 
 // Read exit speed (mph) and launch angle (deg) from exported telemetry fields
 // when present, otherwise derive them from the outgoing ball knot at contact.
-function exitMetrics(play, contactAt) {
+export function exitMetrics(play, contactAt) {
   const p = play?.pitch
   const explicitMph = p?.exitSpeedMph ?? play?.exitSpeedMph
   const explicitMps = p?.exitSpeed ?? play?.exitSpeed
