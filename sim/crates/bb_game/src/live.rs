@@ -20,9 +20,12 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
+mod come_in;
 mod holder;
 mod keep_after;
 mod pivot_slide;
+use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
+pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use pivot_slide::PivotSlide;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
@@ -195,6 +198,17 @@ const TURN_M: f64 = 6.0;
 /// From 8 m/s his legs need 6.7 m to stop (`BRAKE`), so a short turn carries him past its
 /// mark and back, as `run_time_to_stop` (his own legs) times it; two strides, unsourced.
 const TURN_MIN_M: f64 = 3.0;
+/// How far past second or third a runner rounds the bag at most, m [E, unsourced]: about three
+/// strides. Out at 5 or 6 m, slow, when a throw to the next base is cut off, he was tagged on
+/// the way back to second (2026-12-22).
+const TURN_NEXT_M: f64 = 3.0;
+/// The shortest turn past second or third, m [E, unsourced]: a couple of strides. He crosses the
+/// bag at the tight turn's 4.73 m/s, from which his legs stop in 2.4 m, and he has no bag to run
+/// through, as at first: the other choices are to brake short of it or to slide.
+const TURN_NEXT_MIN_M: f64 = 2.0;
+/// The step in which he picks his turn's depth, and the least a runner carried past second or
+/// third is taken to go, m.
+const TURN_STEP_M: f64 = 0.5;
 /// How far short of a runner ahead, still between first and second, the batter-runner's turn
 /// stops at most, m [E]: room for the two not to touch (about an arm and a stride).
 const TURN_CLEAR_M: f64 = 2.0;
@@ -2901,6 +2915,17 @@ struct Runner {
     /// The bag he last looked on from before it (agent-models §6.2): coming round his goal
     /// to decide there, he looks at the play where he must start to slow for it.
     early_look: Option<u8>,
+    /// How he comes into the base he is running to (agent-models §6.2, "Coming into a
+    /// base"): the base, his choice, and what he had seen of the play when he made it (the
+    /// secured and released counts). A change in either is something new, and he chooses
+    /// again.
+    come_in: Option<(u8, ComeIn, (usize, usize))>,
+    /// The bag he has taken his last look on from short of it (where he must leave his feet
+    /// to slide into it, or begin a standing stop), and whether that look was a decision (a
+    /// runner ahead not yet clear of the next base leaves none to make).
+    slide_look: Option<(u8, bool)>,
+    /// His slide into the base ahead, from the moment he leaves his feet until he is up.
+    slide: Option<SlideIn>,
 }
 
 /// A batter-runner who stopped at first runs through it, pulls up, and walks back.
@@ -3019,6 +3044,9 @@ pub struct LiveOutput {
     pub dives: Vec<(f64, AgentId, Vec3, Vec3)>,
     /// Every runner's dive back to a bag, in time order (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<RunnerDive>,
+    /// Every runner's slide into the base ahead, in time order (agent-models §6.2, "Coming
+    /// into a base").
+    pub runner_slides: Vec<RunnerSlide>,
     /// Every out, with how close the play was, in time order (the umpire's calls).
     pub calls: Vec<crate::umpire::OutCall>,
 }
@@ -5245,6 +5273,7 @@ impl<'a> Sim<'a> {
                         self.note_pivot_slide(k, t_fact, at);
                     }
                     self.end_dive_in_air(k, t_fact);
+                    self.end_slide_short(k, t_fact);
                     self.r[k].out = true;
                 }
             }
@@ -10579,20 +10608,22 @@ impl<'a> Sim<'a> {
         })
     }
 
-    /// How far past first the batter-runner `k`, crossing the bag, takes his turn (agent-models
-    /// §6.2): the farthest point up to `TURN_M`, in half metres, from which he believes he is
-    /// back on the bag before the ball and a tag (his legs out to it and back from rest,
-    /// against his read of the ball's time to first, with his caution, `caution_z`). `None`
-    /// when not even `TURN_MIN_M` is safe: he runs through the bag instead.
-    fn turn_depth(&self, k: usize) -> Option<f64> {
+    /// How far past base `b` runner `k`, crossing the bag at `t_bag` at `v` m/s forward, takes
+    /// his turn (agent-models §6.2; the batter-runner at first, any runner at second or third),
+    /// by his look number `n`: the farthest point up to `TURN_M` (`TURN_NEXT_M` past second or
+    /// third), in half metres, from which he believes he is back on the bag before the ball and
+    /// a tag (his legs out to it and back from rest, against his read of the ball's time to the
+    /// base, with his caution, `caution_z`). `None` when not even the shortest turn
+    /// (`TURN_MIN_M`, `TURN_NEXT_MIN_M`) is safe: he runs through first, and brakes or slides
+    /// into second or third.
+    fn turn_depth(&self, k: usize, b: u8, t_bag: f64, v: f64, n: u32) -> Option<f64> {
         let r = &self.r[k];
-        let n = r.decisions;
-        let v = r.direction * r.v;
-        let ball = self.ball_time_to(k, 1, 2 * n + 1, self.t) + self.inp.tag_up.typical_tag_s;
+        let bs = b as f64 * BASE_L;
+        let ball = self.ball_time_to(k, b, 2 * n + 1, t_bag) + self.inp.tag_up.typical_tag_s + if b > 1 { tag_extra_at(b) } else { 0.0 };
         let adv = &self.inp.advance;
-        // Never up to a runner ahead still short of second (holding partway on a fly, or
+        // Never up to a runner ahead still short of the next base (holding partway on a fly, or
         // reading): `TURN_CLEAR_M` short of where he is seen (passing him is an out, OBR 5.09(b)(9)).
-        let room = self.r.iter().filter(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L).map(|o| o.s - BASE_L - TURN_CLEAR_M).fold(f64::INFINITY, f64::min);
+        let room = self.r.iter().filter(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < bs + BASE_L).map(|o| o.s - bs - TURN_CLEAR_M).fold(f64::INFINITY, f64::min);
         // Braking from his crossing speed he stops no sooner than this past the bag; a turn
         // shorter than that he overruns and walks back to. Where he actually stops must leave
         // `TURN_CLEAR_M` to a runner ahead, and his way back starts there (review 2026-12-03
@@ -10600,30 +10631,31 @@ impl<'a> Sim<'a> {
         // past the bag, beyond a runner holding 6 m off it).
         let brake = runner_brake(self.inp.field);
         let brake_m = v.max(0.0) * v.max(0.0) / (2.0 * brake);
-        let mut x = room.min(TURN_M);
-        while x >= TURN_MIN_M - 1e-9 {
+        let mut x = room.min(if b == 1 { TURN_M } else { TURN_NEXT_M });
+        let least = if b == 1 { TURN_MIN_M } else { TURN_NEXT_MIN_M };
+        while x >= least - 1e-9 {
             let stop = x.max(brake_m);
             if stop > room + 1e-9 {
                 return None;
             }
             let back = run_time_to_stop(stop, v, r.vmax, r.tau, brake) + run_time_to_stop(stop, 0.0, r.vmax, r.tau, brake);
-            if (ball - (self.t + back)) / adv.sigma_race_s - adv.caution_z >= 0.0 {
+            if (ball - (t_bag + back)) / adv.sigma_race_s - adv.caution_z >= 0.0 {
                 return Some(x);
             }
-            x -= 0.5;
+            x -= TURN_STEP_M;
         }
         None
     }
 
-    /// Whether a runner ahead of runner `k`, between first and second, is seen coming back
-    /// toward first: the batter-runner on his turn gives the base back to him.
-    fn runner_ahead_returning_to_first(&self, k: usize) -> bool {
+    /// Whether a runner ahead of runner `k`, between base `b` and the next, is seen coming back
+    /// toward `b`: a runner on his turn there gives the base back to him.
+    fn runner_ahead_returning_to(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        self.r.iter().any(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L && o.direction * o.v < -SEEN_MOVING_MPS)
+        self.r.iter().any(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < (b + 1) as f64 * BASE_L && o.direction * o.v < -SEEN_MOVING_MPS)
     }
 
     /// Whether a runner ahead of runner `k` is seen standing on base `b` itself (within 0.5 m,
-    /// not moving forward for `HOLD_READ_S`): what ends the batter-runner's turn at first.
+    /// not moving forward for `HOLD_READ_S`): what ends a runner's turn.
     fn base_stood_on_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
         self.r.iter().any(|o| {
@@ -10987,7 +11019,7 @@ impl<'a> Sim<'a> {
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
             self.r[k].goal = from;
-            // On his turn at first the return is final, as in the turning branch of the
+            // On his turn the return is final, as in the turning branch of the
             // runner step: a later chance at second is a new decision from first. Remembered
             // as a turn back, he went on again as soon as the runner from second left it,
             // past a runner from first holding partway (review 2026-12-03 P1-1 (b), game
@@ -11121,7 +11153,7 @@ impl<'a> Sim<'a> {
         // Once inside his braking distance, a chosen dive stands while he keeps going back so he
         // does not overshoot his bag (review P3-1); while he still has room to brake, a safe
         // later look or a holder visibly jogging the ball in cancels the dive (owner's 67906/17).
-        // A decision ends his turn at first: he goes on to second or back to the bag.
+        // A decision ends his turn: he goes on to the next base or back to the bag.
         r.turn_s = None;
         r.turn_blocked = false;
         let must_keep = r.dive_to == Some(from) && !can_brake_to_base(d_back, -v_fwd, runner_brake(self.inp.field));
@@ -11331,6 +11363,16 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
+            // Sliding into the base ahead (agent-models §6.2, "Coming into a base"): off his
+            // feet, then down on the bag until he is up. He makes no decision meanwhile.
+            if self.r[k].slide.is_some() {
+                self.trace_runner(k);
+                self.step_slide(k);
+                if self.done {
+                    return;
+                }
+                continue;
+            }
             if let Some((at, n)) = self.r[k].fly_look
                 && self.t + 1e-9 >= at
             {
@@ -11408,15 +11450,16 @@ impl<'a> Sim<'a> {
             }
             // Something new to see since his last look: he decides again, from where he is.
             let awaiting_call = self.awaiting_call(k);
-            // On his turn at first, waiting for the runner ahead to clear second: once he has,
+            // On his turn, waiting for the runner ahead to clear the next base: once he has,
             // that is something new to see, and he decides (agent-models §6.2).
-            if self.r[k].turn_s.is_some() && self.r[k].turn_blocked && !self.base_uncleared_ahead(k, 2) {
+            if self.r[k].turn_s.is_some() && self.r[k].turn_blocked && !self.base_uncleared_ahead(k, self.r[k].goal) {
                 self.r[k].turn_blocked = false;
                 self.r[k].looked = (usize::MAX, usize::MAX);
             }
             if !awaiting_call {
                 self.runner_relook(k);
                 self.runner_look_before_bag(k);
+                self.runner_look_before_slide(k);
             }
             // Stopped on his turn with no runner ahead to wait for and nothing new to see: he
             // goes back to the bag. A turn is a look at the play, not a place to stand (seed
@@ -11427,7 +11470,7 @@ impl<'a> Sim<'a> {
                 && (self.r[k].s - ts).abs() < 1e-6
                 && self.r[k].v == 0.0
             {
-                self.r[k].goal = 1;
+                self.r[k].goal = (ts / BASE_L).floor() as u8;
             }
             self.runner_yields(k);
             // Heading for a base a runner ahead has stopped at (or is retreating to): go back,
@@ -11439,9 +11482,10 @@ impl<'a> Sim<'a> {
             // On his turn at first he goes back only once the runner ahead is seen to stop on
             // second itself (a runner holding partway short of it may yet go on), and then for
             // good: a later chance at second is a new decision from first.
-            let turning = self.r[k].turn_s.is_some();
-            if turning && self.runner_ahead_returning_to_first(k) {
-                self.r[k].goal = 1;
+            let turn_base = self.r[k].turn_s.map(|ts| (ts / BASE_L).floor() as u8);
+            let turning = turn_base.is_some();
+            if let Some(b) = turn_base.filter(|&b| self.runner_ahead_returning_to(k, b)) {
+                self.r[k].goal = b;
             } else if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
                 self.r[k].goal = back;
                 self.r[k].turned_back = (!turning).then_some(g);
@@ -11455,9 +11499,13 @@ impl<'a> Sim<'a> {
             }
             // The last word on where he may stop, whatever set his goal this tick.
             self.settle_guard(k);
-            if self.r[k].turn_s.is_some() && self.r[k].goal != 2 {
+            if turn_base.is_some_and(|b| self.r[k].turn_s.is_some() && self.r[k].goal != b + 1) {
                 self.r[k].turn_s = None;
                 self.r[k].turn_blocked = false;
+            }
+            // How he comes into the base he will stop on: standing, or sliding.
+            if !awaiting_call {
+                self.runner_come_in(k);
             }
             self.trace_runner(k);
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
@@ -11522,7 +11570,35 @@ impl<'a> Sim<'a> {
             let r = &mut self.r[k];
             let gap = goal_s - r.s;
             let dir = gap.signum();
-            let stopping = r.hold_s.is_some() || r.turn_s.is_some() || r.tag_up || r.retouch || dir < 0.0;
+            // Coming into his goal to stop on it with nothing on him, he brakes onto the bag
+            // as a runner going back to one does (agent-models §6.2, "Coming into a base").
+            let coming_in = r
+                .come_in
+                .filter(|c| c.0 == r.goal && dir > 0.0 && goal_s == r.goal as f64 * BASE_L)
+                .map(|c| c.1);
+            let standing_in = coming_in == Some(ComeIn::Stand);
+            let stopping = r.hold_s.is_some()
+                || r.turn_s.is_some()
+                || r.tag_up
+                || r.retouch
+                || dir < 0.0
+                || standing_in;
+            // Running in, he has looked and stays: he leaves his feet `SLIDE_LEAD_S` short of
+            // the bag.
+            if !stopping
+                && r.slide_look.is_some_and(|l| l.0 == r.goal)
+                && r.direction > 0.0
+                && r.v >= SLIDE_MIN_MPS
+                && Self::run_to_goal_m(r) <= SLIDE_LEAD_S * r.v
+            {
+                self.start_slide(k);
+                self.step_slide(k);
+                if self.done {
+                    return;
+                }
+                continue;
+            }
+            let r = &mut self.r[k];
             if gap.abs() < 1e-6 && (!stopping || r.v == 0.0) {
                 r.v = 0.0;
                 // Arrived within rounding of his base without crossing its coordinate: he is on
@@ -11761,7 +11837,18 @@ impl<'a> Sim<'a> {
                 if retouched {
                     self.r[k].retouch = false;
                 }
-                if b < 4 && (!stopping && mdir > 0.0 || retouched) && b == self.r[k].goal && !awaiting_call {
+                // Planted on the bag he came into standing: his look there is from rest.
+                // (If he looked where his stop began and chose to stay, that was his look.)
+                let stood_in = standing_in
+                    && mdir > 0.0
+                    && self.r[k].v == 0.0
+                    && (self.r[k].s - b as f64 * BASE_L).abs() < 1e-9
+                    && !self.r[k].slide_look.is_some_and(|l| l.0 == b && l.1);
+                if b < 4
+                    && (!stopping && mdir > 0.0 || retouched || stood_in)
+                    && b == self.r[k].goal
+                    && !awaiting_call
+                {
                     // Arrived where it was going (or retouched after a catch): decide whether
                     // to keep going (leaving the base is reported on the next step). Coming
                     // back he braked into the bag, and is planted on it: his next leg starts
@@ -11780,12 +11867,28 @@ impl<'a> Sim<'a> {
                         m::hypot(p.x, p.y) > INFIELD_BREAK_R
                     };
                     self.runner_decide(k, b);
-                    let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 { self.turn_depth(k) } else { None };
+                    // Coming round second or third on his turn (`ComeIn::Turn`), told no, he
+                    // takes it: he cannot stop on the bag. If the ball has beaten what he saw
+                    // on the way in, only as far as his legs need to stop.
+                    let turning_here = mdir > 0.0 && self.r[k].goal == b && coming_in == Some(ComeIn::Turn);
+                    let v_bag = self.r[k].direction * self.r[k].v;
+                    let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 || turning_here {
+                        self.turn_depth(k, b, self.t, v_bag, self.r[k].decisions)
+                    } else {
+                        None
+                    };
                     let r = &mut self.r[k];
                     // Came in straight to stop on the bag, not on his path, and now going on: he
                     // turns tight at the bag (Opus base-path review P1-1).
                     if mdir > 0.0 && r.goal > b && r.round_bag != Some(b) {
                         r.v = r.v.min(tight_turn_speed());
+                    }
+                    if turning_here {
+                        let x = turn.unwrap_or(r.v * r.v / (2.0 * brake)).max(TURN_STEP_M);
+                        r.goal = b + 1;
+                        r.turn_s = Some(b as f64 * BASE_L + x);
+                        r.turn_blocked = r.waiting;
+                        r.waiting = false;
                     }
                     // A batter-runner stopping at first runs through it (agent-models §6.2), unless
                     // the ball is out beyond the infield: then he rounds the bag and stops on his
@@ -11821,6 +11924,8 @@ impl<'a> Sim<'a> {
                 }
                 // At rest he may look before the next bag again (review P3-4).
                 r.early_look = None;
+                r.come_in = None;
+                r.slide_look = None;
             }
         }
     }
@@ -11914,8 +12019,17 @@ impl<'a> Sim<'a> {
     /// Where runner `r` touches a base, along his path: his path coordinate, or his hand's
     /// while he glides in a dive back (agent-models §6.4, "Diving back").
     fn touch_s(r: &Runner) -> f64 {
-        match r.dive {
-            Some(DiveBack { t_touch: None, base, .. }) => (r.s - DIVE_REACH_M).max(base as f64 * BASE_L),
+        match (r.dive, r.slide) {
+            (
+                Some(DiveBack {
+                    t_touch: None,
+                    base,
+                    ..
+                }),
+                _,
+            ) => (r.s - DIVE_REACH_M).max(base as f64 * BASE_L),
+            // Sliding in, his leading foot (agent-models §6.2, "Coming into a base").
+            (_, Some(SlideIn { base, .. })) => (r.s + SLIDE_REACH_M).min(base as f64 * BASE_L),
             _ => r.s,
         }
     }
@@ -12378,7 +12492,14 @@ impl<'a> Sim<'a> {
     fn rundown_look(&self, k: usize) -> Option<(u8, bool, bool)> {
         let Ball::Held { by } = self.ball else { return None };
         let r = &self.r[k];
-        if r.out || r.scored || r.tag_up || r.retouch || r.overrun != OverrunPhase::None || r.dive.is_some() {
+        if r.out
+            || r.scored
+            || r.tag_up
+            || r.retouch
+            || r.overrun != OverrunPhase::None
+            || r.dive.is_some()
+            || r.slide.is_some()
+        {
             return None;
         }
         let lo = (r.s / BASE_L).floor();
@@ -13133,10 +13254,15 @@ impl<'a> Sim<'a> {
         let Ball::Held { by } = self.ball else { return false };
         let fd = &self.f[by];
         let calm = self.r.iter().all(|r| {
-            r.out || ((!self.caught() || r.catch_seen) && (r.scored
-                || ((r.s - r.goal as f64 * BASE_L).abs() < 1e-6
-                    && r.overrun == OverrunPhase::None && !r.tag_up && !r.reading_contact
-                    && r.hold_s.is_none())))
+            r.out
+                || ((!self.caught() || r.catch_seen)
+                    && (r.scored
+                        || ((r.s - r.goal as f64 * BASE_L).abs() < 1e-6
+                            && r.overrun == OverrunPhase::None
+                            && !r.tag_up
+                            && !r.reading_contact
+                            && r.hold_s.is_none()
+                            && r.slide.is_none())))
         });
         let in_infield = m::hypot(fd.pos.x, fd.pos.y) < INFIELD_R;
         calm && in_infield && self.t >= fd.ready_at
@@ -13431,6 +13557,9 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             blend: None,
             dive_to: None,
             dive: None,
+            come_in: None,
+            slide_look: None,
+            slide: None,
             turn_s: None,
             turn_blocked: false,
             rundown: None,
@@ -13454,7 +13583,32 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
-        out: LiveOutput { fielder_slips: 0, runner_slips: 0, first_base_call: None, home_decisions: Vec::new(), pivot_slide: None, scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
+        out: LiveOutput {
+            fielder_slips: 0,
+            runner_slips: 0,
+            first_base_call: None,
+            home_decisions: Vec::new(),
+            pivot_slide: None,
+            scorer_carries: Vec::new(),
+            first_handling: None,
+            scorer_throws: Vec::new(),
+            batter_first_eta: None,
+            ref_set_s: None,
+            facts: Vec::new(),
+            events: Vec::new(),
+            path,
+            ball_track: Vec::new(),
+            beyond: None,
+            actors,
+            secured: Vec::new(),
+            released: Vec::new(),
+            hurry: Vec::new(),
+            effort: Vec::new(),
+            dives: Vec::new(),
+            runner_dives: Vec::new(),
+            runner_slides: Vec::new(),
+            calls: Vec::new(),
+        },
         bounce_k: 1000,
         done: false,
         last_fact_t: t_c,
@@ -13546,6 +13700,7 @@ impl<'a> Sim<'a> {
                     effort: o.effort.clone(),
                     dives: o.dives.clone(),
                     runner_dives: o.runner_dives.clone(),
+                    runner_slides: o.runner_slides.clone(),
                     calls: o.calls.clone(),
                 }
             },
@@ -13853,6 +14008,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
     for k in 0..sim.r.len() {
         let t = sim.t;
         sim.end_dive_in_air(k, t);
+        sim.end_slide_short(k, t);
     }
     // The batter-runner, if the play ended before he touched first: when he would have.
     if let Some(r) = sim.r.iter().find(|r| r.start == 0) {
@@ -13867,6 +14023,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod come_in_tests;
     mod fielding_tests;
     mod keep_after_tests;
     use super::*;
@@ -15175,7 +15332,8 @@ mod tests {
         sim.r[0].out = true;
         (sim.r[1].s, sim.r[1].v, sim.r[1].goal, sim.r[1].hold_s) = (BASE_L + 10.0, 8.0, 2, None);
         (sim.r[2].s, sim.r[2].v, sim.r[2].goal, sim.r[2].hold_s, sim.r[2].still_since) = (2.0 * BASE_L, 0.0, 3, None, Some(2.0));
-        for _ in 0..180 {
+        // (With nothing on him he brakes onto second, agent-models §6.2: about 0.9 s more.)
+        for _ in 0..270 {
             sim.move_runners();
             sim.t += DT;
         }
@@ -15201,6 +15359,8 @@ mod tests {
             let s0 = 2.0 * BASE_L - if pass == 0 { 5.0 } else { step + 5e-7 };
             // 4.5 m/s, under the tight turn's 4.73 he may round his goal at (agent-models §6.2).
             (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (s0, 4.5, 1.0, 2, None);
+            // He has taken his look coming in, and stays (agent-models §6.2, "Coming into a base").
+            sim.r[1].slide_look = Some((2, true));
             sim.move_runners();
             if pass == 0 {
                 step = sim.r[1].s - s0;
@@ -24876,7 +25036,9 @@ mod tests {
     #[test]
     fn a_batter_runner_follows_a_runner_ahead_who_is_running_through_second() {
         let fx = fixture(&[(0x0007, 1)]);
-        let (sim, far, overran) = turn_at_first(&fx, (-6.0, 8.0, 3), 300);
+        // (Time enough to brake onto second with nothing on him: agent-models §6.2, "Coming
+        // into a base".)
+        let (sim, far, overran) = turn_at_first(&fx, (-6.0, 8.0, 3), 360);
         let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
         assert!(!overran, "he ran through the bag");
         assert!(far >= 2.0 * BASE_L - 1e-6 && sim.r[kb].goal >= 2 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
@@ -24889,10 +25051,13 @@ mod tests {
     #[test]
     fn a_batter_runner_waits_on_his_turn_until_the_runner_ahead_clears_second() {
         let fx = fixture(&[(0x0007, 1)]);
-        // The ball 8 m deeper than the other turn tests': from rest 6 m short of second the
+        // The ball deeper than the other turn tests': from rest 6 m short of second the
         // runner ahead rounds second on the curve (agent-models §6.2, about 0.2 s), and he
         // goes on to third only with that much more time (Opus base-rounding review P1-1).
-        let (sim, far, overran) = turn_at_first_with(&fx, Vec3::new(-73.0, 107.5, 0.0), (-6.0, 0.0, 2), 360);
+        // He now takes that look short of the bag, where a standing stop must begin (§6.2,
+        // "Coming into a base"), by the turn his legs will make: deeper again.
+        let (sim, far, overran) =
+            turn_at_first_with(&fx, Vec3::new(-80.0, 120.0, 0.0), (-6.0, 0.0, 2), 420);
         let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
         assert!(!overran, "he ran through the bag");
         assert!(far >= 2.0 * BASE_L - 1e-6 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
@@ -24989,7 +25154,8 @@ mod tests {
             let r = &mut sim.r[kb];
             r.s = BASE_L;
             r.v = 8.0;
-            sim.turn_depth(kb)
+            let r = &sim.r[kb];
+            sim.turn_depth(kb, 1, sim.t, r.direction * r.v, r.decisions)
         };
         let brake = 8.0 * 8.0 / (2.0 * BRAKE);
         assert!(brake > 6.0 - TURN_CLEAR_M + 0.5 && brake < 10.0 - TURN_CLEAR_M, "the premise: {brake:.2} m to stop");
@@ -28563,10 +28729,17 @@ mod tests {
             sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
             sim.move_runners();
             sim.t += DT;
-            if sim.r[1].s >= 3.0 * BASE_L - 1e-9 {
+            // His touch: sliding in, his foot's (agent-models §6.2, "Coming into a base"), a
+            // few hundredths after a run through the bag.
+            if Sim::touch_s(&sim.r[1]) >= 3.0 * BASE_L - 1e-9 {
                 break;
             }
         }
+        assert_eq!(
+            sim.out.runner_slides.len(),
+            1,
+            "the ball in the infield: he slides into third"
+        );
         let diff = sim.t - t0 - run_time_from(BASE_L, 0.0, v, tau);
         let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) - run_time_from(BASE_L, 0.0, v, tau);
         // 7.58 s is main's value by this probe, whose games gave Statcast's 7.41 s: an

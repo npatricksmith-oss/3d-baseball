@@ -42,7 +42,8 @@ function footfalls(event, sample) {
   const prints = [beats[0]]
   for (const target of beats.slice(1)) {
     const prev = prints.at(-1)
-    let count = Math.max(
+    // From the set he turns on the back foot and strides with the front.
+    let count = event.pickoff ? 2 : Math.max(
       target.release ? 2 : 1,
       Math.round((target.at - prev.at) / (target.release ? 0.218 : 0.216)),
     )
@@ -229,6 +230,24 @@ function plan(event, pose, base) {
       if (i === finalPlant) off = t + 0.152
     }
     if (i === finalPlant + 2) land = prints[finalPlant].at + 0.465
+    if (event.pickoff) {
+      const { front, back } = event.pickoff
+      if (i === releaseIndex - 2) {
+        ankle.copy(front.ankle)
+        toe = front.toe
+        off = 0.17 * throwAt
+      } else if (i === releaseIndex - 3) {
+        ankle.copy(back.ankle)
+        toe = back.toe
+        off = 0
+      } else if (drive) {
+        land = 0.38 * throwAt
+        // Push off it until the ball is on its way.
+        off = throwAt - 0.026
+        // Along the way he will throw from, side-on to the base.
+        toe = event.pickoff.aim + side * 1.15
+      }
+    }
     const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
     steps[side > 0 ? 1 : 0].push({
       ankle,
@@ -284,9 +303,10 @@ export function pickupSteps(event, t, sample, split, base) {
     !event.diving &&
     !event.riseAt
   if (!pickup && event.throwAt == null) return
+  if (event.pickoff && t < 0) return
   const start = event.riseAt ? event.riseAt + 0.226 : event.at
   const step = pickup ? 0 : t - Math.min(event.throwAt - 0.662, start + 0.046)
-  const weight = pickup
+  const weight = event.pickoff ? 1 : pickup
     ? ease(t - event.at, -1.24, -0.91)
     : event.bag
       ? ease(t - event.at, 0.042, 0.206)
@@ -301,6 +321,7 @@ export function pickupSteps(event, t, sample, split, base) {
     // Move into the throw one foot at a time. A hurried relay and a
     // ground pickup already key off the instant of the catch.
     blend(side, glove) {
+      if (event.pickoff) return 1
       if (!pickup) return glove || event.bag ? weight : ease(step, 0.165, 0.342)
       return ease(t - switchAt[side > 0 ? 1 : 0], -0.105, 0.105)
     },

@@ -393,6 +393,17 @@ marks only one moment, `deliveryStart`, which the simulator calls the full
 stop. The viewer shows the look in and the move to the set after that moment.
 Leads, steals and release times do not change.
 
+A throw to a base uses the same sign and set. The recorded step, at zero on
+the replay clock, takes the place of the leg lift, so he is still for the
+last 1.1 s before it. No reference video was measured for the move itself,
+and its timing is an estimate [E]. The back foot turns first, in a low hop of
+at most 5 cm with both shoes off the dirt, and lands side-on to the base
+after 38% of the time to the throw. He pushes off that toe until the ball
+leaves. The front foot lands toward the base 0.14 s before the throw. The
+hips stay over the rubber for the first 35% of that time. The recording gives
+only his start and end positions, the release point and its time, and the
+viewer keeps those.
+
 ## Comparing the launcher with live baseball
 
 In [Johnmaxmena2’s footage of Hyun-jin Ryu](https://commons.wikimedia.org/wiki/File:Hyun-jin_Ryu_Pitching_motion.webm)

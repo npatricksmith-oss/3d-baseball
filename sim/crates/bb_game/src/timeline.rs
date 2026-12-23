@@ -393,6 +393,22 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs { t: t as f32, kind, agent: d.agent, base: d.base, p: Some(&pv), margin_s: 0.0 }));
         }
     }
+    // Runners' slides into the base ahead (agent-models §6.2, "Coming into a base";
+    // data-formats §5.4): he leaves his feet (p = where he is then); `base` is the bag.
+    for s in &step.viz.runner_slides {
+        let pv = v3f(s.from);
+        marks.push(tl::Marker::create(
+            &mut fbb,
+            &tl::MarkerArgs {
+                t: s.t_leave as f32,
+                kind: MarkerKind::SlideStart,
+                agent: s.agent,
+                base: s.base,
+                p: Some(&pv),
+                margin_s: 0.0,
+            },
+        ));
+    }
     if let Some((t, agent, pos)) = step.viz.first_base_call {
         let p = v3f(pos);
         marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs {

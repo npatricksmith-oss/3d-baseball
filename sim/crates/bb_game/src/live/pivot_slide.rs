@@ -23,8 +23,11 @@ impl Sim<'_> {
         let speed = r.direction * r.v;
         // A tag can also be scored as a force. Only the bag touch starts
         // this pivot. The umpire's later signal plays no part in it.
+        // A runner already off his feet (agent-models §6.2, "Coming into a base") has lost
+        // some of the speed the gate asks for. He still carries through the force.
+        let off_his_feet = r.slide.is_some_and(|s| s.base == 2) && distance >= 0.04 && speed > 1.0;
         if r.start != 1
-            || !throwing::sliding_into_second(distance, speed)
+            || !(off_his_feet || throwing::sliding_into_second(distance, speed))
             || !matches!(self.out.facts.last(), Some(Input::BaseTouched {
                 agent, base: 2, holding_ball: true, ..
             }) if *agent == f.id)

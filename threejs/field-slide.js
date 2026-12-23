@@ -279,12 +279,22 @@ export function feetFirst(pose, actor, slide, t, style) {
   if (t <= start) return
   const { stature, build } = style
   const heading = slide.heading ?? Math.PI / 4
+  // A runner who is safe pops up when the simulation has him up (slide.up).
+  // One who was forced out takes the longer recovery.
+  const rise = (slide.up ?? end + 1.18) - end
   const down = ease(t, start, slide.speed ? Math.min(start + 0.32, end) : start + 0.32)
-  const gather = ease(t, end + 0.32, end + 0.79)
-  const stand = ease(t, end + 0.66, end + 1.18)
+  const gather = ease(t, end + 0.27 * rise, end + 0.67 * rise)
+  const stand = ease(t, end + 0.56 * rise, end + rise)
   const weight = down * (1 - stand)
   if (!weight) return
   const root = poseAt(actor.track, t).position
+  // The track follows his body. His leading foot is ahead of it and is on
+  // the bag first, then waits there while the body comes up to it.
+  if (slide.reach) {
+    const ahead = slide.toward.clone().sub(root)
+    const left = ahead.length()
+    if (left > 1e-6) root.addScaledVector(ahead, Math.min(slide.reach * down, left) / left)
+  }
   const seat = point(root, heading, -0.075, (-0.83 + 0.53 * gather) * stature,
     0.19 + 0.33 * gather)
   // The heel stops at the recorded instant. Absorb the last fraction
@@ -307,14 +317,22 @@ export function feetFirst(pose, actor, slide, t, style) {
   for (const [i, side] of [-1, 1].entries()) {
     const leg = pose.legs[i]
     const hip = leg.hip.lerp(point(seat, heading, side * 0.105 * build, 0, 0), weight)
-    // Raise the heel on approach so it rides over the bag’s shoulder.
+    // Raise the heel on approach so it rides over the bag’s shoulder. With
+    // a reach, the foot is there at the touch, before the body stops, and
+    // comes down partway, then the rest as he gathers himself.
+    const land = slide.reach ? at : end
+    const raise = ease(t, land - 0.22, land - 0.1)
+    const settle = 1 - ease(t, land - 0.033, land + 0.067)
     const lift = slide.speed != null
-      ? 0.11 * ease(t, end - 0.22, end - 0.1) * (1 - ease(t, end - 0.033, end + 0.067))
-      : 0.06 * ease(t, end - 0.22, end - 0.1) * (1 - gather)
+      ? 0.11 * raise * settle
+      : raise * (0.06 * (1 - gather) + (slide.reach ? 0.05 * settle : 0))
     const print = i
       ? point(root, heading, 0.04, -0.024, 0.118 + lift)
       : point(seat, heading, -0.285, 0.36 * (1 - gather), 0).setZ(0.105)
     const ankle = leg.print.clone().lerp(print, weight)
+    // Safe, he stands up on the bag. His trailing foot steps up onto it
+    // from the dirt and must not be dragged through its side.
+    if (slide.stepUp && !i) ankle.z += slide.stepUp * 4 * stand * (1 - stand)
     const toe = turn(leg.toe, heading + (i ? 0 : -0.54), weight)
     const heel = lerp(leg.heel, (i ? -1.19 : -0.25) * (1 - gather), weight)
     pose.legs[i] = legTarget(hip, ankle, toe, heel, pose.hips, leg.length, leg.opening)
@@ -326,5 +344,32 @@ export function feetFirst(pose, actor, slide, t, style) {
     const pole = point(new V(), heading, side, -0.3, -0.75)
     arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.343 * stature), weight)
     arm.open = lerp(arm.open, 0.89, weight)
+  }
+}
+
+// A runner sliding into second or third on a ball in play (play.slides).
+// He faces the way he was running when he left his feet. A slide cut short
+// by an out or the end of the play has no touch, and ends where he was.
+// A runner who hurries in late and drops a step from the bag has no room
+// for the motion: he is drawn on his feet (null).
+const SLIDE_REACH = 0.4
+const STEP_UP = 0.1
+const SLIDE_ROOM = 1.5
+export function slideIn(actor, slide) {
+  const from = poseAt(actor.track, slide.start).position
+  // The track has a sample every 0.1 s. A runner who touched the bag is at
+  // rest on it by the sample after his body stops.
+  const touched = slide.at != null
+  const toward = poseAt(actor.track, touched ? slide.end + 0.1 : slide.end).position
+  const run = toward.clone().sub(from)
+  if (run.length() < 0.05) return null
+  const heading = angle(run)
+  // His leading foot stays ahead of a body that never reached the bag.
+  if (!touched) toward.addScaledVector(run.normalize(), SLIDE_REACH)
+  if (toward.distanceTo(from) < SLIDE_ROOM) return null
+  // Put out sliding, he takes the longer recovery of a runner who is out.
+  const up = touched ? slide.up : undefined
+  return {
+    ...slide, at: slide.at ?? slide.end, up, toward, heading, reach: SLIDE_REACH, stepUp: STEP_UP,
   }
 }

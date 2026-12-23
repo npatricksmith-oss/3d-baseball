@@ -1,4 +1,5 @@
 import { catcherQuiet, playerPose } from './defense.js'
+import { kneels } from './catcher.js'
 import { fieldPlays } from './replay-fixtures.js'
 import { inning } from './inning-fixture.js'
 import { framing, runnerInset, shotAt } from './camera.js'
@@ -529,8 +530,13 @@ checkPlays('catchers of the same build can crouch and load a throw differently',
     }
   }
   // Hold the frame fixed so only the catching style changes.
-  const tall = style(5)
-  const deep = style(29)
+  // Compare two who crouch with a man on, not one who stays on a knee.
+  const crouching = (like) => {
+    for (let id = like; id < like + 200; id += 20) if (!kneels({ playerId: id })) return id
+    assert.fail('no crouching catcher found')
+  }
+  const tall = style(crouching(5))
+  const deep = style(crouching(29))
   assert.ok(tall.height > deep.height + 0.03)
   assert.ok(tall.width < deep.width - 0.05)
   assert.ok(tall.hand > deep.hand + 0.02)
