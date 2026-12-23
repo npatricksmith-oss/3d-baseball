@@ -4,7 +4,9 @@
 #   https://baseballsavant.mlb.com/visuals/oaa-data?type=Fielding_Team&playerId=<team id>&startYear=2024&endYear=2024
 # It does not say which balls were ground balls, so each is matched to a ground ball in the weekly files of pitcher_gb_by_speed.py
 # (same month, fielder, batter's side, speed and result, nearest direction).
-# "Off his spot" = from where he stood, square to the ball's line from home plate: the same sum for MLB and the sim.
+# Table: the sideways distance at which infielders reach half the balls, by the time the ball takes to get to their depth.
+# MLB: Savant's own distance (to 1 ft) from his spot to the intercept. Sim: from the nearest usual spot, square to the ball's line.
+# Savant gives no ball times, so an MLB ball gets the mean time of the sim's balls with the same speed and launch.
 # Usage: python3 -I analysis/statcast/infield_range.py <oaa dir> <ground-ball dir> <probe dir>...
 import csv,glob,json,math,sys
 from collections import defaultdict
@@ -49,17 +51,33 @@ def sim(d):
             sp=float(r['spray']); L=[(abs(q*FT*math.sin(math.radians(sp-a))),q*FT*math.sin(math.radians(sp-a)),i+3,q*FT) for i,(q,a) in enumerate(s)]
             _,off,pos,q=min(L); hit=r['result'].startswith('hit'); fp=int(r['first_pos'])
             if fp==1: continue   # the pitcher's balls are not an infielder's chance in Savant's file either
-            out.append(dict(ev=float(r['ev']),la=float(r['la']),sp=sp,pos=pos,side=r['side'],ok=int(r['outs_made'])>0,through=hit and fp>=7,off=off,r=q,on1=bool(on1),outs=int(r['outs'])))
+            out.append(dict(ev=float(r['ev']),la=float(r['la']),sp=sp,pos=pos,side=r['side'],ok=int(r['outs_made'])>0,through=hit and fp>=7,off=off,r=q,on1=bool(on1),outs=int(r['outs']),
+                stop=3<=fp<=6,t45=float(r['t_through'])))
     return out
+def half(L):
+    """Distance at which half the balls are reached: a logistic curve in distance, best of a grid (0.05 m steps)."""
+    N=defaultdict(lambda:[0,0])
+    for d,stop in L: N[round(d*5)/5][stop]+=1
+    best=(-1e18,0)
+    for w in(.4,.6,.8,1.0,1.2,1.5,1.8,2.2):
+        for k in range(20,241):
+            m=k/20; ll=0
+            for d,(no,yes) in N.items():
+                p=min(1-1e-6,max(1e-6,.97/(1+math.exp(min(50,(d-m)/w))))); ll+=yes*math.log(p)+no*math.log(1-p)
+            best=max(best,(ll,m))
+    return best[1]
 if __name__=='__main__':
     M,n=mlb(sys.argv[1],sys.argv[2]); Ss=[sim(d) for d in sys.argv[3:]]
-    print('MLB ground balls',n,'matched',len(M),'out rate %.3f'%(sum(b['ok'] for b in M)/len(M)),'sim',[(len(S),round(sum(b['ok'] for b in S)/len(S),3)) for S in Ss])
-    E=[0,1,2,3,4,5,6,7,8,12]
-    for lo,hi in((0,75),(75,90),(90,100),(100,125)):
-        print(f'{lo}-{hi} mph: share of balls this far off the nearest man, out rate, through rate')
-        for a,b in zip(E,E[1:]):
-            s=f'  {a}-{b} m '
-            for D in [M]+Ss:
-                T=[x for x in D if lo<=x['ev']<hi]; L=[x for x in T if a<=abs(x['off'])<b]
-                k=max(1,len(L)); s+=f' | {100*len(L)/len(T):5.1f}% out {sum(x["ok"] for x in L)/k:.3f} thr {sum(x["through"] for x in L)/k:.3f} n {len(L):5d}'
-            print(s)
+    print('MLB ground balls',n,'matched',len(M),'through %.3f'%(sum(b['through'] for b in M)/len(M)),'sim',[(len(S),round(sum(b['through'] for b in S)/len(S),3)) for S in Ss])
+    cell=lambda b:(int(b['ev']//5),max(-6,int(b['la']//5)))
+    T=defaultdict(list)
+    for S in Ss:
+        for b in S:
+            if b['t45']==b['t45']: T[cell(b)].append(b['t45'])
+    A=[(b['dist']*FT,sum(T[cell(b)])/len(T[cell(b)])*b['r']/45,not b['through'],b['la']) for b in M if T.get(cell(b)) and b['r']>33]
+    B=[[(abs(b['off']),b['t45']*b['r']/45,b['stop'],b['la']) for b in S if b['t45']==b['t45']] for S in Ss]
+    for name,ok in(('all launches',lambda l:True),('launch below 0',lambda l:l<0)):
+        print(name+': ball reaches his depth in, distance at which half are reached (balls)')
+        for lo,hi in((1.0,1.15),(1.15,1.25),(1.25,1.35),(1.35,1.45),(1.45,1.6),(1.6,1.8)):
+            c=[[(d,s) for d,t,s,l in D if lo<=t<hi and ok(l)] for D in [A]+B]
+            print(f'  {lo:.2f}-{hi:.2f} s','MLB / sim: ',' | '.join(f'{half(L):5.2f} m ({len(L)})' if len(L)>40 else '    -' for L in c))

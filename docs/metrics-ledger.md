@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.24 → 3.80 [3.32 → 3.83], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.37% [2.35%], reached on BIP 29.4% [29.3%], GB hit .266 [.256] (MLB .242). No rules warnings. See §3.
+
 **2026-12-23, [runners freeze on a liner, the first baseman plays back with second occupied](calibration/2026-12-23-liner-freeze.md) (#490, PR #650).** Runs per team-game 3.20 → 3.24 [3.43 → 3.32], K 19.2% [19.2%], BB 11.7% [12.0%], HR/PA 2.34% [2.35%], reached on BIP 26.3% [26.0%], GB hit .211 [.205] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners a little bolder from first to third](calibration/2026-12-23-first-to-third-caution.md) (PR #646).** Runs per team-game 3.20 → 3.22 [3.44 → 3.45], K 19.0% [19.3%], BB 11.7% [12.0%], HR/PA 2.34% [2.32%], reached on BIP 26.2% [26.5%], GB hit .214 [.211] (MLB about .24). First to third on a single 25.2% → 28.5% [24.7% → 27.3%]. On main with #633 as well: runs 3.20 [3.43], first to third 28.8% [25.8%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -321,6 +323,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-23 (infielders start as fast as measured fielders do, PR #680)
+
+Infielders, the pitcher and the catcher get up to speed with the same time constant as the outfielders, 1.0 s instead of an unsourced 0.7 s ([note](calibration/2026-12-23-ground-ball-hits.md)). Main `c63d705` against `53d46bd`, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.24 → 3.80 | 3.32 → 3.83 |
+| K% | 19.2 → 19.2 | 19.2 → 19.4 |
+| BB% | 11.7 → 11.9 | 12.0 → 12.1 |
+| HR/PA % | 2.34 → 2.37 | 2.35 → 2.35 |
+| Reached on BIP % | 26.3 → 29.4 | 26.0 → 29.3 |
+| GB hit rate | .211 → .266 | .205 → .256 |
+| LD hit rate | .611 → .624 | .601 → .617 |
+| FB hit rate | .069 → .078 | .071 → .078 |
+| PU hit rate | .001 → .000 | .000 → .003 |
+| GB with 2+ outs | .069 → .053 | .068 → .053 |
+| PA/team-game | 37.5 → 38.5 | 37.9 → 39.0 |
+| Pitches/game | 277 → 284 | 279 → 288 |
+
+The missing ground-ball hits were balls through the infield: .124 → .166 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .172 → .230, MLB .242. Open: the overall rate is above MLB because too many of our grounders go up the middle; infield hits .097 against .074; infielders still reach 1–2.5 m too far on the hardest balls; double plays a point low.
 
 ### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)
 
