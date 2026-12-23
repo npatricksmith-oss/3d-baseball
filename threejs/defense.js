@@ -85,7 +85,7 @@ export function fieldingWindow(play, contact) {
 function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
-  return plays.find((e) => (e.throwAt ?? (e.missed ? e.riseAt : null) ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
+  return plays.find((e) => (e.throwAt ?? (e.missed ? e.riseAt + 0.2 : null) ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
 }
 
 // Turn to the ball over the last steps, or on pulling up under a fly.
@@ -286,6 +286,67 @@ export function gloveRoll(catcher, hold) {
   return -0.47 + 1.71 * catcher + 0.31 * hold
 }
 
+// The moment a fielder up from a missed dive starts turning to his next
+// play, and the moment it has all of him: before the ball gets there.
+function afterMiss(event, events) {
+  const next = event?.missed && events.find((e) => e.actor === event.actor && e.at > event.at)
+  if (!next) return null
+  const end = Math.min(event.riseAt + 0.68, Math.max(event.at + 0.4, next.at - 0.06))
+  return { next, start: Math.max(event.at + 0.1, end - 0.55), end }
+}
+
+// Hand the body from one play to the next. The trunk turns the short
+// way (chosen once, as `way`, or a half turn could change sides midway)
+// and carries the arms round with it. The feet step across one after the
+// other, so a foot planted in both stays planted.
+function handOver(from, to, k, way) {
+  const u = ease(k, 0, 1)
+  const turned = (a, b) => lerp(a, a + turn(way, b - a, 1), u)
+  const pose = { ...to, pelvis: from.pelvis.clone().lerp(to.pelvis, u), hips: turned(from.hips, to.hips) }
+  pose.chest = pose.hips + lerp(from.chest - from.hips, turn(0, to.chest - to.hips, 1), u)
+  pose.head = pose.hips + lerp(from.head - from.hips, turn(0, to.head - to.hips, 1), u)
+  for (const key of ['hipPitch', 'look', 'stride']) pose[key] = lerp(from[key] ?? 0, to[key] ?? 0, u)
+  const local = (p, frame) => {
+    const d = p.clone().sub(frame.pelvis)
+    return new V(d.dot(across(frame.hips)), d.dot(forward(frame.hips)), d.z)
+  }
+  const mix = (a, b) => {
+    const d = local(a, from).lerp(local(b, to), u)
+    return pose.pelvis.clone().addScaledVector(across(pose.hips), d.x).addScaledVector(forward(pose.hips), d.y).setZ(pose.pelvis.z + d.z)
+  }
+  const numbers = (a, b) => {
+    const out = { ...b }
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+      if (typeof (a[key] ?? b[key]) === 'number') out[key] = lerp(a[key] ?? 0, b[key] ?? 0, u)
+    return out
+  }
+  // Bend each limb about its own joint again: a blended knee or elbow
+  // would shorten the limb halfway round.
+  const bend = (a, b, mid, length) => joint(a, b, mid.clone().sub(a.clone().lerp(b, 0.5)), length)
+  pose.neck = mix(from.neck, to.neck)
+  pose.glove = { ...numbers(from.glove, to.glove), angle: turned(from.glove.angle, to.glove.angle) }
+  pose.arms = to.arms.map((b, i) => {
+    const a = from.arms[i]
+    const arm = { ...numbers(a, b), shoulder: mix(a.shoulder, b.shoulder), hand: mix(a.hand, b.hand) }
+    const length = lerp(a.shoulder.distanceTo(a.elbow), b.shoulder.distanceTo(b.elbow), u)
+    arm.elbow = bend(arm.shoulder, arm.hand, mix(a.elbow, b.elbow), length)
+    return arm
+  })
+  pose.legs = to.legs.map((b, i) => {
+    const a = from.legs[i]
+    const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe), hip: mix(a.hip, b.hip) }
+    const step = i === to.gloveArm ? ease(k, 0, 0.55) : ease(k, 0.45, 1)
+    const gap = Math.hypot(a.ankle.x - b.ankle.x, a.ankle.y - b.ankle.y)
+    leg.ankle = a.ankle.clone().lerp(b.ankle, step)
+    const lift = Math.sin(Math.PI * step) * ease(gap, 0.03, 0.2)
+    leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
+    if (a.print && b.print) leg.print = a.print.clone().lerp(b.print, step)
+    leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
+    return leg
+  })
+  return pose
+}
+
 // Keep one event per throw, so that its footprints are planned once.
 const pickoffEvents = new WeakMap()
 function pickoffEvent(play, actor) {
@@ -320,6 +381,16 @@ export function playerPose(play, actor, t, contact, events, base) {
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
+  const change = missed.length ? afterMiss(event, events) : null
+  if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
+  const to = playPose(play, actor, t, contact, change.next, base)
+  if (t >= change.end) return to
+  const [a, b] = [event, change.next].map((e) => playPose(play, actor, change.start, contact, e, base).hips)
+  return handOver(playPose(play, actor, t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
+}
+
+// His body on one defensive play, or on none.
+function playPose(play, actor, t, contact, event, base) {
   const stepsAt = (time) => pickupSteps(
     event,
     time,
@@ -914,6 +985,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       phase: run.phase,
     }
   const feet = [-1, 1].map(run.foot)
+  // Where his back shoe stood as he took the throw he steps through.
+  const planted = split?.stepThrough && dt > 0 && dt < 0.2
+    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm)
+      .legs[throwingSide > 0 ? 1 : 0].print
+    : null
   // A stationary pivot can have the release over the bag or a full
   // stride ahead. Set both prints once in the outgoing direction.
   const pivotDepth = split?.pivot
@@ -1139,6 +1215,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       throwMove,
     )
     withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
+    // His back shoe stays where it was at the catch until it steps
+    // off. At full stretch the shifting hips would drag it along.
+    if (planted && !glove) {
+      const pinned = 1 - ease(dt, 0.08, 0.2)
+      ankle.x += (planted.x - ankle.x) * pinned
+      ankle.y += (planted.y - ankle.y) * pinned
+    }
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a
@@ -1488,7 +1571,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           const along = delta.dot(ahead)
           const perp = delta.clone().addScaledVector(ahead, -along).length()
           const radius = (glove ? (isShin ? 0.22 : 0.205) : isShin ? 0.19 : 0.185) * style.build
-          const lateralWeight = 1 - ease(perp, radius * 0.75, radius * 1.35)
+          // The farther behind the leg the hand is, the sooner it starts round.
+          const behind = Math.max(0, -along)
+          const lateralWeight = 1 - ease(perp, radius * 0.75, radius * 1.35 + 1.2 * behind)
           const margin = radius - along
           const push = (margin + Math.hypot(margin, 0.025)) * 0.5 * handClear * lateralWeight
           if (push > 0) {

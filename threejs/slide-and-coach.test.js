@@ -149,11 +149,15 @@ test('every exported slide is drawn low at its touch and names a runner on his w
         assert.ok(bags[slide.base], `a slide into base ${slide.base}`)
         assert.ok(slide.start < slide.end && Math.abs(slide.up - slide.end - 0.6) < 1e-3)
         if (slide.at == null) continue
-        touched++
         assert.ok(slide.start < slide.at && slide.at <= slide.end + 1e-3)
-        const { timing, events } = review(play)
-        const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
-        assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
+        // Up to speed only a step or so from the bag, he has no room to get
+        // down and is drawn on his feet (slideIn in field-slide.js).
+        if (poseAt(runner.track, slide.start).position.distanceTo(bags[slide.base]) >= 1.5) {
+          touched++
+          const { timing, events } = review(play)
+          const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
+          assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
+        }
         // The track has a sample every 0.1 s: he is at rest on the bag by the next one,
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue

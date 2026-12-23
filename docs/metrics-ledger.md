@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-22, doubling a runner off after a catch (#596, PR #620).** Runs per team-game 3.39 [3.40], K 19.1% [19.3%], BB 11.7% [11.9%], HR/PA 2.46% [2.31%], reached on BIP 26.7% [26.9%], GB hit .220 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as before. See §3.
 
+**2026-12-22, infielders under control (#308, PR #625).** Runs per team-game 3.26 [3.45], K 19.0% [19.1%], BB 11.8% [11.9%], HR/PA 2.33% [2.30%], reached on BIP 26.3% [26.2%], GB hit .213 [.211] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. Measured on main `234c3e31`, before #463; the two changes together have not been measured. See §3.
+
 **2026-12-22, [coming into second and third](calibration/2026-12-21-coming-into-a-base.md), #119, on main `c310e44a`.** Runs per team-game 3.34 → 3.29 [3.38 → 3.35], K 19.2% [19.4%], BB 11.8% [11.8%], HR/PA 2.38% [2.30%], reached on BIP 26.8% [27.0%]. No rules warnings. Both sets are below the B3.1 floor of 3.5, as on main. First to third on a single 28.1% → 24.1% [27.2% → 24.8%]. See §3 and §4.
 
 **2026-12-22, infielders keep after a ball (#158, PR #585).** Runs per team-game 3.34 [3.38], K 19.1% [19.2%], BB 11.7% [11.9%], HR/PA 2.41% [2.29%], reached on BIP 26.7% [26.9%], GB hit .222 [.217] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor. See §3.
@@ -334,6 +336,28 @@ After a catch, a fielder now plays on a runner who was off his base, and he runs
 | Pitches/game | 279 → 279 | 278 → 277 |
 
 More double plays should lower scoring a little. The small rise is well inside the difference between seed sets, so read it as no clear change. Runners doubled off on infield liners rose from 14% to 25% of those on base, against 16% in the major leagues (`doubled_off_probe`, 1,200 games). **Open:** runners get back too slowly or stand too far off; see the note.
+
+### 2026-12-22 (infielders under control, #308, PR #625)
+
+An infielder with time to spare slows into a grounder and steps into his throw ([note](calibration/2026-12-22-under-control.md)). Main `234c3e31` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.34 → 3.26 | 3.38 → 3.45 |
+| K% | 19.1 → 19.0 | 19.2 → 19.1 |
+| BB% | 11.7 → 11.8 | 11.9 → 11.9 |
+| HR/PA % | 2.41 → 2.33 | 2.29 → 2.30 |
+| Reached on BIP % | 26.7 → 26.3 | 26.9 → 26.2 |
+| GB hit rate | .222 → .213 | .217 → .211 |
+| GB with two or more outs | .070 → .072 | .069 → .066 |
+| LD hit rate | .602 → .607 | .618 → .599 |
+| FB hit rate | .062 → .064 | .066 → .066 |
+| PU hit rate | .003 → .002 | .001 → .000 |
+| PA/team-game | 37.7 → 37.7 | 37.8 → 38.1 |
+| Pitches/game | 279 → 278 | 278 → 279 |
+| Fouls/game | 29.1 → 29.0 | 28.7 → 28.9 |
+
+The ground-ball drop comes from the step toward the base, not the slowing (the note has both apart). Runs move in opposite directions in the two sets, so no change in scoring is shown.
 
 ### 2026-12-22 (coming into second and third, PR #463, #119)
 
