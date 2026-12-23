@@ -104,16 +104,18 @@ const tagAfter = (event) =>
   event?.throwAt == null && !event?.bag && event?.tagToward?.length() > 0.3 &&
     event.tags[0].at - event.at > 0.3 ? event.tags[0].at : null
 
-function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
+function headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
   function headingAt(at) {
     const route = course(actor.track, at, 0.45)
     if (!route) return initial
     const first = route.watched ? route.first : turn(initial, route.first, 1)
+    // He turns with his first step, but never before the ball is hit.
+    const from = route.start < contact ? route.start - 0.15 : Math.max(contact, route.start - 0.15)
     return lerp(
       initial,
       first + (cover ? cover.facing(at) : route.heading) - route.first,
-      ease(at, route.start - 0.15, route.start + 0.26),
+      ease(at, from, from + 0.41),
     )
   }
   // Choose a turn direction at the start of each transition. Choosing it
@@ -456,7 +458,7 @@ function keepSight(play, actor, contact, events) {
     return last
   }
   const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
-  watchBall(track, ready, sight, until, taking)
+  watchBall(track, ready, sight, until, taking, contact)
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
@@ -544,6 +546,10 @@ function throughCut(actor) {
   return continuations.get(actor)
 }
 
+// A fielder's first step lands this long after contact at the soonest, so that
+// his shoe does not leave the ground before the ball is hit (#164).
+const FIRST_STEP_S = 0.2
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -570,7 +576,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const hurry = role === 1 && event ? 1 - ease(event.at, 1.04, 1.37) : 0
   const recovery = offMound ? lerp(0.809, 0.846, ease(route.start, 0.715, 0.79)) : 0.846
   const resetAt = lerp(recovery, 0.726, hurry)
-  const first = offMound ? resetAt : route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
+  const soonest = role > 2 && route?.start >= contact ? contact + FIRST_STEP_S : -Infinity
+  const first = offMound ? resetAt : route ? Math.max(soonest, route.start + 0.088) : -0.79 - (actor.id % 7) * 0.037
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const returning = rhythm?.returning ?? 0
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
@@ -650,7 +657,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         setHold,
       )
     : actor.fielding
-    ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
+    ? headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact)
     : // Waiting between the bags, he turns his chest part of the way to the
       // ball: most for a ball level with his shoulder, and not at all for
       // one straight behind him, where a turn either way is as far.
