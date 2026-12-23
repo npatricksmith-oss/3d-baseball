@@ -706,8 +706,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // as the front foot comes down and the chest holds back until they have
   // started. He is side-on before his hands reach the top of the backswing.
   // His weight goes back first, so that the stride travels forward.
+  // With his back to the target he has more than half a turn to make, so he
+  // starts it sooner.
   const { sideOn, effort } = throwForm(play, event)
-  const windUp = sideOn * ease(release, -0.5, -0.25) * ease(dt, 0.02, 0.26) *
+  const round = sideOn ? Math.abs(turn(0, outgoing - incoming, 1) + throwingSide * 1.73) : 0
+  const windUp = sideOn * ease(release, -0.5 - 0.15 * ease(round, 3.2, 4.6), -0.25) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
