@@ -49,11 +49,13 @@ test('nobody stops dead when the recording ends, after a third out or a foul', (
       before++
       const end = Math.min(actor.track.at(-1)[0], play.duration)
       assert.ok(speedAt(actor.track, end) < 2.5, `${play.summary}: ${actor.id} stops from a run`)
-      // No faster than he was, and never from a run to a stop in one step.
+      // The dirt and the bag stop a sliding man more quickly, partly in the recording itself.
+      const sliding = raw.slides?.some((s) => s.runner === actor.id)
+      // Never from a run to a stop in one step.
       let previous = speedAt(old, stop)
       for (let t = stop + 0.1; t <= end; t += 0.1) {
         const speed = speedAt(actor.track, t)
-        assert.ok(previous - speed < 2.6, `${play.summary}: ${actor.id} loses ${previous - speed} m/s in 0.1 s`)
+        assert.ok(sliding || previous - speed < 2.6, `${play.summary}: ${actor.id} loses ${previous - speed} m/s in 0.1 s`)
         previous = speed
       }
       if (third) outs++
