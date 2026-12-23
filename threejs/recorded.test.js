@@ -207,7 +207,8 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         fitToBase(leg, park.base)
         const { ankle } = leg
         const prev = previous[i]
-        if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
+        // A swinging foot lifts at up to 7 mm a millisecond. A drop off the edge is 90 mm.
+        if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.008)
         if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && ankle.z === 0.182 && prev?.equals(ankle)) {
           hold[i]++
           longest = Math.max(longest, hold[i])

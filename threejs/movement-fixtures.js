@@ -57,8 +57,18 @@ export function turnaround(actor) {
   return far[0]
 }
 
+// When he comes to the bag: the nearest point of the first stretch of his
+// route that passes within 0.22 m of it. At full speed the recorded points
+// are 0.7 m apart, so the bag can lie between two of them.
 export function arrival(actor, bag) {
-  const knot = actor.track.find(([t, [x, y]]) => t > 1 && Math.hypot(x - bag.x, y - bag.y) < 0.22)
-  if (!knot) throw new Error('The route does not reach the expected base')
-  return knot[0]
+  const { track } = actor
+  for (let i = 1; i < track.length; i++) {
+    const [[t0, [x0, y0]], [t1, [x1, y1]]] = [track[i - 1], track[i]]
+    if (t1 <= 1) continue
+    const [dx, dy] = [x1 - x0, y1 - y0]
+    const length = dx * dx + dy * dy
+    const f = length ? Math.min(1, Math.max(0, ((bag.x - x0) * dx + (bag.y - y0) * dy) / length)) : 0
+    if (Math.hypot(x0 + f * dx - bag.x, y0 + f * dy - bag.y) < 0.22) return t0 + f * (t1 - t0)
+  }
+  throw new Error('The route does not reach the expected base')
 }

@@ -42,7 +42,7 @@ Fielding and throwing:
 - [ ] [#188](https://github.com/npatricksmith-oss/3d-baseball/issues/188) C2: Player development and aging (see also C1 crowds & C3 highlights) (`league`, `priority-C`, `sim`)
 - [x] A. Implement wind and weather conditions: effect on ball and players (rain = more fielding/running mistakes). Simulation, box scores, scoreboard weather and visible rain done. See physics-spec §3 and [HUD weather](docs/hud.md#weather).
 - [x] A. Implement rosters (player names, player numbers, player positions). *Numbers are on the backs of the uniforms.*
-- [~] [#185](https://github.com/npatricksmith-oss/3d-baseball/issues/185) B2: Lineups by pitcher hand (edit lineups in Three.js) (`league`, `priority-B`, `sim`)
+- [x] [#185](https://github.com/npatricksmith-oss/3d-baseball/issues/185) B2: Lineups by pitcher hand (edit lineups in Three.js) (`league`, `priority-B`, `sim`)
 - [ ] [#284](https://github.com/npatricksmith-oss/3d-baseball/issues/284) B3. Add a game settings screen with team selection. Include playback speed, the break… (`priority-B`, `threejs`)
 - [~] [#181](https://github.com/npatricksmith-oss/3d-baseball/issues/181) A6: Close force slides done; slides into tags still open (`priority-A`, `sim`)
 - [x] A. Implement stolen bases. *2026-12-17. Steals, caught stealing and throw overs run in the sim. See the [2026 OBR extracts](docs/research/obr-2026-steals-pickoffs-extracts.md).* → [`threejs` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Athreejs)

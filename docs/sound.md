@@ -54,7 +54,7 @@ The client reads every WAV file under the client's `Sounds` folder (client/Sound
 | `umpire/out.wav` | "Out!" / "He's out!" | every out at a base or a caught fly |
 | `umpire/safe.wav` | "Safe!" | a play on a runner who was not out |
 | `umpire/foul.wav` | "Foul ball!" | a foul ball, as it is called |
-| `fielder/i_got_it.wav` | "I got it! I got it!" / "Mine!" | the fielder taking a long fly or pop-up |
+| `fielder/i_got_it.wav` | "I got it! I got it!" / "Mine!" | the fielder taking a long fly or pop-up; in the Three.js viewer also the first baseman who waves the pitcher off and takes a grounder to the bag himself |
 | `fielder/take_it.wav` | "Take it!" / "You!" | the man he calls off |
 
 A phone recording works: speak each line two or three times, cut each take into its own file, and convert, e.g. `ffmpeg -i strike.m4a -ac 1 -ar 48000 umpire/strike.wav`.

@@ -1656,3 +1656,36 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
 #ratings .man small {
   white-space: nowrap;
 }
+#hub .lineup-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+#hub .lineup-place b {
+  width: 28px;
+}
+#hub .lineup-place select {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+#hub .lineup-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#hub .lineup-order li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+#hub .lineup-order div {
+  flex: 1;
+  min-width: 0;
+}
+#hub button:disabled {
+  opacity: 0.35;
+}

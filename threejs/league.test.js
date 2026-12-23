@@ -19,10 +19,14 @@ import {
   gameLabels,
   hallRows,
   leaderRows,
+  lineupDraft,
   matchesResult,
+  moveBatter,
   newsKindLabel,
   newsOptions,
   nextSortState,
+  POSITIONS,
+  placePlayer,
   playerCardData,
   recordRows,
   sortRows,
@@ -57,6 +61,28 @@ test('both orders contribute to batting lines without counting a player twice', 
     ['B', 0, 0, 0, 0, '—'],
     ['B', 2, 2, 1, 2, '1.000'],
   ])
+})
+
+test('editing a lineup keeps nine players in both orders and changes only what was asked', () => {
+  // Player 10 catches, 11 plays first base, and so on to 18, the designated hitter.
+  const nine = POSITIONS.map((position, i) => ({ id: 10 + i, position }))
+  const lineup = { vsRight: nine, vsLeft: nine.toReversed(), bench: [{ id: 30, position: null }] }
+  const draft = lineupDraft(lineup)
+  const ids = nine.map((p) => p.id)
+  assert.deepEqual(draft, { defense: ids, vsRight: ids, vsLeft: ids.toReversed() })
+
+  const swapped = placePlayer(draft, 0, 18)
+  assert.deepEqual(swapped.defense, [18, 11, 12, 13, 14, 15, 16, 17, 10])
+  assert.deepEqual([swapped.vsRight, swapped.vsLeft], [draft.vsRight, draft.vsLeft])
+
+  const fresh = placePlayer(draft, 0, 30)
+  for (const key of ['defense', 'vsRight', 'vsLeft'])
+    assert.deepEqual(fresh[key], draft[key].map((id) => id === 10 ? 30 : id))
+
+  const moved = moveBatter(draft, 'vsLeft', 1, -1)
+  assert.deepEqual(moved.vsLeft, [17, 18, 16, 15, 14, 13, 12, 11, 10])
+  assert.deepEqual([moved.vsRight, moved.defense], [draft.vsRight, draft.defense])
+  assert.deepEqual(moveBatter(moved, 'vsLeft', 0, 1), draft)
 })
 
 test('discovery retries only busy list requests, with a bounded delay', async (t) => {

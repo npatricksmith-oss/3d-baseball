@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, [runners round the bases at speed](calibration/2026-12-23-round-the-bases-at-speed.md) (#651, PR #668).** Runs per team-game 3.20 → 3.19 [3.43 → 3.38], K 19.3% [19.4%], BB 11.7% [11.9%], HR/PA 2.26% [2.32%], reached on BIP 26.3% [26.3%], GB hit .213 [.209] (MLB about .24). Doubles 1.41 → 1.54 a team-game [1.51 → 1.55] (MLB about 1.6). First to third on a single 28.8% → 24.8% [25.8% → 21.9%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, matching waiting players to open positions by fit (#675, PR #677).** Measured on `4a17dd2` (before #650 merged). Runs per team-game 3.20 → 3.19 [3.43 → 3.42], K 19.1% [19.3%], BB 11.7% → 11.6% [12.1%], HR/PA 2.29% [2.35%], reached on BIP 26.3% [26.6% → 26.4%], GB hit .215 [.210 → .207] (MLB about .24), substitutions/game 13.53 → 13.44 [13.41 → 13.33]. No rules warnings. Both sets stay below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners freeze on a liner, the first baseman plays back with second occupied](calibration/2026-12-23-liner-freeze.md) (#490, PR #650).** Runs per team-game 3.20 → 3.24 [3.43 → 3.32], K 19.2% [19.2%], BB 11.7% [12.0%], HR/PA 2.34% [2.35%], reached on BIP 26.3% [26.0%], GB hit .211 [.205] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -323,6 +325,31 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-23 (runners round the bases at speed, #651, PR #668)
+
+A runner bends out for his turn when he reads that the ball will be picked up beyond the infield, not only when it is already there. The batter-runner takes first at the speed of his path when he can still stop on his turn and get back ([note](calibration/2026-12-23-round-the-bases-at-speed.md)). Main `61d3a653` against this branch, 300 games per set.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.20 → 3.19 | 3.43 → 3.38 |
+| K% | 19.1 → 19.3 | 19.3 → 19.4 |
+| BB% | 11.7 → 11.7 | 12.1 → 11.9 |
+| HR/PA % | 2.29 → 2.26 | 2.35 → 2.32 |
+| Reached on BIP % | 26.3 → 26.3 | 26.6 → 26.3 |
+| GB hit rate | .215 → .213 | .210 → .209 |
+| LD hit rate | .606 → .611 | .605 → .603 |
+| FB hit rate | .067 → .069 | .070 → .068 |
+| PU hit rate | .003 → .003 | .000 → .000 |
+| PA/team-game | 37.8 → 37.6 | 37.8 → 37.6 |
+| Pitches/game | 279 → 278 | 278 → 277 |
+| SB / CS | 393 / 110 → 383 / 107 | 382 / 84 → 391 / 84 |
+| Rules warnings | 0 → 0 | 0 → 0 |
+| Doubles (`extra_base_rates`) | 843 → 924 | 907 → 930 |
+| First to third on a single | 266 of 924 → 215 of 868 | 237 of 920 → 195 of 892 |
+| Out on those plays | 27 → 28 | 33 → 22 |
+
+Cause: more batters reach second. The change in runs is inside the noise. **Open:** first to third falls about 4 points. The likely reason is that deep singles became doubles and left that count; the plays were not paired to prove it.
 
 ### 2026-12-23 (match waiting players to open positions by fit, #675, PR #677)
 
