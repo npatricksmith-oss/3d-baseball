@@ -658,6 +658,12 @@ and the step: the full size comes at 33 m/s (about 74 mph) off the hand, as
 from third to first or from the outfield to a base. The angles come from
 measured infielders. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
 
+An infielder who has the ball for longer does not wait square to the plate.
+He starts to turn about a quarter of a second after the pickup, brings both
+hands up to his chest, and shuffles at the target side-on until he plants his
+back foot and throws. He takes fewer, slower steps than he runs with. For an
+example, look at seed 32209, play 5 with the Fielder close-up.
+
 A throw on the run, an underhand flip, a turn on a base and a
 throw after a dive keep their own footwork. A fielder scooping a grounder
 on the move takes long planted strides through the ball and lifts each

@@ -283,8 +283,10 @@ const throwChest = [
 // going across the diamond or an outfielder going for a base uses all of
 // both, a short throw less. Not for a quick feed, an underhand flip, a pivot
 // on a bag or a throw from the ground.
+// How long after a pickup he starts to turn, if he has the time.
+const RISE = 0.26
 const throwForms = new WeakMap()
-const noForm = { sideOn: 0, effort: 0 }
+const noForm = { sideOn: 0, effort: 0, turnFrom: -0.5, turnTo: -0.25 }
 function throwForm(play, event) {
   if (event?.throwAt == null || !event.target || event.pickoff || event.bag || event.diving ||
       event.riseAt || event.touches?.length)
@@ -298,7 +300,13 @@ function throwForm(play, event) {
     const effort = ease(ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04, 22, 33)
     const sideOn = release.z < 1.25 ? 0 : ease(throwAt - event.at, 0.4, 0.58) *
       (1 - lerp(0.6, 0.3, effort) * ease(pace, 2, 5)) * lerp(0.5, 1, effort)
-    throwForms.set(event, { sideOn, effort })
+    // An infielder with the ball in hand early turns as he comes out of the
+    // pickup, not at the last moment, and shuffles at the target from there.
+    // Seconds before the release.
+    const early = (actor.id & 127) <= 6 && sideOn
+      ? clamp(throwAt - event.at - RISE, 0.5, 1.4) : 0.5
+    const turnTime = lerp(0.25, 0.46, ease(early, 0.5, 0.9))
+    throwForms.set(event, { sideOn, effort, turnFrom: -early, turnTo: turnTime - early })
   }
   return throwForms.get(event)
 }
@@ -681,8 +689,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // as the front foot comes down and the chest holds back until they have
   // started. He is side-on before his hands reach the top of the backswing.
   // His weight goes back first, so that the stride travels forward.
-  const { sideOn, effort } = throwForm(play, event)
-  const windUp = sideOn * ease(release, -0.5, -0.25) * ease(dt, 0.02, 0.26) *
+  const { sideOn, effort, turnFrom, turnTo } = throwForm(play, event)
+  const windUp = sideOn * ease(release, turnFrom, turnTo) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -1055,6 +1063,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       flip,
       sideOn,
       effort,
+      windUp,
       anchor,
       plantSide,
       phase: run.phase,
