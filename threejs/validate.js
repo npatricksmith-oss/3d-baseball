@@ -243,6 +243,14 @@ async function checkPlay(play, position, data, seenIndices, errors, warnings) {
     }
   }
 
+  if (play.ballSpin != null) {
+    const spin = play.ballSpin
+    if (!Array.isArray(spin) || spin.some((s, i) =>
+      !Array.isArray(s) || !Number.isFinite(s[0]) || !Number.isFinite(s[1]) ||
+      s[0] >= s[1] || (i > 0 && s[0] < spin[i - 1][1]) || !isFiniteVec3(s[2])
+    )) errors.push(`${display} has an invalid ball spin interval.`)
+  }
+
   if (!Array.isArray(play.actors) || play.actors.length === 0) {
     errors.push(`${display} has no players recorded.`)
   } else {
