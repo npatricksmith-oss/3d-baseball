@@ -271,17 +271,18 @@ The next pitch belongs to the seventh.
 `catcher.js` draws the catcher from his setup until the ball is thrown back
 or hit. All its numbers are in `CATCHER` at the top of that file.
 
-**Stance.** Three catchers in four receive with the glove-side knee on the
-dirt. The choice comes from the player's id, so he does the same thing in
-every game. The others sit in a low squat with their feet about 48 cm apart
-when nobody is on. With a man on base they come up into a ready crouch: hips
-about 9 cm (4 in) higher than the low squat, feet about 60 cm apart, and the
-throwing foot 12 cm behind the other. A knee catcher stays on the knee with
-men on. Two strikes brings every catcher up into the ready crouch.
+**Stance.** With nobody on and fewer than two strikes, three catchers in four
+receive with the glove-side knee on the dirt. The choice comes from the
+player's id, so he does the same thing in every game. The others sit in a low
+squat with their feet about 48 cm apart. A man on base or two strikes brings
+every catcher up into the ready crouch: hips about 9 cm (4 in) higher than the
+low squat, feet about 60 cm apart, and the throwing foot 12 cm behind the
+other.
 
-The knee follows [MLB.com, July 2025](https://www.mlb.com/news/explaining-the-one-knee-down-catching-stance),
-which counted 96% of pitches received on one knee in June 2025, and Nathan's
-decision of December 22, 2026 to keep it with men on.
+[MLB.com, July 2025](https://www.mlb.com/news/explaining-the-one-knee-down-catching-stance)
+counted 96% of pitches received on one knee in June 2025. Coming off the knee
+with men on is Nathan's decision of December 23, 2026 (#639). It replaces his
+decision of the day before.
 
 While the pitcher gets ready he re-sets his feet: two to five short steps
 of 3 to 7 cm, one foot at a time. Each pitch has its own steps, and the same
@@ -302,6 +303,16 @@ ball exactly. His body leans in until the ball is a bent arm's length away,
 so the elbow is never straight on a pitch he catches. The fingers point up
 on high pitches and lie across his body, thumb underneath, on low ones.
 
+**Very low balls.** He turns the mitt over, palm up with the fingers down,
+only when nobody could call the pitch a strike: it missed the zone by more
+than 10 cm (4 in), low or low and to the side, and reaches the mitt under
+34 cm (13½ in) off the dirt. That is about one received pitch in six. A ball
+on his glove side is met with the fingers out and the thumb on top. The hand
+rolls over like a handshake with the elbow coming in behind it, so the wrist
+never bends more than 40 degrees sideways. He doesn't frame these
+([Wahl](https://wellcoachedbaseball.com/catching/2017/8/19/receiving),
+[Hucks](https://thediamondprospects.com/cc-huckscs2/); #637, #638).
+
 | What he does | When |
 | --- | --- |
 | Sways over planted feet, up to 17 cm (7 in) | The ball crosses the front of the plate over it, or up to 10 cm (4 in) off the side |
@@ -310,10 +321,20 @@ on high pitches and lie across his body, thumb underneath, on low ones.
 | Frames in full | It crosses from 2 cm (1 in) inside the edge of the zone to 10 cm (4 in) outside |
 | Frames less, fading to nothing | Out to 9 cm (3½ in) inside or 16 cm (6 in) outside |
 
-**Framing.** The mitt starts a little outside or below the ball and carries
-it at most 4.5 cm (1.8 in) toward the zone in 0.08 s. The pocket turns in up
-to 10 degrees at the corners. At the knees the wrist hinges up by up to
-22 degrees. A high pitch comes down by a third as much and never drifts up.
+**Framing.** On the sides the mitt starts a little outside the ball and
+carries it at most 4.5 cm (1.8 in) toward the zone in 0.08 s. The pocket turns
+in up to 10 degrees at the corners. A high pitch comes down by a third as much
+and never drifts up.
+
+A low pitch gets more, so it can be seen from the **Broadcast** camera (#640).
+The mitt is 10 cm (4 in) under the ball 0.15 s before the catch. It comes up
+through the ball without stopping and lifts it up to 10 cm (4 in) in 0.14 s,
+but never more than 3 cm above the bottom of the zone. The wrist hinges up by
+up to 22 degrees. Real catchers get the glove low first and push up through
+the ball ([NBC Sports Chicago](https://www.nbcsportschicago.com/mlb/chicago-cubs/film-study-framing-raised-contreras-into-gold-glove-contention/161142/),
+[FanGraphs](https://blogs.fangraphs.com/william-contreras-defense-has-done-a-complete-180/)).
+No source gave a distance, so the 10 cm was judged by eye.
+
 Then the mitt, head and shoulders hold still for 0.33 s. After that he
 straightens up and brings the ball to his chest and his bare hand to it. That
 takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many recordings of a
