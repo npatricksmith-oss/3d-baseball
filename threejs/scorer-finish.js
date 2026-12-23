@@ -1,0 +1,150 @@
+import { Vector3 as V } from 'three'
+import { breakLength } from './inning.js'
+import { dugoutSpecs } from './dugouts.js'
+import { angle, clamp, forward } from './motion.js'
+import { review } from './review.js'
+import { poseAt } from './tracks.js'
+import { umpireSignals, umpireSpot } from './umpires.js'
+
+// The recording stops a runner dead on home plate. In the viewer he runs
+// through it, slows to a walk and goes to his own dugout: the home club
+// toward first base, the visitors in a long arc behind the plate umpire
+// toward third (Nathan, #641). Only the viewer's copy changes.
+export const SCORER_WALK_MPS = 1.65
+export const SCORER_ROOM_M = 0.9
+const BRAKE = 4 // m/s2, as client/ brakes a scorer past home
+const SPEED_UP = 1.5
+const DT = 0.05
+// How far he keeps straight on before he turns, and the tightest curve he
+// walks, in metres. The first pair that keeps him clear of everyone wins.
+const STRAIGHT = [[2.5, 3.5, 4.5, 6, 7.5], [0.5, 1.5, 2.5, 3.5, 4.5, 6]]
+const RADIUS = [3, 4, 2]
+// After the last pitch there is no next batter to wait for.
+const LAST_WAIT_S = 2.4
+const AT_HOME = 0.05
+
+const reachedHome = ({ track }) => {
+  const [x, y] = track.at(-1)[1]
+  return Math.hypot(x, y) < 0.3 && track.some(([, [a, b]]) => Math.hypot(a, b) > 10)
+}
+
+// A tag on him, or a forced touch of the plate, as he gets there.
+const metAtHome = (play, { id }, at) => play.catches?.some((c) =>
+  c.tags?.some((tag) => tag.runner === id && tag.at > at - 1) ||
+  [c, ...(c.touches ?? [])].some((e) => e.base === 4 && Math.abs(e.at - at) < 1))
+
+export function scorers(play) {
+  const { before, after } = play.pitch ?? {}
+  if (!before || !after) return []
+  const home = play.actors.filter((a) => !a.fielding && a.track.length > 1 &&
+    !after.bases.includes(a.id) && reachedHome(a))
+  const side = before.top ? 0 : 1
+  const runs = after.score[side] - before.score[side]
+  // Everyone who got there scored, unless there are fewer runs than men.
+  return home.length <= runs ? home : home.filter((a) => !metAtHome(play, a, arrival(a.track)[0]))
+}
+
+const arrival = (track) => {
+  let i = track.length - 1
+  while (i && Math.hypot(...track[i - 1][1].slice(0, 2)) < AT_HOME) i--
+  return track[i]
+}
+
+// Where the recording lets go of him: his last knot before the plate at a
+// walk or faster. A tag that comes later holds him on the plate until then.
+function letGo(play, { id, track }) {
+  const tagged = Math.max(-Infinity, ...(play.catches ?? []).flatMap((c) => c.tags ?? [])
+    .filter((tag) => tag.runner === id).map((tag) => tag.at))
+  const there = track.indexOf(arrival(track))
+  const yaw = track[there][2]
+  if (tagged > track[there][0] - 0.3) {
+    const at = Math.max(tagged, track[there][0]) + 0.3
+    return { keep: track.filter(([t]) => t < at), at, from: new V(), heading: angle(new V(1, -1, 0)), speed: 0, yaw }
+  }
+  for (let i = there - 1; i > 0; i--) {
+    const [t, a] = track[i]
+    const [t0, b] = track[i - 1]
+    const speed = Math.hypot(a[0] - b[0], a[1] - b[1]) / (t - t0)
+    if (t <= t0 || speed < SCORER_WALK_MPS) continue
+    const from = new V(a[0], a[1], 0)
+    return { keep: track.slice(0, i + 1), at: t, from, heading: angle(from.clone().negate()), speed, yaw }
+  }
+  return null
+}
+
+function route({ from, heading, speed, at, yaw }, to, straight, radius, end) {
+  const p = from.clone()
+  const knots = []
+  let way = heading
+  let gone = -from.length()
+  for (let t = at + DT; t <= end + 1e-9; t += DT) {
+    const left = p.distanceTo(to)
+    if (left < 0.05) break
+    const pace = speed > SCORER_WALK_MPS
+      ? Math.max(SCORER_WALK_MPS, speed - BRAKE * DT)
+      : Math.min(SCORER_WALK_MPS, speed + SPEED_UP * DT)
+    speed = Math.min(pace, Math.sqrt(2 * SPEED_UP * left))
+    if (gone >= straight) {
+      const aim = angle(to.clone().sub(p)) - way
+      const most = Math.min(speed / radius, BRAKE / speed) * DT
+      way += clamp(Math.atan2(Math.sin(aim), Math.cos(aim)), -most, most)
+    }
+    const step = Math.min(left, speed * DT)
+    p.addScaledVector(forward(way), step)
+    gone += step
+    knots.push([t, p.toArray(), yaw])
+  }
+  return knots
+}
+
+export function finishScorers(play, park, nextPlay) {
+  const men = scorers(play)
+    .map((actor) => ({ actor, start: letGo(play, actor) }))
+    .filter((m) => m.start)
+    .sort((a, b) => a.start.at - b.start.at)
+  if (!men.length) return play
+  const base = park?.base ?? 27.432
+  const specs = dugoutSpecs(park)
+  const { events } = review(play)
+  const signals = umpireSignals(play, events, base)
+  // He is still walking while the viewer waits for the next batter.
+  const end = play.duration + (nextPlay ? breakLength([play, nextPlay], 0) : LAST_WAIT_S)
+  const moved = new Map()
+  const umpire = new Map()
+  const umpireAt = (t) => {
+    if (!umpire.has(t)) umpire.set(t, umpireSpot(0, play, t, events, signals, base).position)
+    return umpire.get(t)
+  }
+  for (const { actor, start } of men) {
+    const team = (actor.id >> 8) & 1
+    const dugout = specs[team]
+    if (!dugout) continue
+    const to = dugout.threshold.clone().setZ(0)
+    let best = null
+    search: for (const radius of RADIUS) for (const straight of STRAIGHT[team]) {
+      const knots = route(start, to, straight, radius, end)
+      let room = Infinity
+      for (const [t, xyz] of knots) {
+        const p = new V(...xyz)
+        // The plate itself is the simulator's business.
+        if (p.length() < 1) continue
+        room = Math.min(room, p.distanceTo(umpireAt(t)))
+        for (const other of play.actors) {
+          if (other.id === actor.id) continue
+          room = Math.min(room, p.distanceTo(poseAt(moved.get(other.id)?.track ?? other.track, t).position))
+        }
+      }
+      if (!best || room > best.room) best = { knots, room }
+      if (room >= SCORER_ROOM_M) break search
+    }
+    // `recorded` keeps the cameras and the score box on the simulator's route.
+    moved.set(actor.id, { ...actor, recorded: actor.track, scoredAt: start.at,
+      track: [...start.keep, ...best.knots] })
+  }
+  return { ...play, actors: play.actors.map((a) => moved.get(a.id) ?? a) }
+}
+
+// How long the picture must run for the men still on their way.
+export function scorersDone(play) {
+  return Math.max(0, ...play.actors.filter((a) => a.scoredAt != null).map((a) => a.track.at(-1)[0]))
+}

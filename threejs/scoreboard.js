@@ -207,8 +207,10 @@ export function runnerDots(play, t = 0, done = false, baseDist = 27.432) {
 
   for (const actor of actors) {
     if (actor.fielding || !actor.track?.length) continue
+    // A man who has scored stays at the plate here while he walks off (scorer-finish.js).
+    const track = actor.recorded ?? actor.track
     const startedOnBase = onBase.has(actor.id)
-    const { position } = poseAt(actor.track, t)
+    const { position } = poseAt(track, t)
     const distFromHome = Math.hypot(position.x, position.y)
     // Hide the batter at home plate until they leave the box.
     if (!startedOnBase && distFromHome < 2.2) continue
@@ -216,10 +218,10 @@ export function runnerDots(play, t = 0, done = false, baseDist = 27.432) {
     const pt = worldToDiamond(position.x, position.y, baseDist)
     let status = 'active'
     if (!isFoul && !afterSet.has(actor.id)) {
-      const scored = comingHome(actor.track, t, baseDist)
+      const scored = comingHome(track, t, baseDist)
       if (scored && distFromHome < 3.5 && position.y < baseDist * 0.5) {
         status = 'scored'
-      } else if (t >= (actor.track.at(-1)[0] ?? 0) - 0.15) {
+      } else if (t >= (track.at(-1)[0] ?? 0) - 0.15) {
         status = 'out'
       }
     }

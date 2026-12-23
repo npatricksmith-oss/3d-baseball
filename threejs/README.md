@@ -498,6 +498,14 @@ resumes the original rhythm. If the scoreboard credits an advance and the
 recorded route never reaches the destination, the viewer eases the last
 nine metres of the approach onto the bag. **Lead runner** follows that same
 route, including its look ahead through the turn. The replay data stays unchanged.
+
+The recording stops a man who scores on home plate. `scorer-finish.js` carries
+the viewer's copy on: he runs through the plate, brakes to a walk and goes to
+his own dugout. The home club turns toward first base. The visitors walk in a
+long arc behind the plate umpire toward third. The route keeps clear of the
+umpire, the catcher and the other runners, and goes on through the pause before
+the next batter. A tag at the plate comes first. The cameras, the calls and the
+score box still use the recorded route.
 If only the bevel of a cleat would catch the wall, the runner plants it
 farther onto the rounded shoulder. A shoe swinging back across the bag
 from outside still lifts to clear it, even when the toe points down.
