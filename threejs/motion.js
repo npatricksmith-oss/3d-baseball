@@ -61,31 +61,119 @@ export function joint(a, b, pole, length) {
 // around that knot. At a stop the last heading survives even when two
 // adjacent positions coincide. The immutable track is the only cache key.
 const courses = new WeakMap()
+// Fielders who turn with an eye on the ball, by track (watchBall).
+const watched = new WeakMap()
 
 export function course(track, t, turnWindow = 0.2) {
   if (!courses.has(track)) {
     const keys = []
-    for (let i = 1; i < track.length; i++) {
-      const [start, a] = track[i - 1]
-      const [end, b] = track[i]
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1]
-      if (end <= start || Math.hypot(dx, dy) < 0.12 * (end - start)) continue
-      // An initial read step can be a centimetre out and back.
-      // Follow the recorded positions, but choose the running direction
-      // from the first stride. The tiny reversal can add an entire spin.
-      if (!keys.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
-      const prev = keys.at(-1)?.heading ?? Math.atan2(dy, -dx)
-      const heading = turn(prev, Math.atan2(dy, -dx), 1)
+    for (const { start, heading: way } of travel(track)) {
+      const prev = keys.at(-1)?.heading ?? way
+      const heading = turn(prev, way, 1)
       if (!keys.length || Math.abs(heading - prev) > 0.0001)
         keys.push({ start, heading, change: heading - prev })
     }
-    const first = keys.length ? courseAngle(keys, keys[0].start + 0.179, 0.2) : 0
-    courses.set(track, { keys, first })
+    courses.set(track, withFirst(keys))
   }
-  const { keys, first } = courses.get(track)
+  const { keys, first } = watched.get(track) ?? courses.get(track)
   if (!keys.length) return null
-  return { heading: courseAngle(keys, t, turnWindow), start: keys[0].start, first }
+  return {
+    heading: courseAngle(keys, t, turnWindow), start: keys[0].start, first, watched: watched.has(track),
+  }
+}
+
+// The way a fielder faces to take the ball at `at`. Without a plan, or for
+// a second play, he turns the nearest way from his heading a little before.
+export function receiving(track, at, incoming, heading) {
+  return watched.get(track)?.receive(at, incoming) ?? turn(heading, incoming, 1)
+}
+
+const withFirst = (keys) =>
+  ({ keys, first: keys.length ? courseAngle(keys, keys[0].start + 0.179, 0.2) : 0 })
+
+// The direction and speed of each recorded step that covers ground.
+function travel(track) {
+  const steps = []
+  for (let i = 1; i < track.length; i++) {
+    const [start, a] = track[i - 1]
+    const [end, b] = track[i]
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1]
+    const speed = Math.hypot(dx, dy) / (end - start)
+    if (end <= start || speed < 0.12) continue
+    // An initial read step can be a centimetre out and back.
+    // Follow the recorded positions, but choose the running direction
+    // from the first stride. The tiny reversal can add an entire spin.
+    if (!steps.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
+    steps.push({ start, end, speed, heading: Math.atan2(dy, -dx) })
+  }
+  return steps
+}
+
+// Slower than this (m/s) for at least this long (s), a fielder is
+// shuffling or stepping back under the ball, not running somewhere.
+const DRIFT = { speed: 1.5, time: 0.6 }
+
+// Turn a fielder no farther round than the play needs. Taking the nearest
+// way at every bend adds up: out for a pop fly, a step back and a step in
+// took him right round with his back to the ball. `facing` is his ready
+// stance, `sight(t)` the direction to the ball, `until` when the ball is
+// taken and `taking` the way he faces if he is the one who takes it, and
+// when he starts to turn there. Steps after that do not count: his chest
+// no longer follows them.
+export function watchBall(track, facing, sight, until, taking) {
+  if (watched.has(track)) return
+  const steps = travel(track)
+  // Keep the break from the ready stance. After it, a man who only
+  // drifts faces the ball and moves his feet under himself.
+  for (let i = 1; i < steps.length; i++) {
+    if (steps[i].speed >= DRIFT.speed) continue
+    let j = i
+    while (steps[j + 1]?.speed < DRIFT.speed && steps[j + 1].start - steps[j].end < 0.5) j++
+    if (steps[j].end - steps[i].start >= DRIFT.time)
+      for (let k = i; k <= j; k++) if (steps[k].start < until) steps[k].heading = sight(steps[k].start)
+    i = j
+  }
+  const settling = (step) => taking && step.start >= taking.from && step.start < until
+  const choices = steps.filter((step) => !settling(step))
+  if (taking) {
+    const i = choices.findIndex((step) => step.start >= until)
+    choices.splice(i < 0 ? choices.length : i, 0, taking)
+  }
+  // Choose all the turns together, weighing how far round he goes in the
+  // whole play against how long each turn is. A few of the best sets of
+  // turns so far are enough to carry from one step to the next.
+  let plans = [{ heading: facing, turned: 0, lo: facing, hi: facing, cost: 0 }]
+  for (const { heading } of choices) {
+    const next = []
+    for (const from of plans) {
+      const near = turn(from.heading, heading, 1)
+      const change = near - from.heading
+      // The other way round, unless that is all but a full circle.
+      const ways = Math.abs(change) > 0.8 ? [near, near - Math.sign(change) * 2 * Math.PI] : [near]
+      for (const way of ways) {
+        const turned = from.turned + (way - from.heading) ** 2
+        const lo = Math.min(from.lo, way)
+        const hi = Math.max(from.hi, way)
+        next.push({ heading: way, turned, lo, hi, cost: turned + (hi - lo) ** 2, from })
+      }
+    }
+    plans = next.sort((a, b) => a.cost - b.cost).slice(0, 16)
+  }
+  const chosen = new Map()
+  for (let i = choices.length - 1, plan = plans[0]; i >= 0; i--, plan = plan.from)
+    chosen.set(choices[i], plan.heading)
+  const keys = []
+  for (const step of steps) {
+    const prev = keys.at(-1)?.heading ?? facing
+    const heading = chosen.get(step) ?? turn(prev, step.heading, 1)
+    keys.push({ start: step.start, heading, change: heading - prev })
+  }
+  watched.set(track, {
+    ...withFirst(keys.filter((key, i) => !i || Math.abs(key.change) > 0.0001)),
+    // The way he faces to take the ball, on the same turn as the route.
+    receive: (at, incoming) => (taking && at === until ? turn(chosen.get(taking), incoming, 1) : null),
+  })
 }
 
 function courseAngle(keys, t, turnWindow) {

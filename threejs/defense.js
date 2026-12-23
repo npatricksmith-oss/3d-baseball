@@ -15,7 +15,9 @@ import {
   lerp,
   path,
   point,
+  receiving,
   turn,
+  watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
 import { gait, matchFieldSteps, runningArm, runningTorso, WATCH_SINK } from './gait.js'
@@ -107,7 +109,7 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
   function headingAt(at) {
     const route = course(actor.track, at, 0.45)
     if (!route) return initial
-    const first = turn(initial, route.first, 1)
+    const first = route.watched ? route.first : turn(initial, route.first, 1)
     return lerp(
       initial,
       first + (cover ? cover.facing(at) : route.heading) - route.first,
@@ -119,7 +121,7 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
   let heading = headingAt(t)
   if (event && square) {
     const end = event.throwAt ?? event.riseAt ?? event.at
-    const receive = turn(headingAt(squareFrom(event) + 0.35), incoming, 1)
+    const receive = receiving(actor.track, event.at, incoming, headingAt(squareFrom(event) + 0.35))
     const aim = turn(receive, outgoing, 1)
     const reset = headingAt(end + 0.41)
     const returnTo = turn(aim, reset, 1) + heading - reset
@@ -435,6 +437,28 @@ const plate = -Math.PI / 2
 const pickoffAim = (target, throwingSide) => turn(plate - 0.5 * throwingSide, angle(target), 1)
 const pickoffHeading = (aim, throwAt, t) => lerp(plate, aim, ease(t, 0, throwAt - 0.2))
 
+// Until he takes the ball, or the last man in the play does, a fielder
+// stepping about under it faces it. Straight over his head it gives no
+// direction, so he keeps the last one.
+const sights = new WeakSet()
+function keepSight(play, actor, contact, events) {
+  const { track } = actor
+  if (sights.has(track)) return
+  sights.add(track)
+  const plays = Array.isArray(events) ? events : events ? [events] : []
+  const own = plays.find((e) => e.actor === actor)
+  const until = (own ?? plays.at(-1))?.at ?? play.duration ?? Infinity
+  const ready = angle(new V(...track[0][1]).negate())
+  let last = ready
+  const sight = (t) => {
+    const to = ballAt(play.ball, Math.max(t, contact)).sub(poseAt(track, t).position)
+    if (Math.hypot(to.x, to.y) > 1.5) last = angle(to)
+    return last
+  }
+  const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
+  watchBall(track, ready, sight, until, taking)
+}
+
 export function playerPose(play, actor, t, contact, events, base) {
   // A missed dive joins the player's own catches in the order they happen.
   const missed = missedDives(play).filter((e) => e.actor === actor)
@@ -445,6 +469,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
+  if (actor.fielding && (actor.id & 127) > 2) keepSight(play, actor, contact, events)
   const change = missed.length ? afterMiss(event, events) : null
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
   const to = playPose(play, actor, t, contact, change.next, base)
@@ -534,7 +559,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const route = actor.fielding ? course(actor.track, 0) : null
   const origin = actor.fielding ? new V(...actor.track[0][1]) : null
   const start = origin && angle(origin.clone().negate())
-  const opening = route ? turn(start, route.first, 1) - start : 0
+  const opening = route ? (route.watched ? route.first : turn(start, route.first, 1)) - start : 0
   const throwingSide =
     actor.throwingSide ??
     (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : (event?.throwingSide ?? 1))
