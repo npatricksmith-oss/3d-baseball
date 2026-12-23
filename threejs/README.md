@@ -97,6 +97,14 @@ has loaded.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
+- **Fielder** (or the **C** key) turns a close-up of one fielder on and off, to check how he
+  moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
+  the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
+  until he is up. The list beside the button stays with one position instead. The camera keeps
+  one direction while he moves, so any turn you see is his own. Drag the picture to turn around
+  him, scroll to zoom and double-click to go back to the first angle. A flagged play keeps the
+  close-up and the chosen position, but not the angle you dragged to; the picture shows that.
+  Choosing from the Camera menu turns the close-up off.
 
 The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn

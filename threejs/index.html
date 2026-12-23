@@ -40,6 +40,19 @@
         </optgroup>
         <option value="birds-eye">Birds-eye view</option>
       </select>
+      <button id="fielder-toggle" type="button" aria-pressed="false" title="Zoom in on a fielder (C). Drag the picture to turn around him, scroll to zoom, double-click to reset">Fielder</button>
+      <select id="fielder-pick" aria-label="Which fielder" title="Drag the picture to turn around him, scroll to zoom, double-click to reset" hidden>
+        <option value="fielder">Follow the play</option>
+        <option value="fielder-1">Pitcher</option>
+        <option value="fielder-2">Catcher</option>
+        <option value="fielder-3">First baseman</option>
+        <option value="fielder-4">Second baseman</option>
+        <option value="fielder-5">Third baseman</option>
+        <option value="fielder-6">Shortstop</option>
+        <option value="fielder-7">Left fielder</option>
+        <option value="fielder-8">Center fielder</option>
+        <option value="fielder-9">Right fielder</option>
+      </select>
       <select id="lighting" aria-label="Time of day" title="Switch between daylight and stadium lights">
         <option value="day">Day</option>
         <option value="night">Night</option>

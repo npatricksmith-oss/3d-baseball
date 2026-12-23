@@ -2,7 +2,7 @@ import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
-import { spaceToggles, zoneToggles } from './keys.js'
+import { closeupToggles, spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -15,6 +15,7 @@ import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
 import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
+import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
 import { createViewer } from './scene.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
@@ -31,6 +32,8 @@ const list = byId('plays'),
 const speed = byId('speed'),
   view = byId('view'),
   zoneToggle = byId('zone-toggle'),
+  fielderToggle = byId('fielder-toggle'),
+  fielderPick = byId('fielder-pick'),
   clock = byId('clock')
 const status = byId('replay-alert'),
   alertTitle = byId('replay-alert-title'),
@@ -149,6 +152,29 @@ async function loadReplay() {
   return result
 }
 
+// Drag to turn around the fielder, scroll to zoom and double-click to start over.
+function orbitControls(canvas, on, change) {
+  canvas.addEventListener('pointerdown', (event) => {
+    if (on() && event.isPrimary && event.button === 0) canvas.setPointerCapture(event.pointerId)
+  })
+  canvas.addEventListener('pointermove', (event) => {
+    if (!on() || !canvas.hasPointerCapture(event.pointerId)) return
+    change({ across: -event.movementX * 0.008, up: event.movementY * 0.006 })
+  })
+  canvas.addEventListener('wheel', (event) => {
+    if (!on()) return
+    event.preventDefault()
+    change({ closer: Math.exp(-wheelPixels(event) * 0.0015) })
+  }, { passive: false })
+  canvas.addEventListener('dblclick', () => on() && change(null))
+}
+
+// A mouse wheel can report lines instead of pixels.
+function wheelPixels(event) {
+  const pixels = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY
+  return Math.max(-300, Math.min(300, pixels))
+}
+
 async function start(initial = null) {
   showLoading('Loading replay…')
   const [loaded, athlete] = await Promise.all([
@@ -180,6 +206,17 @@ async function start(initial = null) {
   function setZone(on) {
     zoneOn = on
     zoneToggle.setAttribute('aria-pressed', String(zoneOn))
+    schedule()
+  }
+  // The fielder close-up takes over from the Camera menu while it is on.
+  let fielderOn = false
+  let orbit = START_ORBIT
+  const camera = () => (fielderOn ? fielderPick.value : view.value)
+  function setFielder(on) {
+    fielderOn = on
+    fielderToggle.setAttribute('aria-pressed', String(on))
+    fielderPick.hidden = !on
+    document.querySelector('canvas').classList.toggle('orbits', on)
     schedule()
   }
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames, clubColors
@@ -518,11 +555,11 @@ async function start(initial = null) {
     }
     if (live?.timeCalled) openManager()
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
-    render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
+    render(play, t, camera(), info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange,
+      sideChange, orbit,
     })
     if (running) schedule()
   }
@@ -542,7 +579,13 @@ async function start(initial = null) {
   }
   time.onpointerdown = () => run(false)
   time.oninput = () => seek(time.valueAsNumber)
-  view.onchange = schedule
+  view.onchange = () => setFielder(false)
+  fielderToggle.onclick = () => setFielder(!fielderOn)
+  fielderPick.onchange = schedule
+  orbitControls(document.querySelector('canvas'), () => fielderOn, (change) => {
+    orbit = change ? orbitBy(orbit, change) : START_ORBIT
+    schedule()
+  })
   zoneToggle.onclick = () => setZone(!zoneOn)
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
@@ -608,6 +651,11 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
+    if (event.target.tagName !== 'SELECT' && closeupToggles(event)) {
+      if (!event.repeat) setFielder(!fielderOn)
+      event.preventDefault()
+      return
+    }
     if (zoneToggles(event)) {
       if (!event.repeat) setZone(!zoneOn)
       event.preventDefault()
@@ -643,7 +691,10 @@ async function start(initial = null) {
     list.selectedIndex = link.play
     select()
     const targetView = link.camera && resolveView(link.camera)
-    if (targetView && [...view.options].some((o) => o.value === targetView && !o.disabled))
+    const closeup = !!targetView && FIELDER_VIEW.test(targetView)
+    if (targetView) setFielder(closeup)
+    if (closeup) fielderPick.value = targetView
+    else if (targetView && [...view.options].some((o) => o.value === targetView && !o.disabled))
       view.value = targetView
     if (link.t != null) seek(link.t)
     return true
@@ -652,11 +703,11 @@ async function start(initial = null) {
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
     updateBoards(Math.min(t, play.duration))
-    render(play, t, view.value, info, false, 0, uniforms, weather, zoneOn && !card.visible, {
+    render(play, t, camera(), info, false, 0, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange,
+      sideChange, orbit,
     })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
@@ -672,7 +723,7 @@ async function start(initial = null) {
       play: list.selectedIndex,
       label: list.selectedOptions[0]?.textContent || '',
       t,
-      camera: view.value,
+      camera: camera(),
       speed: speed.value,
       league: gameCodes
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
