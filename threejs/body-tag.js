@@ -199,8 +199,10 @@ export function tagGlove({ toward, lift, path, shown, lower }, t, pose, root) {
   const point = points[i].clone().lerp(points[i + 1], step - i)
   // Once it is up it stays with his shoulder.
   if (lift < Infinity) point.lerp(showing(pose).sub(root), ease(step, last - SETTLE_S / STEP, last))
+  const up = raised(t, lift)
   return {
-    point, ...hold(facing(toward, pose, raised(t, lift))),
+    // He steps back from a long tag as he lifts the glove.
+    point, ...hold(facing(toward, pose, up)), out: 1 - up,
     weight: 1 - ease(t, shown, shown + lower),
   }
 }

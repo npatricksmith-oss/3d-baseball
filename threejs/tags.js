@@ -97,7 +97,7 @@ function sweep(play, event, t, pose, base, contact, events) {
       point.add(held.point)
       laid = { arm: held.arm, fingers: 0 }
     }
-    reach(pose, actor, point, weight, { plant, offset })
+    reach(pose, actor, point, weight, { plant, offset, step: weight * (held?.out ?? 1) })
     if (laid) layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
@@ -225,7 +225,7 @@ function reach(pose, actor, point, weight, tag) {
   // arm is straight. The glove and shoulder approach their targets together.
   const lean = (tag ? point : arm.hand).clone().sub(arm.shoulder)
   lean.setLength(Math.max(0, lean.length() - 2 * length) * weight)
-  if (tag) tagStance(pose, tag, weight, lean, stature)
+  if (tag) tagStance(pose, tag, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
   const other = pose.arms[1 - pose.gloveArm]
@@ -237,9 +237,12 @@ function reach(pose, actor, point, weight, tag) {
 
 // Bend from the waist, keeping the spine the same length. Carry the
 // remaining reach through both hips and refit the knees over the prints.
-function tagStance(pose, { plant, offset }, weight, lean, stature) {
+function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const stride = ease(offset.length() / stature, 1, 1.45)
   if (!stride && !lean.lengthSq()) return
+  // Sink into a long stride so the back leg does not have to stretch.
+  const step = ease(out, 0, 0.94)
+  lean.z -= 0.14 * stature * stride * step
   const spine = pose.neck.clone().sub(pose.pelvis)
   const bend = lean.clone().clampLength(0, 0.32 * stature)
   const tilted = spine.clone().add(bend).setLength(spine.length())
@@ -253,7 +256,6 @@ function tagStance(pose, { plant, offset }, weight, lean, stature) {
     const heading = angle(offset)
     const side = pose.gloveArm ? 1 : -1
     const landing = point(plant, heading, side * 0.22, offset.length() - 0.6, 0.092)
-    const step = ease(weight, 0, 0.94)
     leg.print.lerp(landing, stride * step)
     leg.print.z += 0.12 * stride * Math.sin(Math.PI * step)
     leg.toe = turn(leg.toe, heading, stride * step)

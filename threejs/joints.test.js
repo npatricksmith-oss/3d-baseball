@@ -153,7 +153,8 @@ test('a long tag reaches the runner without stretching the torso', () => {
           const lead = bone(pose.gloveArm ? 'foot_r' : 'foot_l')
           assert.ok(lead.z < 0.15)
           assert.ok(lead.sub(bone('pelvis')).setZ(0).dot(ball.clone().sub(pose.pelvis)) > 0)
-          assert.ok(ball.clone().setZ(0).distanceTo(target) < 0.24)
+          // The pocket is a mitt and half a body from his centre (body-tag.js).
+          assert.ok(ball.clone().setZ(0).distanceTo(target) < 0.45)
         }
       }
       checked++
