@@ -170,7 +170,9 @@ fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
     // Fourth inning, loaded, one out. A carry to first is an option, which would
     // remove the force at every other base, so the holder must compare the sure
     // lead forces and throw home first for the 3-2-3 / lead-force double play.
-    let (out, choices, _) = replay(include_str!("fixtures/a4/23-109.json"));
+    // (Struck 1.1 times as hard since 2026-12-23: he plays behind the runner with second
+    // occupied, and fields the slower chopper too late for a sure force at home.)
+    let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/23-109.json"), 1.1));
     let first = &choices[0];
     assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
     assert!(first.options.iter().any(|o| o.base == 1 && o.kind == "carry" && o.force), "carry first was compared: {first:#?}");
@@ -209,9 +211,7 @@ fn seed_13_play_140_takes_a_sure_lead_force_instead_of_automatic_first() {
     // third: the runner from third now reaches home 0.21 s later, and the force at home, the
     // go-ahead run, is the best lead force (his read p 0.98, 0.248 s in hand). With the old
     // leads it was second, 0.58 s in hand, and home was a coin flip.)
-    // With 1B now holding even when loaded the original chopper skips by him.
-    // Turn it 4° toward first to give him the same choice of forces.
-    let (_, choices, _) = replay(&turned(include_str!("fixtures/a4/13-140.json"), 4.0, None));
+    let (_, choices, _) = replay(include_str!("fixtures/a4/13-140.json"));
     let first = &choices[0];
     assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
     let chosen = &first.options[first.selected_option.unwrap()];
@@ -259,11 +259,13 @@ fn seed_17_play_203_does_not_run_at_third_for_a_runner_who_is_not_moving_toward_
 
 /// Agent-models §5.7, from the owner's saved play (seed 65147 play 10): a ball on the ground
 /// went through the right side, the centre and right fielders each read it as the other's and
-/// both stayed. Level grounders at that ball's speed, from the middle to the first-base line:
+/// both stayed. Level grounders at about that ball's speed, from the middle to the first-base line:
 /// every one that no infielder gets is cut off by an outfielder in front of the warning track.
 #[test]
 fn an_outfielder_takes_every_grounder_through_the_right_side() {
-    let struck = steered(include_str!("fixtures/a4/65147-10.json"), 0.0);
+    // 1.1 times as hard since 2026-12-23: with first and second occupied the first baseman plays
+    // back, and he and the second baseman reach every one at the ball's own speed.
+    let struck = harder(&steered(include_str!("fixtures/a4/65147-10.json"), 0.0), 1.1);
     let contact = serde_json::from_str::<Value>(&struck).unwrap()["t_contact"]
         .as_f64()
         .unwrap();
@@ -1247,12 +1249,9 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
     // the liner or the third baseman is already the relay man at the pickup, so it no longer
     // has the premise and is left out; the other two plays keep it.)
-    relay_keeps_the_job("seed 23 play 94", include_str!("fixtures/a4/23-94.json"));
-    // At holding depth on 115/32, 1B himself takes the relay. Keep the
-    // scoring threat on second and free first to restore the middle relay.
-    let mut v: Value = serde_json::from_str(include_str!("fixtures/a4/115-32.json")).unwrap();
-    v["bases"][0] = Value::Null;
-    relay_keeps_the_job("seed 115 play 32", &v.to_string());
+    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json"))] {
+        relay_keeps_the_job(label, text);
+    }
 }
 
 /// The relay man home at the outfielder's pickup keeps the job until the throw, and nobody
