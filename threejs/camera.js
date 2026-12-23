@@ -36,8 +36,14 @@ export function resolveView(name) {
   return FIELDER_VIEW.test(name) ? name : LEGACY_VIEWS[name] ?? null
 }
 
+// A man who has scored leaves the shot at the plate: follow him only as far
+// as the simulator recorded him, not on his way to the dugout.
+function runnerTrack(play, { id, track, recorded }, base) {
+  return approachTrack({ id, track: recorded ?? track }, base, play.pitch)
+}
+
 function actorRoot(play, actor, t, base) {
-  return poseAt(actor.fielding ? actor.track : approachTrack(actor, base, play.pitch), t).position
+  return poseAt(actor.fielding ? actor.track : runnerTrack(play, actor, base), t).position
 }
 
 function leadRunner(play) {
@@ -348,7 +354,7 @@ function actionElsewhereWeight(play, t, focus, events, base) {
   const focusDist = Math.hypot(focus.x, focus.y)
   for (const actor of play.actors) {
     if (actor.fielding) continue
-    const track = approachTrack(actor, base, play.pitch)
+    const track = runnerTrack(play, actor, base)
     const pos = poseAt(track, t).position
     const prev = poseAt(track, t - 0.25).position
     const next = poseAt(track, t + 0.35).position
@@ -444,11 +450,11 @@ function runnerAtBag(play, event) {
   if (!bag || !play?.actors?.length) return false
   for (const r of play.actors) {
     if (r.fielding) continue
-    const p = poseAt(r.track, event.at).position.setZ(0)
+    const p = poseAt(r.recorded ?? r.track, event.at).position.setZ(0)
     const toBag = bag.clone().setZ(0).sub(p)
     const d = toBag.length()
     if (d <= 3.0) return true
-    const p0 = poseAt(r.track, event.at - 0.25).position.setZ(0)
+    const p0 = poseAt(r.recorded ?? r.track, event.at - 0.25).position.setZ(0)
     const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
     if (d <= 18 && closing >= 2.0) return true
   }

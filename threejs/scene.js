@@ -371,11 +371,16 @@ function createScene(renderer, canvas, data, athlete) {
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
-        else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
+        else if (batting && actor === hitter) {
+          const clock = actor.scoredAt == null ? hitterTime : t
+          pose = swingPose(play, actor, clock, batting, data.park.base)
+        }
         else if (actor === fielding?.actor) pose = fielding.pose
         else {
           const role = actor.fielding ? actor.id & 127 : 0
-          const clock = role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
+          // A man who has scored walks on while the others wait for the next pitch.
+          const clock = actor.scoredAt != null ? t
+            : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
           pose = playerPose(play, actor, clock, contact, sequence, data.park.base)
         }
         drawActor(actor, pose)
