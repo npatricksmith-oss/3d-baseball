@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #682 · In live practice games, the ball and players keep moving for the full three seconds after a foul.
+- 2026-12-23 · #679 · Players ease to a stop after third outs and foul balls, and a foul ball keeps going for about three seconds.
+- 2026-12-23 · #678 · The Broadcast camera now turns far enough to follow foul balls toward the seats.
 - 2026-12-23 · #650 · Runners on first and third freeze on line drives an infielder might catch, and the first baseman plays behind the runner when second base is occupied too.
 - 2026-12-23 · #670 · On a tag, the fielder's glove now stops on the runner, stays on him for a moment and is then lifted to show the umpire the ball.
 - 2026-12-23 · #671 · The Broadcast camera now stays on one side of second base through a throw to the bag instead of jumping across the infield.
