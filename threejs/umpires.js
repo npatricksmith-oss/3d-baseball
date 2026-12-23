@@ -5,6 +5,7 @@ import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { ballAt, poseAt } from './tracks.js'
 import { umpireBreakAt } from './umpire-break.js'
+import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 
 // Four-umpire crew in Three.js (player-visuals.md §12, #260, #465).
 // All positions, movement and signals are pure functions of the play record
@@ -771,142 +772,175 @@ export function activeCall(signals, t) {
   return latest
 }
 
-// Compute an umpire's pre-pitch position and smooth play-development movement.
-export function umpireSpot(role, play, t, events = [], signals = [], base = 27.432) {
+// A spot beside first or third: `out` metres past the bag toward the
+// outfield (toward home when negative), `fair` metres into fair ground.
+function beside(bag, out, fair) {
+  const side = Math.sign(bag.x)
+  return new V(bag.x + (side * (out - fair)) / Math.SQRT2, bag.y + (out + fair) / Math.SQRT2, 0)
+}
+
+const CALL_M = 4.6 // fifteen feet
+
+// Where the first-base umpire likes to be for a throw: square to its path,
+// fifteen feet from the bag and in fair ground, or foul when a fielder
+// needs that ground (Baseball Canada, two-umpire manual, 2M-2 and 2M-3).
+function firstBaseSpots(bag, thrower) {
+  const spots = []
+  if (thrower) {
+    const path = bag.clone().sub(thrower).setZ(0).normalize()
+    const square = new V(-path.y, path.x, 0)
+    if (square.y < 0) square.negate()
+    const out = (square.x + square.y) / Math.SQRT2
+    const fair = (square.y - square.x) / Math.SQRT2
+    const lean = clamp(Math.atan2(fair, out), 0.25, 2.2)
+    for (const turn of [0, 0.3, -0.3, 0.6, -0.6, 0.9]) {
+      const a = lean + turn
+      if (a > 0.2 && a < 2.4) spots.push(beside(bag, CALL_M * Math.cos(a), CALL_M * Math.sin(a)))
+    }
+  }
+  // Inside the diamond, off the runner's turn, or back in foul ground.
+  spots.push(beside(bag, -3, 4), beside(bag, 1.5, 5.5), beside(bag, 5, 2.5), beside(bag, 3.5, -2.6), beside(bag, 6, -2))
+  return spots
+}
+
+// The third-base umpire moves toward the coach's box on a steal or an
+// infield grounder (OHSAA four-umpire mechanics, U3), which squares him to a
+// slide from second. Then inside the diamond, then up the line in foul ground.
+function thirdBaseSpots(bag, play) {
+  const inside = [beside(bag, -3.4, 3), beside(bag, -4.5, 3.5)]
+  const upLine = [beside(bag, 3.5, -2), beside(bag, 5, -1.5), beside(bag, 5.5, -3)]
+  return play
+    ? [beside(bag, -3.8, -1.2), ...inside, ...upLine]
+    : [...upLine, ...inside]
+}
+
+// The second-base umpire stays on his own side of the bag, as far off it.
+function secondBaseSpots(bag, start) {
+  const deep = start.y > bag.y
+  const side = Math.sign(start.x) || 1
+  const spots = []
+  for (const r of [CALL_M, 6, 7.4])
+    for (const a of [0.55, 0.9, -0.55, 0.2, -0.9])
+      spots.push(new V(bag.x + side * r * Math.sin(a), bag.y + (deep ? 1 : -1) * r * Math.cos(a), 0))
+  return spots
+}
+
+// Where an umpire starts, where he would like to be, and by when.
+function umpirePlan(role, play, events, signals, base) {
   const bags = baseBags(base)
-  const d = base / Math.SQRT2
-  const before = play?.pitch?.before?.bases ?? [null, null, null]
-  const has1 = before[0] != null
-  const has2 = before[1] != null
   const contact = contactTime(play)
   const mySignal = signals.find((s) => s.umpire === role) ?? null
+  const start = umpireStart(role, play, base)
+  const isInPlay = play?.pitch ? play.pitch.call === 'InPlay' : contact != null
+  const lineCall = mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')
+  const baseCall = mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') ? mySignal.base : null
+  const begin = contact != null ? contact + 0.15 : 0.1
+  let from = begin
+  let by = from + 1
+  let spots = [start]
 
-  // Pre-pitch starting positions (4-umpire mechanics, player-visuals.md §12).
-  let start
+  if (role === 0) {
+    if (baseCall === 4) {
+      // Clear into the 3B-line extended wedge for a clean angle at home plate.
+      spots = [new V(-1.65, -1.7, 0)]
+      by = Math.max(begin + 0.5, mySignal.at - 0.22)
+      from = Math.max(contact ?? 0.1, by - 1.1)
+    } else if (lineCall) {
+      const side = Math.sign(mySignal.point.x) || 1
+      spots = [new V(side * 1.1, -0.95, 0)]
+      by = Math.max(begin + 0.45, mySignal.at - 0.12)
+      from = Math.max(contact ?? 0.1, by - 0.85)
+    } else if (isInPlay) {
+      // Step out from behind the catcher toward the 3B side to track the ball.
+      spots = [new V(-1.05, -1.45, 0)]
+      from = (contact ?? 0.2) + 0.2
+      by = from + 0.9
+    }
+    // Or farther off the plate, never on the far side: scoring runners run through there.
+    if (spots[0] !== start) spots.push(new V(-2.6, -2.6, 0), new V(-3.4, -1.7, 0), new V(-1.6, -3.6, 0))
+    // He starts right behind the catcher and hitter, and leaves them the
+    // plate. The ball comes to them, so he is not asked to dodge it.
+    const needs = (who, t) => {
+      if (!who || who === play.ball) return 0
+      const near = who.id === play.batter || (who.fielding && (who.id & 127) === 2)
+      return near && t < (contact ?? 0) + 1 ? 0 : PLATE_ROOM_M
+    }
+    return { start, spots, from, by, contact, needs }
+  }
+
+  // The throw or the man that brings a play to his base. A ball picked up
+  // or hit there is only a play at second, where he may be in its way.
+  const bag = bags[role]
+  const arrives = events.findIndex((e, i) =>
+    !e.receive && (i > 0 || role === 2) && (e.base === role || dist2D(e.point, bag) < 3.5))
+  if (lineCall && role !== 2) {
+    // Step squarely onto the foul line to judge fair or foul.
+    spots = [beside(bag, 3.46, 0), beside(bag, 5, 0), beside(bag, 5, -1.5), start]
+    by = Math.max(begin + 0.4, mySignal.at - 0.12)
+  } else if (baseCall === role || arrives >= 0) {
+    const thrower = arrives > 0 ? events[arrives - 1].point : null
+    spots = role === 1 ? firstBaseSpots(bag, thrower)
+      : role === 2 ? secondBaseSpots(bag, start)
+        : thirdBaseSpots(bag, true)
+    by = Math.max(begin + 0.55, (baseCall === role ? mySignal.at : events[arrives]?.at ?? begin + 1.3) - 0.2)
+    from = Math.max(contact ?? 0.05, by - 1.3)
+  } else if (role === 2) {
+    if (mySignal?.kind === 'out') {
+      // Drift toward an outfield fly catch while staying well clear of the fielder.
+      const toCatch = mySignal.point.clone().sub(start).setZ(0)
+      const len = toCatch.length()
+      if (len > 7) spots = [start.clone().addScaledVector(toCatch.normalize(), Math.min(4.2, len - 6)), start]
+      by = Math.max(begin + 0.6, mySignal.at - 0.2)
+      from = Math.max(contact ?? 0.2, by - 1.2)
+    }
+  } else if (isInPlay) {
+    // Watch the runners touch his bag from out of their way.
+    spots = role === 1 ? firstBaseSpots(bag, null) : thirdBaseSpots(bag, false)
+    from = (contact ?? 0.2) + 0.25
+    by = from + 1.4
+  }
+  return { start, spots, from, by, contact }
+}
+
+// Pre-pitch starting positions (4-umpire mechanics, player-visuals.md §12).
+function umpireStart(role, play, base) {
+  const d = base / Math.SQRT2
   if (role === 0) {
     const catcher = play?.actors?.find((a) => a.fielding && (a.id & 127) === 2)
     const batter = play?.actors?.find((a) => !a.fielding && a.id === play?.batter)
     const cPos = catcher?.track?.[0]?.[1] ?? [0, -1.2, 0]
     const bX = batter?.track?.[0]?.[1]?.[0] ?? -0.8
     const slot = bX > 0.05 ? 0.25 : bX < -0.05 ? -0.25 : 0
-    start = new V(cPos[0] + slot, cPos[1] - 1.15, 0)
-  } else if (role === 1) {
-    const along = 3.5 / Math.SQRT2
-    const foul = 0.8 / Math.SQRT2
-    start = new V(d + along + foul, d + along - foul, 0)
-  } else if (role === 2) {
-    // Standard 4-umpire mechanics: deep behind 2B with bases empty, inside the
-    // infield grass working area (~3.5 m inside the baseline, ~10 m from 2B)
-    // with runners on 1st or 2nd, staying clear of leads and the CF pitch lens.
-    if (has1) start = new V(4.8, 29.0, 0)
-    else if (has2) start = new V(-4.8, 29.0, 0)
-    else start = new V(-2.5, 2 * d + 5.5, 0)
-  } else {
-    const along = 3.5 / Math.SQRT2
-    const foul = 0.8 / Math.SQRT2
-    start = new V(-(d + along + foul), d + along - foul, 0)
+    return new V(cPos[0] + slot, cPos[1] - 1.15, 0)
   }
+  if (role !== 2) return beside(new V(role === 1 ? d : -d, d, 0), 3.5, -0.8)
+  // Standard 4-umpire mechanics: deep behind 2B with bases empty, inside the
+  // infield grass working area (~3.5 m inside the baseline, ~10 m from 2B)
+  // with runners on 1st or 2nd, staying clear of leads and the CF pitch lens.
+  const [on1, on2] = play?.pitch?.before?.bases ?? []
+  if (on1 != null) return new V(4.8, 29.0, 0)
+  if (on2 != null) return new V(-4.8, 29.0, 0)
+  return new V(-2.5, 2 * d + 5.5, 0)
+}
 
-  // Movement target once the play develops.
-  let target = start.clone()
-  let moveStart = contact != null ? contact + 0.15 : 0.1
-  let moveEnd = moveStart + 1.0
-  const isInPlay = play?.pitch ? play.pitch.call === 'InPlay' : contact != null
+const routes = new WeakMap()
+const NONE = []
 
-  if (role === 0) {
-    if (mySignal && (mySignal.kind === 'safe' || mySignal.kind === 'out') && mySignal.base === 4) {
-      // Clear into the 3B-line extended wedge for a clean angle at home plate.
-      target = new V(-1.65, -1.7, 0)
-      moveEnd = Math.max(moveStart + 0.5, mySignal.at - 0.22)
-      moveStart = Math.max(contact ?? 0.1, moveEnd - 1.1)
-    } else if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
-      const side = Math.sign(mySignal.point.x) || 1
-      target = new V(side * 1.1, -0.95, 0)
-      moveEnd = Math.max(moveStart + 0.45, mySignal.at - 0.12)
-      moveStart = Math.max(contact ?? 0.1, moveEnd - 0.85)
-    } else if (isInPlay) {
-      // Step out from behind the catcher toward the 3B side to track the ball.
-      target = new V(-1.05, -1.45, 0)
-      moveStart = (contact ?? 0.2) + 0.2
-      moveEnd = moveStart + 0.9
-    }
-  } else if (role === 1) {
-    const throwTo1 = events.some((e, i) => !e.receive && i > 0 && (e.base === 1 || dist2D(e.point, bags[1]) < 3.5))
-    if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
-      // Step squarely onto the RF foul line to judge fair/foul.
-      target = new V(d + 2.45, d + 2.45, 0)
-      moveEnd = Math.max(moveStart + 0.4, mySignal.at - 0.12)
-      moveStart = Math.max(contact ?? 0.05, moveEnd - 0.75)
-    } else if ((mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 1) || throwTo1) {
-      // Move into the classic 90° infield call angle inside fair territory.
-      target = new V(d - 1.35, d + 2.65, 0)
-      const arriveBy = mySignal ? mySignal.at - 0.18 : (events.find((e, i) => i > 0 && dist2D(e.point, bags[1]) < 3.5)?.at ?? moveStart + 1.2) - 0.15
-      moveEnd = Math.max(moveStart + 0.55, arriveBy)
-      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.15)
-    } else if (isInPlay) {
-      // Pivot into fair ground to watch the batter touch first base.
-      target = new V(d + 1.1, d + 2.1, 0)
-      moveStart = (contact ?? 0.2) + 0.25
-      moveEnd = moveStart + 1.05
-    }
-  } else if (role === 2) {
-    const playAt2 =
-      (mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 2) ||
-      events.some((e) => !e.receive && (e.base === 2 || dist2D(e.point, bags[2]) < 3.5))
-    if (playAt2) {
-      // Settle ~4.2 m in front of second base in the working area before the call.
-      const side = start.x >= 0 ? 2.2 : -2.2
-      target = new V(side, 2 * d - 3.8, 0)
-      const callAt = mySignal?.at ?? events.find((e) => !e.receive && dist2D(e.point, bags[2]) < 3.5)?.at ?? moveStart + 1.3
-      moveEnd = Math.max(moveStart + 0.6, callAt - 0.2)
-      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.3)
-    } else if (mySignal && mySignal.kind === 'out') {
-      // Drift toward an outfield fly catch while staying well clear of the fielder.
-      const toCatch = mySignal.point.clone().sub(start).setZ(0)
-      const len = toCatch.length()
-      if (len > 7) target = start.clone().addScaledVector(toCatch.normalize(), Math.min(4.2, len - 6))
-      moveEnd = Math.max(moveStart + 0.6, mySignal.at - 0.2)
-      moveStart = Math.max(contact ?? 0.2, moveEnd - 1.2)
-    }
-  } else if (role === 3) {
-    const playAt3 =
-      (mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 3) ||
-      events.some((e, i) => !e.receive && i > 0 && (e.base === 3 || dist2D(e.point, bags[3]) < 3.5))
-    if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
-      target = new V(-(d + 2.45), d + 2.45, 0)
-      moveEnd = Math.max(moveStart + 0.4, mySignal.at - 0.12)
-      moveStart = Math.max(contact ?? 0.05, moveEnd - 0.75)
-    } else if (playAt3) {
-      target = new V(-d + 1.7, d + 2.5, 0)
-      const callAt = mySignal?.at ?? events.find((e, i) => i > 0 && dist2D(e.point, bags[3]) < 3.5)?.at ?? moveStart + 1.3
-      moveEnd = Math.max(moveStart + 0.55, callAt - 0.2)
-      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.15)
-    } else if (isInPlay) {
-      target = new V(-d - 1.4, d + 2.0, 0)
-      moveStart = (contact ?? 0.2) + 0.25
-      moveEnd = moveStart + 1.05
-    }
+// An umpire's pre-pitch position and his route once the play develops.
+export function umpireSpot(role, play, t, events = NONE, signals = NONE, base = 27.432) {
+  let byRole = play && routes.get(play)
+  if (play && !byRole) routes.set(play, (byRole = []))
+  let route = byRole?.[role]
+  if (!route || route.events !== events || route.signals !== signals || route.base !== base) {
+    const plan = umpirePlan(role, play, events, signals, base)
+    const waits = role === 0 && plan.spots[0] === plan.start
+    const legs = play && !waits ? planUmpire(play, plan, baseBags(base), base) : []
+    route = { events, signals, base, start: plan.start, legs }
+    if (byRole) byRole[role] = route
   }
-
-  const delta = target.clone().sub(start)
-  const totalDist = delta.length()
-  if (totalDist < 0.05 || t <= moveStart) {
-    return { position: start, velocity: new V(), distance: 0, moving: false, target }
-  }
-  const span = Math.max(0.2, moveEnd - moveStart)
-  const s = clamp((t - moveStart) / span, 0, 1)
-  // Smoothstep position and exact derivative for velocity.
-  const u = s * s * (3 - 2 * s)
-  const duDt = (6 * s * (1 - s)) / span
-  const position = start.clone().addScaledVector(delta, u)
-  const velocity = delta.clone().multiplyScalar(duDt)
-  return {
-    position,
-    velocity,
-    distance: totalDist * u,
-    moving: velocity.length() > 0.12,
-    target,
-  }
+  const { start, legs } = route
+  const { position, velocity, distance } = alongRoute(start, legs, t)
+  return { position, velocity, distance, moving: velocity.length() > 0.12, target: legs.at(-1)?.to ?? start }
 }
 
 // Compute a full anatomical pose for one of the four umpires at replay time `t`.

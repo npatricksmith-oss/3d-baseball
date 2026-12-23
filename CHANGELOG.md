@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #666 · GitHub now reports the simulation tests on every pull request, so that main can require them before a merge.
+- 2026-12-23 · #669 · Umpires now keep clear of the fielders, runners, coaches and throws while they move to make their calls.
 - 2026-12-23 · #665 · Infielders with time to spare now turn side-on right after the pickup and shuffle toward the target before they throw, instead of standing square to the plate and whirling round.
 - 2026-12-23 · #667 · Runners who score now keep moving past home plate and head for their own dugout.
 - 2026-12-23 · #664 · Fielders no longer turn a full circle under a fly ball; they turn to the ball once and keep facing it.

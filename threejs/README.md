@@ -760,9 +760,20 @@ wears a wire face mask and twin black ball bags at his hips.
 
 As the pitch is thrown, all four drop into a hands-on-knees set stance (lower
 behind the plate). Once the ball is hit or a play develops on the bases, they
-step smoothly to a clean angle—clearing behind home on plays at the plate,
-stepping inside fair territory on throws to first, settling in front of second
-and third—turn to watch the ball, and face the play they call.
+go to a clean angle, turn to watch the ball, and face the play they call.
+
+They stay out of the way of the play (`umpire-paths.js`, #662). Each has a list
+of places he likes, best first: about fifteen feet from the bag and square to
+the throw at first, toward the coach's box at third, in front of second or
+behind it, on the side he started. He takes the first one he can reach before
+the call that keeps him 1.5 m from every player and coach and 1 m from a low
+ball for the whole play. If none does, he steps aside on the way. The plate
+umpire keeps 1 m from everyone but the catcher and hitter. The places follow
+Baseball Canada's
+[two-umpire manual](https://www.baseball.ca/files/Two%20umpire%20position%20manual.pdf)
+(first base) and the OHSAA's
+[four-umpire mechanics](https://ohsaaweb.blob.core.windows.net/files/Officiating/dod/Baseball/4Man-BBMechanics.pdf)
+(third base). The room he leaves and his top speed (6 m/s) are estimates.
 
 Signals come directly from the recorded play and stay seek-safe in either
 direction: **strike** (called or swinging, with a punch-up on strike three;
@@ -903,6 +914,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   hits and caught flies), exact-instant safe calls at home plate, zero missed
   or extra fielding outs across real simulated games, and lower-body anatomical
   joint limits across standing, set crouch, movement and all five signal poses.
+- `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
+  clear of players, coaches and throws, stand still near the bag for their calls,
+  and never move faster than 6 m/s.
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.
