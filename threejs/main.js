@@ -679,29 +679,32 @@ async function start(initial = null) {
       const from = list.selectedIndex
       // The pitch that an order took back. The next one replaces it.
       const replaced = game.takenBack ? data.plays.at(-1) : null
-      let halfStarts, watched
+      let halfStarts, relieved, watched
       do {
         if (!await addPitch(game)) return
-        halfStarts = isSideChange(...data.plays.slice(-2))
-        watched = everyPitch() || worthWatching(data.plays.at(-1))
-      } while (!halfStarts && !watched && !manager.stops())
+        const [before, after] = data.plays.slice(-2)
+        halfStarts = isSideChange(before, after)
+        // A new pitcher comes in. If the pitch taken back had him too, he has come in already.
+        relieved = isPitchingChange(before, after) &&
+          !(replaced && data.plays.length - 1 === from && !isPitchingChange(replaced, after))
+        watched = everyPitch() || worthWatching(after)
+      } while (!halfStarts && !relieved && !watched && !manager.stops())
       gameGrew()
       // He looks at another pitch by now.
       if (list.selectedIndex !== from) return
       const newest = data.plays.length - 1
-      if (!halfStarts && !watched) return stopAtNewest()
-      // The order that took the pitch back brought in a new pitcher: go back to see him come in.
-      const [before, after] = data.plays.slice(-2)
-      const relieved = replaced && isPitchingChange(replaced, after) && isPitchingChange(before, after)
-      if (relieved && from === newest) {
+      if (!halfStarts && !relieved && !watched) return stopAtNewest()
+      // Go back to the pitch before the new pitcher to see him come in. After an order that took a
+      // pitch back, that one has been seen, so only its end is shown.
+      if (relieved && (replaced || from !== newest - 1)) {
         const on = running
         list.selectedIndex = newest - 1
         select()
-        elapsed = t = play.duration
+        if (from === newest) elapsed = t = play.duration
         if (on) run(true)
         return
       }
-      sideChange = from === newest - 1 ? breakPlan(play, after, data.park) : null
+      sideChange = from === newest - 1 ? breakPlan(play, data.plays[newest], data.park) : null
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
@@ -713,7 +716,7 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-      if (!replaced || relieved) elapsed = t = play.duration
+      if (!replaced) elapsed = t = play.duration
       last = performance.now()
       schedule()
     })
