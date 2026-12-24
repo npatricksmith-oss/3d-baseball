@@ -122,7 +122,7 @@ League games don't show ratings.
 
 League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
 `~/.local/state/3d-baseball/threejs-leagues/`. Archived pages and standalone
-Vite builds have no league access. Setting the rotation is still open work.
+Vite builds have no league access.
 
 ### Play several days at once
 
@@ -150,7 +150,7 @@ calendar when their round is known.
 ### Alerts
 
 The Hub shows a short list when there is something to know about My club: a trade that your front
-office made in the last seven days (a trade sets your lineups back to automatic), the trade
+office made in the last seven days (a trade sets your lineups and pitching staff back to automatic), the trade
 deadline when it is seven days away or less, and your place in the playoffs.
 
 ### Copy a league
@@ -174,6 +174,39 @@ The last game's box score and replay keep the lineup that played.
   before it drops changes that you did not save.
 - A trade by your club, or a new season, sets the automatic lineup again. You cannot edit after the
   season is complete.
+- **Use automatic choices** lets the computer set your lineups, rotation and bullpen roles again.
+
+### Set your pitching staff
+
+**Pitching** shows your five starters in turn, your relievers and their roles, how tired each man is
+and his season so far. The highlighted starter pitches your next game. A starter who pitched in the
+last three days is skipped, and the next rested man starts.
+
+Press **Edit pitching staff**, make your changes and press **Save pitching staff**. Changes count from
+the next league game.
+
+- **Rotation:** pick each of the five starters in order. The man you pick and the man he replaces
+  trade jobs, so a reliever can become a starter and the starter a reliever.
+- **Closer:** pick one man. He finishes close games that you lead.
+- **Other relievers:** choose **Setup** (close games from the seventh inning), **Middle** (other innings
+  from the sixth) or **Long** (several innings when a starter leaves early). The computer's manager
+  still decides when to change pitchers. If nobody with the right role is rested, another man pitches.
+
+### Call up and send down players
+
+**Roster** lists your 26 active players and your farm club, with this season's numbers at the level
+where each man is now. Choose a farm player to call up and an active player to send down, read the
+line above the button, and press **Make the move**. The move counts from the next league day.
+
+- When both are hitters, or both are pitchers, the new man takes the other man's job: his place in the
+  field and in both batting orders, his turn in the rotation or his bullpen role. The rest of your
+  orders stay as you set them.
+- You can call up a pitcher for a hitter, or the other way round. You must keep 11 to 15 of each on the
+  active roster and at least eight of each on the farm. The computer fills a starting place that
+  the move leaves open, so look at your lineups and pitching staff afterwards.
+- A player you send down must stay on the farm for ten league days. You cannot undo a move sooner.
+- A young player's first three-year contract starts with his first big-league game day.
+- The replay of the last game keeps the players and the roles that played it.
 
 ### Manage a practice game
 
