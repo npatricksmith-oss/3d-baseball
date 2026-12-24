@@ -36,8 +36,9 @@
 //! players it starts with.
 //!
 //! **Not here yet** (later parts of B2 and later steps): transactions, load records, belief
-//! tables and the `cache_*` tables (nothing of them exists); the test that kills the process in a
-//! write (a write that fails is tested). A game that a person manages is in [`crate::live_game`].
+//! tables and the `cache_*` tables (nothing of them exists). A game that a person manages is in
+//! [`crate::live_game`], the way back in [`crate::restore`], and the test that kills the process
+//! in a write in `tests/crash.rs`.
 
 use crate::attr::Attr;
 use crate::bootstrap::Person;
@@ -296,6 +297,8 @@ pub struct Save {
     conn: Connection,
     /// The digest chain at the last committed day (zeros before the first).
     chain: [u8; 32],
+    /// Why the last restore point could not be written ([`crate::restore`]).
+    pub(crate) restore_fault: Option<String>,
 }
 
 /// What `verify` found (§9.10 item 2).
@@ -1113,7 +1116,11 @@ impl Save {
             write_chronicle(&tx, league, h)?;
         }
         tx.commit()?;
-        Ok(Save { conn, chain })
+        Ok(Save {
+            conn,
+            chain,
+            restore_fault: None,
+        })
     }
 
     /// Give a history to a league that was made without one.
@@ -1551,7 +1558,11 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
-        let mut save = Save { conn, chain };
+        let mut save = Save {
+            conn,
+            chain,
+            restore_fault: None,
+        };
         if read_only {
             crate::statstore::attach_read_only(&save.conn, &mut league)?;
             if version == 1 {
@@ -1635,6 +1646,8 @@ impl Save {
         live: Option<(&LiveGame, &str)>,
         day: impl FnOnce(&mut League) -> Result<bool, DayError>,
     ) -> Result<bool, SaveError> {
+        self.restore_fault = None;
+        self.keep_restore_point(league);
         let mut next = league.clone();
         let before = (next.games.len(), next.farm.games.len());
         if !day(&mut next).map_err(SaveError::Day)? {
@@ -1642,6 +1655,7 @@ impl Save {
         }
         self.commit_day(&mut next, before, live)?;
         *league = next;
+        self.keep_restore_point(league);
         Ok(true)
     }
 
@@ -1712,9 +1726,12 @@ impl Save {
     /// his rows (old results name him) and is marked with the season he left after. An error
     /// leaves the file and `league` as they were.
     pub fn offseason(&mut self, league: &mut League, cfg: &OffConfig) -> Result<OffseasonReport, SaveError> {
+        self.restore_fault = None;
+        self.keep_restore_point(league);
         let mut next = league.clone();
         let rep = self.commit_offseason(&mut next, cfg)?;
         *league = next;
+        self.keep_restore_point(league);
         Ok(rep)
     }
 
@@ -2736,9 +2753,18 @@ impl Save {
     /// Write a full copy of the save to a new file with SQLite's online backup (§9.4 items
     /// 5 and 6). Never copy an open save file by hand: the write-ahead log would be missed.
     pub fn copy_to(&self, path: &Path) -> Result<(), SaveError> {
-        if path.exists() {
-            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "the copy's file already exists")));
+        // Made in one step that fails if the file is there, so that two copies made at the same
+        // moment can never write to one file (#676). SQLite takes an empty file as a new one.
+        std::fs::File::create_new(path)?;
+        let copied = self.copy_into(path);
+        if copied.is_err() {
+            // The reason of the first fault is the one to tell.
+            let _ = std::fs::remove_file(path);
         }
+        copied
+    }
+
+    fn copy_into(&self, path: &Path) -> Result<(), SaveError> {
         let mut to = Connection::open(path)?;
         {
             let b = rusqlite::backup::Backup::new(&self.conn, &mut to)?;

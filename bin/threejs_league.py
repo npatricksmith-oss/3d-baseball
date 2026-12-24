@@ -22,6 +22,7 @@ class Stopped(LeagueError):
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
+POINT = re.compile(r"season-([1-9][0-9]{0,4})-(start|end)\.bbl")
 HISTORY = ".history"  # A saved league history, in the folder of the leagues.
 
 
@@ -205,6 +206,27 @@ def simulator(root, args):
             "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--", *args]
 
 
+def restore_points(folder):
+    """What each league kept of itself at the start and end of its seasons, the newest first. The
+    simulator writes them (bb_league::restore). A deleted league keeps its points."""
+    points = []
+    try:
+        with directory("backups", folder) as backups:
+            for name in filter(NAME.fullmatch, sorted(os.listdir(backups), key=str.casefold)):
+                try:
+                    with directory(name, backups) as kept:
+                        found = [(match, os.stat(match[0], dir_fd=kept, follow_symlinks=False))
+                                 for match in map(POINT.fullmatch, os.listdir(kept)) if match]
+                except OSError:
+                    continue
+                found = [(info.st_mtime_ns, int(match[1]), match[2] == "end") for match, info in found
+                         if stat.S_ISREG(info.st_mode)]
+                points += [{"name": name, "season": season, "end": end} for _, season, end in sorted(found, reverse=True)]
+    except OSError:
+        pass  # No league has a point yet.
+    return points
+
+
 def copy_league(saves, folder, filename, to, root, env, jobs):
     """Write the last saved day of a league to a new file. The new name appears only when the copy is whole."""
     if revision(folder, to) is not None:
@@ -269,7 +291,8 @@ def names_of(folder, ending):
 
 
 def list_leagues(folder):
-    return {"saves": names_of(folder, ".bbl"), "histories": names_of(folder, HISTORY)}
+    return {"saves": names_of(folder, ".bbl"), "histories": names_of(folder, HISTORY),
+            "points": restore_points(folder)}
 
 
 def check_name(name):
@@ -404,7 +427,7 @@ def request(saves, root, env, data, jobs):
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager",
-            "watch", "manage", "finish", "abandon", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS,
+            "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", *QUESTIONS,
             *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
@@ -418,6 +441,15 @@ def request(saves, root, env, data, jobs):
         if action == "list":
             return list_leagues(folder)
         name = check_name(data.get("name"))
+        if action == "restore":
+            # A new league from a point. The league it comes from is not touched, and need not exist.
+            point = {key: data.get(key) for key in ("name", "season", "end")}
+            if point not in restore_points(folder):
+                raise LeagueError("The league no longer keeps that point. Open Leagues again.")
+            kept = "season-%d-%s.bbl" % (point["season"], "end" if point["end"] else "start")
+            copy_league(saves, folder, os.path.join("backups", name, kept), check_name(data.get("to")) + ".bbl",
+                        root, env, jobs)
+            return list_leagues(folder)
         filename = name + ".bbl"
         stamp = revision(folder, filename)
         args = [action, str(saves / filename)]

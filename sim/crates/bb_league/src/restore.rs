@@ -1,0 +1,280 @@
+//! Restore points (league-spec §9.4 item 6): the way back in a league.
+//!
+//! At the start of each regular season and at its end, when the offseason starts, the save
+//! writes a full copy of itself into `backups/<name of the save>/` beside it and keeps the last
+//! [`KEEP`]. A copy is a complete save, made with SQLite's online backup, and it appears under
+//! its name only when it is whole. To go back, copy a point to a new save
+//! ([`Save::copy_to`]): the league itself is never written over.
+//!
+//! A copy that fails never fails the day or the offseason, which is in the file already. The
+//! save remembers why ([`Save::restore_fault`]), and tries again when it next writes from the
+//! same point.
+
+use crate::save::{Save, SaveError};
+use crate::season::League;
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// How many restore points a league keeps [E].
+pub const KEEP: usize = 3;
+
+/// The moment of a season that a point holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Moment {
+    /// Before the first day.
+    Start,
+    /// After the last playoff game, before the offseason.
+    End,
+}
+
+impl Moment {
+    const ALL: [Moment; 2] = [Moment::Start, Moment::End];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Moment::Start => "start",
+            Moment::End => "end",
+        }
+    }
+
+    /// Where the league stands now, if a point belongs there.
+    fn of(league: &League) -> Option<Moment> {
+        if league.season_over() {
+            Some(Moment::End)
+        } else {
+            (league.day == 0).then_some(Moment::Start)
+        }
+    }
+}
+
+/// One restore point of a league.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestorePoint {
+    pub season: i32,
+    pub moment: Moment,
+    pub path: PathBuf,
+}
+
+impl RestorePoint {
+    /// `season-2-start`: the name of its file, which also asks for it on the command line.
+    pub fn name(&self) -> String {
+        file_name(self.season, self.moment)
+    }
+}
+
+fn file_name(season: i32, moment: Moment) -> String {
+    format!("season-{season}-{}", moment.name())
+}
+
+/// The folder with the points of the save at `file`.
+fn folder(file: &Path) -> Option<PathBuf> {
+    Some(file.parent()?.join("backups").join(file.file_stem()?))
+}
+
+/// The restore points of the save at `file`, the newest first. A folder that cannot be read
+/// has none.
+pub fn points(file: &Path) -> Vec<RestorePoint> {
+    let entries = folder(file).and_then(|dir| std::fs::read_dir(dir).ok());
+    let mut found: Vec<(SystemTime, RestorePoint)> = entries
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let name = path.file_name()?.to_str()?.strip_suffix(".bbl")?;
+            let (season, moment) = name.strip_prefix("season-")?.split_once('-')?;
+            let season = season.parse().ok()?;
+            let moment = Moment::ALL.into_iter().find(|m| m.name() == moment)?;
+            let written = path.metadata().ok()?.modified().ok()?;
+            let point = RestorePoint {
+                season,
+                moment,
+                path,
+            };
+            Some((written, point))
+        })
+        .collect();
+    // A league that went back can have older points of later seasons, so the time comes first.
+    found.sort_by_key(|(written, p)| std::cmp::Reverse((*written, p.season, p.moment)));
+    found.into_iter().map(|(_, point)| point).collect()
+}
+
+/// The digest chain of the last day in the save at `path`.
+fn chain_of(path: &Path) -> Result<Option<Vec<u8>>, SaveError> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(conn
+        .query_row(
+            "SELECT chain FROM day_commit ORDER BY season DESC, day DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Remove a file that may not be there.
+fn remove(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+impl Save {
+    /// Write the restore point of this moment, if the league is at one and has not kept it.
+    pub(crate) fn keep_restore_point(&mut self, league: &League) {
+        if let Some(moment) = Moment::of(league) {
+            let kept = self.write_point(league.season, moment);
+            self.restore_fault = kept.err().map(|e| e.to_string());
+        }
+    }
+
+    fn write_point(&self, season: i32, moment: Moment) -> Result<(), SaveError> {
+        let Some(file) = self.conn().path().map(PathBuf::from) else {
+            return Ok(());
+        };
+        let Some(dir) = folder(&file) else {
+            return Ok(());
+        };
+        let path = dir.join(file_name(season, moment) + ".bbl");
+        // The same day of the same league is kept already. (A file that cannot be read, or one
+        // from an older league with this name, is written again.)
+        if path.exists() && matches!(chain_of(&path), Ok(Some(c)) if c[..] == self.chain()[..]) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&dir)?;
+        let part = dir.join("new.part");
+        let journal = dir.join("new.part-journal");
+        let written = remove(&part)
+            .and_then(|()| remove(&journal))
+            .map_err(SaveError::from)
+            .and_then(|()| self.copy_to(&part))
+            .and_then(|()| {
+                // One file with no write-ahead log beside it, so that it can be moved and read
+                // as it is.
+                let copy = Connection::open(&part)?;
+                copy.pragma_update(None, "journal_mode", "DELETE")?;
+                copy.close().map_err(|(_, e)| SaveError::Sqlite(e))
+            })
+            .and_then(|()| Ok(std::fs::rename(&part, &path)?));
+        if written.is_err() {
+            // The reason of the first fault is the one to tell.
+            let _ = remove(&part).and_then(|()| remove(&journal));
+        }
+        written?;
+        for old in points(&file).into_iter().skip(KEEP) {
+            remove(&old.path)?;
+        }
+        Ok(())
+    }
+
+    /// Why the last restore point could not be written; the league itself is saved. `None`: it
+    /// was written, or none was due.
+    pub fn restore_fault(&self) -> Option<&str> {
+        self.restore_fault.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::offseason::OffConfig;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bbl-restore-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("My league.bbl")
+    }
+
+    fn names(file: &Path) -> Vec<String> {
+        points(file).iter().map(RestorePoint::name).collect()
+    }
+
+    #[test]
+    fn a_league_keeps_its_last_three_starts_and_ends_and_can_go_back() {
+        let file = temp("points");
+        let mut league = League::new(21, 2, 1).unwrap();
+        let mut save = Save::create(&file, &league).unwrap();
+        assert_eq!(names(&file), Vec::<String>::new());
+        let mut states = std::collections::BTreeMap::new();
+        for season in 1..=2 {
+            let start = file_name(season, Moment::Start);
+            states.insert(start, save.state_digest().unwrap());
+            while save.advance_day(&mut league, 4).unwrap() {}
+            let end = file_name(season, Moment::End);
+            states.insert(end, save.state_digest().unwrap());
+            save.offseason(&mut league, &OffConfig::default()).unwrap();
+            assert_eq!(save.restore_fault(), None);
+        }
+        // The first season's start had to go.
+        assert_eq!(
+            names(&file),
+            ["season-3-start", "season-2-end", "season-2-start"]
+        );
+        states.insert("season-3-start".into(), save.state_digest().unwrap());
+        for point in points(&file) {
+            let (copy, l) = Save::open_read_only(&point.path).unwrap();
+            assert_eq!(
+                (l.season, Moment::of(&l)),
+                (point.season, Some(point.moment))
+            );
+            assert_eq!(copy.state_digest().unwrap(), states[&point.name()]);
+            assert_eq!(copy.verify().unwrap().faults, Vec::<String>::new());
+        }
+        // Going back makes another league. It plays season 2 as the first one did.
+        let back = file.with_file_name("Back.bbl");
+        let (point, _) = Save::open_read_only(&points(&file)[2].path).unwrap();
+        point.copy_to(&back).unwrap();
+        point.close().unwrap();
+        let (mut again, mut l) = Save::open(&back).unwrap();
+        while again.advance_day(&mut l, 4).unwrap() {}
+        assert_eq!(again.state_digest().unwrap(), states["season-2-end"]);
+        assert_eq!(names(&back), ["season-2-end", "season-2-start"]);
+        assert_eq!(names(&file).len(), KEEP);
+        // Nothing but the points is left in the folder.
+        assert_eq!(
+            std::fs::read_dir(folder(&file).unwrap()).unwrap().count(),
+            3
+        );
+    }
+
+    #[test]
+    fn a_point_is_kept_once_and_a_fault_does_not_stop_the_league() {
+        let file = temp("faults");
+        let mut league = League::new(22, 2, 1).unwrap();
+        let mut save = Save::create(&file, &league).unwrap();
+        // Something stands where the folder must be.
+        let backups = file.with_file_name("backups");
+        std::fs::write(&backups, "in the way").unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert!(save.restore_fault().is_some());
+        assert_eq!(names(&file), Vec::<String>::new());
+        std::fs::remove_file(&backups).unwrap();
+        // The next day has no point of its own, so there is nothing to say.
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert_eq!(save.restore_fault(), None);
+        while save.advance_day(&mut league, 4).unwrap() {}
+        assert_eq!(names(&file), ["season-1-end"]);
+
+        // The winter's choices come after the point, and do not change it.
+        let point = &points(&file)[0].path;
+        let kept = std::fs::read(point).unwrap();
+        save.set_my_club(1).unwrap();
+        save.keep_restore_point(&league);
+        assert!(std::fs::read(point).unwrap() == kept);
+        // A damaged point is made again, and so is one of another league with this name.
+        std::fs::write(point, "not a save").unwrap();
+        std::fs::write(point.with_file_name("new.part"), "left by a crash").unwrap();
+        save.keep_restore_point(&league);
+        assert_eq!(save.restore_fault(), None);
+        let chain = save.chain();
+        assert_eq!(chain_of(point).unwrap().unwrap(), chain);
+        drop(save);
+        std::fs::remove_file(&file).unwrap();
+        let mut other = League::new(23, 2, 1).unwrap();
+        let mut save = Save::create(&file, &other).unwrap();
+        while save.advance_day(&mut other, 4).unwrap() {}
+        assert_ne!(save.chain(), chain);
+        assert_eq!(chain_of(point).unwrap().unwrap(), save.chain());
+    }
+}
