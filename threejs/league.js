@@ -513,6 +513,41 @@ export function championRows(champions, myClub = null) {
   }))
 }
 
+// Headline, series summary, and clinching game for the Hub's "Season complete" card.
+export function seasonCompleteSummary(view) {
+  const next = (view?.season ?? 0) + 1
+  const champ = view?.champion ?? null
+  if (!champ?.club) {
+    return {
+      kicker: 'Season complete',
+      heading: 'On to season ' + next,
+      detail: null,
+      clincher: null,
+      clincherTitle: null,
+    }
+  }
+  const series = champ.series ?? null
+  const parts = []
+  if (series?.runnerUp && series.wins != null && series.losses != null) {
+    const label = series.name || 'Championship'
+    parts.push('Defeated ' + series.runnerUp + ' ' + series.wins + '–' + series.losses + ' in the ' + label + '.')
+  }
+  if (champ.w != null && champ.l != null) {
+    parts.push('Regular season: ' + champ.w + '–' + champ.l + '.')
+  }
+  const clincher = series?.game ?? (view.games?.length === 1 ? view.games[0] : null)
+  const clincherTitle = clincher
+    ? (series?.name || 'Championship') + ' · Day ' + clincher.day
+    : null
+  return {
+    kicker: 'Season ' + view.season + ' complete',
+    heading: champ.club + ' win the Season ' + view.season + ' championship',
+    detail: parts.length ? parts.join(' ') : null,
+    clincher,
+    clincherTitle,
+  }
+}
+
 export function awardRows(awards, myClub = null) {
   return (awards ?? []).map((award) => ({
     mine: myClub != null && award.clubId === myClub,
@@ -1131,7 +1166,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function gameDay() {
     const upcoming = clubGame(view.nextGames, view.myClub)
     const result = clubGame(view.games, view.myClub)
-    if (view.complete) {
+    const complete = view.complete ? seasonCompleteSummary(view) : null
+    if (complete) {
       const card = node('section')
       card.className = 'game-day'
       const next = view.season + 1
@@ -1140,11 +1176,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       actions.append(start)
+      card.append(node('small', complete.kicker), node('h2', complete.heading))
+      if (complete.detail) card.append(node('div', complete.detail))
       if (club) actions.append(button('Run my off-season myself', () => {
         front.open('Off-season')
         show('Front office')
       }))
-      card.append(node('small', 'Season complete'), node('h2', 'On to season ' + next), actions,
+      card.append(actions,
         node('div', 'Over the winter players age and develop, veterans retire, and clubs re-sign, draft and sign players.'))
       content.append(card)
     } else {
@@ -1181,6 +1219,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(button('Replay in 3D', () => load('replay', { ...saved(), game: result.id })),
         button('Box score', () => show('Box score')))
       content.append(actions)
+    } else if (complete?.clincher) {
+      fixtures(complete.clincherTitle, [complete.clincher])
     } else if (!club && view.day) fixtures('Results · Day ' + view.day, view.games)
   }
 
@@ -2322,7 +2362,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
         defaultDirs: ['desc', 'asc', 'desc', 'desc'],
         csvName: prefix + '-champions.csv',
       }))
-    } else content.append(emptyNote('No completed seasons yet. Champions appear after each offseason.'))
+    } else content.append(emptyNote('No completed seasons yet. Champions appear once a season finishes.'))
 
     content.append(node('h2', 'Awards'))
     const awardsRaw = history.awards ?? []
