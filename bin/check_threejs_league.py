@@ -86,6 +86,70 @@ def statistics(page, capture, click, screenshot, after):
     print("Read every statistics table, exported one and opened a player card.")
 
 
+def scouting(page, capture, click, screenshot, before):
+    """Read the scouts' lists and a report, order the draft board and change how well the scouts see."""
+    content, status = page.locator("#hub-content"), page.locator("#hub-status")
+    with capture("scouting") as answer:
+        page.locator("#hub-tabs").get_by_text("Scouting", exact=True).click()
+    reports = answer.value.json()
+    expect(content.locator("tbody tr")).to_have_count(sum(not p["pitcher"] for p in reports["players"]))
+    grades = [int(text.split()[0]) for text in content.locator("tbody td:nth-child(6)").all_inner_texts()]
+    assert grades == sorted(grades, reverse=True) and grades[0] > grades[-1]
+    screenshot("scouting-hitters")
+    with capture("player") as answer:
+        content.locator("tbody tr").first.get_by_role("button").click()
+    ranges = [skill[0] for skill in answer.value.json()["scouting"]["skills"].values()]
+    assert {len(r) for r in ranges} == {1, 3}  # Measured skills are exact, and the others are ranges.
+    card = page.locator("[data-player-card]")
+    expect(card).to_contain_text("Scouting report")
+    screenshot("scouting-report")
+    card.get_by_role("button", name="Close", exact=True).click()
+
+    click("Pitchers")
+    content.locator("[data-control=level]").select_option(label="Farm")
+    content.locator("[data-control=age]").select_option(label="21 or younger")
+    young = sum(p["pitcher"] and p["level"] == "Farm" and p["age"] <= 21 for p in reports["players"])
+    expect(content.locator("tbody tr")).to_have_count(young)
+    screenshot("scouting-pitchers")
+
+    click("Draft prospects")
+    content.locator("[data-control=age]").select_option(label="Any age")
+    ids = [p["id"] for p in reports["prospects"]]
+    expect(content.locator("tbody tr")).to_have_count(len(ids))
+    for place in (0, 4, 9):
+        content.locator(f"[data-control=mark{ids[place]}]").click()
+    content.locator(f"[data-control=board{ids[9]}up]").click()
+    content.locator(f"[data-control=board{ids[0]}off]").click()
+    with capture("office") as ordered:
+        click("Save draft board")
+    assert ordered.value.json()["office"]["board"] == [ids[9], ids[4]]
+    expect(status).to_have_text("Saved your draft board.")
+    screenshot("draft-board")
+    content.locator("tbody tr").first.get_by_role("button").first.click()
+    expect(card).to_contain_text("Draft prospect")
+    screenshot("prospect")
+    card.get_by_role("button", name="Close", exact=True).click()
+
+    click("Assistant and difficulty")
+    content.get_by_label("Trades").select_option(label="No trades for my club")
+    content.get_by_label("Scouting difficulty").select_option("Hard")
+    screenshot("assistant")
+    with capture("office") as ordered:
+        click("Save")
+    view = ordered.value.json()
+    office = view["office"]
+    assert (office["board"], office["autoTrades"], office["scouting"]) == ([ids[9], ids[4]], False, "Hard")
+    # The scouts of a harder league are less sure, so their reports are read again.
+    with capture("scouting") as answer:
+        click("Hitters")
+    width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
+    assert width(answer.value.json()) > 1.3 * width(reports)
+    kept = {"revision", "office", "roster"}
+    assert {k: v for k, v in view.items() if k not in kept} == {k: v for k, v in before.items() if k not in kept}
+    print("Read the scouts' reports, ordered the draft board and changed the scouting difficulty.")
+    return view
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
@@ -382,6 +446,7 @@ def walkthrough(page, session, saves):
     screenshot("lineups")
     print("Edited and saved both batting orders.")
     before = staff_and_roster(page, capture, click, screenshot, before)
+    before = scouting(page, capture, click, screenshot, before)
     click("My club")
     screenshot("matchup")
     print("Watching the scheduled game for club", club)
@@ -445,7 +510,7 @@ def walkthrough(page, session, saves):
     assert opened.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
     screenshot("hub")
-    for screen in ("Standings", "Schedule", "Lineups", "Pitching", "Roster", "Stats", "Box score"):
+    for screen in ("Standings", "Schedule", "Lineups", "Pitching", "Roster", "Scouting", "Stats", "Box score"):
         page.locator("#hub-tabs").get_by_text(screen, exact=True).click()
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")

@@ -830,6 +830,13 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 - Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
 - Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
 
+**B9, scouting in the Three.js League Hub (2026-12-24, #291).**
+
+- The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
+- *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. Potential is the same mean at the player's peak. It is left out when no skill can still grow.
+- Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
+- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office (#292, #327).
+
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 
 1. **A failed write changes nothing.** Each write of `Save` (a league day, the offseason, a call-up, a trade) is done on a copy of the league. The copy replaces the league only after the file has the commit. After a failure the caller holds the league that the file holds, and the same call can be made again. `League::play_day`, `play_playoff_day`, `advance_day` and `offseason` work the same way without a save: a refused step leaves the league as it was.
