@@ -545,6 +545,7 @@ dependencies = [
  "blake3",
  "flatbuffers",
  "rusqlite",
+ "serde",
  "serde_json",
  "zstd",
 ]
