@@ -54,3 +54,8 @@ export const checkedSwings = Object.values(
 // third-base cuts from the inning and camera pools before the new terrain.
 // Retain rare actions alongside live exports when the ground changes a game.
 export const fieldPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures/field-d3b82f6d.json.br')))
+
+// A long tag on a runner (inning 1 of game 7) and a diving catch with a
+// slide that ends the play (inning 1 of game 223), from `c63d705d`. About ten
+// whole games in a row can go by without one.
+export const rareFielding = JSON.parse(brotliDecompressSync(readFileSync('fixtures/rare-fielding-c63d705d.json.br')))
