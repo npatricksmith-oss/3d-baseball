@@ -1,6 +1,7 @@
 //! Orchestrator: world ↔ agents ↔ rules, and the timeline recorder (PLAN §2, §15).
 
 pub mod bench;
+pub mod bullpen;
 pub mod cage;
 pub mod describe;
 pub mod eventlog;
@@ -16,6 +17,7 @@ pub mod roster;
 pub mod running;
 pub mod spec;
 pub mod steal;
+pub mod tactics;
 pub mod timeline;
 pub mod umpire;
 pub mod weather;

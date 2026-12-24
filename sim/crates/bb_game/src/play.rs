@@ -375,7 +375,7 @@ pub const SAVANT_OUTFIELD_LHB: [(f64, f64); 3] = [(290.2, -28.8), (320.9, -2.1),
 /// 152.9 ft = 46.60 m).
 pub const MAX_INFIELD_DEPTH_M: f64 = max_savant_depth_m();
 
-fn polar_m(d_ft: f64, deg: f64) -> Vec3 {
+pub(crate) fn polar_m(d_ft: f64, deg: f64) -> Vec3 {
     let d = d_ft * 0.3048;
     let a = deg.to_radians();
     Vec3::new(d * m::sin(a), d * m::cos(a), 0.0)
@@ -423,6 +423,19 @@ pub fn home_positions_for(
         polar_m(of[1].0, of[1].1),   // CF
         polar_m(of[2].0, of[2].1),   // RF
     ]
+}
+
+/// [`home_positions_for`] with the fielders where their manager told them to stand.
+pub fn positions_called(
+    bats: bb_observe::Hand,
+    runner_on_first: bool,
+    runner_on_second: bool,
+    outs: u8,
+    call: crate::tactics::FieldCall,
+) -> [Vec3; 9] {
+    let mut home = home_positions_for(bats, runner_on_first, runner_on_second, outs);
+    call.place(&mut home, bats, runner_on_first && !runner_on_second);
+    home
 }
 
 /// Standard pre-pitch positions for a neutral right-handed batter with bases empty.
