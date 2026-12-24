@@ -344,6 +344,18 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-24 (a runner sent back by a catch watches the ball before he dives, #131, PR #778)
+
+He dived after nearly every caught fly, about three times a game, with no throw on its way. Now he dives at once only when he is not sure of the race, and otherwise watches the ball until the last moment he could brake ([note §7](calibration/2026-11-23-dive-back.md#7-the-dive-after-a-catch-2026-12-24-131)). Main `52000d5e` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.88 → 3.88 | 3.97 → 3.98 |
+| K% | 19.8 → 19.8 | 19.2 → 19.3 |
+| LD hit rate | .625 → .625 | .627 → .626 |
+
+Every other rate in the report is the same on both sets. On the probe's 600 games, dives after a catch went from about 1,940 to 83, and the same 46 runners were doubled off.
+
 ### 2026-12-24 (the runner sees that a charging outfielder is still coming in, #130, #129, PR #777)
 
 A runner and the third-base coach expect an outfielder who runs in to throw from where he will have pulled up to, and count what the run adds to a throw on a loose ball too. `first_to_third_z` 0.5 → −0.25. The batter needs 0.25 s to see that the ball is down before he follows a runner past second ([note](calibration/2026-12-24-charging-throw-read.md)). Before: PR #766 (`d2c8d119`). 300 games per set. No rules warnings.
