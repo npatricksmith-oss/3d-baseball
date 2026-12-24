@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #748 · A saved play that you open from a file now stops at its own end, and Back to your game keeps the fielder you were watching.
+- 2026-12-24 · #726 · Fielders keep legs of the right length when they stretch at first, and take real steps to a wide throw on a steal.
 - 2026-12-24 · #745 · You can now pick one saved play in the viewer, with its own park, teams, score and note, and then go back to your game.
 - 2026-12-24 · #740 · Tags allow for a runner's build, and shoes clear the edge of a bag more smoothly.
 - 2026-12-24 · #742 · After a game you can watch its highlights, and the launcher keeps the recordings of the newest 30 games so that you can watch them again.
