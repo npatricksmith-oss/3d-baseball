@@ -61,8 +61,9 @@ Since the issue was written, runners who hold take a turn past the bag (#119). T
 
 All four changes are inside the noise.
 
+**With PR #680** (infielders speed up more slowly, so more ground balls get through) in both versions, `ff7d4a6a` with main `555c42ac`, the result holds. Batters put out at second through a cutoff man fall from 22 of 2,094 singles to 9 of 2,071 (the major-league rate gives 10). Runs are 3.81 → 3.72 [3.76 → 3.75], inside the noise. First to third is 29.7 → 29.1%, second to home 58.5 → 56.4%, first to home on a double 33 → 36%, also inside the noise.
+
 ## 7. Open
 
 - Batters take second on a throw to another base about 5 times less often than in the major leagues (0.6% against 2.9% of singles with men on). They were as rare before (0.7%). Not traced.
 - Outs from first to third are too many, as before.
-- PR #680 (infielders speed up more slowly) was not in either version.
