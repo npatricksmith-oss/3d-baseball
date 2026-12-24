@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #753 · The Save play button is gone again, because Flag play already keeps a play with your comment; plays that you saved with it still open.
 - 2026-12-24 · #752 · Hitters no longer stop dead on first base when their fly is caught or their foul lands just as they get there.
 - 2026-12-24 · #747 · You can now save just the play on screen with a comment, at any moment and in any kind of game, and watch it again later without the league file.
 - 2026-12-24 · #748 · A saved play that you open from a file now stops at its own end, and Back to your game keeps the fielder you were watching.
