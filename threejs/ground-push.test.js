@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
 import { walls } from './ease-down.js'
+import { receivingStance } from './footwork.js'
 import { fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
+import { stealCover } from './steal-cover.js'
 import { poseAt } from './tracks.js'
 import { offTheWall } from './wall-room.js'
 
@@ -26,6 +28,12 @@ function* players(keep) {
   }
 }
 
+// The thigh and the shin as drawn, with the shoe set on the bag, against his own.
+function drawnLength(leg, base) {
+  fitToBase(leg, base)
+  return (leg.hip.distanceTo(leg.knee) + leg.knee.distanceTo(leg.ankle)) / (2 * leg.length)
+}
+
 test('the legs of pitchers and fielders keep their own length', (ctx) => {
   let longest = 0
   const seen = { pitcher: 0, thrower: 0 }
@@ -41,8 +49,7 @@ test('the legs of pitchers and fielders keep their own length', (ctx) => {
       const p = pose(t)
       if (p.slide || p.dive || p.pelvis.z < 0.35) continue
       for (const leg of p.legs) {
-        fitToBase(leg, park.base)
-        const drawn = (leg.hip.distanceTo(leg.knee) + leg.knee.distanceTo(leg.ankle)) / (2 * leg.length)
+        const drawn = drawnLength(leg, park.base)
         longest = Math.max(longest, drawn)
         assert.ok(drawn < 1.08, `${label}, t=${t.toFixed(2)}: leg drawn at ${(100 * drawn).toFixed(1)}% of its length`)
       }
@@ -50,6 +57,47 @@ test('the legs of pitchers and fielders keep their own length', (ctx) => {
   }
   assert.ok(seen.pitcher && seen.thrower, 'no pitchers or no fielders with the ball')
   ctx.diagnostic(`${seen.pitcher} pitchers, ${seen.thrower} fielders, longest leg ${(100 * longest).toFixed(1)}%`)
+})
+
+// Issue #725. More games, to have wide throws on steals and left-handed men at first.
+test('a man who stretches for a throw or covers a steal stands on legs of his own length', (ctx) => {
+  const seen = { left: 0, right: 0, covers: 0, wide: 0 }
+  let longest = 0
+  for (const { park: { base }, plays } of [...games, ...[2, 9, 10].map(wholeGame)]) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      for (const event of events) {
+        const { actor, at } = event
+        const cover = stealCover(play, actor, event, base)
+        if (!cover && !receivingStance(event)) continue
+        if (cover) {
+          seen.covers++
+          if (cover.step.length() > 0.9) seen.wide++
+        } else seen[event.throwingSide > 0 ? 'right' : 'left']++
+        const label = `play ${play.index} (${play.summary}) actor ${actor.id}`
+        const [from, to] = cover ? [cover.rest - 0.4, cover.tag + 0.5] : [at - 0.5, at + 0.7]
+        let last
+        for (let t = from; t <= Math.min(to, play.duration); t += 1 / 60) {
+          const { legs } = playerPose(play, actor, t, timing?.contact ?? events[0].at, events, base)
+          const shoes = legs.map((leg) => leg.ankle.clone())
+          for (const [i, leg] of legs.entries()) {
+            const drawn = drawnLength(leg, base)
+            longest = Math.max(longest, drawn)
+            assert.ok(drawn < 1.04, `${label}, t=${t.toFixed(2)}: leg drawn at ${(100 * drawn).toFixed(1)}% of its length`)
+            // He steps to a wide throw. A shoe flat on the dirt does not slide there.
+            if (!cover || !last || t < cover.rest || t > cover.tag) continue
+            const [now, before] = [shoes[i], last[i]]
+            if (Math.max(now.z, before.z) > 0.0935) continue
+            const slid = 60 * Math.hypot(now.x - before.x, now.y - before.y)
+            assert.ok(slid < 1, `${label}, t=${t.toFixed(2)}: his shoe slides at ${slid.toFixed(1)} m/s`)
+          }
+          last = shoes
+        }
+      }
+    }
+  }
+  for (const [kind, count] of Object.entries(seen)) assert.ok(count, `no examples: ${kind}`)
+  ctx.diagnostic(`${JSON.stringify(seen)}, longest leg ${(100 * longest).toFixed(1)}%`)
 })
 
 test('a runner shuffles off his base with his feet near each other', (ctx) => {
