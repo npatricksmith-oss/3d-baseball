@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners round the bases at speed](calibration/2026-12-23-round-the-bases-at-speed.md) (#651, PR #668).** Runs per team-game 3.20 → 3.19 [3.43 → 3.38], K 19.3% [19.4%], BB 11.7% [11.9%], HR/PA 2.26% [2.32%], reached on BIP 26.3% [26.3%], GB hit .213 [.209] (MLB about .24). Doubles 1.41 → 1.54 a team-game [1.51 → 1.55] (MLB about 1.6). First to third on a single 28.8% → 24.8% [25.8% → 21.9%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -397,6 +399,41 @@ The computer manager pairs waiting players with open fielding positions by fit (
 | Rules warnings | 0 → 0 | 0 → 0 |
 
 Cause: multi-position openings after pinch hitters/runners no longer assign players in list order, avoiding unnecessary swaps and bench-catcher pulls (substitutions/game −0.09 [−0.08]). Run and batting shifts are within noise. **Open:** nothing new; both sets remain below the B3.1 scoring floor as on main.
+
+### 2026-12-23 (runners' leads from tracking data, #122, PR #695)
+
+The lead off second is 0.25 m shorter, and runners off first and second push off harder, so that they are as far off at the release as major-league runners ([note](calibration/2026-12-23-runner-leads.md)). Main `2f198d4` against this change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.24 → 3.32 | 3.32 → 3.32 |
+| K% | 19.2 → 19.3 | 19.2 → 19.4 |
+| BB% | 11.7 → 11.6 | 12.0 → 12.0 |
+| HR/PA % | 2.34 → 2.40 | 2.35 → 2.36 |
+| Reached on BIP % | 26.3 → 26.1 | 26.0 → 25.8 |
+| GB hit rate | .211 → .212 | .205 → .200 |
+| LD hit rate | .611 → .608 | .601 → .607 |
+| FB hit rate | .069 → .066 | .071 → .077 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| PA/team-game | 37.5 → 37.4 | 37.9 → 37.8 |
+| Pitches/game | 277 → 276 | 279 → 279 |
+| Steal attempts/game | 1.63 → 1.62 | 1.54 → 1.52 |
+| Throws over (300 games) | 43 → 43 | 41 → 42 |
+
+On main `5e0fbdda`, with the slower turn at the bases (#668) and the freeze on caught liners (#681) in both versions, 300 games per set, no rules warnings:
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.23 → 3.33 | 3.26 → 3.25 |
+| K% | 19.4 → 19.6 | 19.3 → 19.2 |
+| BB% | 11.5 → 11.6 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.40 | 2.41 → 2.38 |
+| Reached on BIP % | 26.2 → 25.9 | 25.6 → 25.4 |
+| Steal attempts/game | 1.59 → 1.61 | 1.54 → 1.46 |
+
+Infielders double off 145 of 769 → 173 of 769 runners on liners (19% → 22%, MLB 17%; 1,620 games).
+
+No clear change in scoring.
 
 ### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)
 

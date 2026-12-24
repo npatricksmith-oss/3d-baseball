@@ -1023,21 +1023,25 @@ mod tests {
 
     #[test]
     fn first_base_call_only_on_the_pitch_that_has_it() {
-        let mut game = Game::new(0, true);
         let mut missed = false;
-        while let Some(step) = game.step_pitch() {
-            let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
-            let (mut agent, mut t) = (0, -1.0);
-            let result = unsafe { bb_timeline_first_base_call(bytes.as_ptr(), bytes.len(), &mut agent, &mut t) };
-            if let Some((at, who, _)) = step.viz.first_base_call {
-                assert!(missed);
-                assert_eq!((result, agent, t), (1, who, at as f32));
-                return;
+        for seed in 0..40 {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
+                let (mut agent, mut t) = (0, -1.0);
+                let result = unsafe {
+                    bb_timeline_first_base_call(bytes.as_ptr(), bytes.len(), &mut agent, &mut t)
+                };
+                if let Some((at, who, _)) = step.viz.first_base_call {
+                    assert!(missed);
+                    assert_eq!((result, agent, t), (1, who, at as f32));
+                    return;
+                }
+                assert_eq!(result, 0);
+                missed = true;
             }
-            assert_eq!(result, 0);
-            missed = true;
         }
-        panic!("expected a wave-off in seed 0");
+        panic!("expected a wave-off in 40 games");
     }
 
     #[test]

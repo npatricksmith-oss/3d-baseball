@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #723 · The joint test now catches excessive thigh bend as runners get up from a slide.
+- 2026-12-23 · #695 · Runners take leads off first and second as big as major-league runners do.
+- 2026-12-23 · #715 · Players' legs keep their own length, runners take shorter lead steps and fielders stay out of the wall.
 - 2026-12-23 · #716 · League clubs now wear their name across the chest, their own shirt style, and caps, helmets and gear in club colours.
 - 2026-12-23 · #711 · You can start the next season in the League Hub and see how each of your players developed or aged over the winter, and young pitchers now grow with the innings they really pitch.
 - 2026-12-23 · #713 · Agents can now replay any play you flag at the same moment and camera, with pictures, and flagged league and practice plays keep their own recording.

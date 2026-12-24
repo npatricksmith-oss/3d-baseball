@@ -1115,12 +1115,16 @@ pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShufflePar
 
 /// A runner's whole track on a pitch the live-ball sim does not play (agent-models §6.1,
 /// "After the pitch"): the shuffle until `t_seen`, when he sees the pitch go by untouched
-/// (or the ball dead) and has reacted, then braking as footing allows to a stop and, unless he
+/// (or the ball dead) and has reacted, then stopping as footing allows and, unless he
 /// stays (`back` false: a base is awarded to him on the call), the walk back to his primary
 /// lead at the shuffle's `return_mps`.
 pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_seen: f64, back: bool, field: &Field) -> Vec<(f64, Vec3)> {
     let mut out = shuffle_track(base, primary, sh, on, v_max, tau, t_seen);
-    let brake = runner_brake(field);
+    // Out of the shuffle he plants; out of a run he brakes.
+    let brake = match on {
+        bb_agents::running::OnThePitch::Shuffle => sh.stop_mps2 * runner_brake(field) / BRAKE,
+        bb_agents::running::OnThePitch::Go => runner_brake(field),
+    };
     let (gain, v) = sh.motion(on, t_seen, v_max, tau);
     let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
     for _ in 0..MAX_TRACK_SAMPLES {
@@ -13535,7 +13539,7 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let on = going[r.start as usize];
-            let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh };
+            let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh.off(r.start) };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
             let primary = primary_s(r.start, sizes[r.start as usize]);
             r.s = primary + gain;
@@ -22821,7 +22825,7 @@ mod tests {
         // His normal lead off first (held), the shuffle to the 0.4 s contact, half a second on. This only checks the fixture's set-up
         // (it restates the constants); the lead is tested by the causality tests in timeline.rs.
         let primary = bb_agents::running::primary_lead_m(1, bb_agents::running::LeadSize::Normal);
-        assert!((lead - BASE_L - (primary + 0.5 * 3.0 * 1.04 + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
+        assert!((lead - BASE_L - (primary + 3.0 * (1.04 - 0.5 * 3.0 / 5.0) + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
         sim.set_catch_hold(1, &paths);
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
         sim.emit(Input::BaseLeft { t: sim.t, agent: R, base: 1 });
@@ -22844,7 +22848,7 @@ mod tests {
             _ => None,
         }).expect("legally retouched");
         // The stopping distance out of a 3 m/s shuffle is about 0.44 m. Even an immediate
-        // turn from a 6.3 m lead cannot beat the roughly 1.64 s appeal.
+        // turn from a 6.8 m lead cannot beat the roughly 1.64 s appeal.
         assert!(
             (0.4..0.45).contains(&(peak - lead)),
             "braking drift {}",
@@ -24376,8 +24380,8 @@ mod tests {
         let mut entrants = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }];
         entrants.extend(runners.map(|(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: RUNNER_TAU }));
         let mut inp = input(&fx, entrants);
-        // A 2 m/s shuffle: from its first step 0.64 s before the release to the hop at 0.40 s,
-        // the contact here, it covers ½ · 2.0 · 1.04 = 1.04 m.
+        // A 2 m/s shuffle from its first step 0.64 s before the release to the contact here,
+        // 1.04 s later: he loses half the time his push takes to get him to speed.
         inp.runner_start.shuffle.speed_mps = 2.0;
         inp.record = true;
         let mut st = fx.st.clone();
@@ -24389,7 +24393,9 @@ mod tests {
             let (at_release, at_contact) = (track[0], track[contact]);
             assert!((at_release.0 + 0.64).abs() < 1e-9, "his first step at {:.3} s", at_release.0);
             assert!(track.windows(2).all(|pair| pair[0].0 < pair[1].0));
-            assert!(((at_contact.1 - at_release.1).dot(along) - 1.04).abs() < 1e-9);
+            let push = bb_agents::running::SHUFFLE_ACCEL_MPS2[base as usize];
+            let gain = 2.0 * (1.04 - 0.5 * 2.0 / push);
+            assert!(((at_contact.1 - at_release.1).dot(along) - gain).abs() < 1e-9);
             let before = track[contact - 1];
             let approach_mps = (at_contact.1 - before.1).dot(along) / (at_contact.0 - before.0);
             assert!((approach_mps - 2.0).abs() < 0.2);
@@ -24464,14 +24470,14 @@ mod tests {
                 _ => None,
             })
         };
-        // With two out he takes the big lead, 4.7 m (agent-models §6.1, owner Q80), and his
-        // shuffle has him 1.56 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through
-        // his 0.25 s reaction, then runs the 20.422 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76)
-        // covers it when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 20.422, at t = 2.963 s.
+        // With two out he takes the big lead, 4.45 m (agent-models §6.1), and his shuffle has
+        // him 2.39 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through his 0.25 s
+        // reaction, then runs the 19.84 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76) covers it
+        // when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 19.84, at t = 2.892 s.
         // With the ball deep he rounds third to decide there (agent-models §6.2), no faster than
         // the tight turn: that costs him up to about 0.2 s against running straight in.
         let t = touched_third(2).expect("he runs");
-        assert!(t > 0.25 + 2.963 - 0.05 && t < 0.25 + 2.963 + 0.25, "third {t:.2} s after contact");
+        assert!(t > 0.25 + 2.892 - 0.05 && t < 0.25 + 2.892 + 0.25, "third {t:.2} s after contact");
         assert!(touched_third(0).is_none());
     }
 
