@@ -652,6 +652,11 @@ impl League {
         load
     }
 
+    /// May this pitcher start on league day `day`, or has he pitched too recently?
+    pub fn rested(&self, id: PlayerId, day: u16) -> bool {
+        rested(&self.arms, id, day)
+    }
+
     /// Record a game's pitchers' work from its log (league-spec §3.3).
     fn take_outings(&mut self, g: &GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
         for side in bb_stats::pitcher_releases(log)? {
@@ -750,9 +755,8 @@ impl League {
         }
         let day = self.next_day();
         let starters = [away, home].map(|c| {
-            self.lineups[c as usize].starter_rested(self.turn[c as usize] as usize, |id| {
-                rested(&self.arms, id, day)
-            })
+            self.lineups[c as usize]
+                .starter_rested(self.turn[c as usize] as usize, |id| self.rested(id, day))
         });
         let job = Job {
             game_id: crate::schedule::game_id(self.season, crate::schedule::PRACTICE_N),

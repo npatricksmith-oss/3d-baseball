@@ -14,6 +14,9 @@ from threejs_files import directory
 
 
 def check_day(before, after):
+    staff = before["pitching"]
+    turns = [staff["rotation"][(staff["turn"] + k) % 5] for k in range(5)]
+    starter = next(p for p in turns if p["rested"])
     assert after["day"] == before["nextDay"] and after["myClub"] == before["myClub"]
     assert before["nextGames"] and before["nextGames"] == [dict(g, runs=None) for g in after["games"]]
     clubs = {c["id"]: c for c in after["clubs"]}
@@ -27,6 +30,7 @@ def check_day(before, after):
     result, = [g for g in after["games"] if after["myClub"] in (g["home"], g["away"])]
     box = after["box"][int(result["home"] == after["myClub"])]
     batters = {p["id"]: p for p in box["batters"]}
+    assert box["pitchers"][0]["id"] == starter["id"]
     starters = [p["id"] for p in after["lineup"]["vsRight"]]
     assert sorted(starters) == sorted(p["id"] for p in before["lineup"]["vsRight"])
     assert set(starters) <= set(batters)
@@ -78,6 +82,48 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
         {k: v for k, v in later.items() if k not in different}
     assert not list(saves.glob(".copy*"))
     print("Played ahead, stopped after one day, opened an older box score and copied the league.")
+
+
+def staff_and_roster(page, capture, click, screenshot, before):
+    """Give a reliever the first start and a new man the last inning, then call up a farm pitcher."""
+    click("Pitching")
+    screenshot("pitching")
+    click("Edit pitching staff")
+    old = before["pitching"]
+    starter, reliever, closer = old["rotation"][0], old["bullpen"][-1], old["bullpen"][0]
+    assert closer["role"] == "Closer"
+    page.get_by_label("Starter 1", exact=True).select_option(str(reliever["id"]))
+    page.get_by_label("Closer", exact=True).select_option(str(starter["id"]))
+    screenshot("edit-pitching")
+    with capture("pitching") as edited:
+        click("Save pitching staff")
+    view = edited.value.json()
+    assert view["pitching"]["rotation"][0]["id"] == reliever["id"]
+    roles = {p["id"]: p["role"] for p in view["pitching"]["bullpen"]}
+    assert roles[starter["id"]] == "Closer" and roles[closer["id"]] == reliever["role"]
+    expect(page.locator("#hub-content")).to_contain_text(reliever["name"] + " starts your next game")
+
+    click("Roster")
+    up = next(p for p in view["roster"]["farm"] if p["pitcher"])
+    move = page.get_by_role("button", name="Make the move")
+    expect(move).to_be_disabled()
+    page.get_by_label("Call up from the farm").select_option(str(up["id"]))
+    page.get_by_label("Send down to the farm").select_option(str(closer["id"]))
+    screenshot("call-up")
+    with capture("move") as moved:
+        move.click()
+    view = moved.value.json()
+    assert up["id"] in [p["id"] for p in view["roster"]["active"]]
+    assert {p["id"]: p["role"] for p in view["pitching"]["bullpen"]}[up["id"]] == reliever["role"]
+    expect(page.locator("#hub-status")).to_contain_text(up["name"] + " is on the active roster")
+    # He cannot come straight back.
+    page.get_by_label("Call up from the farm").select_option(str(closer["id"]))
+    page.get_by_label("Send down to the farm").select_option(str(up["id"]))
+    expect(move).to_be_disabled()
+    expect(page.locator("#hub-content form")).to_contain_text("can come back on day 11")
+    screenshot("roster")
+    print("Set the rotation and the closer, and called up a pitcher.")
+    return view
 
 
 def walkthrough(page, session, saves):
@@ -179,6 +225,7 @@ def walkthrough(page, session, saves):
     expect(page.get_by_role("button", name="Edit lineups")).to_be_visible()
     screenshot("lineups")
     print("Edited and saved both batting orders.")
+    before = staff_and_roster(page, capture, click, screenshot, before)
     click("My club")
     screenshot("matchup")
     print("Watching the scheduled game for club", club)
@@ -240,7 +287,7 @@ def walkthrough(page, session, saves):
     assert opened.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
     screenshot("hub")
-    for screen in ("Standings", "Schedule", "Lineups", "Stats", "Box score"):
+    for screen in ("Standings", "Schedule", "Lineups", "Pitching", "Roster", "Stats", "Box score"):
         page.locator("#hub-tabs").get_by_text(screen, exact=True).click()
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")

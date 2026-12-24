@@ -51,6 +51,7 @@ use crate::schedule::{Schedule, ScheduledGame, Series, game_season, is_farm, is_
 use crate::season::{ClubRecord, DayError, GameRecord, League, Playoffs, PlayoffSeries, Stats};
 use crate::stream::Seeds;
 use crate::teams::Team;
+use bb_game::spec::PenRole;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -282,6 +283,14 @@ pub struct VerifyReport {
     pub faults: Vec<String>,
 }
 
+/// The roles a manager can give a reliever, by their code in the save.
+const SET_ROLES: [PenRole; 4] = [
+    PenRole::Closer,
+    PenRole::Setup,
+    PenRole::Middle,
+    PenRole::Long,
+];
+
 fn lineup_bytes(l: &Lineup) -> Vec<u8> {
     let mut e = Enc::new();
     l.field.iter().for_each(|id| e.u32(*id));
@@ -295,8 +304,16 @@ fn lineup_bytes(l: &Lineup) -> Vec<u8> {
         e.u8(*n);
     }
     // v2 keeps the v1 bytes (and seal) when the two orders agree.
-    if l.vs_left != l.order {
+    if l.vs_left != l.order || !l.roles.is_empty() {
         l.vs_left.iter().for_each(|id| e.u32(*id));
+    }
+    // Bullpen roles follow only when the manager has set them (2026-12-24).
+    if !l.roles.is_empty() {
+        e.u32(l.roles.len() as u32);
+        for (id, role) in &l.roles {
+            e.u32(*id);
+            e.u8(*role as u8);
+        }
     }
     e.0
 }
@@ -325,9 +342,25 @@ fn lineup_from(b: &[u8]) -> Result<Lineup, DecodeError> {
         for id in &mut vs_left {
             *id = d.u32()?;
         }
+    }
+    let mut roles = BTreeMap::new();
+    if d.done().is_err() {
+        for _ in 0..d.u32()? {
+            let id = d.u32()?;
+            let role = SET_ROLES.get(d.u8()? as usize);
+            roles.insert(id, *role.ok_or(DecodeError("a bullpen role code"))?);
+        }
         d.done()?;
     }
-    Ok(Lineup { field, dh, order, vs_left, rotation, numbers })
+    Ok(Lineup {
+        field,
+        dh,
+        order,
+        vs_left,
+        rotation,
+        roles,
+        numbers,
+    })
 }
 
 fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
@@ -853,7 +886,16 @@ fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
 /// Read one lineup blob of a club and check that every player it names is one of `among`.
 fn club_lineup(bytes: &[u8], club: usize, among: &[PlayerId], what: &str) -> Result<Lineup, SaveError> {
     let l = lineup_from(bytes)?;
-    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.vs_left).chain(&l.rotation).find(|id| !among.contains(id)) {
+    if let Some(id) = l
+        .field
+        .iter()
+        .chain([&l.dh])
+        .chain(&l.order)
+        .chain(&l.vs_left)
+        .chain(&l.rotation)
+        .chain(l.roles.keys())
+        .find(|id| !among.contains(id))
+    {
         return Err(SaveError::Damaged(format!("club {club}'s {what} names player {id}, who is not one of its players at that level")));
     }
     let mut nine = l.field.to_vec();
@@ -1337,7 +1379,7 @@ impl Save {
         let pitcher = |id| l.people[&id].player.role.is_pitcher();
         let both = line.order.contains(&a) && line.order.contains(&b);
         if pitcher(a) && pitcher(b) && !field {
-            line.rotation.iter_mut().for_each(swap);
+            line.swap_pitchers(a, b);
         } else if !pitcher(a) && !pitcher(b) && (!field || both) {
             // A reserve inherits the departed hitter's place in each order.
             // A swap within the nine changes only the selected batting order.
@@ -1389,6 +1431,104 @@ impl Save {
         self.commit_lineup(l, club, line)
     }
 
+    /// Set the rotation, in order, and the role of every other pitcher on the active roster, in
+    /// one write. `Ok(false)`: the two do not hold each active pitcher once, there is not
+    /// exactly one closer, or nothing changed. A refused staff writes nothing.
+    pub fn set_pitching(
+        &mut self,
+        l: &mut League,
+        club: TeamId,
+        rotation: [PlayerId; crate::lineup::ROTATION],
+        roles: BTreeMap<PlayerId, PenRole>,
+    ) -> Result<bool, SaveError> {
+        let Some(active) = l.active.get(club as usize).filter(|_| !l.season_over()) else {
+            return Ok(false);
+        };
+        let pitches = |id: &&PlayerId| l.people[id].player.role.is_pitcher();
+        let staff: BTreeSet<PlayerId> = active.iter().filter(pitches).copied().collect();
+        let named = rotation.iter().chain(roles.keys()).copied();
+        let closers = roles.values().filter(|r| **r == PenRole::Closer).count();
+        if rotation.len() + roles.len() != staff.len()
+            || named.collect::<BTreeSet<_>>() != staff
+            || closers != 1
+            || roles.values().any(|r| !SET_ROLES.contains(r))
+        {
+            return Ok(false);
+        }
+        let line = Lineup {
+            rotation: rotation.to_vec(),
+            roles,
+            ..l.lineups[club as usize].clone()
+        };
+        self.commit_lineup(l, club, line)
+    }
+
+    /// Give a club its automatic orders again ([`League::automatic_orders`]) and commit them.
+    /// `Ok(false)`: the season is over, or nothing changed.
+    pub fn set_automatic(&mut self, l: &mut League, club: TeamId) -> Result<bool, SaveError> {
+        let mut next = l.clone();
+        if l.season_over() || !next.automatic_orders(club) {
+            return Ok(false);
+        }
+        self.commit_lineup(l, club, next.lineups.swap_remove(club as usize))
+    }
+
+    /// Before a club's orders or active roster change: keep the ones it has, unless they are
+    /// kept already since the last day played. [`Save::restore_played`] needs the ones that
+    /// played to build that day's game again. Like `my_club` this only serves the viewer, so it
+    /// is outside the seals.
+    fn keep_played(tx: &rusqlite::Transaction, l: &League, club: TeamId) -> Result<(), SaveError> {
+        let key = format!("played_{club}");
+        let mut e = Enc::new();
+        e.i32(l.season);
+        e.u16(l.day);
+        let kept: Option<Vec<u8>> = tx
+            .query_row("SELECT value FROM meta WHERE key = ?1", [&key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if kept.is_some_and(|kept| kept.starts_with(&e.0)) {
+            return Ok(());
+        }
+        let active = &l.active[club as usize];
+        e.u32(active.len() as u32);
+        active.iter().for_each(|id| e.u32(*id));
+        e.bytes(&lineup_bytes(&l.lineups[club as usize]));
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?1, ?2)",
+            params![key, e.0],
+        )?;
+        Ok(())
+    }
+
+    /// Put back, in `l` only, the orders and active rosters that played the last day, for the
+    /// clubs that have changed them since. [`League::replay_today`] then builds the same game.
+    pub fn restore_played(&self, l: &mut League) -> Result<(), SaveError> {
+        for c in 0..l.clubs.len() {
+            let kept: Option<Vec<u8>> = self
+                .conn
+                .query_row(
+                    "SELECT value FROM meta WHERE key = ?1",
+                    [format!("played_{c}")],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(kept) = kept else { continue };
+            let mut d = Dec::new(&kept);
+            if (d.i32()?, d.u16()?) != (l.season, l.day) {
+                continue;
+            }
+            let active = (0..d.u32()?)
+                .map(|_| d.u32())
+                .collect::<Result<Vec<_>, _>>()?;
+            // The season, the day and the count come before the ids.
+            let line = club_lineup(&kept[10 + 4 * active.len()..], c, &active, "last lineup")?;
+            l.active[c] = active;
+            l.lineups[c] = line;
+        }
+        Ok(())
+    }
+
     /// Write a club's new standing lineup, if it differs from the old one.
     fn commit_lineup(
         &mut self,
@@ -1404,6 +1544,7 @@ impl Save {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
+        Self::keep_played(&tx, l, club)?;
         tx.execute(
             "UPDATE team_orders SET orders = ?1 WHERE team_id = ?2",
             params![lineup_bytes(&line), club],
@@ -1418,12 +1559,35 @@ impl Save {
     /// ([`League::swap_levels`]). A refused move writes nothing.
     /// An error leaves the file and `league` as they were.
     pub fn swap_levels(&mut self, league: &mut League, club: TeamId, up: PlayerId, down: PlayerId) -> Result<Result<(), MoveError>, SaveError> {
+        self.move_players(league, club, up, down, League::swap_levels)
+    }
+
+    /// The same move for a manager who sets his own orders: they stay ([`League::call_up`]).
+    pub fn call_up(
+        &mut self,
+        league: &mut League,
+        club: TeamId,
+        up: PlayerId,
+        down: PlayerId,
+    ) -> Result<Result<(), MoveError>, SaveError> {
+        self.move_players(league, club, up, down, League::call_up)
+    }
+
+    fn move_players(
+        &mut self,
+        league: &mut League,
+        club: TeamId,
+        up: PlayerId,
+        down: PlayerId,
+        make: fn(&mut League, TeamId, PlayerId, PlayerId) -> Result<(), MoveError>,
+    ) -> Result<Result<(), MoveError>, SaveError> {
         let mut next = league.clone();
-        if let Err(e) = next.swap_levels(club, up, down) {
+        if let Err(e) = make(&mut next, club, up, down) {
             return Ok(Err(e));
         }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
+        Self::keep_played(&tx, league, club)?;
         write_rosters(&tx, &next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", next.season, next.day)])?;
         seal(&tx, next.season)?;
