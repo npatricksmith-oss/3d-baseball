@@ -165,7 +165,19 @@ const TYPICAL_SPEED: f64 = 8.0;
 /// League-typical runner top speed a fielder assumes, m/s [E].
 const TYPICAL_RUNNER_SPEED: f64 = 8.2;
 const TYPICAL_ARM: f64 = 37.0;
+/// How long a runner expects a fielder to take from catch to release, s: about the soonest a
+/// league-average outfielder lets go of a ball he has caught (`RUSH_MIN_FRAC` of his 0.85 s),
+/// and halfway between an infielder's quickest throw and his unhurried one (0.57 and 0.93 s,
+/// timed from MLB video at 0.57 and 0.95 s; docs/calibration/2026-12-07-runner-race.md §9).
 const TYPICAL_TRANSFER: f64 = 0.75;
+/// The same for an outfielder picking the ball up off the grass: hurried throws to third timed
+/// from MLB video take 1.01 ± 0.11 s (docs/calibration/2026-12-02-of-throw-video.md §1).
+const TYPICAL_OUTFIELD_PICKUP_S: f64 = 1.0;
+
+/// How long a runner expects the throw to take to leave the man who fields a loose ball `at`.
+fn typical_pickup_s(at: Vec3) -> f64 {
+    if m::hypot(at.x, at.y) < INFIELD_R { TYPICAL_TRANSFER } else { TYPICAL_OUTFIELD_PICKUP_S }
+}
 /// A runner's read of a batted ball, m at 30 m [E].
 const RUNNER_READ_SIGMA0: f64 = 2.0;
 /// Time scale for a runner's ball read to sharpen, s [E].
@@ -10619,7 +10631,7 @@ impl<'a> Sim<'a> {
         });
         self.with_expected_play(k, b, my_at, at, &|base| {
             let target = base_pos(base);
-            tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
+            tf + typical_pickup_s(at) + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
         })
     }
 
