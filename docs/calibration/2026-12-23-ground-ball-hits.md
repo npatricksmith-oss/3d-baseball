@@ -1,6 +1,8 @@
 # The missing hits on ground balls (2026-12-23, PR #680)
 
-About .208 of our ground balls were hits, against .242 in the major leagues. The missing hits were balls **through the infield**. The infielders got to too many hard grounders because they started too fast. Their start is now the measured one, the same as the outfielders'.
+About .205 of our ground balls were hits, against .242 in the major leagues. The missing hits were balls **through the infield**. The infielders got to too many hard grounders because they started too fast. Their start is now the measured one, the same as the outfielders'. Ground-ball hits are now about .245.
+
+All before and after numbers here are main `5e0fbdda` (with #668 and #681) against `d4ca7572`.
 
 ## The data
 
@@ -12,30 +14,30 @@ About .208 of our ground balls were hits, against .242 in the major leagues. The
 
 | | MLB | Before | Now |
 |---|---|---|---|
-| Ground balls that are hits | .242 | .206 | .263 |
-| through the infield | .169 | .124 | .166 |
-| infield hits | .074 | .082 | .097 |
-| Hits, on the major-league mix of balls | .242 | .172 | .230 |
-| Hits, 80–90 mph | .173 | .135 | .162 |
-| Hits, 90–100 mph | .290 | .253 | .329 |
-| Hits, 100 mph and up | .418 | .366 | .459 |
+| Ground balls that are hits | .242 | .206 | .251 |
+| through the infield | .169 | .123 | .160 |
+| infield hits | .074 | .082 | .091 |
+| Hits, on the major-league mix of balls | .242 | .173 | .224 |
+| Hits, 80–90 mph | .173 | .133 | .176 |
+| Hits, 90–100 mph | .290 | .256 | .301 |
+| Hits, 100 mph and up | .418 | .367 | .455 |
 
 Standard error of the game's hit rate is about .004.
 
 - Fielders **reached too many balls**. They did not throw out too many runners: infield hits were already as common as in the major leagues.
-- The largest gaps were up the middle within 8° (.246 of balls were hits, MLB .392), on the third-base side of short (.153, MLB .253) and down the first-base line (.147, MLB .219), and on balls at 80 mph and up.
-- By first man to the ball (MLB, before, now, % of grounders): pitcher 6.9, 11.8, 10.4; first base 12.0, 15.4, 13.9; second base 20.9, 19.6, 19.6; third base 19.6, 21.0, 18.8; shortstop 23.1, 19.6, 20.6; outfield 16.9, 12.5, 16.6.
+- The largest gaps were up the middle within 8° (.242 of balls were hits, now .303, MLB .392), on the third-base side of short (.168, now .238, MLB .253) and down the first-base line (.152, now .185, MLB .219), and on balls at 80 mph and up.
+- By first man to the ball (MLB, before, now, % of grounders): pitcher 6.9, 12.0, 10.4; first base 12.0, 15.6, 14.3; second base 20.9, 19.3, 20.3; third base 19.6, 21.1, 18.5; shortstop 23.1, 19.5, 20.3; outfield 16.9, 12.4, 16.0.
 
 How far to his side an infielder reaches half the balls, by the time the ball takes to get to his depth, launch below 0°:
 
 | Time | MLB | Before | Now |
 |---|---|---|---|
-| 1.00–1.15 s | 2.7 m | 5.2 m | 4.7 m |
-| 1.15–1.25 s | 3.0 m | 6.6 m | 5.3 m |
-| 1.25–1.35 s | 3.6 m | 6.9 m | 6.0 m |
-| 1.35–1.45 s | 4.4 m | 7.6 m | 6.6 m |
-| 1.45–1.60 s | 6.0 m | 8.2 m | 7.2 m |
-| 1.60–1.80 s | 7.9 m | 9.6 m | 8.6 m |
+| 1.00–1.15 s | 2.7 m | 5.2 m | 4.2 m |
+| 1.15–1.25 s | 3.1 m | 6.2 m | 5.3 m |
+| 1.25–1.35 s | 3.6 m | 6.8 m | 6.4 m |
+| 1.35–1.45 s | 4.4 m | 7.8 m | 6.7 m |
+| 1.45–1.60 s | 6.0 m | 8.3 m | 7.5 m |
+| 1.60–1.80 s | 8.3 m | 9.6 m | 8.6 m |
 
 Savant gives no ball times, so each major-league ball has the mean time of our balls with its speed and launch. The first row has only 73 major-league balls.
 
@@ -49,21 +51,49 @@ So `FIELDER_TAU_S` = 1.0 s for every fielder. Top speed, reaction, reach and div
 
 **Evidence the other way.** [Vuong et al. 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC9808808/) timed athletes over 5 m sideways in 1.21–1.31 s from first movement, indoors, with the direction known. That fits τ of about 0.7–0.86 s. The force-plate study is baseball players and starts from a signal, and the Savant distances point the same way, so it was preferred. Our **runners** keep 0.68 s, fitted to measured 90-foot times (agent-models §6); they start from another stance and run straight, and that value was not checked again here.
 
+## Three faults the slower start showed
+
+- **Slow to start before a stop.** A fielder who had to stop, turn or cross a bag on the way also started more gently, in step with the lower speed he was allowed. Having to stop later is no reason to start slowly, and his own plan did not count on it. He now starts at full effort up to that speed (`step_within`).
+- **A wrong time guess on the run.** A man already running across his path to the ball worked out his time with a formula that was up to 0.41 s off his real movement. His turn is now stepped as he moves: within 0.02 s (`closed_gap`, test `reach_estimate_tracks_the_movement_step`).
+- **Trading a fly ball.** Two outfielders under one fly could take it off each other every 0.3 s over a lead of 3–5 ms. A man who gave way now takes a called ball back only when he is ahead by more than one step of the clock, 1/60 s (`call_level_with`).
+
+None of the three has a fitted number.
+
 ## The effect on games
 
-Main `c63d705` against this branch, 300 games per set, standard run (seed 0 [seed 1000]). See the [ledger](../metrics-ledger.md).
+300 games per set, standard run (seed 0 [seed 1000]). See the [ledger](../metrics-ledger.md).
 
-- Runs per team-game 3.24 → 3.80 [3.32 → 3.83].
-- Ground-ball hits .211 → .266 [.205 → .256].
-- Line-drive hits .611 → .624 [.601 → .617], fly balls .069 → .078 [.071 → .078].
-- Two or more outs on a ground ball 6.9% → 5.3% [6.8% → 5.3%]. MLB 2024: 6.3% were double plays. It was a little high; it is now a little low.
-- Strikeouts, walks and home runs do not move.
+- Runs per team-game 3.23 → 3.72 [3.26 → 3.69]; MLB 2024 about 4.4.
+- Ground-ball hits .210 → .245 [.200 → .246].
+- Line-drive hits .611 → .640 [.600 → .621], fly balls .064 → .079 [.068 → .071].
+- Two or more outs on a ground ball 6.5% → 5.6% [6.9% → 6.0%]. MLB 2024: 6.3% were double plays.
+- Strikeouts, walks and home runs stay within about 0.4 points.
+
+**Runners doubled off on line drives** (#681's count, `doubled_off_probe` sets 5–8, 1,620 games, balls below 25° caught by an infielder, 0-1 out, runners more than 8 m off at contact left out; chance = Fisher test of now against MLB):
+
+| Caught by | Runner on | MLB 2022-24 | Before | Now | Chance |
+|---|---|---|---|---|---|
+| Pitcher | First | 33 of 51 (65%) | 15 of 24 (62%) | 14 of 21 (67%) | 1.00 |
+| First baseman, only first occupied | First | 117 of 169 (69%) | 33 of 56 (59%) | 38 of 48 (79%) | 0.21 |
+| First baseman, first and second | First | 14 of 71 (20%) | 13 of 29 (45%) | 5 of 20 (25%) | 0.76 |
+| Second baseman | First | 81 of 469 (17%) | 16 of 102 (16%) | 10 of 90 (11%) | 0.16 |
+| Third baseman | First | 26 of 363 (7%) | 11 of 100 (11%) | 2 of 80 (2%) | 0.20 |
+| Shortstop | First | 30 of 497 (6%) | 6 of 120 (5%) | 2 of 87 (2%) | 0.20 |
+| Second baseman | Second | 56 of 251 (22%) | 10 of 62 (16%) | 6 of 55 (11%) | 0.06 |
+| Shortstop | Second | 57 of 252 (23%) | 26 of 71 (37%) | 10 of 53 (19%) | 0.72 |
+| Third baseman | Second | 14 of 162 (9%) | 3 of 51 (6%) | 2 of 58 (3%) | 0.25 |
+| First baseman | Second | 20 of 166 (12%) | 0 of 55 (0%) | 0 of 43 (0%) | 0.02 |
+| All infielders | All | 502 of 2,924 (17%) | 136 of 760 (18%) | 93 of 655 (14%) | 0.07 |
+
+The two groups #681 left high are now near MLB. Most other groups fell a little and are now on the low side of MLB.
 
 ## Still off
 
-- **The overall rate is now above .242.** On major-league balls our fielders give .230. The rest is our batters: 21% of our grounders go up the middle, 11% in the major leagues, and too few are pulled. See [grounders and pull](2026-12-13-grounders-and-pull.md).
-- **Infield hits** are too common, .097 against .074. They were .082.
-- **Infielders still reach 1–2.5 m farther** than major leaguers on the hardest balls. The reach and dive on the run ([dive on the run](2026-12-22-dive-on-the-run.md)) and the time to read the ball's direction are the leads. No source was found for either.
+- **Where the balls go.** .245 is close to .242 partly by luck. On major-league balls our fielders give .224. Our batters make up for it: 21% of our grounders go up the middle, 11% in the major leagues, and too few are pulled. See [grounders and pull](2026-12-13-grounders-and-pull.md).
+- **Infield hits** are too common, .091 against .074. They were .082.
+- **Infielders still reach 1.5–3 m farther** than major leaguers on the hardest balls. The reach and dive on the run ([dive on the run](2026-12-22-dive-on-the-run.md)) and the time to read the ball's direction are the leads. No source was found for either.
 - **Pitchers** touch 10% of grounders, against 7%. Most of that is direction too.
-- **Double plays** are about one point low.
+- **Double plays** are about half a point low.
+- **Runners doubled off** are a little rare, 14% against 17%.
+- **Carrying the ball to a bag** a fielder slows to stop on it, about 0.3 s later than he plans (found in #681). It may cost outs on grounders too; not measured.
 - **Runners** judge a throw with a typical fielder of their own (8.0 m/s, 0.9 s). That was not changed.

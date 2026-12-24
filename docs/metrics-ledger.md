@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.24 → 3.80 [3.32 → 3.83], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.37% [2.35%], reached on BIP 29.4% [29.3%], GB hit .266 [.256] (MLB .242). No rules warnings. See §3.
+**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). No rules warnings. See §3.
 
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -332,24 +332,24 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-23 (infielders start as fast as measured fielders do, PR #680)
 
-Infielders, the pitcher and the catcher get up to speed with the same time constant as the outfielders, 1.0 s instead of an unsourced 0.7 s ([note](calibration/2026-12-23-ground-ball-hits.md)). Main `c63d705` against `53d46bd`, 300 games per set. No rules warnings.
+Infielders, the pitcher and the catcher get up to speed with the same time constant as the outfielders, 1.0 s instead of an unsourced 0.7 s, and three faults this showed in how fielders start, plan and call for the ball are fixed ([note](calibration/2026-12-23-ground-ball-hits.md)). Main `5e0fbdda` against `d4ca7572`, 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.24 → 3.80 | 3.32 → 3.83 |
-| K% | 19.2 → 19.2 | 19.2 → 19.4 |
-| BB% | 11.7 → 11.9 | 12.0 → 12.1 |
-| HR/PA % | 2.34 → 2.37 | 2.35 → 2.35 |
-| Reached on BIP % | 26.3 → 29.4 | 26.0 → 29.3 |
-| GB hit rate | .211 → .266 | .205 → .256 |
-| LD hit rate | .611 → .624 | .601 → .617 |
-| FB hit rate | .069 → .078 | .071 → .078 |
+| Runs/team-game | 3.23 → 3.72 | 3.26 → 3.69 |
+| K% | 19.4 → 19.2 | 19.3 → 19.4 |
+| BB% | 11.5 → 11.9 | 12.0 → 12.1 |
+| HR/PA % | 2.32 → 2.40 | 2.41 → 2.28 |
+| Reached on BIP % | 26.2 → 29.2 | 25.6 → 28.8 |
+| GB hit rate | .210 → .245 | .200 → .246 |
+| LD hit rate | .611 → .640 | .600 → .621 |
+| FB hit rate | .064 → .079 | .068 → .071 |
 | PU hit rate | .001 → .000 | .000 → .003 |
-| GB with 2+ outs | .069 → .053 | .068 → .053 |
-| PA/team-game | 37.5 → 38.5 | 37.9 → 39.0 |
-| Pitches/game | 277 → 284 | 279 → 288 |
+| GB with 2+ outs | .065 → .056 | .069 → .060 |
+| PA/team-game | 37.3 → 38.5 | 37.5 → 38.7 |
+| Pitches/game | 275 → 285 | 276 → 286 |
 
-The missing ground-ball hits were balls through the infield: .124 → .166 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .172 → .230, MLB .242. Open: the overall rate is above MLB because too many of our grounders go up the middle; infield hits .097 against .074; infielders still reach 1–2.5 m too far on the hardest balls; double plays a point low.
+The missing ground-ball hits were balls through the infield: .123 → .160 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .173 → .224, MLB .242. Runners doubled off on liners (1,620 games) 18% → 14%, MLB 17%. Open: too many of our grounders go up the middle; infield hits .091 against .074; infielders still reach 1.5–3 m too far on the hardest balls; double plays half a point low.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 
