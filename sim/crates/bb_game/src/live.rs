@@ -4481,11 +4481,11 @@ fn jump_at_contact(inp: &LiveInput, i: usize, home: Vec3) -> Vec3 {
 /// at it from his current motion (agent-models §5.2: reach from the movement model, not a
 /// straight line). In the goal's frame his velocity is u toward it and w across. With no
 /// sideways speed it is the straight-line law ([`run_dist_from`]: the speed law, or a stop
-/// first when moving away). With sideways speed, the movement step first turns him: the
-/// sideways speed brakes off at [`BRAKE`] (taking w/BRAKE and drifting w²/(2·BRAKE)) while
-/// his speed toward the goal grows at his lateral acceleration (the turn), up to top speed;
-/// then the straight-line law from the end of the turn over the remaining distance, drift
-/// included. Checked against the stepped movement in `reach_estimate_tracks_the_movement_step`.
+/// first when moving away). With sideways speed he first turns, tick by tick as the movement
+/// step turns him; then the straight-line law from the end of the turn over the distance left.
+/// (Until 2026-12-23 the turn was a formula of its own, up to 0.4 s off the step with the
+/// sourced start of τ 1.0 s.) Checked against the stepped movement in
+/// `reach_estimate_tracks_the_movement_step`.
 ///
 /// Within `STEP_REACH_M` of the goal, moving, he is stepped with the movement step itself
 /// ([`step_toward`], as a late chaser) until he is within reach, for at most `STEP_REACH_CAP_S`;
@@ -4575,13 +4575,31 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) ->
         (u, (vel - to * (u / d)).norm())
     };
     let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
-    let (tau, a1) = (a.tau_a, a.a_lat);
+    let tau = a.tau_a;
     let speed = vel.norm();
+    let stops_first = speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed;
+    // He turns as the movement step turns him; tick by tick, how far short he is.
+    let mut turn = Vec::new();
+    let (mut p, mut v) = (pos, vel);
+    let mut u_end = u;
+    if w >= 1e-6 && !stops_first {
+        turn.push(d - reach);
+        while turn.len() as f64 * DT < TURN_CAP_S {
+            (p, v) = step_toward(p, v, goal, a, false, 0.0, f64::INFINITY);
+            let to = Vec3::new(goal.x - p.x, goal.y - p.y, 0.0);
+            let left = to.norm();
+            turn.push(left - reach);
+            u_end = if left < 1e-9 { 0.0 } else { v.dot(to) / left };
+            if left <= reach || (u_end > 0.0 && (v - to * (u_end / left)).norm() < TURNED_MPS) {
+                break;
+            }
+        }
+    }
     move |t| {
         if w < 1e-6 {
             return d - reach - run_dist_from(t, u, vmax, tau);
         }
-        if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+        if stops_first {
             let t_stop = speed / BRAKE;
             if t <= t_stop {
                 let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
@@ -4590,21 +4608,21 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) ->
             let p = pos + vel * (0.5 * t_stop);
             return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
         }
-        // Toward the goal during the turn: u + a1·t, held at top speed once reached.
-        let toward = |t: f64| {
-            let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
-            if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
-        };
-        let t_turn = w / BRAKE;
-        if t <= t_turn {
-            let across = w * t - 0.5 * BRAKE * t * t;
-            return m::hypot((d - toward(t)).max(0.0), across) - reach;
+        let last = turn.len() - 1;
+        let k = t / DT;
+        if k < last as f64 {
+            let i = k as usize;
+            return turn[i] + (turn[i + 1] - turn[i]) * (k - i as f64);
         }
-        let u_end = (u + a1 * t_turn).min(vmax.max(u));
-        let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
-        left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
+        turn[last] - run_dist_from(t - last as f64 * DT, u_end, vmax, tau)
     }
 }
+
+/// The most of a turn [`closed_gap`] steps, s [E: from top speed the sideways speed is gone
+/// within v/`BRAKE`, 1.7 s].
+const TURN_CAP_S: f64 = 2.5;
+/// He has turned, and runs straight at his goal, below this speed across it, m/s [E].
+const TURNED_MPS: f64 = 0.05;
 
 /// Straight back starts this far off the line from home through him, and the full loss is
 /// reached this far in (degrees; Statcast's "going back" is ±30° about straight back, and no
@@ -4998,8 +5016,7 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             let pace = if out > DT { dw / out } else { fd.a.speed };
             (w, pace, m::sqrt(v_turn * v_turn + 2.0 * BRAKE * (dw - r_turn).max(0.0)))
         };
-        let a = FielderAttrs { speed: fd.a.speed.min(pace).min(cap), ..fd.a };
-        return step_toward(fd.pos, fd.vel, q, &a, false, 0.0, f64::INFINITY);
+        return step_within(fd.pos, fd.vel, q, &fd.a, false, 0.0, f64::INFINITY, pace.min(cap));
     }
     if fd.chase_runner {
         // Running a trapped runner down with the ball (agent-models §6.4, "The rundown"): flat
@@ -5141,6 +5158,12 @@ fn ball_passed_him(pos: Vec3, p: Vec3, bv: Vec3) -> bool {
 /// him within his planning reach of it at `arrive` m/s at `BRAKE` (an approach, §5.2; infinite:
 /// none).
 fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool, margin: f64, arrive: f64) -> (Vec3, Vec3) {
+    step_within(pos, vel, target, a, early, margin, arrive, f64::INFINITY)
+}
+
+/// [`step_toward`], at most `pace` m/s now: a limit on his speed, not on how hard he starts.
+#[allow(clippy::too_many_arguments)]
+fn step_within(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool, margin: f64, arrive: f64, pace: f64) -> (Vec3, Vec3) {
     let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
     let d = to.norm();
     // Within a few centimetres and nearly stopped, he is on his spot. Moving faster, he
@@ -5154,6 +5177,7 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
     let dir = to * (1.0 / d);
     let top = a.speed - back_loss(a, pos, dir);
     let mut want = if early { top.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { top };
+    want = want.min(pace);
     if arrive.is_finite() {
         // He takes the ball as it comes within the reach he plans with (`REACH` × 0.7, as the
         // plan times the take), so he is down to `arrive` there. (Braked to it at his full
@@ -5179,16 +5203,20 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
             }
         }
     }
-    // Speeding up in his direction of motion follows the speed law; slowing (braking at most
+    // Speeding up in his direction of motion follows the speed law at full effort, up to the
+    // speed he wants now: having to stop, turn or slow down there is no reason to start more
+    // slowly (the plans' times count on it:
+    // `the_plan_times_a_braked_take_as_the_movement_runs_it`); slowing (braking at most
     // `BRAKE`) and turning (at most `a_lat`) take what the change needs, up to those limits.
     let delta = dir * want - vel;
     let acc = if speed < 1e-6 {
-        delta * (1.0 / a.tau_a)
+        dir * (top / a.tau_a).min(want / DT)
     } else {
         let vh = vel * (1.0 / speed);
         let dpar = delta.dot(vh);
         let dperp = delta - vh * dpar;
-        let par = if dpar >= 0.0 { dpar / a.tau_a } else { -(BRAKE.min(-dpar / DT)) };
+        let push = (dir * top - vel).dot(vh);
+        let par = if dpar >= 0.0 { (push / a.tau_a).min(dpar / DT) } else { -(BRAKE.min(-dpar / DT)) };
         let np = dperp.norm();
         let perp = if np < 1e-12 { Vec3::ZERO } else { dperp * (a.a_lat.min(np / DT) / np) };
         vh * par + perp
@@ -5216,8 +5244,8 @@ fn cover_step(pos: Vec3, vel: Vec3, bag: Vec3, a: &FielderAttrs, t: f64, feed_at
     let along = if d < 1e-9 { 0.0 } else { vel.dot(to) / d };
     let eta = (d / along.max(0.5)).min(m::sqrt(2.0 * d * a.tau_a / a.speed) + d / a.speed);
     if d > BAG_TOUCH_M && along >= 0.0 && t + eta + EARLY_MARGIN_S >= feed_at {
-        let a = FielderAttrs { speed: a.speed.min(m::sqrt(COVER_CROSS_MPS * COVER_CROSS_MPS + 2.0 * BRAKE * d)), ..*a };
-        return step_toward(pos, vel, bag, &a, false, 0.0, f64::INFINITY);
+        let cross = m::sqrt(COVER_CROSS_MPS * COVER_CROSS_MPS + 2.0 * BRAKE * d);
+        return step_within(pos, vel, bag, a, false, 0.0, f64::INFINITY, cross);
     }
     step_toward(pos, vel, bag, a, true, 0.0, f64::INFINITY)
 }
@@ -15871,8 +15899,9 @@ mod tests {
     // a standing start he covers 1.46 m by then (run_dist with his reaction time) and needs
     // 1.3 m. The window is 0.05 s of ball travel, shorter than the scan's step, so the answer
     // must not depend on where the scan's samples fall. The figures are for a 0.25 s reaction,
-    // so the test keeps it; with the average infielder's 0.15 s (2026-12-08) he has time to step
-    // in and meets the ball about 1.5 m in front of his depth on some phases.
+    // so the test keeps it, and for a start of τ 0.7 s (1.0 s since 2026-12-23); with the average
+    // infielder's 0.15 s (2026-12-08) he has time to step in and
+    // meets the ball about 1.5 m in front of his depth on some phases.
     #[test]
     fn intercept_finds_a_grounder_passing_between_scan_samples() {
         let fx = fixture(&[]);
@@ -15885,7 +15914,7 @@ mod tests {
             let dt = 0.01 * phase as f64;
             sim.t = inp.t_contact + dt;
             sim.f[SS].pos = Vec3::new(2.0, 30.0, 0.0);
-            sim.f[SS].a.reaction = 0.25;
+            (sim.f[SS].a.reaction, sim.f[SS].a.tau_a) = (0.25, 0.7);
             let path = grounder(&fx, sim.t, 5.0 + 35.5 * dt);
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
@@ -16665,7 +16694,7 @@ mod tests {
         assert_eq!(early, at_gate, "the call made early matches the call at his gate");
     }
 
-    // agent-models §5.10: a lean is a bet. A grounder passes 4 m to the shortstop's left; a
+    // agent-models §5.10: a lean is a bet. A grounder passes 3 m to the shortstop's left; a
     // grade-80 lean (2 m/s) toward it gets him there sooner than standing, one away from it
     // later (the movement laws of §5.3, through the planner's own reach model). By hand:
     // braking 2 m/s at 4.75 m/s² takes 0.42 s and loses 0.42 m, where from rest he would have
@@ -16677,7 +16706,7 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = inp.t_contact + sim.f[SS].a.reaction;
-        sim.f[SS].pos = Vec3::new(4.0, 40.0, 0.0);
+        sim.f[SS].pos = Vec3::new(3.0, 40.0, 0.0);
         let path = grounder(&fx, sim.t, 10.0);
         let mut t_at = |vx: f64| {
             sim.f[SS].vel = Vec3::new(vx, 0.0, 0.0);
@@ -16871,14 +16900,15 @@ mod tests {
         // Far away, so the direction to it stays fixed while he drifts (the closed form's frame).
         sim.f[SS].target = p0 + Vec3::new(0.0, 4000.0, 0.0);
         let a_lat = sim.f[SS].a.a_lat;
-        for _ in 0..120 {
+        // 2.5 s: long enough for the slower start of 2026-12-23 (τ 1.0 s) to pass 0.9 of his speed.
+        for _ in 0..(2.5 / DT) as usize {
             sim.move_fielders();
             sim.t += DT;
         }
         let drift = sim.f[SS].pos.x - p0.x;
         assert!(drift > 1.0 && drift < 49.0 / 9.5, "drifted {drift:.2} m (a_lat {a_lat})");
         let v = sim.f[SS].vel;
-        assert!(v.x.abs() < 0.05 && v.y > 0.9 * sim.f[SS].a.speed, "velocity after 2 s {v:?}");
+        assert!(v.x.abs() < 0.05 && v.y > 0.9 * sim.f[SS].a.speed, "velocity after 2.5 s {v:?}");
     }
 
     // Fielding review #2 and #4: a fielder who has reached his spot is standing still, and a
@@ -20321,8 +20351,9 @@ mod tests {
         assert_eq!(sim.fallback_chaser(), Some(0), "the man sent");
     }
 
-    // Opus fielder-communication fourth review P3-1: a pop-up over the mound (22 m/s at 75°
-    // from the plate, the review's probe), every man known to have left it to another. The
+    // Opus fielder-communication fourth review P3-1: a pop-up over the mound (22 m/s at 76°
+    // from the plate; the review's probe was at 75°, where since the slower start of 2026-12-23
+    // the pitcher ties only with the first baseman, who has the bag), every man known to have left it to another. The
     // shared order ties the pitcher, catcher and first baseman on the intercept scan's grid;
     // the pitcher is the last choice on a pop-up (agent-models §5.7's priority table), so
     // the tie does not go to him.
@@ -20332,7 +20363,7 @@ mod tests {
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        let th = 75.0_f64.to_radians();
+        let th = 76.0_f64.to_radians();
         loose_ball(&mut sim, 1.0, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 22.0 * m::cos(th), 22.0 * m::sin(th)));
         sim.cover_roles(&[]);
         sim.t += CALL_HEARD_S + 2.0 * DT;
@@ -27596,6 +27627,7 @@ mod tests {
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         inp.fattrs[0].speed = 14.0;
         inp.fattrs[0].reaction = 0.05;
+        inp.fattrs[0].tau_a = 0.7;
         inp.fattrs[3].reaction = 0.50;
         // Struck 3 m/s down (was 5) since the measured ground bounce (physics-spec §9.2,
         // 2026-12-02): the steeper first hop now loses enough pace to meet him at 44.0 m.
@@ -27712,7 +27744,8 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         let std_1b = sim.f[2].pos;
         assert!((std_1b - base_pos(1)).norm() > 10.5);
-        sim.r[0].s = 12.0;
+        // (12 m until 2026-12-23: with the sourced, slower start he now loses that race.)
+        sim.r[0].s = 9.0;
         sim.r[0].v = 7.5;
         sim.r[0].goal = 1;
         held_at(&mut sim, 2, std_1b);

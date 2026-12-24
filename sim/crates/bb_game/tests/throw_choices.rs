@@ -62,12 +62,22 @@ fn old_of_spots() -> [Vec3; 3] {
 /// new games, with the three of [`OLD_OF_REACTION_S`].
 const OLD_IF_REACTION_S: f64 = 0.25;
 
+/// The time constant of the infielders', pitcher's and catcher's start before 2026-12-23 (now
+/// `bb_game::play::FIELDER_TAU_S`, 1.0 s; docs/calibration/2026-12-23-ground-ball-hits.md). With
+/// the slower start two more plays lose what they were frozen for: a second baseman takes the
+/// ball too late for the feed and the turn (seed 3 play 140), and one takes a grounder at 2.02 s,
+/// not 1.65 s (seed 136 play 13). They replay with the old value alone ([`old_if_tau`]). The
+/// plays of [`old_if_start`] are from the same old games, so they get both.
+const OLD_IF_TAU_S: f64 = 0.7;
+
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    static OLD_IF_TAU: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
-/// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`]).
+/// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`],
+/// [`OLD_IF_TAU_S`]).
 struct OldIfStart;
 fn old_if_start() -> OldIfStart {
     OLD_IF_START.with(|c| c.set(true));
@@ -76,6 +86,18 @@ fn old_if_start() -> OldIfStart {
 impl Drop for OldIfStart {
     fn drop(&mut self) {
         OLD_IF_START.with(|c| c.set(false));
+    }
+}
+
+/// Replays in this scope give the infield, pitcher and catcher the old [`OLD_IF_TAU_S`] alone.
+struct OldIfTau;
+fn old_if_tau() -> OldIfTau {
+    OLD_IF_TAU.with(|c| c.set(true));
+    OldIfTau
+}
+impl Drop for OldIfTau {
+    fn drop(&mut self) {
+        OLD_IF_TAU.with(|c| c.set(false));
     }
 }
 
@@ -127,6 +149,11 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     if OLD_IF_START.with(|c| c.get()) {
         for a in &mut fattrs[2..6] {
             a.reaction = OLD_IF_REACTION_S;
+        }
+    }
+    if OLD_IF_TAU.with(|c| c.get()) || OLD_IF_START.with(|c| c.get()) {
+        for a in &mut fattrs[..6] {
+            a.tau_a = OLD_IF_TAU_S;
         }
     }
     let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
@@ -224,6 +251,7 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
 
 #[test]
 fn seed_3_play_140_keeps_the_force_double_play_against_a_single_home_tag() {
+    let _old_if = old_if_tau();
     // §5.6: tied sixth, runners first and third, one out: two likely outs (second
     // then first) beat a single home attempt; the throw is weighed with its likely
     // second out. (Since a tag takes 0.25 s and runners start with τ 0.68 s, §6.4,
@@ -407,6 +435,7 @@ fn seed_1048_play_193_the_pitcher_takes_the_comebacker_in_front_of_him() {
 
 #[test]
 fn seed_136_play_13_the_second_baseman_does_not_let_the_grounder_by() {
+    let _old_if = old_if_tau();
     // Agent-models §5.2, the approach (Opus approach review P2-3): a grounder to the second
     // baseman, nobody on, one out. On `af5825d`, paced to meet it exactly at a later hop, he let
     // it pass 1.1 m from him and picked it up 4.1 s after contact. With the plan timed as the
@@ -602,7 +631,6 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
 /// infielder going for it and an outfielder fielding it in front of him.
 #[test]
 fn clean_grounders_through_the_right_side_send_the_second_baseman_out() {
-    let _old_if = old_if_start();
     const SECOND_M: f64 = 38.795;
     let mut clean = 0;
     for pace in [1.05, 1.10, 1.15] {
