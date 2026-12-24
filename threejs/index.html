@@ -216,12 +216,15 @@
         <button id="toggle">Play</button>
         <input type="range" id="time" step="any" value="0" aria-label="Replay time" />
         <output id="clock" for="time"></output>
-        <select id="speed" aria-label="Playback speed">
+        <select id="speed" aria-label="Playback speed" title="Playback speed. Keys 1 to 5: 1×, 2×, 4×, 6×, 10×. Minus and equals: ¼ slower or faster">
           <option value=".0625">1/16× Spin</option>
           <option value=".25">¼×</option>
           <option value=".5">½×</option>
           <option value="1" selected>1×</option>
           <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="6">6×</option>
+          <option value="10">10×</option>
         </select>
         <button id="mute" aria-pressed="false">Mute</button>
         <input type="range" id="volume" min="0" max="1" step=".01" value=".55" aria-label="Stadium volume" />
