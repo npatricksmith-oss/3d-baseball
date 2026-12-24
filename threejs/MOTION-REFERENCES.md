@@ -477,3 +477,13 @@ An infielder with the ball in hand early turns side-on as he comes up and
 shuffles at the target. The back-foot, front-foot order is from the infield
 manuals in the table. When he starts (0.26 s after the pickup) and the pace of
 the shuffle are our choice, with no source.
+
+## A relay man waiting for the throw (#192)
+
+[CoachUp, Hitting the Cutoff Man](https://www.coachup.com/nation/?p=1787): the
+cutoff man throws his hands up in the air so that the outfielder can spot him,
+and gets ready to shuffle his feet to the throw. The viewer shows the raised
+hands. He brings them down in front of his chest once the ball is on its way.
+Coaches also want him side-on, with the throwing arm to the outfielder. The
+viewer keeps him square until the catch, and he turns with his throw. When he
+raises and lowers his hands is our estimate, with no source.

@@ -67,6 +67,15 @@ has loaded.
   speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
+- **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
+  it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
+  batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
+  shown. It opens by itself after the final line score card. In a league game or a practice game
+  each club also has a **season** page: its record, a line for each batter and pitcher with OPS+,
+  ERA+ and WAR, and the club's totals. These are the regular season before this game. Click a
+  column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
+  [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
+  counts the box score from the plays, which can miss a substitute who did not bat.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
@@ -691,6 +700,13 @@ catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
+
+An infielder who goes out for an outfielder's throw turns to the outfielder as
+he stops and holds both hands up over his head. After the throw he brings them
+down in front of his chest and waits for the ball (`relay-ready.js`). If he is
+still running at the throw he gives no sign. If the ball makes him run, his arms
+go back to the run. The times are estimates. For an example, look at seed 1,
+whole game, play 55 with the Fielder close-up on the second baseman.
 
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little

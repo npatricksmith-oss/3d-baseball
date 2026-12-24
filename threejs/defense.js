@@ -33,6 +33,7 @@ import { pickupSteps } from './field-steps.js'
 import { delivery, holdSet, setBody } from './delivery.js'
 import { setupStart } from './swing.js'
 import { fieldingEvents, missedDives } from './events.js'
+import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
@@ -481,7 +482,9 @@ function keepSight(play, actor, contact, events) {
     return last
   }
   const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
-  watchBall(track, ready, sight, until, taking, contact)
+  const plan = relayPlan(actor, plays)
+  const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
+  watchBall(track, ready, sight, until, taking, contact, relay)
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
@@ -494,6 +497,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
+  relayPlan(actor, events)
   if (actor.fielding && (actor.id & 127) > 2) keepSight(play, actor, contact, events)
   const change = (missed.length ? afterMiss(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
@@ -651,7 +655,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? ease(event.height, 0.68, 1.24) : 0
   const present = receive * ease(dt, -0.71, -0.27) * (1 - ease(dt, -0.028, 0.023))
   const cushion = receive * ease(dt, 0, 0.103) * (1 - ease(dt, 0.103, 0.257)) * (1 - throwMove)
-  const ready = lerp(
+  let ready = lerp(
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
           (1 - ease(t, contact + 0.07, contact + 0.43))
@@ -690,6 +694,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // one straight behind him, where a turn either way is as far.
       run.face + WATCH_TURN * Math.sin(angle(towards) - run.face) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
+  // Out for an outfielder's throw he shows both hands (relay-ready.js).
+  const signal = plannedRelay(event)
+  const signs = signal ? relayHands(signal, t) : null
+  if (signs) ready = Math.max(ready, 0.3 * signs.weight * signs.drop)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
   // Carry the belt and shoulders with each step back from the lead.
   const stepTurn = 0.55 * run.walk + 0.45 * (run.lead?.back ?? 0)
@@ -1495,6 +1503,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           : facing(pelvis, 0.28, 0, 0.016),
         catcher,
       )
+    }
+    if (signs?.weight) {
+      const { weight, drop } = signs
+      // Up beside his head, wide enough to see him from the outfield, then
+      // together in front of his chest.
+      const up = facing(neck, side * 0.37, 0.12, 0.45 * style.stature)
+      const down = glove ? facing(neck, side * 0.2, 0.37, -0.15) : facing(neck, side * 0.17, 0.34, -0.2)
+      hand.lerp(up.lerp(down, drop), weight)
+      // Round the outside of the shoulder on the way up, and out in front of
+      // the face on the way down.
+      const rising = Math.sin(Math.PI * weight) * (1 - drop)
+      hand.addScaledVector(across(heading), side * 0.12 * rising).addScaledVector(front, 0.12 * rising)
+      hand.addScaledVector(front, 0.12 * Math.sin(Math.PI * drop) * weight)
     }
     if (present) {
       const height = clamp(event.height - neck.z - 0.14, -0.43, 0.018)
