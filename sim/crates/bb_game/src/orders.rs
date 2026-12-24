@@ -666,7 +666,7 @@ mod tests {
         ready: impl Fn(&Game) -> bool,
         mut act: impl FnMut(&mut Game),
     ) -> Vec<(crate::game::GameResult, u32)> {
-        let games: Vec<_> = (0..3)
+        let games: Vec<_> = (0..6)
             .map(|seed| {
                 let mut g = Game::new(seed, true);
                 g.person_manages(side);
