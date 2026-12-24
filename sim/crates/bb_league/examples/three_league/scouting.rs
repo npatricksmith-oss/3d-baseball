@@ -221,7 +221,15 @@ pub fn order(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> 
         manual_trades: !auto_trades,
         auto_draft,
         priority: board,
+        ..Default::default()
     };
+    if league
+        .offices
+        .get(&club)
+        .is_some_and(|o| o.winter.keep.is_some())
+    {
+        return Err("Finish the off-season first.".into());
+    }
     save.set_office(league, club, plan, fog)
         .map_err(|e| e.to_string())
 }

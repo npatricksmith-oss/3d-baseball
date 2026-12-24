@@ -361,6 +361,46 @@ for line in sys.stdin:
             self.post(dict(good, revision=view["revision"]), 409)
             view = saved
 
+    def test_front_office_cards_are_checked_before_a_question_or_a_write(self):
+        name = "Front"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, sys
+print("{}", flush=True)
+for line in sys.stdin:
+    print(json.dumps({"echo": json.loads(line)}), flush=True)
+""")
+        real = league.simulator
+        fake = lambda root, args: [sys.executable, "-I", str(script)] if args[0] == "browse" else real(root, args)
+        deals = (None, [], [1, [2]], [30, [2], []], [True, [2], []], [1, [], []], [1, [2, 2], []], [1, [2, 3, 4, 5], []],
+                 [1, ["2"], []], [1, 2, 3], [1, [-1], [3]])
+        pairs = (None, [1], [1, 1], [1, 2, 3], [1, True], [1, 2**32])
+        choices = (None, [], [0, [], 0], [-1, [], False], [True, [], False], [1, [[5, 100]], False], [1, [[5, 100, 0]], False],
+                   [1, [[5, 100, 6]], False], [1, [[5, -1, 1]], False], [1, [[5, 100, 1], [5, 200, 1]], False], [1, [5], False])
+        cards = (("deal", "trade", "deal", deals, [1, [2, 3], [4]]), ("signing", "contract", "players", pairs, [7, 8]),
+                 ("check", "choose", "choice", choices, [1, [[5, 250, 2]], True]))
+        with patch.object(league, "simulator", side_effect=fake) as simulator:
+            start = dict(name=name, revision=view["revision"])
+            for question, deed, key, wrong, _ in cards:
+                for action in (question, deed):
+                    for bad in wrong:
+                        self.post(dict(start, action=action, **{key: bad}), 409)
+            for bad in (None, "7", True, -1):
+                self.post(dict(start, action="shop", player=bad), 409)
+            simulator.assert_not_called()
+            for action in ("market", "winter"):
+                self.assertEqual(self.post(dict(start, action=action))["echo"], {"do": action})
+            self.assertEqual(self.post(dict(start, action="shop", player=7))["echo"], {"do": "shop", "player": 7})
+            for question, deed, key, _, good in cards:
+                self.assertEqual(self.post(dict(start, action=question, **{key: good}))["echo"], {"do": question, key: good})
+                saved = self.post(dict(start, action=deed, **{key: good}))
+                command = self.execute.call_args.args[2]
+                self.assertEqual(command[:2], [deed, str(self.saves / (name + ".bbl"))])
+                self.assertEqual(json.loads(command[2]), good)
+                self.assertIsNone(self.session.league_jobs.reader)
+                self.post(dict(start, action=question, **{key: good}), 409)
+                start["revision"] = saved["revision"]
+
     def test_scheduled_game_and_replay_require_current_revision_and_exact_target(self):
         name = "Home"
         view = self.post(dict(action="create", name=name, seed="1"))

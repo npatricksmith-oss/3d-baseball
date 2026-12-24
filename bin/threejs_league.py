@@ -315,10 +315,53 @@ def order(data, jobs):
 QUESTIONS = {"stats": (), "logs": (), "player": ("player",), "scouting": (), "past": ()}
 
 
+def player_ids(ids, count):
+    """Is this a list of `count` different player numbers?"""
+    return (type(ids) is list and len(ids) == count and all(type(i) is int and 0 <= i < 2**32 for i in ids)
+            and len(set(ids)) == count)
+
+
+def is_deal(deal):
+    """Another club, the players it gets and the players it gives, up to three each way."""
+    return (type(deal) is list and len(deal) == 3 and type(deal[0]) is int and deal[0] in range(30)
+            and all(type(side) is list and len(side) <= 3 and player_ids(side, len(side)) for side in deal[1:])
+            and bool(deal[1] or deal[2]))
+
+
+def is_choice(choice):
+    """A step of the winter, players with a salary and a number of seasons, and if it is the last step."""
+    if type(choice) is not list or len(choice) != 3 or type(choice[0]) is not int or choice[0] not in range(16):
+        return False
+    step, terms, last = choice
+    return (type(last) is bool and type(terms) is list and len(terms) <= 51
+            and all(type(t) is list and len(t) == 3 and all(type(n) is int for n in t)
+                    and 0 <= t[1] < 2**24 and 0 < t[2] <= 5 for t in terms)
+            and player_ids([t[0] for t in terms], len(terms)))
+
+
+# The Front office screen: what each question carries, with its check. The reader answers them too.
+FRONT = {"market": (None, None), "winter": (None, None), "deal": ("deal", is_deal),
+         "shop": ("player", lambda player: player_ids([player], 1)),
+         "signing": ("players", lambda players: player_ids(players, 2)), "check": ("choice", is_choice)}
+# What the front office saves. Each has the same card as the question that looks at it first.
+DEEDS = {"trade": "deal", "contract": "signing", "choose": "check"}
+
+
+def front_card(data, question):
+    key, good = FRONT[question]
+    if key is None:
+        return {}
+    if not good(data.get(key)):
+        raise LeagueError("Choose players of this league and their terms.")
+    return {key: data[key]}
+
+
 def ask(saves, filename, stamp, root, env, data, jobs):
     """Answer a question about a league's statistics. The first one opens the save, which takes a
     while late in a season, and the simulator then holds it open until the save changes."""
-    if data["action"] == "past":
+    if data["action"] in FRONT:
+        fields = front_card(data, data["action"])
+    elif data["action"] == "past":
         fields = {"page": data.get("page")}
         if type(fields["page"]) is not str or not 0 < len(fields["page"]) <= 60:
             raise LeagueError("Choose a page of the league's history.")
@@ -340,18 +383,13 @@ def ask(saves, filename, stamp, root, env, data, jobs):
         raise
 
 
-def player_ids(ids, count):
-    """Is this a list of `count` different player numbers?"""
-    return (type(ids) is list and len(ids) == count and all(type(i) is int and 0 <= i < 2**32 for i in ids)
-            and len(set(ids)) == count)
-
-
 def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office",
-            "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS):
+            "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS,
+            *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -386,7 +424,7 @@ def request(saves, root, env, data, jobs):
         elif action != "open":
             if data.get("revision") != stamp:
                 raise LeagueError("This league has changed. Open it again before saving.")
-            if action in QUESTIONS:
+            if action in QUESTIONS or action in FRONT:
                 return ask(saves, filename, stamp, root, env, data, jobs)
             if action not in ("replay", "box", "practice"):
                 jobs.end("reader")  # Nothing reads a save while it is written.
@@ -426,6 +464,9 @@ def request(saves, root, env, data, jobs):
                         or scouting not in (None, "Easy", "Normal", "Hard")):
                     raise LeagueError("Choose up to 15 prospects, and what your assistant does.")
                 args.append(json.dumps([board, *switches, scouting], separators=(",", ":")))
+            elif action in DEEDS:
+                card, = front_card(data, DEEDS[action]).values()
+                args.append(json.dumps(card, separators=(",", ":")))
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":

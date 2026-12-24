@@ -3,6 +3,7 @@ import { liveGame } from './manager.js'
 import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
+import { frontOffice } from './front-office.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
@@ -724,6 +725,21 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let past = { trail: [] } // The open page of the history before Season 1, and the pages before it.
   let reports = null // What My club's scouts say of everyone, and the revision it was read from.
   let search = {} // What the Scouting screen shows: the list and its filters.
+  const front = frontOffice({
+    node, button, caption, emptyNote, sortableTable, table, openCard, read, content,
+    view: () => view,
+    busy: () => Boolean(ahead),
+    saving: () => pending,
+    file: (part) => safeFilePart(view.name) + '-s' + view.season + '-' + part + '.csv',
+    say: (text) => { status.textContent = text },
+    startSeason,
+    load: (action, fields) => load(action, { ...saved(), ...fields }, 'Front office'),
+    redraw: (focus) => again('Front office', focus),
+    // An answer came. The player may have opened another screen since.
+    arrived(keepStatus, focus) {
+      if (screen === 'Front office') again(screen, focus, keepStatus)
+    },
+  })
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -790,6 +806,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       past = { trail: [] }
       search = {}
     }
+    if (previous?.name !== view.name || previous.myClub !== view.myClub) front.reset()
     // New orders for the front office change no player and no result, so what was read still holds.
     // Another level of scouting changes every report.
     if (orders && previous.office.scouting === view.office.scouting)
@@ -880,7 +897,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office'].includes(action) ? 'Saving your club…' : advancing
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract'].includes(action) ? 'Saving your club…'
+      : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
       : action === 'box' ? 'Opening the box score…'
@@ -917,7 +935,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
-      else if (view) show(draft || ['move', 'automatic', 'office'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
@@ -1096,6 +1114,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
     })))
   }
 
+  // `step` is how far you came in the off-season on the Front office screen.
+  function startSeason(step = 0) {
+    const next = view.season + 1
+    const draft = view.office?.board.length && !view.office.autoDraft ? 'The draft follows your board first. Your front office' : 'Your front office makes the draft picks. It'
+    const rest = step > 5 ? '' : step ? ' Your front office makes the rest of the signings.'
+      : ' ' + draft + ' handles the contracts and signings.'
+    if (!confirm((step ? 'Start season ' : 'Run the off-season and start season ') + next + '?' + rest)) return
+    load('season', { ...saved(), season: next })
+  }
+
   function gameDay() {
     const upcoming = clubGame(view.nextGames, view.myClub)
     const result = clubGame(view.games, view.myClub)
@@ -1103,16 +1131,15 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const card = node('section')
       card.className = 'game-day'
       const next = view.season + 1
-      const start = button('Start season ' + next, () => {
-        if (!confirm('Run the off-season and start season ' + next + '? ' + (view.office?.board.length && !view.office.autoDraft
-          ? 'The draft follows your board first. Your front office handles contracts and signings.'
-          : 'Your front office handles contracts, the draft and signings.'))) return
-        load('season', { ...saved(), season: next })
-      })
+      const start = button('Start season ' + next, () => startSeason())
       start.className = 'primary'
       const actions = node('div')
       actions.className = 'hub-actions'
       actions.append(start)
+      if (club) actions.append(button('Run my off-season myself', () => {
+        front.open('Off-season')
+        show('Front office')
+      }))
       card.append(node('small', 'Season complete'), node('h2', 'On to season ' + next), actions,
         node('div', 'Over the winter players age and develop, veterans retire, and clubs re-sign, draft and sign players.'))
       content.append(card)
@@ -1652,7 +1679,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(automatic())
       rest.append(actions)
     }
-    rest.append(caption('Your front office always handles contracts, free agents and cuts in the off-season.'))
+    rest.append(caption('Your front office handles contracts, free agents and cuts in the off-season, unless you choose yourself in Front office.'))
     content.append(form, rest)
   }
 
@@ -2371,6 +2398,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } else content.append(emptyNote('No Hall of Fame inductees yet.'))
   }
 
+  // Draw the screen again at the same place, with the keyboard on one control.
+  function again(name, focus, keepStatus) {
+    const scroll = content.scrollTop
+    show(name, keepStatus)
+    content.scrollTop = scroll
+    if (focus) content.querySelector('[data-control="' + focus + '"]:not(:disabled)')?.focus()
+  }
+
   function show(next, keepStatus = false) {
     screen = next
     // An older box score lasts until another screen opens. Its tab goes with it.
@@ -2385,7 +2420,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Scouting', 'Stats', 'News', 'History']
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Front office', 'Scouting', 'Stats', 'News', 'History']
       if (view.box || sheet) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => {
@@ -2427,6 +2462,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (!club) return content.append(button('Choose My club', () => show('My club')))
     if (screen === 'Pitching') return draft ? editPitching() : pitchingStaff()
     if (screen === 'Roster') return roster()
+    if (screen === 'Front office') return front.draw()
     if (screen === 'Scouting') return scoutingScreen()
     if (draft) return editLineups()
     openCard()

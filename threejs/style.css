@@ -750,7 +750,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
 }
-#hub form {
+#hub form, #hub .front-box {
   padding: 18px;
   background: #ffffff08;
   border: 1px solid #ffffff18;
@@ -1160,6 +1160,46 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   margin-top: 3px;
   color: #fafaf7;
   font-size: 20px;
+}
+#hub .front-box {
+  margin: 14px 0;
+}
+#hub .front-box .hub-grid label select {
+  max-width: 100%;
+}
+#hub .front-answer {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--soft);
+  background: #ffffff08;
+}
+#hub .front-answer.yes {
+  border-color: var(--gold);
+}
+#hub .front-problem {
+  color: var(--gold);
+}
+#hub .stat-table td select {
+  width: auto;
+  margin: 0;
+  padding: 3px 6px;
+}
+#hub .front-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style-position: inside;
+  color: var(--soft);
+  font-size: 13px;
+}
+#hub .front-steps .over {
+  opacity: 0.6;
+}
+#hub .front-steps [aria-current] {
+  color: var(--gold);
+  font-weight: 700;
 }
 #hub .scout-report td:nth-child(2) {
   color: #fafaf7;
