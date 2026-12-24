@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.36 → 3.37 [3.19 → 3.26], K 19.5% [19.2%], BB 11.6% [12.1%], HR/PA 2.39% [2.35%], reached on BIP 25.9% [25.6%], GB hit .210 [.201] (MLB about .24). Batters put out at second through a cutoff man 17 → 6 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
+**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). With the new leads (#695) in both versions: runs 3.33 → 3.81 [3.25 → 3.76], GB hit .209 → .248 [.199 → .248]. With #714 as well: runs 3.36 → 3.81 [3.19 → 3.76], GB hit .247 [.246]. No rules warnings. See §3.
+
 **2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -354,6 +356,27 @@ A runner places a throw by the hand it left and how fast it goes, and expects th
 | SB / CS | 383 / 96 → 385 / 102 | 349 / 76 → 333 / 84 |
 
 No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 17 → 6 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
+
+### 2026-12-23 (infielders start as fast as measured fielders do, PR #680)
+
+Infielders, the pitcher and the catcher get up to speed with the same time constant as the outfielders, 1.0 s instead of an unsourced 0.7 s, and three faults this showed in how fielders start, plan and call for the ball are fixed ([note](calibration/2026-12-23-ground-ball-hits.md)). Main `5e0fbdda` against `d4ca7572`, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.23 → 3.72 | 3.26 → 3.69 |
+| K% | 19.4 → 19.2 | 19.3 → 19.4 |
+| BB% | 11.5 → 11.9 | 12.0 → 12.1 |
+| HR/PA % | 2.32 → 2.40 | 2.41 → 2.28 |
+| Reached on BIP % | 26.2 → 29.2 | 25.6 → 28.8 |
+| GB hit rate | .210 → .245 | .200 → .246 |
+| LD hit rate | .611 → .640 | .600 → .621 |
+| FB hit rate | .064 → .079 | .068 → .071 |
+| PU hit rate | .001 → .000 | .000 → .003 |
+| GB with 2+ outs | .065 → .056 | .069 → .060 |
+| PA/team-game | 37.3 → 38.5 | 37.5 → 38.7 |
+| Pitches/game | 275 → 285 | 276 → 286 |
+
+The missing ground-ball hits were balls through the infield: .123 → .160 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .173 → .224, MLB .242. With #695 in both versions (`56f72060`): runs 3.33 → 3.81 [3.25 → 3.76], K 19.4% [19.3%], BB 11.8% [12.1%], HR/PA 2.46% [2.34%], GB hit .209 → .248 [.199 → .248], LD .635 [.615], FB .078 [.072], PU .001 [.003], GB with 2+ outs .050 [.057]. Runners doubled off on liners (1,620 games) 22% → 18%, MLB 17%. Open: too many of our grounders go up the middle; infield hits .091 against .074; infielders still reach 1.5–3 m too far on the hardest balls; double plays about 1 point low.
 
 ### 2026-12-24 (two-out forces at second; runners' read of a pickup, #123, PR #714)
 

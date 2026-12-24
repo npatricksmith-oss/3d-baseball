@@ -4,7 +4,7 @@ import test from 'node:test'
 import { scoreHistory } from './park-board.js'
 import { parseToml, readTimeline, savedPlayRecording } from './saved-play.js'
 import { dateText, listPlays, matches, openedPlay, readPlayFiles } from './saved-plays.js'
-import { md5Hex, validateReplay } from './validate.js'
+import { md5Hex, sha256Hex, validateReplay } from './validate.js'
 
 const FOLDER = new URL('../saved-plays/', import.meta.url)
 const saves = fs.readdirSync(FOLDER).filter((name) => name.endsWith('.toml')).sort().map((file) => {
@@ -178,6 +178,24 @@ test('a play that the launcher sends opens the same as its files', async () => {
   const pair = [file('p.timeline', bytes), file('p.TOML', toml)]
   assert.deepEqual((await readPlayFiles(pair)).data, data)
   assert.equal((await readPlayFiles([file('r.json', JSON.stringify(data))])).ok, true)
+
+  // The launcher's own file of a flagged play has the next play too. It is one saved play, and a game is not.
+  const [play] = data.plays
+  const read = async (more, count) => {
+    const plays = Array.from({ length: count }, (_, i) => ({ ...play, index: play.index + i }))
+    return (await readPlayFiles([file('replay.json', JSON.stringify({ seed: '7', park: data.park, ...more, plays }))])).data
+  }
+  const kept = await read({ matchup: 'BOS @ DEN', day: 3 }, 2)
+  assert.deepEqual([kept.saved.about, kept.codes, kept.plays.length], [`Day 3 · BOS @ DEN · Play ${play.index}`, ['BOS', 'DEN'], 2])
+  assert.equal((await read({}, 1)).saved.about, `Seed 7 · Play ${play.index}`)
+  assert.equal((await read({}, 3)).saved, undefined)
+  // A file with its own checksum is checked as it was written, and then opens.
+  const plain = { seed: '7', park: data.park, plays: [play] }
+  const signed = async (sum) => readPlayFiles([file('replay.json', JSON.stringify({ ...plain, sha256: sum }))])
+  const good = await signed(await sha256Hex(JSON.stringify(plain)))
+  assert.deepEqual([good.ok, (await validateReplay(good.data)).errors], [true, []])
+  assert.equal((await signed('0'.repeat(64))).ok, false)
+
   for (const [files, words] of [[[pair[0]], /\.toml file/], [[pair[1]], /both files/], [[...pair, pair[1]], /one play/],
     [[file('a.json', '{}'), file('b.json', '{}')], /one recording/]]) {
     const { ok, errors } = await readPlayFiles(files)

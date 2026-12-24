@@ -34,13 +34,17 @@ has loaded.
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
   Only a text box, such as the Flag play note, takes Space as a typed space.
-- Select **1/16× Spin**, **¼×**, **½×**, **1×** or **2×**. For a close look
-  at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
+- Select a speed from **1/16× Spin** to **10×**. The keys **1** to **5** go to 1×, 2×, 4×, 6× and 10×.
+  **-** and **=** go down and up by ¼× at a time, from ¼× to 10× (`playback-speed.js`). They work while
+  the play runs or is paused. The sound is off above 2×.
+  For a close look at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
   and press **Play**. A magnified ball appears in a bottom corner during
   measured flights and follows the camera angle. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
+- **Setup**, the first of the named moments, restarts the play from any point. It pauses at the start.
+  Press **Play** or Space to watch the play again.
 - After a home run, a TV-style **graphic** (`home-run-card.js`) names the hitter one second after the
   ball comes down and stays until the play ends. It shows his home runs and runs batted in today, the
   projected distance (to field level, as if there were no seats), the greatest height above the field, and the speed off the bat. A league game also shows
@@ -90,7 +94,7 @@ has loaded.
   camera at normal speed and stops at its end. **Go to the flagged moment** shows the moment and the camera of
   the flag. **Back to your game** returns to the moment, the camera and the speed that you left.
   - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
-    `.json` recording. It also works without the launcher.
+    `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
 - **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
@@ -457,7 +461,8 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
   target. At third he turns toward the mound, which keeps his feet out of the
   runner's path there.
 - leaves the straddle only for a throw he cannot reach from it, then comes
-  back to the bag.
+  back to the bag. He goes in shuffle steps, two with each foot if it is more
+  than about a yard, and starts once he can see where the throw is going.
 - puts the glove down at the front edge with its back to the runner. A runner
   who is out slides his shoe into it. If the runner is on the bag before the
   tag, the glove comes down on his shin. Then he lifts it away.
@@ -572,8 +577,10 @@ route, including its look ahead through the turn. The replay data stays unchange
 The recording stops a man dead when he reaches a base he is not going past.
 In the viewer's copy, a hitter who gets to first with his fly still in the air
 slows down over his last few steps and gets there a little later
-(`base-stop.js`). He keeps to his path and to the time he next moves. A runner
-who has to beat the ball to the base is left alone.
+(`base-stop.js`). He keeps to his path and to the time he next moves. If the
+recording of him ends there, he finishes his stop on the bag. If a foul ends the
+play as he gets there, he runs over the bag, slows down and walks back. A
+runner who has to beat the ball to the base is left alone.
 
 A runner who dives back to his base on a ball in play is recorded in
 `divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,

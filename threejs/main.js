@@ -33,6 +33,7 @@ import { ratingsPanel } from './ratings.js'
 import { setupStart } from './swing.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
+import { showSpeed, speedForKey } from './playback-speed.js'
 import { dateText, readPlayFiles, savedPlaysMenu } from './saved-plays.js'
 
 const byId = (id) => document.getElementById(id)
@@ -355,6 +356,7 @@ async function start(initial = null) {
         list.add(new Option(data.saved ? savedTitle(p) : playTitle(p, pitches, total), i))
       })
     } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
+    if (data.saved) showOnly(0)
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
     if (!inning && example >= 0) list.selectedIndex = example
   }
@@ -404,38 +406,45 @@ async function start(initial = null) {
   async function visit(recording, at = 0) {
     if (live) return 'Leave the practice game first.'
     const check = await validateReplay(recording)
-    if (!check.ok) return `${recording.saved ? 'This play' : 'These highlights'} cannot be played. ${check.errors[0]}`
+    if (!check.ok) return `${recording.highlights ? 'These highlights' : recording.saved ? 'This play' : 'This recording'} cannot be played. ${check.errors[0]}`
     const from = visiting ?? {
       data, gameCodes, uniforms, gameNames, ended, back: reel?.back ?? { index: list.selectedIndex, t },
-      view: { camera: view.value, fielder: fielderOn, orbit, speed: speed.value },
+      view: { camera: view.value, fielder: fielderOn, pick: fielderPick.value, orbit, speed: speed.value },
     }
     loadGame(recording, recording.codes, undefined, recording.names, check.warnings)
     visiting = from
     savedPlays.left()
-    if (!recording.saved)
+    if (recording.highlights)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
     byId('flag').disabled = true
     list.selectedIndex = at
     select()
     return null
   }
+  // The recording that this page was opened with. The launcher can open it with one saved play.
+  function loadOwn(recording, warnings) {
+    loadGame(recording, recording.codes, undefined, recording.names, warnings)
+  }
   // A saved play starts with the usual cameras and speed. `moment` is where Nathan flagged it.
   async function visitSaved(recording, at, moment) {
     const problem = await visit(recording, at)
     if (problem) return problem
     setView({ camera: 'broadcast', fielder: false, orbit: START_ORBIT, speed: '1' })
-    // The other plays are there only for the way this one ends.
-    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+    if (recording.saved) showOnly(at)
     const button = byId('saved-moment')
     button.hidden = !moment
     button.onclick = () => goTo({ ...moment, play: at })
     return null
   }
+  // The other plays of a saved play are there only for the way it ends.
+  function showOnly(at) {
+    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+  }
   function setView(to) {
     view.value = to.camera
     orbit = to.orbit
-    speed.value = to.speed
-    rate = Number(speed.value)
+    setSpeed(to.speed)
+    if (to.pick) fielderPick.value = to.pick
     setFielder(to.fielder)
   }
   function leaveVisit() {
@@ -455,7 +464,7 @@ async function start(initial = null) {
     byId('reel-end').textContent = visiting ? 'Back to your game' : 'Leave highlights'
     byId('reel-previous').hidden = byId('reel-next').hidden = !reel
     if (!reel) {
-      byId('reel-where').textContent = data.saved ? 'Saved play' : 'Earlier game'
+      byId('reel-where').textContent = data.saved ? 'Saved play' : data.highlights ? 'Earlier game' : 'Recording'
       return
     }
     const pick = picks[reel.at]
@@ -780,11 +789,17 @@ async function start(initial = null) {
     }
     run(!running)
   }
-  speed.onchange = () => {
+  function setSpeed(to) {
+    rate = Number(to)
+    showSpeed(speed, rate)
+  }
+  function changeSpeed(to) {
+    // The time that has passed was at the old speed.
     advance(performance.now())
-    rate = Number(speed.value)
+    setSpeed(to)
     schedule()
   }
+  speed.onchange = () => changeSpeed(speed.value)
   time.onpointerdown = () => run(false)
   // The slider rounds its value, so its right end can fall just short of the end of the play.
   time.oninput = () => seek(time.valueAsNumber > maxTime - 1e-6 ? maxTime : time.valueAsNumber)
@@ -816,11 +831,10 @@ async function start(initial = null) {
   }
   function backToExhibition() {
     if (!pausedExhibition) return
-    loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+    loadOwn(exhibition, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
-    speed.value = pausedExhibition.speed
-    rate = Number(speed.value)
+    setSpeed(pausedExhibition.speed)
     select()
     seek(pausedExhibition.t)
     pausedExhibition = null
@@ -828,7 +842,7 @@ async function start(initial = null) {
   onPickedRecording = (recording, warnings) => {
     run(false)
     pausedExhibition = null
-    loadGame(recording, undefined, undefined, undefined, warnings)
+    loadOwn(recording, warnings)
     select()
   }
   window.addEventListener('keydown', (event) => {
@@ -858,6 +872,13 @@ async function start(initial = null) {
     // Space plays and pauses even when a button or the camera list has focus (#432).
     if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
+      event.preventDefault()
+      return
+    }
+    // A speed key works on a focused list too: there it would only jump to an entry with that number.
+    const to = speedForKey(event, rate)
+    if (to != null) {
+      if (to !== rate) changeSpeed(to)
       event.preventDefault()
       return
     }
@@ -905,7 +926,7 @@ async function start(initial = null) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
-  loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+  loadOwn(exhibition, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
   // With `label`, only when that play in this game has the same name.
@@ -955,7 +976,7 @@ async function start(initial = null) {
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
         : undefined,
       // The launcher saves an exhibition whole. A league or practice game sends the play itself.
-      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes) : {}),
+      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
     }),
     () => run(false),
     snapshot,

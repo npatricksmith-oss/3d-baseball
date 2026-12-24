@@ -4,11 +4,12 @@ import { stopOnBases } from './base-stop.js'
 import { playerPose } from './defense.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { wholeGames } from './replay-fixtures.js'
+import { easeDown, isFoul } from './ease-down.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
-const games = await wholeGames([1, 2, 3, 4, 5, 6, 7, 8])
-const all = games.flatMap(({ park, plays }) => plays.map((play) => ({ play, base: park.base })))
+const games = await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1))
+const all = games.flatMap(({ park, plays }) => plays.map((play) => ({ play, park, base: park.base })))
 const distance = ([a, b], [c, d]) => Math.hypot(a - c, b - d)
 
 function bagsOf(base) {
@@ -37,7 +38,8 @@ function deadStop(play, actor, base) {
 
 test('a runner slows down onto a base where he stops', () => {
   let found = 0
-  for (const { play, base } of all) {
+  let ended = 0
+  for (const { play, park, base } of all) {
     const shown = stopOnBases(play, base)
     for (const [i, actor] of play.actors.entries()) {
       const label = `play ${play.index} (${play.summary}) runner ${actor.id}`
@@ -48,11 +50,32 @@ test('a runner slows down onto a base where he stops', () => {
       }
       if (track === actor.track) continue
       // Only his clock changes: he keeps to his way, never gets ahead of the
-      // recording, and is back on it before he goes again.
+      // recording, and is back on it before he goes again. If the recording of
+      // him ends on the bag, he finishes his stop there. If a foul ends the
+      // play as he gets there, he runs over the bag, slows down and walks back.
       const last = track.findIndex((knot, k) => k && knot === actor.track.at(k - track.length) &&
         track.slice(k).every((later) => actor.track.includes(later)))
-      assert.ok(last > 0, label + ' never comes back to the recording')
-      for (let k = 1; k < track.length; k++) {
+      if (last < 0) {
+        ended++
+        const [end, spot] = actor.track.at(-1)
+        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01, label + ' never comes back to the recording')
+        if (isFoul(play)) {
+          assert.equal(track.at(-1)[0], end, label + ' runs on after the recording')
+          const eased = easeDown(shown, park).actors[i]
+          const where = (t) => poseAt(eased.track, t).position.toArray()
+          assert.ok(distance(where(Infinity), spot) > 1, label + ' does not walk back')
+          for (let t = end - 1; t < end + 1.5; t += 0.05) {
+            const [a, b, c] = [where(t), where(t + 0.1), where(t + 0.2)]
+            assert.ok((distance(a, b) - distance(b, c)) / 0.01 < 16, `${label} stops dead ${(t - end).toFixed(2)} s from the end`)
+          }
+        } else {
+          assert.ok(distance(track.at(-1)[1], spot) < 0.01, label + ' does not finish on the bag')
+          const stood = { ...shown.actors[i], track: [...track, [track.at(-1)[0] + 1, track.at(-1)[1], 0]] }
+          assert.equal(deadStop(shown, stood, base), null, label + ' stops dead on the bag')
+        }
+      }
+      const through = last < 0 && isFoul(play)
+      for (let k = 1; k < track.length - (through ? 1 : 0); k++) {
         assert.ok(track[k][0] > track[k - 1][0], label + ' goes back in time')
         const near = Math.min(...actor.track.slice(1).map(([, b], n) => {
           const a = actor.track[n][1]
@@ -66,6 +89,7 @@ test('a runner slows down onto a base where he stops', () => {
     }
   }
   assert.ok(found >= 3, 'need runners the recording stops dead on a base: ' + found)
+  assert.ok(ended >= 3, 'need runners whose recording ends on the bag: ' + ended)
 })
 
 test('a runner who dives back on a ball in play is laid out, with his hand on the bag', () => {
