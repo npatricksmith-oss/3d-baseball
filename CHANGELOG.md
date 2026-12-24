@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #707 · The phone viewer puts the score above the field and tucks extra controls under More so you can see the players.
+- 2026-12-24 · #784 · GitHub now runs all the viewer tests on each pull request that changes the viewer or the game, so a game change can no longer break the viewer unseen.
 - 2026-12-24 · #782 · Fielders in the viewer step, turn and catch correctly again on the plays that the harder throws changed, such as quick double plays and flies that pop off the glove.
 - 2026-12-24 · #749 · Late-season league saves now open and advance days much faster in the League Hub by loading verified current-season caches instead of replaying every game log on each click.
 - 2026-12-24 · #750 · League Hub now announces the season champion, final series result, and clinching game as soon as the season completes, before starting the next season.
