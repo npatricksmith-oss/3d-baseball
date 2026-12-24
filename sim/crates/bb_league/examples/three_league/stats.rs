@@ -3,7 +3,7 @@
 //! answers a line of JSON for each request, so only the first one waits for the league to load.
 //! Every figure comes from the statistics engine. A rate that does not exist, or is infinite, is
 //! null. Players' measurements are the ones league-spec §8 shows exactly, never a hidden skill.
-use super::{bat_row, club_name, growth_row, pitch_row, scouting};
+use super::{bat_row, club_name, front, growth_row, pitch_row, scouting};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
@@ -180,7 +180,7 @@ fn joined(mut left: Value, right: Value) -> Value {
 }
 
 /// Where each player of the league is now: his club, and if he is on its active roster.
-fn homes(league: &League) -> BTreeMap<PlayerId, (TeamId, bool)> {
+pub fn homes(league: &League) -> BTreeMap<PlayerId, (TeamId, bool)> {
     let mut homes = BTreeMap::new();
     for (club, ids) in league.clubs.iter().enumerate() {
         for id in ids {
@@ -210,6 +210,9 @@ impl Browser {
     /// Answer one request. An error is a sentence for the reader.
     pub fn answer(&self, line: &str) -> Result<Value, String> {
         let ask: Value = serde_json::from_str(line).map_err(|_| "Unreadable request.")?;
+        if let Some(answer) = self.front(&ask) {
+            return answer;
+        }
         let whole = |key: &str| {
             ask[key]
                 .as_i64()
@@ -238,6 +241,33 @@ impl Browser {
             }
             _ => Err("Unknown request.".into()),
         }
+    }
+
+    /// The questions of the Front office screen, which need no season.
+    fn front(&self, ask: &Value) -> Option<Result<Value, String>> {
+        type Answer = fn(&League, TeamId, &Value) -> Result<Value, String>;
+        // Each question reads its own shape out of one field.
+        macro_rules! read {
+            ($ask:expr, $key:expr) => {
+                serde_json::from_value($ask[$key].clone()).map_err(|_| "Unreadable request.")?
+            };
+        }
+        let answer: Answer = match ask["do"].as_str()? {
+            "market" => |league, club, _| Ok(front::market(league, club)),
+            "deal" => |league, club, ask| front::deal(league, club, read!(ask, "deal")),
+            "shop" => |league, club, ask| front::shop(league, club, read!(ask, "player")),
+            "signing" => |league, club, ask| {
+                let [id, cut]: [PlayerId; 2] = read!(ask, "players");
+                front::signing(league, club, id, cut)
+            },
+            "winter" => |league, club, _| front::winter(league, club),
+            "check" => |league, club, ask| front::check(league, club, read!(ask, "choice")),
+            _ => return None,
+        };
+        let club = self
+            .my_club()
+            .and_then(|club| club.ok_or("Choose My club.".into()));
+        Some(club.and_then(|club| answer(&self.league, club, ask)))
     }
 
     fn my_club(&self) -> Result<Option<TeamId>, String> {

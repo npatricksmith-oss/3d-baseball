@@ -23,6 +23,7 @@ pub mod scout;
 pub mod statbook;
 pub mod statstore;
 pub mod season;
+pub mod signing;
 pub mod stream;
 pub mod teams;
 pub mod trade;
