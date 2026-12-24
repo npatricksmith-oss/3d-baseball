@@ -46,6 +46,8 @@ pub enum StealSign {
     Free,
     /// Go on the next pitch. A throw over does not use it up.
     Steal,
+    /// Go on the next pitch, while the batter swings at whatever comes.
+    HitAndRun,
     /// Do not try to steal, until the sign changes. A runner still goes with a full-count pitch
     /// when he must run on any batted ball.
     Hold,
@@ -160,6 +162,8 @@ impl Game {
     pub fn computer_manages(&mut self, side: usize) {
         self.person[side] = false;
         self.signs[side] = StealSign::Free;
+        self.board.sides[side] = Default::default();
+        self.board.throw_to = None;
     }
 
     /// Nothing has happened yet in this half-inning.
@@ -528,6 +532,7 @@ impl Game {
         );
         self.walks.push(self.play);
         self.checks = 0;
+        self.expire_tactics(false);
         Ok(())
     }
 
@@ -552,7 +557,7 @@ impl Game {
     }
 
     pub fn order_sign(&mut self, side: usize, sign: StealSign) -> Result<(), &'static str> {
-        if sign == StealSign::Steal
+        if matches!(sign, StealSign::Steal | StealSign::HitAndRun)
             && let Some(why) = self.cannot_steal(side)
         {
             return Err(why);
@@ -568,7 +573,7 @@ impl Game {
         match self.signs[st.half.batting()] {
             StealSign::Free => {}
             // Every runner on first or second goes. With both on it is a double steal.
-            StealSign::Steal if mask & 4 == 0 => {
+            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
                     if mask & (1 << (k - 1)) != 0 {
@@ -576,7 +581,7 @@ impl Game {
                     }
                 }
             }
-            StealSign::Steal => {}
+            StealSign::Steal | StealSign::HitAndRun => {}
             StealSign::Hold => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().skip(1) {
@@ -589,7 +594,7 @@ impl Game {
 
     /// A pitch was thrown to `side`: its steal sign is used up.
     pub(crate) fn sign_used(&mut self, side: usize) {
-        if self.signs[side] == StealSign::Steal {
+        if matches!(self.signs[side], StealSign::Steal | StealSign::HitAndRun) {
             self.signs[side] = StealSign::Free;
         }
     }

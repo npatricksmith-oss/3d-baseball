@@ -3,7 +3,7 @@
 use crate::{
     game::Game,
     live,
-    play::{base_pos, home_positions_for, run_time},
+    play::{base_pos, positions_called, run_time},
     steal,
 };
 use bb_agents::running::{self as run, LeadSize, OnThePitch, ShuffleParams, StealParams};
@@ -13,7 +13,7 @@ pub const STRETCH_S: f64 = 1.10;
 pub const LEAD_PACE: f64 = 2.1;
 pub const WINDUP_S: f64 = 1.65;
 const AVERAGE_READ_S: f64 = 0.15;
-const FREE_DISENGAGEMENTS: u8 = 2;
+pub(crate) const FREE_DISENGAGEMENTS: u8 = 2;
 /// Step and release with the glove shoulder already aligned [E].
 const PICKOFF_STEP_S: f64 = 0.57;
 /// Expected time in flight on the coordinated pickoff play [E].
@@ -118,7 +118,7 @@ impl Game {
         let mut going = [OnThePitch::Shuffle; 4];
         let mut lean = [0.0; 4];
         let mut margins = [f64::NEG_INFINITY; 4];
-        let home = home_positions_for(bats, delivery.plays_for_first(), mask & 2 != 0, st.outs);
+        let home = positions_called(bats, delivery.plays_for_first(), mask & 2 != 0, st.outs, self.field_call());
         let catcher = self.res.weather.fielder(self.fattrs[field][1]);
         let cover = steal::second_base_cover(bats);
         let mut delay = false;
@@ -301,6 +301,8 @@ pub fn hold_spot() -> Vec3 {
 
 impl Game {
     pub(crate) fn check_runner(&mut self, plan: &Plan) -> Option<Pickoff> {
+        // A throw his manager told him to make. It is made once.
+        let told = self.board.throw_to.take();
         let set = plan.delivery.set?;
         // Decline a third throw rather than risk a balk on a safe return.
         if plan.indifferent || self.disengagements >= FREE_DISENGAGEMENTS {
@@ -341,7 +343,7 @@ impl Game {
             let move_s = step_s + bb_agents::throwing::TURN_S
                 + bb_agents::throwing::turn_extra_s(-mound, target_dir, pa.throws);
             let risk = exposure(base, seen, lean, early) + (1.11 - move_s - flight) * 4.0;
-            if risk > best {
+            if told.is_some_and(|b| b == base) || (told.is_none() && risk > best) {
                 best = risk;
                 target = Some((base, id, lead, lean, move_s));
             }
@@ -349,7 +351,7 @@ impl Game {
         let (base, id, lead, lean, move_s) = target?;
         let bag = base_pos(base);
         let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
-        let mut home = home_positions_for(bats, plan.delivery.plays_for_first(), self.st.bases[1].is_some(), self.st.outs);
+        let mut home = positions_called(bats, plan.delivery.plays_for_first(), self.st.bases[1].is_some(), self.st.outs, self.field_call());
         if plan.delivery.hold_first {
             home[2] = hold_spot();
         }
