@@ -510,6 +510,10 @@ impl Browser {
             Hand::Right => "R",
         });
         let age = person.map(|p| p.player.age(league.season));
+        let country = match person {
+            Some(p) => Some(league.nationality(&p.player)),
+            None => league.alumnus_nationality(id),
+        };
         // My club's scouts and staff report on him. Without a club nobody does.
         let club = self.my_club()?;
         let scouts = club.filter(|_| person.is_some());
@@ -518,7 +522,7 @@ impl Browser {
             "scouting": scouts.map(|club| scouting::card(league, club, id)),
             "winters": winters.unwrap_or_default(),
             "id": id, "name": league.name_of(id), "position": position(league, id),
-            "bats": bats, "throws": throws,
+            "bats": bats, "throws": throws, "country": country.map(|c| c.name()),
             "club": home.map(|(club, _)| club_name(league, *club)),
             "farm": home.is_some_and(|(_, active)| !active),
             "age": age.or_else(|| alumnus.and_then(|a| a.age(league.season))),
@@ -833,6 +837,7 @@ mod tests {
             (&now["retired"], &now["club"], &now["measured"]),
             (&json!(1), &Value::Null, &Value::Null)
         );
+        assert!(now["country"].is_string());
         assert_eq!(
             later["age"].as_i64().unwrap(),
             now["age"].as_i64().unwrap() + 1

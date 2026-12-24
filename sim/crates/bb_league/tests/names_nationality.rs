@@ -1,8 +1,11 @@
 use bb_game::roster::{NameOrigin, NAME_POOLS};
+use bb_league::exhibition::exhibition;
 use bb_league::generate::{generate, GenConfig};
+use bb_league::honors::Alumnus;
 use bb_league::names::NameSet;
 use bb_league::nationality::{nationality, origin_from_byte, Nationality};
-use std::collections::BTreeMap;
+use bb_league::season::League;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn class(stream: u64, n: u32) -> Vec<bb_league::player::Player> {
     let cfg = GenConfig::default();
@@ -72,5 +75,66 @@ fn old_origin_values_decode_and_an_unknown_one_does_not_panic() {
     assert_eq!(origin_from_byte(4), Some(NameOrigin::Korean));
     for b in [0u8, 5, 6, 200, 255] {
         assert_eq!(origin_from_byte(b), None);
+    }
+}
+
+#[test]
+fn every_nationality_has_its_own_two_letter_code_and_name() {
+    let codes: BTreeSet<_> = Nationality::ALL.iter().map(|n| n.code()).collect();
+    let names: BTreeSet<_> = Nationality::ALL.iter().map(|n| n.name()).collect();
+    assert_eq!(
+        (codes.len(), names.len()),
+        (Nationality::ALL.len(), Nationality::ALL.len())
+    );
+    assert!(
+        codes
+            .iter()
+            .all(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
+    );
+}
+
+/// A player's country stays the same when he retires and only his name is kept.
+#[test]
+fn a_player_is_from_the_same_country_after_he_retires() {
+    let mut league = League::new(3, 2, 2).unwrap();
+    let players: Vec<_> = league.people.values().map(|p| p.player.clone()).collect();
+    let mut seen = BTreeSet::new();
+    for p in &players {
+        let country = league.nationality(p);
+        let alumnus = Alumnus {
+            name: p.full_name(),
+            role: p.role,
+            last_season: 1,
+            birth_year: None,
+        };
+        league.alumni.insert(p.id, alumnus);
+        assert_eq!(
+            league.alumnus_nationality(p.id),
+            Some(country),
+            "{}",
+            p.full_name()
+        );
+        seen.insert(country);
+    }
+    assert!(seen.len() > 3);
+    let (id, unknown) = (u32::MAX, "Nobody Unheardof".to_string());
+    league.alumni.insert(
+        id,
+        Alumnus {
+            name: unknown,
+            role: players[0].role,
+            last_season: 1,
+            birth_year: None,
+        },
+    );
+    assert_eq!(league.alumnus_nationality(id), None);
+}
+
+#[test]
+fn everyone_in_an_exhibition_has_a_country_that_fits_his_name() {
+    let clubs = exhibition(4).unwrap();
+    assert_eq!(clubs.countries.len(), clubs.people.len());
+    for (id, p) in &clubs.people {
+        assert_eq!(clubs.countries[id].origin(), p.player.origin);
     }
 }

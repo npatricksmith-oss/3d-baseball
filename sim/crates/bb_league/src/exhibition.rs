@@ -7,6 +7,7 @@
 use crate::attr::{Attr, Attrs};
 use crate::bootstrap::Person;
 use crate::lineup::ROTATION;
+use crate::nationality::Nationality;
 use crate::player::PlayerId;
 use crate::role::Role;
 use crate::schedule::ScheduleError;
@@ -52,6 +53,7 @@ pub struct Exhibition {
     /// Away, then home, each with a designated hitter, a bench and a rested bullpen.
     pub spec: GameSpec,
     pub people: BTreeMap<PlayerId, Person>,
+    pub countries: BTreeMap<PlayerId, Nationality>,
     /// The season the players' ages are counted in.
     pub season: i32,
 }
@@ -72,8 +74,14 @@ pub fn exhibition(seed: u64) -> Result<Exhibition, ScheduleError> {
             &|_| Default::default(),
         )
     });
+    let countries = league
+        .people
+        .iter()
+        .map(|(id, p)| (*id, league.nationality(&p.player)))
+        .collect();
     Ok(Exhibition {
         spec: GameSpec { teams, game_id: 0 },
+        countries,
         people: league.people,
         season: league.season,
     })

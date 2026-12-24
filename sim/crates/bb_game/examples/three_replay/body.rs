@@ -1,6 +1,6 @@
 //! A player's body as the viewer draws it, from his height and weight. Exhibitions and league
 //! games share this, so a man of one size looks the same in both.
-use bb_league::{attr::Attr, bootstrap::Person};
+use bb_league::{attr::Attr, bootstrap::Person, nationality::Nationality};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -58,18 +58,34 @@ pub fn physique(person: &Person, Athlete { strong, quick }: Athlete) -> Value {
     })
 }
 
-/// Everyone's body, by player id.
-pub fn bodies(people: &BTreeMap<u32, Person>, body: fn(&Person) -> Value) -> BTreeMap<u32, Value> {
-    people.iter().map(|(id, p)| (*id, body(p))).collect()
+/// What the viewer needs to draw one man: his body, and the code of the country he is from,
+/// which his face, hair and skin are drawn from (threejs/looks.js).
+pub struct Figure {
+    pub physique: Value,
+    pub country: &'static str,
 }
 
-/// Give every appearance of a player his own body.
-pub fn dress(plays: &mut [Value], bodies: &BTreeMap<u32, Value>) {
+/// Everyone's figure, by player id.
+pub fn figures(
+    people: &BTreeMap<u32, Person>,
+    body: fn(&Person) -> Value,
+    country: impl Fn(&Person) -> Nationality,
+) -> BTreeMap<u32, Figure> {
+    let figure = |p| Figure {
+        physique: body(p),
+        country: country(p).code(),
+    };
+    people.iter().map(|(id, p)| (*id, figure(p))).collect()
+}
+
+/// Give every appearance of a player his own figure.
+pub fn dress(plays: &mut [Value], figures: &BTreeMap<u32, Figure>) {
     for play in plays {
         for actor in play["actors"].as_array_mut().into_iter().flatten() {
             let id = actor["playerId"].as_u64().and_then(|id| id.try_into().ok());
-            if let Some(body) = id.and_then(|id: u32| bodies.get(&id)) {
-                actor["physique"] = body.clone();
+            if let Some(figure) = id.and_then(|id: u32| figures.get(&id)) {
+                actor["physique"] = figure.physique.clone();
+                actor["country"] = json!(figure.country);
             }
         }
     }

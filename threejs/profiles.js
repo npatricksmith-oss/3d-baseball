@@ -1,5 +1,8 @@
-// Faces and builds are art direction. Follow a league player across
-// fielding and batting slots. Exhibition reels supply only a slot.
+import { lookFrom } from './looks.js'
+
+// Faces and builds are art direction. A player whose recording says where he is from gets a look
+// of his own (looks.js). The rest, and the umpires, share these eight. Follow a player across
+// fielding and batting slots. Exhibition reels without ratings supply only a slot.
 const looks = [
   // skin, hair, facial hair, jaw, build, stature
   ['#9c5735', '#24181a', 'beard', 1.06, 1.09, 1.03],
@@ -118,8 +121,9 @@ export function profile(actor) {
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
   const index = playerIndex(actor)
-  const face = mod(actor.playerId ?? (index + 2 * team), looks.length)
-  const [skin, hair, beard, jaw, width, height] = looks[face]
+  const shared = mod(actor.playerId ?? (index + 2 * team), looks.length)
+  const [skin, hair, beard, jaw, width, height] = looks[shared]
+  const look = lookFrom(actor.playerId, actor.country) ?? { face: shared, skin, hair, beard, jaw }
   const build = frameRatio(actor.physique?.build, BUILD, actor.playerId, width, 0x7b57, 0.92, 1.13)
   const stature = frameRatio(actor.physique?.stature, STATURE, actor.playerId, height, 0x1df3, 0.96, 1.06)
   const pitcher = Boolean(actor.fielding && slot === 1)
@@ -130,11 +134,7 @@ export function profile(actor) {
       ? mod(Math.abs(actor.playerId) * 17 + 7, 89) + 1
       : mod(slot * 17 + team * 5 + (actor.fielding ? 7 : 0), 89) + 1
   return {
-    face,
-    skin,
-    hair,
-    beard,
-    jaw,
+    ...look,
     build,
     stature,
     team,

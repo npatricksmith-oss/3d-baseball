@@ -1,6 +1,6 @@
 // Let the launcher create and track every file. Vite neither empties a
 // directory nor copies any files from the checkout's public/ folder.
-import { constants, readFile } from 'node:fs/promises'
+import { constants, readdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,8 +29,8 @@ for (const asset of output) {
 
 // GLTFLoader and TextureLoader fetch these at runtime. Send only the roster
 // assets to the private session, leaving public/replay.json out of the build.
-const textures = ['eyes', 'brows', 'hair', ...Array.from({ length: 8 }, (_, i) => 'skin' + i)]
-for (const file of ['athlete.glb', ...textures.map((name) => name + '.webp')]) {
+const models = await readdir(resolve(process.argv[2], 'public/models'))
+for (const file of models.filter((name) => /^\w+\.(glb|webp)$/.test(name)).sort()) {
   const name = 'models/' + file
   const bytes = await readFile(resolve(process.argv[2], 'public', name), {
     flag: constants.O_RDONLY | constants.O_NOFOLLOW,
