@@ -847,6 +847,227 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   font-size: 13px;
   margin: 6px 0 12px;
 }
+#hub .past-shelves .news-scopes, #hub .past-shelves .hub-actions {
+  margin: 0 0 12px;
+}
+#hub .past-shelves select, #hub .past-find input {
+  width: auto;
+  margin: 0;
+}
+#hub form.past-find {
+  display: flex;
+  gap: 10px;
+  padding: 0;
+  margin: 0 0 12px;
+  border: 0;
+  background: none;
+}
+#hub .past-find input {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.past-page {
+  max-width: 760px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+#hub .past-page > h2 {
+  margin: 2px 0 10px;
+  font-size: clamp(22px, 4vw, 30px);
+  line-height: 1.15;
+}
+.past-page:has(.paper) {
+  max-width: none;
+}
+.past-page h3 {
+  margin: 24px 0 8px;
+  color: #fafaf7;
+  font-size: 18px;
+}
+.past-page p {
+  position: static;
+  margin: 0 0 12px;
+  text-align: inherit;
+}
+.past-page a {
+  color: inherit;
+  text-decoration-color: var(--gold);
+  text-underline-offset: 3px;
+}
+.past-page a:hover {
+  color: var(--gold);
+}
+.past-kicker {
+  color: var(--gold);
+  font-size: 13px;
+}
+.past-list {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.past-list li {
+  display: grid;
+  grid-template-columns: 6.6em minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+.past-list.past-wide li {
+  grid-template-columns: minmax(5.5em, 11em) minmax(0, 1fr);
+}
+.past-list b {
+  color: #fafaf7;
+  font-weight: 650;
+}
+.past-page a.past-read {
+  color: var(--gold);
+  white-space: nowrap;
+}
+.past-scene {
+  font-style: italic;
+}
+.past-page .past-question {
+  margin: 20px 0 4px;
+  color: var(--gold);
+  font-weight: 650;
+}
+.past-making {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  justify-items: start;
+}
+.past-year {
+  color: #fafaf7;
+  font: 700 clamp(56px, 14vw, 104px) / 1 'Barlow Condensed', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.past-log {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+.past-log li {
+  display: flex;
+  gap: 14px;
+  padding: 5px 0;
+}
+#hub-content .past-log span {
+  display: inline;
+  margin: 0;
+}
+/* A front page: paper and ink, in the manner of its time. */
+.paper {
+  --page: #efe6d0;
+  --type: #221d16;
+  --rule: #6b604c;
+  padding: clamp(14px, 3vw, 28px);
+  background: var(--page);
+  color: var(--type);
+  font: 16px / 1.45 Georgia, 'Times New Roman', serif;
+}
+.paper-mid {
+  --page: #ece9e0;
+  --type: #1d1d1d;
+  --rule: #77736a;
+}
+.paper-new {
+  --page: #f6f6f3;
+  --type: #14171a;
+  --rule: #8a9096;
+}
+.paper-name {
+  font-size: clamp(26px, 6vw, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.paper-new .paper-name {
+  text-align: left;
+}
+.paper-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 14px;
+  padding: 4px 0;
+  border: solid var(--rule);
+  border-width: 1px 0;
+  font-size: 13px;
+}
+#hub-content .paper-line span {
+  display: inline;
+  margin: 0;
+}
+#hub .past-page .paper h2 {
+  margin: 0 0 8px;
+  color: inherit;
+  font-size: clamp(25px, 5.4vw, 42px);
+  line-height: 1.06;
+  text-align: center;
+  text-wrap: balance;
+}
+#hub .past-page .paper-new h2 {
+  text-align: left;
+}
+.past-page .paper h3 {
+  margin: 0 0 14px;
+  color: inherit;
+  font-size: 18px;
+  font-style: italic;
+  font-weight: 400;
+  text-align: center;
+  text-wrap: balance;
+}
+.past-page .paper-new h3 {
+  font-style: normal;
+  text-align: left;
+}
+.past-page .paper a, .past-page .paper a:hover {
+  color: inherit;
+  text-decoration-color: var(--rule);
+}
+.paper-story {
+  columns: 2 260px;
+  column-gap: 26px;
+  column-rule: 1px solid #00000026;
+}
+.past-page .paper-by {
+  font-size: 13px;
+  font-weight: 700;
+}
+.paper-scores {
+  margin: 0 0 12px;
+  padding: 8px 0;
+  border: solid var(--rule);
+  border-width: 1px 0;
+  list-style: none;
+  break-inside: avoid;
+}
+.paper-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 6px 26px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+}
+.paper-more h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.paper-ad {
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  font-size: 14px;
+  text-align: center;
+}
 #hub .news-filters {
   display: flex;
   flex-wrap: wrap;

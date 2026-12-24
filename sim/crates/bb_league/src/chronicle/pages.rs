@@ -307,8 +307,15 @@ fn arc_item(h: &History, i: EventId) -> Item {
     let open = if e.k == Kind::RelicMade { format!("r{}", e.n[0]) } else { format!("a{i}") };
     let all = chain(h, i);
     let last = h.events[*all.last().unwrap_or(&i) as usize].y;
-    let span = if last > e.y { format!("{} to {last}", e.y) } else { e.y.to_string() };
-    Item { when: sort.into(), text: format!("[[{open}|{title}]], {span}. {}", line(h, i)), open: Some(open) }
+    let unbroken = e.k == Kind::Curse && !all.iter().any(|x| h.events[*x as usize].k == Kind::CurseBroken);
+    let span = match last {
+        _ if unbroken => format!("{} to this day", e.y),
+        last if last > e.y => format!("{} to {last}", e.y),
+        _ => e.y.to_string(),
+    };
+    // The name says that it is a curse. What brought it on says more.
+    let told = if e.k == Kind::Curse { e.why.unwrap_or(i) } else { i };
+    Item { when: sort.into(), text: format!("[[{open}|{title}]], {span}. {}", line(h, told)), open: Some(open) }
 }
 
 fn arc(h: &History, i: EventId) -> Option<Page> {

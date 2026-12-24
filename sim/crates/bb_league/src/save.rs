@@ -3007,6 +3007,49 @@ mod tests {
         assert!(matches!(Save::create(&path.with_file_name("late.bbl"), &league), Err(SaveError::NotAtTheStart)));
     }
 
+    /// The hundred years before Season 1 stay in the save, are sealed, and serve other leagues.
+    #[test]
+    fn a_history_is_kept_checked_and_used_again() {
+        let path = temp("history");
+        let league = League::new(9, 30, 162).unwrap();
+        let history = History::generate(9);
+        let save = Save::create_with(&path, &league, Some(&history)).unwrap();
+        save.close().unwrap();
+        let (mut save, reopened) = Save::open(&path).unwrap();
+        assert_eq!(reopened.digest(), league.digest()); // It changes nothing in the league.
+        assert!(save.verify().unwrap().faults.is_empty());
+        let told = save.history().unwrap().unwrap();
+        assert_eq!(told, history.clone().with(&history.cast(&league).unwrap()).unwrap());
+        assert!(matches!(save.add_history(&league, &history), Err(SaveError::HasHistory)));
+        // What it hands on has none of this league's players.
+        let bytes = save.history_file().unwrap().unwrap();
+        assert_eq!(History::decode(&bytes).unwrap(), history);
+
+        let second = path.with_file_name("second.bbl");
+        let other = League::new(10, 30, 162).unwrap();
+        let mut without = Save::create(&second, &other).unwrap();
+        assert!(!without.has_history().unwrap() && without.history().unwrap().is_none());
+        without.add_history(&other, &History::decode(&bytes).unwrap()).unwrap();
+        assert!(without.verify().unwrap().faults.is_empty());
+        let again = without.history().unwrap().unwrap();
+        assert_eq!(again.seasons, told.seasons);
+        assert_ne!(again.people, told.people);
+
+        for change in ["UPDATE chronicle SET body = x'00' WHERE part = 'cast'", "DELETE FROM chronicle WHERE part = 'history'"] {
+            let copy = path.with_file_name("changed.bbl");
+            let _ = std::fs::remove_file(&copy);
+            save.conn.execute("VACUUM INTO ?1", [copy.to_str().unwrap()]).unwrap();
+            let c = Connection::open(&copy).unwrap();
+            c.execute_batch(change).unwrap();
+            drop(c);
+            let found = match Save::open(&copy) {
+                Err(_) => true,
+                Ok((s, _)) => !s.verify().unwrap().faults.is_empty(),
+            };
+            assert!(found, "{change}");
+        }
+    }
+
     /// A trade made by hand needs a yes from the other club (review finding 3).
     #[test]
     fn a_trade_by_hand_needs_the_other_clubs_yes() {

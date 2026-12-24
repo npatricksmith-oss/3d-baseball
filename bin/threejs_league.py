@@ -22,6 +22,7 @@ class Stopped(LeagueError):
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
+HISTORY = ".history"  # A saved league history, in the folder of the leagues.
 
 
 def revision(folder, filename):
@@ -212,18 +213,50 @@ def copy_league(saves, folder, filename, to, root, env, jobs):
         clear()
 
 
-def list_leagues(folder):
+def keep_history(saves, folder, filename, to, root, env, jobs):
+    """Write a league's history to a file of its own, so that a new league can start with it."""
+    if revision(folder, to) is not None:
+        raise LeagueError("A saved history with that name already exists. Choose a different name.")
+    part = ".history.part"  # The list never shows this name. An interrupted save leaves it behind.
+    try:
+        execute(root, env, ["keep", str(saves / filename), str(saves / part)], jobs)
+        os.rename(part, to, src_dir_fd=folder, dst_dir_fd=folder)
+    finally:
+        try:
+            os.unlink(part, dir_fd=folder)
+        except FileNotFoundError:
+            pass
+
+
+def history_source(saves, folder, data):
+    """Where a league's history comes from: a new one, one that was saved, or none."""
+    kind = data.get("history", "none")
+    if kind in ("new", "none"):
+        return kind
+    if kind != "saved":
+        raise LeagueError("Choose a new history, a saved history or none.")
+    filename = check_name(data.get("from")) + HISTORY
+    if revision(folder, filename) is None:
+        raise LeagueError("That saved history is no longer available.")
+    return str(saves / filename)
+
+
+def names_of(folder, ending):
     names = []
     for filename in os.listdir(folder):
-        name = filename[:-4]
-        if not filename.endswith(".bbl") or not NAME.fullmatch(name) or name != name.strip():
+        name = filename.removesuffix(ending)
+        if name == filename or not NAME.fullmatch(name) or name != name.strip():
             continue
         try:
             if revision(folder, filename):
                 names.append(name)
         except LeagueError:
             continue
-    return {"saves": sorted(names, key=str.casefold)}
+    return sorted(names, key=str.casefold)
+
+
+def list_leagues(folder):
+    return {"saves": names_of(folder, ".bbl"), "histories": names_of(folder, HISTORY)}
 
 
 def check_name(name):
@@ -274,19 +307,24 @@ def order(data, jobs):
 
 
 # What each question about the statistics carries, besides the season and the level (0 the regular
-# season, 1 the playoffs, 2 the farm league).
-QUESTIONS = {"stats": (), "logs": (), "player": ("player",)}
+# season, 1 the playoffs, 2 the farm league). A page of the league's history carries only its key.
+QUESTIONS = {"stats": (), "logs": (), "player": ("player",), "past": ()}
 
 
 def ask(saves, filename, stamp, root, env, data, jobs):
     """Answer a question about a league's statistics. The first one opens the save, which takes a
     while late in a season, and the simulator then holds it open until the save changes."""
-    fields = {key: data.get(key) for key in ("season", "level", *QUESTIONS[data["action"]])}
-    if any(type(value) is not int or not 0 <= value < 2**31 for value in fields.values()):
-        raise LeagueError("Choose a season and a player of this league.")
+    if data["action"] == "past":
+        fields = {"page": data.get("page")}
+        if type(fields["page"]) is not str or not 0 < len(fields["page"]) <= 60:
+            raise LeagueError("Choose a page of the league's history.")
+    else:
+        fields = {key: data.get(key) for key in ("season", "level", *QUESTIONS[data["action"]])}
+        if any(type(value) is not int or not 0 <= value < 2**31 for value in fields.values()):
+            raise LeagueError("Choose a season and a player of this league.")
     reader = jobs.reader
     if not reader or jobs.reading != (filename, stamp):
-        gone = "Could not read the statistics. Try again, or reopen the league."
+        gone = "Could not read the league. Try again, or reopen it."
         reader = jobs.start("reader", gone, simulator(root, ["browse", str(saves / filename)]), root, env)
         if not reader:
             raise LeagueError(gone)
@@ -309,7 +347,7 @@ def request(saves, root, env, data, jobs):
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic",
-            "watch", "replay", "box", "copy", "practice", *QUESTIONS):
+            "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -331,11 +369,15 @@ def request(saves, root, env, data, jobs):
             seed = data.get("seed")
             if not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or int(seed) >= 2**64:
                 raise LeagueError("Use a whole number from 0 through 18446744073709551615.")
-            args.append(seed)
+            source = history_source(saves, folder, data)
+            args.append(seed if source == "none" else seed + " " + source)
         elif stamp is None:
             raise LeagueError("This league is no longer available.")
         elif action == "copy":
             copy_league(saves, folder, filename, check_name(data.get("to")) + ".bbl", root, env, jobs)
+            return list_leagues(folder)
+        elif action == "keep":
+            keep_history(saves, folder, filename, check_name(data.get("to")) + HISTORY, root, env, jobs)
             return list_leagues(folder)
         elif action != "open":
             if data.get("revision") != stamp:
@@ -367,6 +409,11 @@ def request(saves, root, env, data, jobs):
                 if not player_ids(card, 2):
                     raise LeagueError("Choose a player to call up and a player to send down.")
                 args.append(json.dumps(card, separators=(",", ":")))
+            elif action == "history":
+                source = history_source(saves, folder, data)
+                if source == "none":
+                    raise LeagueError("Choose a new history or a saved history.")
+                args.append(source)
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":

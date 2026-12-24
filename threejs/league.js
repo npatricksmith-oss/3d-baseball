@@ -1,6 +1,7 @@
 import { cuts } from './uniform.js'
 import { liveGame } from './manager.js'
 import * as stats from './league-stats.js'
+import { anyPaper, drawPage, drawShelves, makingHistory } from './chronicle.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
@@ -713,7 +714,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const content = el('hub-content')
   const status = el('hub-status')
   const launch = el('league')
-  let view, club, teams, saves, pending = false
+  let view, club, teams, saves, histories = [], pending = false
   let watching = false
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
@@ -726,6 +727,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let books = {} // The statistics read from the league so far, by season and level.
   let picked = {} // What the Stats screen shows: the table, the season, the level and the filters.
   let page = null // The open player's page, read from the league.
+  let past = { trail: [] } // The open page of the history before Season 1, and the pages before it.
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -788,6 +790,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       tableSorts = new Map()
       openPlayer = page = null
       picked = {}
+      past = { trail: [] }
     }
     if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
     else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
@@ -883,7 +886,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       : 'Opening league… The first build can take a few minutes.'
     try {
       if (action === 'list' || action === 'copy') {
-        saves = (await request(action, fields)).saves
+        ({ saves, histories = [] } = await request(action, fields))
       } else if (action === 'box') {
         const { teams: box } = await request(action, fields)
         sheet = { game: view.schedule.find((g) => g.id === fields.game), box }
@@ -905,7 +908,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
           dialog.close()
         }
       }
-      show(next)
+      if (view?.years && (action === 'create' || action === 'history')) {
+        showMaking(view.years)
+        delete view.years
+      } else show(next)
       status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
@@ -957,6 +963,24 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.append(form)
   }
 
+  // Which hundred years a league starts from.
+  function historyChoice(form) {
+    const select = field(form, 'History before Season 1', node('select'))
+    select.add(new Option('Make a new 100 years', 'new'))
+    for (const name of histories) select.add(new Option('Saved history: ' + name, 'saved:' + name))
+    return select
+  }
+
+  function chosen({ value }) {
+    return value.startsWith('saved:') ? { history: 'saved', from: value.slice(6) } : { history: value }
+  }
+
+  function showMaking(years) {
+    show('History')
+    content.replaceChildren()
+    makingHistory(years, content, () => show('History'))
+  }
+
   function library() {
     const grid = node('div')
     grid.className = 'hub-grid'
@@ -977,7 +1001,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
     seed.inputMode = 'numeric'
     seed.value = String(crypto.getRandomValues(new Uint32Array(1))[0])
     seed.required = true
-    submit(create, 'Create league', () => load('create', { name: name.value.trim(), seed: seed.value }))
+    const before = historyChoice(create)
+    before.add(new Option('No history', 'none'))
+    submit(create, 'Create league', () => load('create', { name: name.value.trim(), seed: seed.value, ...chosen(before) }))
     grid.append(open, create)
     if (saves.length) {
       const copy = node('form')
@@ -1910,11 +1936,80 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
   }
 
+  // Open a page of the history before Season 1. `surprise` goes on to one of its front pages.
+  async function openPast(key, surprise = false, back = false) {
+    openPlayer = null
+    if (key === 'since') {
+      past = { ...past, since: true }
+      return show('History')
+    }
+    if (past.since && past.key === key && !surprise) {
+      past = { ...past, since: false }
+      return show('History')
+    }
+    let answer = await read('past', { page: key }, 'Opening the history…')
+    const paper = surprise && answer && anyPaper(answer)
+    if (paper) answer = await read('past', { page: key = paper }, 'Opening the history…')
+    if (!answer) return
+    const trail = back || !past.key || past.key === key ? past.trail : [...past.trail, past.key].slice(-50)
+    past = { key, page: answer, trail }
+    if (screen === 'History') show('History')
+  }
+
+  function pastScreen() {
+    if (!past.key) {
+      content.append(caption('Opening the history…'))
+      openPast('home')
+      return
+    }
+    const back = past.trail.length && (() => {
+      const key = past.trail.at(-1)
+      past = { ...past, trail: past.trail.slice(0, -1) }
+      openPast(key, false, true)
+    })
+    content.append(drawShelves(past.key, openPast, back, past.page))
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+    content.append(drawPage(past.page, openPast, showPlayer))
+    if (past.key === 'home') content.append(keepForm())
+  }
+
+  // Keep this history in a file of its own, for other leagues.
+  function keepForm() {
+    const form = node('form')
+    form.append(node('h2', 'Use this history again'),
+      node('div', 'Save the hundred years under a name. You can then choose them when you start another league.'))
+    const to = field(form, 'Name of the history', node('input'))
+    to.maxLength = 40
+    to.required = true
+    to.value = view.name
+    submit(form, 'Save this history', async () => {
+      const name = to.value.trim()
+      const answer = await read('keep', { to: name }, 'Saving the history…')
+      if (!answer) return
+      histories = answer.histories
+      status.textContent = 'Saved the history as ' + name + '. Choose it under Leagues when you start a season.'
+    })
+    return form
+  }
+
+  function historyForm() {
+    const form = node('form')
+    form.append(node('h2', 'Give this league a past'),
+      node('div', 'A hundred years of champions, feuds, curses, newspapers and interviews. The players, the results and the records of your league do not change.'))
+    const select = historyChoice(form)
+    submit(form, 'Make the history', () => load('history', { ...saved(), ...chosen(select) }, 'History'))
+    return form
+  }
+
   function historyScreen() {
+    if (view.past && !past.since && !ahead) return pastScreen()
+    if (view.past && !ahead) content.append(drawShelves('since', openPast))
     const history = view.history ?? {}
     const prefix = safeFilePart(view.name) + '-s' + view.season
     const card = renderPlayerCard()
     if (card) content.append(card)
+    if (!view.past && !ahead) content.append(historyForm())
 
     content.append(node('h2', 'Transactions · Season ' + view.season))
     const txRaw = view.transactions ?? []

@@ -912,7 +912,7 @@ impl World {
                 *won.get_mut(if d.chance(beats(a, b)) { &a } else { &b }).unwrap() += 1;
             }
         }
-        let mut table = Vec::new();
+        let mut table: Vec<(u8, u16, u16, u16, u16, u8)> = Vec::new();
         for c in &clubs {
             let w = won[c];
             let total = env.runs * games as f64;
@@ -920,6 +920,12 @@ impl World {
             let diff = (w as f64 - games as f64 / 2.0) * 9.6 + d.normal(0.0, 26.0);
             let tilt = d.normal(0.0, 28.0);
             table.push((*c, w, games - w, (total + diff / 2.0 + tilt).round() as u16, (total - diff / 2.0 + tilt).round() as u16, self.division(*c, y)));
+        }
+        // Every run that a club scored, another club allowed. All share the difference.
+        let n = table.len() as i32;
+        let over: i32 = table.iter().map(|r| r.3 as i32 - r.4 as i32).sum();
+        for (i, row) in table.iter_mut().enumerate() {
+            row.4 = row.4.saturating_add_signed((over.div_euclid(n) + i32::from((i as i32) < over.rem_euclid(n))) as i16);
         }
         // The regular season's best first; a level pair keeps the order of a drawn lot.
         let lots: BTreeMap<u8, f64> = clubs.iter().map(|c| (*c, d.0.uniform())).collect();
@@ -1773,6 +1779,10 @@ impl World {
                 Some(n) => n.strip_prefix("The ").map_or(format!("the Curse of {n} {}", p.family), |n| format!("the Curse of the {n}")),
                 None => format!("the Curse of {}", p.name()),
             };
+            // One man, one curse, however often he is sent away.
+            if self.h.events.iter().any(|e| e.k == Kind::Curse && e.who == [star]) {
+                return;
+            }
             let e = self.event(y, 12, 24, Kind::Curse);
             e.who = vec![star];
             e.clubs = vec![from, to];

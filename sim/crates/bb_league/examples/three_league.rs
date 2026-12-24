@@ -1727,6 +1727,45 @@ fn older_days_and_a_copy(file: &Path, view: &Value, finals: &[Value]) {
 
 /// The Hub starts the next season once, and shows how My club's own players changed.
 #[test]
+fn a_history_is_made_with_the_league_and_can_start_another() {
+    let dir = env::temp_dir().join(format!("three-history-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("first league.bbl");
+    let first = run("create", &file, Some("5 new")).unwrap();
+    assert_eq!(first["past"], true);
+    let years = first["years"].as_array().unwrap();
+    assert_eq!(years.len(), 100);
+    let opened = run("open", &file, None).unwrap();
+    assert!(opened["past"] == true && opened["years"].is_null());
+    // The league is the one that the seed gives without a history.
+    let second = dir.join("second.bbl");
+    let plain = run("create", &second, Some("5")).unwrap();
+    assert_eq!(plain["past"], false);
+    assert_eq!(plain["clubs"], first["clubs"]);
+    assert_eq!(plain["nextGames"], first["nextGames"]);
+
+    let kept = dir.join("old times.history");
+    let path = kept.to_str().unwrap();
+    run("keep", &file, Some(path)).unwrap();
+    assert!(run("keep", &second, Some(path)).is_err());
+    assert!(run("history", &second, Some(file.to_str().unwrap())).is_err());
+    let given = run("history", &second, Some(path)).unwrap();
+    assert!(given["past"] == true && given["years"] == first["years"]);
+    assert!(run("history", &second, Some("new")).is_err());
+    let third = dir.join("third.bbl");
+    let used = run("create", &third, Some(&format!("6 {path}"))).unwrap();
+    assert_eq!(used["years"], first["years"]);
+
+    let past = |file: &Path, page: &str| {
+        let ask = json!({ "do": "past", "page": page }).to_string();
+        stats::Browser::open(file).unwrap().answer(&ask)
+    };
+    assert_eq!(past(&file, "y1940").unwrap(), past(&third, "y1940").unwrap());
+    assert!(past(&file, "nothing").unwrap_err().ends_with('.'));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_next_season_starts_once_with_a_development_report() {
     let dir = env::temp_dir().join(format!("three-season-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
