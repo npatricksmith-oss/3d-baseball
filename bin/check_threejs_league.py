@@ -41,6 +41,36 @@ def check_day(before, after):
     return result
 
 
+def read_history(page, capture, click, screenshot, league):
+    """The new league shows its hundred years. Read a front page and an interview, and save the history."""
+    content = page.locator("#hub-content")
+    assert league["past"] and len(league["years"]) == 100
+    expect(content.locator(".past-log li").first).to_be_visible()
+    screenshot("history-making")
+
+    def follow(link):
+        with capture("past") as opened:
+            link.click()
+        return opened.value.json()
+
+    follow(content.get_by_role("button", name="Skip", exact=True))
+    screenshot("history")
+    follow(content.get_by_role("button", name="Newspapers", exact=True))
+    paper = follow(content.locator(".past-list a[href^='#papere']").first)
+    expect(content.locator(".paper h2")).to_have_text(paper["blocks"][0]["paper"]["head"])
+    screenshot("history-newspaper")
+    follow(content.get_by_role("button", name="Interviews", exact=True))
+    talk = follow(content.locator(".past-list a[href^='#talk']").first)
+    expect(content.locator(".past-question")).to_have_count(len(next(b for b in talk["blocks"] if b["t"] == "interview")["talk"]["lines"]))
+    follow(content.get_by_role("button", name="The story", exact=True))
+    page.get_by_label("Name of the history").fill("Old times")
+    with capture("keep") as kept:
+        click("Save this history")
+    assert kept.value.json()["histories"] == ["Old times"]
+    click("Hub")
+    print("Read the history of the league and saved it.")
+
+
 def statistics(page, capture, click, screenshot, after):
     """Look at every table of the Stats screen, sort and export one, and open a player's card."""
     content = page.locator("#hub-content")
@@ -355,6 +385,7 @@ def walkthrough(page, session, saves):
         click("Create league")
     league = created.value.json()
     club = min(g["away"] for g in league["nextGames"])
+    read_history(page, capture, click, screenshot, league)
     click("Choose My club")
     page.locator("#hub select").select_option(str(club))
     with capture("club") as selected:

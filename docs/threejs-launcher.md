@@ -181,8 +181,8 @@ replaces a league that exists.
 ### The hundred years before Season 1
 
 Under **Start a season**, choose the **History before Season 1**: a new one, one that you saved, or none.
-The years go by on the screen while clubs move, stars fall out and curses begin. Press **Skip** to go
-to the end. Then read the history under **History**:
+The years go by on the screen while clubs move, stars fall out and curses begin. Press **Skip** to read
+the history now, or **Go to the Hub** to start your season. The history stays under **History**:
 
 - **The story** tells the century in short, with stories to start with. Every name, year and club with a line under it
   opens a page.

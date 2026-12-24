@@ -218,20 +218,21 @@ export function anyPaper(page, random = Math.random) {
 }
 
 // A new history goes by, year after year. It is made already, so the reader can stop at any time.
-export function makingHistory(years, root, done, wait = (ms) => new Promise((next) => setTimeout(next, ms))) {
+export function makingHistory(years, root, { read, leave }, wait = (ms) => new Promise((next) => setTimeout(next, ms))) {
   const el = node('div', null, 'past-making')
   const count = node('div', String(FIRST), 'past-year')
   const log = node('ol', null, 'past-log')
-  const finish = button('Skip', () => end())
+  const finish = button('Skip', () => end(read))
   finish.className = 'primary'
-  el.append(node('div', 'Making a hundred years of history', 'past-kicker'), count, log, finish)
+  const actions = node('div', null, 'hub-actions')
+  actions.append(finish, button('Go to the Hub', () => end(leave)))
+  el.append(node('div', 'Making a hundred years of history', 'past-kicker'), count, log, actions)
   root.append(el)
   finish.focus()
   let over = false
-  function end() {
-    if (over) return
+  function end(next) {
     over = true
-    done()
+    next()
   }
   async function run() {
     const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches

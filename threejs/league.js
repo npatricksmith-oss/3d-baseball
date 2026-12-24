@@ -978,7 +978,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function showMaking(years) {
     show('History')
     content.replaceChildren()
-    makingHistory(years, content, () => show('History'))
+    makingHistory(years, content, { read: () => show('History'), leave: () => show('Hub') })
   }
 
   function library() {
