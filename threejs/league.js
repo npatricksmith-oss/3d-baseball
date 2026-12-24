@@ -861,6 +861,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       for (const kept of [books, reports, page]) if (kept?.revision === previous.revision) kept.revision = view.revision
     if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
     else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
+    points = view.points ?? points
     teams = new Map(view.clubs.map((team) => [team.id, team]))
     club = teams.get(view.myClub)
   }
@@ -1129,7 +1130,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     to.required = true
     const suggest = () => {
       const { name, season, end } = points[from.value]
-      to.value = name.slice(0, 27).trim() + ' season ' + season + (end ? ' end' : '')
+      to.value = name.slice(0, 25).trim() + ' season ' + season + (end ? ' end' : '')
     }
     from.onchange = suggest
     suggest()

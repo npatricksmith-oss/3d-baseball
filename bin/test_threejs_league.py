@@ -350,7 +350,7 @@ for line in sys.stdin:
                          ["copy", str(folder / "season-9-end.bbl"), str(self.saves / ".copy.part")])
         # The new league is the point, and the league it came from is as it was.
         self.assertEqual(self.post(dict(action="open", name="First again"))["myClub"], 1)
-        self.assertEqual(self.post(dict(action="open", name="First")), view)
+        self.assertEqual(self.post(dict(action="open", name="First")), dict(view, points=points))
         self.assertIn("From Gone", self.post(dict(points[3], action="restore", to="From Gone"))["saves"])
         self.assertFalse(list(self.saves.glob(".copy*")))
 

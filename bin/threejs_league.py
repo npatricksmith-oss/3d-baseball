@@ -557,7 +557,8 @@ def request(saves, root, env, data, jobs):
         view = execute(root, env, args, jobs)
         if action in ("replay", "box"):
             return view
-        return {**view, "name": name, "revision": revision(folder, filename)}
+        # The day can have begun or ended a season.
+        return {**view, "name": name, "revision": revision(folder, filename), "points": restore_points(folder)}
 
 
 def respond(handler, saves, root, env):
