@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #729 · Runners keep their feet closer together in the last step of their lead.
 - 2026-12-23 · #727 · The fielder who covers a steal keeps legs of the right length when he goes after a wide throw.
 - 2026-12-23 · #723 · The joint test now catches excessive thigh bend as runners get up from a slide.
 - 2026-12-23 · #695 · Runners take leads off first and second as big as major-league runners do.
