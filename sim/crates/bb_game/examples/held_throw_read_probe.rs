@@ -62,11 +62,11 @@ fn game(seed: u64, rows: &mut Vec<String>) {
                 continue;
             };
             // The outfielder who has it, or picks it up next, throws it.
-            let held = viz.secured.iter().filter(|s| s.0 <= released);
+            let mut held = viz.secured.iter().filter(|s| s.0 <= released);
             if held.clone().filter(|s| s.0 > d.t).count() != usize::from(d.ball == 0) {
                 continue;
             }
-            let Some(&(took, who)) = held.last() else {
+            let Some(&(took, who)) = held.next_back() else {
                 continue;
             };
             if !(7..=9).contains(&(who & 0x7F)) {

@@ -255,9 +255,10 @@ pub struct AdvanceParams {
     /// sent, 3.9% of those sent put out (left 91.3% and 5.6%, right 92.9% and 2.2%; center
     /// 96.2%, which the sim already matched; `docs/calibration/2026-11-23-two-out-send.md`).
     /// Below zero: he goes on a race he believes slightly lost, as the coach's "send unless
-    /// clearly beaten" does. An outcome fit: values from about 0.1 to −0.3 fit within noise,
-    /// and his read at third of a charging outfielder's throw is about 0.2 s hopeful (note
-    /// §2a), so a corrected read needs a new fit (Q38 review P2-1, P3-3).
+    /// clearly beaten" does. An outcome fit: values from about 0.1 to −0.3 fit within noise.
+    /// His read at third of a charging outfielder's throw was then about 0.2 s hopeful (Q38
+    /// review P2-1, P3-3). With that read corrected (#130), values from −0.2 to −0.8 give the
+    /// same sends within noise, so it stays.
     pub send_two_out_z: f64,
     /// Caution of a runner who started on first deciding on third [E, fitted] (agent-models
     /// §6.3, "First to third"; Nathan, 2026-12-23: a little bolder). He takes this look before
@@ -266,7 +267,10 @@ pub struct AdvanceParams {
     /// first to third on a single fell 28% to 25%. 0.5 gives the 28% back in 600 games, and
     /// about 9 in 10 of the runners it adds are safe, better than the run table's break-even
     /// with none or one out (76%, 74%). At 0.0 and -0.5 the runners added are safe less often
-    /// (82%, 74%) (`docs/calibration/2026-12-23-first-to-third-caution.md`).
+    /// (82%, 74%) (`docs/calibration/2026-12-23-first-to-third-caution.md`). Fitted again to the
+    /// same 28% once he saw that a charging outfielder throws from nearer and harder (#130):
+    /// -0.25, 8 in 10 of the runners it adds safe
+    /// (`docs/calibration/2026-12-24-charging-throw-read.md` §5).
     pub first_to_third_z: f64,
 }
 
@@ -276,7 +280,7 @@ impl Default for AdvanceParams {
             sigma_race_s: 0.20,
             caution_z: 1.0,
             send_two_out_z: -0.2,
-            first_to_third_z: 0.5,
+            first_to_third_z: -0.25,
         }
     }
 }
