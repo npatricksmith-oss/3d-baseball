@@ -216,7 +216,11 @@ fn beside_fraction(gap: f64) -> f64 {
 
 /// The σ left when two independent reads of one length, σ `a` and `b`, are weighed together.
 fn both_reads(a: f64, b: f64) -> f64 {
-    if b.is_finite() { a * b / m::hypot(a, b) } else { a }
+    if b.is_finite() {
+        a * b / m::hypot(a, b)
+    } else {
+        a
+    }
 }
 
 /// Typical contact point used by a runner as the plate cue, m [E].
@@ -1101,6 +1105,8 @@ pub struct RunnerStartParams {
     /// Each base's runner's first step if he goes with this pitch, s from the release (index 0
     /// unused); `None`: from the pitch's draws (`steal_starts`).
     pub steal_go: Option<[f64; 4]>,
+    /// Where the fielders were told to stand (`crate::tactics`).
+    pub field: crate::tactics::FieldCall,
 }
 
 /// Fallback for a live-ball fixture without a Game or battery ratings.
@@ -6077,7 +6083,11 @@ impl<'a> Sim<'a> {
         }
         let flat = |a: Vec3, b: Vec3| m::hypot(a.x - b.x, a.y - b.y);
         let range = flat(ball, from).max(1.0);
-        let gap = self.f.iter().map(|f| flat(f.pos, ball)).fold(f64::INFINITY, f64::min);
+        let gap = self
+            .f
+            .iter()
+            .map(|f| flat(f.pos, ball))
+            .fold(f64::INFINITY, f64::min);
         range * beside_fraction(gap / range)
     }
 
@@ -6096,8 +6106,15 @@ impl<'a> Sim<'a> {
         };
         let (los, sp, sv) = look.scales(look.motion);
         // A ball that has been down, near a fielder: he sees the two side by side.
-        let beside = if look.contact_since.is_none() { self.beside_fielder_sigma(look.motion.0, from) } else { f64::INFINITY };
-        let (sp, sd) = (both_reads(sp, beside / DEPTH_STRETCH), both_reads(sp * DEPTH_STRETCH, beside));
+        let beside = if look.contact_since.is_none() {
+            self.beside_fielder_sigma(look.motion.0, from)
+        } else {
+            f64::INFINITY
+        };
+        let (sp, sd) = (
+            both_reads(sp, beside / DEPTH_STRETCH),
+            both_reads(sp * DEPTH_STRETCH, beside),
+        );
         look.motion = noisy_ball_motion_depth(look.motion, los, sp, sd, sv, errors);
         look.err = errors;
         look
@@ -11096,7 +11113,8 @@ impl<'a> Sim<'a> {
         self.no_catch_at.is_some()
             && o.s > b as f64 * BASE_L + 0.5
             && o.s + fwd * fwd / (2.0 * BRAKE) < (b + 1) as f64 * BASE_L - STOP_SHORT_M
-            && o.slowing_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
+            && o.slowing_since
+                .is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
     }
 
     /// How far past base `b` runner `k`, crossing the bag at `t_bag` at `v` m/s forward, takes
@@ -11507,7 +11525,13 @@ impl<'a> Sim<'a> {
         let Some(g) = (r.goal as f64 * BASE_L > r.s + 1e-6).then_some(r.goal) else { return };
         let (id, start, s) = (r.id, r.start, r.s);
         let coming_back = self.r.iter().any(|o| {
-            o.id != id && !self.runner_sees_out(k, o) && !o.scored && o.start > start && o.s > s && ((o.s / BASE_L).floor() as u8) == g && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
+            o.id != id
+                && !self.runner_sees_out(k, o)
+                && !o.scored
+                && o.start > start
+                && o.s > s
+                && ((o.s / BASE_L).floor() as u8) == g
+                && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
         });
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
@@ -11558,7 +11582,13 @@ impl<'a> Sim<'a> {
         }
         // He must see a throw go before he turns on it (agent-models §6.4, "The rundown" and
         // "Looking again"): `RUNNER_CONTACT_REACT_S` after the release.
-        if matches!(self.ball, Ball::Thrown { .. }) && self.out.released.last().is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S) {
+        if matches!(self.ball, Ball::Thrown { .. })
+            && self
+                .out
+                .released
+                .last()
+                .is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S)
+        {
             return false;
         }
         let (start, s_now) = (r.start, r.s);
@@ -14182,7 +14212,13 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
     let on_first = st.bases[0].is_some();
     let plays_for_first =
         on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
-    let mut home = home_positions_for(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs);
+    let mut home = crate::play::positions_called(
+        inp.bats,
+        plays_for_first,
+        st.bases[1].is_some(),
+        st.outs,
+        inp.runner_start.field,
+    );
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }

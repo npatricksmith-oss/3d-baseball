@@ -1,6 +1,6 @@
 # The runner sees the ball beside the fielder (2026-12-24, #128)
 
-**In short.** Runners from first who turned back at full speed more than 3 m past second: 25 before, 2 after, in 600 games. None of the 2 was tagged. Runners from first put out on singles went from 92 to 66 (4.6% to 3.3% of chances; MLB 1.1%). First to third fell from 30.8% to 28.2% (MLB 31.7%), the level the owner chose on 2026-12-23. Runs did not move.
+**In short.** Runners from first who turned back at full speed more than 3 m past second: 28 before, 2 after, in 600 games. None of the 2 was tagged. Runners from first put out on singles went from 91 to 68 (4.6% to 3.4% of chances; MLB 1.1%). First to third fell from 30.9% to 28.7% (MLB 31.7%), the level the owner chose on 2026-12-23. Runs did not move.
 
 Two things were wrong. The runner often thought that a ball at an outfielder's glove was already past him. And he saw too late that the runner ahead had stopped past third.
 
@@ -44,21 +44,21 @@ The catch read of a ball on its first flight is not changed.
 
 ## 5. Results
 
-600 games, the same seeds before and after (seeds 0–299 and 1000003000–1000003299; `extra_base_rates`, `turn_back_probe`). Before is this work's base: main with PR #761 as of `53f5afa2`, before its rule for going for the lead runner. The standard games on the final version are in the [ledger](../metrics-ledger.md).
+600 games, the same seeds before and after (seeds 0–299 and 1000003000–1000003299; `extra_base_rates`, `turn_back_probe`). Before is main `ed1c512c`, with PR #761; after is the same main with this work. The standard games are in the [ledger](../metrics-ledger.md).
 
 | Measure | Before | After | MLB 2024 |
 | --- | --- | --- | --- |
-| Runner from first turned back at 4 m/s or more, over 3 m past second | 25 | 2 | |
+| Runner from first turned back at 4 m/s or more, over 3 m past second | 28 | 2 | |
 | Of these, tagged at second | 3 | 0 | |
-| Runner from first tagged at second after a hit | 5 | 2 | |
+| Runner from first tagged at second after a hit | 4 | 2 | |
 | Runner from first tagged at third on a hit | 50 | 29 | |
-| First to third on a single | 611 of 1,985 (30.8%) | 562 of 1,994 (28.2%) | 31.7% |
-| Put out on that play | 92 (4.6%) | 66 (3.3%) | 1.1% |
-| Second to home on a single | 58.6% | 58.8% | 61.7% |
-| First to home on a double | 44.3% | 43.0% | 38% |
-| Runs per team-game | 3.92, 3.94 | 3.96, 3.93 | |
+| First to third on a single | 617 of 1,994 (30.9%) | 580 of 2,018 (28.7%) | 31.7% |
+| Put out on that play | 91 (4.6%) | 68 (3.4%) | 1.1% |
+| Second to home on a single | 58.9% | 59.2% | 61.7% |
+| First to home on a double | 44.5% | 42.9% | 38% |
+| Runs per team-game | 3.88, 3.97 | 3.92, 3.92 | |
 
-The two tags at second that are left (seed 174 play 190, seed 1000003154 play 456) are other plays: the runner had not gone on past the bag at speed.
+The two tags at second that are left are other plays: the runner had not turned back at speed past the bag.
 
 **The read by itself.** A test rolls a ball at the center fielder and takes 2,000 looks from second base. Share of looks that read the ball as past everybody:
 
@@ -69,11 +69,11 @@ The two tags at second that are left (seed 174 play 190, seed 1000003154 play 45
 | 2 m | 44% | under 8% |
 | 4 m | 27% | under 8% |
 
-**Bolder runners, tried and not kept.** With the better read, the caution for third (`first_to_third_z` 0.5) could go. At 0 the runners take third 31.6% of the time, as in MLB, but 88 are put out (4.4%), as many as before this work. (Measured with the first fix only.)
+**Bolder runners, tried and not kept.** With the better read, the caution for third (`first_to_third_z` 0.5) could go. At 0 the runners take third 31.6% of the time, as in MLB, but 88 are put out (4.4%), as many as before this work. (Measured with the first fix only, on an earlier version of PR #761 where 92 were put out before.)
 
 **A mistake on the way.** The first version of the second fix took any slowing at the base as a stop. A runner who turns at third on his way home slows before the bag too, and the runner behind then turned back for nothing: 20 turn-backs in 600 games. Now the slowing must go on past the bag. The test `a_runner_behind_sees_the_runner_ahead_pull_up_past_the_base` covers both.
 
 ## 6. Open
 
-- Runners from first are still put out three times as often as in MLB (3.3% against 1.1%), and take third a little less often. That points to a race to third that is too close, more than to a runner too bold or too careful. Not traced.
+- Runners from first are still put out three times as often as in MLB (3.4% against 1.1%), and take third a little less often. That points to a race to third that is too close, more than to a runner too bold or too careful. Not traced.
 - The study's distances end at about 30 m. The runner's balls are 40 to 60 m away.
