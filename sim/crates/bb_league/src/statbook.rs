@@ -381,11 +381,17 @@ impl StatBook {
     /// Put one played game in the books, from its log.
     pub fn merge(&mut self, g: &GameRecord, log: &[u8]) -> Result<(), LogError> {
         let book = game_book(log)?;
+        self.merge_book(g, &book);
+        Ok(())
+    }
+
+    /// Put one already-parsed game book in the books.
+    pub(crate) fn merge_book(&mut self, g: &GameRecord, book: &GameBook) {
         let level = Level::of(g);
         let mut touched = BTreeSet::new();
-        self.now[level as usize].add_game(&book, [g.away, g.home], month_of(g.day), &mut touched);
-        self.dirty.extend(touched.into_iter().map(|(id, t)| (level as u8, id, t)));
-        Ok(())
+        self.now[level as usize].add_game(book, [g.away, g.home], month_of(g.day), &mut touched);
+        self.dirty
+            .extend(touched.into_iter().map(|(id, t)| (level as u8, id, t)));
     }
 
     /// The season is over: its books go to the history (totals only) and new ones begin.

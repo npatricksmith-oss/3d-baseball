@@ -15,6 +15,7 @@
 //! §10.2 item 2), parks, and saving (B2).
 
 use crate::bootstrap::{BootConfig, Person, startup_with_fog};
+use crate::codec::{Dec, DecodeError};
 use crate::develop::DevConfig;
 use crate::generate::GenConfig;
 use crate::farm::Farm;
@@ -384,6 +385,246 @@ pub const MIN_STARTER_GAP: u16 = 4;
 /// level `runs` gives no decision.
 pub type Lines = (Vec<(PlayerId, BatStat)>, Vec<(PlayerId, PitchStat)>, Vec<(PlayerId, u8, FieldStat)>);
 
+/// Version byte for a stored `cache_game_derived` row.
+const DERIVED_ROW_VERSION: u8 = 1;
+
+/// Per-game derived facts not held in `cache_stat_*`: weather, pitcher outings for arm-load
+/// tracking, and award-style fielding lines (`honors::fielding_from_log`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DerivedGame {
+    pub weather: Option<bb_stats::GameWeather>,
+    /// Pitcher outings in log order: `(player_id, effort, pitches)`.
+    pub outings: Vec<(PlayerId, f64, u16)>,
+    /// Fielding lines from `honors::fielding_from_log`.
+    pub fielding: Vec<(PlayerId, u8, FieldStat)>,
+}
+
+impl DerivedGame {
+    pub(crate) fn extract(
+        log: &[u8],
+        arm_speed: impl Fn(PlayerId) -> f64,
+    ) -> Result<Self, bb_schema::log::LogError> {
+        let header = bb_schema::log::read(log)?.header;
+        let weather = bb_stats::GameWeather::read(header);
+        Self::extract_with_weather(log, weather, arm_speed)
+    }
+
+    fn extract_with_weather(
+        log: &[u8],
+        weather: Option<bb_stats::GameWeather>,
+        arm_speed: impl Fn(PlayerId) -> f64,
+    ) -> Result<Self, bb_schema::log::LogError> {
+        let mut outings = Vec::with_capacity(12);
+        for side in bb_stats::pitcher_releases(log)? {
+            for (id, speeds) in side {
+                let v_max = arm_speed(id);
+                let effort = speeds
+                    .iter()
+                    .map(|v| bb_agents::fatigue::effort(*v, v_max))
+                    .sum::<f64>();
+                let pitches = speeds.len().min(u16::MAX as usize) as u16;
+                outings.push((id, effort, pitches));
+            }
+        }
+        let fielding = crate::honors::fielding_from_log(log)?;
+        Ok(Self {
+            weather,
+            outings,
+            fielding,
+        })
+    }
+
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut e = Enc::new();
+        e.u8(DERIVED_ROW_VERSION);
+        match self.weather {
+            None => e.u8(0),
+            Some(w) => {
+                e.u8(1);
+                match w.park_index {
+                    None => e.u8(0),
+                    Some(idx) => {
+                        e.u8(1);
+                        e.u16(idx);
+                    }
+                }
+                e.u8(w.wind_mph);
+                e.u16(w.toward_deg);
+                e.u16(w.temp_f as u16);
+                e.u8(w.humidity_pct);
+                e.u16(w.elevation_ft as u16);
+                e.u8(w.rain as u8);
+                e.u32(w.density_mg_m3);
+            }
+        }
+        e.u32(self.outings.len() as u32);
+        for &(id, effort, pitches) in &self.outings {
+            e.u32(id);
+            e.f64(effort);
+            e.u16(pitches);
+        }
+        e.u32(self.fielding.len() as u32);
+        for &(id, pos, f) in &self.fielding {
+            e.u32(id);
+            e.u8(pos);
+            e.u32(f.g);
+            e.u32(f.chances);
+            e.u32(f.plays);
+        }
+        e.0
+    }
+
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let mut d = Dec::new(bytes);
+        if d.u8()? != DERIVED_ROW_VERSION {
+            return Err(DecodeError("a derived game row has an unknown version"));
+        }
+        let weather = match d.u8()? {
+            0 => None,
+            1 => {
+                let park_index = match d.u8()? {
+                    0 => None,
+                    1 => Some(d.u16()?),
+                    _ => return Err(DecodeError("invalid park flag")),
+                };
+                let wind_mph = d.u8()?;
+                let toward_deg = d.u16()?;
+                let temp_f = d.u16()? as i16;
+                let humidity_pct = d.u8()?;
+                let elevation_ft = d.u16()? as i16;
+                let rain = match d.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError("invalid rain flag")),
+                };
+                let density_mg_m3 = d.u32()?;
+                Some(bb_stats::GameWeather {
+                    park_index,
+                    wind_mph,
+                    toward_deg,
+                    temp_f,
+                    humidity_pct,
+                    elevation_ft,
+                    rain,
+                    density_mg_m3,
+                })
+            }
+            _ => return Err(DecodeError("invalid weather flag")),
+        };
+        let n_out = d.u32()? as usize;
+        let mut outings = Vec::with_capacity(n_out.min(64));
+        for _ in 0..n_out {
+            let id = d.u32()?;
+            let effort = d.f64()?;
+            let pitches = d.u16()?;
+            outings.push((id, effort, pitches));
+        }
+        let n_fld = d.u32()? as usize;
+        let mut fielding = Vec::with_capacity(n_fld.min(64));
+        for _ in 0..n_fld {
+            let id = d.u32()?;
+            let pos = d.u8()?;
+            let f = FieldStat {
+                g: d.u32()?,
+                chances: d.u32()?,
+                plays: d.u32()?,
+            };
+            fielding.push((id, pos, f));
+        }
+        d.done()?;
+        Ok(Self {
+            weather,
+            outings,
+            fielding,
+        })
+    }
+}
+
+/// Everything parsed from one game's log, ready to merge into `League` in deterministic order.
+pub(crate) struct ExtractedGame {
+    pub record: GameRecord,
+    pub book: bb_stats::game::GameBook,
+    pub derived: DerivedGame,
+    pub bat: Vec<(PlayerId, BatStat)>,
+    pub pit: Vec<(PlayerId, PitchStat)>,
+}
+
+fn bat_stat_from(b: &bb_stats::line::BatLine) -> BatStat {
+    BatStat {
+        g: b.g,
+        pa: b.pa,
+        ab: b.ab,
+        h: b.h,
+        doubles: b.d2,
+        triples: b.d3,
+        hr: b.hr,
+        runs: b.r,
+        rbi: b.rbi,
+        bb: b.bb,
+        k: b.k,
+        hbp: b.hbp,
+        sf: b.sf,
+    }
+}
+
+fn pitch_stat_from(p: &bb_stats::line::PitLine) -> PitchStat {
+    PitchStat {
+        g: p.g,
+        w: p.w,
+        l: p.l,
+        outs: p.outs,
+        bf: p.bf,
+        h: p.h,
+        runs: p.r,
+        bb: p.bb,
+        k: p.k,
+        hr: p.hr,
+        hbp: p.hbp,
+        pitches: p.pitches,
+    }
+}
+
+/// Parse one game's log into `GameBook`, `DerivedGame`, and batting/pitching lines.
+/// Pure and thread-safe so cache-miss replays can run across cores.
+pub(crate) fn extract_game(
+    mut g: GameRecord,
+    log: &[u8],
+    arm_speed: impl Fn(PlayerId) -> f64,
+) -> Result<ExtractedGame, bb_schema::log::LogError> {
+    let book = bb_stats::game::game_book(log)?;
+    let derived = DerivedGame::extract_with_weather(log, book.weather, arm_speed)?;
+    g.weather = derived.weather;
+    let book_runs = [book.sides[0].runs as u16, book.sides[1].runs as u16];
+    let pitchers_identified = book
+        .sides
+        .iter()
+        .all(|s| s.pitchers.iter().all(|p| p.who.player_id != 0));
+    let (bat, pit) = if g.runs[0] != g.runs[1] && book_runs == g.runs && pitchers_identified {
+        let mut bat = Vec::with_capacity(18);
+        let mut pit = Vec::with_capacity(8);
+        for side in &book.sides {
+            for b in &side.batters {
+                bat.push((b.who.player_id, bat_stat_from(&b.lines[0])));
+            }
+            for p in &side.pitchers {
+                pit.push((p.who.player_id, pitch_stat_from(&p.lines[0])));
+            }
+        }
+        (bat, pit)
+    } else {
+        let ((bat, pit, _), weather) = lines_and_weather(log, g.starters, g.runs)?;
+        g.weather = weather;
+        (bat, pit)
+    };
+    Ok(ExtractedGame {
+        record: g,
+        book,
+        derived,
+        bat,
+        pit,
+    })
+}
+
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
     lines_and_weather(log, starters, runs).map(|(lines, _)| lines)
 }
@@ -657,21 +898,6 @@ impl League {
         rested(&self.arms, id, day)
     }
 
-    /// Record a game's pitchers' work from its log (league-spec §3.3).
-    fn take_outings(&mut self, g: &GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
-        for side in bb_stats::pitcher_releases(log)? {
-            for (id, speeds) in side {
-                let v_max = self.people.get(&id).map_or(0.0, |p| p.attrs.get(crate::attr::Attr::ArmSpeed));
-                let effort = speeds.iter().map(|v| bb_agents::fatigue::effort(*v, v_max)).sum::<f64>();
-                let o = Outing { day: g.day, game_id: g.game_id, effort, pitches: speeds.len().min(u16::MAX as usize) as u16 };
-                let list = self.arms.entry(id).or_default();
-                let at = list.partition_point(|x| (x.day, x.game_id) < (o.day, o.game_id));
-                list.insert(at, o);
-            }
-        }
-        Ok(())
-    }
-
     /// The players a club has at this level today: its active 26, or the rest of the club on
     /// the farm.
     fn level_players(&self, club: usize, farm: bool) -> Vec<PlayerId> {
@@ -789,16 +1015,40 @@ impl League {
     }
 
     /// Put one played game in the books: records, head-to-head wins, season lines.
-    pub fn merge(&mut self, mut g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
-        let ((bat, pit, field), weather) = lines_and_weather(log, g.starters, g.runs)?;
-        g.weather = weather;
-        self.take_outings(&g, log)?;
-        self.book.merge(&g, log)?;
+    pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
+        let people = &self.people;
+        let extracted = extract_game(g, log, |id| {
+            people
+                .get(&id)
+                .map_or(0.0, |p| p.attrs.get(crate::attr::Attr::ArmSpeed))
+        })?;
+        self.merge_extracted(extracted);
+        Ok(())
+    }
+
+    /// Merge an already-parsed game into the league's books, records, outings and season lines.
+    pub(crate) fn merge_extracted(&mut self, ex: ExtractedGame) {
+        let g = ex.record;
+        for &(id, effort, pitches) in &ex.derived.outings {
+            let o = Outing {
+                day: g.day,
+                game_id: g.game_id,
+                effort,
+                pitches,
+            };
+            let list = self.arms.entry(id).or_default();
+            let at = list.partition_point(|x| (x.day, x.game_id) < (o.day, o.game_id));
+            list.insert(at, o);
+        }
+        self.book.merge_book(&g, &ex.book);
         let (a, h) = (g.away as usize, g.home as usize);
         let home_won = g.runs[1] > g.runs[0];
         if is_farm(g.game_id) {
             // The farm league's own books (league-spec §3.2 item 1).
-            for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
+            for (club, rs, ra, won, at_home) in [
+                (a, g.runs[0], g.runs[1], !home_won, false),
+                (h, g.runs[1], g.runs[0], home_won, true),
+            ] {
                 let r = &mut self.farm.records[club];
                 r.rs += rs as u32;
                 r.ra += ra as u32;
@@ -807,20 +1057,23 @@ impl League {
                 r.home_w += (at_home && won) as u32;
                 r.home_l += (at_home && !won) as u32;
             }
-            for (id, line) in &bat {
+            for (id, line) in &ex.bat {
                 self.farm.stats.bat.entry(*id).or_default().add(line);
             }
-            for (id, line) in &pit {
+            for (id, line) in &ex.pit {
                 self.farm.stats.pit.entry(*id).or_default().add(line);
             }
-            for (id, position, line) in &field {
+            for (id, position, line) in &ex.derived.fielding {
                 self.farm.stats.add_fielding(*id, *position, line);
             }
             self.farm.games.push(g);
-            return Ok(());
+            return;
         }
         if !g.playoff {
-            for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
+            for (club, rs, ra, won, at_home) in [
+                (a, g.runs[0], g.runs[1], !home_won, false),
+                (h, g.runs[1], g.runs[0], home_won, true),
+            ] {
                 let r = &mut self.records[club];
                 r.rs += rs as u32;
                 r.ra += ra as u32;
@@ -829,20 +1082,111 @@ impl League {
                 r.home_w += (at_home && won) as u32;
                 r.home_l += (at_home && !won) as u32;
             }
-            if home_won { self.wins[h][a] += 1 } else { self.wins[a][h] += 1 }
+            if home_won {
+                self.wins[h][a] += 1;
+            } else {
+                self.wins[a][h] += 1;
+            }
         }
         let stats = if g.playoff { &mut self.post } else { &mut self.stats };
-        for (id, line) in &bat {
+        for (id, line) in &ex.bat {
             stats.bat.entry(*id).or_default().add(line);
         }
-        for (id, line) in &pit {
+        for (id, line) in &ex.pit {
             stats.pit.entry(*id).or_default().add(line);
         }
-        for (id, position, line) in &field {
+        for (id, position, line) in &ex.derived.fielding {
             stats.add_fielding(*id, *position, line);
         }
         self.games.push(g);
-        Ok(())
+    }
+
+    /// Reconstruct the current season's derived state directly from verified cache tables,
+    /// avoiding decompressing and replaying every game log on open.
+    pub(crate) fn apply_cached_season(
+        &mut self,
+        books: [crate::statbook::Book; 3],
+        games: Vec<(GameRecord, DerivedGame)>,
+    ) {
+        fn fill_bat_pit(stats: &mut Stats, book: &crate::statbook::Book) {
+            for (&(id, _), b) in &book.bat {
+                stats.bat.entry(id).or_default().add(&bat_stat_from(b));
+            }
+            for (&(id, _), p) in &book.pit {
+                stats.pit.entry(id).or_default().add(&pitch_stat_from(p));
+            }
+        }
+        self.book.now = books;
+        self.book.dirty.clear();
+        fill_bat_pit(&mut self.stats, &self.book.now[crate::statbook::Level::Big as usize]);
+        fill_bat_pit(&mut self.post, &self.book.now[crate::statbook::Level::Post as usize]);
+        fill_bat_pit(
+            &mut self.farm.stats,
+            &self.book.now[crate::statbook::Level::Farm as usize],
+        );
+        for (mut g, derived) in games {
+            g.weather = derived.weather;
+            for (id, effort, pitches) in derived.outings {
+                let o = Outing {
+                    day: g.day,
+                    game_id: g.game_id,
+                    effort,
+                    pitches,
+                };
+                let list = self.arms.entry(id).or_default();
+                let at = list.partition_point(|x| (x.day, x.game_id) < (o.day, o.game_id));
+                list.insert(at, o);
+            }
+            let (a, h) = (g.away as usize, g.home as usize);
+            let home_won = g.runs[1] > g.runs[0];
+            if is_farm(g.game_id) {
+                for (club, rs, ra, won, at_home) in [
+                    (a, g.runs[0], g.runs[1], !home_won, false),
+                    (h, g.runs[1], g.runs[0], home_won, true),
+                ] {
+                    let r = &mut self.farm.records[club];
+                    r.rs += rs as u32;
+                    r.ra += ra as u32;
+                    r.w += won as u32;
+                    r.l += !won as u32;
+                    r.home_w += (at_home && won) as u32;
+                    r.home_l += (at_home && !won) as u32;
+                }
+                for (id, position, line) in &derived.fielding {
+                    self.farm.stats.add_fielding(*id, *position, line);
+                }
+                self.farm.turn[h] += 1;
+                self.farm.turn[a] += 1;
+                self.farm.games.push(g);
+            } else {
+                if !g.playoff {
+                    for (club, rs, ra, won, at_home) in [
+                        (a, g.runs[0], g.runs[1], !home_won, false),
+                        (h, g.runs[1], g.runs[0], home_won, true),
+                    ] {
+                        let r = &mut self.records[club];
+                        r.rs += rs as u32;
+                        r.ra += ra as u32;
+                        r.w += won as u32;
+                        r.l += !won as u32;
+                        r.home_w += (at_home && won) as u32;
+                        r.home_l += (at_home && !won) as u32;
+                    }
+                    if home_won {
+                        self.wins[h][a] += 1;
+                    } else {
+                        self.wins[a][h] += 1;
+                    }
+                }
+                let stats = if g.playoff { &mut self.post } else { &mut self.stats };
+                for (id, position, line) in &derived.fielding {
+                    stats.add_fielding(*id, *position, line);
+                }
+                self.turn[h] += 1;
+                self.turn[a] += 1;
+                self.games.push(g);
+            }
+        }
     }
 
     /// Play these games in parallel and merge them in order (the day barrier). A game with

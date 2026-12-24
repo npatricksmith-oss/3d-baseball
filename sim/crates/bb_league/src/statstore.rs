@@ -1,13 +1,16 @@
-//! The statistics in the league save (stats-engine-spec §6): three cache tables.
+//! The statistics and current-season derived caches in the league save (stats-engine-spec §6).
 //!
-//! Statistics follow from the event logs (league-spec §9.2), so they are a **cache**: the
-//! tables are named `cache_*`, they are in no digest and under no seal, and they can be
-//! deleted. Two things keep them honest. **Opening a save** trusts no cached number it has
-//! not checked ([`attach`]): the season in progress is compared in full with the statistics
-//! just made from its logs, and a finished season is used only if its rows are whole and
-//! unchanged by its checksum; anything else is made again from the logs before any valuation
-//! can read it. And [`verify`] makes every season's statistics again from the stored logs and
-//! compares them row for row (league-spec §9.8 item 4).
+//! Statistics and per-game derived facts (weather, pitcher arm-load outings, award fielding
+//! lines) follow from the event logs (league-spec §9.2), so they are **caches**: the tables
+//! are named `cache_*`, they are in no digest and under no seal, and they can be deleted.
+//! Two things keep them honest. **Opening a save** trusts no cached number it has not
+//! checked: both finished seasons and the season in progress are loaded from the cache only
+//! when every row counts the games the save has, matches its BLAKE3 checksum (bound to the
+//! scorer version and, for the current season's derived rows, to the season's day-0 player
+//! digest and every `game_result.digest`), and decodes cleanly; anything else is rebuilt from
+//! the logs in parallel before any valuation or screen can read it. And [`verify`] makes
+//! every season's statistics and the current season's derived rows again from the stored logs
+//! and compares them row for row (league-spec §9.8 item 4).
 //!
 //! - `cache_stat_line`: one row for each season, level, player and club he played for. The
 //!   row holds his batting and pitching totals and splits and his fielding lines
@@ -16,23 +19,28 @@
 //!   run environment ([`Book::env_row`]).
 //! - `cache_stat_sum`: one row for each season and level: a checksum of the scorer version
 //!   and that season's rows in the two tables above ([`checksum`]), written with them.
+//! - `cache_game_derived`: one row per played game of the current season holding its weather,
+//!   pitcher arm-load outings and award fielding lines (cleared when the offseason starts the
+//!   next season).
+//! - `cache_season_sum`: one row for the current season holding its game count and a BLAKE3
+//!   checksum over the day-0 player digest, every `game_result.digest` and every
+//!   `cache_game_derived` row.
 //!
-//! **Written** with each league day, in the day's transaction: the rows of the players who
-//! played that day. **Read** when a save is opened: the finished seasons' totals come from
-//! the cache (the season in progress is made again from its logs, as the season lines of the
-//! league are). A season whose cache is missing, short, changed or without a checksum is made
-//! again from its logs then, which is also how a save from before this module gets its
-//! statistics: **the save's layout version does not change** (the tables are made if they
-//! are not there).
-//!
-//! The checksum is kept in the file beside the rows, as every seal of the save is. It finds
-//! damage, rows deleted or swapped and numbers edited; someone who edits a row and also works
-//! out the new checksum is found by [`verify`], which reads the logs.
+//! **Written** with each league day, in the day's transaction: the dirty player rows, the
+//! day's derived game rows and the updated checksums. **Read** when a save is opened: both
+//! finished seasons and the season in progress come from the checked caches without touching
+//! `game_log` blobs (existence of every current-season `game_log` row is still verified via
+//! the primary-key index). A season whose cache is missing, short, changed or without a
+//! matching checksum is made again from its logs in parallel, which is also how an older save
+//! gets its caches: **the save's layout version does not change**.
 
+use crate::attr::{Attr, Attrs};
+use crate::codec::Dec;
 use crate::player::{PlayerId, TeamId};
+use crate::runner::{all_threads, par_map};
 use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
-use crate::season::{GameRecord, League};
+use crate::season::{DerivedGame, GameRecord, League};
 use crate::statbook::{Book, Level, PastSeason, month_of};
 use bb_stats::game::{game_book, game_book_v1, game_book_v2, game_book_v9};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -44,6 +52,17 @@ CREATE TABLE IF NOT EXISTS cache_stat_line (season INTEGER NOT NULL, level INTEG
 CREATE TABLE IF NOT EXISTS cache_stat_env (season INTEGER NOT NULL, level INTEGER NOT NULL, games INTEGER NOT NULL, env BLOB NOT NULL, PRIMARY KEY (season, level)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cache_stat_sum (season INTEGER NOT NULL, level INTEGER NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (season, level)) WITHOUT ROWID;
 ";
+
+const DERIVED_TABLES: &str = "
+CREATE TABLE IF NOT EXISTS cache_game_derived (season INTEGER NOT NULL, game_id INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (season, game_id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cache_season_sum (season INTEGER PRIMARY KEY, games INTEGER NOT NULL, sum BLOB NOT NULL) WITHOUT ROWID;
+";
+
+/// Format version of `cache_game_derived` / `cache_season_sum`.
+const DERIVED_CACHE_VERSION: u16 = 1;
+
+/// Chunk size for parallel log decompression and parsing during cache-miss rebuilds.
+const REBUILD_CHUNK: usize = 128;
 
 // Only verification may accept an old checksum, never cache loading.
 #[derive(Clone, Copy)]
@@ -130,6 +149,231 @@ fn has_sums(conn: &Connection) -> Result<bool, SaveError> {
     Ok(n == 1)
 }
 
+fn derived_table_count(conn: &Connection) -> Result<i64, SaveError> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('cache_game_derived', 'cache_season_sum')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+fn has_derived_tables(conn: &Connection) -> Result<bool, SaveError> {
+    Ok(derived_table_count(conn)? == 2)
+}
+
+fn day_zero_digest(conn: &Connection, season: i32) -> Result<[u8; 32], SaveError> {
+    let digest: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT digest FROM day_commit WHERE season = ?1 AND day = 0",
+            params![season],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(digest.and_then(|b| b.try_into().ok()).unwrap_or([0u8; 32]))
+}
+
+/// Checksum of the current season's per-game derived cache, anchored to the season's day-0
+/// player digest and every game's `game_result.digest`.
+fn derived_checksum<'a>(
+    season: i32,
+    day0: &[u8; 32],
+    games: u32,
+    rows: impl Iterator<Item = (u32, &'a [u8], &'a [u8])>,
+) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(b"bb derived cache 1");
+    h.update(&DERIVED_CACHE_VERSION.to_le_bytes());
+    h.update(&season.to_le_bytes());
+    h.update(day0);
+    h.update(&games.to_le_bytes());
+    for (game_id, result_digest, data) in rows {
+        h.update(&game_id.to_le_bytes());
+        h.update(&(result_digest.len() as u64).to_le_bytes());
+        h.update(result_digest);
+        h.update(&(data.len() as u64).to_le_bytes());
+        h.update(data);
+    }
+    *h.finalize().as_bytes()
+}
+
+fn write_derived_sum(conn: &Connection, season: i32) -> Result<(), SaveError> {
+    let mut q = conn.prepare(
+        "SELECT r.game_id, r.digest, c.data FROM game_result r \
+         LEFT JOIN cache_game_derived c ON c.season = r.season AND c.game_id = r.game_id \
+         WHERE r.season = ?1 ORDER BY r.game_id",
+    )?;
+    let rows: Vec<(u32, Vec<u8>, Option<Vec<u8>>)> = q
+        .query_map(params![season], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    if rows.is_empty() {
+        conn.execute(
+            "DELETE FROM cache_season_sum WHERE season = ?1",
+            params![season],
+        )?;
+        return Ok(());
+    }
+    if rows.iter().any(|(_, _, data)| data.is_none()) {
+        // Incomplete cache (for example if the table was dropped mid-session): leave no sum
+        // so the next open rebuilds cleanly from the logs.
+        conn.execute(
+            "DELETE FROM cache_season_sum WHERE season = ?1",
+            params![season],
+        )?;
+        return Ok(());
+    }
+    let day0 = day_zero_digest(conn, season)?;
+    let sum = derived_checksum(
+        season,
+        &day0,
+        rows.len() as u32,
+        rows.iter()
+            .map(|(id, digest, data)| (*id, digest.as_slice(), data.as_deref().unwrap_or(&[]))),
+    );
+    conn.execute(
+        "INSERT OR REPLACE INTO cache_season_sum VALUES (?1, ?2, ?3)",
+        params![season, rows.len() as u32, &sum[..]],
+    )?;
+    Ok(())
+}
+
+/// Write the per-game derived cache rows for the games played today and refresh the season
+/// checksum. Call inside the day's transaction after `game_result` rows have been inserted.
+pub(crate) fn write_derived_day(
+    conn: &Connection,
+    league: &League,
+    games: &[GameRecord],
+    logs: &[(u32, Vec<u8>)],
+) -> Result<(), SaveError> {
+    if games.is_empty() {
+        return Ok(());
+    }
+    conn.execute_batch(DERIVED_TABLES)?;
+    let people = &league.people;
+    let threads = if games.len() >= 8 { all_threads() } else { 1 };
+    let encoded: Vec<Result<(u32, Vec<u8>), SaveError>> = par_map(games, threads, |g| {
+        let log = &logs
+            .iter()
+            .find(|(id, _)| *id == g.game_id)
+            .ok_or_else(|| SaveError::Damaged(format!("game {} has no log to save", g.game_id)))?
+            .1;
+        let derived = DerivedGame::extract(log, |id| {
+            people.get(&id).map_or(0.0, |p| p.attrs.get(Attr::ArmSpeed))
+        })
+        .map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+        Ok((g.game_id, derived.encode()))
+    });
+    let mut ins =
+        conn.prepare_cached("INSERT OR REPLACE INTO cache_game_derived VALUES (?1, ?2, ?3)")?;
+    for row in encoded {
+        let (game_id, data) = row?;
+        ins.execute(params![league.season, game_id, data])?;
+    }
+    drop(ins);
+    write_derived_sum(conn, league.season)
+}
+
+/// Drop current-season derived rows for finished seasons (they only need `cache_stat_*`).
+pub(crate) fn clear_derived_before(conn: &Connection, season: i32) -> Result<(), SaveError> {
+    if derived_table_count(conn)? == 0 {
+        return Ok(());
+    }
+    if conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cache_game_derived')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        conn.execute("DELETE FROM cache_game_derived WHERE season < ?1", params![season])?;
+    }
+    if conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cache_season_sum')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        conn.execute("DELETE FROM cache_season_sum WHERE season < ?1", params![season])?;
+    }
+    Ok(())
+}
+
+/// Checked current-season cache payload: the three stat books (with splits) and the
+/// per-game derived rows in `game_id` order.
+pub(crate) type CurrentCache = ([Book; 3], Vec<DerivedGame>);
+
+/// Load the current season's full statistics (with splits) and per-game derived data
+/// (`weather`, pitcher outings, fielding lines) from the cache tables, if every table exists,
+/// every checksum matches, and every row decodes. `None`: rebuild from the logs.
+pub(crate) fn load_current_checked(
+    conn: &Connection,
+    season: i32,
+    results: &[GameRecord],
+) -> Result<Option<CurrentCache>, SaveError> {
+    if results.is_empty() || !has_tables(conn)? || !has_sums(conn)? || !has_derived_tables(conn)? {
+        return Ok(None);
+    }
+    let mut want = [0u32; 3];
+    for g in results {
+        want[Level::of(g) as usize] += 1;
+    }
+    let mut books = Vec::with_capacity(3);
+    for level in Level::ALL {
+        match load_checked(conn, season, level, want[level as usize], true)? {
+            Some(b) => books.push(b),
+            None => return Ok(None),
+        }
+    }
+    let books: [Book; 3] = books.try_into().expect("three levels");
+
+    let Some((sum_games, expected_sum)): Option<(u32, Vec<u8>)> = conn
+        .query_row(
+            "SELECT games, sum FROM cache_season_sum WHERE season = ?1",
+            params![season],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    if sum_games as usize != results.len() {
+        return Ok(None);
+    }
+
+    let mut q = conn.prepare(
+        "SELECT game_id, data FROM cache_game_derived WHERE season = ?1 ORDER BY game_id",
+    )?;
+    let rows: Vec<(u32, Vec<u8>)> = q
+        .query_map(params![season], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if rows.len() != results.len()
+        || rows
+            .iter()
+            .zip(results)
+            .any(|((id, _), g)| *id != g.game_id)
+    {
+        return Ok(None);
+    }
+    let day0 = day_zero_digest(conn, season)?;
+    let made = derived_checksum(
+        season,
+        &day0,
+        results.len() as u32,
+        results
+            .iter()
+            .zip(&rows)
+            .map(|(g, (_, data))| (g.game_id, &g.digest[..], data.as_slice())),
+    );
+    if expected_sum.as_slice() != made {
+        return Ok(None);
+    }
+
+    let mut derived = Vec::with_capacity(rows.len());
+    for (_, data) in &rows {
+        match DerivedGame::decode(data) {
+            Ok(d) => derived.push(d),
+            Err(_) => return Ok(None),
+        }
+    }
+    Ok(Some((books, derived)))
+}
+
 /// Write every row of one season's book at one level, in place of what is stored.
 fn write_book(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
     conn.execute("DELETE FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
@@ -204,7 +448,8 @@ fn load_checked(
     let Some(stored) = stored_rows(conn, season, level)? else {
         // A level that played no game has no rows.
         let stray: i64 = conn.query_row("SELECT COUNT(*) FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0))?;
-        return Ok((games == 0 && stray == 0).then(Book::default));
+        let stray_sum: i64 = conn.query_row("SELECT COUNT(*) FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0))?;
+        return Ok((games == 0 && stray == 0 && stray_sum == 0).then(Book::default));
     };
     let sum: Option<Vec<u8>> = conn
         .query_row(
@@ -246,12 +491,39 @@ pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
 fn rebuild_with(conn: &Connection, season: i32, score: fn(&[u8]) -> Result<bb_stats::game::GameBook, bb_schema::log::LogError>) -> Result<[Book; 3], SaveError> {
     let mut books: [Book; 3] = Default::default();
     let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.playoff, l.log FROM game_result r JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
-    let rows = q.query_map(params![season], |r| Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
-    for row in rows {
-        let (g, stored) = row?;
-        let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;
-        let game = score(&log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
-        books[Level::of(&g) as usize].add_game(&game, [g.away, g.home], month_of(g.day), &mut Default::default());
+    let mut rows = q.query_map(params![season], |r| Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
+    let mut chunk: Vec<(GameRecord, Vec<u8>)> = Vec::with_capacity(REBUILD_CHUNK);
+    loop {
+        chunk.clear();
+        for _ in 0..REBUILD_CHUNK {
+            match rows.next() {
+                Some(row) => chunk.push(row?),
+                None => break,
+            }
+        }
+        if chunk.is_empty() {
+            break;
+        }
+        let threads = if chunk.len() >= 8 { all_threads() } else { 1 };
+        let parsed: Vec<Result<(GameRecord, bb_stats::game::GameBook), SaveError>> =
+            par_map(&chunk, threads, |(g, stored)| {
+                let log = zstd::decode_all(&stored[..]).map_err(|e| {
+                    SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id))
+                })?;
+                let game = score(&log).map_err(|e| {
+                    SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id))
+                })?;
+                Ok((*g, game))
+            });
+        for item in parsed {
+            let (g, game) = item?;
+            books[Level::of(&g) as usize].add_game(
+                &game,
+                [g.away, g.home],
+                month_of(g.day),
+                &mut Default::default(),
+            );
+        }
     }
     Ok(books)
 }
@@ -307,41 +579,137 @@ pub(crate) fn attach_read_only(conn: &Connection, league: &mut League) -> Result
     Ok(())
 }
 
-/// A save has just been opened and its season in progress made again from the logs: give the
-/// league its finished seasons' statistics, and bring the cache up to the logs wherever it
-/// cannot be gone by (a save from before the cache; a cache that was deleted, in whole or in
-/// part; rows that were changed). After this every cached number is either checked or made
-/// again, so nothing stale reaches a valuation or a screen.
-pub(crate) fn attach(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), SaveError> {
-    tx.execute_batch(TABLES)?;
+/// A save has just been opened: give the league its finished seasons' statistics, and bring
+/// the current season's caches up to the logs wherever they were not already verified on load
+/// (a save from before a cache; a cache that was deleted, in whole or in part; rows that were
+/// changed). After this every cached number is either checked or made again, so nothing stale
+/// reaches a valuation or a screen.
+pub(crate) fn attach(
+    tx: &rusqlite::Transaction,
+    league: &mut League,
+    current_cache_clean: bool,
+    rebuilt_derived: Option<&[(u32, Vec<u8>)]>,
+) -> Result<(), SaveError> {
+    if !has_tables(tx)? || !has_sums(tx)? {
+        tx.execute_batch(TABLES)?;
+    }
+    if !has_derived_tables(tx)? {
+        tx.execute_batch(DERIVED_TABLES)?;
+    }
     league.book.past = Arc::new(past_seasons(tx, true)?);
-    // The season in progress: the league has it from the logs. The cache is compared with it
-    // in full, splits and all, and written again if anything differs.
-    for level in Level::ALL {
-        let book = &league.book.now[level as usize];
-        // A level that has played no game has no rows.
-        let empty = book.games == 0 && book.keys().is_empty();
-        let same = match stored_rows(tx, league.season, level)? {
-            Some(s) => !empty && book_of(&s, true).is_ok_and(|b| &b == book),
-            None => empty,
-        };
-        if empty {
-            for table in ["cache_stat_line", "cache_stat_env", "cache_stat_sum"] {
-                tx.execute(&format!("DELETE FROM {table} WHERE season = ?1 AND level = ?2"), params![league.season, level as u8])?;
+    if !current_cache_clean {
+        // The season in progress: the league has it from the logs. The cache is compared with it
+        // in full, splits and all, and written again if anything differs.
+        for level in Level::ALL {
+            let book = &league.book.now[level as usize];
+            // A level that has played no game has no rows.
+            let empty = book.games == 0 && book.keys().is_empty();
+            let same = match stored_rows(tx, league.season, level)? {
+                Some(s) => !empty && book_of(&s, true).is_ok_and(|b| &b == book),
+                None => empty,
+            };
+            if empty {
+                for table in ["cache_stat_line", "cache_stat_env", "cache_stat_sum"] {
+                    let has_any: bool = tx.query_row(
+                        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE season = ?1 AND level = ?2)"),
+                        params![league.season, level as u8],
+                        |r| r.get(0),
+                    )?;
+                    if has_any {
+                        tx.execute(
+                            &format!("DELETE FROM {table} WHERE season = ?1 AND level = ?2"),
+                            params![league.season, level as u8],
+                        )?;
+                    }
+                }
+            } else if !same {
+                write_book(tx, league.season, level, book)?;
+            } else {
+                write_sum(tx, league.season, level, book)?;
             }
-        } else if !same {
-            write_book(tx, league.season, level, book)?;
-        } else {
-            write_sum(tx, league.season, level, book)?;
+        }
+        // Refresh the per-game derived cache for the current season.
+        let has_derived_rows: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM cache_game_derived WHERE season = ?1)",
+            params![league.season],
+            |r| r.get(0),
+        )?;
+        let has_sum_row: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM cache_season_sum WHERE season = ?1)",
+            params![league.season],
+            |r| r.get(0),
+        )?;
+        match rebuilt_derived {
+            Some(rows) if !rows.is_empty() => {
+                tx.execute(
+                    "DELETE FROM cache_game_derived WHERE season = ?1",
+                    params![league.season],
+                )?;
+                let mut ins =
+                    tx.prepare_cached("INSERT INTO cache_game_derived VALUES (?1, ?2, ?3)")?;
+                for (game_id, data) in rows {
+                    ins.execute(params![league.season, game_id, data])?;
+                }
+                drop(ins);
+                write_derived_sum(tx, league.season)?;
+            }
+            _ => {
+                if has_derived_rows {
+                    tx.execute(
+                        "DELETE FROM cache_game_derived WHERE season = ?1",
+                        params![league.season],
+                    )?;
+                }
+                if has_sum_row {
+                    tx.execute(
+                        "DELETE FROM cache_season_sum WHERE season = ?1",
+                        params![league.season],
+                    )?;
+                }
+            }
         }
     }
     // Rows that belong to nothing: a season the league has not played, a level that does not
     // exist, or player rows of a season and level with no run environment row.
+    // Check with EXISTS first so a clean open does not start a SQLite write transaction.
     for table in ["cache_stat_line", "cache_stat_env", "cache_stat_sum"] {
-        tx.execute(&format!("DELETE FROM {table} WHERE level NOT IN (0, 1, 2) OR (season <> ?1 AND season NOT IN (SELECT season FROM season_history))"), params![league.season])?;
+        let stray: bool = tx.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE level NOT IN (0, 1, 2) OR (season <> ?1 AND season NOT IN (SELECT season FROM season_history)))"),
+            params![league.season],
+            |r| r.get(0),
+        )?;
+        if stray {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE level NOT IN (0, 1, 2) OR (season <> ?1 AND season NOT IN (SELECT season FROM season_history))"),
+                params![league.season],
+            )?;
+        }
     }
     for table in ["cache_stat_line", "cache_stat_sum"] {
-        tx.execute(&format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM cache_stat_env e WHERE e.season = {table}.season AND e.level = {table}.level)"), [])?;
+        let orphan: bool = tx.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE NOT EXISTS (SELECT 1 FROM cache_stat_env e WHERE e.season = {table}.season AND e.level = {table}.level))"),
+            [],
+            |r| r.get(0),
+        )?;
+        if orphan {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM cache_stat_env e WHERE e.season = {table}.season AND e.level = {table}.level)"),
+                [],
+            )?;
+        }
+    }
+    for table in ["cache_game_derived", "cache_season_sum"] {
+        let stray: bool = tx.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE season <> ?1)"),
+            params![league.season],
+            |r| r.get(0),
+        )?;
+        if stray {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE season <> ?1"),
+                params![league.season],
+            )?;
+        }
     }
     league.book.dirty.clear();
     Ok(())
@@ -491,8 +859,196 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             }
         }
     }
+    verify_derived(conn, faults)?;
     if needs_migration && faults.is_empty() {
         return Err(SaveError::NeedsMigration { found: 1 });
+    }
+    Ok(())
+}
+
+/// Verify `cache_game_derived` and `cache_season_sum` against the current season's logs when
+/// those cache tables are present. Saves predating them have neither table and pass cleanly.
+fn verify_derived(conn: &Connection, faults: &mut Vec<String>) -> Result<(), SaveError> {
+    let present = derived_table_count(conn)?;
+    if present == 0 {
+        return Ok(());
+    }
+    let has_rows_table: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cache_game_derived')",
+        [],
+        |r| r.get(0),
+    )?;
+    let has_sum_table: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cache_season_sum')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_rows_table {
+        faults.push("the derived game cache table cache_game_derived is missing".to_string());
+    }
+    if !has_sum_table {
+        faults.push("the derived game checksum table cache_season_sum is missing".to_string());
+    }
+    let now: i32 = conn.query_row("SELECT season FROM league_state WHERE id = 1", [], |r| r.get(0))?;
+    if has_rows_table {
+        let mut q = conn.prepare(
+            "SELECT season, COUNT(*) FROM cache_game_derived WHERE season <> ?1 GROUP BY season ORDER BY season",
+        )?;
+        for row in q.query_map(params![now], |r| {
+            Ok((r.get::<_, i32>(0)?, r.get::<_, i64>(1)?))
+        })? {
+            let (season, n) = row?;
+            faults.push(format!(
+                "cache_game_derived has {n} rows for season {season}, which is not the current season {now}"
+            ));
+        }
+    }
+    if has_sum_table {
+        let mut q = conn.prepare(
+            "SELECT season, COUNT(*) FROM cache_season_sum WHERE season <> ?1 GROUP BY season ORDER BY season",
+        )?;
+        for row in q.query_map(params![now], |r| {
+            Ok((r.get::<_, i32>(0)?, r.get::<_, i64>(1)?))
+        })? {
+            let (season, n) = row?;
+            faults.push(format!(
+                "cache_season_sum has {n} rows for season {season}, which is not the current season {now}"
+            ));
+        }
+    }
+    if !has_rows_table || !has_sum_table {
+        return Ok(());
+    }
+
+    let mut have: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+    {
+        let mut q =
+            conn.prepare("SELECT game_id, data FROM cache_game_derived WHERE season = ?1")?;
+        for row in q.query_map(params![now], |r| {
+            Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })? {
+            let (id, data) = row?;
+            have.insert(id, data);
+        }
+    }
+    let sum_row: Option<(u32, Vec<u8>)> = conn
+        .query_row(
+            "SELECT games, sum FROM cache_season_sum WHERE season = ?1",
+            params![now],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+
+    let mut arm_speeds: BTreeMap<PlayerId, f64> = BTreeMap::new();
+    {
+        let mut q = conn.prepare(
+            "SELECT p.id, a.attrs FROM player p JOIN player_attr a ON a.player_id = p.id WHERE p.left_season IS NULL",
+        )?;
+        for row in q.query_map([], |r| {
+            Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })? {
+            let (id, bytes) = row?;
+            if let Ok(attrs) = Attrs::decode(&mut Dec::new(&bytes)) {
+                arm_speeds.insert(id, attrs.get(Attr::ArmSpeed));
+            }
+        }
+    }
+
+    let mut want: BTreeMap<u32, (Vec<u8>, Vec<u8>)> = BTreeMap::new();
+    {
+        let mut q = conn.prepare(
+            "SELECT r.game_id, r.digest, l.log FROM game_result r \
+             JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id \
+             WHERE r.season = ?1 ORDER BY r.game_id",
+        )?;
+        let mut rows = q.query_map(params![now], |r| {
+            Ok((
+                r.get::<_, u32>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        let mut chunk: Vec<(u32, Vec<u8>, Vec<u8>)> = Vec::with_capacity(REBUILD_CHUNK);
+        loop {
+            chunk.clear();
+            for _ in 0..REBUILD_CHUNK {
+                match rows.next() {
+                    Some(row) => chunk.push(row?),
+                    None => break,
+                }
+            }
+            if chunk.is_empty() {
+                break;
+            }
+            let threads = if chunk.len() >= 8 { all_threads() } else { 1 };
+            let parsed = par_map(&chunk, threads, |(game_id, digest, stored)| {
+                let log = zstd::decode_all(&stored[..]).ok()?;
+                let derived =
+                    DerivedGame::extract(&log, |id| arm_speeds.get(&id).copied().unwrap_or(0.0))
+                        .ok()?;
+                Some((*game_id, digest.clone(), derived.encode()))
+            });
+            for item in parsed.into_iter().flatten() {
+                want.insert(item.0, (item.1, item.2));
+            }
+        }
+    }
+
+    if want.is_empty() {
+        if !have.is_empty() || sum_row.is_some() {
+            faults.push(format!(
+                "the save has derived game cache entries for season {now} and no game of it"
+            ));
+        }
+        return Ok(());
+    }
+    let mut differ: Vec<String> = want
+        .iter()
+        .filter(|(id, (_, data))| have.get(id) != Some(data))
+        .map(|(id, _)| {
+            format!(
+                "game {id} ({})",
+                if have.contains_key(id) {
+                    "changed"
+                } else {
+                    "missing"
+                }
+            )
+        })
+        .collect();
+    differ.extend(
+        have.keys()
+            .filter(|id| !want.contains_key(id))
+            .map(|id| format!("game {id} (not in the logs)")),
+    );
+    if !differ.is_empty() {
+        let shown = differ
+            .iter()
+            .take(5)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        faults.push(format!(
+            "the derived game cache of season {now} is not what the logs give: {} rows differ: {shown}{}",
+            differ.len(),
+            if differ.len() > 5 { ", ..." } else { "" }
+        ));
+    }
+    let day0 = day_zero_digest(conn, now)?;
+    let expected_sum = derived_checksum(
+        now,
+        &day0,
+        want.len() as u32,
+        want.iter()
+            .map(|(&id, (digest, data))| (id, digest.as_slice(), data.as_slice())),
+    );
+    if sum_row
+        .as_ref()
+        .is_none_or(|(g, s)| *g as usize != want.len() || s.as_slice() != expected_sum)
+    {
+        faults.push(format!(
+            "the checksum of the derived game cache of season {now} is not that of what the logs give"
+        ));
     }
     Ok(())
 }
@@ -1312,5 +1868,251 @@ mod tests {
             assert_eq!(s1.len(), 3);
             assert_eq!(s1[2].clubs, 2);
         }
+    }
+
+    /// Issue #731: the current season's checked caches (`cache_stat_*`, `cache_game_derived`,
+    /// and `cache_season_sum`) rebuild the exact same in-memory `League` as full log replay,
+    /// catch any tampering or missing log row, fall back cleanly without writing on read-only
+    /// open, repair on writable open, and clear finished seasons on offseason.
+    #[test]
+    fn current_season_derived_cache_matches_replay_and_catches_tampering() {
+        let threads = 4;
+        let path = temp("derived-cache");
+        let mut league = League::new(11, 4, 6).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        while save.advance_day(&mut league, threads).unwrap() {}
+        assert!(league.games.len() >= 12 && !league.farm.games.is_empty());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let expected_digest = save.state_digest().unwrap();
+        let total_games = (league.games.len() + league.farm.games.len()) as i64;
+        let cached_rows: i64 = save
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM cache_game_derived WHERE season = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(cached_rows, total_games);
+
+        // Full equality check between in-memory, cache-hit read-only open, cache-hit RW open,
+        // and a cache-dropped copy (forced full log replay).
+        let assert_same_league = |a: &League, b: &League, label: &str| {
+            assert_eq!(a.games, b.games, "{label}: games");
+            assert_eq!(a.records, b.records, "{label}: records");
+            assert_eq!(a.wins, b.wins, "{label}: wins");
+            assert_eq!(a.stats, b.stats, "{label}: stats");
+            assert_eq!(a.post, b.post, "{label}: post");
+            assert_eq!(a.turn, b.turn, "{label}: turn");
+            assert_eq!(a.farm, b.farm, "{label}: farm");
+            assert_eq!(a.arms, b.arms, "{label}: arms");
+            assert_eq!(a.book, b.book, "{label}: book");
+            assert_eq!(a.playoffs, b.playoffs, "{label}: playoffs");
+            assert_eq!(a.digest(), b.digest(), "{label}: digest");
+        };
+
+        save.close().unwrap();
+        let (ro, from_ro_cache) = Save::open_read_only(&path).unwrap();
+        assert_same_league(&league, &from_ro_cache, "read-only cache hit");
+        assert_eq!(ro.state_digest().unwrap(), expected_digest);
+        ro.close().unwrap();
+
+        let (rw, from_rw_cache) = Save::open(&path).unwrap();
+        assert_same_league(&league, &from_rw_cache, "read-write cache hit");
+        assert_eq!(rw.state_digest().unwrap(), expected_digest);
+
+        // Copy and drop the derived cache tables: simulates an older save before this cache.
+        let legacy_path = path.with_file_name("legacy-no-derived.bbl");
+        rw.copy_to(&legacy_path).unwrap();
+        {
+            let raw = Connection::open(&legacy_path).unwrap();
+            raw.execute_batch("DROP TABLE cache_game_derived; DROP TABLE cache_season_sum;")
+                .unwrap();
+        }
+        let legacy_bytes = std::fs::read(&legacy_path).unwrap();
+        let (legacy_ro, from_replay) = Save::open_read_only(&legacy_path).unwrap();
+        assert_same_league(&league, &from_replay, "read-only fallback replay");
+        assert_eq!(legacy_ro.verify().unwrap().faults, Vec::<String>::new());
+        assert_eq!(legacy_ro.state_digest().unwrap(), expected_digest);
+        legacy_ro.close().unwrap();
+        assert_eq!(
+            std::fs::read(&legacy_path).unwrap(),
+            legacy_bytes,
+            "read-only open must not modify a save without derived cache tables"
+        );
+        // Writable open populates the derived cache tables cleanly.
+        let (legacy_rw, from_upgraded) = Save::open(&legacy_path).unwrap();
+        assert_same_league(&league, &from_upgraded, "writable fallback + populate");
+        assert_eq!(legacy_rw.verify().unwrap().faults, Vec::<String>::new());
+        assert_eq!(legacy_rw.state_digest().unwrap(), expected_digest);
+        let populated: i64 = legacy_rw
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM cache_game_derived WHERE season = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(populated, total_games);
+        legacy_rw.close().unwrap();
+
+        // Missing game_log row is still rejected on open even when all caches are intact.
+        let missing_log = path.with_file_name("missing-log.bbl");
+        rw.copy_to(&missing_log).unwrap();
+        let first_id = league.games[0].game_id;
+        {
+            let raw = Connection::open(&missing_log).unwrap();
+            raw.execute(
+                "DELETE FROM game_log WHERE season = 1 AND game_id = ?1",
+                params![first_id],
+            )
+            .unwrap();
+        }
+        match Save::open(&missing_log) {
+            Err(SaveError::Damaged(msg)) => {
+                assert_eq!(msg, format!("game {first_id} has no log"));
+            }
+            Err(e) => panic!("expected Damaged missing log error, got {e:?}"),
+            Ok(_) => panic!("expected missing log save to fail to open"),
+        }
+
+        // Tampering cases: each must be reported by verify(), bypassed without writing on
+        // open_read_only(), and repaired on open().
+        let second_id = league.games[1].game_id;
+        let row_a: Vec<u8> = rw
+            .conn()
+            .query_row(
+                "SELECT data FROM cache_game_derived WHERE season = 1 AND game_id = ?1",
+                params![first_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let row_b: Vec<u8> = rw
+            .conn()
+            .query_row(
+                "SELECT data FROM cache_game_derived WHERE season = 1 AND game_id = ?1",
+                params![second_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut flipped = row_a.clone();
+        *flipped.last_mut().unwrap() ^= 1;
+        rw.close().unwrap();
+
+        type TamperCase = (&'static str, Box<dyn Fn(&Connection)>);
+        let cases: Vec<TamperCase> = vec![
+            (
+                "edited derived row",
+                Box::new(move |c| {
+                    c.execute(
+                        "UPDATE cache_game_derived SET data = ?1 WHERE season = 1 AND game_id = ?2",
+                        params![flipped, first_id],
+                    )
+                    .unwrap();
+                }),
+            ),
+            (
+                "swapped derived rows",
+                Box::new(move |c| {
+                    c.execute(
+                        "UPDATE cache_game_derived SET data = ?1 WHERE season = 1 AND game_id = ?2",
+                        params![row_b, first_id],
+                    )
+                    .unwrap();
+                    c.execute(
+                        "UPDATE cache_game_derived SET data = ?1 WHERE season = 1 AND game_id = ?2",
+                        params![row_a, second_id],
+                    )
+                    .unwrap();
+                }),
+            ),
+            (
+                "deleted derived row",
+                Box::new(move |c| {
+                    c.execute(
+                        "DELETE FROM cache_game_derived WHERE season = 1 AND game_id = ?1",
+                        params![first_id],
+                    )
+                    .unwrap();
+                }),
+            ),
+            (
+                "corrupted season checksum",
+                Box::new(|c| {
+                    c.execute(
+                        "UPDATE cache_season_sum SET sum = zeroblob(32) WHERE season = 1",
+                        [],
+                    )
+                    .unwrap();
+                }),
+            ),
+            (
+                "missing season checksum",
+                Box::new(|c| {
+                    c.execute("DELETE FROM cache_season_sum WHERE season = 1", [])
+                        .unwrap();
+                }),
+            ),
+            (
+                "stray derived season row",
+                Box::new(|c| {
+                    c.execute(
+                        "INSERT INTO cache_game_derived VALUES (99, 9900001, x'01')",
+                        [],
+                    )
+                    .unwrap();
+                }),
+            ),
+        ];
+
+        for (label, tamper) in cases {
+            {
+                let raw = Connection::open(&path).unwrap();
+                tamper(&raw);
+            }
+            let tampered_bytes = std::fs::read(&path).unwrap();
+            let (ro, ro_league) = Save::open_read_only(&path).unwrap();
+            assert!(
+                !ro.verify().unwrap().faults.is_empty(),
+                "{label}: verify did not report tampering"
+            );
+            assert_same_league(&league, &ro_league, &format!("{label} (read-only)"));
+            ro.close().unwrap();
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                tampered_bytes,
+                "{label}: read-only open wrote to the file"
+            );
+
+            let (repaired, rw_league) = Save::open(&path).unwrap();
+            assert_same_league(&league, &rw_league, &format!("{label} (repaired)"));
+            assert_eq!(
+                repaired.verify().unwrap().faults,
+                Vec::<String>::new(),
+                "{label}"
+            );
+            assert_eq!(repaired.state_digest().unwrap(), expected_digest, "{label}");
+            repaired.close().unwrap();
+        }
+
+        // Offseason clears finished season's derived rows; season 2 starts fresh.
+        let (mut save, mut league) = Save::open(&path).unwrap();
+        save.offseason(&mut league, &OffConfig::default()).unwrap();
+        let remaining: i64 = save
+            .conn()
+            .query_row("SELECT COUNT(*) FROM cache_game_derived", [], |r| r.get(0))
+            .unwrap();
+        let remaining_sums: i64 = save
+            .conn()
+            .query_row("SELECT COUNT(*) FROM cache_season_sum", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((remaining, remaining_sums), (0, 0));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+
+        assert!(save.advance_day(&mut league, threads).unwrap());
+        save.close().unwrap();
+        let (save, reopened_s2) = Save::open(&path).unwrap();
+        assert_same_league(&league, &reopened_s2, "season 2 cache hit");
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 }
