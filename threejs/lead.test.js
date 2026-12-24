@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { profile } from './profiles.js'

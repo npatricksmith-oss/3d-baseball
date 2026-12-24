@@ -112,9 +112,14 @@ belt and chest turn fastest and when the hand moves fastest.
 League players can share one of eight faces without sharing height or
 shoulder width. In `profiles.js`, `profile(actor)` maps a player ID to two
 independent frame dimensions. They remain stable across roles and teams.
-Without an ID the viewer keeps the exhibition frame for the team, role
-and slot. These dimensions are illustrative. No real measurements are
-inferred from the roster.
+Without an ID, as in older exhibitions, the viewer keeps a preset frame for
+the team, role and slot. For league players these dimensions are illustrative.
+
+Exhibition players are drawn from their simulated bodies. The exporter
+(`physique` in `three_replay.rs`) turns height into `stature`, weight for
+that height into width, waist, chest depth, hips and legs, and bat speed or
+arm speed into chest and arms. Fast men have slightly leaner waists. How far
+each figure moves the drawing is art direction.
 
 The optional `physique.stature` (0.96–1.06) and `physique.build`
 (0.92–1.13) scale the joint frame used for stride, reach and clothing.
@@ -124,7 +129,7 @@ below adjust the silhouette independently. The viewer blends two of five
 sets of surface proportions when it creates the rig.
 
 An actor can override any subset of the surface dimensions in `physique`.
-These multipliers range from 0.88 through 1.14. For example,
+These multipliers range from 0.86 through 1.24. For example,
 `physique: { chest: 1.07, depth: 1.05, waist: 0.94 }` widens the chest,
 adds depth and narrows the waist. The other fields are `neck`, `hips`,
 `arm`, `thigh` and `calf`. Unspecified dimensions keep their generated

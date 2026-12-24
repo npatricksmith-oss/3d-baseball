@@ -5,38 +5,42 @@ import { brotliDecompressSync } from 'node:zlib'
 
 // Read the same export as the launcher without overwriting the default reel.
 // Some tests edit their copy to exercise older or contradictory recordings.
-const exportsByArgs = new Map()
 const maxBuffer = 64 * 1024 * 1024
 const cargo = [
   'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
   '-p', 'bb_game', '--example', 'three_replay', '--', '--stdout',
 ]
-export function exportReplay(seed, inning, park, whole = false) {
-  const args = [String(seed)]
-  if (park != null) args.push('--park', String(park))
-  if (inning != null) args.push('--inning', String(inning))
-  if (whole) args.push('--whole-game')
-  const key = args.join(' ')
-  if (!exportsByArgs.has(key)) {
-    exportsByArgs.set(key, execFileSync('cargo', [...cargo, ...args], { maxBuffer }))
+
+// The games of one kind: `flags` go to the exporter before the seed.
+export function gamesWith(...flags) {
+  const exportsByArgs = new Map()
+  function exportReplay(seed, inning, park, whole = false) {
+    const args = [...flags, String(seed)]
+    if (park != null) args.push('--park', String(park))
+    if (inning != null) args.push('--inning', String(inning))
+    if (whole) args.push('--whole-game')
+    const key = args.join(' ')
+    if (!exportsByArgs.has(key)) {
+      exportsByArgs.set(key, execFileSync('cargo', [...cargo, ...args], { maxBuffer }))
+    }
+    return JSON.parse(exportsByArgs.get(key))
   }
-  return JSON.parse(exportsByArgs.get(key))
+  return {
+    exportReplay,
+    // Every pitch of one game, as the launcher's whole-game choice exports it.
+    wholeGame: (seed) => exportReplay(seed, null, null, true),
+    // Several whole games played side by side, for a check that has to search
+    // many of them for a rare play. They are not kept for later calls.
+    wholeGames: (seeds) => Promise.all(seeds.map(async (seed) => {
+      const { stdout } = await promisify(execFile)(
+        'cargo', [...cargo, ...flags, String(seed), '--whole-game'], { maxBuffer })
+      return JSON.parse(stdout)
+    })),
+  }
 }
 
-// Every pitch of one game, as the launcher's whole-game choice exports it.
-export function wholeGame(seed) {
-  return exportReplay(seed, null, null, true)
-}
-
-// Several whole games played side by side, for a check that has to search
-// many of them for a rare play. They are not kept for later calls.
-export function wholeGames(seeds) {
-  return Promise.all(seeds.map(async (seed) => {
-    const { stdout } = await promisify(execFile)(
-      'cargo', [...cargo, String(seed), '--whole-game'], { maxBuffer })
-    return JSON.parse(stdout)
-  }))
-}
+// Exhibitions as the launcher plays them.
+export const { exportReplay, wholeGame, wholeGames } = gamesWith()
 
 // Main's throwing changes altered these tag times and the two running feeds.
 export const savedPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures/plays-6fe9851c.json.br')))

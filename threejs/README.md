@@ -67,6 +67,14 @@ has loaded.
   speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
+- In an exhibition, the **Ratings** button or the **R** key shows or hides the players' ratings
+  (`ratings.js`). **This at-bat** follows the pitcher and the batter, and adds the fielder picked for the
+  close-up. **Away** and **Home** list each club. Click a name for everything about him, with his
+  height, weight and age. Ratings use the 20 to 80 scouting scale: 50 is an average big leaguer, and
+  each 10 points is one standard step. Only abilities the simulator uses are listed. The viewer
+  remembers whether you left them on. League and practice games have no button, because a club knows its
+  players only through its scouts ([league spec](../docs/league-spec.md) §8). Recordings saved before
+  ratings existed have none either.
 - **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
   it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
   batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
@@ -895,6 +903,12 @@ fielder looks toward home and steps around to face it.
 The existing `three_replay` example in `bb_game` writes the park and six
 plays to the ignored `public/replay.json`. The simulation owns the outcome,
 actor paths, bat, ball and collision. This client has no Unreal dependencies.
+
+An exhibition's two clubs come from its seed (`bb_league::exhibition`). They are a league of two, with
+the same player maker, draft, lineups, designated hitters and bullpens as the League Hub's, so the players differ
+as league players do. `players` in the recording holds their true ratings, height and weight.
+`--average-players` before the seed plays the older game between average men instead. Only the motion
+tests use it, through `pool-games.js`: their seeds were picked for the rare plays in those games.
 
 - **Animated setup** starts at the recorded stop or windup. Older reels
   default to −2.4 s. The windup and waggle are
