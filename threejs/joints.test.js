@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { inning, reel } from './pool-games.js'
+import { inning, rareFielding, reel } from './pool-games.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
@@ -156,7 +156,7 @@ test('the catcher stays in his crouch receiving a low strike', () => {
 
 test('a long tag reaches the runner without stretching the torso', () => {
   let checked = 0
-  for (const play of pitches()) {
+  for (const play of [...pitches(), ...rareFielding.longTags]) {
     const info = review(play)
     const event = info.events.at(-1)
     if (!event || event.throwAt != null) continue

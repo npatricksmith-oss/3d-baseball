@@ -123,6 +123,8 @@ function inferredEvents(play, contact, defenders) {
   const { ball, summary } = play
   const fly = /\b(?:(?:fly|pop|line) out|sacrifice fly)\b/i.test(summary)
   const groundOut = /\bground out\b/i.test(summary)
+  // A liner turned for two ends with a throw to a bag as well.
+  const thrownFor = groundOut || /\bdouble play\b/i.test(summary)
   const events = []
   for (let i = 1; i < ball.length - 2; i++) {
     if (ball[i][0] < contact + 0.18) continue
@@ -130,7 +132,7 @@ function inferredEvents(play, contact, defenders) {
     if (!actor) continue
     const release = events.at(-1)?.throwAt
     const at = ball[i - 1][0]
-    const base = groundOut && release != null && distance(root(actor, at), bases[1]) < 0.6 ? 1 : null
+    const base = thrownFor && release != null && distance(root(actor, at), bases[1]) < 0.6 ? 1 : null
     // The last incoming knot precedes the snap to the holder's centre.
     const take = reachable(actor, at, ballAt(ball, at), release, base)
     const event = reception(ball, actor, take ? at : ball[i][0], base)
