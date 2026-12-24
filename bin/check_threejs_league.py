@@ -123,61 +123,76 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     print("Watched the highlights and opened them again from the launcher.")
 
 
-def save_a_play(page, screenshot, comment, clubs):
-    """Save the play on screen with the S key. The list then has it, and it opens over the game."""
-    place = page.input_value("#plays"), page.locator("#clock").inner_text()
+def save_a_play(page, comment, screenshot=lambda name: None):
+    """Save the play on screen with the S key."""
     page.locator("#save-play").focus()
     page.keyboard.press("s")
     page.locator("#flag-note").fill(comment)
     screenshot("save-play")
     page.locator("#flag-note").press("Control+Enter")
     expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
-    page.locator("#saved-plays").click()
-    row = page.locator("#saved-plays-dialog ol button").first
-    expect(row).to_contain_text(comment)
-    row.click()
-    expect(page.locator("#reel-where")).to_have_text("Saved play")
-    expect(page.locator("#seed")).to_have_text("Saved play · " + " @ ".join(clubs))
-    page.locator("#saved-moment").click()
-    expect(page.locator("#clock")).to_have_text(place[1])
-    screenshot("saved-play")
-    page.locator("#reel-end").click()
-    assert (page.input_value("#plays"), page.locator("#clock").inner_text()) == place
 
 
 def save_league_plays(page, screenshot, plays, clubs):
-    """The end of a half-inning is saved while the players change sides, and opens without the league."""
+    """Every play that ends a half-inning is saved while the players change sides. The last one is watched
+    over the game, and in a page that has no league."""
+    clock, note = page.locator("#clock"), page.locator("#saved-words")
+    kept = page.input_value("#plays"), clock.inner_text()
     ends = [i for i in range(len(plays) - 1) if plays[i]["pitch"]["before"]["top"] != plays[i + 1]["pitch"]["before"]["top"]]
-    index = ends[len(ends) // 2]
-    kept = page.input_value("#plays"), page.locator("#clock").inner_text()
-    page.select_option("#plays", index=index)
-    page.locator("#cues button").last.click()
-    for _ in range(5):
-        page.locator("#clock").evaluate("() => document.activeElement.blur()")
+    assert ends, "The game has no change of sides."
+    moments = {}
+    for index in ends:
+        page.select_option("#plays", index=index)
+        page.locator("#cues button").last.click()
+        expect(page.locator("#phase")).to_contain_text("Changing sides")
+        # The clock on screen follows on the next frame.
+        before = clock.inner_text()
+        clock.evaluate("() => document.activeElement.blur()")
         page.keyboard.press("Shift+ArrowRight")
-    expect(page.locator("#phase")).to_contain_text("Changing sides")
-    moment = page.locator("#clock").inner_text()
-    save_a_play(page, screenshot, "The walk back.", clubs)
-    saved, = app.list_saved_plays()
-    assert saved["walk_back"] and saved["play"] == index and saved["day"] >= 0 and not saved.get("issue_body")
-    # The launcher opens it in a page of its own, which has no league at all.
+        expect(clock).not_to_have_text(before)
+        moments[index] = clock.inner_text()
+        save_a_play(page, f"The walk back after play {index}.", screenshot)
+        # A frame later the notice of this play must not be taken for the one of the next.
+        page.locator("#flag-toast").evaluate("(toast) => (toast.hidden = true, toast.replaceChildren())")
+    saved = {play["play"]: play for play in app.list_saved_plays()}
+    assert sorted(saved) == ends
+    for index, play in saved.items():
+        opened = app.open_flagged_play(play["name"])
+        assert play["walk_back"] and "issue_body" not in play and f"{play['time']:.3f} s" == moments[index]
+        assert opened["recording"]["plays"] == plays[index:index + 2] and opened["recording"]["codes"] == list(clubs)
+
+    title = "Saved play · " + " @ ".join(clubs)
+    words = f"The walk back after play {ends[-1]}."
+    page.locator("#saved-plays").click()
+    rows = page.locator("#saved-plays-dialog ol button")
+    expect(rows.filter(has_text="The walk back after play")).to_have_count(len(ends))
+    rows.filter(has_text=words).click()
+    expect(page.locator("#seed")).to_have_text(title)
+    expect(note).to_have_text(words)
+    page.locator("#saved-moment").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    screenshot("saved-play")
+    page.locator("#reel-end").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    assert page.input_value("#plays") == str(ends[-1])
+    # The launcher opens it in a page of its own.
     alone = app.Session(open_browser=False)
     try:
         other = page.context.browser.new_page(viewport=page.viewport_size)
-        other.goto(alone.open_saved_play(saved))
+        other.goto(alone.open_saved_play(saved[ends[-1]]))
         expect(other.locator("#toggle")).to_be_enabled()
-        expect(other.locator("#clock")).to_have_text(moment)
+        expect(other.locator("#clock")).to_have_text(moments[ends[-1]])
         expect(other.locator("#phase")).to_contain_text("Changing sides")
-        expect(other.locator("#seed")).to_have_text("Saved play · " + " @ ".join(clubs))
-        expect(other.locator("#saved-words")).to_have_text("The walk back.")
+        expect(other.locator("#seed")).to_have_text(title)
+        expect(other.locator("#saved-words")).to_have_text(words)
         expect(other.locator("#league")).to_be_hidden()
         other.close()
     finally:
         alone.stop()
     page.select_option("#plays", kept[0])
     page.locator("#time").press("End")
-    expect(page.locator("#clock")).to_have_text(kept[1])
-    print("Saved a play during the change of sides and opened it without the league.")
+    expect(clock).to_have_text(kept[1])
+    print(f"Saved the {len(ends)} plays before a change of sides, and opened one without the league.")
 
 
 def staff_and_roster(page, capture, click, screenshot, before):
@@ -437,10 +452,7 @@ def walkthrough(page, session, saves):
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
     saves_before = len(app.list_saved_plays())
-    page.locator("#save-play").click()
-    page.locator("#flag-note").fill("From a practice game.")
-    page.locator("#flag-send").click()
-    expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
+    save_a_play(page, "From a practice game.")
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
     assert "practice" in practice[0]["league"]["teams"]
