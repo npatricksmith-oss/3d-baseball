@@ -84,6 +84,29 @@ has loaded.
   column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
   [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
   counts the box score from the plays, which can miss a substitute who did not bat.
+- **Saved plays** shows one play that was kept, over the game on screen (`saved-plays.js`). The list has the
+  plays that you flagged and the older plays in [`saved-plays/`](../saved-plays), newest first. Type words
+  to find a note. The play has its own park, teams, board, note and movements. It starts on the Broadcast
+  camera at normal speed and stops at its end. **Go to the flagged moment** shows the moment and the camera of
+  the flag. **Back to your game** returns to the moment, the camera and the speed that you left.
+  - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
+    `.json` recording. It also works without the launcher.
+  - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
+    recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
+- **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
+  the game the box score offers them too, with **Watch the highlights**. **Play all** shows them one after
+  the other, and a click on a play starts there. Under the picture, **‹ Highlight** and **Highlight ›** step
+  through them and **Leave highlights** goes back to the moment you were at. If you open the window before
+  you have seen the last play, it asks first, because the highlights show who wins.
+  - **Which plays.** At most eight, in the order they happened. The last play is always one of them. The
+    others are the plays that most changed the chance to win, with a little extra for home runs, triples
+    and outs on a diving catch. A quiet game gets at least five. The chance to win is an estimate from the
+    score, the inning, the outs and the runners (`homeChance`). It only ranks the plays and is never shown.
+  - **What stays on disk.** When you reach the end of a game, or ask to see its highlights, the launcher
+    keeps the recordings of those plays. **Earlier games** lists the newest 30 games. Press **Keep** to hold
+    one for good, and **Watch** to see one again. See the [launcher guide](../docs/threejs-launcher.md#highlights).
+  - An earlier game's highlights have the season average but not the hitter's day or the pitch count,
+    because those are counted from every play. **Flag play** is off there.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds

@@ -58,6 +58,8 @@
         <option value="night">Night</option>
       </select>
       <button id="zone-toggle" type="button" aria-pressed="true" title="Toggle strike zone in Broadcast pitch view (Z)">Zone</button>
+      <button id="highlights" type="button" aria-haspopup="dialog" title="The key plays of the game, and of earlier games (H)" hidden>Highlights</button>
+      <button id="saved-plays" type="button" aria-haspopup="dialog" title="Watch one saved play">Saved plays</button>
       <button id="stats" type="button" aria-haspopup="dialog" title="Box score and season statistics (B)" hidden>Stats</button>
       <button id="ratings-toggle" type="button" aria-pressed="false" aria-controls="ratings" title="Show or hide the players' ratings (R)" hidden>Ratings</button>
     </header>
@@ -76,9 +78,29 @@
     <dialog id="stats-dialog" aria-label="Statistics">
       <div class="stats-bar">
         <nav id="stats-tabs" aria-label="Statistics screens"></nav>
+        <button type="button" id="stats-highlights" hidden>Watch the highlights</button>
         <button type="button" id="stats-close" autofocus>Back to game</button>
       </div>
       <div id="stats-body"></div>
+    </dialog>
+    <dialog id="highlights-dialog" aria-label="Highlights">
+      <div class="stats-bar">
+        <nav id="highlights-tabs" aria-label="Highlights screens"></nav>
+        <button type="button" id="highlights-close" autofocus>Back to game</button>
+      </div>
+      <div id="highlights-status" role="status"></div>
+      <div id="highlights-body"></div>
+    </dialog>
+    <dialog id="saved-plays-dialog" aria-labelledby="saved-plays-title">
+      <div class="stats-bar">
+        <h2 id="saved-plays-title">Saved plays</h2>
+        <button type="button" id="saved-plays-pick" title="Choose the .toml and .timeline files of one play, or a .json recording">Choose files…</button>
+        <button type="button" id="saved-plays-close" autofocus>Back to game</button>
+      </div>
+      <input type="file" id="saved-plays-files" multiple accept=".toml,.timeline,.json,application/json" hidden />
+      <label><input type="search" id="saved-plays-find" placeholder="Find words in the notes" aria-label="Find words in the notes" /></label>
+      <div id="saved-plays-status" role="status"></div>
+      <div id="saved-plays-body"></div>
     </dialog>
     <dialog id="reports-dialog" aria-labelledby="reports-title">
       <div class="reports-bar">
@@ -150,6 +172,13 @@
         </div>
       </div>
     </aside>
+    <aside id="saved-note" hidden aria-label="Saved play">
+      <strong>Saved play</strong>
+      <small id="saved-about"></small>
+      <p id="saved-words"></p>
+      <small id="saved-warning"></small>
+      <button type="button" id="saved-moment" title="Go to the moment and the camera of the flag">Go to the flagged moment</button>
+    </aside>
     <aside id="ratings" hidden aria-label="Player ratings"></aside>
     <aside id="manager" hidden aria-label="Manager">
       <div id="manager-line"></div>
@@ -160,6 +189,12 @@
     <aside id="change-banner" hidden aria-label="Between innings"></aside>
     <aside id="home-run" hidden aria-label="Home run"></aside>
     <main aria-label="Replay controls">
+      <div id="reel" hidden>
+        <button type="button" id="reel-previous" aria-label="Previous highlight">‹ Highlight</button>
+        <span id="reel-where" role="status"></span>
+        <button type="button" id="reel-next" aria-label="Next highlight">Highlight ›</button>
+        <button type="button" id="reel-end">Leave highlights</button>
+      </div>
       <div id="steps" hidden>
         <button data-move="previousBatter" aria-label="Previous batter">« Batter</button>
         <button data-move="previous" aria-label="Previous play">‹ Play</button>
@@ -218,7 +253,7 @@
       <strong id="replay-alert-title">Loading replay…</strong>
       <ul id="replay-alert-details" hidden></ul>
       <div id="replay-alert-actions" hidden>
-        <input id="replay-file" type="file" accept=".json,application/json" hidden />
+        <input id="replay-file" type="file" multiple accept=".json,.toml,.timeline,application/json" hidden />
         <button type="button" id="replay-pick">Choose recording…</button>
         <button type="button" id="replay-retry">Retry</button>
         <button type="button" id="replay-dismiss" hidden>Keep current game</button>
