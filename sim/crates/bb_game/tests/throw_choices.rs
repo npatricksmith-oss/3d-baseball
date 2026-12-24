@@ -451,15 +451,24 @@ fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time()
     for i in 0..=12 {
         let k = 0.8 + 0.05 * i as f64;
         let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
-        let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else { continue };
+        let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else {
+            continue;
+        };
         let second = c.options.iter().find(|o| o.kind == "throw" && o.base == 2);
         if !second.is_some_and(|o| o.runner_at - o.ball_at >= 0.2) {
             continue;
         }
         seen += 1;
-        assert_eq!((c.action, c.base), ("throw", 2), "at {k:.2} of the speed: {c:#?}");
+        assert_eq!(
+            (c.action, c.base),
+            ("throw", 2),
+            "at {k:.2} of the speed: {c:#?}"
+        );
         let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
-        assert!(calls.first().is_some_and(|c| c.0 == 2 && c.1 > 0.0), "at {k:.2} of the speed: {calls:?}");
+        assert!(
+            calls.first().is_some_and(|c| c.0 == 2 && c.1 > 0.0),
+            "at {k:.2} of the speed: {calls:?}"
+        );
     }
     assert!(seen >= 3, "only {seen} balls gave him time at second");
 }
@@ -1626,8 +1635,3 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
-
-
-
-
-
