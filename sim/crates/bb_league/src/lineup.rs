@@ -15,7 +15,8 @@
 //! §10.2 item 2): the hitters at the level who are not in the lineup, and its pitchers outside
 //! the rotation, each with a role from the automatic standing orders [C, first version]: the
 //! best reliever by Value closes, the next two set up, the one with the most `Stamina` of the
-//! rest is the long man, and the others pitch the middle innings. Today's starter and the rest
+//! rest is the long man, and the others pitch the middle innings. A manager can set the rotation
+//! and the roles himself (`Save::set_pitching`). Today's starter and the rest
 //! of the rotation do not relieve, except as `Spare`s the manager takes only when the pen is
 //! used up. The AI manager (`bb_game::manager`) makes the calls.
 
@@ -26,7 +27,7 @@ use crate::player::{PlayerId, TeamId};
 use crate::role::Role;
 use crate::scout::{Lens, View};
 use crate::value::ValueModel;
-use bb_game::spec::TeamSpec;
+use bb_game::spec::{PenRole, TeamSpec};
 use bb_observe::{Bats, Hand};
 use std::collections::BTreeMap;
 
@@ -44,6 +45,8 @@ pub struct Lineup {
     pub vs_left: [PlayerId; 9],
     /// The starting pitchers in turn.
     pub rotation: Vec<PlayerId>,
+    /// Each reliever's role, as the manager set it. Empty: the automatic roles.
+    pub roles: BTreeMap<PlayerId, PenRole>,
     /// Each player's uniform number on this club.
     pub numbers: BTreeMap<PlayerId, u8>,
 }
@@ -145,7 +148,7 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
         let hitter = club.iter().find(|s| s.id == id).expect("selected hitter");
         matchup_bat(bat(hitter), hitter.bats, hand)
     });
-    Some(Lineup { field, dh, order: order(Hand::Right), vs_left: order(Hand::Left), rotation: starters.iter().map(|s| s.id).collect(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
+    Some(Lineup { field, dh, order: order(Hand::Right), vs_left: order(Hand::Left), rotation: starters.iter().map(|s| s.id).collect(), roles: BTreeMap::new(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
 }
 
 /// The automatic lineup of a club as club `team`'s scouts see its players. With the fog off
@@ -276,6 +279,42 @@ pub fn auto_active(
 }
 
 impl crate::season::League {
+    /// [`League::swap_levels`](crate::season::League::swap_levels), but the club's standing
+    /// orders stay as its manager left them: the man called up takes the place of the man sent
+    /// down. The farm club's orders are made again.
+    pub fn call_up(
+        &mut self,
+        club: TeamId,
+        up: PlayerId,
+        down: PlayerId,
+    ) -> Result<(), crate::farm::MoveError> {
+        let before = self.lineups.get(club as usize).cloned();
+        self.swap_levels(club, up, down)?;
+        let line = &mut self.lineups[club as usize];
+        if let Some(before) = before {
+            *line = before.after_call_up(&self.people, up, down, line.clone());
+        }
+        Ok(())
+    }
+
+    /// Give a club the automatic orders of its active roster: the lineups, the rotation and the
+    /// bullpen roles. `false`: there is no such club, or it cannot field a side.
+    pub fn automatic_orders(&mut self, club: TeamId) -> bool {
+        let c = club as usize;
+        let model = ValueModel::first();
+        let line = self
+            .active
+            .get(c)
+            .and_then(|active| auto_lineup_seen(&self.lens(), club, active, &model));
+        let Some(line) = line else { return false };
+        self.lineups[c] = line;
+        // Its farm club's orders are not the manager's to set, and stay as they are.
+        let farm = self.farm.lineups[c].clone();
+        self.rank_with_splits(std::iter::once(c), &model);
+        self.farm.lineups[c] = farm;
+        true
+    }
+
     /// Only for freshly rebuilt clubs. Never overwrite a standing order between
     /// games or on reload. Compute the league weights just once per level.
     pub(crate) fn rank_with_splits(&mut self, clubs: impl Iterator<Item = usize> + Clone, model: &ValueModel) {
@@ -357,6 +396,103 @@ impl Lineup {
         (0..len).map(|k| self.rotation[(n + k) % len]).find(|id| rested(*id)).unwrap_or_else(|| self.starter(n))
     }
 
+    /// The relievers among `players` (the club's at this level), best first, each with his role:
+    /// the manager's, or the automatic one (the rule is in the module header).
+    pub fn bullpen(
+        &self,
+        people: &BTreeMap<PlayerId, Person>,
+        players: &[PlayerId],
+    ) -> Vec<(PlayerId, PenRole)> {
+        use crate::attr::Attr::Stamina;
+        let model = ValueModel::first();
+        let relieves = |id: &PlayerId| {
+            people[id].player.role.is_pitcher()
+                && !self.rotation.contains(id)
+                && !self.order.contains(id)
+        };
+        let mut pen: Vec<PlayerId> = players.iter().copied().filter(relieves).collect();
+        let value = |id: &PlayerId| people[id].value(&model);
+        pen.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.cmp(b)));
+        let stamina = |id: &PlayerId| people[id].attrs.get(Stamina);
+        let long = pen
+            .iter()
+            .skip(3)
+            .copied()
+            .max_by(|a, b| stamina(a).total_cmp(&stamina(b)).then(b.cmp(a)));
+        let automatic = |k: usize, id: PlayerId| match k {
+            0 => PenRole::Closer,
+            1 | 2 => PenRole::Setup,
+            _ if Some(id) == long => PenRole::Long,
+            _ => PenRole::Middle,
+        };
+        let role = |k, id| match self.roles.get(&id) {
+            Some(role) => *role,
+            None if self.roles.is_empty() => automatic(k, id),
+            None => PenRole::Middle,
+        };
+        pen.iter()
+            .enumerate()
+            .map(|(k, id)| (*id, role(k, *id)))
+            .collect()
+    }
+
+    /// Two pitchers change places: a turn in the rotation or a role in the bullpen.
+    pub fn swap_pitchers(&mut self, a: PlayerId, b: PlayerId) {
+        for id in &mut self.rotation {
+            if *id == a {
+                *id = b;
+            } else if *id == b {
+                *id = a;
+            }
+        }
+        let (of_a, of_b) = (self.roles.remove(&a), self.roles.remove(&b));
+        self.roles.extend(of_a.map(|role| (b, role)));
+        self.roles.extend(of_b.map(|role| (a, role)));
+    }
+
+    /// These orders after `up` came up from the farm for `down`. Two hitters or two pitchers
+    /// change places. A pitcher for a hitter, or the other way round, leaves the rest as it
+    /// was. What `down` leaves with no one to fill comes from `auto`, the automatic orders
+    /// of the new active roster: the nine, the rotation with the roles, or the roles alone when
+    /// the closer has gone.
+    fn after_call_up(
+        mut self,
+        people: &BTreeMap<PlayerId, Person>,
+        up: PlayerId,
+        down: PlayerId,
+        auto: Lineup,
+    ) -> Lineup {
+        let pitcher = |id: PlayerId| people[&id].player.role.is_pitcher();
+        if pitcher(up) && pitcher(down) {
+            self.swap_pitchers(up, down);
+        } else if pitcher(up) == pitcher(down) {
+            let nine = self.field.iter_mut().chain([&mut self.dh]);
+            let orders = self.order.iter_mut().chain(&mut self.vs_left);
+            for id in nine.chain(orders).filter(|id| **id == down) {
+                *id = up;
+            }
+        } else if self.order.contains(&down) {
+            self.field = auto.field;
+            self.dh = auto.dh;
+            self.order = auto.order;
+            self.vs_left = auto.vs_left;
+        } else if self.rotation.contains(&down) {
+            self.rotation = auto.rotation;
+            self.roles.clear();
+        } else if self.roles.remove(&down) == Some(PenRole::Closer) {
+            self.roles.clear();
+        }
+        let relieves = pitcher(up) && !self.rotation.contains(&up);
+        if relieves && !self.roles.is_empty() {
+            self.roles.entry(up).or_insert(PenRole::Middle);
+        }
+        // Everyone keeps his number, and the new man takes a free one.
+        self.numbers.remove(&down);
+        let kept = self.numbers.iter().map(|(id, n)| (*id, *n));
+        self.numbers = numbers(kept.chain([(up, people[&up].player.number)]));
+        self
+    }
+
     /// This club's side with its bench and bullpen from `players` (its players at this
     /// level), every pitcher carrying `load` (league-spec §3.3). The rule is in the module
     /// header.
@@ -382,17 +518,7 @@ impl Lineup {
             t.bench.push(player_spec(p, p.player.role.position(), 0, number(id)));
         }
         let model = ValueModel::first();
-        let mut pen: Vec<PlayerId> = ids.iter().copied().filter(|id| people[id].player.role.is_pitcher() && !self.rotation.contains(id)).collect();
-        pen.sort_by(|a, b| people[b].value(&model).total_cmp(&people[a].value(&model)).then(a.cmp(b)));
-        let long = pen.iter().skip(3).copied().max_by(|a, b| people[a].attrs.get(crate::attr::Attr::Stamina).total_cmp(&people[b].attrs.get(crate::attr::Attr::Stamina)).then(b.cmp(a)));
-        for (k, id) in pen.iter().copied().enumerate() {
-            use bb_game::spec::PenRole;
-            let role = match k {
-                0 => PenRole::Closer,
-                1 | 2 => PenRole::Setup,
-                _ if Some(id) == long => PenRole::Long,
-                _ => PenRole::Middle,
-            };
+        for (id, role) in self.bullpen(people, &ids) {
             let mut s = player_spec(&people[&id], 1, 0, number(id));
             s.load = load(id);
             t.bullpen.push((s, role));
@@ -405,7 +531,7 @@ impl Lineup {
         for id in spares {
             let mut s = player_spec(&people[&id], 1, 0, number(id));
             s.load = load(id);
-            t.bullpen.push((s, bb_game::spec::PenRole::Spare));
+            t.bullpen.push((s, PenRole::Spare));
         }
         t
     }
@@ -441,6 +567,72 @@ mod tests {
         let line = auto_lineup(&club, &ValueModel::first()).unwrap();
         assert_eq!(line.order, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
         assert_eq!(line.vs_left, [2, 3, 4, 5, 6, 7, 8, 9, 1]);
+    }
+
+    /// Whatever two men change levels, the orders stay whole and legal, and every man who is
+    /// not part of the move keeps his place while there is someone to fill the empty one.
+    #[test]
+    fn a_call_up_keeps_the_managers_orders() {
+        use crate::season::League;
+        let mut l = League::new(4, 2, 3).unwrap();
+        let line = &mut l.lineups[0];
+        line.order.reverse();
+        line.rotation.reverse();
+        let pen = line.bullpen(&l.people, &l.active[0]);
+        l.lineups[0].roles = pen.iter().rev().map(|x| x.0).zip(pen.iter().map(|x| x.1)).collect();
+        let before = l.lineups[0].clone();
+        let pitcher = |l: &League, id: PlayerId| l.people[&id].player.role.is_pitcher();
+        let farm = l.farm_players(0);
+        let (mut kept, mut filled) = (0, 0);
+        for down in l.active[0].clone() {
+            for hitter in [false, true] {
+                let up = *farm.iter().find(|id| pitcher(&l, **id) != hitter).unwrap();
+                let mut next = l.clone();
+                next.call_up(0, up, down).unwrap();
+                let now = &next.lineups[0];
+                let staff = now.bullpen(&next.people, &next.active[0]);
+                let closers = staff.iter().filter(|x| x.1 == PenRole::Closer).count();
+                assert_eq!((now.rotation.len(), closers), (ROTATION, 1));
+                let mut nine: Vec<_> = now.field.iter().copied().chain([now.dh]).collect();
+                nine.sort_unstable();
+                nine.dedup();
+                assert!(nine.len() == 9 && nine.iter().all(|id| !pitcher(&next, *id)));
+                for mut order in [now.order, now.vs_left] {
+                    order.sort_unstable();
+                    assert_eq!(order, nine.as_slice());
+                }
+                let roles = now.roles.keys();
+                let named = nine.iter().chain(&now.rotation).chain(roles);
+                assert!(named.clone().all(|id| next.active[0].contains(id)));
+                assert!(!now.numbers.contains_key(&down) && now.numbers.contains_key(&up));
+                let mut worn: Vec<_> = now.numbers.values().collect();
+                worn.sort_unstable();
+                worn.dedup();
+                assert_eq!(worn.len(), ACTIVE);
+                let swap = |ids: &[PlayerId]| -> Vec<PlayerId> {
+                    ids.iter().map(|id| if *id == down { up } else { *id }).collect()
+                };
+                if pitcher(&l, down) == !hitter {
+                    kept += 1;
+                    assert_eq!(now.order, swap(&before.order).as_slice());
+                    assert_eq!(now.vs_left, swap(&before.vs_left).as_slice());
+                    assert_eq!(now.rotation, swap(&before.rotation));
+                    assert_eq!(now.roles.get(&up), before.roles.get(&down));
+                } else {
+                    filled += 1;
+                    if !before.order.contains(&down) {
+                        assert_eq!(now.order, before.order);
+                    }
+                    if !before.rotation.contains(&down) {
+                        assert_eq!(now.rotation, before.rotation);
+                    }
+                }
+            }
+        }
+        assert_eq!((kept, filled), (ACTIVE, ACTIVE));
+        assert!(l.automatic_orders(0) && l.lineups[0].roles.is_empty());
+        assert_ne!(l.lineups[0], before);
+        assert!(!l.automatic_orders(2));
     }
 
     #[test]

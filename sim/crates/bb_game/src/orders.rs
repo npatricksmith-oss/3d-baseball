@@ -127,6 +127,11 @@ fn condition(fatigue: f64) -> &'static str {
     }
 }
 
+/// How a pitcher feels before he throws a pitch today, in words.
+pub fn morning_condition(p: &PlayerSpec) -> &'static str {
+    condition(carried(p))
+}
+
 fn carried(p: &PlayerSpec) -> f64 {
     p.load.residual / p.stamina.max(1.0)
 }

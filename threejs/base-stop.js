@@ -1,0 +1,110 @@
+import { divesBack, stealSlide } from './field-slide.js'
+
+// The simulator puts a runner at rest the moment he reaches a base he is not
+// going past. A hitter who gets to first with his fly still in the air stops
+// from a run in one step. In the viewer's copy he starts to slow down
+// a few steps sooner and comes onto the bag a little later (#204).
+
+// How hard he brakes, in m/s2. The first is the simulator's own limit for a
+// man who stops as fast as he can on his feet (bb_agents, BRAKE_MPS2). The
+// others are for one who has less time on the bag before he moves again.
+const BRAKE = [4.75, 6, 7.5, 9.5]
+// The hardest stop the recording may keep.
+const HARD = 14
+// Slower than this he steps onto the bag at a walk.
+const RUN_MPS = 3
+// How long he then has on the bag before he goes again, in seconds.
+const REST_S = 0.12
+const DT = 0.05
+
+const gap = (a, b) => Math.hypot(b[1][0] - a[1][0], b[1][1] - a[1][1])
+const pace = (a, b) => (b[0] > a[0] ? gap(a, b) / (b[0] - a[0]) : 0)
+
+// The knot where he comes to rest on a bag after a run, if he does it too
+// quickly for his legs.
+function hardStop(track, bags) {
+  for (let k = 3; k < track.length - 1; k++) {
+    if (gap(track[k], track[k + 1]) > 0.01 || gap(track[k - 1], track[k]) < 0.01) continue
+    const [t, [x, y]] = track[k]
+    if (!bags.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05)) continue
+    for (let i = k; i > 1 && track[i][0] > t - 0.4; i--) {
+      const speed = pace(track[i - 1], track[i])
+      const left = t - (track[i - 1][0] + track[i][0]) / 2
+      if (speed > RUN_MPS && speed / left > HARD) return k
+    }
+  }
+  return null
+}
+
+function brakeOnto(track, k, most) {
+  const stop = track[k][0]
+  let go = k
+  while (go + 1 < track.length && gap(track[k], track[go + 1]) < 0.01) go++
+  const free = track[go][0] - REST_S
+  for (const brake of BRAKE) {
+    // Back along his way to where his legs have the room to stop him.
+    let left = 0
+    let i = k
+    let speed = 0
+    for (; i > 1; i--) {
+      left += gap(track[i - 1], track[i])
+      speed = pace(track[i - 2], track[i - 1])
+      if (left >= (speed * speed) / (2 * brake)) break
+    }
+    if (i <= 1 || speed <= 0) return track
+    const from = i - 1
+    const start = track[from][0]
+    // Never into the swing or the lead before it.
+    if (start < most) return track
+    const time = (2 * left) / speed
+    if (start + time > free && brake !== BRAKE.at(-1)) continue
+    if (start + time > free || start + time <= stop) return track
+    const knots = []
+    let j = from
+    let gone = 0
+    const steps = Math.ceil(time / DT)
+    for (let n = 1; n <= steps; n++) {
+      const u = n / steps
+      const s = left * u * (2 - u)
+      while (j < k - 1 && gone + gap(track[j], track[j + 1]) < s) gone += gap(track[j], track[++j])
+      const [a, b] = [track[j], track[j + 1]]
+      const f = Math.min(1, (s - gone) / (gap(a, b) || 1))
+      knots.push([start + u * time, a[1].map((v, axis) => v + f * (b[1][axis] - v)), a[2]])
+    }
+    knots.at(-1)[1] = track[k][1]
+    const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
+    return [...track.slice(0, from + 1), ...knots, ...rest]
+  }
+  return track
+}
+
+export function stopOnBases(play, base) {
+  if (!play.actors || !play.pitch) return play
+  const d = base / Math.SQRT2
+  const bags = [[d, d], [0, 2 * d], [-d, d]]
+  const down = [
+    ...divesBack(play).map((e) => [e.runner, e.leave, e.up]),
+    ...(play.slides ?? []).map((s) => [s.runner, s.start, s.up]),
+    ...(play.pivotSlide ? [[play.pivotSlide.runner, -Infinity, Infinity]] : []),
+  ]
+  // The ball on its way to him, or to his base, means that he has to beat it.
+  const raced = (id, bag, at) => play.catches?.some((c) =>
+    c.tags?.some((e) => e.runner === id) ||
+    [c, ...(c.touches ?? [])].some((e) => e.base === bag && e.at > at - 1.5 && e.at < at + 1.5))
+  let changed = false
+  const actors = play.actors.map((actor) => {
+    const { track, fielding, id } = actor
+    if (fielding || track.length < 5 || stealSlide(play, actor)) return actor
+    const k = hardStop(track, bags)
+    if (k == null) return actor
+    const [at, [x, y]] = track[k]
+    const bag = bags.findIndex(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) + 1
+    if (down.some(([runner, from, to]) => runner === id && at > from - 0.2 && at < to + 0.2) || raced(id, bag, at))
+      return actor
+    const next = brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1)
+    if (next === track) return actor
+    changed = true
+    return { ...actor, track: next }
+  })
+  return changed ? { ...play, actors } : play
+}

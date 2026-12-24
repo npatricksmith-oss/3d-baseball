@@ -148,17 +148,30 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
 // How high the top of a bag stands above the dirt (field.js), in metres.
 const BAG_TOP = 0.09
 
-// A pickoff records the path of the reaching hand separately from the
+// Every runner's dive back to his base: to beat a pickoff (play.dive), or on
+// a ball in play, mostly after a catch (play.divesBack). One who was a step
+// from the bag when he left his feet has no room for the motion and is drawn
+// on them.
+const DIVE_ROOM = 0.5
+const backDives = new WeakMap()
+export function divesBack(play) {
+  if (!backDives.has(play)) backDives.set(play, [
+    ...(play.dive ? [play.dive] : []),
+    ...(play.divesBack ?? []).filter(({ from, to }) => Math.hypot(to[0] - from[0], to[1] - from[1]) > DIVE_ROOM),
+  ])
+  return backDives.get(play)
+}
+
+// The recording has the path of the reaching hand separately from the
 // running track. Lay the body out behind it, then push back up over the bag.
-export function diveBack(pose, play, t, style) {
-  const dive = play.dive
-  const { leave, end, up, touch } = dive
+export function diveBack(pose, dive, tag, t, style) {
+  const { leave, end, up } = dive
+  const touch = dive.touch ?? Infinity
   if (t <= leave || t > up) return
   const from = new V(...dive.from)
   const to = new V(...dive.to)
   const heading = angle(to.clone().sub(from))
   const glide = t < end ? (t - leave) / (end - leave) : 1
-  const tag = play.catches[0]?.tags[0]?.at
   // Get the leading cleat under the body before pushing off the bag.
   // The hip travels forward into a crouch while the chest stays low.
   const start = Math.max(end + 0.27, tag ?? end)
@@ -170,7 +183,7 @@ export function diveBack(pose, play, t, style) {
   const hand = from.lerp(to, glide)
   // The open fingers extend 47 mm below the hand target. Descend at
   // 1.5 m/s onto the 9 cm bag, stopping short if the tag ends the glide.
-  const descent = Math.min(0.4, 1.5 * (touch - Math.min(t, end)))
+  const descent = Math.min(0.4, 1.5 * ((dive.touch ?? end) - Math.min(t, end)))
   // As the shoulder comes over the fingers, the palm rotates down.
   // Compensate for the extra fingertip reach until the stud takes over.
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
@@ -207,9 +220,13 @@ export function diveBack(pose, play, t, style) {
     const step = i ? ease(phase, 0.05, 1) : gather
     // The foot that steps onto the bag is set down on top of it. Aimed at
     // the dirt underneath, it came in below the top and through the side.
-    const plant = !i && touch === end
-      ? point(to, heading, -0.16, -0.025, 0.092 + BAG_TOP)
-      : leg.print
+    // It goes where he then stands, if that is on the bag, so that it stays
+    // there as he gets up.
+    let plant = leg.print
+    if (!i && touch === end) {
+      const onBag = Math.hypot(plant.x - to.x, plant.y - to.y) < 0.2
+      plant = (onBag ? plant.clone() : point(to, heading, -0.16, -0.025, 0)).setZ(0.092 + BAG_TOP)
+    }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
     if (phase > 0) {

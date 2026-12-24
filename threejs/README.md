@@ -499,16 +499,18 @@ side shuffles and steps over the bag.
 ## Swing and first steps
 
 Watch the rear heel turn up as the front leg braces. The hips start to
-open before the chest. Both gloves hold the bat until its last sample
-(or until the batter leaves the box on a walk or hit-by-pitch), then the
-fingers open and the bat drops cleanly onto the dirt in foul ground (or
-is tossed gently toward the batting team's dugout on a walk or
-hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
-plate, turns his back toward the incoming ball and reacts to the height of
-the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
-on a low hit) while keeping his hands on the bat until he starts for first,
-and the ball glances off or drops onto the dirt and rolls to a stop (following
-any recorded post-impact path when present, `hbp.js`).
+open before the chest. Both gloves hold the bat until its last sample. A
+hitter who runs then lets go with his top hand only. His bottom hand brings
+the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
+estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
+both hands keep the bat until he leaves the box, and he tosses it gently
+toward the batting team's dugout. On a hit-by-pitch the batter flinches,
+pulls away from the plate, turns his back toward the incoming ball and
+reacts to the height of the hit (ducking on a high pitch, turning on a
+mid-body hit, glancing down on a low hit) while keeping his hands on the bat
+until he starts for first, and the ball glances off or drops onto the dirt
+and rolls to a stop (following any recorded post-impact path when present,
+`hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
@@ -517,8 +519,9 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
 | Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
-| Last bat sample | 0.78135 | The fingers open, the bat drops into foul ground, and the arms begin to separate. |
+| Last bat sample | 0.78135 | The top hand lets go. The bottom hand brings the bat down to his side. |
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
+| Bat dropped | 1.20135 | The bottom hand opens and the bat falls behind him. |
 | Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
 | Receive | 3.69549 | The first baseman strides toward the throw, keeping his back cleat flat on the bag. |
@@ -542,6 +545,16 @@ resumes the original rhythm. If the scoreboard credits an advance and the
 recorded route never reaches the destination, the viewer eases the last
 nine metres of the approach onto the bag. **Lead runner** follows that same
 route, including its look ahead through the turn. The replay data stays unchanged.
+
+The recording stops a man dead when he reaches a base he is not going past.
+In the viewer's copy, a hitter who gets to first with his fly still in the air
+slows down over his last few steps and gets there a little later
+(`base-stop.js`). He keeps to his path and to the time he next moves. A runner
+who has to beat the ball to the base is left alone.
+
+A runner who dives back to his base on a ball in play is recorded in
+`divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
+hand on the bag, then up over it.
 
 The recording ends when the play is over, often with men still on the run.
 `ease-down.js` adds to the viewer's copy: fielders and runners brake over a few
@@ -917,13 +930,14 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
   ball curve, linear knob and player positions, and quaternion interpolation
   for the bat. The first duplicate ball timestamp marks contact. The grips
-  follow the handle until the batter lets go (`bat-drop.js`): at the final
-  bat sample on a swing he runs out, or as he starts for first on a walk or
-  hit-by-pitch. The fingers open during release, and the bat arcs down onto
-  the dirt, bounces once and slides to rest until the play ends. Swings drop
-  it beside the batter's own box in foul ground; walks and hit-by-pitches
-  toss it toward the batting team's dugout (third-base side in the top half,
-  first-base side in the bottom). Arms can stretch slightly to meet a grip.
+  follow the handle until the batter lets go (`bat-drop.js`): 0.42 s after the
+  final bat sample on a swing he runs out (the top hand at the sample), or as
+  he starts for first on a walk or hit-by-pitch. The fingers open during
+  release, and the bat arcs down onto the dirt, bounces once and slides to
+  rest until the play ends. After a swing it falls behind the runner on his
+  way to first; walks and hit-by-pitches toss it toward the batting team's
+  dugout (third-base side in the top half, first-base side in the bottom).
+  Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to

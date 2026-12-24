@@ -1,7 +1,9 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { ease, lerp } from './axes.js'
+import { CARRY_S } from './bat-carry.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
-import { batAt } from './tracks.js'
+import { carriedBat } from './swing.js'
+import { batAt, poseAt } from './tracks.js'
 
 // Matches the lofted bat mesh in scene.js: local +X runs from knob (0) to tip (0.8636).
 export const BAT_PROFILE = [
@@ -20,6 +22,8 @@ export const REST_PITCH = Math.asin((0.032 - 0.025) / (0.65 - 0.012))
 export const REST_COM_Z = 0.025 + (BAT_COM - 0.012) * Math.sin(REST_PITCH)
 
 const GRAVITY = 9.81
+// The share of his speed that the bat has as it leaves his hand.
+const KEEPS = 0.75
 const SKIP_FRACTION = 0.14
 const BOUNCE_HORIZONTAL_SCALE = 0.62
 const X_AXIS = new V(1, 0, 0)
@@ -51,15 +55,15 @@ export function swingClock(timing, t) {
   return finish * (1 - ease(t, finish + CHECK_HOLD, finish + CHECK_HOLD + CHECK_BACK))
 }
 
-// Shared release time for both scene.js (loose bat) and swing.js (opening hands).
-// Returns null when the batter stays in the box.
+// When the bat leaves his bottom hand, for both scene.js (loose bat) and swing.js
+// (opening hands). Returns null when the batter stays in the box.
 export function batReleaseTime(timing, track) {
   if (!timing) return null
   const went = leaves(track)
   if (went == null) return null
   // A hitter who took the pitch or held up his swing keeps his bat until
-  // he goes. One running out a swing lets go as he finishes it.
-  return timing.take || timing.checked ? Math.max(timing.finish, went) : timing.finish
+  // he goes. One running out a swing takes it a step or two up the line.
+  return Math.max(timing.finish, went) + (timing.take || timing.checked ? 0 : CARRY_S)
 }
 
 // Lowest height (world Z) across every loft station of the bat mesh.
@@ -96,7 +100,17 @@ function restQuaternion(yaw, pitch = REST_PITCH) {
 
 // Plan a pure, seek-safe bat release for a play. Returns null if the batter
 // never leaves the box (or the play has no bat track).
-export function batDrop(play, actor, timing) {
+const drops = new WeakMap()
+export function batDrop(play, actor, timing, base) {
+  if (!play) return null
+  const kept = drops.get(play)
+  if (kept && kept.actor === actor && kept.timing === timing && kept.base === base) return kept.drop
+  const drop = planDrop(play, actor, timing, base)
+  drops.set(play, { actor, timing, base, drop })
+  return drop
+}
+
+function planDrop(play, actor, timing, base) {
   if (!play?.bat?.length || !timing || !actor?.track?.length) return null
   const at = batReleaseTime(timing, actor.track)
   if (at == null) return null
@@ -104,7 +118,9 @@ export function batDrop(play, actor, timing) {
   const kind = timing.take || timing.checked ? 'walk' : 'swing'
   const sampleAt = swingClock(timing, at)
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
-  const raw = applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
+  const raw = kind === 'swing'
+    ? carriedBat(play, actor, at, timing, base)
+    : applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
 
   let startRot, startCenter
   if (validVector(raw?.position) && validQuat(raw?.rotation)) {
@@ -129,7 +145,8 @@ export function batDrop(play, actor, timing) {
         ? Math.PI
         : 0
 
-  // Swings drop in foul ground beside the batter's own box.
+  // A hitter running out a swing opens his hand on the way to first. The bat
+  // keeps most of his speed, so it falls behind him.
   // Walks and hit-by-pitches toss gently toward the batting team's dugout
   // (top half: visitors on third-base side -X; bottom half: home on first-base side +X).
   let targetX, targetY, vz0, slideDuration, yawDrift
@@ -142,9 +159,7 @@ export function batDrop(play, actor, timing) {
     slideDuration = 0.24
     yawDrift = dugoutSide * 0.45
   } else {
-    targetX = boxSide * 1.65
-    targetY = -0.25
-    vz0 = 0.2
+    vz0 = 0
     slideDuration = 0.18
     yawDrift = -boxSide * 0.4
   }
@@ -163,6 +178,12 @@ export function batDrop(play, actor, timing) {
     flightDuration +
     BOUNCE_HORIZONTAL_SCALE * skipDuration +
     0.5 * BOUNCE_HORIZONTAL_SCALE * slideDuration
+  if (kind === 'swing') {
+    const here = poseAt(actor.track, at).position
+    const run = here.sub(poseAt(actor.track, at - 0.1).position).multiplyScalar(KEEPS / 0.1)
+    targetX = startCenter.x + run.x * travelSpan
+    targetY = startCenter.y + run.y * travelSpan
+  }
   const vxAir = travelSpan > 1e-6 ? (targetX - startCenter.x) / travelSpan : 0
   const vyAir = travelSpan > 1e-6 ? (targetY - startCenter.y) / travelSpan : 0
 

@@ -2,8 +2,11 @@
 //! view or a verified recording to stdout. Only public player data leaves
 //! the simulation. The launcher owns the save path and serializes writers.
 use bb_game::game::Game;
-use bb_game::orders::{PlayerView, StealSign};
+use bb_game::orders::{PlayerView, StealSign, morning_condition};
+use bb_game::spec::PenRole;
 use bb_league::{
+    farm::MoveError,
+    game_spec::player_spec,
     honors::AwardKind,
     offseason::OffConfig,
     player::TeamId,
@@ -75,6 +78,109 @@ fn hitter(league: &League, club: TeamId, id: u32) -> Value {
     })
 }
 
+/// The names a manager uses for the bullpen roles, in the game and in the Hub.
+const PEN_ROLES: [(PenRole, &str); 4] = [
+    (PenRole::Closer, "Closer"),
+    (PenRole::Setup, "Setup"),
+    (PenRole::Middle, "Middle"),
+    (PenRole::Long, "Long"),
+];
+
+/// A player's regular season at one level, null if he has not played there.
+fn season_line(league: &League, id: u32, level: Level) -> Value {
+    let Some(book) = league.stat_book(league.season, level) else {
+        return Value::Null;
+    };
+    // His line follows him from club to club.
+    if league.people[&id].player.role.is_pitcher() {
+        let mut line = PitLine::default();
+        for (_, part) in book.pit.range((id, 0)..=(id, TeamId::MAX)) {
+            line.add(part);
+        }
+        if line.g == 0 {
+            return Value::Null;
+        }
+        let row = pitch_row(&line, &book.constants());
+        json!({
+            "g": row["g"], "gs": row["gs"], "w": row["w"], "l": row["l"], "sv": row["sv"],
+            "outs": row["outs"], "k": row["k"], "bb": row["bb"], "era": row["era"]
+        })
+    } else {
+        let mut line = BatLine::default();
+        for (_, part) in book.bat.range((id, 0)..=(id, TeamId::MAX)) {
+            line.add(part);
+        }
+        if line.g == 0 {
+            return Value::Null;
+        }
+        let row = bat_row(&line, &[], &book.constants());
+        json!({
+            "g": row["g"], "ab": row["ab"], "h": row["h"], "hr": row["hr"],
+            "rbi": row["rbi"], "avg": row["avg"], "ops": row["ops"]
+        })
+    }
+}
+
+/// One pitcher on the active roster: who he is, how rested he is for the next game day, and his
+/// season so far.
+fn pitcher(league: &League, id: u32) -> Value {
+    let person = &league.people[&id];
+    let day = league.next_day();
+    let mut spec = player_spec(person, 1, 0, 0);
+    spec.load = league.arm_load(id, day);
+    json!({
+        "id": id, "name": person.player.full_name(), "usual": person.player.role.code(),
+        "throws": if person.player.throws == Hand::Left { "L" } else { "R" },
+        "condition": morning_condition(&spec), "yesterday": spec.load.pitches[0],
+        "rested": league.rested(id, day), "season": season_line(league, id, Level::Big)
+    })
+}
+
+/// My club's pitching staff: the rotation in order, the place whose turn is next, and the
+/// bullpen with its roles.
+fn pitching(league: &League, club: TeamId) -> Value {
+    let c = club as usize;
+    let lineup = &league.lineups[c];
+    let rotation = &lineup.rotation;
+    let bullpen: Vec<_> = lineup
+        .bullpen(&league.people, &league.active[c])
+        .into_iter()
+        .map(|(id, role)| {
+            let mut row = pitcher(league, id);
+            let name = PEN_ROLES.iter().find(|(r, _)| *r == role).map(|(_, n)| *n);
+            row["role"] = json!(name);
+            row
+        })
+        .collect();
+    json!({
+        "rotation": rotation.iter().map(|id| pitcher(league, *id)).collect::<Vec<_>>(),
+        "turn": league.turn[c] as usize % rotation.len(),
+        "bullpen": bullpen
+    })
+}
+
+/// My club's players at one level, for call-ups. `back` is the first day a man sent down may
+/// return, while that day is still to come. `rookie` is a man whose first big-league contract has
+/// not started.
+fn level(league: &League, ids: &[u32], level: Level) -> Vec<Value> {
+    let next = league.day + 1;
+    let mut ids = ids.to_vec();
+    ids.sort_by_key(|id| (league.people[id].player.role.position(), *id));
+    ids.iter()
+        .map(|id| {
+            let player = &league.people[id].player;
+            let contract = league.books.contracts.get(id);
+            json!({
+                "id": id, "name": player.full_name(), "usual": player.role.code(),
+                "pitcher": player.role.is_pitcher(), "age": player.age(league.season),
+                "back": league.return_day.get(id).filter(|day| **day > next),
+                "rookie": contract.is_some_and(|c| c.rookie && c.clock_start.is_none()),
+                "season": season_line(league, *id, level)
+            })
+        })
+        .collect()
+}
+
 /// A big-league game that has been played.
 fn final_score(g: &GameRecord) -> Value {
     json!({
@@ -119,7 +225,7 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
             (&offer.b_gives, &offer.a_gives, offer.a)
         };
         out.push(format!(
-            "Your front office traded {} to the {} for {}. The trade set your lineups back to automatic.",
+            "Your front office traded {} to the {} for {}. The trade set your lineups and pitching staff back to automatic.",
             names(gave),
             club_name(league, other),
             names(got)
@@ -614,6 +720,11 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
             "vsLeft": order(league, id, Hand::Left), "vsRight": order(league, id, Hand::Right),
             "bench": bench(league, id)
         })),
+        "pitching": my_club.map(|id| pitching(league, id)),
+        "roster": my_club.map(|id| json!({
+            "active": level(league, &league.active[id as usize], Level::Big),
+            "farm": level(league, &league.farm_players(id), Level::Farm)
+        })),
         "development": my_club.map(|id| development(league, id)).unwrap_or_default(),
         "news": news_items(league),
         "transactions": transactions(league),
@@ -636,7 +747,9 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
 }
 
 /// Put back the lineups that started a finished game, from its log. My club's manager can
-/// change the standing lineup after the game, and the replay needs the one that played.
+/// change the standing lineup after the game, and the replay needs the one that played. Newer
+/// saves keep the whole club that played (`Save::restore_played`). Call this after that: an older
+/// save can have kept a lineup that was edited after the game.
 fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
     for (side, club) in [game.away, game.home].into_iter().enumerate() {
         // A substitute's line comes after the starter's in the same batting place. The numbers
@@ -1134,7 +1247,17 @@ fn serve(mut live: Practice, opening: Value) -> std::io::Result<()> {
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
+
+/// Open a league to change something of My club's.
+fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
+    let (save, league) = Save::open(path).map_err(|e| e.to_string())?;
+    let club = save
+        .my_club()
+        .map_err(|e| e.to_string())?
+        .ok_or("Choose My club.")?;
+    Ok((save, league, club))
+}
 
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let (save, league) = match (command, arg) {
@@ -1165,11 +1288,7 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             // against right- and left-handed starters.
             let [defense, vs_right, vs_left]: [[u32; 9]; 3] =
                 serde_json::from_str(card).map_err(|_| "Unreadable lineup.")?;
-            let (mut save, mut league) = Save::open(path).map_err(|e| e.to_string())?;
-            let club = save
-                .my_club()
-                .map_err(|e| e.to_string())?
-                .ok_or("Choose My club.")?;
+            let (mut save, mut league, club) = open_my_club(path)?;
             let [field @ .., dh] = defense;
             if !save
                 .set_lineup(&mut league, club, field, dh, vs_right, vs_left)
@@ -1177,6 +1296,53 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             {
                 return Err("Choose nine different active hitters.".into());
             }
+            (save, league)
+        }
+        ("pitching", Some(card)) => {
+            // The rotation in order, then each other active pitcher with his role.
+            let (rotation, bullpen): ([u32; 5], Vec<(u32, String)>) =
+                serde_json::from_str(card).map_err(|_| "Unreadable pitching staff.")?;
+            let refused = "Give each active pitcher one job, with five starters and one closer.";
+            let mut roles = std::collections::BTreeMap::new();
+            for (id, name) in bullpen {
+                let role = PEN_ROLES.iter().find(|(_, n)| *n == name).ok_or(refused)?.0;
+                if roles.insert(id, role).is_some() {
+                    return Err(refused.into());
+                }
+            }
+            let (mut save, mut league, club) = open_my_club(path)?;
+            if !save
+                .set_pitching(&mut league, club, rotation, roles)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(refused.into());
+            }
+            (save, league)
+        }
+        ("move", Some(card)) => {
+            // The farm player to call up, then the active player to send down.
+            let [up, down]: [u32; 2] =
+                serde_json::from_str(card).map_err(|_| "Unreadable roster move.")?;
+            let (mut save, mut league, club) = open_my_club(path)?;
+            save.call_up(&mut league, club, up, down)
+                .map_err(|e| e.to_string())?
+                .map_err(|e| match e {
+                    MoveError::TooSoon { day } => format!("He can come back on day {day}."),
+                    MoveError::ActiveShape => {
+                        "Keep 11 to 15 pitchers and 11 to 15 hitters active.".into()
+                    }
+                    MoveError::FarmShape => {
+                        "Keep at least eight pitchers and eight hitters on the farm.".into()
+                    }
+                    _ => "Choose a farm player and an active player during the season.".to_string(),
+                })?;
+            (save, league)
+        }
+        ("automatic", None) => {
+            let (mut save, mut league, club) = open_my_club(path)?;
+            // Orders that are automatic already are no error.
+            save.set_automatic(&mut league, club)
+                .map_err(|e| e.to_string())?;
             (save, league)
         }
         ("day" | "watch", Some(target)) => {
@@ -1245,6 +1411,8 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
                 .ok_or("Choose My club.")?;
             if let Some(game) = todays_game(&league, club).cloned() {
                 let score = save.box_score(game.game_id).map_err(|e| e.to_string())?;
+                save.restore_played(&mut league)
+                    .map_err(|e| e.to_string())?;
                 restore_starters(&mut league, &game, &score);
             }
             return replay(&league, club, id);
@@ -1680,10 +1848,221 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     assert_eq!(ids(&edited["lineup"]["vsRight"]), line.order);
     assert_eq!(edited["box"], view["box"]);
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+
+    // A save from before `Save::restore_played` holds only the edited lineup. The first change
+    // of the staff keeps that one, and the nine in the box score still win.
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let kept = db.execute("DELETE FROM meta WHERE key LIKE 'played_%'", []);
+    assert_eq!(kept.unwrap(), 1);
+    drop(db);
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+    let mut rotation = ids(&edited["pitching"]["rotation"]);
+    rotation.rotate_left(2);
+    let pen = edited["pitching"]["bullpen"].as_array().unwrap().iter();
+    let pen: Vec<Value> = pen.map(|p| json!([p["id"], p["role"]])).collect();
+    run("pitching", &file, Some(&json!([rotation, pen]).to_string())).unwrap();
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     let other = if side == 0 { game.home } else { game.away };
     run("club", &file, Some(&other.to_string())).unwrap();
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// My club's manager sets his staff and moves men between the levels. The next game follows him,
+/// and nothing he does after it changes its replay.
+#[test]
+fn the_pitching_staff_and_call_ups_are_saved_and_play() {
+    let dir = env::temp_dir().join(format!("three-pitching-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("league.bbl");
+    let league = League::new(42, 4, 6).unwrap();
+    Save::create(&file, &league).unwrap().close().unwrap();
+    let club = league.teams[0].id;
+    assert!(run("automatic", &file, None).is_err(), "no club yet");
+    let view = run("club", &file, Some(&club.to_string())).unwrap();
+    let ids = |rows: &Value| -> Vec<u32> {
+        let rows = rows.as_array().unwrap().iter();
+        rows.map(|p| p["id"].as_u64().unwrap() as u32).collect()
+    };
+    let staff = |view: &Value| -> (Vec<u32>, Vec<(u32, String)>) {
+        let pen = view["pitching"]["bullpen"].as_array().unwrap();
+        let roles = pen.iter().map(|p| p["role"].as_str().unwrap().to_string());
+        let men = ids(&view["pitching"]["bullpen"]);
+        (
+            ids(&view["pitching"]["rotation"]),
+            men.into_iter().zip(roles).collect(),
+        )
+    };
+    let card = |rotation: &[u32], pen: &[(u32, String)]| json!([rotation, pen]).to_string();
+    let next_starter = |view: &Value| -> u32 {
+        let rotation = view["pitching"]["rotation"].as_array().unwrap();
+        let turn = view["pitching"]["turn"].as_u64().unwrap() as usize;
+        let mut turns = (0..rotation.len()).map(|k| &rotation[(turn + k) % rotation.len()]);
+        turns.find(|p| p["rested"] == true).unwrap()["id"]
+            .as_u64()
+            .unwrap() as u32
+    };
+
+    // The view: 26 active men and a farm, and every active pitcher once on the staff.
+    let (mut rotation, mut pen) = staff(&view);
+    let roster = &view["roster"];
+    let pitchers = |rows: &Value, yes: bool| -> Vec<u32> {
+        let rows = rows.as_array().unwrap().iter();
+        rows.filter(|p| p["pitcher"] == yes)
+            .map(|p| p["id"].as_u64().unwrap() as u32)
+            .collect()
+    };
+    assert_eq!(ids(&roster["active"]).len(), 26);
+    let mut listed: Vec<u32> = rotation
+        .iter()
+        .chain(pen.iter().map(|p| &p.0))
+        .copied()
+        .collect();
+    let mut active = pitchers(&roster["active"], true);
+    listed.sort_unstable();
+    active.sort_unstable();
+    assert_eq!(listed, active);
+    let public = [
+        "id", "name", "usual", "pitcher", "age", "back", "rookie", "season",
+    ];
+    for man in roster["active"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(roster["farm"].as_array().unwrap())
+    {
+        assert!(
+            man.as_object()
+                .unwrap()
+                .keys()
+                .all(|k| public.contains(&k.as_str()))
+        );
+        assert!(man["season"].is_null() && man["back"].is_null());
+    }
+
+    // A reliever opens the season, and the man he replaces closes.
+    let old_closer = pen.iter().position(|p| p.1 == "Closer").unwrap();
+    let new_starter = pen.iter().rposition(|p| p.1 == "Middle").unwrap();
+    pen[old_closer].1 = "Long".into();
+    pen[new_starter].1 = "Closer".into();
+    std::mem::swap(&mut rotation[0], &mut pen[new_starter].0);
+    rotation.swap(1, 2);
+
+    // A refused staff leaves the file as it was.
+    let before = std::fs::read(&file).unwrap();
+    let stranger = league.lineups[league.teams[1].id as usize].rotation[0];
+    let farmhand = pitchers(&roster["farm"], true)[0];
+    let hitter = pitchers(&roster["active"], false)[0];
+    for bad in [stranger, farmhand, hitter, rotation[1], pen[0].0, u32::MAX] {
+        let mut wrong = rotation.clone();
+        wrong[0] = bad;
+        assert!(run("pitching", &file, Some(&card(&wrong, &pen))).is_err());
+    }
+    for (k, role) in [
+        (old_closer, "Closer"),
+        (new_starter, "Middle"),
+        (0, "Spare"),
+    ] {
+        let mut wrong = pen.clone();
+        wrong[k].1 = role.into();
+        assert!(run("pitching", &file, Some(&card(&rotation, &wrong))).is_err());
+    }
+    assert!(run("pitching", &file, Some(&card(&rotation, &pen[1..]))).is_err());
+    assert!(run("pitching", &file, Some("[]")).is_err());
+    assert!(std::fs::read(&file).unwrap() == before);
+
+    let edited = run("pitching", &file, Some(&card(&rotation, &pen))).unwrap();
+    assert_eq!(run("open", &file, None).unwrap(), edited);
+    let sorted = |mut pen: Vec<(u32, String)>| {
+        pen.sort();
+        pen
+    };
+    let (got, got_pen) = staff(&edited);
+    assert_eq!(
+        (got, sorted(got_pen)),
+        (rotation.clone(), sorted(pen.clone()))
+    );
+    assert_eq!(edited["lineup"], view["lineup"]);
+
+    // A farm pitcher comes up for the closer and takes his job. Nothing else moves.
+    let closer = pen[new_starter].0;
+    let up = card_of(farmhand, closer);
+    let moved = run("move", &file, Some(&up)).unwrap();
+    pen[new_starter].0 = farmhand;
+    let (got, got_pen) = staff(&moved);
+    assert_eq!(
+        (got, sorted(got_pen)),
+        (rotation.clone(), sorted(pen.clone()))
+    );
+    assert_eq!(moved["lineup"], view["lineup"]);
+    let sent = moved["roster"]["farm"].as_array().unwrap();
+    let sent = sent.iter().find(|p| p["id"] == closer).unwrap();
+    assert_eq!(sent["back"], league.day + 11);
+    // He may not come straight back, and a move needs one man from each level.
+    for bad in [
+        card_of(closer, farmhand),
+        up,
+        card_of(stranger, rotation[0]),
+        "[1]".into(),
+    ] {
+        assert!(run("move", &file, Some(&bad)).is_err());
+    }
+
+    // The next game follows the manager, and the club's day is rebuilt from what played.
+    let mut view = moved;
+    let mut starter = 0;
+    while view["box"].is_null() {
+        starter = next_starter(&view);
+        view = run("day", &file, Some(&view["nextDay"].to_string())).unwrap();
+    }
+    assert_eq!(starter, rotation[0]);
+    let (save, league) = Save::open_read_only(&file).unwrap();
+    assert!(save.verify().unwrap().faults.is_empty());
+    save.close().unwrap();
+    let game = todays_game(&league, club).unwrap();
+    let side = usize::from(game.home == club);
+    assert_eq!(game.starters[side], starter);
+    assert_eq!(view["box"][side]["pitchers"][0]["id"], starter);
+    let row = &view["pitching"]["rotation"][0];
+    assert!(
+        row["rested"] == false && row["season"]["gs"] == 1 && row["yesterday"].as_u64() > Some(0)
+    );
+    assert_eq!(view["pitching"]["turn"], 1);
+
+    // Every kind of change after the game, for men who played in it.
+    let id = game.game_id.to_string();
+    let recording = run("replay", &file, Some(&id)).unwrap();
+    let replays = |what: &str| {
+        let again = run("replay", &file, Some(&id)).unwrap();
+        assert!(again == recording, "the replay changed after {what}");
+    };
+    rotation.rotate_left(2);
+    run("pitching", &file, Some(&card(&rotation, &pen))).unwrap();
+    replays("a new rotation");
+    let farm_hitter = pitchers(&view["roster"]["farm"], false)[0];
+    let leadoff = view["lineup"]["vsRight"][0]["id"].as_u64().unwrap() as u32;
+    let swapped = run("move", &file, Some(&card_of(farm_hitter, leadoff))).unwrap();
+    assert_eq!(swapped["lineup"]["vsRight"][0]["id"], farm_hitter);
+    replays("a call-up in the lineup");
+    let farm_pitcher = pitchers(&swapped["roster"]["farm"], true);
+    let up = farm_pitcher.iter().find(|id| **id != closer).unwrap();
+    run("move", &file, Some(&card_of(*up, starter))).unwrap();
+    replays("the starter went to the farm");
+    let auto = run("automatic", &file, None).unwrap();
+    assert_eq!(run("automatic", &file, None).unwrap(), auto);
+    replays("the automatic orders");
+    let other = if side == 0 { game.home } else { game.away };
+    run("club", &file, Some(&other.to_string())).unwrap();
+    replays("the other club was chosen");
+    let (save, _) = Save::open_read_only(&file).unwrap();
+    assert!(save.verify().unwrap().faults.is_empty());
+    save.close().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+fn card_of(up: u32, down: u32) -> String {
+    json!([up, down]).to_string()
 }
 
 /// A replay and a practice game give every player's season as it stood before that game.
