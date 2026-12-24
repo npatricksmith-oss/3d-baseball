@@ -160,6 +160,15 @@ for line in sys.stdin:
             ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path, "1"],
         ])
 
+    def test_the_next_season_needs_the_current_save(self):
+        view = self.post(dict(action="create", name="Winter", seed="1"))
+        start = dict(action="season", name="Winter", season=2, revision=view["revision"])
+        self.post(dict(start, revision="old"), 409)
+        self.post(start)
+        self.post(start, 409)
+        self.assertEqual(self.execute.call_args.args[2][0], "season")
+        self.assertEqual(self.execute.call_args.args[2][2:], ["2"])
+
     def test_lineup_needs_three_lists_of_nine_different_players_and_the_current_save(self):
         name = "Lineup"
         view = self.post(dict(action="create", name=name, seed="1"))
@@ -181,7 +190,7 @@ for line in sys.stdin:
         name = "Home"
         view = self.post(dict(action="create", name=name, seed="1"))
         start = dict(name=name, revision=view["revision"])
-        for action, key, limit in (("watch", "game", 2**32), ("replay", "game", 2**32), ("day", "day", 2**16)):
+        for action, key, limit in (("watch", "game", 2**32), ("replay", "game", 2**32), ("day", "day", 2**16), ("season", "season", 2**16)):
             for bad in (None, 0, -1, "1", True, 1.5, limit):
                 self.post(dict(start, action=action, **{key: bad}), 409)
         self.execute.assert_called_once()
