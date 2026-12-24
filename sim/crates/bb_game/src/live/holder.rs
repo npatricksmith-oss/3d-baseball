@@ -286,7 +286,11 @@ impl Sim<'_> {
             )
         } else {
             let next = &self.f[option.receiver];
-            (option.receiver, option.ball_at + RELAY_TRANSFER_FRAC * next.a.transfer_quick, THROW_EFFORT * next.a.arm)
+            (
+                option.receiver,
+                option.ball_at + throwing::base_throw_s(next.a.transfer_quick),
+                THROW_EFFORT * next.a.arm,
+            )
         };
         let receiver = self.receiver_for(next_holder, 1);
         let arrives = release_at + throw_time(speed, (base_pos(1) - base_pos(option.base)).norm());

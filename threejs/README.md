@@ -123,7 +123,8 @@ has loaded.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
     disappears when Broadcast cuts away from the pitch. Pickoffs go straight
-    to the base camera.
+    to the base camera. If the note of a saved play, the ratings or the manager's
+    box lies where the inset belongs, the inset takes the next free corner.
     A faint white strike-zone border sits over the midpoint of home plate
     during the pitcher/batter confrontation in **Broadcast** only (hidden in
     all other cameras, after contact, and during the change of sides). It
@@ -145,7 +146,8 @@ has loaded.
   moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
   the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
   until he is up. The list beside the button stays with one position instead. The camera keeps
-  one direction while he moves, so any turn you see is his own. Drag the picture to turn around
+  one direction while he moves, so any turn you see is his own. Near a wall it takes the nearest
+  direction that keeps the wall out of the way for the whole play. Drag the picture to turn around
   him, scroll to zoom and double-click to go back to the first angle. A flagged play keeps the
   close-up and the chosen position, but not the angle you dragged to; the picture shows that.
   Choosing from the Camera menu turns the close-up off.

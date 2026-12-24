@@ -53,6 +53,25 @@ const stances = [
   },
 ]
 
+// The frames the motion is checked for: 1.67 to 2.05 m tall, and the
+// widths of men from about 15% lighter to 15% heavier for their height.
+// The exporter's limits (three_replay/body.rs) are the same.
+export const STATURE = [0.9, 1.17]
+export const BUILD = [0.92, 1.13]
+
+// The four umpires, by role: height and shoulder width as ratios to the
+// base model, on the players' scale (1.81 m, and 1.43 m for each 1.0).
+// The 119 major-league umpires since 2015 with a listed height average
+// 1.84 m and 92 kg, about 3 cm shorter than the players (Retrosheet's
+// biographical file). The plate umpire has that height. The three on the
+// bases are 1.88, 1.79 and 1.84 m. Their shares of width are estimates.
+const crew = [
+  { stature: 1.02, build: 1.01 },
+  { stature: 1.05, build: 1.02 },
+  { stature: 0.985, build: 0.99 },
+  { stature: 1.02, build: 0.985 },
+]
+
 const mod = (n, m) => ((n % m) + m) % m
 
 function playerIndex(actor) {
@@ -60,11 +79,12 @@ function playerIndex(actor) {
   return actor.playerId ?? ((actor.id & 127) + 5 * team + (actor.fielding ? 3 : 0))
 }
 
-// Mix the ID before taking either dimension. Neighbouring player IDs
-// (and IDs eight apart with the same face) need unrelated silhouettes.
-// Keep joint lengths and shoulder widths inside the fitted rig's range.
-function frameRatio(value, id, fallback, salt, low, high) {
-  if (Number.isFinite(value)) return Math.max(low, Math.min(high, value))
+// A recording that knows the man's height and weight sends his frame. An
+// older one gets a frame from his ID. Mix the ID before taking either
+// dimension. Neighbouring player IDs (and IDs eight apart with the same
+// face) need unrelated silhouettes.
+function frameRatio(value, limits, id, fallback, salt, low, high) {
+  if (Number.isFinite(value)) return Math.max(limits[0], Math.min(limits[1], value))
   if (id == null) return fallback
   let bits = Math.imul(id ^ salt, 0x9e3779b1)
   bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b) >>> 0
@@ -75,17 +95,14 @@ export function profile(actor) {
   if (actor.umpire) {
     const role = actor.umpireRole ?? (actor.id & 3)
     const face = mod(role * 2 + 1, looks.length)
-    const [skin, hair, beard, jaw, build, stature] = looks[face]
+    const [skin, hair, beard, jaw] = looks[face]
     return {
       face,
       skin,
       hair,
       beard,
       jaw,
-      // The base crew wear a regular polo. Shoulder spacing followed
-      // the widest player preset on the first-base umpire.
-      build: role === 0 ? build : 0.97 + 0.42 * (build - 1),
-      stature,
+      ...crew[mod(role, crew.length)],
       team: 0,
       pitcher: false,
       umpire: true,
@@ -103,8 +120,8 @@ export function profile(actor) {
   const index = playerIndex(actor)
   const face = mod(actor.playerId ?? (index + 2 * team), looks.length)
   const [skin, hair, beard, jaw, width, height] = looks[face]
-  const build = frameRatio(actor.physique?.build, actor.playerId, width, 0x7b57, 0.92, 1.13)
-  const stature = frameRatio(actor.physique?.stature, actor.playerId, height, 0x1df3, 0.96, 1.06)
+  const build = frameRatio(actor.physique?.build, BUILD, actor.playerId, width, 0x7b57, 0.92, 1.13)
+  const stature = frameRatio(actor.physique?.stature, STATURE, actor.playerId, height, 0x1df3, 0.96, 1.06)
   const pitcher = Boolean(actor.fielding && slot === 1)
   const manager = Boolean(actor.manager)
   const bench = Boolean(actor.bench)
