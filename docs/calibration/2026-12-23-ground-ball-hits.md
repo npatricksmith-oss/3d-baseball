@@ -111,6 +111,14 @@ The two groups #681 left high are now near MLB. Most other groups fell a little 
 
 Only one group is clearly off: the first baseman never doubles off a runner at second. That was so before too.
 
+### With the two-out throws (#714) as well
+
+#714 changes whom an infielder throws out with two out, and reached main last. All three together, `47dcb34a`, same seeds. "Before" is main with #695 and #714, from [its note](2026-12-24-two-out-force.md):
+
+- Runs per team-game 3.36 → 3.81 [3.19 → 3.76]. No rules warnings.
+- Now: ground-ball hits .247 [.246], K 19.3% [19.3%], BB 11.8% [12.1%], HR/PA 2.45% [2.32%], line-drive hits .636 [.621], fly balls .079 [.073], pop-ups .000 [.003], two or more outs on a ground ball 4.9% [5.5%].
+- Doubled off on liners, all infielders: 137 of 717 (19%) with the runners who went on the pitch, 127 of 707 (18%) without them. MLB 17%. By group, without them: pitcher 23 of 29; first baseman 38 of 48 (only first occupied) and 6 of 22 (first and second); second baseman 19 of 95; third baseman 3 of 76; shortstop 2 of 92. Runner on second: second baseman 11 of 61, shortstop 17 of 61, third baseman 2 of 55, first baseman 0 of 50. Again only the last is clearly off.
+
 ## Still off
 
 - **Where the balls go.** .245 is close to .242 partly by luck. On major-league balls our fielders give .224. Our batters make up for it: 21% of our grounders go up the middle, 11% in the major leagues, and too few are pulled. See [grounders and pull](2026-12-13-grounders-and-pull.md).
