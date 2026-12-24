@@ -24785,6 +24785,10 @@ mod tests {
         let flight = solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, from.norm(), 38.0).unwrap().t_flight;
         let home = run_time_from(14.0, 7.5, sim.r[1].vmax, sim.r[1].tau);
         assert!((flight + sim.f[1].a.tag_apply_s - home).abs() < 0.5, "a close play: ball and tag in {:.2} s, his run {home:.2} s", flight + sim.f[1].a.tag_apply_s);
+        // He looks when he has seen the throw go (#128), a stride farther on.
+        assert!(!sim.runner_relook(1), "the throw is not yet seen");
+        sim.t += RUNNER_CONTACT_REACT_S;
+        sim.r[1].s += 7.5 * RUNNER_CONTACT_REACT_S;
         assert!(sim.runner_relook(1));
         assert_eq!(sim.r[1].goal, 4, "he goes on home");
         assert_eq!(sim.r[1].turns, 0, "no turn");
