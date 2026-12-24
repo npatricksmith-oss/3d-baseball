@@ -84,15 +84,34 @@ So the value is not firm by itself. The double plays decide it (120 games each, 
 
 An opportunity is a plate appearance with a runner on first and fewer than two out; a chance is a ground ball in one. The turn is now 0.45 s (`PIVOT_S_50`), the middle of the video times. The throw to first on it is a little harder than a fielded ball's over that length: 71.1 mph from second basemen (362 throws, .905 of the figure) and 74.5 mph from shortstops (279, .876), so `PIVOT_SHARE` is 0.96 of his arm.
 
-## 6. Left alone
+## 6. When to go for the lead runner
+
+The soft feeds also cost forces at second. With 0–1 out and a grounder to an infielder, the runner from first was put out at second 48.5% of the time before this change and 41.8% with the new throws (`caught_probe`, 150 games, 655 and 620 runners). MLB: 66% ([runner-race note §6](2026-12-07-runner-race.md)). Batters who reached on a fielder's choice fell to 0.35 a team-game (300 games; MLB 0.88), under the floor of the test `fielders_choice_rates`.
+
+In 80 games, on 243 grounders to the first, second or third baseman or the shortstop, about 40 times the fielder read an 80–97% chance of the out at second as he picked the ball up, and threw to first. His rule scores a play p² × weight, with 0.9 for first and 1.0 for second, so it takes second only from 95%. The 0.9 had no source.
+
+The value of the two outs is known. By the run-expectancy table the runners already use (2021–24, Clemens, FanGraphs), with a runner on first:
+
+| | Safe everywhere | Out at first | Out at second | Break-even |
+| --- | --- | --- | --- | --- |
+| Nobody out | 1.51 | 0.71 | 0.54 | 0.80 / 0.97 = 82.5% |
+| One out | 0.94 | 0.33 | 0.23 | 0.61 / 0.71 = 85.9% |
+
+So the weight of first is now the square of those, 0.68 and 0.74 (`FIRST_OUT_W`). The chance of a second out behind the force is added as before. The same weight counts against a play at third or home, where the table asks for even less than the rule still does (first and second, nobody out: 67% at third; the rule asks for 79%).
+
+Result: forced out at second 47.9% (637 runners, 150 games), as often as before the soft feeds but still far from MLB's 66%. Fielder's choices 0.44 a team-game (0.35 without the rule), so the test passes with its limits unchanged. Double plays 10.8% of opportunities (120 games, 199 of 1,842; 10.3% without the rule, 10.0% before this change, MLB 9.8%; one standard error is 0.7 points).
+
+What is left is a race against the clock. Medians when a shortstop or second baseman picks the ball up: 1.8 s after contact, the runner 1.4 s from second, the ball 1.1–1.3 s from there. In 20–36% of the plays he waits for the man who covers the bag. The first measurement, 64–67% on 2026-12-07, was before the longer leads (#695) and the infielders' slower speed-up (#680); nobody measured it after them.
+
+## 7. Left alone
 
 - **The spread between players.** The league draws arms with σ 2.2 m/s (4.9 mph) at every position. The players' own figures spread 3.1 mph at 2B, 2.6 at 3B, 3.9 at SS, 4.1 at 1B, 3.2–3.5 in the outfield (2024, 200 throws or more, sampling noise taken out).
 - **The pitcher's and the catcher's throws to bases.** No tracked throws are published for them on this page. The pitcher still throws a short ball to first at up to his whole arm.
 - **Infielders' throws with no play** (a lob back to the pitcher): the game's are rare and harder. They change nothing on the field.
-- **The force at second got rarer.** With 0–1 out and a ground ball to an infielder, the runner forced from first is put out at second 48.5% of the time before this change and 41.8% after it (`caught_probe`, 150 games, 655 and 620 runners, so about ±3 points). MLB: 66% ([runner-race note §6](2026-12-07-runner-race.md)); the game had 64–67% on 2026-12-07 and lost most of it in later changes. The feeds are now MLB's, so the missing time is somewhere else. The fielders choose well by what they see: when they throw to first, the ball would nearly always reach second too late. The runner gets to second about 3.6 s after contact, the shortstop and the second baseman have the ball at about 2.2 s, and the feed needs 1.0–1.7 s from there. Not known: which of the three is wrong (`FielderAttrs::transfer`, 0.93 s, was timed on routine throws to first, not on feeds).
+- **The force at second** is still too rare (§6, issue [#769](https://github.com/npatricksmith-oss/3d-baseball/issues/769)).
 - **Infield hits** stay too common (0.104 of ground balls, 0.092 before, MLB 0.074), as the [ground-ball-hits note](2026-12-23-ground-ball-hits.md) left them. MLB's infielders throw no harder on the balls that become infield hits than on outs (shortstop, 35–45 m: .84 against .90), so their throws are not the place to look.
 
-## 7. Games
+## 8. Games
 
 **Throw speeds**, 200 games from seed 1000 (`examples/throw_speeds.rs`, printed by `throw_speeds.py --sim`), after the change. Infielders' throws for an out on grounders: 64 mph from second basemen to first, 74.5 from third basemen, 74.4 from shortstops; feeds to second 38, 62 and 46 mph (MLB on double plays: 43, 66, 42). Outfielders' throws at 80 mph and more a team-game:
 
@@ -104,16 +123,16 @@ An opportunity is a plate appearance with a runner on first and fewer than two o
 
 By situation (share of Statcast's figure, after, MLB in brackets): caught with the bases empty .66 (nobody moved: .66), single with the bases empty .74 (.69), runner on first .81 (.75), runner on second .81 (.85); double with the bases empty .79 (.86), runner on first .88 (.88), runner on second .84 (.88).
 
-**Full games**, 300 per set (all rows in the [ledger](../metrics-ledger.md)): runs per team-game 3.70 → 3.92 [3.81 → 3.94], hits on grounders .248 → .263 [.248 → .256] (MLB .242). Fewer of the batters who reach do so on a fielder's choice. On MLB's own mix of ground balls (50,298 of 2024, 130 games of the game's each side) the hit rate does not move, .226 → .225; the rest of the gap is where our batters hit them.
+**Full games**, 300 per set (all rows in the [ledger](../metrics-ledger.md)): runs per team-game 3.70 → 3.88 [3.81 → 3.97], hits on grounders .248 → .262 [.248 → .256] (MLB .242). Fewer of the batters who reach do so on a fielder's choice. On MLB's own mix of ground balls (50,298 of 2024, 130 games of the game's each side) the hit rate does not move, .226 → .225; the rest of the gap is where our batters hit them.
 
 **Runners**, 300 games (`extra_base_rates`, seeds 0–149 and 1000–1149):
 
 | | Before | After | MLB |
 | --- | --- | --- | --- |
-| First to third on a single | 28.7% | 29.9% | 31.7% |
-| Second to home on a single | 57.5% | 59.7% | 61.7% |
-| First to home on a double | 39.9% | 43.0% | 38–39% |
-| Doubles a team-game | 1.61 | 1.71 | 1.60 |
-| Triples a team-game | 0.02 | 0.06 | 0.15 |
+| First to third on a single | 28.7% | 29.2% | 31.7% |
+| Second to home on a single | 57.5% | 59.5% | 61.7% |
+| First to home on a double | 39.9% | 42.0% | 38–39% |
+| Doubles a team-game | 1.61 | 1.75 | 1.60 |
+| Triples a team-game | 0.02 | 0.07 | 0.15 |
 
-An advance of 1–2 points is inside the noise of 300 games; the triples (10 → 38) are not.
+An advance of 1–2 points is inside the noise of 300 games; the triples (10 → 40) are not. The throw speeds by situation, the .226 → .225 on MLB's mix and the infield hits (§7) were measured before the choice rule of §6, which changes no throw's speed.

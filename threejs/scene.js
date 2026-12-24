@@ -11,9 +11,11 @@ import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
 import { momentAt } from './moment.js'
+import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
+import { routeLines } from './overhead.js'
 import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
@@ -28,12 +30,16 @@ import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 import { createPitchMarker, markAt } from './pitch-marker.js'
 
 // Both lenses use the same sim-to-render transform and posed players.
-function aim(camera, frustum, { position, target, fov, near = 0.1 }, aspect) {
+function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up }, aspect) {
   camera.position.set(position.x, position.z, -position.y)
+  // Straight down has no upright of its own: `up` is what lies at the top of the picture.
+  if (up) camera.up.set(up.x, up.z, -up.y)
+  else camera.up.set(0, 1, 0)
   camera.lookAt(target.x, target.z, -target.y)
   camera.aspect = aspect
   camera.fov = fov
   camera.near = near
+  camera.far = far
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(
@@ -106,6 +112,7 @@ function createScene(renderer, canvas, data, athlete) {
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
+  const drawRoutes = routeLines(world)
   const drawBounce = bounceEffects(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
@@ -256,7 +263,7 @@ function createScene(renderer, canvas, data, athlete) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    const shot = shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
+    const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
@@ -272,15 +279,18 @@ function createScene(renderer, canvas, data, athlete) {
     const inset = changing ? null
       : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
+    const fromAbove = shot.mode === 'birds-eye' || shot.mode === 'overhead'
     const wideView =
-      shot.mode === 'birds-eye' ||
+      fromAbove ||
       shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
-    scene.fog.near = wideView ? 140 : 68
-    scene.fog.far = wideView ? 420 : 262
+    // Straight down, the camera is hundreds of metres up: no haze at all.
+    scene.fog.near = shot.mode === 'overhead' ? main.far : wideView ? 140 : 68
+    scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
+    drawRoutes(shot.mode === 'overhead' && !changing ? play : null, playTime, data.park, main.height / height)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
@@ -297,9 +307,9 @@ function createScene(renderer, canvas, data, athlete) {
     }
     const glintRule = ballGlint(
       ballPixels(main.position.distanceTo(ball.position), fovScale, height),
-      shot.mode === 'birds-eye', ball.position.z,
+      fromAbove, ball.position.z,
     )
-    glint.visible = ball.visible && glintRule.opacity > 0.01 && (shot.mode === 'birds-eye' || !!flight)
+    glint.visible = ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
     glint.material.opacity = glintRule.opacity
     glint.scale.setScalar((glintRule.px * fovScale) / height)
     shadows.begin()
@@ -383,10 +393,12 @@ function createScene(renderer, canvas, data, athlete) {
         'broadcast-coach': 12,
         action: 32,
         fielder: 6,
+        close: 9,
         'stands-lf': 68,
         'stands-home': 68,
         'stands-rf': 68,
         'birds-eye': 78,
+        overhead: Math.max(40, (main.height ?? 0) / 2 + 8),
       }[shot.mode] ?? 16
     lighting.focus(ratio < 0.9, target, radius)
     {

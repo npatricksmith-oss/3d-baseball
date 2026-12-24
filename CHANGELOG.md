@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #770 · You can now watch only balls in play and big moments, or skip ahead while the computer manages your club.
+- 2026-12-24 · #771 · Look straight down at the field with every man's route drawn, and watch the last close play again from the angles that show it best.
 - 2026-12-24 · #767 · A practice game no longer gets stuck when the connection drops while you give an order, and tests now prove that a game you watch is the same as one run without graphics.
 - 2026-12-24 · #760 · The League Hub has a Front office screen: see contracts and cap room, trade with other clubs, sign free agents, and run your own off-season.
 - 2026-12-24 · #758 · A new league can start with 100 years of made-up history, with a Hall of Fame, old newspapers and interviews.
