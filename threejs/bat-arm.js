@@ -34,6 +34,14 @@ function handleReference(track, mirror, grip, t) {
   return radial.clone().applyQuaternion(new Quaternion().setFromUnitVectors(shaft, grip))
 }
 
+// The same direction when he turns away from a pitch and takes the bat with
+// him: `yaw` is how far he has turned from the recorded path.
+function turnedReference(track, mirror, grip, t, yaw = 0) {
+  if (!yaw) return handleReference(track, mirror, grip, t)
+  const before = grip.clone().applyAxisAngle(up, yaw)
+  return handleReference(track, mirror, before, t).applyAxisAngle(up, -yaw)
+}
+
 // Seconds from contact. For each arm, angle around the handle,
 // forearm roll, wrist flex and deviation, then elbow bend (degrees).
 const cues = [
@@ -140,6 +148,10 @@ function derivatives(p, arm, side, stature) {
   }
 }
 
+// Half the width and half the depth of the shirt at his waist, with room for
+// the arm itself, in metres.
+const WAIST = [0.22, 0.18]
+
 function obstacles(fit, at, p, d, row) {
   const { elbow, wrist, cap } = p
   const { head, out, ribs, neck, keep } = row
@@ -180,6 +192,22 @@ function obstacles(fit, at, p, d, row) {
   outside(neck, elbow, wrist, 0.176, d.joint)
   outside(ribs, elbow, wrist, 0.191, d.joint)
   outside(ribs, cap, elbow, 0.153, d.cap, d.joint)
+  // Below the ribs his elbow and forearm go round the front of his shirt.
+  const { pelvis, spine, front } = row
+  for (const share of [0, 0.4]) {
+    const from = elbow.clone().lerp(wrist, share).sub(pelvis)
+    const height = from.dot(spine) / row.trunk
+    const [x, y] = [from.dot(out) / WAIST[0], from.dot(front) / WAIST[1]]
+    const r = Math.hypot(x, y)
+    if (height < 0 || height > 0.75 || r >= 1) continue
+    const away = out.clone().multiplyScalar(x / WAIST[0]).addScaledVector(front, y / WAIST[1]).normalize()
+      .addScaledVector(front, 0.8).addScaledVector(out, 0.5).normalize()
+    // How far along that way the edge of the shirt is.
+    const [dx, dy] = [away.dot(out) / WAIST[0], away.dot(front) / WAIST[1]]
+    const [a, b, c] = [dx * dx + dy * dy, x * dx + y * dy, r * r - 1]
+    fit.plane(at, d.joint.map((v, i) => i === 0 ? v.clone().lerp(d.hand, share) : v.clone().multiplyScalar(1 - share)),
+      away, (Math.sqrt(b * b - a * c) - b) / a, w(0.017))
+  }
 }
 
 // Relative tolerances for pose, speed and acceleration. Positions
@@ -189,6 +217,9 @@ const stride = [0.37, 0.24, 0.27, 0.26, 0.36, 0.33]
 const accel = [0.139, 0.122, 0.131, 0.106, 0.138, 0.164]
 const margin = [0, 0.065, 0.062, 0.054, 0.046, 0.069]
 const w = (v) => 1 / (v * v)
+
+// How far below that line his top elbow hangs at the end of a swing, in metres.
+const HANG = 0.05
 
 function plan(keys, i, stature) {
   const side = i ? 1 : -1
@@ -223,9 +254,14 @@ function plan(keys, i, stature) {
       x: cue.slice(),
       keep,
       guide,
+      hang: i ? 0 : ease(dt, 0.1, 0.2),
       neck: s.neck,
       out: across(s.chest).multiplyScalar(side),
       ribs: s.neck.clone().lerp(s.pelvis, 0.39),
+      pelvis: s.pelvis,
+      spine: s.neck.clone().sub(s.pelvis).normalize(),
+      trunk: s.neck.distanceTo(s.pelvis),
+      front: forward(s.chest),
     }
   })
   const fit = corrections(keys.length, 6)
@@ -288,6 +324,15 @@ function plan(keys, i, stature) {
             fit.change(at, d[key], last.d[key], vel.clone().setLength(vel.length() - 0.5), w(0.086))
         }
       }
+      // As the bat comes round, his top arm lies across his chest with the elbow
+      // hanging below the line from the shoulder to the hand. With the elbow
+      // up over that line the shoulder would be rolled in by half a turn.
+      if (row.hang) {
+        const line = p.wrist.clone().sub(p.cap).normalize()
+        const down = new V(0, 0, -1).addScaledVector(line, line.z).normalize()
+        const drop = p.elbow.clone().sub(p.cap).dot(down)
+        if (drop < HANG) fit.plane(at, d.joint, down, HANG - drop, row.hang * w(0.03))
+      }
       fit.point(at, d.joint, arm.elbow.clone().sub(p.elbow), w(0.197) + row.guide)
     }
     const dx = fit.solve()
@@ -306,12 +351,12 @@ function plan(keys, i, stature) {
 // The idle waggle needs only 15 samples/s. The transition through
 // impact uses 60. Evaluate the original bat at the exact display time.
 const plans = new WeakMap()
-export function battingArms(track, mirror, timing, t, arms, stature, pose) {
+export function battingArms(track, mirror, timing, t, arms, stature, pose, batYaw = 0) {
   if (!plans.has(track)) {
     const keys = []
     function sample(t) {
       const s = pose(t)
-      const radial = handleReference(track, mirror, s.arms[0].grip, t)
+      const radial = turnedReference(track, mirror, s.arms[0].grip, t, s.batYaw)
       for (const arm of s.arms) {
         arm.radial = radial
         arm.dt = t - timing.contact
@@ -329,7 +374,7 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose) {
     )
   }
   const angles = curve(t, plans.get(track))
-  const radial = handleReference(track, mirror, arms[0].grip, t)
+  const radial = turnedReference(track, mirror, arms[0].grip, t, batYaw)
   for (const [i, arm] of arms.entries()) {
     arm.radial = radial
     arm.cue = angles.slice(6 * i, 6 * (i + 1))

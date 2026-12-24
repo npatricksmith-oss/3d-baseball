@@ -18,7 +18,7 @@ Nathan's ask (2026-12-14): "a baseball statistic engine. Current game, current s
 | :--- | :--- | :--- |
 | The official scorer: hit, out, fielder's choice, sacrifice fly, RBI for each plate appearance, from the event log | `bb_stats::scorer`, `bb_stats::box_score` | Uses its rulings as they are. Changes nothing in it |
 | Season lines (13 batting, 12 pitching, 3 fielding numbers), sums of box scores | `bb_league::season` (`BatStat`, `PitchStat`, `FieldStat`) | Stays; the awards and playing time read it. The engine's totals are tested equal to it |
-| A season score (runs above replacement), awards, career lines, record book, Hall of Fame | `bb_league::honors` | Stays (section 8.4 says what should change later) |
+| A season score (runs above replacement), awards, career lines, record book, Hall of Fame | `bb_league::honors` | Stays; the score is this engine's wins above replacement since 2026-12-24 (section 8.4) |
 | Leaders in six statistics in `league status` | `bb_cli::league_lab` | Stays; the new viewers are `sim-cli stats` |
 
 The engine adds: full lines for every batter, pitcher and fielder; splits; three levels; rate and advanced statistics with constants made from the league itself; wins above replacement; a cache in the save; a query for each screen; and a first use in the clubs' valuations.
@@ -355,17 +355,18 @@ At the start of each offseason the league makes the winter's Value model from th
 **Step 1: what the results say.** For each player with big-league play in the last three seasons:
 
 1. *Played:* a hitter's batting, stolen-base and range runs above average for each plate appearance; a pitcher's runs kept off the board for each out, half by runs allowed and half by FIP. The season just played counts 5, the one before 4, the one before that 3 for a hitter; 3, 2, 1 for a pitcher [S: Tango's Marcel weights]. Each is taken against the average of the player's role. Turned into Value runs a season, this is what his results stand for. It comes from the box scores alone; no club's scouts are in it.
-2. *Two league-wide numbers* that every club shares: the average Value of each role (on the public view, by playing time), and the runs a Value run was worth on the field in this league (a fitted slope: one for hitters, one for starters, one for relievers; held between 0.5 and 2 times the expected `1 / 650 PA` or `1 / 600 outs` [E]).
-3. *Noise* = the variance of the played number from the size of the sample alone: the variance of one plate appearance's run value in this league (0.09 runs squared in the test league, about 0.18 at MLB's run values) over the sample.
+2. *Two league-wide numbers* that every club shares: the average Value of each role (on the public view, by playing time), and the runs a Value run was worth on the field in this league (a fitted slope: one for hitters, one for starters, one for relievers; held between 0.5 and 4 times the expected `1 / 650 PA` or `1 / 600 outs` [E]; a full season measured 2.5, 1.1 and 3.7).
+3. *Noise* = the variance of the played number from the size of the sample alone: the variance of one plate appearance's run value in this league (0.09 runs squared in the test league, about 0.18 at MLB's run values) over the sample. For a hitter, the luck in his range runs is added (`rates::range_luck`; 2026-12-24, #329).
 
 **Step 2: each club holds the results against its own reading.**
 
 `promised = what this club's own reading of his grades says he should have done`
 `difference = played - promised` (in Value runs a season)
+`unknown = variance of this club's reading + model_sd^2`
 `weight = share x unknown / (share^2 x unknown + noise)` (reduces to `unknown / (unknown + noise)` when `share` is 1)
 `Value used = this club's Value from grades + weight x difference`, at most 6 runs either way [E].
 
-`unknown` is the variance of the club's own reading of his Value. It comes from the fog's own rule (league-spec §8 item 4): each skill grade's center is the truth plus an even error of up to 0.9 of the half-width, so `unknown = sum over the Value weights of (weight / 10 x half-width x 0.9)^2 / 3`. A measured attribute has no error and adds nothing.
+`unknown` has two parts. The second, `model_sd`, is what even exact grades leave out (below). The first is the variance of the club's own reading of his Value. It comes from the fog's own rule (league-spec §8 item 4): each skill grade's center is the truth plus an even error of up to 0.9 of the half-width, so the first part is `sum over the Value weights of (weight / 10 x half-width x 0.9)^2 / 3`. A measured attribute has no error and adds nothing.
 
 **Why the club's own reading and not the public one** (review fix, 2026-12-15). The first build took the difference once, against the public view, and every club added its weight times that. But a club's error and the public view's error are separate draws. Adding the public view's difference put the public view's error into the club's number: on average that made a club's reading worse than ignoring statistics, and when the club and the public view were wrong in opposite directions it moved the club away from both the results and the truth. Now a club that reads a player too low and sees results above its reading moves up, toward the results, and never past them. The result is the textbook blend of two independent measurements: the club's error shrinks from `unknown` to `unknown x noise / (unknown + noise)`. Tested (section 10): with results exactly as the true grades give, every club's error on every player shrinks; with results as noisy as the formula assumes, the clubs' mean squared error goes down, and under the first build's rule it went up.
 
@@ -373,14 +374,12 @@ The table `sim-cli stats value` shows the difference against the public view, wh
 
 | Who looks | What happens |
 | :--- | :--- |
-| The public view (half-width 4) | sets the asking price. For a hitter `unknown` is about 2.8 runs squared (1.7 runs), so a full season of 650 plate appearances gets a weight of about 2% to 5% (by the fitted slope) |
+| The public view (half-width 4) | sets the asking price. A full season gets a weight of about 67% for a regular hitter, 25% for a starter and 18% for a reliever (middle values) |
 | Another club's scouts | their own half-width: wider for a rookie, narrower for a veteran |
-| His own club | ranges 40% narrower, so about a third of the weight |
-| **Fog off** | every reading is the truth: `unknown` is 0 and results add nothing |
+| His own club | ranges 40% narrower, so the reading's part of `unknown` is about a third; the `model_sd` part is the same |
+| **Fog off** | every reading is the truth, and only `model_sd` is left: about 66%, 23% and 16% |
 
-Measured in an 8-club league after a 24-game season and 12 days of the next (seed 3; `sim-cli stats value`): samples of about 150 plate appearances get weights of 2% to 3%, and the largest public adjustments are 0.7 runs of Value up and down. That is small because a short season is mostly noise and the public view is fairly sharp. It grows with the sample: three full seasons give a hitter a weight of 6% or more.
-
-**Why so small, and the knob.** The formula above takes the Value weights as right, so the only thing results can teach is the scouts' error. The Value weights are a first guess (league-spec §7.1), so results probably say more than that. `EvidenceConfig::model_sd` [E] is how far a player's results can truly differ from what exact grades promise; it is 0 now. At 3 runs a full season's weight is 9% to 17%, and results would count with the fog off too. It should be set from a measured full season (section 12 item 1), not guessed.
+**`model_sd`, measured (2026-12-24, #329).** How far a player's results truly differ from what exact grades promise: 8.5 Value runs a season for a hitter, 6.5 for a starter and 2.5 for a reliever. Before, it was 0, so results only helped a club to see through its scouts' errors, and a full season got 2% to 11%. The numbers come from one league's season played again with the same players and other luck; most of what the grades leave out is fielding. After a season, a regular hitter's asking price now moves by $1.7M on average and $7M at most. Clubs predict a hitter's other season better this way (R² 0.54 in place of 0.39). Method, errors and limits: [the results-and-pay note](calibration/2026-12-24-results-and-pay.md). Measure it again when the Value weights are fitted again (section 8.4), because it should fall.
 
 **What does not read statistics yet:** trade and roster decisions (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the choice of starters and DH. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
 
@@ -402,9 +401,9 @@ Other proposed uses of the statistics follow.
 
 The proposal for these other decisions follows the fog rule of 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
 
-### 8.4 Awards and the yearly Value refit (designed)
+### 8.4 Awards (built) and the yearly Value refit (designed)
 
-1. **Awards** (`honors`) keep their own score. They should use WAR of section 3.4 and the fielding lines of this engine once the league bug-fix job (issue 23) is merged; the two are close in form, and this engine's fielding lines do not have the two faults that job is fixing.
+1. **Awards** (`honors`) *(built 2026-12-24, #330)*: a season's score is WAR of section 3.4 times the runs a win costs, and a Gold Glove goes by the range runs of section 3.3. The most valuable player is the leader of the Stats screen in his league. Tested: the winners of a played season are the leaders of the player pages.
 2. **The O1 refit of the Value weights** (league-spec §7.1) regresses run value on attributes. `wRAA`, range runs and pitcher runs of this engine are that run value; the slope of 8.2 step 1 is a one-number version of the same fit.
 
 ---
@@ -486,7 +485,7 @@ The information used here was obtained free of charge from and is copyrighted by
 | Pitch movement | `bb_stats::tracking` tests | the long step finds the game's crossing; backspin lifts; a mirrored pitch moves the other way |
 | Games add up to the season | `bb_league::gamelog` tests | every batter's and pitcher's games equal his season line, also his pitches, swings and misses; the same answer on any number of threads |
 | The Hub's answers | `three_league` example tests, `threejs/league-stats.test.js` | the tables agree with each other; a player's games and splits add up to his season; only public measurements; a retired player's age; leaders, ties and playing time |
-| Valuation | `bb_league::statbook` test | the weight and each view's own difference and adjustment by hand; own club 0.36 of another's variance; a starter's public variance by hand; no results, no change; the market's order moves and the sum of asks does not; the cap; fog off, nothing |
+| Valuation | `bb_league::statbook` test | the weight and each view's own difference and adjustment by hand; own club 0.36 of another's variance; a starter's public variance by hand; no results, no change; the market's order moves and the sum of asks does not; the cap; fog off, only `model_sd` counts, and nothing when it is 0 |
 | Viewers | `bb_cli::stats_lab` test | each viewer's text has the league's numbers; innings in thirds; a one-season traded player has `2TM` and no career row; a box score finished and in progress |
 
 All 84 league tests from before this engine pass unchanged. The whole workspace (`cargo test --release --workspace`, 2026-12-15): 816 tests pass, none fail, 5 are ignored (all from before), after the review fixes of section 10.1. New with this engine: 22 tests (13 in `bb_stats`, 8 in `bb_league`, 1 in `bb_cli`); the review fixes added 4 of them and widened 5 others. The sample league of section 9 was measured again after the fixes: its numbers did not change.
@@ -525,7 +524,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
 2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
-3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
+3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.
 6. **More baserunning:** extra bases taken on hits and outs made on the bases, from `RunnerAdvanced` and the scorer's touches.
@@ -542,8 +541,8 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 ## 12. Open items for the owner
 
-1. **How much should results count?** `model_sd` is 0: results only help a club see through the fog, a few percent of weight. Recommend measuring one full season (how much of the spread of results the grades do not explain) and setting it from that.
-2. **The cap** of 6 Value runs on what results can add or take [E].
-3. **Positional adjustments** are FanGraphs' MLB numbers. The league could compute its own from how its positions hit; awards today compare a hitter with his own position instead.
-4. **Replacement level** is MLB's share (1,000 wins for 2,430 games). The awards use 20 runs for 600 plate appearances and a pitcher a quarter worse than the league (league-spec §13 item 8). One of the two should win.
+1. *(Settled 2026-12-24, #329: measured, `model_sd` 8.5, 6.5 and 2.5; section 8.2.)*
+2. **The cap** of 6 Value runs on what results can add or take [E]. It now holds back about 4 in 10 regular hitters; a cap of 15 predicts better (R² 0.60 in place of 0.54). Look at it again after the refit of the Value weights.
+3. *(Settled 2026-12-24, #330: FanGraphs' positional adjustments, for the Stats screen and the awards.)*
+4. *(Settled 2026-12-24, #330: FanGraphs' replacement level, 1,000 wins for 2,430 games, for both.)*
 5. **Months** are a label on league days from April 1. A real calendar is a league-spec choice.
