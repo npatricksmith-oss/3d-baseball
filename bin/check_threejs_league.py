@@ -37,6 +37,49 @@ def check_day(before, after):
     return result
 
 
+def play_ahead(page, capture, click, screenshot, after, result, saves):
+    """Start a run of days, stop it after the first, open an older box score and copy the league."""
+    status, content = page.locator("#hub-status"), page.locator("#hub-content")
+    with capture("open"):
+        click("Back to Hub")
+    with capture("day") as day:
+        click("Play a week")
+        expect(status).to_contain_text(f"Playing day {after['nextDay']} (through day {after['day'] + 7})")
+        click("Standings")  # Reading goes on while the day plays.
+        expect(content.locator("table").first).to_be_visible()
+        click("Stop after this day")
+        screenshot("playing-ahead")
+    later = day.value.json()
+    assert later["day"] == after["nextDay"]
+    expect(status).to_contain_text(f"Saved through day {later['day']}.")
+    expect(page.get_by_role("button", name="Play a week", exact=True)).to_be_visible()
+    click("Schedule")
+    screenshot("calendar")
+    content.locator(f"[data-control=day{after['day']}]").click()
+    with capture("box") as opened:
+        content.locator("tr.mine").get_by_role("button", name="Box score").click()
+    assert opened.value.json() == {"id": result["id"], "teams": after["box"]}
+    expect(content.locator("table").nth(1).locator("tbody tr")).to_have_count(len(after["box"][0]["batters"]))
+    screenshot("older-box")
+    # The tab goes back to My club's last game.
+    click("Back to the schedule")
+    page.locator("#hub-tabs").get_by_text("Box score", exact=True).click()
+    expect(content.locator("h2").first).to_have_text(f"Box score · Day {later['day']}")
+    click("Leagues")
+    page.get_by_label("Name of the copy").fill("Second try")
+    with capture("copy") as copied:
+        click("Save a copy")
+    assert copied.value.json()["saves"] == ["Ballpark", "Second try"]
+    page.get_by_label("Saved leagues").select_option("Second try")
+    with capture("open") as twin:
+        click("Open league")
+    different = {"name", "revision"}
+    assert {k: v for k, v in twin.value.json().items() if k not in different} == \
+        {k: v for k, v in later.items() if k not in different}
+    assert not list(saves.glob(".copy*"))
+    print("Played ahead, stopped after one day, opened an older box score and copied the league.")
+
+
 def walkthrough(page, session, saves):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -248,8 +291,9 @@ def walkthrough(page, session, saves):
     screenshot("stats-season")
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
+    play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
-    print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload and practice.")
+    print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")
 
 
 def main():

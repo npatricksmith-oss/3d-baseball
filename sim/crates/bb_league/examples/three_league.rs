@@ -7,8 +7,9 @@ use bb_league::{
     honors::AwardKind,
     offseason::OffConfig,
     player::TeamId,
+    runner::all_threads,
     save::Save,
-    schedule::{PLAYOFF_N, game_id},
+    schedule::{PLAYOFF_N, ScheduledGame, game_id},
     season::{GameRecord, League},
     statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
@@ -74,19 +75,102 @@ fn hitter(league: &League, club: TeamId, id: u32) -> Value {
     })
 }
 
+/// A big-league game that has been played.
+fn final_score(g: &GameRecord) -> Value {
+    json!({
+        "id": g.game_id, "day": g.day, "away": g.away, "home": g.home,
+        "runs": g.runs, "playoff": g.playoff
+    })
+}
+
+/// A regular-season game that is still to come.
+fn fixture(g: &ScheduledGame) -> Value {
+    json!({
+        "id": g.game_id, "day": g.day, "away": g.away, "home": g.home,
+        "runs": null, "playoff": false
+    })
+}
+
+/// Every game of the season for the calendar: the finals, then the rest of the regular season.
+/// Playoff games join when they have been played.
+fn calendar(league: &League) -> Vec<Value> {
+    let left = league.schedule.games.iter().filter(|g| g.day > league.day);
+    let played = league.games.iter().map(final_score);
+    played.chain(left.map(fixture)).collect()
+}
+
+/// What My club's manager should know today, in plain words: his front office's trades of the last
+/// week, the trade deadline when it is a week away or less, and where the club stands once the
+/// regular season is over.
+fn alerts(league: &League, club: TeamId) -> Vec<String> {
+    let names = |ids: &[u32]| {
+        let names: Vec<_> = ids.iter().map(|id| league.name_of(*id)).collect();
+        names.join(", ")
+    };
+    let mut out = Vec::new();
+    for trade in league.trades.iter().rev() {
+        let offer = &trade.offer;
+        if league.day > trade.day + 7 || (offer.a != club && offer.b != club) {
+            continue;
+        }
+        let (gave, got, other) = if offer.a == club {
+            (&offer.a_gives, &offer.b_gives, offer.b)
+        } else {
+            (&offer.b_gives, &offer.a_gives, offer.a)
+        };
+        out.push(format!(
+            "Your front office traded {} to the {} for {}. The trade set your lineups back to automatic.",
+            names(gave),
+            club_name(league, other),
+            names(got)
+        ));
+    }
+    if !league.regular_season_over() {
+        let deadline = league.trade_cfg.deadline(league.schedule.days);
+        if (league.day..=league.day + 7).contains(&deadline) {
+            out.push(format!("The trade deadline is after day {deadline}."));
+        }
+        return out;
+    }
+    let playoffs = league.playoffs.as_ref();
+    let field = playoffs.map_or_else(|| league.playoff_field(), |p| p.field.clone());
+    let seed = field
+        .iter()
+        .find_map(|clubs| clubs.iter().position(|id| *id == club));
+    let series = playoffs.and_then(|p| {
+        let mut own = p.series.iter().rev();
+        own.find(|s| s.high == club || s.low == club)
+    });
+    out.push(match (seed, series) {
+        (None, _) => "Your club did not reach the playoffs.".to_string(),
+        (Some(seed), None) => format!("Your club is in the playoffs as seed {}.", seed + 1),
+        (Some(_), Some(s)) => {
+            let (own, other) = if s.high == club {
+                (s.wins[0], s.wins[1])
+            } else {
+                (s.wins[1], s.wins[0])
+            };
+            let rival = club_name(league, if s.high == club { s.low } else { s.high });
+            let state = match s.winner() {
+                Some(w) if playoffs.is_some_and(|p| p.champion == Some(w)) && w == club => {
+                    "Your club won the championship"
+                }
+                Some(w) if w == club => "Your club won the series",
+                Some(_) => "Your club is out",
+                None => "Your club is in the playoffs",
+            };
+            format!(
+                "{state}. {}: you {own}, {rival} {other} (best of {}).",
+                s.name, s.best_of
+            )
+        }
+    });
+    out
+}
+
 fn upcoming(league: &League, day: u16) -> Vec<Value> {
     if !league.regular_season_over() {
-        return league
-            .schedule
-            .games_on(day)
-            .iter()
-            .map(|g| {
-                json!({
-                    "id": g.game_id, "day": day, "away": g.away, "home": g.home,
-                    "runs": null, "playoff": false
-                })
-            })
-            .collect();
+        return league.schedule.games_on(day).iter().map(fixture).collect();
     }
     // A new playoff round also consumes a rest day. Use the league's
     // preview and the same numbering as League::playoff_day.
@@ -511,12 +595,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         .games
         .iter()
         .filter(|g| g.day == league.day)
-        .map(|g| {
-            json!({
-                "id": g.game_id, "day": g.day, "away": g.away, "home": g.home,
-                "runs": g.runs, "playoff": g.playoff
-            })
-        })
+        .map(final_score)
         .collect();
     let next = (!league.season_over()).then(|| league.next_day());
     let my_club = my_club.filter(|id| ids.contains(id));
@@ -525,6 +604,8 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         "complete": league.season_over(), "myClub": my_club,
         "clubs": clubs, "standings": standings,
         "games": games, "nextGames": next.map(|day| upcoming(league, day)).unwrap_or_default(),
+        "schedule": calendar(league),
+        "alerts": my_club.map(|id| alerts(league, id)).unwrap_or_default(),
         "capRoom": my_club.map(|id| {
             let payroll = league.books.payroll(id, &league.clubs[id as usize], league.season);
             bb_league::money::show(league.money.cap.saturating_sub(payroll))
@@ -1053,7 +1134,7 @@ fn serve(mut live: Practice, opening: Value) -> std::io::Result<()> {
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
 
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let (save, league) = match (command, arg) {
@@ -1115,9 +1196,11 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             } else {
                 u32::from(day) == target
             };
+            // The results are the same on any number of threads. Leave a core for the viewer.
+            let threads = all_threads().saturating_sub(1).max(2);
             if !matches
                 || !save
-                    .advance_day(&mut league, 2)
+                    .advance_day(&mut league, threads)
                     .map_err(|e| e.to_string())?
             {
                 return Err("The schedule has changed.".into());
@@ -1134,6 +1217,24 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             save.offseason(&mut league, &OffConfig::default())
                 .map_err(|e| e.to_string())?;
             (save, league)
+        }
+        ("box", Some(id)) => {
+            let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
+            let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            let mut played = league.games.iter();
+            let game = played
+                .find(|g| g.game_id == id)
+                .ok_or("That game has not been played this season.")?;
+            return Ok(json!({ "id": id, "teams": box_score(&save, game)? }));
+        }
+        ("copy", Some(to)) => {
+            let to = Path::new(to);
+            let (save, _) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            save.copy_to(to).map_err(|e| e.to_string())?;
+            // Read the copy back before anyone relies on it.
+            let (copy, _) = Save::open(to).map_err(|e| e.to_string())?;
+            copy.close().map_err(|e| e.to_string())?;
+            return Ok(json!({}));
         }
         ("replay", Some(id)) => {
             let id = id.parse().map_err(|_| "Invalid game number.")?;
@@ -1365,6 +1466,44 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A finished season: the box score of every day's games, where each club ended, and a copy that
+/// goes its own way.
+#[cfg(test)]
+fn older_days_and_a_copy(file: &Path, view: &Value, finals: &[Value]) {
+    assert!(finals.iter().any(|g| g["day"] != view["day"]));
+    let before = std::fs::read(file).unwrap();
+    for game in finals {
+        let sheet = run("box", file, Some(&game["id"].to_string())).unwrap();
+        assert_eq!(sheet["id"], game["id"]);
+        for (side, runs) in game["runs"].as_array().unwrap().iter().enumerate() {
+            let batters = sheet["teams"][side]["batters"].as_array().unwrap();
+            let scored: u64 = batters.iter().map(|b| b["r"].as_u64().unwrap()).sum();
+            assert_eq!(scored, runs.as_u64().unwrap());
+        }
+    }
+    for wrong in ["1", "x"] {
+        assert!(run("box", file, Some(wrong)).is_err());
+    }
+
+    let (save, league) = Save::open_read_only(file).unwrap();
+    save.close().unwrap();
+    let champion = league.playoffs.as_ref().unwrap().champion.unwrap();
+    let field = league.playoff_field().concat();
+    for team in &league.teams {
+        let told = alerts(&league, team.id).pop().unwrap();
+        assert_eq!(told.contains("won the championship"), team.id == champion);
+        assert_eq!(told.contains("did not reach"), !field.contains(&team.id));
+    }
+
+    let copy = file.with_file_name("a copy.bbl");
+    let target = copy.to_str().unwrap();
+    run("copy", file, Some(target)).unwrap();
+    assert!(run("copy", file, Some(target)).is_err(), "a copy was lost");
+    assert_eq!(&run("open", &copy, None).unwrap(), view);
+    run("season", &copy, Some("2")).unwrap();
+    assert_eq!(std::fs::read(file).unwrap(), before);
+}
+
 /// The Hub starts the next season once, and shows how My club's own players changed.
 #[test]
 fn the_next_season_starts_once_with_a_development_report() {
@@ -1381,9 +1520,22 @@ fn the_next_season_starts_once_with_a_development_report() {
         run("season", &file, Some("2")).is_err(),
         "season 1 is not over"
     );
+    let fixtures = view["schedule"].as_array().unwrap().clone();
+    let mut finals = Vec::new();
     while view["complete"] == false {
         view = run("day", &file, Some(&view["nextDay"].to_string())).unwrap();
+        finals.extend(view["games"].as_array().unwrap().iter().cloned());
+        // The calendar holds every final so far, then the games still to come.
+        let calendar = view["schedule"].as_array().unwrap();
+        assert_eq!(calendar[..finals.len()], finals[..]);
+        for game in &calendar[finals.len()..] {
+            assert!(game["runs"].is_null() && game["day"].as_u64() > view["day"].as_u64());
+            assert!(fixtures.contains(game));
+        }
+        let regular = calendar.iter().filter(|g| g["playoff"] == false).count();
+        assert_eq!(regular, fixtures.len());
     }
+    older_days_and_a_copy(&file, &view, &finals);
     for wrong in ["1", "3", "x"] {
         assert!(run("season", &file, Some(wrong)).is_err());
     }
@@ -2051,6 +2203,35 @@ fn news_transactions_and_history_export_public_scoped_fields() {
         team: 2,
         score: 34,
     });
+
+    // Both of club 0's trades are fresh. Club 3 made none. A week later nobody hears of them.
+    let deadline = league.trade_cfg.deadline(league.schedule.days);
+    let about = |league: &League, club, word: &str| {
+        let list = alerts(league, club);
+        list.iter().filter(|text| text.contains(word)).count()
+    };
+    assert_eq!(
+        [0, 1, 2, 3].map(|c| about(&league, c, "traded")),
+        [2, 1, 1, 0]
+    );
+    let told = &alerts(&league, 1)[0];
+    let (gave, got) = (league.name_of(p1), league.name_of(p0));
+    assert!(
+        told.contains(&format!("traded {gave} to the")) && told.contains(&format!("for {got}."))
+    );
+    let mut later = league.clone();
+    later.schedule.days = 185;
+    later.day = 12;
+    assert!(alerts(&later, 0).is_empty());
+    let last = later.trade_cfg.deadline(185);
+    for (day, shown) in [(last - 8, 0), (last - 7, 1), (last, 1), (last + 1, 0)] {
+        later.day = day;
+        assert_eq!(about(&later, 0, "deadline"), shown, "day {day}");
+    }
+    assert_eq!(
+        about(&league, 0, "deadline"),
+        usize::from(league.day <= deadline)
+    );
 
     let data = view(&league, Some(0));
     let news = data["news"].as_array().unwrap();
