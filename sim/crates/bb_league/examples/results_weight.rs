@@ -1,57 +1,158 @@
 //! How far a player's results differ from what his exact grades promise (stats-engine-spec
 //! §8.2, `EvidenceConfig::model_sd`).
 //!
-//! `cargo run --release -p bb_league --example results_weight -- <league seed> <seasons> <out.csv>`
+//! `cargo run --release -p bb_league --example results_weight -- <league seed> <first copy> <last copy> <out.csv>`
 //!
 //! Plays the same first season of one 30-club league several times, each time with other
 //! game seeds: the same players with the same grades, other luck. What a player does again
 //! in every copy, and his grades do not promise, is the part that results can teach. Writes
 //! one row for each player and copy; `analysis/league/results_weight.py` reads them.
+//! Each copy also prints what the size of that part (`model_sd`) would do to the clubs'
+//! readings and to the asking prices of the winter after it. A copy is about 2,430 games.
 
+use bb_league::money::{MILLION, Market, MoneyConfig};
+use bb_league::role::Role;
 use bb_league::scout::FogConfig;
+use bb_league::scout::PUBLIC;
 use bb_league::season::League;
-use bb_league::statbook::Level;
+use bb_league::statbook::{EvidenceConfig, Level};
 use bb_league::stream::Seeds;
 use bb_league::value::ValueModel;
 use bb_stats::rates;
 use std::io::Write;
 
+/// For each `model_sd`: the public view's weight on a regular's season, what results add to
+/// or take from his Value, and how far asking prices move.
+fn effects(l: &League) {
+    let (lens, money, cfg) = (l.lens(), MoneyConfig::default(), EvidenceConfig::default());
+    let evidence = l.stat_evidence(&cfg);
+    let teams = l.teams.len() as u16;
+    let plain = Market::new(&lens, teams, &ValueModel::first(), &money);
+    for sd in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0] {
+        let rows = evidence.iter().map(|r| (r.player, r.stat_row())).collect();
+        let model = ValueModel::first().with_evidence(rows, sd * sd, cfg.cap);
+        let market = Market::new(&lens, teams, &model, &money);
+        for (name, least) in [
+            ("hitters", 400.0),
+            ("starters", 350.0),
+            ("relievers", 120.0),
+        ] {
+            let regulars: Vec<_> = evidence
+                .iter()
+                .filter(|r| {
+                    let role = l.people[&r.player].player.role;
+                    let group = match role {
+                        Role::SP => "starters",
+                        Role::RP => "relievers",
+                        _ => "hitters",
+                    };
+                    group == name && r.sample >= least
+                })
+                .map(|r| (r.player, lens.view(PUBLIC, r.player)))
+                .collect();
+            let n = regulars.len().max(1) as f64;
+            let mut weights: Vec<f64> = regulars.iter().map(|x| model.stat_weight(&x.1)).collect();
+            weights.sort_by(f64::total_cmp);
+            let adjust: Vec<f64> = regulars.iter().map(|x| model.stat_adjust(&x.1)).collect();
+            let spread = (adjust.iter().map(|a| a * a).sum::<f64>() / n).sqrt();
+            let capped = adjust.iter().filter(|a| a.abs() > cfg.cap - 1e-9).count();
+            let moves: Vec<f64> = regulars
+                .iter()
+                .map(|x| {
+                    (market.ask(x.0, &money) as f64 - plain.ask(x.0, &money) as f64)
+                        / MILLION as f64
+                })
+                .collect();
+            let mean = moves.iter().map(|m| m.abs()).sum::<f64>() / n;
+            let most = moves.iter().fold(0.0f64, |a, m| a.max(m.abs()));
+            let at = |q: f64| 100.0 * weights.get((q * n) as usize).copied().unwrap_or(0.0);
+            println!(
+                "  sd {sd}: {name:9} {:3} regulars, weight {:.1}% to {:.1}% (middle {:.1}%), Value moves {spread:.2} runs (sd), {capped} at the cap, asks move ${mean:.2}M on average, ${most:.2}M at most",
+                regulars.len(),
+                at(0.05),
+                at(0.95),
+                at(0.5)
+            );
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let seed: u64 = args[1].parse().expect("a league seed");
-    let copies: u64 = args[2].parse().expect("the number of seasons");
-    let mut out = std::fs::File::create(&args[3]).expect("the output file");
-    writeln!(out, "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise").unwrap();
+    let first: u64 = args[2].parse().expect("the first copy");
+    let last: u64 = args[3].parse().expect("the last copy");
+    let mut out = std::fs::File::create(&args[4]).expect("the output file");
+    writeln!(
+        out,
+        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise"
+    )
+    .unwrap();
     let start = League::new(seed, 30, 162).expect("a league");
     let model = ValueModel::first();
-    for copy in 0..copies {
+    for copy in first..=last {
         let mut l = start.clone();
         // Other games, no farm games (nothing here reads them).
         l.seeds = Seeds::new(seed * 1_000_003 + copy + 1);
         l.farm.schedule.games.clear();
         while l.play_day(4).expect("a league day") {}
+        effects(&l);
         // The evidence with every grade known exactly.
         l.fog = FogConfig::off();
         let lens = l.lens();
         // His club at the season's end (-1: none): club-mates share a park and a defense.
-        let club_of = |id| l.clubs.iter().position(|c| c.contains(&id)).map_or(-1, |t| t as i64);
-        let book = l.stat_book(l.season, Level::Big).expect("the season's book");
+        let club_of = |id| {
+            l.clubs
+                .iter()
+                .position(|c| c.contains(&id))
+                .map_or(-1, |t| t as i64)
+        };
+        let book = l
+            .stat_book(l.season, Level::Big)
+            .expect("the season's book");
         let c = book.constants();
         for r in l.stat_evidence(&Default::default()) {
             let role = l.people[&r.player].player.role;
-            let value = lens.view(bb_league::scout::PUBLIC, r.player).value(&model);
+            let value = lens.view(PUBLIC, r.player).value(&model);
             let (b, p) = (book.player_bat(r.player), book.player_pit(r.player));
-            let field: f64 = book.player_fld(r.player).iter().map(|(pos, f)| rates::range_runs(f, *pos, &c)).sum();
+            let field: f64 = book
+                .player_fld(r.player)
+                .iter()
+                .map(|(pos, f)| rates::range_runs(f, *pos, &c))
+                .sum();
             // The variance of the runs for each plate appearance or out.
             let noise = r.noise * r.per_value_run * r.per_value_run;
             let runs = if role.is_pitcher() {
-                [0.0, 0.0, 0.0, c.r_out * p.outs as f64 - p.r as f64, rates::fip_runs_saved(&p, &c)]
+                [
+                    0.0,
+                    0.0,
+                    0.0,
+                    c.r_out * p.outs as f64 - p.r as f64,
+                    rates::fip_runs_saved(&p, &c),
+                ]
             } else {
                 [rates::wraa(&b, &c), rates::sb_runs(&b, &c), field, 0.0, 0.0]
             };
-            writeln!(out, "{copy},{},{},{},{value},{},{},{},{},{},{},{noise}", r.player, club_of(r.player), role.code(), r.sample, runs[0], runs[1], runs[2], runs[3], runs[4]).unwrap();
+            writeln!(
+                out,
+                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise}",
+                r.player,
+                club_of(r.player),
+                role.code(),
+                r.sample,
+                runs[0],
+                runs[1],
+                runs[2],
+                runs[3],
+                runs[4]
+            )
+            .unwrap();
         }
         out.flush().unwrap();
-        println!("copy {copy}: {} games, {:.2} runs a team a game", book.games, c.bat.r as f64 / (2 * book.games) as f64);
+        println!(
+            "copy {copy}: {} games, {:.2} runs a team a game",
+            book.games,
+            c.bat.r as f64 / (2 * book.games) as f64
+        );
     }
 }
