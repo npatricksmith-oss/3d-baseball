@@ -71,6 +71,32 @@ def read_history(page, capture, click, screenshot, league):
     print("Read the history of the league and saved it.")
 
 
+def read_news(page, capture, click, screenshot, result):
+    """The day that was played has a front page. A player's name in it opens his card."""
+    content = page.locator("#hub-content")
+    page.locator("#hub-tabs").get_by_text("News", exact=True).click()
+    with capture("past") as opened:
+        click("Read the newspapers")
+    month = opened.value.json()
+    assert month["key"] == "news1-0" and "issue1-1" in [i["open"] for i in month["blocks"][1]["items"]]
+    expect(content.get_by_role("button", name="Latest news", exact=True)).to_have_attribute("aria-pressed", "true")
+    screenshot("news")
+    with capture("past") as opened:
+        content.locator(".past-list a[href='#issue1-1']").click()
+    paper = opened.value.json()["blocks"][0]["paper"]
+    expect(content.locator(".paper h2")).to_have_text(paper["head"])
+    # The scores are those of the day, the watched game with them.
+    best, least = max(result["runs"]), min(result["runs"])
+    assert len(paper["scores"]) == 15 and any(f" {best}, " in s and f" {least}" in s for s in paper["scores"])
+    screenshot("news-front-page")
+    with capture("player"):
+        content.locator(".paper-story a[href^='#card']").first.click()
+    expect(content.locator("[data-player-card]")).to_be_visible()
+    screenshot("news-player")
+    click("Close")
+    print("Read the front page of the day.")
+
+
 def statistics(page, capture, click, screenshot, after):
     """Look at every table of the Stats screen, sort and export one, and open a player's card."""
     content = page.locator("#hub-content")
@@ -664,6 +690,7 @@ def walkthrough(page, session, saves):
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")
     statistics(page, capture, click, screenshot, after)
+    read_news(page, capture, click, screenshot, result)
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():
