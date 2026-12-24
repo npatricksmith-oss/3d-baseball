@@ -41,6 +41,8 @@ use std::{
 mod body;
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
+#[path = "three_league/front.rs"]
+mod front;
 #[path = "three_league/scouting.rs"]
 mod scouting;
 #[path = "three_league/stats.rs"]
@@ -1130,6 +1132,10 @@ impl Practice {
     fn answer(&mut self, line: &str) -> Result<Value, String> {
         let order: Value = serde_json::from_str(line).map_err(|_| "Unreadable order.")?;
         let at = order["at"].as_u64().ok_or("Unreadable order.")? as usize;
+        // The viewer lost an answer and asks how the game stands.
+        if order["do"] == "look" {
+            return Ok(json!({"state": self.state()}));
+        }
         if order["do"] == "next" && at + 1 == self.played {
             return Ok(self.last.clone());
         }
@@ -1241,7 +1247,7 @@ fn practice(
         _ => return Err(USAGE.into()),
     };
     let mut game = league
-        .practice_game(away, home, seed)
+        .practice_game(away, home, seed, true)
         .ok_or("Choose another club in this league.")?;
     game.person_manages(side);
     let park = export::park(&game);
@@ -1285,7 +1291,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1421,6 +1427,16 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
         ("office", Some(card)) => {
             let (mut save, mut league, club) = open_my_club(path)?;
             scouting::order(&mut save, &mut league, club, card)?;
+            (save, league)
+        }
+        ("trade" | "contract" | "choose", Some(card)) => {
+            let (mut save, mut league, club) = open_my_club(path)?;
+            let act = match command {
+                "trade" => front::trade,
+                "contract" => front::sign,
+                _ => front::choose,
+            };
+            act(&mut save, &mut league, club, card)?;
             (save, league)
         }
         ("day" | "watch", Some(target)) => {
@@ -2599,6 +2615,110 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     }
     assert!(walked && hit && signed);
     assert_eq!(std::fs::read(&file).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The viewer asks for a live game one pitch at a time, repeats a request when an answer is lost
+/// and takes pitches back. None of that may change the game: every pitch, the box score after it
+/// and the final log are those of the same game played straight through without graphics.
+#[test]
+fn a_live_game_is_the_same_game_as_one_without_graphics() {
+    let dir = env::temp_dir().join(format!("three-live-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("league.bbl");
+    let mut league = League::new(42, 4, 6).unwrap();
+    // After a day, so that pitchers carry their work into the game.
+    let mut save = Save::create(&file, &league).unwrap();
+    assert!(save.advance_day(&mut league, 2).unwrap());
+    save.close().unwrap();
+    let [club, other] = [league.teams[0].id, league.teams[1].id];
+    run("club", &file, Some(&club.to_string())).unwrap();
+    let check = |seed: &str, place: &str, managed: bool| {
+        let (mut live, opening) = practice(&file, &other.to_string(), place, seed).unwrap();
+        let mut state = opening["before"].clone();
+        let mut plays = vec![opening["recording"]["plays"][0].clone()];
+        let ask = |live: &mut Practice, order: &Value| live.answer(&order.to_string());
+        // The orders that count, with the number of plays before each.
+        let mut orders: Vec<(u64, u32)> = Vec::new();
+        let (mut repeats, mut taken_back) = (0, 0);
+        loop {
+            // The newest pitch is computed, and nobody has seen it.
+            let at = state["at"].as_u64().unwrap();
+            let next = json!({"do": "next", "at": at});
+            let relieve = managed && state["fielding"] == true && state["stays"].is_null();
+            let mut order = if !managed {
+                json!({"do": "auto", "until": "end"})
+            } else if relieve && orders.len() < 3 {
+                let id = state["pen"][0]["id"].as_u64().unwrap();
+                orders.push((at, id as u32));
+                json!({"do": "pitcher", "player": id})
+            } else {
+                json!({"do": "sign", "sign": state["sign"]})
+            };
+            if at % 3 == 0 || order["do"] == "pitcher" {
+                order["at"] = json!(at);
+                order["takeBack"] = json!(true);
+                let answer = ask(&mut live, &order).unwrap();
+                assert_eq!(answer["state"]["at"], at);
+                assert_eq!(ask(&mut live, &order).unwrap(), answer, "a repeat");
+                let look = json!({"do": "look", "at": at + 1});
+                assert_eq!(ask(&mut live, &look).unwrap(), answer, "a lost answer");
+                let again = ask(&mut live, &next).unwrap();
+                *plays.last_mut().unwrap() = again["play"].clone();
+                taken_back += 1;
+            }
+            let shown = json!({"play": plays.last().unwrap(), "state": live.state()});
+            assert_eq!(ask(&mut live, &next).unwrap(), shown, "a repeat");
+            assert!(at == 0 || ask(&mut live, &json!({"do": "next", "at": at - 1})).is_err());
+            repeats += 1;
+            state = shown["state"].clone();
+            if state["over"] == true {
+                break;
+            }
+            let step = ask(&mut live, &json!({"do": "next", "at": at + 1})).unwrap();
+            plays.push(step["play"].clone());
+        }
+        assert!(repeats == plays.len() && taken_back > plays.len() / 4);
+        assert_eq!(orders.len(), if managed { 3 } else { 0 });
+
+        let side = usize::from(place == "home");
+        let clubs = if side == 1 {
+            [other, club]
+        } else {
+            [club, other]
+        };
+        let mut plain = league
+            .practice_game(clubs[0], clubs[1], seed.parse().unwrap(), false)
+            .unwrap();
+        if managed {
+            plain.person_manages(side);
+        }
+        for (at, play) in plays.iter().enumerate() {
+            for (_, player) in orders.iter().filter(|(before, _)| *before == at as u64) {
+                plain.order_pitcher(side, *player).unwrap();
+            }
+            let pitch = &play["pitch"];
+            assert_eq!(pitch["before"], export::inning::snapshot(&plain.st));
+            let fielding = 1 - plain.st.half.batting();
+            assert!(plain.step_action().is_some(), "a pitch too many");
+            assert_eq!(pitch["pitcher"], plain.mound_view(fielding).name);
+            assert_eq!(pitch["after"]["score"], json!(plain.st.score()));
+            let score = bb_stats::box_score(&plain.log_through(u32::MAX)).unwrap();
+            assert_eq!(pitch["box"]["teams"], export::inning::box_teams(&score));
+        }
+        assert!(plain.finished() && plain.step_action().is_none());
+        let (shown, plain) = (live.game.finish(), plain.finish());
+        assert!(plain.viz.is_empty() && !shown.viz.is_empty());
+        assert_eq!(shown.linescore, plain.linescore);
+        assert_eq!(shown.log, plain.log);
+        assert_eq!(shown.digest, plain.digest);
+    };
+    let check = &check;
+    std::thread::scope(|games| {
+        games.spawn(|| check("5", "home", false));
+        games.spawn(|| check("6", "away", false));
+        games.spawn(|| check("7", "home", true));
+    });
     std::fs::remove_dir_all(dir).unwrap();
 }
 

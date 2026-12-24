@@ -46,10 +46,11 @@ use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
+use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
-use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary};
 use crate::schedule::{Schedule, ScheduledGame, Series, game_season, is_farm, is_playoff};
 use crate::season::{ClubRecord, DayError, GameRecord, League, Playoffs, PlayoffSeries, Stats};
+use crate::signing::{SignError, Signing};
 use crate::stream::Seeds;
 use crate::teams::Team;
 use bb_game::spec::PenRole;
@@ -571,6 +572,82 @@ fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveEr
         tx.execute("INSERT INTO gm_state VALUES (?1, ?2, ?3)", params![t as i64, g.personality as u8, g.mode as u8])?;
     }
     Ok(())
+}
+
+/// A club's own winter ([`WinterPlan`]) as keys of the sealed settings, which hold whole
+/// numbers: the finished season, how many steps are chosen, and one key for each player of a
+/// step (step 0 the players it keeps, then the rounds of free agency) with his salary and
+/// seasons.
+fn write_winter(
+    tx: &rusqlite::Transaction,
+    club: TeamId,
+    season: i32,
+    plan: &WinterPlan,
+) -> Result<(), SaveError> {
+    let key = format!("winter_{club}");
+    tx.execute(
+        "DELETE FROM league_config WHERE key GLOB ?1",
+        [format!("{key}_*")],
+    )?;
+    let put = |name: String, value: i64| {
+        tx.execute(
+            "INSERT INTO league_config VALUES (?1, ?2)",
+            params![format!("{key}_{name}"), value],
+        )
+    };
+    put("season".into(), season.into())?;
+    let steps = plan.keep.is_some() as usize + plan.offers.len();
+    put("steps".into(), steps as i64)?;
+    for (id, years) in plan.keep.iter().flatten() {
+        put(format!("0_{id}"), i64::from(*years))?;
+    }
+    for (round, offers) in plan.offers.iter().enumerate() {
+        for (id, (salary, years)) in offers {
+            let terms = i64::from(*salary) << 8 | i64::from(*years);
+            put(format!("{}_{id}", round + 1), terms)?;
+        }
+    }
+    Ok(())
+}
+
+/// The choices of [`write_winter`], if they are for the winter after `season`.
+fn read_winter(
+    conn: &Connection,
+    club: TeamId,
+    season: i32,
+) -> Result<Option<WinterPlan>, SaveError> {
+    let key = format!("winter_{club}_");
+    let mut q = conn.prepare("SELECT key, value FROM league_config WHERE key GLOB ?1")?;
+    let rows = q.query_map([format!("{key}*")], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    let rows: BTreeMap<String, i64> = rows.collect::<Result<_, _>>()?;
+    let get = |name: &str| rows.get(&format!("{key}{name}")).copied();
+    let steps = match (get("season"), get("steps")) {
+        (Some(s), Some(steps)) if s == i64::from(season) && steps > 0 => steps as usize,
+        _ => return Ok(None),
+    };
+    let mut keep = BTreeMap::new();
+    let mut offers = vec![BTreeMap::new(); steps.min(64) - 1];
+    for (name, value) in &rows {
+        let Some((step, id)) = name[key.len()..].split_once('_') else {
+            continue;
+        };
+        let bad = || SaveError::Damaged(format!("winter choice {name}"));
+        let step: usize = step.parse().map_err(|_| bad())?;
+        let id: PlayerId = id.parse().map_err(|_| bad())?;
+        let years = (value & 0xff) as u8;
+        if step == 0 {
+            keep.insert(id, years);
+        } else {
+            let round = offers.get_mut(step - 1).ok_or_else(bad)?;
+            round.insert(id, ((value >> 8) as u32, years));
+        }
+    }
+    Ok(Some(WinterPlan {
+        keep: Some(keep),
+        offers,
+    }))
 }
 
 fn ids_text(ids: &[PlayerId]) -> String {
@@ -1206,7 +1283,18 @@ impl Save {
                         priority.push(config(&format!("{key}_{i}"))? as PlayerId);
                     }
                 }
-                offices.insert(club, crate::offseason::Office { priority, manual_trades: flags & 1 != 0, auto_draft: flags & 2 != 0 });
+                offices.insert(
+                    club,
+                    crate::offseason::Office {
+                        priority,
+                        manual_trades: flags & 1 != 0,
+                        auto_draft: flags & 2 != 0,
+                        ..Default::default()
+                    },
+                );
+            }
+            if let Some(winter) = read_winter(&conn, club, season)? {
+                offices.entry(club).or_default().winter = winter;
             }
         }
         let mut league = League {
@@ -1430,6 +1518,7 @@ impl Save {
         write_books(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
+        tx.execute("DELETE FROM league_config WHERE key GLOB 'winter_*'", [])?;
         write_honors(&tx, league, finished)?;
         write_development(&tx, league, finished)?;
         tx.execute(
@@ -1460,6 +1549,15 @@ impl Save {
         if club as usize >= l.clubs.len() || plan.priority.len() > 15 {
             return Err(SaveError::Damaged("Invalid draft board or club".into()));
         }
+        // The winter so far followed from these orders ([`League::winter`]).
+        let winter = l
+            .offices
+            .get(&club)
+            .map(|o| o.winter.clone())
+            .unwrap_or_default();
+        if winter.keep.is_some() || plan.winter != winter {
+            return Err(SaveError::Damaged("The winter has begun".into()));
+        }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
         let key = format!("office_{club}");
@@ -1479,6 +1577,82 @@ impl Save {
         l.offices.insert(club, plan);
         l.fog = fog;
         Ok(())
+    }
+
+    /// Keep one club's own choices of the coming winter ([`WinterPlan`]), if the rules allow
+    /// all of them and none of the earlier ones changed. Returns the choices that the rules do
+    /// not allow; with any of those nothing is written.
+    pub fn set_winter(
+        &mut self,
+        l: &mut League,
+        club: TeamId,
+        plan: WinterPlan,
+        cfg: &OffConfig,
+    ) -> Result<Vec<PlayerId>, SaveError> {
+        let mut office = l.offices.get(&club).cloned().unwrap_or_default();
+        let old = std::mem::replace(&mut office.winter, plan);
+        let plan = &office.winter;
+        if club as usize >= l.clubs.len()
+            || plan.keep.is_none()
+            || old.keep.is_some() && old.keep != plan.keep
+            || !plan.offers.starts_with(&old.offers)
+            || plan.offers.len() > l.money.fa_rounds as usize
+        {
+            return Err(SaveError::Damaged("Invalid winter choices".into()));
+        }
+        let mut next = l.clone();
+        next.offices.insert(club, office);
+        let (_, rep) = next.winter(club, cfg).map_err(SaveError::Offseason)?;
+        let refused = rep.refused.iter().filter(|(t, _)| *t == club);
+        let refused: Vec<PlayerId> = refused.map(|(_, id)| *id).collect();
+        if !refused.is_empty() {
+            return Ok(refused);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        write_winter(&tx, club, l.season, &next.offices[&club].winter)?;
+        seal(&tx, l.season)?;
+        tx.commit()?;
+        *l = next;
+        Ok(refused)
+    }
+
+    /// Sign a free agent during the season and cut a player in his place, and commit it
+    /// ([`League::sign_free_agent`]). A refused signing writes nothing. An error leaves the
+    /// file and `league` as they were.
+    pub fn sign_free_agent(
+        &mut self,
+        league: &mut League,
+        club: TeamId,
+        id: PlayerId,
+        cut: PlayerId,
+    ) -> Result<Result<Signing, SignError>, SaveError> {
+        let mut next = league.clone();
+        let signing = match next.sign_free_agent(club, id, cut) {
+            Ok(signing) => signing,
+            Err(e) => return Ok(Err(e)),
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        Self::keep_played(&tx, league, club)?;
+        write_rosters(&tx, &next)?;
+        write_books(&tx, &next)?;
+        let what = format!(
+            "season {} day {}: club {club} signed free agent {id} and cut player {cut}",
+            next.season, next.day
+        );
+        tx.execute(
+            "INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)",
+            params![what],
+        )?;
+        seal(&tx, next.season)?;
+        tx.commit()?;
+        *league = next;
+        Ok(Ok(signing))
     }
 
     /// Swap batting slots, field positions (including DH), two pitchers,
@@ -1732,6 +1906,8 @@ impl Save {
         };
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
+        Self::keep_played(&tx, league, offer.a)?;
+        Self::keep_played(&tx, league, offer.b)?;
         write_trades(&tx, &mut next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: clubs {} and {} traded", next.season, next.day, offer.a, offer.b)])?;
         seal(&tx, next.season)?;
@@ -3293,5 +3469,174 @@ mod tests {
             "{f:?}"
         );
         std::fs::remove_file(&path).ok();
+    }
+
+    /// The owner's winter is made in steps, with the file closed and opened between them, and
+    /// starts the season that the last step showed.
+    #[test]
+    fn the_winters_choices_are_saved_and_final() {
+        let cfg = OffConfig::default();
+        let path = temp("winter");
+        let mut league = League::new(23, 2, 1).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        let none = WinterPlan {
+            keep: Some(BTreeMap::new()),
+            offers: vec![],
+        };
+        assert!(save.set_winter(&mut league, 1, none.clone(), &cfg).is_err());
+        while save.advance_day(&mut league, 4).unwrap() {}
+        assert!(
+            save.set_winter(&mut league, 1, WinterPlan::default(), &cfg)
+                .is_err()
+        );
+
+        let awaiting = |l: &League| l.winter(1, &cfg).unwrap().1.awaiting.unwrap();
+        let cheapest =
+            |asks: &[(PlayerId, u32, u8)]| *asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
+        let (kept, _, years) = cheapest(&awaiting(&league).asks);
+        // What the rules refuse is not written.
+        let chain = save.state_digest().unwrap();
+        let wrong = WinterPlan {
+            keep: Some(BTreeMap::from([(kept, years + 1)])),
+            offers: vec![],
+        };
+        assert_eq!(
+            save.set_winter(&mut league, 1, wrong, &cfg).unwrap(),
+            [kept]
+        );
+        assert_eq!(save.state_digest().unwrap(), chain);
+        let mut plan = WinterPlan {
+            keep: Some(BTreeMap::from([(kept, years)])),
+            offers: vec![],
+        };
+        assert!(
+            save.set_winter(&mut league, 1, plan.clone(), &cfg)
+                .unwrap()
+                .is_empty()
+        );
+        save.close().unwrap();
+
+        let (mut save, mut league) = Save::open(&path).unwrap();
+        assert_eq!(league.offices[&1].winter, plan);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        // A step that is over stays as it is, and so does the draft that followed it.
+        assert!(save.set_winter(&mut league, 1, none, &cfg).is_err());
+        let (orders, fog) = (league.offices[&1].clone(), league.fog);
+        assert!(save.set_office(&mut league, 1, orders, fog).is_err());
+        let (wanted, salary, _) = cheapest(&awaiting(&league).asks);
+        plan.offers.push(BTreeMap::from([(wanted, (salary, 1))]));
+        plan.offers
+            .resize(league.money.fa_rounds as usize, BTreeMap::new());
+        assert!(
+            save.set_winter(&mut league, 1, plan.clone(), &cfg)
+                .unwrap()
+                .is_empty()
+        );
+        save.close().unwrap();
+
+        let (mut save, mut league) = Save::open(&path).unwrap();
+        assert_eq!(league.offices[&1].winter, plan);
+        let (shown, rep) = league.winter(1, &cfg).unwrap();
+        assert!(rep.awaiting.is_none());
+        save.offseason(&mut league, &cfg).unwrap();
+        save.close().unwrap();
+        let (save, league) = Save::open(&path).unwrap();
+        assert_eq!(
+            (league.season, &league.clubs, &league.books),
+            (2, &shown.clubs, &shown.books)
+        );
+        assert!(
+            league
+                .offices
+                .get(&1)
+                .is_none_or(|o| o.winter == WinterPlan::default())
+        );
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// A free agent takes the place of the player who is cut. The money follows the rules, the
+    /// manager's orders stay, and the file holds all of it.
+    #[test]
+    fn a_signing_in_the_season_is_saved() {
+        let path = temp("signing");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        let pitcher = |l: &League, id: &PlayerId| l.people[id].player.role.is_pitcher();
+        let least = league.money.min_salary;
+        let ask = |l: &League, id: &PlayerId| l.books.asks.get(id).copied().unwrap_or(least);
+        let id = *league
+            .free_agents
+            .iter()
+            .min_by_key(|id| (ask(&league, id), **id))
+            .unwrap();
+        let salary = ask(&league, &id);
+        let kind = pitcher(&league, &id);
+        // A reserve of the same kind, whose place is on the active roster.
+        let line = league.lineups[0].clone();
+        let busy = [&line.order[..], &line.vs_left, &line.rotation].concat();
+        let cut = *league.active[0]
+            .iter()
+            .find(|x| pitcher(&league, x) == kind && !busy.contains(x))
+            .unwrap();
+        let owed = league.books.contracts[&cut];
+        let (payroll, chain) = (
+            league.books.payroll(0, &league.clubs[0], 1),
+            save.state_digest().unwrap(),
+        );
+        for (id, cut, why) in [
+            (cut, cut, SignError::NotFree),
+            (id, league.clubs[1][0], SignError::NotOnClub),
+        ] {
+            assert_eq!(
+                save.sign_free_agent(&mut league, 0, id, cut).unwrap(),
+                Err(why)
+            );
+        }
+        // Over the cap by one step.
+        let mut poor = league.clone();
+        poor.money.cap = payroll - owed.salary + owed.salary / 2 + salary - 1;
+        assert!(
+            matches!(poor.sign_free_agent(0, id, cut), Err(SignError::Cap { over }) if over > 0)
+        );
+        assert_eq!(save.state_digest().unwrap(), chain);
+
+        let signing = save
+            .sign_free_agent(&mut league, 0, id, cut)
+            .unwrap()
+            .unwrap();
+        assert!(signing.active && signing.salary == salary && signing.dead_money > 0);
+        assert!(league.active[0].contains(&id) && league.clubs[0].len() == 46);
+        assert!(!league.clubs[0].contains(&cut) && league.free_agents.contains(&cut));
+        assert_eq!(league.books.contracts[&id].last(), 1);
+        assert_eq!(
+            league.books.payroll(0, &league.clubs[0], 1),
+            payroll - owed.salary + league.books.dead[&(0, 1)] + salary
+        );
+        assert_eq!(
+            (&league.lineups[0].order, &league.lineups[0].vs_left),
+            (&line.order, &line.vs_left)
+        );
+        save.close().unwrap();
+
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(
+            (&l.clubs, &l.active, &l.books),
+            (&league.clubs, &league.active, &league.books)
+        );
+        assert_eq!(
+            (&l.free_agents, &l.lineups, &l.farm),
+            (&league.free_agents, &league.lineups, &league.farm)
+        );
+        // The club that played the last day can still be put back for its replay.
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        assert!(played.active[0].contains(&cut) && played.lineups[0] == line);
+        while save.advance_day(&mut l, 4).unwrap() {}
+        assert_eq!(
+            save.sign_free_agent(&mut l, 0, cut, id).unwrap(),
+            Err(SignError::SeasonOver)
+        );
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 }

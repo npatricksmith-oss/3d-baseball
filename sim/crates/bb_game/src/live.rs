@@ -3357,11 +3357,23 @@ fn fact_time(f: &Input) -> Option<f64> {
     }
 }
 
+/// The weight of the out at first with nobody out and with one out, against 1 for the force at
+/// second: the square of the chance at which the two are worth the same with a sure out at first
+/// (the value rule squares p). By run expectancy (`run::RUN_EXPECTANCY`, 2021–24, a runner on
+/// first): (first and second − second, one out more) / (first and second − first, one out more)
+/// = (1.51 − 0.71) / (1.51 − 0.54) = 0.825 with nobody out, (0.94 − 0.33) / (0.94 − 0.23) = 0.859
+/// with one. Until 2026-12-24 it was 0.9 [E], which asked for a 95% chance at second
+/// (docs/calibration/2026-12-24-throw-speeds.md §6).
+const FIRST_OUT_W: [f64; 2] = [0.825 * 0.825, 0.859 * 0.859];
+
 fn out_weight_at(goal: u8, outs: u8, force: bool) -> f64 {
-    if outs >= 2 {
-        if force { 1.0 } else { TWO_OUT_TAG_W }
-    } else {
-        [0.9, 1.0, 1.1, 1.3][(goal as usize).saturating_sub(1).min(3)]
+    match (goal, outs) {
+        (_, 2..) if force => 1.0,
+        (_, 2..) => TWO_OUT_TAG_W,
+        (0 | 1, _) => FIRST_OUT_W[outs as usize],
+        (2, _) => 1.0,
+        (3, _) => 1.1,
+        _ => 1.3,
     }
 }
 
@@ -27581,10 +27593,10 @@ mod tests {
 
     /// Gemini A4 review P3-6: the comparison is p² × w (agent-models §5.6), not p × w. Bases
     /// loaded, one out, the first baseman 1 m from his bag with the batter 1.0 s away: the
-    /// carry to first is sure, 1.0² × 0.9 = 0.9. The runners from first and second are 0.1 s
+    /// carry to first is sure, 1.0² × 0.74 = 0.74 (`FIRST_OUT_W`). The runners from first and second are 0.1 s
     /// from their bases (no play). The runner from third is placed so the force at home is
-    /// about 0.8 sure: 0.8² × 1.3 ≈ 0.83 < 0.9, so he takes first. Linear weighing would
-    /// give 0.8 × 1.3 = 1.04 > 0.9 and throw home.
+    /// about 0.68 sure: 0.68² × 1.3 ≈ 0.60 < 0.74, so he takes first. Linear weighing would
+    /// give 0.68 × 1.3 = 0.88 > 0.74 and throw home.
     #[test]
     fn the_holder_weighs_p_squared_times_w() {
         const B1: usize = 2;
@@ -27604,17 +27616,28 @@ mod tests {
             let r = &mut sim.r[k];
             (r.s, r.v, r.goal) = ((r.start + 1) as f64 * BASE_L - 0.82, 8.2, r.start + 1);
         }
-        // Put the runner from third where the force at home has a 0.1 s margin (p ≈ 0.80).
+        // Put the runner from third where the force at home has a 0.056 s margin (p ≈ 0.68).
         (sim.r[3].s, sim.r[3].v, sim.r[3].goal) = (3.0 * BASE_L + 10.0, 8.2, 4);
         for _ in 0..6 {
             let home = *sim.holder_options(B1).iter().find(|o| !o.carry && o.base == 4).expect("a throw home");
-            sim.r[3].s -= 8.2 * (0.101 - (home.runner_at - home.ball_at));
+            sim.r[3].s -= 8.2 * (0.056 - (home.runner_at - home.ball_at));
         }
         let opts = sim.holder_options(B1);
         let home = opts.iter().find(|o| !o.carry && o.base == 4).unwrap();
-        let first = opts.iter().find(|o| o.carry && o.base == 1).expect("a carry to first");
-        assert!((0.75..0.85).contains(&home.p_out) && first.p_out > 0.999, "fixture: home {} first {}", home.p_out, first.p_out);
-        assert!(home.p_out * home.weight > first.p_out * first.weight, "fixture: linear weighing would go home");
+        let first = opts
+            .iter()
+            .find(|o| o.carry && o.base == 1)
+            .expect("a carry to first");
+        assert!(
+            (0.63..0.73).contains(&home.p_out) && first.p_out > 0.999,
+            "fixture: home {} first {}",
+            home.p_out,
+            first.p_out
+        );
+        assert!(
+            home.p_out * home.weight > first.p_out * first.weight,
+            "fixture: linear weighing would go home"
+        );
         sim.holder_act();
         assert_eq!(sim.f[B1].carry_to, Some(1), "he takes the sure out at first: {:?}", sim.ball);
     }
