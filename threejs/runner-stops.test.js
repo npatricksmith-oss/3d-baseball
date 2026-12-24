@@ -7,7 +7,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
-const games = await wholeGames([1, 2, 3, 4, 5, 6])
+const games = await wholeGames([1, 2, 3, 4, 5, 6, 7, 8])
 const all = games.flatMap(({ park, plays }) => plays.map((play) => ({ play, base: park.base })))
 const distance = ([a, b], [c, d]) => Math.hypot(a - c, b - d)
 
