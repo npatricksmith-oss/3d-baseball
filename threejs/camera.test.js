@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
+import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, cornerLimit, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
@@ -1268,6 +1268,101 @@ test('moving cameras turn to the lead runner on a hit to the outfield and show e
     seen[view] = `${hits} hits, ${crossed}/${scored} at the plate, runner ${runner}/${moving}, ball ${ball}/${live}`
   }
   ctx.diagnostic(JSON.stringify(seen))
+})
+
+const inFrame = (view, play, park, timing, events, aspect) => (t, point) => {
+  const shot = shotAt(view, t, timing, events, play)
+  const p = point.clone().project(makeCamera(framing(play, t, shot, aspect, events, { base: park.base, park }), aspect))
+  return p.z < 1 && Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97
+}
+
+test('moving cameras pull back to the batter as an outfielder throws the ball in (#218)', (ctx) => {
+  const seen = {}
+  for (const view of ['broadcast', 'action']) {
+    let throws = 0, frames = 0, batter = 0, ball = 0, close = 0
+    for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) for (const [n, recorded] of plays.entries()) {
+      const play = stagedPlay(recorded, park, plays[n + 1])
+      const { timing, events } = review(play)
+      const [pickup, next] = events
+      const hitter = play.actors.find((a) => a.id === play.batter)
+      if (!timing || !next || pickup.throwAt == null || pickup.caughtInAir || (pickup.actor.id & 127) < 7) continue
+      if (play.actors.some((a) => !a.fielding && a !== hitter)) continue
+      const place = (t) => poseAt(hitter.recorded ?? hitter.track, t).position
+      const inside = inFrame(view, play, park, timing, events, 16 / 9)
+      const lens = (t) => framing(play, t, shotAt(view, t, timing, events, play), 16 / 9, events, { base: park.base, park }).fov
+      if (lens(pickup.at) <= HIGH_FOV.contact) close++
+      throws++
+      for (let t = pickup.throwAt + 0.5; t < next.at; t += 0.1) {
+        if (shotAt(view, t, timing, events, play).mode === 'broadcast-base') break
+        if (place(t - 0.1).distanceTo(place(t + 0.1)) < 0.4) continue
+        frames++
+        if (inside(t, place(t).setZ(1))) batter++
+        if (inside(t, ballAt(play.ball, t))) ball++
+      }
+    }
+    assert.ok(throws > 10 && frames > 50, `need throws from the outfield with the bases empty (${throws}, ${frames} frames)`)
+    // It opens for the throw, not before the outfielder has the ball.
+    if (view === 'broadcast') assert.ok(close / throws > 0.9, `the lens is close at the pickup on ${close} of ${throws}`)
+    assert.ok(batter / frames > 0.95, `${view} shows the batter ${batter}/${frames}`)
+    assert.ok(ball / frames > 0.98, `${view} holds the ball ${ball}/${frames}`)
+    seen[view] = `${throws} throws, batter ${batter}/${frames}, ball ${ball}/${frames}`
+  }
+  ctx.diagnostic(JSON.stringify(seen))
+})
+
+test('Broadcast on an upright phone turns far enough for a fly to the corner (#218)', (ctx) => {
+  assert.equal(cornerLimit(16 / 9), PAN_LIMIT)
+  assert.equal(cornerLimit(2.2), PAN_LIMIT)
+  assert.ok(cornerLimit(0.6) > PAN_LIMIT && cornerLimit(0.46) < (30 * Math.PI) / 180)
+  let corners = 0, frames = 0, ball = 0
+  for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) for (const play of plays) {
+    const { timing, events } = review(play)
+    const first = events[0]
+    if (!timing || !first || (first.actor.id & 127) < 7) continue
+    if (Math.abs(Math.atan2(first.point.x, first.point.y)) < 0.5) continue
+    corners++
+    const inside = inFrame('broadcast', play, park, timing, events, 0.6)
+    for (let t = first.at - 1; t <= first.at; t += 0.1) {
+      frames++
+      if (inside(t, ballAt(play.ball, t))) ball++
+    }
+  }
+  assert.ok(corners > 10, `need balls hit toward the corners (${corners})`)
+  assert.ok(ball / frames > 0.9, `ball in the picture ${ball}/${frames}`)
+  ctx.diagnostic(`${corners} balls toward the corners, ball in the picture ${ball}/${frames}`)
+})
+
+// The game has few of these, so take ordinary throws and let the ball go on past everyone.
+test('moving cameras follow a throw that gets away, past first base or behind the catcher (#218)', (ctx) => {
+  let past = 0
+  for (const { plays, park } of sample) for (const recorded of plays) {
+    const timing = review(recorded).timing
+    const thrower = recorded.catches?.[0]
+    if (!timing || thrower?.throwAt == null || thrower.caughtInAir || past >= 40) continue
+    const from = ballAt(recorded.ball, thrower.throwAt).toArray()
+    for (const to of [[24, 6], [19, -6], [2, -14]]) {
+      const end = [...to, 0.04]
+      const speed = end.map((x, k) => (x - from[k]) / 1.6)
+      const play = {
+        ...recorded, catches: [thrower], pivotSlide: null, homeDecisions: [],
+        ball: [...recorded.ball.filter(([t]) => t < thrower.throwAt), [thrower.throwAt, from, speed],
+          [thrower.throwAt + 3, end, [0, 0, 0]], [thrower.throwAt + 5, end, [0, 0, 0]]],
+        duration: thrower.throwAt + 5,
+      }
+      const { events } = review(play)
+      assert.ok(events.length === 1 && events[0].throwAt != null)
+      past++
+      // A narrow window keeps the lead runner before the ball on a throw from the outfield.
+      const shapes = (events[0].actor.id & 127) < 7 ? [16 / 9, 0.6] : [16 / 9]
+      for (const view of ['broadcast', 'action']) for (const aspect of shapes) {
+        const inside = inFrame(view, play, park, timing, events, aspect)
+        for (let t = thrower.throwAt; t <= play.duration; t += 0.2)
+          assert.ok(inside(t, ballAt(play.ball, t)), `${view} ${aspect.toFixed(2)} lost the ball to ${to} ${(t - thrower.throwAt).toFixed(1)} s after the throw`)
+      }
+    }
+  }
+  assert.ok(past > 10, 'need throws')
+  ctx.diagnostic(`${past} throws past everyone`)
 })
 
 // Pan and tilt rates (deg/s) of consecutive 60 Hz frames in one unbroken shot.
