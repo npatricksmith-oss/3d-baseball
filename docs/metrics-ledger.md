@@ -397,6 +397,17 @@ The lead off second is 0.25 m shorter, and runners off first and second push off
 | Steal attempts/game | 1.63 → 1.62 | 1.54 → 1.52 |
 | Throws over (300 games) | 43 → 43 | 41 → 42 |
 
+With the slower turn at the bases (PR #668) in both versions, 300 games per set, no rules warnings:
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.21 → 3.33 | 3.26 → 3.26 |
+| K% | 19.4 → 19.5 | 19.2 → 19.2 |
+| BB% | 11.5 → 11.5 | 12.0 → 12.0 |
+| HR/PA % | 2.29 → 2.39 | 2.39 → 2.38 |
+| Reached on BIP % | 26.2 → 26.0 | 25.6 → 25.4 |
+| Steal attempts/game | 1.60 → 1.60 | 1.54 → 1.47 |
+
 No clear change in scoring.
 
 ### 2026-12-23 (runners freeze on a liner, the first baseman plays back, #490, PR #650)

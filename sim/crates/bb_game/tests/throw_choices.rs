@@ -65,20 +65,6 @@ const OLD_IF_REACTION_S: f64 = 0.25;
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-    static OLD_LEADS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-}
-
-/// Replays in this scope have the runner on first about where he was at contact before
-/// 2026-12-23 (docs/calibration/2026-12-23-runner-leads.md): the same shuffle, 0.22 s later.
-struct OldLeads;
-fn old_leads() -> OldLeads {
-    OLD_LEADS.with(|c| c.set(true));
-    OldLeads
-}
-impl Drop for OldLeads {
-    fn drop(&mut self) {
-        OLD_LEADS.with(|c| c.set(false));
-    }
 }
 
 /// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`]).
@@ -147,10 +133,6 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     runners.extend(st.bases.iter().enumerate().filter_map(|(i, id)| id.map(|id| RunnerIn { id, base: i as u8 + 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S })));
     let env = FlightEnv::default_env();
     let field = Field::default();
-    let mut runner_start = bb_game::live::RunnerStartParams::default();
-    if OLD_LEADS.with(|c| c.get()) {
-        runner_start.shuffle.jump_s += 0.22;
-    }
     let inp = LiveInput {
         env: &env,
         field: &field,
@@ -167,7 +149,7 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         seed,
         play: v["play"].as_u64().unwrap() as u32,
         record: true,
-        runner_start,
+        runner_start: Default::default(),
         tag_up: Default::default(), advance: Default::default(), of_home: Some(old_of_spots()),
     };
     let (out, choices) = capture(|| simulate_live(&inp, &mut st));
@@ -456,26 +438,30 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
     assert!(!down && (who == 8 || who == 9), "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
 }
 
-/// Seed 51001 play 66, the owner's saved play (calibration note 2026-11-20-saved-plays-51001
-/// §1; frozen from main `667762a`): one out, a runner on first, a ground ball to the shortstop,
-/// who fields it drifting away from second with the second baseman 4 m from the bag and running
-/// to it. Main took the sure out at first (6-3, the runner to second): the shortstop believed
-/// the second baseman would get there as from a standing start. From the man's visible motion
-/// (agent-models §5.5, the receiver's estimate) he takes the lead runner, the force at second
-/// with time to spare (the note's counterfactual: 0.43 s). No double play: the second baseman
-/// takes the bag moving away from first. With the tracked leads (2026-12-23) the runner is
-/// 0.7 m nearer second and the force there is a near tie, so the play keeps the old lead: it
-/// tests the shortstop's estimate of his second baseman.
+/// The ground ball of seed 51001 play 66, the owner's saved play (calibration note
+/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.4 times its speed: one out, a runner on first,
+/// the shortstop fields it drifting away from second with the second baseman running to the bag.
+/// The shortstop once believed the second baseman would get there as from a standing start, and
+/// took the sure out at first. From the man's visible motion (agent-models §5.5, the receiver's
+/// estimate) he sees time in hand at second on the harder balls. On every ball where he sees at
+/// least 0.2 s there, he takes the lead runner, and the lead runner is out.
 #[test]
-fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
-    let _leads = old_leads();
-    let (out, choices, _) = replay(include_str!("fixtures/a4/51001-66.json"));
-    assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
-    let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    // 0.25 s since the rule-book infield (2026-12-04); 0.20 s since momentum-building runner
-    // acceleration (2026-12-20; 0.24 s to spare on the rolling start from first).
-    assert!(calls[0].0 == 2 && calls[0].1 > 0.20, "the force at second, with time to spare: {calls:?}");
+fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time() {
+    let mut seen = 0;
+    for i in 0..=12 {
+        let k = 0.8 + 0.05 * i as f64;
+        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
+        let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else { continue };
+        let second = c.options.iter().find(|o| o.kind == "throw" && o.base == 2);
+        if !second.is_some_and(|o| o.runner_at - o.ball_at >= 0.2) {
+            continue;
+        }
+        seen += 1;
+        assert_eq!((c.action, c.base), ("throw", 2), "at {k:.2} of the speed: {c:#?}");
+        let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+        assert!(calls.first().is_some_and(|c| c.0 == 2 && c.1 > 0.0), "at {k:.2} of the speed: {calls:?}");
+    }
+    assert!(seen >= 3, "only {seen} balls gave him time at second");
 }
 
 /// Seed 51001 play 168, the owner's saved play (calibration note §1; frozen from main

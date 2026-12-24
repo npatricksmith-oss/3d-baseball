@@ -1,8 +1,8 @@
 # Runners' leads from tracking data (2026-12-23, #122, PR #695)
 
 **In short.** Runners off first and second now take the leads that major-league runners take, and
-they move as far as those runners do before the pitcher lets go. All three common extra bases come
-closer to the major leagues. Runs do not change.
+they move as far as those runners do before the pitcher lets go. Runners take the extra base on a
+single about 1 point more often, which is inside the noise. Runs do not change.
 
 ## What was wrong
 
@@ -37,7 +37,16 @@ The major-league figures hardly change from year to year (first 10.19-10.37 ft, 
 
 ## Results
 
-`runner_rates -- 600 0`, 600 games, main `2f198d4` against this change:
+`runner_rates -- 600 0`, 600 games. First, both versions with the slower turn at the bases (PR #668),
+which is what main now plays:
+
+| Extra base | MLB 2024 | Before | After |
+|---|---|---|---|
+| First to third on a single | 31.7% | 25.1% of 1,688 | 25.7% of 1,675 |
+| Second to home on a single | 61.7% | 56.7% of 1,029 | 58.1% of 1,018 |
+| First to home on a double | 38.1% | 31.5% of 511 | 31.4% of 506 |
+
+The same comparison on main `2f198d4`, without #668:
 
 | Extra base | MLB 2024 | Before | After |
 |---|---|---|---|
@@ -45,8 +54,10 @@ The major-league figures hardly change from year to year (first 10.19-10.37 ft, 
 | Second to home on a single | 61.7% | 58.8% of 1,029 | 61.1% of 1,029 |
 | First to home on a double | 38.1% | 34.1% of 460 | 38.3% of 441 |
 
-Each step alone is inside the noise (about 1.5, 2 and 3 points). All three go the right way. With 0-1
-out, second to home is 48% (before 45%, MLB 49%).
+Each step is inside the noise (about 1.5, 2 and 3 points). The turn at the bases (#668) takes away
+more extra bases than the leads give back, so the gap to the major leagues is still open.
+
+The tables below are from the comparison without #668.
 
 Runners doubled off on liners below 25 degrees that an infielder catches, 0-1 out, not more than 8 m
 off at contact (`doubled_off_probe`, sets 7 and 8, 800 games):
