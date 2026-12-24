@@ -151,6 +151,20 @@ def infield(rows):
     print(f"\nFirst baseman to second, 20-32 m (share of his hardest 1%): {line(s)}")
 
 
+def double_plays(rows):
+    print("\nDouble plays on grounders: the feed to second, then the throw to first on the pivot, share and mph")
+    dp = [r for r in rows if r["ground"] and r["event"] == "Grounded Into DP"]
+    for base, who in (("2", (3, 4, 5, 6)), ("1", (4, 6))):
+        for p in who:
+            s = [r for r in dp if r["pos"] == p and (p, base) in r["assists"]]
+            print(f"  {POS[p]} to {base}: {line([r['share'] for r in s])}  ({statistics.mean(r['mph'] for r in s):.1f} mph, under 45: {sum(r['mph'] < 45 for r in s) / len(s):.0%})")
+    print("\nThrows of 45 mph and up on grounders fielded 35-45 m from first: infield singles against outs")
+    for p in (5, 6):
+        for event in ("Single", "Groundout"):
+            s = [r["share"] for r in rows if r["pos"] == p and r["ground"] and r["event"] == event and r["mph"] >= 45 and 35 <= math.dist(r["at"], BASES[1]) < 45]
+            print(f"  {POS[p]} {event}: {line(s)}")
+
+
 def situation(event, moved):
     if event in ("Single", "Double"):
         return event.lower() + (", bases empty" if not moved else ", R2 on" if "2B" in moved else ", R1 on" if "1B" in moved else ", R3 on")
@@ -207,6 +221,7 @@ def main():
     plays, top = tracked(a.cache, leaderboard(a.cache))
     rows = play_rows(a.cache, plays, top, a.games)
     infield(rows)
+    double_plays(rows)
     outfield(rows)
     if a.sim:
         sim(a.sim)

@@ -93,4 +93,26 @@ An opportunity is a plate appearance with a runner on first and fewer than two o
 
 ## 7. Games
 
-GAMES
+**Throw speeds**, 200 games from seed 1000 (`examples/throw_speeds.rs`, printed by `throw_speeds.py --sim`), after the change. Infielders' throws for an out on grounders: 64 mph from second basemen to first, 74.5 from third basemen, 74.4 from shortstops; feeds to second 38, 62 and 46 mph (MLB on double plays: 43, 66, 42). Outfielders' throws at 80 mph and more a team-game:
+
+| | LF | CF | RF |
+| --- | --- | --- | --- |
+| Before | 1.57 | 1.77 | 2.17 |
+| After | 0.28 | 0.47 | 0.59 |
+| MLB 2024 | 0.43 | 0.51 | 0.51 |
+
+By situation (share of Statcast's figure, after, MLB in brackets): caught with the bases empty .66 (nobody moved: .66), single with the bases empty .74 (.69), runner on first .81 (.75), runner on second .81 (.85); double with the bases empty .79 (.86), runner on first .88 (.88), runner on second .84 (.88).
+
+**Full games**, 300 per set (all rows in the [ledger](../metrics-ledger.md)): runs per team-game 3.70 → 3.92 [3.81 → 3.94], hits on grounders .248 → .263 [.248 → .256] (MLB .242). Fewer of the batters who reach do so on a fielder's choice. On MLB's own mix of ground balls (50,298 of 2024, 130 games of the game's each side) the hit rate does not move, .226 → .225; the rest of the gap is where our batters hit them.
+
+**Runners**, 300 games (`extra_base_rates`, seeds 0–149 and 1000–1149):
+
+| | Before | After | MLB |
+| --- | --- | --- | --- |
+| First to third on a single | 28.7% | 29.9% | 31.7% |
+| Second to home on a single | 57.5% | 59.7% | 61.7% |
+| First to home on a double | 39.9% | 43.0% | 38–39% |
+| Doubles a team-game | 1.61 | 1.71 | 1.60 |
+| Triples a team-game | 0.02 | 0.06 | 0.15 |
+
+An advance of 1–2 points is inside the noise of 300 games; the triples (10 → 38) are not.
