@@ -1,4 +1,4 @@
-import { exportReplay, savedPlays } from './replay-fixtures.js'
+import { exportReplay, savedPlays, wholeGame } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
@@ -189,7 +189,12 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
 
 test('the home run trot plants on second without a sudden drop off the edge', (ctx) => {
   let checked = 0
-  for (const { play, timing, park } of recordedPlays()) {
+  // The short samples can hold a single trot. Whole games have more.
+  const whole = [2, 6].flatMap((seed) => {
+    const { plays, park } = wholeGame(seed)
+    return plays.filter((p) => p.pitch?.call === 'InPlay' && /home run/i.test(p.summary)).map((p) => analyze(p, park))
+  })
+  for (const { play, timing, park } of [...recordedPlays(), ...whole]) {
     if (!/home run/i.test(play.summary)) continue
     const runner = play.actors.find((a) => a.id === play.batter)
     const y = park.base * Math.SQRT2
@@ -207,8 +212,7 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         fitToBase(leg, park.base)
         const { ankle } = leg
         const prev = previous[i]
-        // A swinging foot lifts at up to 7 mm a millisecond. A drop off the edge is 90 mm.
-        if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.008)
+        if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
         if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && ankle.z === 0.182 && prev?.equals(ankle)) {
           hold[i]++
           longest = Math.max(longest, hold[i])
