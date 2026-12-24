@@ -173,6 +173,47 @@ def simulator(root, args):
             "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--", *args]
 
 
+def copy_league(saves, folder, filename, to, root, env, jobs):
+    """Write the last saved day of a league to a new file. The new name appears only when the copy is whole."""
+    if revision(folder, to) is not None:
+        raise LeagueError("A league with that name already exists. Choose a different name.")
+    part = ".copy.part"  # The list never shows this name. An interrupted copy leaves it behind.
+
+    def clear():
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            try:
+                os.unlink(part + suffix, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+
+    clear()
+    try:
+        execute(root, env, ["copy", str(saves / filename), str(saves / part)], jobs)
+        os.rename(part, to, src_dir_fd=folder, dst_dir_fd=folder)
+    finally:
+        clear()
+
+
+def list_leagues(folder):
+    names = []
+    for filename in os.listdir(folder):
+        name = filename[:-4]
+        if not filename.endswith(".bbl") or not NAME.fullmatch(name) or name != name.strip():
+            continue
+        try:
+            if revision(folder, filename):
+                names.append(name)
+        except LeagueError:
+            continue
+    return {"saves": sorted(names, key=str.casefold)}
+
+
+def check_name(name):
+    if not isinstance(name, str) or not NAME.fullmatch(name) or name != name.strip():
+        raise LeagueError("Use 1–40 letters, numbers, spaces, underscores or dashes. Start with a letter or number.")
+    return name
+
+
 def execute(root, env, args, jobs):
     result = jobs.run(simulator(root, args), root, env)
     if args[0] == "replay":
@@ -218,7 +259,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "season", "club", "lineup", "watch", "replay", "practice"):
+            "list", "create", "open", "day", "season", "club", "lineup", "watch", "replay", "box", "copy", "practice"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -229,20 +270,8 @@ def request(saves, root, env, data, jobs):
         except BlockingIOError:
             raise LeagueError("Another window is saving a league. Try again shortly.") from None
         if action == "list":
-            names = []
-            for filename in os.listdir(folder):
-                name = filename[:-4]
-                if not filename.endswith(".bbl") or not NAME.fullmatch(name) or name != name.strip():
-                    continue
-                try:
-                    if revision(folder, filename):
-                        names.append(name)
-                except LeagueError:
-                    continue
-            return {"saves": sorted(names, key=str.casefold)}
-        name = data.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name) or name != name.strip():
-            raise LeagueError("Use 1–40 letters, numbers, spaces, underscores or dashes. Start with a letter or number.")
+            return list_leagues(folder)
+        name = check_name(data.get("name"))
         filename = name + ".bbl"
         stamp = revision(folder, filename)
         args = [action, str(saves / filename)]
@@ -255,6 +284,9 @@ def request(saves, root, env, data, jobs):
             args.append(seed)
         elif stamp is None:
             raise LeagueError("This league is no longer available.")
+        elif action == "copy":
+            copy_league(saves, folder, filename, check_name(data.get("to")) + ".bbl", root, env, jobs)
+            return list_leagues(folder)
         elif action != "open":
             if data.get("revision") != stamp:
                 raise LeagueError("This league has changed. Open it again before saving.")
@@ -292,10 +324,10 @@ def request(saves, root, env, data, jobs):
             else:
                 game = data.get("game")
                 if type(game) is not int or not 0 < game < 2**32:
-                    raise LeagueError("Choose a scheduled game for My club.")
+                    raise LeagueError("Choose a game on the schedule.")
                 args.append(str(game))
         view = execute(root, env, args, jobs)
-        if action == "replay":
+        if action in ("replay", "box"):
             return view
         return {**view, "name": name, "revision": revision(folder, filename)}
 

@@ -41,6 +41,12 @@ class LeagueEndpoint(unittest.TestCase):
             view["day"] += 1
         if action == "replay":
             return json.dumps({"game": int(extra[0]), "plays": []}).encode()
+        if action == "box":
+            return {"id": int(extra[0]), "teams": []}
+        if action == "copy":
+            Path(extra[0]).write_text(file.read_text())
+            Path(extra[0] + "-wal").touch()
+            return {}
         if action == "club":
             view["myClub"] = int(extra[0])
         if action != "open":
@@ -160,6 +166,28 @@ for line in sys.stdin:
             ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path, "1"],
         ])
 
+    def test_a_copy_gets_its_own_name_and_never_replaces_a_league(self):
+        view = self.post(dict(action="create", name="First", seed="1"))
+        self.post(dict(action="create", name="Other", seed="2"))
+        copy = dict(action="copy", name="First", to="First copy")
+        self.saves.joinpath(".copy.part").write_text("left by a stopped copy")
+        self.assertEqual(self.post(copy), {"saves": ["First", "First copy", "Other"]})
+        self.assertEqual(sorted(p.name for p in self.saves.iterdir()), ["First copy.bbl", "First.bbl", "Other.bbl"])
+        self.assertEqual(self.post(dict(action="open", name="First")), view)
+        calls = self.execute.call_count
+        for bad in (dict(copy), dict(copy, to="Other"), dict(copy, to="First"), dict(copy, name="Missing", to="New"),
+                    dict(copy, to="../New"), dict(copy, to=" New"), dict(copy, to=None), dict(copy, to="")):
+            self.post(bad, 409)
+        self.assertEqual(self.execute.call_count, calls)
+        # A copy that fails leaves nothing behind, and the name stays free.
+        def fail(root, env, args, jobs):
+            Path(args[2]).write_text("half")
+            raise league.LeagueError("Stopped.")
+        with patch.object(league, "execute", side_effect=fail):
+            self.post(dict(copy, to="Second"), 409)
+        self.assertEqual(len(list(self.saves.iterdir())), 3)
+        self.assertIn("Second", self.post(dict(copy, to="Second"))["saves"])
+
     def test_the_next_season_needs_the_current_save(self):
         view = self.post(dict(action="create", name="Winter", seed="1"))
         start = dict(action="season", name="Winter", season=2, revision=view["revision"])
@@ -190,7 +218,7 @@ for line in sys.stdin:
         name = "Home"
         view = self.post(dict(action="create", name=name, seed="1"))
         start = dict(name=name, revision=view["revision"])
-        for action, key, limit in (("watch", "game", 2**32), ("replay", "game", 2**32), ("day", "day", 2**16), ("season", "season", 2**16)):
+        for action, key, limit in (("watch", "game", 2**32), ("replay", "game", 2**32), ("box", "game", 2**32), ("day", "day", 2**16), ("season", "season", 2**16)):
             for bad in (None, 0, -1, "1", True, 1.5, limit):
                 self.post(dict(start, action=action, **{key: bad}), 409)
         self.execute.assert_called_once()
@@ -201,9 +229,10 @@ for line in sys.stdin:
         replay = dict(watch, action="replay", revision=final["revision"])
         self.assertEqual(self.post(replay)["game"], watch["game"])
         self.assertEqual(self.post(replay), self.post(replay))
+        self.assertEqual(self.post(dict(replay, action="box")), {"id": watch["game"], "teams": []})
         self.assertEqual(self.post(dict(action="open", name=name)), final)
         commands = [call.args[2] for call in self.execute.call_args_list]
-        self.assertEqual([c[0] for c in commands], ["create", "watch", "replay", "replay", "replay", "open"])
+        self.assertEqual([c[0] for c in commands], ["create", "watch", "replay", "replay", "replay", "box", "open"])
         for command in commands[1:-1]:
             self.assertEqual(command[2:], [str(watch["game"])])
 

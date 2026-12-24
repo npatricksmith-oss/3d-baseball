@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #719 · The League Hub can play a week or the rest of the season at once, and has a full calendar, box scores of older games, alerts and a copy button.
 - 2026-12-23 · #703 · Exhibition players now have their own abilities and body types, and a Ratings button (or R) shows or hides their ratings during the game.
 - 2026-12-23 · #739 · A runner who turns beside a base lifts his shoe over the bag.
 - 2026-12-23 · #729 · Runners keep their feet closer together in the last step of their lead.

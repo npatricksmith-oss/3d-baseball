@@ -42,6 +42,56 @@ export function clubGame(games, club) {
   return games.find((g) => g.away === club || g.home === club)
 }
 
+// League day 1 is April 1, and the days run on without a gap (the simulator's month splits agree).
+export function leagueDate(day) {
+  const date = new Date(Date.UTC(2001, 3, day))
+  return {
+    month: date.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }),
+    date: date.getUTCDate(),
+  }
+}
+
+// One club's season by month: every day, with the club's game on it or null.
+export function clubCalendar(view, club) {
+  const games = new Map()
+  for (const g of [...view.schedule, ...view.nextGames])
+    if (g.away === club || g.home === club) games.set(g.day, g)
+  const last = Math.max(0, ...view.schedule.map((g) => g.day), ...view.nextGames.map((g) => g.day))
+  const months = []
+  for (let day = 1; day <= last; day++) {
+    const { month, date } = leagueDate(day)
+    if (months.at(-1)?.month !== month) months.push({ month, days: [] })
+    months.at(-1).days.push({ day, date, game: games.get(day) ?? null })
+  }
+  return months
+}
+
+// A game as one club sees it: who and where, and the score with its own runs first.
+export function clubLine(game, club, code) {
+  const home = game.home === club
+  const against = (home ? 'vs ' : 'at ') + code(home ? game.away : game.home)
+  if (!game.runs) return { against, score: '' }
+  const [own, other] = home ? game.runs.toReversed() : game.runs
+  return { against, score: (own > other ? 'W ' : 'L ') + own + '–' + other }
+}
+
+// Playing ahead goes one saved day at a time, until a day number, the 'playoffs' or the end of
+// the 'season'.
+export function aheadDone(view, until) {
+  if (view.complete) return true
+  if (until === 'playoffs') return view.nextGames.some((g) => g.playoff)
+  return until !== 'season' && view.nextDay > until
+}
+
+// How long the rest of the regular season's games will take, going by the ones played so far.
+export function timeLeft(view, until, played, elapsed) {
+  const left = view.schedule.filter((g) => !g.runs && !(g.day > until)).length
+  if (!left || !played) return ''
+  const minutes = Math.max(1, Math.round(left * elapsed / played / 60000))
+  if (minutes >= 90) return 'about ' + Math.round(minutes / 60) + ' hours left'
+  return 'about ' + minutes + (minutes > 1 ? ' minutes left' : ' minute left')
+}
+
 export function matchesResult(recording, game) {
   const score = recording.plays?.at(-1)?.pitch?.after?.score
   return game && recording.game === game.id && recording.day === game.day &&
@@ -180,7 +230,7 @@ function table(labels, rows, leftCols = [0]) {
     if (mine) row.className = 'mine'
     values.forEach((value, index) => {
       const cell = row.insertCell()
-      cell.textContent = value
+      cell.append(value ?? '')
       if (left.has(index)) cell.className = 'left'
     })
   }
@@ -608,6 +658,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let tableSorts = new Map()
   let openPlayer = null
   let draft = null
+  let screen = 'Leagues'
+  let sheet = null // An older box score, opened from the calendar.
+  let ahead = null // Set while the league plays several days.
+  let calendar = {} // The club, month and day picked in the calendar.
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -659,6 +713,77 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return { name: view.name, revision: view.revision }
   }
 
+  function accept(next) {
+    const previous = view
+    view = next
+    draft = sheet = null
+    if (previous?.name !== view.name) {
+      newsFilter = { scope: 'all', league: null, division: null, clubId: null }
+      tableSorts = new Map()
+      openPlayer = null
+    }
+    if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
+    else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
+    teams = new Map(view.clubs.map((team) => [team.id, team]))
+    club = teams.get(view.myClub)
+  }
+
+  // A lost response may still mean a successful commit. Offer a read
+  // of the saved day so the player can recover without a second write.
+  function failed(error, name) {
+    status.textContent = error.message + ' '
+    if (name) status.append(button('Reopen league', () => load('open', { name })))
+    else status.append(button('Retry', () => load('list', {}, 'Leagues')))
+  }
+
+  // Play and save one day after another. Stopping, closing the page or an error keeps every
+  // day that was saved. The other screens can be read in the meantime.
+  async function playAhead(until) {
+    if (pending) return
+    const goal = until === 'season' ? 'the rest of the season' : until === 'playoffs'
+      ? 'every day up to the playoffs' : 'every day through day ' + until
+    if (!confirm('Play ' + goal + ' for the whole league and save each day? You can stop after any day.' +
+      (typeof until === 'number' ? '' : ' This can take hours.'))) return
+    pending = true
+    const run = ahead = { stop: false }
+    const before = club && [club.w, club.l]
+    const start = performance.now()
+    let played = 0
+    try {
+      while (!run.stop && !aheadDone(view, until)) {
+        const focused = tabs.contains(document.activeElement)
+        const scroll = content.scrollTop
+        show(screen === 'Box score' && !view.box ? 'Hub' : screen)
+        content.scrollTop = scroll
+        if (focused) tabs.querySelector('[aria-current]')?.focus()
+        const time = timeLeft(view, until, played, performance.now() - start)
+        status.textContent = 'Playing day ' + view.nextDay + (typeof until === 'number' ? ' (through day ' + until + ')' : '') +
+          (time ? ' · ' + time : '') + '. Each day is saved. '
+        const stop = button('Stop after this day', () => {
+          run.stop = true
+          status.textContent = 'Stopping after day ' + view.nextDay + '…'
+        })
+        status.append(stop)
+        const next = await request('day', { ...saved(), day: view.nextDay })
+        played += next.games.length
+        accept(next)
+      }
+      ahead = null
+      calendar = { club: calendar.club }
+      show('Hub')
+      const [w, l] = club ? [club.w - before[0], club.l - before[1]] : [0, 0]
+      status.textContent = 'Saved through day ' + view.day + '.' +
+        (w + l ? ' ' + club.name + ' went ' + w + '–' + l + '.' : '')
+    } catch (error) {
+      ahead = null
+      show('Hub')
+      failed(error, view.name)
+    } finally {
+      pending = false
+      content.inert = false
+    }
+  }
+
   async function load(action, fields, next = 'Hub', game = fields.game) {
     if (pending) return
     pending = true
@@ -667,25 +792,21 @@ export function leagueMenu(pause, watch, backToExhibition) {
     status.textContent = action === 'lineup' ? 'Saving your lineups…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
+      : action === 'box' ? 'Opening the box score…'
+      : action === 'copy' ? 'Copying the league…'
       : 'Opening league… The first build can take a few minutes.'
     try {
-      if (action === 'list') {
-        saves = (await request(action)).saves
+      if (action === 'list' || action === 'copy') {
+        saves = (await request(action, fields)).saves
+      } else if (action === 'box') {
+        const { teams: box } = await request(action, fields)
+        sheet = { game: view.schedule.find((g) => g.id === fields.game), box }
       } else if (action !== 'replay') {
-        const previousName = view?.name
-        view = await request(action, fields)
-        draft = null
-        if (!previousName || previousName !== view.name) {
-          newsFilter = { scope: 'all', league: null, division: null, clubId: null }
-          tableSorts = new Map()
-          openPlayer = null
-        }
-        teams = new Map(view.clubs.map((team) => [team.id, team]))
-        club = teams.get(view.myClub)
+        accept(await request(action, fields))
       }
       if (dialog.open && view) history.replaceState({ league: { name: view.name } }, '')
       const result = view && clubGame(view.games, view.myClub)
-      if (dialog.open && game && result?.id === game) {
+      if (dialog.open && action !== 'box' && game && result?.id === game) {
         status.textContent = 'Day saved. Preparing the full game in 3D…'
         const recording = await request('replay', { ...saved(), game })
         if (!matchesResult(recording, result)) throw new Error('Replay does not match the saved game.')
@@ -699,13 +820,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
         }
       }
       show(next)
+      if (action === 'copy') status.textContent = 'Saved a copy as ' + fields.to + '.'
     } catch (error) {
-      if (view) show(draft ? 'Lineups' : 'Hub')
-      status.textContent = error.message + ' '
-      // A lost response may still mean a successful commit. Offer a read
-      // of the saved day so the player can recover without a second write.
-      if (fields.name) status.append(button('Reopen league', () => load('open', { name: fields.name })))
-      else status.append(button('Retry', () => load('list', {}, 'Leagues')))
+      if (action === 'copy') show('Leagues')
+      else if (view) show(draft ? 'Lineups' : action === 'box' ? 'Schedule' : 'Hub')
+      failed(error, fields.name)
     } finally {
       pending = false
       content.inert = tabs.inert = false
@@ -774,6 +893,20 @@ export function leagueMenu(pause, watch, backToExhibition) {
     seed.required = true
     submit(create, 'Create league', () => load('create', { name: name.value.trim(), seed: seed.value }))
     grid.append(open, create)
+    if (saves.length) {
+      const copy = node('form')
+      copy.append(node('h2', 'Copy a league'), node('div', 'The copy starts from the last saved day. The two leagues then go their own ways.'))
+      const from = field(copy, 'League', node('select'))
+      for (const name of saves) from.add(new Option(name, name, false, name === view?.name))
+      const to = field(copy, 'Name of the copy', node('input'))
+      to.maxLength = 40
+      to.required = true
+      const suggest = () => { to.value = from.value.slice(0, 35).trim() + ' copy' }
+      from.onchange = suggest
+      suggest()
+      submit(copy, 'Save a copy', () => load('copy', { name: from.value, to: to.value.trim() }, 'Leagues'))
+      grid.append(copy)
+    }
     content.append(grid)
   }
 
@@ -784,6 +917,68 @@ export function leagueMenu(pause, watch, backToExhibition) {
       mine: g.home === view.myClub || g.away === view.myClub,
       values: [teams.get(g.away).name, g.runs?.join(' – ') ?? 'vs', teams.get(g.home).name],
     }))))
+  }
+
+  // One club's season by month, and every game of the day picked in it.
+  function schedule() {
+    const id = calendar.club ?? view.myClub ?? view.clubs[0].id
+    const months = clubCalendar(view, id)
+    const day = calendar.day ?? (view.day || view.nextDay)
+    const at = calendar.month ?? Math.max(0, months.findIndex((m) => m.days.some((d) => d.day === day)))
+    const pick = (change, focus) => {
+      calendar = { ...calendar, ...change }
+      const scroll = content.scrollTop
+      show('Schedule', true)
+      content.scrollTop = scroll
+      content.querySelector('[data-control="' + focus + '"]')?.focus()
+    }
+    const bar = node('div')
+    bar.className = 'hub-bar calendar-bar'
+    const select = node('select')
+    select.setAttribute('aria-label', 'Club')
+    select.dataset.control = 'club'
+    for (const c of view.clubs) select.add(new Option(c.name, c.id, false, c.id === id))
+    select.onchange = () => pick({ club: Number(select.value) }, 'club')
+    const turn = (step, arrow, label) => {
+      const move = button(arrow, () => pick({ month: at + step }, label))
+      move.setAttribute('aria-label', label)
+      move.dataset.control = label
+      move.disabled = !months[at + step]
+      return move
+    }
+    bar.append(select, turn(-1, '◀', 'Month before'), node('h2', months[at].month), turn(1, '▶', 'Month after'))
+    const grid = node('div')
+    grid.className = 'calendar'
+    for (const { day: number, date, game } of months[at].days) {
+      const line = game && clubLine(game, id, (other) => teams.get(other).code)
+      const cell = button('', () => pick({ day: number, month: at }, 'day' + number))
+      cell.dataset.control = 'day' + number
+      cell.append(node('small', date), node('b', line?.against ?? 'Off'), node('span', line?.score ?? ''))
+      cell.setAttribute('aria-pressed', String(number === day))
+      cell.classList.toggle('won', Boolean(line?.score.startsWith('W')))
+      cell.classList.toggle('off', !game)
+      grid.append(cell)
+    }
+    const games = [...view.schedule, ...(view.nextGames[0]?.playoff ? view.nextGames : [])].filter((g) => g.day === day)
+    const { month, date } = leagueDate(day)
+    content.append(bar, grid, node('h2', 'Day ' + day + ' · ' + month + ' ' + date))
+    if (!view.complete && day >= view.nextDay) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      const play = button('Play through day ' + day, () => playAhead(day))
+      play.disabled = Boolean(ahead)
+      actions.append(play)
+      content.append(actions)
+    }
+    if (!games.length) return content.append(node('div', 'No games on this day.'))
+    content.append(table(['Away', 'Score', 'Home', ''], games.map((g) => {
+      const box = g.runs && button('Box score', () => load('box', { ...saved(), game: g.id }, 'Box score'))
+      if (box) box.disabled = Boolean(ahead)
+      return {
+        mine: g.home === view.myClub || g.away === view.myClub,
+        values: [teams.get(g.away).name, g.runs?.join(' – ') ?? 'vs', teams.get(g.home).name, box],
+      }
+    })))
   }
 
   function gameDay() {
@@ -823,7 +1018,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
       if (upcoming) actions.append(button('Watch in 3D', () => advance(true)))
       actions.append(button('Play day ' + view.nextDay, () => advance(false)))
       actions.firstElementChild.className = 'primary'
-      card.append(actions, node('div', 'The whole day saves automatically. Replays won’t change your record.'))
+      const further = node('div')
+      further.className = 'hub-actions'
+      further.append(button('Play a week', () => playAhead(view.day + 7)))
+      if (!view.nextGames.some((g) => g.playoff)) further.append(button('Play to the playoffs', () => playAhead('playoffs')))
+      further.append(button('Play to the end of the season', () => playAhead('season')))
+      card.append(actions, further, node('div', 'Each day saves automatically. Replays won’t change your record.'))
       content.append(card)
     }
     if (result) {
@@ -843,17 +1043,29 @@ export function leagueMenu(pause, watch, backToExhibition) {
     bar.append(button(club ? 'Change club' : 'Choose My club', () => show('My club')))
     content.append(bar)
     if (club) content.append(node('div', [club.league, club.division, view.capRoom + ' cap room'].join(' · ')))
+    if (view.alerts.length) {
+      const alerts = node('ul')
+      alerts.className = 'hub-alerts'
+      alerts.append(...view.alerts.map((text) => node('li', text)))
+      content.append(alerts)
+    }
     gameDay()
     if (club) practiceForm()
     if (!club && !view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
   }
 
   function boxScore() {
-    const game = clubGame(view.games, view.myClub)
+    const { game, box } = sheet ?? { game: clubGame(view.games, view.myClub), box: view.box }
+    if (sheet) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(button('Back to the schedule', () => show('Schedule')))
+      content.append(actions)
+    }
     fixtures('Box score · Day ' + game.day, [game])
     const grid = node('div')
     grid.className = 'hub-grid'
-    view.box.forEach(({ batters, pitchers }, side) => {
+    box.forEach(({ batters, pitchers }, side) => {
       const column = node('div')
       column.append(node('h2', teams.get(side ? game.home : game.away).name),
         table(['Batter', 'AB', 'R', 'H', 'HR', 'RBI'], batters.map((p) => ({
@@ -1381,8 +1593,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } else content.append(emptyNote('No Hall of Fame inductees yet.'))
   }
 
-  function show(screen) {
-    status.textContent = ''
+  function show(next, keepStatus = false) {
+    screen = next
+    // An older box score lasts until another screen opens. Its tab goes with it.
+    if (screen !== 'Box score') sheet = null
+    if (!keepStatus && !ahead) status.textContent = ''
+    // While days play, these screens can start something that has to wait.
+    content.inert = pending && !(ahead && ['Standings', 'Schedule', 'Stats', 'News', 'History', 'Box score'].includes(screen))
     content.replaceChildren()
     tabs.replaceChildren()
     content.scrollTop = 0
@@ -1391,13 +1608,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
       const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'News', 'History']
-      if (view.box) screens.push('Box score')
+      if (view.box || sheet) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => {
           if (title !== screen && !mayLeave()) return
-          if (title === 'Leagues') load('list', {}, title)
-          else show(title)
+          if (title === 'Leagues') return load('list', {}, title)
+          show(title)
         })
+        tab.disabled = title === 'Leagues' && Boolean(ahead)
         if (title === screen) tab.setAttribute('aria-current', 'page')
         tabs.append(tab)
       }
@@ -1409,11 +1627,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'Box score') return boxScore()
     if (screen === 'News') return newsScreen()
     if (screen === 'History') return historyScreen()
-    if (screen === 'Schedule') {
-      if (!view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
-      if (view.day) fixtures('Results · Day ' + view.day, view.games)
-      return
-    }
+    if (screen === 'Schedule') return schedule()
     if (screen === 'Standings') {
       const prefix = safeFilePart(view.name) + '-s' + view.season
       for (const [division, clubs] of divisions(view)) {
