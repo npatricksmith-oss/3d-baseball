@@ -21,7 +21,9 @@ import { offTheWall } from './wall-room.js'
 // base over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
   const finished = finishRunners(stopOnBases(recorded, park.base), park.base)
-  return returnThrow(finishScorers(easeDown(finished, park, next), park, next), next)
+  const staged = returnThrow(finishScorers(easeDown(finished, park, next), park, next), next)
+  // The bench is looked up by the play as it was recorded.
+  return staged === recorded ? recorded : { ...staged, source: recorded }
 }
 
 // `info` is review(play). `changing` is true while the teams change sides.

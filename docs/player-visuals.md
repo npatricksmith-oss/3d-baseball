@@ -127,7 +127,7 @@ A saved league play carries both clubs’ lettering even when the game uses defa
 
 To check a first launch with only the BASE pitcher, run `client/run.sh -BbSavedPlay=<path-to-clip.toml> -BbBasePitcher` on a saved league play before starting a live league. The launcher prepares `M_Lineup` if needed. Check the pitcher's uniform and look for `BB_BASE05 ready` in the log.
 
-Each pitch keeps one roster for substitutions, replay and saved plays. Between pitches, the client checks who occupies each slot by player ID. When a pitcher changes mid-inning, the outgoing pitcher keeps his number, build and glove hand all the way to the dugout. The reliever enters separately and takes the mound in his own uniform.
+Each pitch keeps one roster for substitutions, replay and saved plays. Between pitches, the client checks who occupies each slot by player ID. When a pitcher changes mid-inning, the outgoing pitcher keeps his number, build and glove hand all the way to the dugout. The reliever enters separately and takes the mound in his own uniform. The Three.js viewer does the same (issue 224, `threejs/pitching-change.js`): there the reliever comes in through a gate in the outfield fence, under his bullpen.
 
 A pinch hitter walks from the chalk circle even when he takes over the current batter’s slot. The hitter waiting on deck wears the next lineup’s uniform and number. If he was just in the field, the game checks his ID against the players walking off in the previous lineup before showing him in the circle.
 

@@ -48,7 +48,7 @@ export function isSideChange(prevPlay, nextPlay) {
   return prevF != null && nextF != null && prevF !== nextF
 }
 
-function doorwayPoint(dugout, field, offsetAlong) {
+export function doorwayPoint(dugout, field, offsetAlong) {
   // Aim the line through the opening, allowing shoulder and glove
   // clearance even when approaching at an angle from the outfield.
   const { mid, out, awayAlong, door, length } = dugout
@@ -62,7 +62,7 @@ function doorwayPoint(dugout, field, offsetAlong) {
   return door.clone().addScaledVector(awayAlong, start)
 }
 
-function travelTime(dist, speed) {
+export function travelTime(dist, speed) {
   if (dist < 0.05) return 0
   return dist / Math.max(0.5, speed)
 }
@@ -77,7 +77,7 @@ function matchesIncoming(outgoing, incoming) {
   return (outgoing.id & 127) === (incoming.id & 127)
 }
 
-function throwingSideOf(actor, events, counterpart) {
+export function throwingSideOf(actor, events, counterpart) {
   if (actor.throwingSide != null) return actor.throwingSide
   if (counterpart?.throwingSide != null) return counterpart.throwingSide
   return events?.find((e) => e.actor?.id === actor.id && e.throwingSide != null)?.throwingSide ?? 1
@@ -355,10 +355,10 @@ export function sideChangeState(plan, changeT) {
     if (m.hideBeforeDepart && t < m.depart) continue
     if (!m.stayAfterArrive && t >= m.arrive) continue
     active.push(m)
-    if (m.kind !== 'exit-coach' && m.kind !== 'enter-coach') {
+    if (!m.kind.endsWith('-coach')) {
       onFieldIds.add(m.actor.id)
       if (m.actor.playerId != null) onFieldPlayerIds.add(m.actor.playerId)
-      if (m.kind === 'exit-fielder' || m.kind === 'enter-fielder') {
+      if (m.kind.endsWith('-fielder')) {
         fieldingTeams.add(m.team)
       }
     }

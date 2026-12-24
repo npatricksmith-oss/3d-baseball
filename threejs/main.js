@@ -10,7 +10,7 @@ import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
-import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
+import { FIRST_PITCH_MIN, bannerFor, changeBanner, pitcherBanner } from './change-banner.js'
 import { homeRunCard, homeRunFor } from './home-run-card.js'
 import { managerMoment, managerPanel, nextWait } from './manager.js'
 import { halfAfter, landing, nextShown, reached, skipChoices, worthWatching } from './pacing.js'
@@ -26,7 +26,8 @@ import { HIGHLIGHT_GAP_S, highlightRecording, highlightsMenu, inningText, pickHi
 import { computeBoxScore } from './box-score.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
-import { isSideChange, sideChangePlan } from './side-change.js'
+import { isSideChange } from './side-change.js'
+import { breakPlan, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { setupStart } from './swing.js'
@@ -676,7 +677,8 @@ async function start(initial = null) {
         if (!game.takenBack) return
       }
       const from = list.selectedIndex
-      const replaces = game.takenBack
+      // The pitch that an order took back. The next one replaces it.
+      const replaced = game.takenBack ? data.plays.at(-1) : null
       let halfStarts, watched
       do {
         if (!await addPitch(game)) return
@@ -688,7 +690,18 @@ async function start(initial = null) {
       if (list.selectedIndex !== from) return
       const newest = data.plays.length - 1
       if (!halfStarts && !watched) return stopAtNewest()
-      sideChange = halfStarts && from === newest - 1 ? sideChangePlan(play, data.plays[newest], data.park) : null
+      // The order that took the pitch back brought in a new pitcher: go back to see him come in.
+      const [before, after] = data.plays.slice(-2)
+      const relieved = replaced && isPitchingChange(replaced, after) && isPitchingChange(before, after)
+      if (relieved && from === newest) {
+        const on = running
+        list.selectedIndex = newest - 1
+        select()
+        elapsed = t = play.duration
+        if (on) run(true)
+        return
+      }
+      sideChange = from === newest - 1 ? breakPlan(play, after, data.park) : null
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
@@ -696,11 +709,11 @@ async function start(initial = null) {
         if (on) run(true)
         return
       }
-      // The half is over: the players change sides behind the banner.
+      // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-      if (!replaces) elapsed = t = play.duration
+      if (!replaced || relieved) elapsed = t = play.duration
       last = performance.now()
       schedule()
     })
@@ -808,8 +821,10 @@ async function start(initial = null) {
     run(false)
   }
   function readBanner() {
-    breakBanner = sideChange &&
-      bannerFor(data.plays, Number(list.value), gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
+    const at = Number(list.value)
+    breakBanner = sideChange?.pitchers
+      ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
+      : sideChange && bannerFor(data.plays, at, gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
   }
   function select() {
     card.hide()
@@ -821,8 +836,8 @@ async function start(initial = null) {
     findEarlierClose()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     play = stagedPlay(data.plays[list.value], data.park, nextPlay)
-    // The next highlight follows at once, so nobody changes sides in between.
-    sideChange = nextPlay && !reel && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
+    // The next highlight follows at once, so nobody changes sides or walks off in between.
+    sideChange = nextPlay && !reel ? breakPlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
@@ -836,7 +851,7 @@ async function start(initial = null) {
     time.max = maxTime
     byId('mph').textContent = ''
     const cueItems = sideChange
-      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
       : info.cues
     byId('cues').replaceChildren(
       ...cueItems.map(({ name, t }) => {
@@ -926,7 +941,7 @@ async function start(initial = null) {
   function highlightCue() {
     const list = byId('cues')
     const cueItems = sideChange
-      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
       : info.cues
     const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
@@ -957,9 +972,9 @@ async function start(initial = null) {
     const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
     banner.show(changing ? breakBanner : null, clubs)
     homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
-    if (inning) byId('scoreboard').hidden = changing && !!breakBanner
+    if (inning) byId('scoreboard').hidden = changing && !!breakBanner && !sideChange.pitchers
     byId('phase').textContent = changing
-      ? data.saved ? 'Changing sides' : 'Changing sides · Enter to skip'
+      ? (sideChange.pitchers ? 'New pitcher' : 'Changing sides') + (data.saved ? '' : ' · Enter to skip')
       : sign
         ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
         : call
@@ -1083,7 +1098,7 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
-    // Enter skips the change of sides, unless it is pressing a focused button.
+    // Enter skips the change of sides or of pitchers, unless it is pressing a focused button.
     const pressing = event.target.closest?.('button, select, input, a, textarea')
     if (sideChange && !data.saved && t > play.duration && event.key === 'Enter' && !pressing) {
       goOn(list.selectedIndex)
