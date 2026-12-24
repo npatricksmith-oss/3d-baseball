@@ -1,4 +1,5 @@
 """Opt-in real check of the Saved plays window. Requires Python Playwright, Chromium and npm ci."""
+import json
 import os
 import shutil
 import tempfile
@@ -34,8 +35,12 @@ def walkthrough(page, session, errors):
         page.locator("#toggle").click()
     expect(page.locator("#toggle")).to_have_text("Play")
 
+    # The fielder of the close-up is a part of the place too.
+    page.locator("#fielder-toggle").click()
+    page.locator("#fielder-pick").select_option(index=3)
+
     def place():
-        return [page.input_value(name) for name in ("#plays", "#view", "#speed")] + [
+        return [page.input_value(name) for name in ("#plays", "#view", "#fielder-pick", "#speed")] + [
             page.locator(name).inner_text() for name in ("#clock", "#seed")]
 
     game = place()
@@ -109,8 +114,10 @@ def walkthrough(page, session, errors):
         expect(note.locator("#saved-words")).to_have_text(f"A play {word} by the check.", timeout=30000)
         assert page.locator("#save-play").is_disabled()
         page.locator("#saved-moment").click()
-        expect(page.locator("#clock")).to_have_text(game[3])
-        assert page.input_value("#view") == "action"
+        expect(page.locator("#clock")).to_have_text(game[4])
+        expect(page.locator("#fielder-pick")).to_be_visible()
+        assert page.input_value("#fielder-pick") == game[2]
+        page.locator("#fielder-pick").select_option(index=5)
         screenshot(f"{word}-moment")
 
     page.locator("#reel-end").click()
@@ -128,6 +135,21 @@ def walkthrough(page, session, errors):
     page.set_viewport_size({"width": 390, "height": 780})
     screenshot("phone")
     page.set_viewport_size({"width": 1180, "height": 780})
+    page.locator("#reel-end").click()
+    assert place() == game
+
+    # The launcher's own file of a play has the next play too. It stops after the first.
+    whole = json.loads(next(app.SAVED.glob("*/replay.json")).read_text())
+    kept = app.STATE / "one-play.json"
+    kept.write_text(json.dumps(dict(whole, plays=whole["plays"][:2])))
+    open_window()
+    page.locator("#saved-plays-files").set_input_files([str(kept)])
+    expect(window).to_be_hidden(timeout=30000)
+    expect(where).to_have_text("Saved play")
+    assert page.locator("#plays option:not([hidden])").count() == 1
+    page.locator("#speed").select_option(label=page.locator("#speed option").last.inner_text())
+    expect(page.locator("#toggle")).to_have_text("Replay", timeout=60000)
+    assert page.input_value("#plays") == "0"
     page.locator("#reel-end").click()
     assert place() == game
     assert not errors, errors

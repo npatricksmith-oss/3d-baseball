@@ -405,46 +405,46 @@ async function start(initial = null) {
   async function visit(recording, at = 0) {
     if (live) return 'Leave the practice game first.'
     const check = await validateReplay(recording)
-    if (!check.ok) return `${recording.saved ? 'This play' : 'These highlights'} cannot be played. ${check.errors[0]}`
+    if (!check.ok) return `${recording.highlights ? 'These highlights' : recording.saved ? 'This play' : 'This recording'} cannot be played. ${check.errors[0]}`
     const from = visiting ?? {
       data, gameCodes, uniforms, gameNames, ended, back: reel?.back ?? { index: list.selectedIndex, t },
-      view: { camera: view.value, fielder: fielderOn, orbit, speed: speed.value },
+      view: { camera: view.value, fielder: fielderOn, pick: fielderPick.value, orbit, speed: speed.value },
     }
     loadGame(recording, recording.codes, undefined, recording.names, check.warnings)
     visiting = from
     savedPlays.left()
-    if (!recording.saved)
+    if (recording.highlights)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
     byId('flag').disabled = byId('save-play').disabled = true
     list.selectedIndex = at
     select()
     return null
   }
-  // The other plays of a saved play are there only for the way it ends.
-  function showOnly(at) {
-    for (const option of list.options) option.hidden = option.disabled = option.index !== at
-  }
   // The recording that this page was opened with. The launcher can open it with one saved play.
   function loadOwn(recording, warnings) {
-    const { codes, names } = recording.saved ? recording : {}
-    loadGame(recording, codes, undefined, names, warnings)
+    loadGame(recording, recording.codes, undefined, recording.names, warnings)
   }
   // A saved play starts with the usual cameras and speed. `moment` is where Nathan flagged it.
   async function visitSaved(recording, at, moment) {
     const problem = await visit(recording, at)
     if (problem) return problem
     setView({ camera: 'broadcast', fielder: false, orbit: START_ORBIT, speed: '1' })
-    showOnly(at)
+    if (recording.saved) showOnly(at)
     const button = byId('saved-moment')
     button.hidden = !moment
     button.onclick = () => goTo({ ...moment, play: at })
     return null
+  }
+  // The other plays of a saved play are there only for the way it ends.
+  function showOnly(at) {
+    for (const option of list.options) option.hidden = option.disabled = option.index !== at
   }
   function setView(to) {
     view.value = to.camera
     orbit = to.orbit
     speed.value = to.speed
     rate = Number(speed.value)
+    if (to.pick) fielderPick.value = to.pick
     setFielder(to.fielder)
   }
   function leaveVisit() {
@@ -464,7 +464,7 @@ async function start(initial = null) {
     byId('reel-end').textContent = visiting ? 'Back to your game' : 'Leave highlights'
     byId('reel-previous').hidden = byId('reel-next').hidden = !reel
     if (!reel) {
-      byId('reel-where').textContent = data.saved ? 'Saved play' : 'Earlier game'
+      byId('reel-where').textContent = data.saved ? 'Saved play' : data.highlights ? 'Earlier game' : 'Recording'
       return
     }
     const pick = picks[reel.at]

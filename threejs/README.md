@@ -95,7 +95,7 @@ has loaded.
   camera at normal speed and stops at its end. **Go to the saved moment** shows the moment and the camera at
   which you saved or flagged it. **Back to your game** returns to the moment, the camera and the speed that you left.
   - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
-    `.json` recording. It also works without the launcher.
+    `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
 - **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
@@ -462,7 +462,8 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
   target. At third he turns toward the mound, which keeps his feet out of the
   runner's path there.
 - leaves the straddle only for a throw he cannot reach from it, then comes
-  back to the bag.
+  back to the bag. He goes in shuffle steps, two with each foot if it is more
+  than about a yard, and starts once he can see where the throw is going.
 - puts the glove down at the front edge with its back to the runner. A runner
   who is out slides his shoe into it. If the runner is on the bag before the
   tag, the glove comes down on his shin. Then he lifts it away.

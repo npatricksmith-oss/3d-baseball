@@ -3,7 +3,7 @@
 
 const MAX_PLAY_DURATION_S = 120
 const SUPPORTED_MAJOR_VERSION = 1
-const CHECKSUM_KEYS = ['checksum', 'sha256', 'digest', 'timeline_md5']
+export const CHECKSUM_KEYS = ['checksum', 'sha256', 'digest', 'timeline_md5']
 
 // Compact RFC 1321 MD5 so timeline_md5 checks work in browsers as well as Node
 // (Web Crypto does not expose MD5).
