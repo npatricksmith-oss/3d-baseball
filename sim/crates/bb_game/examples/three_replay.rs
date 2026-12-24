@@ -7,10 +7,14 @@ use bb_league::{
 };
 use bb_schema::tl;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::{error::Error, fs, io::Write};
 
+#[path = "three_replay/body.rs"]
+mod body;
 #[path = "three_replay/export.rs"]
 mod export;
+use body::{Athlete, Figure, dress, figures, physique};
 use export::{inning, pitch_catches, replay, slides, whole_game};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -67,7 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     };
     match &clubs {
-        Some(clubs) => dress(&mut plays, clubs),
+        Some(clubs) => dress(&mut plays, &exhibition_figures(clubs)),
         None => forget_ids(&mut plays),
     }
     let park = export::park(&game);
@@ -84,63 +88,30 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// His body as the viewer draws it: ratios to its base model (threejs/PLAYER-STUDY.md,
-/// "Player builds"). The simulator gives his height, weight and strength. How much each one
-/// changes the drawing is art direction, kept inside the range the motion is checked for.
-fn physique(person: &Person) -> Value {
+/// How strong and how quick he is for his role, from -1 to 1. An exhibition shows everyone's
+/// ratings, so his chest, arms and waist can show them too.
+fn athlete(person: &Person) -> Athlete {
     let role = person.player.role;
-    let grade = |a| (person.attrs.grade(a, role) - 50.0) / 20.0;
-    let height = person.attrs.get(Attr::Height);
-    let bmi = person.attrs.get(Attr::Mass) / (height * height);
-    // One spread among ballplayers is about 1.9; a man two spreads out is as slim or as thick
-    // as anyone is drawn.
-    let heavy = ((bmi - 27.0) / 3.5).clamp(-1.0, 1.0);
+    let grade = |a| ((person.attrs.grade(a, role) - 50.0) / 20.0).clamp(-1.0, 1.0);
     let power = if role.is_pitcher() {
         Attr::ArmSpeed
     } else {
         Attr::BatSpeed
     };
-    let strong = grade(power).clamp(-1.0, 1.0);
-    let quick = grade(Attr::Speed).clamp(-1.0, 1.0);
-    let ratio = |x: f64, low: f64, high: f64| json!((x.clamp(low, high) * 1000.0).round() / 1000.0);
-    // A belly and thick legs show far more on a big man than narrow ones do on a slim man.
-    let soft = |up: f64, down: f64| {
-        if heavy > 0.0 {
-            up * heavy
-        } else {
-            down * heavy
-        }
-    };
-    json!({
-        // 1.75 m to 1.99 m, about two spreads either side of the average man, fills the range.
-        "stature": ratio(0.96 + 0.10 * (height - 1.75) / 0.24, 0.96, 1.06),
-        "build": ratio(1.02 + 0.10 * heavy, 0.92, 1.13),
-        "neck": ratio(1.0 + 0.08 * heavy + 0.05 * strong, 0.88, 1.14),
-        "chest": ratio(1.0 + 0.08 * heavy + 0.06 * strong, 0.88, 1.14),
-        "depth": ratio(1.0 + soft(0.24, 0.12) + 0.03 * strong, 0.86, 1.24),
-        "waist": ratio(1.0 + soft(0.26, 0.14) - 0.03 * quick, 0.86, 1.24),
-        "hips": ratio(1.0 + soft(0.18, 0.12), 0.86, 1.24),
-        "arm": ratio(1.0 + 0.08 * heavy + 0.08 * strong, 0.88, 1.14),
-        "thigh": ratio(1.0 + soft(0.18, 0.12) + 0.04 * strong, 0.86, 1.24),
-        "calf": ratio(1.0 + 0.10 * heavy + 0.04 * quick, 0.88, 1.14),
-    })
+    Athlete {
+        strong: grade(power),
+        quick: grade(Attr::Speed),
+    }
 }
 
-/// Give every appearance of a player his own body.
-fn dress(plays: &mut [Value], clubs: &Exhibition) {
-    let mut bodies = std::collections::BTreeMap::new();
-    for play in plays {
-        for actor in play["actors"].as_array_mut().into_iter().flatten() {
-            let Some(id) = actor["playerId"].as_u64() else {
-                continue;
-            };
-            let id = id as u32;
-            let body = bodies
-                .entry(id)
-                .or_insert_with(|| physique(&clubs.people[&id]));
-            actor["physique"] = body.clone();
-        }
-    }
+fn exhibition_body(person: &Person) -> Value {
+    physique(person, athlete(person))
+}
+
+fn exhibition_figures(clubs: &Exhibition) -> BTreeMap<u32, Figure> {
+    figures(&clubs.people, exhibition_body, |p| {
+        clubs.countries[&p.player.id]
+    })
 }
 
 /// The average players of the test pool are known by their places in the lineup only.
@@ -173,7 +144,7 @@ fn players(clubs: &Exhibition) -> Vec<Value> {
             let mut player = json!({
                 "id": p.player_id, "side": team.side, "name": p.full_name(), "number": p.number,
                 "position": if role.is_pitcher() { role.code() } else { p.position_code() },
-                "age": person.player.age(clubs.season),
+                "age": person.player.age(clubs.season), "country": clubs.countries[&p.player_id].name(),
                 "heightM": person.attrs.get(Attr::Height), "massKg": person.attrs.get(Attr::Mass),
                 "running": grades(&RUNNING), "fielding": grades(&FIELDING),
             });
@@ -239,51 +210,23 @@ fn bodies_follow_height_and_weight_and_stay_with_the_player() {
         let clubs = exhibition(seed).unwrap();
         let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
         let mut plays = inning::export(&mut game, 1, "both").unwrap();
-        dress(&mut plays, &clubs);
+        dress(&mut plays, &exhibition_figures(&clubs));
         for play in &plays {
             for actor in play["actors"].as_array().unwrap() {
                 let Some(id) = actor["playerId"].as_u64() else {
                     assert_eq!(actor["physique"], Value::Null);
+                    assert_eq!(actor["country"], Value::Null);
                     continue;
                 };
-                assert_eq!(actor["physique"], physique(&clubs.people[&(id as u32)]));
+                assert_eq!(actor["country"], clubs.countries[&(id as u32)].code());
+                assert_eq!(
+                    actor["physique"],
+                    exhibition_body(&clubs.people[&(id as u32)])
+                );
                 checked += 1;
             }
         }
-        // Taller is drawn taller and heavier for his height is drawn wider, for any two men.
-        let men: Vec<_> = clubs
-            .people
-            .values()
-            .map(|p| {
-                let (h, m) = (p.attrs.get(Attr::Height), p.attrs.get(Attr::Mass));
-                let body = physique(p);
-                for (key, low, high) in [
-                    ("stature", 0.96, 1.06),
-                    ("build", 0.92, 1.13),
-                    ("waist", 0.86, 1.24),
-                ] {
-                    assert!((low..=high).contains(&body[key].as_f64().unwrap()));
-                }
-                (
-                    h,
-                    m / (h * h),
-                    body["stature"].as_f64().unwrap(),
-                    body["build"].as_f64().unwrap(),
-                )
-            })
-            .collect();
-        for a in &men {
-            for b in &men {
-                assert!(a.0 < b.0 || a.2 >= b.2);
-                assert!(a.1 < b.1 || a.3 >= b.3);
-            }
-        }
-        let spread = |f: fn(&(f64, f64, f64, f64)) -> f64| {
-            let v: std::collections::BTreeSet<_> =
-                men.iter().map(|m| (f(m) * 100.0).round() as i32).collect();
-            v.len()
-        };
-        assert!(spread(|m| m.2) >= 8 && spread(|m| m.3) >= 12);
+        body::check(clubs.people.values(), exhibition_body);
     }
     assert!(checked > 0);
 }

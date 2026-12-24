@@ -12,7 +12,7 @@ use bb_physics::throw::{THROW_MAX_ELEV, THROW_SPIN_RPM, ThrowTable, cut_elev, fl
 use bb_physics::{BallState, FlightEnv, Trajectory};
 use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesState, RunnerPosition, Touch, step};
 
-use bb_agents::motor::{ThrowNoise, execute_throw};
+use bb_agents::motor::{TRUNC_SIGMA, ThrowNoise, execute_throw};
 use bb_agents::throwing::{self, SetUp};
 
 use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, tag_extra_at};
@@ -165,6 +165,19 @@ const TYPICAL_SPEED: f64 = 8.0;
 /// League-typical runner top speed a fielder assumes, m/s [E].
 const TYPICAL_RUNNER_SPEED: f64 = 8.2;
 const TYPICAL_ARM: f64 = 37.0;
+/// The arm of a typical middle infielder with a relay to make, m/s: the mean of the second
+/// baseman's and the shortstop's (`play::arm_strength_50_mps`).
+const TYPICAL_RELAY_ARM: f64 = 33.8;
+/// The share of his arm that the man at `pos` (zero-based) throws at from `from` to base `base`:
+/// an infielder's by length (`throwing::infield_share`), anyone else's all of it.
+fn infield_share(pos: usize, from: Vec3, base: u8) -> f64 {
+    let to = base_pos(base) - from;
+    if (2..=5).contains(&pos) {
+        throwing::infield_share(m::hypot(to.x, to.y), base)
+    } else {
+        1.0
+    }
+}
 /// How long a runner expects a fielder to take from catch to release, s: about the soonest a
 /// league-average outfielder lets go of a ball he has caught (`RUSH_MIN_FRAC` of his 0.85 s),
 /// and halfway between an infielder's quickest throw and his unhurried one (0.57 and 0.93 s,
@@ -186,6 +199,29 @@ fn typical_pickup_s(at: Vec3) -> f64 {
 const RUNNER_READ_SIGMA0: f64 = 2.0;
 /// Time scale for a runner's ball read to sharpen, s [E].
 const RUNNER_READ_TAU_S: f64 = 0.6;
+/// How well a runner tells the distance of a loose ball from that of a fielder near it, as a
+/// share of the distance: `.1` for a ball within `.0` rad of him (seen from the runner).
+/// McCann, Hayhoe & Geisler 2018 (*J. Vision* 18(4):12, outdoor scenes): under 1% for two
+/// points 2° apart, under 4% at 10°.
+const BESIDE_NEAR: (f64, f64) = (2.0 * core::f64::consts::PI / 180.0, 0.01);
+const BESIDE_FAR: (f64, f64) = (10.0 * core::f64::consts::PI / 180.0, 0.04);
+
+/// The share of the distance at `gap` rad between ball and fielder: a straight line through
+/// `BESIDE_NEAR` and `BESIDE_FAR`, no better than the first.
+fn beside_fraction(gap: f64) -> f64 {
+    let ((g0, f0), (g1, f1)) = (BESIDE_NEAR, BESIDE_FAR);
+    f0 + (f1 - f0) * ((gap - g0) / (g1 - g0)).max(0.0)
+}
+
+/// The σ left when two independent reads of one length, σ `a` and `b`, are weighed together.
+fn both_reads(a: f64, b: f64) -> f64 {
+    if b.is_finite() {
+        a * b / m::hypot(a, b)
+    } else {
+        a
+    }
+}
+
 /// Typical contact point used by a runner as the plate cue, m [E].
 const RUNNER_PLATE_PRIOR: Vec3 = Vec3::new(0.0, 0.5, 0.9);
 /// Agents' internal flight step, s.
@@ -248,15 +284,16 @@ const HOLD_BAND_M: f64 = 1.0;
 /// tag-up is under this goes partway instead of standing on the bag [E] (agent-models §6.3).
 const TAG_HOPELESS_P: f64 = 0.1;
 /// A runner's belief of how long a fielder who takes a throw at one base needs before his
-/// own throw to another leaves, s [E].
-const RELAY_READ_S: f64 = 0.6;
+/// own throw to another leaves, s: the league's base receiver (`throwing::BASE_THROW_S_50`),
+/// as runners know the relay man's exchange. It was 0.6 s [E], when a man on a bag took
+/// 0.47 s and runners sent on a throw to another base were beaten by it (issue #124).
+const RELAY_READ_S: f64 = throwing::BASE_THROW_S_50;
 /// A runner's belief of how soon the man taking a throw at the base he stands on can have
 /// it on its way to his next base, s: that man's quickest, a hurried release
-/// (`throwing::RUSH_MIN_FRAC`, 0.88: he skips his hop) of a grade-50 infielder's set exchange on
-/// a bag (0.7 of `INFIELD_TRANSFER_50_S`, as `RELAY_TRANSFER_FRAC`): 0.40 s (0.27 s with the old
-/// 0.6, until 2026-12-07). League knowledge of the
-/// fielders' own model; no new parameter (agent-models §6.4, a quick return throw).
-const QUICK_RETURN_S: f64 = throwing::RUSH_MIN_FRAC * RELAY_TRANSFER_FRAC * throwing::INFIELD_TRANSFER_50_S;
+/// (`throwing::RUSH_MIN_FRAC`, 0.88: he skips his hop) of the league's base receiver: 0.64 s.
+/// League knowledge of the fielders' own model; no new parameter (agent-models §6.4, a quick
+/// return throw).
+const QUICK_RETURN_S: f64 = throwing::RUSH_MIN_FRAC * throwing::BASE_THROW_S_50;
 /// A runner's belief of what a cut costs: how much later than a straight throw the ball
 /// reaches his base when the throw was sent to another base and the cutoff man takes it on
 /// the way and turns, s [E]: the relay man's exchange (`throwing::RELAY_S_50`, 0.75 s) and the
@@ -290,19 +327,21 @@ const FIELDER_SPEED_SPREAD_MPS: f64 = 0.45;
 /// analysis/statcast/data/catch_rate_grid.json, docs/calibration/2026-12-10-runner-fielder-
 /// model.md): his old model (a straight run at the typical speed from the moment he looked)
 /// put the distance at which half are caught 2-3 m too far out at 3-4.5 s [E, fitted].
+/// Fitted with the dive he expects ([`RUNNER_DIVE_CATCH_P`]; 0.50 s without it, until 2026-12-24).
 /// Fitted range: opportunity 3.0-7.5 s (about 2.6 s and more from contact); outfield liners
 /// that come down sooner are an extrapolation (review 2026-12-10 P2-2: their first-look read
 /// improves). Infielders are not held back (P2-1); the route spread applies to all.
-const RUNNER_FIELDER_START_S: f64 = 0.5;
+const RUNNER_FIELDER_START_S: f64 = 0.62;
 /// How often a runner expects a fielder's dive to come up with the ball [E, sourced]: Sports
 /// Info Solutions' average for right fielders, 54% of air dives caught (the sim's outfielders
 /// catch about 60% of theirs; docs/calibration/2026-12-07-reach-and-dive.md). Added
 /// 2026-12-13 (docs/calibration/2026-12-13-last-moment-catches.md): the runner gave a fielder
 /// no reach past his arm, and read a ball the left fielder took at the end of his run, diving,
-/// as sure to drop one tick before the glove closed. He counts a dive only at points the ball
-/// reaches within a dive's own time ([`DIVE_LUNGE_S`]) of his look: farther ahead, the fitted
-/// route spread already carries the end of the run (counted at every point, the dive took
-/// outfield double-offs from 17 to 2 in 1,200 games, against MLB's 17 for the same games).
+/// as sure to drop one tick before the glove closed. He expects the dive wherever the ball is
+/// low enough, however far ahead. From 2026-12-13 to 2026-12-24 he counted it only in the last
+/// [`DIVE_LUNGE_S`], because with it everywhere outfielders doubled off 2 runners in 1,200 games
+/// (MLB about 17). What was missing was his own misjudgment (`RUNNER_RANGE_MISREAD`); with both,
+/// the count is right (docs/calibration/2026-12-24-fly-misjudged.md).
 const RUNNER_DIVE_CATCH_P: f64 = 0.55;
 /// The fielder index of the left fielder; center and right follow (position numbers 7-9).
 const OUTFIELDER_FIRST: usize = 6;
@@ -310,6 +349,13 @@ const OUTFIELDER_FIRST: usize = 6;
 /// per second of his run (σ), on top of his top speed's spread [E, fitted with
 /// [`RUNNER_FIELDER_START_S`]].
 const RUNNER_FIELDER_ROUTE_MPS: f64 = 0.85;
+/// How far a runner misjudges the ground a fielder can cover, as a share of the run (σ): one
+/// misjudgment for the whole play, which more looks do not take away [SOURCED]. Oudejans et
+/// al. 1996 (JEP:HPP 22, 879-891, Table 2): how far a man thinks he can run for a fly, against
+/// how far he can, spreads from man to man by 0.26 of the run when he stands still and 0.17 when
+/// he moves, and outfielders judge no better than others. A runner does both, so the middle
+/// (docs/calibration/2026-12-24-fly-misjudged.md).
+const RUNNER_RANGE_MISREAD: f64 = 0.21;
 
 /// How far a ball's landing spot strays from a runner's projection of it with the typical
 /// spin (agent-models §6.3, "His doubts"), by the flight time left to it (knots at 0, 1, …,
@@ -384,7 +430,9 @@ fn runner_reach_chance(typical: f64, d: f64, toward: f64, side: f64, low: bool) 
 /// `v0` toward the point (`None`: no direction, from rest), and the spread of that (σ, m): his
 /// top speed's (`FIELDER_SPEED_SPREAD_MPS`; the run is linear in top speed, so this is exact)
 /// and his jump, read and route's (`RUNNER_FIELDER_ROUTE_MPS`) together (agent-models §6.3).
-fn runner_fielder_run(run_s: f64, v0: Option<f64>) -> (f64, f64) {
+/// He misjudges the run by `misread` spreads of `RUNNER_RANGE_MISREAD`; he knows that he can,
+/// not by how much, so it is in his spread too.
+fn runner_fielder_run(run_s: f64, v0: Option<f64>, misread: f64) -> (f64, f64) {
     let travel = |v_max: f64| match v0 {
         Some(v0) => run_dist_from(run_s, v0, v_max, 0.9),
         None => run_dist(run_s, v_max, 0.9),
@@ -392,7 +440,11 @@ fn runner_fielder_run(run_s: f64, v0: Option<f64>) -> (f64, f64) {
     let typical = travel(TYPICAL_SPEED);
     let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
     let route_m = RUNNER_FIELDER_ROUTE_MPS * run_s.max(0.0);
-    (typical, m::sqrt(speed_m * speed_m + route_m * route_m))
+    let misread_m = RUNNER_RANGE_MISREAD * typical.max(0.0);
+    (
+        typical + misread * misread_m,
+        m::sqrt(speed_m * speed_m + route_m * route_m + misread_m * misread_m),
+    )
 }
 
 /// [`RUNNER_CURVE_FIRST_M`] or [`RUNNER_CURVE_SEEN_M`] at `flight` seconds, linear between knots.
@@ -434,10 +486,12 @@ const LINER_MAX_RAD: f64 = 25.0 * core::f64::consts::PI / 180.0;
 ///   second to home on singles unchanged.
 const RUNNER_TAG_FROM_SECOND: [f64; 2] = [0.50, 0.60];
 /// A runner who went at his first look, or holds partway, keeps looking at a ball still in the
-/// air this often, s
-/// (agent-models §6.3, the in-flight relook) [E, unsourced: the first look's read time until
-/// 2026-12-06, `RUNNER_READ_DELAY_S`].
-const RUNNER_FLY_LOOK_S: f64 = 0.5;
+/// air this often, s (agent-models §6.3, the in-flight relook) [E, unsourced]: he never takes
+/// his eyes off it, so he acts on what he sees after the quarter second his other reactions
+/// take (`RUNNER_CONTACT_REACT_S`, `RUNNER_CATCH_CALL_REACT_S`). Until 2026-12-24 it was 0.5 s,
+/// left over from an old first-look delay: he ran up to half a second more on a ball he could
+/// see would be caught (docs/calibration/2026-12-24-fly-misjudged.md).
+const RUNNER_FLY_LOOK_S: f64 = 0.25;
 /// Sub-indices of the runner-perception stream for those looks: this base plus the look's
 /// number (data-formats §2.3).
 const FLY_LOOK_SUB: u32 = 1 << 21;
@@ -456,6 +510,11 @@ const THROW_EFFORT: f64 = 1.0;
 /// set before he throws; with less he lets it go early, as early as keeps this much, s [E]
 /// (about two of his timing σ, agent-models §5.5).
 const SAFE_MARGIN_S: f64 = 0.25;
+/// How long before a moving runner could be at the next base an outfielder with no out to try for
+/// wants the ball there, s [E, fitted]: with 1.0 his throws after singles and doubles are as hard
+/// as Statcast's by situation (0.75 too soft after doubles, 1.5 too hard after singles;
+/// docs/calibration/2026-12-24-throw-speeds.md).
+const HOLD_MARGIN_S: f64 = 1.0;
 /// With fewer than two out, the time in hand the pitcher needs at second to throw there for
 /// the force, s [E, fitted] (owner, 2026-12-08: "build a fitted rule for the pitcher"; double-
 /// plays note §12). With less he takes the batter at first. MLB 2024 pitchers with a runner on
@@ -636,7 +695,18 @@ fn miss_cost_s(len: f64, sigma: f64) -> f64 {
 /// (agent-models §5.5, §6.4).
 fn read_throw_time(arm: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * arm;
-    direct_time(v, d, cut).min(throw_time(v, 0.5 * d) + throwing::RELAY_S_50 + throw_time(THROW_EFFORT * TYPICAL_ARM, 0.5 * d))
+    direct_time(v, d, cut).min(
+        throw_time(v, 0.5 * d)
+            + throwing::RELAY_S_50
+            + throw_time(THROW_EFFORT * TYPICAL_RELAY_ARM, 0.5 * d),
+    )
+}
+
+/// The league-typical time of a throw on by the man who took the first one, `d` m to base `base`:
+/// a middle infielder's arm and the share of it he throws at ([`TYPICAL_RELAY_ARM`],
+/// `throwing::infield_share`) [belief].
+fn typical_throw_on_time(d: f64, base: u8) -> f64 {
+    throw_time(TYPICAL_RELAY_ARM * throwing::infield_share(d, base), d)
 }
 
 /// A runner's read of a fielder's arm is his position's grade-50 arm (scouting-level
@@ -646,6 +716,9 @@ const ARM_READ_SIGMA_MPS: f64 = 1.1;
 /// Sub-indices of the runner-perception stream used for his read of the holder's arm: this
 /// base plus the fielder's position index (far above the per-decision subs 2n, 2n + 1).
 const ARM_READ_SUB: u32 = 1 << 20;
+/// Its sub-index for his misjudgment of the fielders' range (`RUNNER_RANGE_MISREAD`), after the
+/// nine arm reads: one draw per runner and play.
+const RANGE_READ_SUB: u32 = ARM_READ_SUB + 16;
 
 /// A runner's estimate of how long the defense needs to get the ball over horizontal
 /// distance `d` by throwing: a league-typical arm, relayed through a man halfway (the league's
@@ -675,6 +748,9 @@ struct ContactLook {
     axis: Option<Vec3>,
     /// This look's read error, in σ of each error axis (kept for his next look).
     err: [f64; 4],
+    /// His misjudgment of how far a fielder gets, in σ (`RUNNER_RANGE_MISREAD`): the same on
+    /// every look of the play.
+    range_err: f64,
 }
 
 /// What a runner keeps of his catch looks at a ball on its first flight (agent-models §6.3,
@@ -884,7 +960,7 @@ impl HolderLook {
             // The relay man's exchange, his turn included (agent-models §5.5, §6.4).
             throwing::relay_s(mean.transfer_quick)
         } else if feed {
-            RELAY_TRANSFER_FRAC * mean.transfer_quick
+            throwing::base_throw_s(mean.transfer_quick)
         } else {
             mean.transfer
         };
@@ -918,6 +994,9 @@ struct ThrownRead {
     /// Where the man visibly covering each base stands (index = base; `known_job` `Cover`):
     /// a throw that passes within his reach can be taken there (review 2026-11-23, P2-1).
     covers: [Option<Vec3>; 5],
+    /// When the ball passes the cutoff man low enough for him to take it, and where he stands
+    /// (`Sim::cut_in_read`): the ball can reach any base from there.
+    cut: Option<(f64, Vec3)>,
 }
 
 impl ThrownRead {
@@ -926,13 +1005,26 @@ impl ThrownRead {
         let est = if let Some(at) = self.relay {
             // The relay man's exchange (the league's, `RELAY_S_50`) and a typical throw on.
             let bp = base_pos(base);
-            self.t_arrive + throwing::RELAY_S_50 + typical_throw_time(m::hypot(bp.x - at.x, bp.y - at.y), Cut::No)
+            self.t_arrive
+                + throwing::RELAY_S_50
+                + typical_throw_on_time(m::hypot(bp.x - at.x, bp.y - at.y), base)
         } else if self.dest == base {
             self.t_arrive
         } else {
-            self.t_arrive + RELAY_READ_S + typical_throw_time((base_pos(base) - base_pos(self.dest)).norm(), Cut::No)
+            self.t_arrive
+                + RELAY_READ_S
+                + typical_throw_on_time((base_pos(base) - base_pos(self.dest)).norm(), base)
         };
-        self.pass_time(base).map_or(est, |pass| est.min(pass))
+        // The cutoff man can take it on the way and throw to this base instead: his exchange
+        // (the league's, `RELAY_S_50`) and a typical throw from where he stands.
+        let bp = base_pos(base);
+        let cut = self.cut.map_or(f64::INFINITY, |(t, at)| {
+            t + throwing::RELAY_S_50
+                + typical_throw_on_time(m::hypot(bp.x - at.x, bp.y - at.y), base)
+        });
+        self.pass_time(base)
+            .map_or(est, |pass| est.min(pass))
+            .min(cut)
     }
 
     /// When the throw can be caught at base `b` on its way, if its predicted track passes
@@ -954,6 +1046,13 @@ impl ThrownRead {
             (x, y) => x.or(y),
         }
     }
+}
+
+/// The backspin a runner expects of a throw going `v`: a typical throw's, about the level axis
+/// square to its flight.
+fn typical_throw_spin(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, v.y, 0.0).normalized().cross(Vec3::Z)
+        * bb_math::units::rpm_to_radps(THROW_SPIN_RPM)
 }
 
 /// The atmosphere a runner believes in when he predicts a throw (a reference, not the
@@ -999,6 +1098,8 @@ pub struct RunnerStartParams {
     /// Each base's runner's first step if he goes with this pitch, s from the release (index 0
     /// unused); `None`: from the pitch's draws (`steal_starts`).
     pub steal_go: Option<[f64; 4]>,
+    /// Where the fielders were told to stand (`crate::tactics`).
+    pub field: crate::tactics::FieldCall,
 }
 
 /// Fallback for a live-ball fixture without a Game or battery ratings.
@@ -1233,11 +1334,6 @@ pub(crate) fn runner_path_pos(start: u8, s: f64) -> Vec3 {
     }
 }
 
-/// Catch-to-release of a fielder who takes a throw at a base and throws on, as a fraction of
-/// his batted-ball transfer time [E, unsourced], about 0.45 s for an infielder. The cutoff
-/// man taking a relay has his own sourced exchange (`throwing::relay_s`), and the pivot man
-/// his (`throwing::pivot_s`; agent-models §5.5).
-const RELAY_TRANSFER_FRAC: f64 = 0.7;
 /// With two out, a tag play's weight against a force's 1.0 when the holder picks his throw
 /// [E]: an equally sure tag loses to the force (a run can score ahead of a tag for the
 /// third out, never ahead of a force), but a sure tag still beats a doubtful force.
@@ -2873,6 +2969,12 @@ struct Runner {
     /// `SEEN_MOVING_MPS`), from the previous tick's motion; `None` while he is. What a
     /// runner behind him can see (agent-models §6.4).
     still_since: Option<f64>,
+    /// His signed speed on the last tick, m/s, and since when he has been slowing down without
+    /// a break (losing speed at more than half of `BRAKE`; stopped, until he goes forward
+    /// again): what a runner behind him can see of a stop before it is made (`stopping_past`).
+    /// A man who slowed for the turn at a bag and runs through it at one speed is not stopping.
+    last_fwd: f64,
+    slowing_since: Option<f64>,
     /// The base he turned back from because the runner ahead was seen holding it, while he
     /// is on his way back; he resumes if that base visibly clears.
     turned_back: Option<u8>,
@@ -3261,11 +3363,23 @@ fn fact_time(f: &Input) -> Option<f64> {
     }
 }
 
+/// The weight of the out at first with nobody out and with one out, against 1 for the force at
+/// second: the square of the chance at which the two are worth the same with a sure out at first
+/// (the value rule squares p). By run expectancy (`run::RUN_EXPECTANCY`, 2021–24, a runner on
+/// first): (first and second − second, one out more) / (first and second − first, one out more)
+/// = (1.51 − 0.71) / (1.51 − 0.54) = 0.825 with nobody out, (0.94 − 0.33) / (0.94 − 0.23) = 0.859
+/// with one. Until 2026-12-24 it was 0.9 [E], which asked for a 95% chance at second
+/// (docs/calibration/2026-12-24-throw-speeds.md §6).
+const FIRST_OUT_W: [f64; 2] = [0.825 * 0.825, 0.859 * 0.859];
+
 fn out_weight_at(goal: u8, outs: u8, force: bool) -> f64 {
-    if outs >= 2 {
-        if force { 1.0 } else { TWO_OUT_TAG_W }
-    } else {
-        [0.9, 1.0, 1.1, 1.3][(goal as usize).saturating_sub(1).min(3)]
+    match (goal, outs) {
+        (_, 2..) if force => 1.0,
+        (_, 2..) => TWO_OUT_TAG_W,
+        (0 | 1, _) => FIRST_OUT_W[outs as usize],
+        (2, _) => 1.0,
+        (3, _) => 1.1,
+        _ => 1.3,
     }
 }
 
@@ -3326,11 +3440,11 @@ pub(crate) fn path_pos(s: f64) -> Vec3 {
 
 /// A feed receiver at second who took it off the bag stops being a pivot man (the force is
 /// gone, or he throws instead of going to the bag): he is an ordinary receiver, set up from his
-/// catch (`RELAY_TRANSFER_FRAC` of his transfer), not facing a feed, and no longer heading for
+/// catch (`throwing::base_throw_s`), not facing a feed, and no longer heading for
 /// the bag.
 fn end_pivot_wait(f: &mut Fielder) {
     (f.pivot, f.pivot_wait_bag) = (false, false);
-    f.set_base = RELAY_TRANSFER_FRAC * f.a.transfer_quick;
+    f.set_base = throwing::base_throw_s(f.a.transfer_quick);
     f.set_quick = f.set_base;
     f.face = None;
     f.target = stop_point(f);
@@ -3752,6 +3866,10 @@ const SEEN_MOVING_MPS: f64 = 0.5;
 /// the base ahead is held, s [E, unsourced: a visual reaction time]. A runner who has just
 /// decided to go is still under `SEEN_MOVING_MPS` for about three ticks.
 const HOLD_READ_S: f64 = 0.2;
+/// How far short of the next base a slowing runner must be seen stopping before the runner
+/// behind takes it that he is not going there, m [E: a stop or a slide at the base itself ends
+/// within a step of it].
+const STOP_SHORT_M: f64 = 2.0;
 /// Height at which a runner takes a throw in the air to come down, m [E]: chest height at the
 /// receiver, where throws are aimed (`THROW_CATCH_Z`). His read of where it is going is the
 /// ballistic projection of its position and velocity to this height (agent-models §6.4).
@@ -4512,11 +4630,11 @@ fn jump_at_contact(inp: &LiveInput, i: usize, home: Vec3) -> Vec3 {
 /// at it from his current motion (agent-models §5.2: reach from the movement model, not a
 /// straight line). In the goal's frame his velocity is u toward it and w across. With no
 /// sideways speed it is the straight-line law ([`run_dist_from`]: the speed law, or a stop
-/// first when moving away). With sideways speed, the movement step first turns him: the
-/// sideways speed brakes off at [`BRAKE`] (taking w/BRAKE and drifting w²/(2·BRAKE)) while
-/// his speed toward the goal grows at his lateral acceleration (the turn), up to top speed;
-/// then the straight-line law from the end of the turn over the remaining distance, drift
-/// included. Checked against the stepped movement in `reach_estimate_tracks_the_movement_step`.
+/// first when moving away). With sideways speed he first turns, tick by tick as the movement
+/// step turns him; then the straight-line law from the end of the turn over the distance left.
+/// (Until 2026-12-23 the turn was a formula of its own, up to 0.4 s off the step with the
+/// sourced start of τ 1.0 s.) Checked against the stepped movement in
+/// `reach_estimate_tracks_the_movement_step`.
 ///
 /// Within `STEP_REACH_M` of the goal, moving, he is stepped with the movement step itself
 /// ([`step_toward`], as a late chaser) until he is within reach, for at most `STEP_REACH_CAP_S`;
@@ -4608,13 +4726,32 @@ fn closed_gap(pos: Vec3, vel: Vec3, fd: &Fielder, goal: Vec3, reach: f64) -> imp
         (u, (vel - to * (u / d)).norm())
     };
     let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
-    let (tau, a1) = (a.tau_a, a.a_lat);
+    let tau = a.tau_a;
     let speed = vel.norm();
+    let stops_first = speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed;
+    // He turns as the movement step turns him; tick by tick, how far short he is.
+    let mut turn = Vec::new();
+    let (mut p, mut v) = (pos, vel);
+    let mut u_end = u;
+    if w >= 1e-6 && !stops_first {
+        turn.push(d - reach);
+        while turn.len() as f64 * DT < TURN_CAP_S {
+            (p, v) = plant_step(p, v, goal, stop)
+                .unwrap_or_else(|| step_toward(p, v, goal, a, false, 0.0, f64::INFINITY));
+            let to = Vec3::new(goal.x - p.x, goal.y - p.y, 0.0);
+            let left = to.norm();
+            turn.push(left - reach);
+            u_end = if left < 1e-9 { 0.0 } else { v.dot(to) / left };
+            if left <= reach || (u_end > 0.0 && (v - to * (u_end / left)).norm() < TURNED_MPS) {
+                break;
+            }
+        }
+    }
     move |t| {
         if w < 1e-6 {
             return d - reach - run_dist_from(t, u, vmax, tau);
         }
-        if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+        if stops_first {
             let t_stop = speed / stop;
             if t <= t_stop {
                 let p = pos + vel * (t - 0.5 * stop * t * t / speed);
@@ -4623,21 +4760,21 @@ fn closed_gap(pos: Vec3, vel: Vec3, fd: &Fielder, goal: Vec3, reach: f64) -> imp
             let p = pos + vel * (0.5 * t_stop);
             return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
         }
-        // Toward the goal during the turn: u + a1·t, held at top speed once reached.
-        let toward = |t: f64| {
-            let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
-            if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
-        };
-        let t_turn = w / BRAKE;
-        if t <= t_turn {
-            let across = w * t - 0.5 * BRAKE * t * t;
-            return m::hypot((d - toward(t)).max(0.0), across) - reach;
+        let last = turn.len() - 1;
+        let k = t / DT;
+        if k < last as f64 {
+            let i = k as usize;
+            return turn[i] + (turn[i + 1] - turn[i]) * (k - i as f64);
         }
-        let u_end = (u + a1 * t_turn).min(vmax.max(u));
-        let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
-        left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
+        turn[last] - run_dist_from(t - last as f64 * DT, u_end, vmax, tau)
     }
 }
+
+/// The most of a turn [`closed_gap`] steps, s [E: from top speed the sideways speed is gone
+/// within v/`BRAKE`, 1.7 s].
+const TURN_CAP_S: f64 = 2.5;
+/// He has turned, and runs straight at his goal, below this speed across it, m/s [E].
+const TURNED_MPS: f64 = 0.05;
 
 /// Straight back starts this far off the line from home through him, and the full loss is
 /// reached this far in (degrees; Statcast's "going back" is ±30° about straight back, and no
@@ -5031,8 +5168,16 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             let pace = if out > DT { dw / out } else { fd.a.speed };
             (w, pace, m::sqrt(v_turn * v_turn + 2.0 * BRAKE * (dw - r_turn).max(0.0)))
         };
-        let a = FielderAttrs { speed: fd.a.speed.min(pace).min(cap), ..fd.a };
-        return step_toward(fd.pos, fd.vel, q, &a, false, 0.0, f64::INFINITY);
+        return step_within(
+            fd.pos,
+            fd.vel,
+            q,
+            &fd.a,
+            false,
+            0.0,
+            f64::INFINITY,
+            pace.min(cap),
+        );
     }
     if fd.chase_runner {
         // Running a trapped runner down with the ball (agent-models §6.4, "The rundown"): flat
@@ -5192,6 +5337,21 @@ fn plant_step(pos: Vec3, vel: Vec3, target: Vec3, stop: f64) -> Option<(Vec3, Ve
 /// him within his planning reach of it at `arrive` m/s at `BRAKE` (an approach, §5.2; infinite:
 /// none).
 fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool, margin: f64, arrive: f64) -> (Vec3, Vec3) {
+    step_within(pos, vel, target, a, early, margin, arrive, f64::INFINITY)
+}
+
+/// [`step_toward`], at most `pace` m/s now: a limit on his speed, not on how hard he starts.
+#[allow(clippy::too_many_arguments)]
+fn step_within(
+    pos: Vec3,
+    vel: Vec3,
+    target: Vec3,
+    a: &FielderAttrs,
+    early: bool,
+    margin: f64,
+    arrive: f64,
+    pace: f64,
+) -> (Vec3, Vec3) {
     let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
     let d = to.norm();
     // Within a few centimetres and nearly stopped, he is on his spot. Moving faster, he
@@ -5205,6 +5365,7 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
     let dir = to * (1.0 / d);
     let top = a.speed - back_loss(a, pos, dir);
     let mut want = if early { top.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { top };
+    want = want.min(pace);
     if arrive.is_finite() {
         // He takes the ball as it comes within the reach he plans with (`REACH` × 0.7, as the
         // plan times the take), so he is down to `arrive` there. (Braked to it at his full
@@ -5230,16 +5391,24 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
             }
         }
     }
-    // Speeding up in his direction of motion follows the speed law; slowing (braking at most
+    // Speeding up in his direction of motion follows the speed law at full effort, up to the
+    // speed he wants now: having to stop, turn or slow down there is no reason to start more
+    // slowly (the plans' times count on it:
+    // `the_plan_times_a_braked_take_as_the_movement_runs_it`); slowing (braking at most
     // `BRAKE`) and turning (at most `a_lat`) take what the change needs, up to those limits.
     let delta = dir * want - vel;
     let acc = if speed < 1e-6 {
-        delta * (1.0 / a.tau_a)
+        dir * (top / a.tau_a).min(want / DT)
     } else {
         let vh = vel * (1.0 / speed);
         let dpar = delta.dot(vh);
         let dperp = delta - vh * dpar;
-        let par = if dpar >= 0.0 { dpar / a.tau_a } else { -(BRAKE.min(-dpar / DT)) };
+        let push = (dir * top - vel).dot(vh);
+        let par = if dpar >= 0.0 {
+            (push / a.tau_a).min(dpar / DT)
+        } else {
+            -(BRAKE.min(-dpar / DT))
+        };
         let np = dperp.norm();
         let perp = if np < 1e-12 { Vec3::ZERO } else { dperp * (a.a_lat.min(np / DT) / np) };
         vh * par + perp
@@ -5267,8 +5436,8 @@ fn cover_step(pos: Vec3, vel: Vec3, bag: Vec3, a: &FielderAttrs, t: f64, feed_at
     let along = if d < 1e-9 { 0.0 } else { vel.dot(to) / d };
     let eta = (d / along.max(0.5)).min(m::sqrt(2.0 * d * a.tau_a / a.speed) + d / a.speed);
     if d > BAG_TOUCH_M && along >= 0.0 && t + eta + EARLY_MARGIN_S >= feed_at {
-        let a = FielderAttrs { speed: a.speed.min(m::sqrt(COVER_CROSS_MPS * COVER_CROSS_MPS + 2.0 * BRAKE * d)), ..*a };
-        return step_toward(pos, vel, bag, &a, false, 0.0, f64::INFINITY);
+        let cross = m::sqrt(COVER_CROSS_MPS * COVER_CROSS_MPS + 2.0 * BRAKE * d);
+        return step_within(pos, vel, bag, a, false, 0.0, f64::INFINITY, cross);
     }
     step_toward(pos, vel, bag, a, true, 0.0, f64::INFINITY)
 }
@@ -5894,7 +6063,25 @@ impl<'a> Sim<'a> {
         let seen = self.r[k].catch_look.filter(|prev| now.is_some_and(|now| now > prev.since));
         let view = (self.t - self.inp.t_contact).max(0.0);
         let errors = running_read_errors(seen.map(|prev| (prev.err, prev.err_view)), view, self.runner_ball_errors(k, sub));
-        self.ball_look_from(self.runner_pos(&self.r[k]), errors).with_seen(seen)
+        let range_err = rng(self.inp.seed, self.inp.play, self.r[k].id, Purpose::RunnerPerception, RANGE_READ_SUB).truncated_normal(4.0);
+        ContactLook { range_err, ..self.ball_look_from(self.runner_pos(&self.r[k]), errors).with_seen(seen) }
+    }
+
+    /// How well a man at `from` places the ball at `ball` against the fielder nearest it, along
+    /// his line of sight, σ in m (agent-models §6.3, "The ball beside a fielder"): infinite when
+    /// the ball is over the fielders' heads.
+    fn beside_fielder_sigma(&self, ball: Vec3, from: Vec3) -> f64 {
+        if ball.z > CATCH_MAX_Z {
+            return f64::INFINITY;
+        }
+        let flat = |a: Vec3, b: Vec3| m::hypot(a.x - b.x, a.y - b.y);
+        let range = flat(ball, from).max(1.0);
+        let gap = self
+            .f
+            .iter()
+            .map(|f| flat(f.pos, ball))
+            .fold(f64::INFINITY, f64::min);
+        range * beside_fraction(gap / range)
     }
 
     fn ball_look_from(&self, from: Vec3, errors: [f64; 4]) -> ContactLook {
@@ -5908,9 +6095,20 @@ impl<'a> Sim<'a> {
             seen: None,
             axis: None,
             err: [0.0; 4],
+            range_err: 0.0,
         };
         let (los, sp, sv) = look.scales(look.motion);
-        look.motion = noisy_ball_motion(look.motion, los, sp, sv, errors);
+        // A ball that has been down, near a fielder: he sees the two side by side.
+        let beside = if look.contact_since.is_none() {
+            self.beside_fielder_sigma(look.motion.0, from)
+        } else {
+            f64::INFINITY
+        };
+        let (sp, sd) = (
+            both_reads(sp, beside / DEPTH_STRETCH),
+            both_reads(sp * DEPTH_STRETCH, beside),
+        );
+        look.motion = noisy_ball_motion_depth(look.motion, los, sp, sd, sv, errors);
         look.err = errors;
         look
     }
@@ -5923,7 +6121,7 @@ impl<'a> Sim<'a> {
             // can change the flight, including the position at that touch.
             let (env, ball) = look.projection_start(error);
             let path = believed_path_to_first_bounce(&env, self.inp.field, ball, look.t, AGENT_DT);
-            self.runner_catch_read(&path, look.axis.is_some())
+            self.runner_catch_read(&path, look.axis.is_some(), look.range_err)
         })
     }
 
@@ -5939,7 +6137,8 @@ impl<'a> Sim<'a> {
 
     #[cfg(test)]
     fn runner_catch_probability(&self, pred: &BallPath) -> f64 {
-        self.runner_catch_read(pred, false).map_or(0.0, |read| read.score)
+        self.runner_catch_read(pred, false, 0.0)
+            .map_or(0.0, |read| read.score)
     }
 
     /// The best catch chance over a projection's first flight, and where on the ground it
@@ -5947,7 +6146,8 @@ impl<'a> Sim<'a> {
     /// motion (his speed toward the point, at any distance), in spreads of his doubt about the
     /// glove (`RUNNER_CATCH_SIGMA_M`), about the fielder's speed (`FIELDER_SPEED_SPREAD_MPS`
     /// over the run), about his jump, read and route (`RUNNER_FIELDER_ROUTE_MPS` over the run;
-    /// an outfielder's run counts only from `RUNNER_FIELDER_START_S` after contact) and about
+    /// an outfielder's run counts only from `RUNNER_FIELDER_START_S` after contact), about his own
+    /// judgment of that run (`RUNNER_RANGE_MISREAD`; `misread` is this play's, in σ) and about
     /// the ball's curve from the spin he cannot see
     /// ([`runner_curve_spread`]: along and across the ball's line, by the flight left to its
     /// first touch, before or after he has seen the axis, `seen_axis`; growing as the square of
@@ -5957,7 +6157,12 @@ impl<'a> Sim<'a> {
     /// and the chances of the height and wall margins sets the score; the wall margin (how far inside the glove's
     /// reach over the wall the point is) is in the glove and curve spread, so a point he
     /// projects a little into the seats is not out of the question (agent-models §6.3).
-    fn runner_catch_read(&self, pred: &BallPath, seen_axis: bool) -> Option<CatchRead> {
+    fn runner_catch_read(
+        &self,
+        pred: &BallPath,
+        seen_axis: bool,
+        misread: f64,
+    ) -> Option<CatchRead> {
         let ground = pred.first_bounce().map_or(f64::INFINITY, |(t, ..)| t);
         let wall = pred.walls.first().map_or(f64::INFINITY, |(t, ..)| *t);
         let touch = ground.min(wall).min(pred.t_end());
@@ -5999,13 +6204,23 @@ impl<'a> Sim<'a> {
                 // The start is fitted to outfielders (review 2026-12-10 P2-1): an infielder on a
                 // liner has no depth read to make and is on his way at once.
                 let run_s = dt - if i >= OUTFIELDER_FIRST { wait } else { 0.0 };
-                let (typical, run_spread) = runner_fielder_run(run_s, v0);
+                let (typical, run_spread) = runner_fielder_run(run_s, v0, misread);
                 // The curve doubt toward the fielder and across that (review 2026-12-10 P2-2:
                 // a liner's side curve can carry it away from a fielder standing on its line).
                 let u = if d > 1e-9 { to * (1.0 / d) } else { line };
                 let toward = curve_in(u, grow);
                 let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
-                horizontal = horizontal.max(runner_reach_chance(typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + run_spread * run_spread + toward * toward), side, dt <= DIVE_LUNGE_S && b.z <= DIVE_MAX_Z));
+                horizontal = horizontal.max(runner_reach_chance(
+                    typical,
+                    d,
+                    m::sqrt(
+                        RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M
+                            + run_spread * run_spread
+                            + toward * toward,
+                    ),
+                    side,
+                    b.z <= DIVE_MAX_Z,
+                ));
                 if horizontal >= cap {
                     break;
                 }
@@ -6884,7 +7099,7 @@ impl<'a> Sim<'a> {
         // throws made with no play, at less than full effort, where the gain is not had.)
         let at_base = |p: Vec3, vel: Vec3, b: u8| {
             let to = base_pos(b) - p;
-            throwing::footwork_s(vel, to, false) + to.norm() / arm
+            throwing::footwork_s(vel, to, false) + to.norm() / (arm * infield_share(i, p, b))
         };
         // (Past the end of its path the ball lies still: a ball he reaches after it has stopped
         // has no deadline, and his time in hand there grows with the time he takes.)
@@ -7134,6 +7349,11 @@ impl<'a> Sim<'a> {
         if tier >= 1 {
             return match heard {
                 Some(h) if self.call_outranks(h, (i, tier)) => Decision::Yield,
+                Some(h)
+                    if self.f[i].role != Role::Chase && self.call_level_with(h, (i, tier)) =>
+                {
+                    Decision::Yield
+                }
                 _ => Decision::Go,
             };
         }
@@ -7526,6 +7746,15 @@ impl<'a> Sim<'a> {
     /// Whether sure call `a` = (fielder, tier) outranks call `b` (`call_cmp`).
     fn call_outranks(&self, a: (usize, u8), b: (usize, u8)) -> bool {
         self.call_cmp(a, b) == std::cmp::Ordering::Greater
+    }
+
+    /// Whether sure calls `a` and `b` of one tier are level: `b` is ahead by no more than one
+    /// movement step (`DT`), a lead nobody on the field can see. A man not going for the ball
+    /// does not take it off the one who called it for that (2026-12-23: two outfielders under
+    /// one fly traded it every 0.3 s over 3–5 ms). The pitcher never holds an infielder off so.
+    fn call_level_with(&self, a: (usize, u8), b: (usize, u8)) -> bool {
+        let s = |j: usize| self.public_call_eta(j) - CALL_PRIORITY_BONUS_S[j];
+        a.1 >= 2 && a.1 == b.1 && (a.0 != 0 || b.0 == 0) && s(a.0) <= s(b.0) + DT
     }
 
     /// The best sure call fielder `i` has heard from a teammate: (who, tier).
@@ -9825,9 +10054,13 @@ impl<'a> Sim<'a> {
                         fd.target = base_pos(to_base);
                     }
                     // (Taking it on the ground from a dive, he is up first.) A receiver at a
-                    // base needs 0.7 of his transfer; the cutoff man taking a relay has his own
+                    // base has his own exchange (`base_throw_s`); the cutoff man taking a relay has his own
                     // exchange, turn included (agent-models §5.5).
-                    fd.set_base = if relay { throwing::relay_s(fd.a.transfer_quick) } else { RELAY_TRANSFER_FRAC * fd.a.transfer_quick };
+                    fd.set_base = if relay {
+                        throwing::relay_s(fd.a.transfer_quick)
+                    } else {
+                        throwing::base_throw_s(fd.a.transfer_quick)
+                    };
                     fd.ready_at = up_at + fd.set_base;
                     fd.set_quick = fd.set_base;
                     fd.relayed = relay;
@@ -10315,27 +10548,59 @@ impl<'a> Sim<'a> {
         let to = Vec3::new(truth.0.x - from.x, truth.0.y - from.y, 0.0);
         let view = self.out.released.last().map_or(0.0, |(t, _)| (self.t - t).max(0.0));
         let shrink = read_shrink(truth, view, RUNNER_READ_TAU_S, None);
-        // He watched it leave the hand of the man he was watching hold it (his read of the
-        // holder has the man where he stands), so the spread of where he puts it grows from
-        // nothing with the way it has gone: the σ of his depth error (the largest,
-        // `DEPTH_STRETCH` times the rest) is capped at that distance. The draws are truncated
-        // at 4σ, so one look can still be off by up to about four times it. At the release he
-        // has the ball where it is and errs only in how it is moving (agent-models §6.4, his
-        // read of a throw in the air).
-        let travelled = match &self.ball {
-            Ball::Thrown { path, .. } => (truth.0 - path.knots[0].s.r).norm(),
-            _ => f64::INFINITY,
-        };
-        let sp = (RUNNER_READ_SIGMA0 * (to.norm().max(1.0) / READ_REF_DIST) * shrink).min(travelled / DEPTH_STRETCH);
+        let sp = RUNNER_READ_SIGMA0 * (to.norm().max(1.0) / READ_REF_DIST) * shrink;
         let sv = READ_VEL_FRAC * truth.1.norm() * shrink;
-        noisy_ball_motion(truth, to.normalized(), sp, sv, errors)
+        let los = to.normalized();
+        let (r, v) = noisy_ball_motion(truth, los, sp, sv, errors);
+        // He watched it leave the hand of the man he was watching hold it, so he knows two
+        // things about where it is now, as he does of a ball off the bat (`plate_weighing`):
+        // his direct look, and where a ball going as fast as he reads it must be `view` seconds
+        // out of that hand. At the release he has it in the hand and errs only in how it is
+        // moving (agent-models §6.4, his read of a throw in the air).
+        let Ball::Thrown { path, .. } = &self.ball else {
+            return (r, v);
+        };
+        let hand = path.knots[0].s.r;
+        if view <= 1e-9 {
+            return (hand, v);
+        }
+        let (gain, _, _) = plate_weighing(los, sp, sv, view);
+        (
+            r + gain
+                * (position_from_plate(reference_env(), hand, v, typical_throw_spin(v), view) - r),
+            v,
+        )
+    }
+
+    /// The first man showing the cutoff job for the base a throw is headed to (`b`) who stands
+    /// in it, and when the ball passes him low enough to take (at most `PASS_MAX_Z`), by the
+    /// runner's read `track`: he can cut it there and throw to another base (agent-models §6.4,
+    /// "A throw the cutoff man can cut"). None when it goes over him, when he is not in it
+    /// (`CUT_LINE_M` from the track too), or once the ball is past him: no point of the track is
+    /// then nearer to him than where it is now. A runner cannot tell whether the man will let a
+    /// low throw go on, so he counts on it only when it clears him: letting it go when the runner
+    /// saw a play behind it was tried and put more runners out for no more bases taken (note
+    /// 2026-12-24-throw-reads §3).
+    fn cut_in_read(&self, release: Vec3, track: &[(f64, Vec3)], b: u8) -> Option<(f64, Vec3)> {
+        self.men_in_throw(None, release, b)
+            .into_iter()
+            .filter_map(|j| {
+                let at = Vec3::new(self.f[j].pos.x, self.f[j].pos.y, 0.0);
+                let (i, off, &(t, q)) = track
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| (i, m::hypot(k.1.x - at.x, k.1.y - at.y), k))
+                    .min_by(|x, y| x.1.total_cmp(&y.1))?;
+                (i > 0 && off <= CUT_LINE_M && q.z <= PASS_MAX_Z).then_some((t, at))
+            })
+            .min_by(|x, y| x.0.total_cmp(&y.0))
     }
 
     /// Project only the observed motion, with a typical throw's spin and drag. `reader`: the
     /// runner whose read it is (his own next base is a play if he goes; see the cut below).
     fn project_runner_throw(&self, p: Vec3, v: Vec3, reader: Option<usize>) -> ThrownRead {
         let env = reference_env();
-        let w = Vec3::new(v.x, v.y, 0.0).normalized().cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
+        let w = typical_throw_spin(v);
         let s0 = BallState { r: Vec3::new(p.x, p.y, p.z.max(env.ball.radius)), v, w };
         let tr = if s0.r.z == env.ball.radius && v.z <= 0.0 {
             // If his look puts a descending throw on the turf, he reads the hop now.
@@ -10459,7 +10724,14 @@ impl<'a> Sim<'a> {
                 let i_c = (0..=arrive).min_by(|&i, &k| m::hypot(track[i].1.x - at.x, track[i].1.y - at.y).total_cmp(&m::hypot(track[k].1.x - at.x, track[k].1.y - at.y)).then(i.cmp(&k))).unwrap_or(arrive);
                 let t_c = track[i_c].0;
                 track.truncate(i_c + 1);
-                return ThrownRead { dest: near(at).0, t_arrive: t_c, track, relay: Some(at), covers: self.seen_covers() };
+                return ThrownRead {
+                    dest: near(at).0,
+                    t_arrive: t_c,
+                    track,
+                    relay: Some(at),
+                    covers: self.seen_covers(),
+                    cut: None,
+                };
             }
         }
         let cut_man = match (down, on_line) {
@@ -10496,7 +10768,14 @@ impl<'a> Sim<'a> {
             let i_c = (0..=arrive).min_by(|&i, &j| m::hypot(track[i].1.x - at.x, track[i].1.y - at.y).total_cmp(&m::hypot(track[j].1.x - at.x, track[j].1.y - at.y)).then(i.cmp(&j))).unwrap_or(arrive);
             let t_c = track[i_c].0;
             track.truncate(i_c + 1);
-            return ThrownRead { dest: near(at).0, t_arrive: t_c, track, relay: Some(at), covers: self.seen_covers() };
+            return ThrownRead {
+                dest: near(at).0,
+                t_arrive: t_c,
+                track,
+                relay: Some(at),
+                covers: self.seen_covers(),
+                cut: None,
+            };
         }
         if let Some((b, _)) = cut_man {
             let land = (arrive..tr.knots.len()).map(|i| tr.knots[i]).find(|k| k.s.r.z <= env.ball.radius + 1e-6).or_else(|| (tr.stop == Some(0)).then(|| *tr.last()));
@@ -10517,7 +10796,15 @@ impl<'a> Sim<'a> {
                 let i_arr = (0..=i_min).find(|&i| dist(b, after[i].1) <= RECEIVE_REACH && after[i].1.z <= PASS_MAX_Z).unwrap_or(i_min);
                 let t_arrive = after[i_arr].0;
                 full.truncate(arrive + i_arr + 1);
-                return ThrownRead { dest: b, t_arrive, track: full, relay: None, covers: self.seen_covers() };
+                let cut = self.cut_in_read(release, &full, b);
+                return ThrownRead {
+                    dest: b,
+                    t_arrive,
+                    track: full,
+                    relay: None,
+                    covers: self.seen_covers(),
+                    cut,
+                };
             }
         }
         track.truncate(arrive + 1);
@@ -10534,7 +10821,19 @@ impl<'a> Sim<'a> {
             .min_by(|&a, &c| m::hypot(self.f[a].pos.x - q_down.x, self.f[a].pos.y - q_down.y).total_cmp(&m::hypot(self.f[c].pos.x - q_down.x, self.f[c].pos.y - q_down.y)))
             .filter(|&j| matches!(self.known_job(j).0, Role::Relay(_)))
             .map(|j| Vec3::new(self.f[j].pos.x, self.f[j].pos.y, 0.0));
-        ThrownRead { dest, t_arrive: t_down, track, relay, covers: self.seen_covers() }
+        let cut = if relay.is_none() {
+            self.cut_in_read(release, &track, dest)
+        } else {
+            None
+        };
+        ThrownRead {
+            dest,
+            t_arrive: t_down,
+            track,
+            relay,
+            covers: self.seen_covers(),
+            cut,
+        }
     }
 
     /// Where the man each runner can see covering each base stands (`known_job` `Cover`),
@@ -10579,9 +10878,10 @@ impl<'a> Sim<'a> {
                 let mean = FielderAttrs::average(*by);
                 let err = rng(self.inp.seed, self.inp.play, self.r[k].id, Purpose::RunnerPerception, ARM_READ_SUB + *by as u32).truncated_normal(4.0);
                 let fd = &self.f[*by];
-                let arm = fd.a.arm + ARM_READ_SIGMA_MPS * err;
+                let own_arm = fd.a.arm + ARM_READ_SIGMA_MPS * err;
                 let direct = |base: u8| {
                     let to = base_pos(base) - look.pos;
+                    let arm = own_arm * infield_share(*by, look.pos, base);
                     // He sees the fielder come through the catch toward that base (agent-models
                     // §5.5): his arm and that momentum; and whether a cutoff man stands in the throw.
                     let gain = if look.lunge_at.is_some() { 0.0 } else { throwing::momentum_gain_mps(look.motion, to) };
@@ -10604,7 +10904,7 @@ impl<'a> Sim<'a> {
                     let o = own as u8;
                     let at_own = if read.dest == o { Some(read.t_arrive) } else { read.pass_time(o) };
                     if let Some(t0) = at_own {
-                        t = t.min(t0 + QUICK_RETURN_S + typical_throw_time(BASE_L, Cut::No));
+                        t = t.min(t0 + QUICK_RETURN_S + typical_throw_on_time(BASE_L, b));
                     }
                 }
                 t
@@ -10693,7 +10993,10 @@ impl<'a> Sim<'a> {
         }
         match best {
             None => own,
-            Some((_, dest)) => (direct(dest) + RELAY_READ_S + typical_throw_time((base_pos(b) - base_pos(dest)).norm(), Cut::No)).min(own + CUT_EXTRA_S),
+            Some((_, dest)) => (direct(dest)
+                + RELAY_READ_S
+                + typical_throw_on_time((base_pos(b) - base_pos(dest)).norm(), b))
+            .min(own + CUT_EXTRA_S),
         }
     }
 
@@ -10811,8 +11114,21 @@ impl<'a> Sim<'a> {
                 && o.start > r.start
                 && ((o.s <= b as f64 * BASE_L + 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9))
                     // Visibly coming back to it from beyond: it is his.
-                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b))
+                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b)
+                    || self.stopping_past(o, b))
         })
+    }
+
+    /// Whether runner `o`, off base `b` on his way to the next with the ball down, is seen
+    /// pulling up short of the next: slowing for `HOLD_READ_S`, and at `BRAKE` stopped more than
+    /// `STOP_SHORT_M` before it. Then `b` is his to come back to (agent-models §6.4).
+    fn stopping_past(&self, o: &Runner, b: u8) -> bool {
+        let fwd = (o.direction * o.v).max(0.0);
+        self.no_catch_at.is_some()
+            && o.s > b as f64 * BASE_L + 0.5
+            && o.s + fwd * fwd / (2.0 * BRAKE) < (b + 1) as f64 * BASE_L - STOP_SHORT_M
+            && o.slowing_since
+                .is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
     }
 
     /// How far past base `b` runner `k`, crossing the bag at `t_bag` at `v` m/s forward, takes
@@ -11210,7 +11526,8 @@ impl<'a> Sim<'a> {
     }
 
     /// The trailing runner giving way: a lead runner visibly coming back to the base he is
-    /// heading for, and a base of his own to go back to (the guard `settle_guard` is the
+    /// heading for, or pulling up past it (`stopping_past`), and a base of his own to go back
+    /// to (the guard `settle_guard` is the
     /// last word at the base).
     fn runner_yields(&mut self, k: usize) {
         let r = &self.r[k];
@@ -11222,7 +11539,13 @@ impl<'a> Sim<'a> {
         let Some(g) = (r.goal as f64 * BASE_L > r.s + 1e-6).then_some(r.goal) else { return };
         let (id, start, s) = (r.id, r.start, r.s);
         let coming_back = self.r.iter().any(|o| {
-            o.id != id && !self.runner_sees_out(k, o) && !o.scored && o.start > start && o.direction * o.v < -SEEN_MOVING_MPS && o.s > s && ((o.s / BASE_L).floor() as u8) == g
+            o.id != id
+                && !self.runner_sees_out(k, o)
+                && !o.scored
+                && o.start > start
+                && o.s > s
+                && ((o.s / BASE_L).floor() as u8) == g
+                && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
         });
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
@@ -11271,9 +11594,15 @@ impl<'a> Sim<'a> {
         if behind_own || r.tag_up || r.retouch || r.waiting || r.hold_s.is_some() || r.turned_back.is_some() || r.overrun != OverrunPhase::None || r.set_start.is_some() {
             return false;
         }
-        // In a rundown he must see a throw go before he turns on it (agent-models §6.4, "The
-        // rundown"): `RUNNER_CONTACT_REACT_S` after the release.
-        if r.rundown.is_some() && matches!(self.ball, Ball::Thrown { .. }) && self.out.released.last().is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S) {
+        // He must see a throw go before he turns on it (agent-models §6.4, "The rundown" and
+        // "Looking again"): `RUNNER_CONTACT_REACT_S` after the release.
+        if matches!(self.ball, Ball::Thrown { .. })
+            && self
+                .out
+                .released
+                .last()
+                .is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S)
+        {
             return false;
         }
         let (start, s_now) = (r.start, r.s);
@@ -11455,7 +11784,42 @@ impl<'a> Sim<'a> {
             }
             _ => (0, f64::NAN, false, 0, false, 255),
         };
-        runner_trace::Decision { runner: self.r[k].id, t: self.t, next, t_ball, t_self, noise, own_go: go, go, advice: None, ball, holder, between, read_dest, read_arrive, read_relay, true_to, true_relay, true_receiver }
+        let (read_off_m, thrown_for) = if matches!(self.ball, Ball::Thrown { .. }) {
+            let seen = self
+                .runner_throw_observation(k, 2 * self.r[k].decisions + 1)
+                .0;
+            (
+                (seen - self.ball_at(self.t).0).norm(),
+                self.out
+                    .released
+                    .last()
+                    .map_or(f64::NAN, |&(t, _)| self.t - t),
+            )
+        } else {
+            (f64::NAN, f64::NAN)
+        };
+        runner_trace::Decision {
+            runner: self.r[k].id,
+            t: self.t,
+            next,
+            t_ball,
+            t_self,
+            noise,
+            own_go: go,
+            go,
+            advice: None,
+            ball,
+            holder,
+            between,
+            read_dest,
+            read_arrive,
+            read_relay,
+            true_to,
+            true_relay,
+            true_receiver,
+            read_off_m,
+            thrown_for,
+        }
     }
 
     fn trace_runner(&self, k: usize) {
@@ -11505,6 +11869,13 @@ impl<'a> Sim<'a> {
             } else if r.still_since.is_none() {
                 r.still_since = Some(self.t);
             }
+            let fwd = r.direction * r.v;
+            if fwd < r.last_fwd - 0.5 * BRAKE * DT {
+                r.slowing_since.get_or_insert(self.t);
+            } else if fwd > SEEN_MOVING_MPS || fwd > r.last_fwd + 1e-6 {
+                r.slowing_since = None;
+            }
+            r.last_fwd = fwd;
             // The rules judge the catch immediately. A runner reacts to the public
             // call after carrying his old movement through the reaction window.
             let at_start = (self.r[k].s - self.r[k].start as f64 * BASE_L).abs() < 1e-6;
@@ -12574,7 +12945,7 @@ impl<'a> Sim<'a> {
                 return;
             }
             let b = match self.seen(by, i).0 { Role::Relay(b) => b, _ => 2 };
-            let effort = self.no_play_effort();
+            let effort = self.no_play_effort(by, self.return_aim(by, i, b, 1.0));
             let leg = self.return_aim(by, i, b, effort);
             if self.t - fd.up_at < self.set_up_for(by, leg).set_s {
                 return;
@@ -12692,13 +13063,21 @@ impl<'a> Sim<'a> {
         // play, full effort; with every runner standing, the floor. For an out, the least
         // effort that still keeps the safe margin by his own read of the race, else everything.
         let (effort, arrival) = match best.filter(|_| margins.is_some()).map(|i| options[i]) {
-            None => (self.no_play_effort(), race.direct),
+            None => (self.no_play_effort(by, tgt), race.direct),
             // A force with a second out possible behind it (a force continuation exists): the
             // feed is a race for that one, however unlikely he reads it, since easing the
             // throw would only make it less likely. A flip always leaves at FLIP_MPS.
-            Some(o) if o.continuation.is_some() || self.flip_throw(by, tgt) => (1.0, race.direct),
+            // An infielder throws to a base the way he always does over that length
+            // (`throwing::infield_share`), with time in hand or without.
+            Some(o)
+                if o.continuation.is_some()
+                    || self.infield_throw(by, tgt).is_some()
+                    || self.flip_throw(by, tgt) =>
+            {
+                (1.0, race.direct)
+            }
             Some(o) => {
-                let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
+                let v = self.release_speed(by, tgt, &su, su.hurry(since));
                 // Timed as the play was weighed (`holder_options`): on a runner who has not
                 // retouched there is no tag, and the out waits for the man to get to the bag.
                 let appeal = self.owes_retouch(o.runner);
@@ -13050,7 +13429,11 @@ impl<'a> Sim<'a> {
         // inside 12 m, as no infielder flips one).
         let snap = SetUp::new(fd.set_quick, turn, throwing::footwork_s(fd.catch_vel, to, false));
         let gain = throwing::momentum_gain_mps(fd.catch_vel, to);
-        let snap_speed = (THROW_EFFORT * fd.a.arm + gain) * snap.speed_mult(0.0);
+        let snap_speed = self.held_to_share(
+            by,
+            tgt,
+            (THROW_EFFORT * fd.a.arm + gain) * snap.speed_mult(0.0),
+        );
         // The overhand table starts at 20 m/s and assumes a high release. Solve both
         // flights from the throwing hand so even a close comparison uses the actual speeds.
         let line = aim - throw_release_point(fd.pos, aim, fd.a.throws);
@@ -13063,10 +13446,68 @@ impl<'a> Sim<'a> {
         (flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
     }
 
-    /// A throw with no out to try for (agent-models §5.5): a runner he can see moving could still
-    /// take a base on it, so full effort; with every runner standing, the floor.
-    fn no_play_effort(&self) -> f64 {
-        if self.r.iter().any(|r| !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)) { 1.0 } else { throwing::EFFORT_MIN }
+    /// A throw to ground point `to` with no out to try for (agent-models §5.5). An outfielder lobs
+    /// it in (`throwing::LOB_EFFORT`), harder only as far as he must to reach on the fly or to hold
+    /// a runner he sees moving: for each, the next base his hardest throw would still keep him from (the ball in,
+    /// a relay man's turn and a typical throw on) is one the throw he makes must keep him from
+    /// too. An infielder with the ball and a runner moving throws it as hard as he can; with
+    /// every runner standing, the floor.
+    fn no_play_effort(&self, by: usize, to: Vec3) -> f64 {
+        let moving = |r: &Runner| {
+            !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)
+        };
+        if by < 6 {
+            return if self.r.iter().any(moving) {
+                1.0
+            } else {
+                throwing::EFFORT_MIN
+            };
+        }
+        let from = self.f[by].pos;
+        let full = self.throw_speed(by, to, 0.0);
+        // The ball at base `n` when he throws at effort `e`, from the release.
+        let ball_at = |e: f64, n: u8| {
+            let on = base_pos(n) - to;
+            let d = m::hypot(on.x, on.y);
+            let turn = if d > PASS_REACH_M {
+                throwing::RELAY_S_50 + typical_throw_on_time(d, n)
+            } else {
+                0.0
+            };
+            self.leg_time(from, to, e * full, Cut::No) + turn
+        };
+        let steps = 10;
+        let effort = |i: usize| {
+            throwing::LOB_EFFORT + (1.0 - throwing::LOB_EFFORT) * i as f64 / steps as f64
+        };
+        let least = |r: &Runner| {
+            let ahead = (r.s / BASE_L).floor() as u8 + 1;
+            let v = (r.direction * r.v).max(0.0);
+            let (n, eta) = (ahead..=4)
+                .map(|n| (n, runner_eta_to(r.s, n, v)))
+                .find(|&(n, eta)| ball_at(1.0, n) + SAFE_MARGIN_S <= eta)?;
+            Some(
+                (0..=steps)
+                    .find(|&i| ball_at(effort(i), n) + HOLD_MARGIN_S <= eta)
+                    .unwrap_or(steps),
+            )
+        };
+        // From deep, the softest throw that gets there on the fly, if any does.
+        let reaches = (0..=steps)
+            .find(|&i| {
+                self.leg_time(from, to, effort(i) * full, Cut::No)
+                    .is_finite()
+            })
+            .unwrap_or(steps);
+        effort(
+            self.r
+                .iter()
+                .filter(|r| moving(r))
+                .filter_map(least)
+                .max()
+                .unwrap_or(0)
+                .max(reaches),
+        )
     }
 
     /// Keep the learned times in calm, dry conditions. In wind, judge each
@@ -13129,7 +13570,12 @@ impl<'a> Sim<'a> {
             let best = [3, 5].into_iter()
                 .filter(|&i| self.seen(by, i).0 == Role::Relay(b))
                 .filter_map(|i| {
-                    let aim = self.return_aim(by, i, b, self.no_play_effort());
+                    let aim = self.return_aim(
+                        by,
+                        i,
+                        b,
+                        self.no_play_effort(by, self.return_aim(by, i, b, 1.0)),
+                    );
                     let along = (aim - from).dot(line.normalized());
                     (along > 10.0 && along < line.norm()).then_some((i, (aim - spot).norm()))
                 })
@@ -13188,7 +13634,10 @@ impl<'a> Sim<'a> {
         }
         let avg = FielderAttrs::average(3);
         let on = throwing::pivot_s(avg.transfer_quick)
-            + throw_time(THROW_EFFORT * avg.arm, (base_pos(1) - base_pos(b)).norm());
+            + throw_time(
+                THROW_EFFORT * avg.arm * throwing::PIVOT_SHARE,
+                (base_pos(1) - base_pos(b)).norm(),
+            );
         Some(eta(0, 1).map_or(lead, |batter| lead.min(batter - own - on)))
     }
 
@@ -13245,7 +13694,8 @@ impl<'a> Sim<'a> {
             SetUp::relay(fd.set_base, exchange)
         } else if fd.pivot {
             // At the bag with the feed, throwing elsewhere: an ordinary throw from his catch.
-            SetUp::new(RELAY_TRANSFER_FRAC * fd.a.transfer_quick, turn, footwork).with_drift(drift)
+            SetUp::new(throwing::base_throw_s(fd.a.transfer_quick), turn, footwork)
+                .with_drift(drift)
         } else {
             SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift)
         }
@@ -13263,6 +13713,37 @@ impl<'a> Sim<'a> {
         let fd = &self.f[by];
         let gain = if fd.took_diving { 0.0 } else { throwing::momentum_gain_mps(fd.catch_vel, self.feed_aim(by, tgt, None) - fd.pos) };
         THROW_EFFORT * fd.a.arm + gain * (1.0 - hurry).clamp(0.0, 1.0)
+    }
+
+    /// The share of his arm fielder `by` throws at when `tgt` is a base (or the lead point beside
+    /// it) and he is an infielder (`throwing::infield_share`); `None` for any other throw.
+    fn infield_throw(&self, by: usize, tgt: Vec3) -> Option<f64> {
+        let base = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() <= RECEIVE_REACH)?;
+        if self.f[by].pivot && base == 1 {
+            return Some(throwing::PIVOT_SHARE);
+        }
+        (2..=5)
+            .contains(&by)
+            .then(|| infield_share(by, self.f[by].pos, base))
+    }
+
+    /// `speed`, held to what he throws at over that length ([`Self::infield_throw`]).
+    fn held_to_share(&self, by: usize, tgt: Vec3, speed: f64) -> f64 {
+        self.infield_throw(by, tgt).map_or(speed, |share| {
+            speed.min(share * THROW_EFFORT * self.f[by].a.arm)
+        })
+    }
+
+    /// His release speed for a throw to `tgt` let go at `hurry` in set-up `su`, before any easing:
+    /// his arm and gain ([`Self::throw_speed`]) less what hurry costs. An infielder's throw under
+    /// his full arm has that much in reserve, so hurry slows it only below his usual speed.
+    fn release_speed(&self, by: usize, tgt: Vec3, su: &SetUp, hurry: f64) -> f64 {
+        let v = self.throw_speed(by, tgt, hurry) * su.speed_mult(hurry);
+        if self.flip_throw(by, tgt) {
+            v
+        } else {
+            self.held_to_share(by, tgt, v)
+        }
     }
 
     /// The cutoff man lined up between fielder `by` and base `b`, as `by` knows him: how far
@@ -13348,8 +13829,17 @@ impl<'a> Sim<'a> {
         // Aim with the thrower's own throw physics (drag and backspin, agent-models §5.5);
         // a throw beyond his reach on the fly goes at the steepest useful angle and bounces.
         let flip = !relay && self.flip_throw(by, tgt);
-        let speed = self.throw_speed(by, tgt, hurry);
-        let tgt = if !relay && b == 1 { self.feed_aim(by, tgt, Some(receiver)) } else { tgt };
+        let speed = self.release_speed(by, tgt, &su, hurry);
+        let share = if flip {
+            None
+        } else {
+            self.infield_throw(by, tgt)
+        };
+        let tgt = if !relay && b == 1 {
+            self.feed_aim(by, tgt, Some(receiver))
+        } else {
+            tgt
+        };
         let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };
@@ -13357,7 +13847,16 @@ impl<'a> Sim<'a> {
             r0.z = fd.pos.z + FLIP_RELEASE_Z;
         }
         let release_z = r0.z - fd.pos.z;
-        let v_aim = effort * speed * su.speed_mult(hurry);
+        // He means to throw no two alike (`ThrowNoise::FIELDER_PACE_REL`), and aims for the one he
+        // means. (The pitcher's and the catcher's throws were not measured.)
+        let pace = if by >= 2 && !flip {
+            1.0 + ThrowNoise::FIELDER_PACE_REL * r.truncated_normal(TRUNC_SIGMA)
+        } else {
+            1.0
+        };
+        let v_aim = effort * speed * pace;
+        // What the throw is of his whole arm: the softer, the straighter (`effort_sigma_mult`).
+        let effort = effort * share.unwrap_or(1.0);
         let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
         // Straight to a base with a cutoff man in the throw: low enough for him to cut it
         // (agent-models §5.5); a throw to the cutoff man himself is aimed at him.
@@ -13369,7 +13868,8 @@ impl<'a> Sim<'a> {
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
-        let ex = execute_throw(v_aim, &ThrowNoise::new(fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort)), &mut r);
+        let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
+        let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
         self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
@@ -13434,7 +13934,7 @@ impl<'a> Sim<'a> {
     /// When a man covering base `b` believes the throw gets there with the ball held by teammate
     /// `by` (agent-models §5.5): from what he can see of the holder, as the holder would throw
     /// with time in hand (set, `SAFE_MARGIN_S`): up from his catch (after a dive's get-up or a
-    /// stretch), then set for the throw, with his known `Transfer` (0.7 of it for a throw he
+    /// stretch), then set for the throw, with his known `Transfer` (`base_throw_s` for a throw he
     /// took; `pivot_s` for a feed at second with the force on there), the turn from the way he
     /// faced taking it and the plant from how he was moving (both seen), then the throw's flight
     /// at his known arm; a feed with a double play visibly on at the holder's earliest release
@@ -13447,8 +13947,20 @@ impl<'a> Sim<'a> {
         let su = if h.pivot || h.pivot_wait_bag {
             SetUp::pivot(throwing::pivot_s(h.a.transfer_quick), turn, throwing::exchange_footwork_s(h.catch_seen_vel, to, false))
         } else {
-            let (base, quick) = if h.catch_received_throw { (RELAY_TRANSFER_FRAC * h.a.transfer_quick, RELAY_TRANSFER_FRAC * h.a.transfer_quick) } else { (h.a.transfer, h.a.transfer_quick) };
-            SetUp::routine(base, quick, turn, throwing::footwork_s(h.catch_seen_vel, to, h.took_diving))
+            let (base, quick) = if h.catch_received_throw {
+                (
+                    throwing::base_throw_s(h.a.transfer_quick),
+                    throwing::base_throw_s(h.a.transfer_quick),
+                )
+            } else {
+                (h.a.transfer, h.a.transfer_quick)
+            };
+            SetUp::routine(
+                base,
+                quick,
+                turn,
+                throwing::footwork_s(h.catch_seen_vel, to, h.took_diving),
+            )
         };
         // Taken on the ground from a dive, or at full stretch, he is up first (both are seen).
         let up = self.secured_at + if h.took_diving { DIVE_GETUP_S } else if h.catch_stretched { STRETCH_COST_S } else { 0.0 };
@@ -13465,7 +13977,11 @@ impl<'a> Sim<'a> {
             }
             None => up + release,
         };
-        self.t.max(ready) + throw_time(THROW_EFFORT * h.a.arm, to.norm())
+        self.t.max(ready)
+            + throw_time(
+                THROW_EFFORT * h.a.arm * infield_share(by, h.pos, b),
+                to.norm(),
+            )
     }
 
     /// Whether a throw by holder `by` to base `b` is, as anyone can see, a feed with a force at
@@ -13700,7 +14216,13 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
     let on_first = st.bases[0].is_some();
     let plays_for_first =
         on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
-    let mut home = home_positions_for(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs);
+    let mut home = crate::play::positions_called(
+        inp.bats,
+        plays_for_first,
+        st.bases[1].is_some(),
+        st.outs,
+        inp.runner_start.field,
+    );
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }
@@ -13803,6 +14325,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             tag_up: false,
             set_start: None,
             still_since: None,
+            last_fwd: 0.0,
+            slowing_since: None,
             turned_back: None,
             moving_since: 0.0,
             last_base: x.base,
@@ -14300,6 +14824,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod beside_fielder_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod fielding_tests;
@@ -14307,6 +14832,8 @@ mod tests {
     mod liner_freeze_tests;
     mod rounding_tests;
     mod shuffle_stop_tests;
+    mod throw_effort_tests;
+    mod throw_read_tests;
     use super::*;
 
     thread_local! {
@@ -15975,8 +16502,9 @@ mod tests {
     // a standing start he covers 1.46 m by then (run_dist with his reaction time) and needs
     // 1.3 m. The window is 0.05 s of ball travel, shorter than the scan's step, so the answer
     // must not depend on where the scan's samples fall. The figures are for a 0.25 s reaction,
-    // so the test keeps it; with the average infielder's 0.15 s (2026-12-08) he has time to step
-    // in and meets the ball about 1.5 m in front of his depth on some phases.
+    // so the test keeps it, and for a start of τ 0.7 s (1.0 s since 2026-12-23); with the average
+    // infielder's 0.15 s (2026-12-08) he has time to step in and
+    // meets the ball about 1.5 m in front of his depth on some phases.
     #[test]
     fn intercept_finds_a_grounder_passing_between_scan_samples() {
         let fx = fixture(&[]);
@@ -15989,7 +16517,7 @@ mod tests {
             let dt = 0.01 * phase as f64;
             sim.t = inp.t_contact + dt;
             sim.f[SS].pos = Vec3::new(2.0, 30.0, 0.0);
-            sim.f[SS].a.reaction = 0.25;
+            (sim.f[SS].a.reaction, sim.f[SS].a.tau_a) = (0.25, 0.7);
             let path = grounder(&fx, sim.t, 5.0 + 35.5 * dt);
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
@@ -16769,7 +17297,7 @@ mod tests {
         assert_eq!(early, at_gate, "the call made early matches the call at his gate");
     }
 
-    // agent-models §5.10: a lean is a bet. A grounder passes 4 m to the shortstop's left; a
+    // agent-models §5.10: a lean is a bet. A grounder passes 3 m to the shortstop's left; a
     // grade-80 lean (2 m/s) toward it gets him there sooner than standing, one away from it
     // later (the movement laws of §5.3, through the planner's own reach model). By hand:
     // braking 2 m/s at 4.75 m/s² takes 0.42 s and loses 0.42 m, where from rest he would have
@@ -16781,7 +17309,7 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = inp.t_contact + sim.f[SS].a.reaction;
-        sim.f[SS].pos = Vec3::new(4.0, 40.0, 0.0);
+        sim.f[SS].pos = Vec3::new(3.0, 40.0, 0.0);
         let path = grounder(&fx, sim.t, 10.0);
         let mut t_at = |vx: f64| {
             sim.f[SS].vel = Vec3::new(vx, 0.0, 0.0);
@@ -16975,14 +17503,15 @@ mod tests {
         // Far away, so the direction to it stays fixed while he drifts (the closed form's frame).
         sim.f[SS].target = p0 + Vec3::new(0.0, 4000.0, 0.0);
         let a_lat = sim.f[SS].a.a_lat;
-        for _ in 0..120 {
+        // 2.5 s: long enough for the slower start of 2026-12-23 (τ 1.0 s) to pass 0.9 of his speed.
+        for _ in 0..(2.5 / DT) as usize {
             sim.move_fielders();
             sim.t += DT;
         }
         let drift = sim.f[SS].pos.x - p0.x;
         assert!(drift > 1.0 && drift < 49.0 / 9.5, "drifted {drift:.2} m (a_lat {a_lat})");
         let v = sim.f[SS].vel;
-        assert!(v.x.abs() < 0.05 && v.y > 0.9 * sim.f[SS].a.speed, "velocity after 2 s {v:?}");
+        assert!(v.x.abs() < 0.05 && v.y > 0.9 * sim.f[SS].a.speed, "velocity after 2.5 s {v:?}");
     }
 
     // Fielding review #2 and #4: a fielder who has reached his spot is standing still, and a
@@ -17876,6 +18405,19 @@ mod tests {
         assert_eq!(sim.cut_seen(Some(CF), sim.f[CF].pos, 4), Cut::No, "the throw is not kept low for a man lined up for another base");
     }
 
+    /// Gives `inp` a play in which each of these men's first throw leaves within 0.3% of the speed
+    /// he usually throws at, and as he aimed it (`throw_to`'s draws): a test of where a throw is
+    /// aimed must not turn on one that got away from him.
+    fn true_throws(inp: &mut LiveInput, by: &[usize]) {
+        let draws_small = |play: u32, i: usize| {
+            let mut r = rng(inp.seed, play, inp.fielders[i], Purpose::ThrowExecution, 0);
+            (0..2).all(|_| r.truncated_normal(TRUNC_SIGMA).abs() < 0.05)
+        };
+        inp.play = (0..)
+            .find(|&play| by.iter().all(|&i| draws_small(play, i)))
+            .unwrap();
+    }
+
     /// agent-models §5.5: a throw straight home with a cutoff man lined up passes him no higher
     /// than his head (`CUT_HEIGHT_M`), so that he could cut it, where the plain aim from 240 ft
     /// would pass him over 5 m up (catch-throw note §4).
@@ -17885,12 +18427,13 @@ mod tests {
         let fx = fixture(&[(R, 3)]);
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         inp.fattrs[CF].arm_sigma = 0.0;
+        true_throws(&mut inp, &[CF]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
         let at = Vec3::new(0.0, 240.0 * 0.3048, 0.0);
         let k = sim.r.iter().position(|r| r.id == R).unwrap();
-        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 3.0, 4, 7.0);
+        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 0.5, 4, 7.0);
         held_at(&mut sim, CF, at);
         let cut = (0..9).find(|&i| matches!(sim.f[i].role, Role::Relay(4))).expect("a cutoff man");
         sim.f[cut].pos = sim.f[cut].target;
@@ -17993,12 +18536,13 @@ mod tests {
         let fx = fixture(&[(R, 3)]);
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         inp.fattrs[CF].arm_sigma = 0.0;
+        true_throws(&mut inp, &[CF]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
         let at = Vec3::new(0.0, 240.0 * 0.3048, 0.0);
         let k = sim.r.iter().position(|r| r.id == R).unwrap();
-        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 3.0, 4, 7.0);
+        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 0.5, 4, 7.0);
         held_at(&mut sim, CF, at);
         let cut = (0..9).find(|&i| matches!(sim.f[i].role, Role::Relay(4))).expect("a cutoff man");
         let spot = sim.f[cut].target;
@@ -18169,7 +18713,8 @@ mod tests {
         // the plate after the ball got there.
         let on = Vec3::new(0.0, short, 0.0);
         let to3 = cut.time_to(3) - cut.t_arrive;
-        let expect = throwing::RELAY_S_50 + typical_throw_time(m::hypot(base_pos(3).x - on.x, base_pos(3).y - on.y), Cut::No);
+        let expect = throwing::RELAY_S_50
+            + typical_throw_on_time(m::hypot(base_pos(3).x - on.x, base_pos(3).y - on.y), 3);
         assert!((to3 - expect).abs() < 1e-9, "{to3:.3} vs {expect:.3}");
         // Read by the runner on third himself: home is his next base, and if he goes the throw
         // is let through on him.
@@ -18288,16 +18833,17 @@ mod tests {
         held_at(&mut sim, CF, deep);
         sim.f[B2].pos = sim.f[B2].target;
         sim.f[1].pos = base_pos(4);
-        // The runner left third on the catch and is a third of the way home at full speed: a
-        // race the relay man reads as close.
+        // The runner is on his way to third and home at full speed: a race the relay man reads as
+        // close.
         let k = sim.r.iter().position(|r| r.id == R).unwrap();
-        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
+        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (2.3 * BASE_L, 4, 8.0);
         for _ in 0..600 {
             sim.update_relay();
             sim.update_thrown();
             sim.try_captures();
             sim.holder_act();
             sim.move_fielders();
+            sim.r[k].s += 8.0 * DT;
             sim.t += DT;
             if sim.out.released.len() >= 2 {
                 break;
@@ -18322,15 +18868,24 @@ mod tests {
     /// the catcher within 0.15 s of the estimate (the reference atmosphere's flight table
     /// against the world's flight, two legs). Both sides share `relay_s`, so this guards against
     /// drift, not the value; the value's sourced check is in
-    /// `the_relay_man_holds_the_ball_for_the_sourced_exchange`.
+    /// `the_relay_man_holds_the_ball_for_the_sourced_exchange`. A relay man 25 m from the plate
+    /// throws at a share of his arm (`throwing::infield_share`), and the holder expects that
+    /// throw, not a full one, which comes 0.07 s sooner (Codex review of PR #761).
     #[test]
     fn the_holder_predicts_the_relay_the_world_makes() {
+        relay_as_predicted(None, 0.15);
+        relay_as_predicted(Some(25.0), 0.05);
+    }
+
+    /// The relay home from the wall, the relay man on his spot or `out` m from the plate: the
+    /// ball reaches the catcher within `within_s` of the holder's estimate.
+    fn relay_as_predicted(out: Option<f64>, within_s: f64) {
         const R: AgentId = 0x0007;
         let fx = fixture(&[(R, 3)]);
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         const B2: usize = 3;
-        inp.fattrs[CF].arm = 30.0;
         inp.fattrs[CF].arm_sigma = 0.0;
+        true_throws(&mut inp, &[CF, B2]);
         inp.fattrs[B2].arm_sigma = 0.0;
         let deep = Vec3::new(-5.0, 112.0, 0.0);
         let mut st = fx.st.clone();
@@ -18340,16 +18895,19 @@ mod tests {
         let what = Touch::Ground { x: -5.0, y: 95.0 };
         sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
-        sim.f[B2].pos = sim.f[B2].target;
+        sim.f[B2].pos = out.map_or(sim.f[B2].target, |d| deep * (d / deep.norm()));
         sim.f[1].pos = base_pos(4);
         let k = sim.r.iter().position(|r| r.id == R).unwrap();
-        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
-        let (mut predicted, mut caught) = (None, f64::NAN);
+        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 0.1, 4, 7.0);
+        // He throws as hard as he can to the relay man, as his estimate has it. (With this runner
+        // he would lob it: no play at home from here.)
+        let race = sim.throw_race(CF, 4);
+        assert!(race.through, "the relay is the route home from here");
+        let (at_home, hold) = (race.via, throwing::relay_s(sim.f[B2].a.transfer_quick));
+        let to_man = sim.return_aim(CF, B2, 4, 1.0);
+        sim.throw_to(CF, to_man, 4, B2, true, 1.0);
+        let mut caught = f64::NAN;
         for _ in 0..600 {
-            if matches!(sim.ball, Ball::Held { by: CF }) {
-                let race = sim.throw_race(CF, 4);
-                predicted = race.through.then(|| (race.via, throwing::relay_s(sim.f[B2].a.transfer_quick)));
-            }
             let before = matches!(sim.ball, Ball::Held { by: B2 });
             sim.update_relay();
             sim.update_thrown();
@@ -18361,11 +18919,13 @@ mod tests {
             sim.move_fielders();
             sim.t += DT;
             if matches!(sim.ball, Ball::Held { by: 1 }) {
-                let (at_home, hold) = predicted.expect("the holder chose the relay route");
                 let released = sim.out.released[1].0;
                 assert!((released - caught - hold).abs() <= DT + 1e-9, "relay man held it {:.3} s, the holder expected {hold:.3}", released - caught);
                 let arrived = sim.out.secured.last().unwrap().0;
-                assert!((arrived - at_home).abs() <= 0.15, "the catcher has it at {arrived:.3}, the holder expected {at_home:.3}");
+                assert!(
+                    (arrived - at_home).abs() <= within_s,
+                    "the catcher has it at {arrived:.3}, the holder expected {at_home:.3}"
+                );
                 return;
             }
         }
@@ -18373,7 +18933,7 @@ mod tests {
     }
 
     /// A runner reads a relay only from what he can see (Opus relay review P3-1): a third
-    /// baseman who takes a throw 3 m off his bag is a base receiver (0.7 of grade-50 `Transfer`
+    /// baseman who takes a throw 3 m off his bag is a base receiver (`base_throw_s` of grade-50 `Transfer`
     /// and his turn); a man who showed the cutoff job, or takes it far from every bag, is a
     /// relay man (`relay_s`, turn included). The throw's private route plays no part.
     #[test]
@@ -18398,9 +18958,21 @@ mod tests {
         };
         let relay = throwing::relay_s(FielderAttrs::average(5).transfer_quick);
         // A third baseman 3 m off third, taking a throw to third: a feed, not a relay.
-        let off_third = read(4, base_pos(3) + Vec3::new(0.0, 3.0, 0.0), 3, false, None);
-        assert!(off_third < relay - 0.1, "receiver 3 m off third read as {off_third:.3} s (a relay is {relay:.3})");
-        assert!(off_third >= RELAY_TRANSFER_FRAC * FielderAttrs::average(4).transfer_quick - 1e-9, "{off_third:.3}");
+        let feed = |by: usize, at: Vec3| {
+            // The throw comes to him straight up the field (`read`), and he turns for home.
+            throwing::base_throw_s(FielderAttrs::average(by).transfer_quick)
+                + throwing::turn_extra_s(
+                    Vec3::Y,
+                    base_pos(4) - at,
+                    FielderAttrs::average(by).throws,
+                )
+        };
+        let at = base_pos(3) + Vec3::new(0.0, 3.0, 0.0);
+        let off_third = read(4, at, 3, false, None);
+        assert!(
+            (off_third - feed(4, at)).abs() < 1e-9 && (off_third - relay).abs() > 0.01,
+            "receiver 3 m off third read as {off_third:.3} s (a relay is {relay:.3})"
+        );
         // The shortstop out on the relay spot, shown as the cutoff man: a relay. The same man
         // there with no job shown: a relay by distance. Either way the throw's private route
         // is not read.
@@ -18412,7 +18984,12 @@ mod tests {
         // Shown as the cutoff man but taking it near a bag (5 m off second): still a relay.
         let near_second = read(5, base_pos(2) + Vec3::new(-3.0, 4.0, 0.0), 4, true, Some(Role::Relay(4)));
         assert!((near_second - relay).abs() < 1e-9, "{near_second:.3}");
-        assert!(read(5, base_pos(2) + Vec3::new(-3.0, 4.0, 0.0), 2, false, None) < relay - 0.1);
+        let at = base_pos(2) + Vec3::new(-3.0, 4.0, 0.0);
+        let fed = read(5, at, 2, false, None);
+        assert!(
+            (fed - feed(5, at)).abs() < 1e-9 && (fed - relay).abs() > 0.01,
+            "{fed:.3}"
+        );
     }
 
     /// Seed 7475 play 26 (2026-11-13): runners on first and third, a chopper to the
@@ -19011,7 +19588,18 @@ mod tests {
                     continue;
                 }
                 let t = tr.first().t + RUNNER_CONTACT_REACT_S;
-                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_CONTACT_REACT_S, contact_since: Some(RUNNER_CONTACT_REACT_S), rolling: false, seen: None, axis: None, err: [0.0; 4] };
+                let look = ContactLook {
+                    motion: path.at(t),
+                    from: base_pos(2),
+                    t,
+                    view: RUNNER_CONTACT_REACT_S,
+                    contact_since: Some(RUNNER_CONTACT_REACT_S),
+                    rolling: false,
+                    seen: None,
+                    axis: None,
+                    err: [0.0; 4],
+                    range_err: 0.0,
+                };
                 let read = look.project(&field, [0.0; 4]);
                 match read.first_bounce() {
                     Some((_, rx, ry)) => miss.push(m::hypot(rx, ry) - truth),
@@ -19712,7 +20300,7 @@ mod tests {
                     let what = format!("{p:?} from {d} m, draws {err:?}");
                     let snap = read_prediction_k(&env, &field, (p, v), 2.0, from, a.read_sigma0, a.read_vel_frac, a.tau_read, 0.5, err, None);
                     assert_meets_the_ground(&snap, radius, &format!("snapshot read, {what}"));
-                    let look = ContactLook { motion: (p, v), from, t: 2.0, view: 1.5, contact_since: None, rolling, seen: None, axis: None, err: [0.0; 4] };
+                    let look = ContactLook { motion: (p, v), from, t: 2.0, view: 1.5, contact_since: None, rolling, seen: None, axis: None, err: [0.0; 4], range_err: 0.0 };
                     assert_meets_the_ground(&look.project(&field, err), radius, &format!("runner's look, {what}"));
                 }
             }
@@ -20425,8 +21013,9 @@ mod tests {
         assert_eq!(sim.fallback_chaser(), Some(0), "the man sent");
     }
 
-    // Opus fielder-communication fourth review P3-1: a pop-up over the mound (22 m/s at 75°
-    // from the plate, the review's probe), every man known to have left it to another. The
+    // Opus fielder-communication fourth review P3-1: a pop-up over the mound (22 m/s at 76°
+    // from the plate; the review's probe was at 75°, where since the slower start of 2026-12-23
+    // the pitcher ties only with the first baseman, who has the bag), every man known to have left it to another. The
     // shared order ties the pitcher, catcher and first baseman on the intercept scan's grid;
     // the pitcher is the last choice on a pop-up (agent-models §5.7's priority table), so
     // the tie does not go to him.
@@ -20436,7 +21025,7 @@ mod tests {
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        let th = 75.0_f64.to_radians();
+        let th = 76.0_f64.to_radians();
         loose_ball(&mut sim, 1.0, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 22.0 * m::cos(th), 22.0 * m::sin(th)));
         sim.cover_roles(&[]);
         sim.t += CALL_HEARD_S + 2.0 * DT;
@@ -21967,12 +22556,13 @@ mod tests {
                 seen: None,
                 axis: None,
                 err: [0.0; 4],
+                range_err: 0.0,
             };
             for (i, read) in sim.runner_catch_paths(look).into_iter().enumerate() {
                 let mut err = [0.0; 4];
                 err[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
                 let full = look.project(inp.field, err);
-                assert_eq!(read, sim.runner_catch_read(&full, false));
+                assert_eq!(read, sim.runner_catch_read(&full, false, 0.0));
             }
         }
     }
@@ -21997,6 +22587,7 @@ mod tests {
             seen: None,
             axis: None,
             err: [0.0; 4],
+            range_err: 0.0,
         };
         for fd in &mut sim.f {
             fd.pos = Vec3::new(-70.0, 30.0, 0.0);
@@ -22063,7 +22654,7 @@ mod tests {
             sim.r[0].reading_contact = false;
             sim.t = inp.t_contact + RUNNER_READ_DELAY_S;
             let (p, v) = sim.ball_at(sim.t);
-            let look = ContactLook { motion: (p, v * 1.12), from: sim.runner_pos(&sim.r[0]), t: sim.t, view: RUNNER_READ_DELAY_S, contact_since: Some(RUNNER_READ_DELAY_S), rolling: false, seen: None, axis: None, err: [0.0; 4] };
+            let look = ContactLook { motion: (p, v * 1.12), from: sim.runner_pos(&sim.r[0]), t: sim.t, view: RUNNER_READ_DELAY_S, contact_since: Some(RUNNER_READ_DELAY_S), rolling: false, seen: None, axis: None, err: [0.0; 4], range_err: 0.0 };
             assert!(look.project(inp.field, [0.0; 4]).first_bounce().is_none(), "he reads it over the fence");
             sim.read_contact(0, look);
             assert!(sim.r[0].goal == 2 && sim.r[0].fly_look.is_some(), "he goes at his first look");
@@ -22093,17 +22684,118 @@ mod tests {
         // (band centre, s; MLB half-caught distance, ft)
         for (opportunity, mlb_ft) in [(3.4, 45.2), (3.8, 55.7), (4.2, 65.8), (4.6, 76.1), (5.0, 86.7)] {
             let run_s = opportunity - PITCH_FLIGHT_S - RUNNER_FIELDER_START_S;
-            let (typical, spread) = runner_fielder_run(run_s, None);
-            let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + spread * spread);
+            let (typical, spread) = runner_fielder_run(run_s, None, 0.0);
+            // Statcast's fielders have no misjudgment of themselves in them: only the fit's own
+            // spreads (`runner_fielder_fit.py`), so his is taken out.
+            let misread_m = RUNNER_RANGE_MISREAD * typical;
+            let sigma = m::sqrt(
+                RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + spread * spread
+                    - misread_m * misread_m,
+            );
             // Bisect for the even chance.
             let (mut lo, mut hi) = (0.0, 60.0);
             for _ in 0..60 {
                 let mid = 0.5 * (lo + hi);
-                if reach_chance(REACH + typical, mid, sigma, 0.0) >= 0.5 { lo = mid } else { hi = mid }
+                if runner_reach_chance(typical, mid, sigma, 0.0, true) >= 0.5 {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
             }
             let model_ft = lo / FT;
             assert!((model_ft - mlb_ft).abs() <= 1.5, "{opportunity} s: model {model_ft:.1} ft, MLB {mlb_ft} ft");
         }
+    }
+
+    // Agent-models §6.3, "He can misjudge the fielder" (#122): a runner who thinks less of the
+    // outfielder's range reads a long run for a fly as less likely to end in a catch than one
+    // who thinks more of it. With the outfielder already under the ball there is little run left
+    // to misjudge, and every runner reads a likely catch.
+    #[test]
+    fn a_runner_misjudges_a_fielders_long_run_but_not_a_fielder_under_the_ball() {
+        let fx = fixture(&[(7, 1)]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: 7,
+                base: 1,
+                speed: 8.2,
+                tau_s: RUNNER_TAU,
+            }],
+        );
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = inp.t_contact + 1.0;
+        for fd in &mut sim.f {
+            (fd.pos, fd.vel) = (Vec3::new(-70.0, 10.0, 0.0), Vec3::ZERO);
+        }
+        let look = ContactLook {
+            motion: (Vec3::new(0.0, 32.0, 20.0), Vec3::new(0.0, 24.0, 14.0)),
+            from: sim.runner_pos(&sim.r[0]),
+            t: sim.t,
+            view: 1.0,
+            contact_since: Some(1.0),
+            rolling: false,
+            seen: None,
+            axis: None,
+            err: [0.0; 4],
+            range_err: 0.0,
+        };
+        let (_, x, y) = look.project(inp.field, [0.0; 4]).first_bounce().unwrap();
+        let read = |sim: &mut Sim, off: f64, range_err: f64| {
+            sim.f[7].pos = Vec3::new(x + off, y, 0.0);
+            Sim::catch_score(&sim.runner_catch_paths(ContactLook { range_err, ..look }))
+        };
+        // The distance at which a runner with no misjudgment is in two minds.
+        let off = (0..400)
+            .map(|i| f64::from(i) * 0.1)
+            .find(|&off| read(&mut sim, off, 0.0) <= 0.5)
+            .expect("a fly out of his range");
+        assert!(off > 5.0, "no long run: {off:.1} m");
+        let (low, high) = (read(&mut sim, off, -2.0), read(&mut sim, off, 2.0));
+        assert!(
+            low < 0.4 && high > 0.6,
+            "at {off:.1} m: {low:.2} and {high:.2}"
+        );
+        let under = [-2.0, 0.0, 2.0].map(|e| read(&mut sim, 0.0, e));
+        assert!(under.iter().all(|&p| p >= 0.6), "under it: {under:.2?}");
+        assert!(
+            under[2] - under[0] < 0.5 * (high - low),
+            "under it {under:.2?}, at {off:.1} m {low:.2} to {high:.2}"
+        );
+    }
+
+    // His misjudgment lasts the play (`RUNNER_RANGE_MISREAD`): each new look at the same ball has
+    // the same one, and two runners have their own.
+    #[test]
+    fn a_runners_misjudgment_of_the_fielders_lasts_the_play() {
+        let fx = fixture(&[(7, 1), (8, 2)]);
+        let inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: 7,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: RUNNER_TAU,
+                },
+                RunnerIn {
+                    id: 8,
+                    base: 2,
+                    speed: 8.2,
+                    tau_s: RUNNER_TAU,
+                },
+            ],
+        );
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let mut errs = Vec::new();
+        for n in 0..4 {
+            sim.t = inp.t_contact + 0.25 * f64::from(n + 1);
+            errs.push([0, 1].map(|k| sim.observe_ball(k, FLY_LOOK_SUB + n).range_err));
+        }
+        assert!(errs.iter().all(|e| *e == errs[0]), "{errs:?}");
+        assert_ne!(errs[0][0], errs[0][1]);
     }
 
     /// The late-flight catch read (agent-models §6.3; docs/calibration/2026-11-23-late-catch-
@@ -22156,7 +22848,19 @@ mod tests {
             }
             (sim.f[who].pos, sim.f[who].vel) = place(t - inp.t_contact, t_land - inp.t_contact, land);
             let since = t - inp.t_contact;
-            let look = ContactLook { motion: sim.ball_at(t), from: sim.runner_pos(&sim.r[0]), t, view: since, contact_since: Some(since), rolling: false, seen: None, axis: None, err: [0.0; 4] }.with_seen(seen);
+            let look = ContactLook {
+                motion: sim.ball_at(t),
+                from: sim.runner_pos(&sim.r[0]),
+                t,
+                view: since,
+                contact_since: Some(since),
+                rolling: false,
+                seen: None,
+                axis: None,
+                err: [0.0; 4],
+                range_err: 0.0,
+            }
+            .with_seen(seen);
             out.push((since, Sim::catch_score(&sim.runner_catch_paths(look))));
             seen = look.kept();
             t += RUNNER_FLY_LOOK_S;
@@ -22314,7 +23018,18 @@ mod tests {
             let mut seen = None;
             let mut t = t1;
             while t < t_land - 0.3 {
-                let mut look = ContactLook { motion: path.at(t), from, t, view: t, contact_since: Some(t), rolling: false, seen: None, axis: None, err: [0.0; 4] };
+                let mut look = ContactLook {
+                    motion: path.at(t),
+                    from,
+                    t,
+                    view: t,
+                    contact_since: Some(t),
+                    rolling: false,
+                    seen: None,
+                    axis: None,
+                    err: [0.0; 4],
+                    range_err: 0.0,
+                };
                 let (los, sp, sv) = look.scales(look.motion);
                 look.motion = noisy_ball_motion(look.motion, los, sp, sv, [g.n(), g.n(), g.n(), g.n()]);
                 let look = look.with_seen(seen);
@@ -22557,15 +23272,16 @@ mod tests {
 
     // Review 2026-12-07 P1-1: a runner holding partway on a fly that goes foul keeps his hold,
     // whatever his catch read: going gains him nothing on a ball that is dead where it lands.
-    // Two foul flies with nobody near them: a high one down the right-field line that comes
-    // down in foul ground, and one into the stands behind first. On both his looks read no
-    // catch; he stays within his hold until it comes down.
+    // Two foul flies with nobody near them: a high one past the right-field line that comes
+    // down in foul ground, far enough foul for his eyes to tell, and one into the stands behind
+    // first. On both his looks read no catch; whatever his read errors, he stays within his
+    // hold until it comes down.
     #[test]
     fn a_runner_holding_partway_does_not_run_on_a_foul_fly() {
         const R: AgentId = 7;
         let mut fx = fixture(&[(R, 1)]);
         fx.st.outs = 1;
-        for (dir_deg, speed, la_deg) in [(50.0f64, 34.0, 45.0), (70.0, 38.0, 35.0)] {
+        for (dir_deg, speed, la_deg) in [(55.0f64, 34.0, 45.0), (70.0, 38.0, 35.0)] {
             let (d, la) = (dir_deg.to_radians(), f64::to_radians(la_deg));
             // Angle from the +Y axis toward +X: beyond 45° is foul on the first-base side.
             let v = Vec3::new(m::sin(d) * m::cos(la), m::cos(d) * m::cos(la), m::sin(la)) * speed;
@@ -22573,28 +23289,45 @@ mod tests {
             let path = batted_path(&fx.env, &fx.field, ball, 0.0, |_, _| (0.0, 0.0));
             let t_down = path.first_bounce().map(|b| b.0).into_iter().chain(path.walls.first().map(|w| w.0)).fold(path.t_end(), f64::min);
             assert!(!reads_down_fair(&path), "{dir_deg}°: the true path comes down fair");
-            let mut inp = input(&fx, vec![RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
-            inp.ball = ball;
-            let mut st = fx.st.clone();
-            let mut sim = new_sim(&inp, &mut st);
-            for fd in &mut sim.f {
-                fd.pos = Vec3::new(-70.0, 30.0, 0.0);
-                fd.vel = Vec3::ZERO;
+            for seed in 0..40 {
+                let mut inp = input(
+                    &fx,
+                    vec![RunnerIn {
+                        id: R,
+                        base: 1,
+                        speed: 8.2,
+                        tau_s: RUNNER_TAU,
+                    }],
+                );
+                inp.ball = ball;
+                inp.seed = seed;
+                let mut st = fx.st.clone();
+                let mut sim = new_sim(&inp, &mut st);
+                for fd in &mut sim.f {
+                    fd.pos = Vec3::new(-70.0, 30.0, 0.0);
+                    fd.vel = Vec3::ZERO;
+                }
+                sim.start_runners();
+                sim.r[0].reading_contact = false;
+                sim.t = inp.t_contact + RUNNER_READ_DELAY_S;
+                let hold = lead_s(1) + 4.0;
+                sim.r[0].hold_s = Some(hold);
+                sim.r[0].goal = 2;
+                sim.r[0].fly_look = Some((sim.t, 0));
+                let mut farthest = sim.r[0].s;
+                while sim.t < inp.t_contact + t_down.min(6.0) {
+                    sim.move_runners();
+                    sim.t += DT;
+                    farthest = farthest.max(sim.r[0].s);
+                }
+                assert!(
+                    sim.r[0].hold_s.is_some() && farthest <= hold + 0.5,
+                    "{dir_deg}°, seed {seed}: hold {:?}, {:.1} m off first at most (hold {:.1})",
+                    sim.r[0].hold_s,
+                    farthest - BASE_L,
+                    hold - BASE_L
+                );
             }
-            sim.start_runners();
-            sim.r[0].reading_contact = false;
-            sim.t = inp.t_contact + RUNNER_READ_DELAY_S;
-            let hold = lead_s(1) + 4.0;
-            sim.r[0].hold_s = Some(hold);
-            sim.r[0].goal = 2;
-            sim.r[0].fly_look = Some((sim.t, 0));
-            let mut farthest = sim.r[0].s;
-            while sim.t < inp.t_contact + t_down.min(6.0) {
-                sim.move_runners();
-                sim.t += DT;
-                farthest = farthest.max(sim.r[0].s);
-            }
-            assert!(sim.r[0].hold_s.is_some() && farthest <= hold + 0.5, "{dir_deg}°: hold {:?}, {:.1} m off first at most (hold {:.1})", sim.r[0].hold_s, farthest - BASE_L, hold - BASE_L);
         }
     }
 
@@ -22696,7 +23429,7 @@ mod tests {
         assert!((0.20..0.80).contains(&p), "close catch belief {p:.2}");
         sim.r[1].s = BASE_L + 0.8;
         sim.r[1].v = 0.0;
-        sim.set_catch_hold(1, &[sim.runner_catch_read(&seen, false)]);
+        sim.set_catch_hold(1, &[sim.runner_catch_read(&seen, false, 0.0)]);
         let hold = sim.r[1].hold_s.expect("the close read keeps him partway");
         assert!(hold < 1.5 * BASE_L && !sim.r[1].tag_up);
         let start = sim.r[1].s;
@@ -22773,8 +23506,10 @@ mod tests {
     // to 0.20 s) the short one came to land 12.4 m in front of him, where he takes it at the end
     // of his run, often diving, and the runner, whose read gave a fielder no reach past his arm,
     // was doubled off on 2 (the rule was none); the test ball was moved to 41.5 m/s for a day.
-    // His read now counts the dive in its last half second: 1 of 17
-    // (docs/calibration/2026-12-13-last-moment-catches.md). Since #596 the fielder throws straight
+    // His read then counted the dive in its last half second: 1 of 17
+    // (docs/calibration/2026-12-13-last-moment-catches.md). Since 2026-12-24 he can misjudge the
+    // fielder's range and expects a dive at any time: 17 → 23 of 514 over 600 keys
+    // (docs/calibration/2026-12-24-fly-misjudged.md). Since #596 the fielder throws straight
     // to the base he left: 13 → 22 of 514, so the same limit is checked on more catches
     // (docs/calibration/2026-12-22-double-off-after-a-catch.md).
     #[test]
@@ -23710,7 +24445,11 @@ mod tests {
     /// turn and no footwork: a lower bound.
     fn quickest_home_with_tag(sim: &Sim, j: usize, at: Vec3, t_at: f64, relay: bool) -> f64 {
         let fd = &sim.f[j];
-        let exchange = if relay { throwing::relay_s(fd.a.transfer_quick) } else { throwing::RUSH_MIN_FRAC * RELAY_TRANSFER_FRAC * fd.a.transfer_quick };
+        let exchange = if relay {
+            throwing::relay_s(fd.a.transfer_quick)
+        } else {
+            throwing::RUSH_MIN_FRAC * throwing::base_throw_s(fd.a.transfer_quick)
+        };
         let d = m::hypot(at.x, at.y);
         t_at + exchange + solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, fd.a.arm).expect("in reach").t_flight + sim.f[1].a.tag_apply_s + crate::play::HOME_TAG_EXTRA_S
     }
@@ -23783,13 +24522,12 @@ mod tests {
     // A quick return throw (agent-models §6.4). One out after a fly-out to the right-field
     // corner, the runner on second standing on his bag; the right fielder throws to second.
     // Measured before this (600 games), all 8 runners from second put out at third had left
-    // on such a throw: the man at second caught it and rushed his throw to third in
-    // 0.28–0.47 s, where the runner gave him 0.6 s (`RELAY_READ_S`). At a 37 m/s arm he
-    // stays now, and the world agrees he would be out: the throw's flight, the receiver's set
+    // on such a throw: the man at second caught it and rushed his throw to third, sooner than
+    // the runner gave him (`RELAY_READ_S`, a set exchange). At a 37 m/s arm he stays now, and the world agrees he would be out: the throw's flight, the receiver's set
     // exchange on the bag and his turn to third, unhurried, his throw at his own arm and the
     // third baseman's tag beat him from rest at his look. His belief of that return is the
-    // world's quickest (the rushed set-up, turn included) within his read, where the 0.6 s
-    // he gave it before is more than 0.3 s late. The same corner's throw home goes to
+    // world's quickest (the rushed set-up, turn included) within his read, and
+    // sooner than a throw on after a set exchange. The same corner's throw home goes to
     // another base, and he takes third on it.
     #[test]
     fn a_runner_held_on_second_races_the_quick_return_throw() {
@@ -23819,20 +24557,29 @@ mod tests {
             // and the third baseman's tag. Quickest when he rushes it, latest when he is set.
             let fd = &sim.f[3];
             let turn = throwing::turn_extra_s(from - base_pos(2), base_pos(3) - base_pos(2), fd.a.throws);
-            let set = RELAY_TRANSFER_FRAC * fd.a.transfer_quick + turn;
+            let set = throwing::base_throw_s(fd.a.transfer_quick) + turn;
             let on = solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, (base_pos(3) - base_pos(2)).norm(), fd.a.arm).unwrap().t_flight + sim.f[4].a.tag_apply_s;
             let (quickest, latest) = (flight + throwing::RUSH_MIN_FRAC * set + on, flight + set + on);
             let mine = (sim.t - 5.0) + run_time_from(BASE_L, 0.0, sim.r[1].vmax, sim.r[1].tau);
             assert!(quickest <= latest);
             if to == 2 {
                 // His belief at the look against the world's quickest: the quick return is
-                // the rushed set-up, within his read; a throw on after `RELAY_READ_S` is not.
+                // the rushed set-up, within his read; a set return (`RELAY_READ_S`) is
+                // later by what the rush saves.
                 let sub = 2 * sim.r[1].decisions + 1;
                 let tag = sim.inp.tag_up.typical_tag_s;
                 let belief = sim.ball_time_to(1, 3, sub, f64::INFINITY) - 5.0 + tag;
                 let relay = sim.thrown_read(1, sub).time_to(3) - 5.0 + tag;
-                assert!((belief - quickest).abs() < 0.3, "his ball at third and the tag {belief:.2} s, the world's quickest {quickest:.2} s");
-                assert!(relay - quickest > 0.3, "the relay belief {relay:.2} s against the world's quickest {quickest:.2} s");
+                assert!(
+                    (belief - quickest).abs() < 0.3,
+                    "his ball at third and the tag {belief:.2} s, the world's quickest {quickest:.2} s"
+                );
+                assert!(
+                    (relay - belief - (1.0 - throwing::RUSH_MIN_FRAC) * throwing::BASE_THROW_S_50)
+                        .abs()
+                        < 1e-9,
+                    "the set return {relay:.2} s against the rushed one {belief:.2} s"
+                );
             }
             (sim.r[1].goal == 3, latest, mine)
         };
@@ -23917,17 +24664,29 @@ mod tests {
     // home, from center field, where second and home lie on one line) and timing second as a
     // second throw back: up to 2.5 s later than the ball was there. A throw at the man
     // covering the base in front of him he never goes on: from right field at the average
-    // arm (40.5 m/s, chest high at the man), at the 32.6 m/s, 10.6° throw of seed 24 play 92,
+    // arm (38.0 m/s, chest high at the man), at the 32.6 m/s, 10.6° throw of seed 24 play 92,
     // and from deep center (seed 41 play 194), each over 4,096 looks with their own draws.
     // Decided at the release on the same draws, the throw from deep center sends him 44
     // times; the games' flips from right field came about once in 800 looks, rarer than
     // these draws show.
     #[test]
     fn a_runner_on_first_never_goes_on_a_throw_to_the_man_covering_second() {
-        for (from, arm, elev) in [(Vec3::new(38.8, 69.7, 0.0), 40.5, None), (Vec3::new(33.3, 72.0, 0.0), 40.5, None), (Vec3::new(36.1, 70.5, 0.0), 32.6, Some(0.1855)), (Vec3::new(13.4, 108.6, 0.0), 40.5, None)] {
-            let (went, at_release, z) = runner_on_first_looks_at_a_throw_to_second(from, arm, elev, 4096);
-            assert!(z < CATCH_MAX_Z, "from {from:?} at {arm} m/s the throw reaches the man at {z:.2} m: catchable");
-            assert_eq!(went, 0, "from {from:?} at {arm} m/s he went on {went} of 4,096 looks");
+        for (from, arm, elev) in [
+            (Vec3::new(38.8, 69.7, 0.0), 38.0, None),
+            (Vec3::new(33.3, 72.0, 0.0), 38.0, None),
+            (Vec3::new(36.1, 70.5, 0.0), 32.6, Some(0.1855)),
+            (Vec3::new(13.4, 108.6, 0.0), 37.7, None),
+        ] {
+            let (went, at_release, z) =
+                runner_on_first_looks_at_a_throw_to_second(from, arm, elev, 4096);
+            assert!(
+                z < CATCH_MAX_Z,
+                "from {from:?} at {arm} m/s the throw reaches the man at {z:.2} m: catchable"
+            );
+            assert_eq!(
+                went, 0,
+                "from {from:?} at {arm} m/s he went on {went} of 4,096 looks"
+            );
             if from.y > 100.0 {
                 assert!(at_release > 20, "decided at the release he went on {at_release} of 4,096: the case the rule is for");
             }
@@ -24043,7 +24802,16 @@ mod tests {
         // The world: the shortstop's throw to first by the throw physics, after his set
         // exchange, against the runner's stop and run back by his own legs.
         let fd = &sim.f[SS];
-        let to_first = RELAY_TRANSFER_FRAC * fd.a.transfer_quick + solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, (base_pos(1) - at).norm(), fd.a.arm).unwrap().t_flight;
+        let to_first = throwing::base_throw_s(fd.a.transfer_quick)
+            + solve_throw(
+                sim.inp.env,
+                THROW_RELEASE_Z,
+                THROW_CATCH_Z,
+                (base_pos(1) - at).norm(),
+                fd.a.arm,
+            )
+            .unwrap()
+            .t_flight;
         let back = run_time_to_stop(BASE_L - 9.5, -7.7, sim.r[1].vmax, sim.r[1].tau, BRAKE);
         assert!(to_first + 1.0 < back, "first is hopeless: the ball there in {to_first:.2} s, his way back {back:.2} s");
         assert!(sim.runner_relook(1));
@@ -24065,6 +24833,10 @@ mod tests {
         let flight = solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, from.norm(), 38.0).unwrap().t_flight;
         let home = run_time_from(14.0, 7.5, sim.r[1].vmax, sim.r[1].tau);
         assert!((flight + sim.f[1].a.tag_apply_s - home).abs() < 0.5, "a close play: ball and tag in {:.2} s, his run {home:.2} s", flight + sim.f[1].a.tag_apply_s);
+        // He looks when he has seen the throw go (#128), a stride farther on.
+        assert!(!sim.runner_relook(1), "the throw is not yet seen");
+        sim.t += RUNNER_CONTACT_REACT_S;
+        sim.r[1].s += 7.5 * RUNNER_CONTACT_REACT_S;
         assert!(sim.runner_relook(1));
         assert_eq!(sim.r[1].goal, 4, "he goes on home");
         assert_eq!(sim.r[1].turns, 0, "no turn");
@@ -25908,16 +26680,23 @@ mod tests {
         assert!(matches!(sim.ball, Ball::Thrown { to_base: 4, .. }), "the force at home");
     }
 
-    // agent-models §5.5, speed for accuracy: with the batter 3 s from first the shortstop's
-    // 33 m throw beats him by far more than the 0.25 s margin even at 80% of his arm, so he
-    // throws at the measured floor (and more accurately); in a race he wins by 0.1 s letting
-    // go as early as he can, no effort keeps that margin, so he throws everything he has.
+    // agent-models §5.5, "How hard infielders throw" (issue #125): the shortstop's throw to
+    // first is the one he always makes over that length, whether the batter is 3 s from the bag
+    // or he wins the race by 0.1 s: Statcast's infielders throw no softer with time in hand.
     #[test]
-    fn a_fielder_throws_as_hard_as_the_play_needs() {
+    fn an_infielder_throws_as_he_always_does_over_that_length() {
         let (easy, _) = shortstop_to_first(3.0, Vec3::ZERO);
-        assert_eq!(easy.out.effort, vec![throwing::EFFORT_MIN]);
         let (close, _) = shortstop_to_first(eta_for_margin(0.10, false), Vec3::ZERO);
-        assert_eq!(close.out.effort, vec![1.0]);
+        let usual = infield_share(5, Vec3::new(-8.0, 38.0, 0.0), 1);
+        assert!(usual > 0.9 && usual < 1.0, "{usual}");
+        for sim in [&easy, &close] {
+            assert_eq!(sim.out.effort.len(), 1);
+            assert!(
+                (sim.out.effort[0] - usual).abs() < 1e-9,
+                "{:?}, want {usual}",
+                sim.out.effort
+            );
+        }
     }
 
     /// The shortstop holds the ball at (−8, 38) at time 1.0, on his feet, having taken it
@@ -25967,7 +26746,7 @@ mod tests {
     // is hopeless, so he gets set and throws a good one.
     #[test]
     fn a_double_play_feed_hurries_only_for_a_second_out_worth_trying() {
-        let (base, after, hurry) = shortstop_feed(BASE_L + 2.0, 3.0);
+        let (base, after, hurry) = shortstop_feed(BASE_L + 2.0, 0.0);
         assert_eq!(base, 2);
         assert!(after < throwing::INFIELD_SET_TRANSFER_50_S - 0.1 && hurry > 0.3, "double play on: let go after {after:.3} s, hurry {hurry:.2}");
         let (base, after, hurry) = shortstop_feed(BASE_L + 2.0, BASE_L - 3.0);
@@ -26005,8 +26784,9 @@ mod tests {
     /// `margin_s` in hand if he lets go as early as he can, on balance or not.
     fn eta_for_margin(margin_s: f64, off_balance: bool) -> f64 {
         let d = (base_pos(1) - Vec3::new(-8.0, 38.0, 0.0)).norm();
-        // The shortstop's arm: Statcast's 86.1 mph × 0.44704 = 38.490 m/s (agent-models §10).
-        let v = 38.490 * if off_balance { 0.82 } else { 0.90 };
+        // The shortstop's arm (agent-models §10). Hurried, he loses more than the few percent he
+        // has in reserve over this length (`throwing::infield_share`).
+        let v = 35.131 * if off_balance { 0.82 } else { 0.90 };
         throwing::RUSH_MIN_FRAC * 0.65 + throw_time(v, d) + 0.05 + margin_s
     }
 
@@ -26026,7 +26806,7 @@ mod tests {
     // On balance, with only a tenth of a second in hand at his quickest, he does not let go
     // before his earliest, 0.572 s (review 2026-12-07 P3-3: the floor in a game play), and he
     // does hurry: rushing from his 0.93 s with time in hand to 0.572 s saves 0.36 s, far more
-    // than the 10% of his arm it costs on a 33 m throw (about 0.08 s).
+    // than the 10% of his arm it costs on a 33 m throw (under 0.1 s).
     #[test]
     fn a_fielder_on_balance_short_of_time_hurries_his_exchange() {
         let (sim, after) = shortstop_to_first(eta_for_margin(0.10, false), Vec3::ZERO);
@@ -26800,19 +27580,19 @@ mod tests {
     /// when the out he chose is no longer a play.
     #[test]
     fn the_two_out_choice_holds_while_he_gets_set() {
-        let (base, [_, second, _]) = two_out_throw(0.8, false, 0.0);
+        let (base, [_, second, _]) = two_out_throw(0.85, false, 0.0);
         assert!(
             (SAFE_MARGIN_S..0.5).contains(&second),
             "fixture: {second:.2}"
         );
         assert_eq!(base, 2, "he keeps the force");
         assert_eq!(
-            two_out_throw(0.8, true, 0.0).0,
+            two_out_throw(0.85, true, 0.0).0,
             1,
             "fixture: weighed afresh, he would change his mind"
         );
         assert_eq!(
-            two_out_throw(0.8, false, 6.0).0,
+            two_out_throw(0.85, false, 6.0).0,
             1,
             "a force that is gone is given up"
         );
@@ -26865,10 +27645,10 @@ mod tests {
 
     /// Gemini A4 review P3-6: the comparison is p² × w (agent-models §5.6), not p × w. Bases
     /// loaded, one out, the first baseman 1 m from his bag with the batter 1.0 s away: the
-    /// carry to first is sure, 1.0² × 0.9 = 0.9. The runners from first and second are 0.1 s
+    /// carry to first is sure, 1.0² × 0.74 = 0.74 (`FIRST_OUT_W`). The runners from first and second are 0.1 s
     /// from their bases (no play). The runner from third is placed so the force at home is
-    /// about 0.8 sure: 0.8² × 1.3 ≈ 0.83 < 0.9, so he takes first. Linear weighing would
-    /// give 0.8 × 1.3 = 1.04 > 0.9 and throw home.
+    /// about 0.68 sure: 0.68² × 1.3 ≈ 0.60 < 0.74, so he takes first. Linear weighing would
+    /// give 0.68 × 1.3 = 0.88 > 0.74 and throw home.
     #[test]
     fn the_holder_weighs_p_squared_times_w() {
         const B1: usize = 2;
@@ -26888,17 +27668,28 @@ mod tests {
             let r = &mut sim.r[k];
             (r.s, r.v, r.goal) = ((r.start + 1) as f64 * BASE_L - 0.82, 8.2, r.start + 1);
         }
-        // Put the runner from third where the force at home has a 0.1 s margin (p ≈ 0.80).
+        // Put the runner from third where the force at home has a 0.056 s margin (p ≈ 0.68).
         (sim.r[3].s, sim.r[3].v, sim.r[3].goal) = (3.0 * BASE_L + 10.0, 8.2, 4);
         for _ in 0..6 {
             let home = *sim.holder_options(B1).iter().find(|o| !o.carry && o.base == 4).expect("a throw home");
-            sim.r[3].s -= 8.2 * (0.101 - (home.runner_at - home.ball_at));
+            sim.r[3].s -= 8.2 * (0.056 - (home.runner_at - home.ball_at));
         }
         let opts = sim.holder_options(B1);
         let home = opts.iter().find(|o| !o.carry && o.base == 4).unwrap();
-        let first = opts.iter().find(|o| o.carry && o.base == 1).expect("a carry to first");
-        assert!((0.75..0.85).contains(&home.p_out) && first.p_out > 0.999, "fixture: home {} first {}", home.p_out, first.p_out);
-        assert!(home.p_out * home.weight > first.p_out * first.weight, "fixture: linear weighing would go home");
+        let first = opts
+            .iter()
+            .find(|o| o.carry && o.base == 1)
+            .expect("a carry to first");
+        assert!(
+            (0.63..0.73).contains(&home.p_out) && first.p_out > 0.999,
+            "fixture: home {} first {}",
+            home.p_out,
+            first.p_out
+        );
+        assert!(
+            home.p_out * home.weight > first.p_out * first.weight,
+            "fixture: linear weighing would go home"
+        );
         sim.holder_act();
         assert_eq!(sim.f[B1].carry_to, Some(1), "he takes the sure out at first: {:?}", sim.ball);
     }
@@ -27022,33 +27813,50 @@ mod tests {
         }
     }
 
-    /// agent-models §5.5: a grade-50 pivot man on the bag lets go 0.80 s after the feed plus
+    /// agent-models §5.5: a grade-50 pivot man on the bag lets go 0.45 s after the feed plus
     /// §5.5's turn. Standing, he faces the feed, which comes from the second baseman's side
     /// (12, 40): his glove side (a right-hander's left) is then about north and first base is
     /// southeast of the bag, φ ≈ 135° off it, so the turn is 0.12·(φ − 90°)/90° ≈ +0.06 s.
-    /// With the batter 2.4 s from first at the feed (about 0.16 s in hand at the pivot man's
-    /// set release, under the 0.25 s at which the general rule would hurry the throw) he still
-    /// takes his full pivot: no early release.
+    /// With the batter 2.0 s from first at the feed (little in hand at the pivot man's set
+    /// release, where the general rule would hurry the throw) he still takes his full pivot: no
+    /// early release.
     #[test]
     fn a_pivot_man_on_the_bag_lets_go_after_his_pivot_time() {
-        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.4, BASE_L / 2.0);
+        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.0, BASE_L / 2.0);
         let feed = Vec3::new(12.0 - base_pos(2).x, 40.0 - base_pos(2).y, 0.0).normalized();
         let glove = Vec3::new(-feed.y, feed.x, 0.0);
         let to_first = (base_pos(1) - base_pos(2)).normalized();
         let phi = glove.dot(to_first).clamp(-1.0, 1.0).acos();
-        let expected = 0.80 + 0.12 * (phi - core::f64::consts::FRAC_PI_2) / core::f64::consts::FRAC_PI_2;
-        assert!((released - caught - expected).abs() <= 0.02 + DT, "pivot {:.3} s, expected {expected:.3}", released - caught);
-        assert_eq!(sim.out.hurry.last().copied(), Some((0.0, false)), "released set, not hurried");
+        let expected = throwing::PIVOT_S_50
+            + 0.12 * (phi - core::f64::consts::FRAC_PI_2) / core::f64::consts::FRAC_PI_2;
+        assert!(
+            (released - caught - expected).abs() <= 0.02 + DT,
+            "pivot {:.3} s, expected {expected:.3}",
+            released - caught
+        );
+        assert_eq!(
+            sim.out.hurry.last().copied(),
+            Some((0.0, false)),
+            "released set, not hurried"
+        );
     }
 
     /// agent-models §5.5: he must have the bag. Taking the feed 2 m off it, his pivot starts
-    /// when he reaches it: he lets go at least 0.68 s after he gets there (the 0.80 s pivot
-    /// less the most a turn can save, 0.12 s), and more than 0.80 s after the catch.
+    /// when he reaches it: he lets go at least 0.33 s after he gets there (the 0.45 s pivot
+    /// less the most a turn can save, 0.12 s), and more than 0.45 s after the catch.
     #[test]
     fn a_pivot_off_the_bag_starts_when_he_gets_it() {
-        let (_, caught, on_bag, released) = feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0, BASE_L / 2.0);
-        assert!(on_bag > caught, "he caught it off the bag ({caught:.3}) and got there at {on_bag:.3}");
-        assert!(released - on_bag >= 0.80 - 0.12 - 1e-9 && released - caught > 0.80 + DT, "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}");
+        let (_, caught, on_bag, released) =
+            feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0, BASE_L / 2.0);
+        assert!(
+            on_bag > caught,
+            "he caught it off the bag ({caught:.3}) and got there at {on_bag:.3}"
+        );
+        assert!(
+            released - on_bag >= throwing::PIVOT_S_50 - 0.12 - 1e-9
+                && released - caught > throwing::PIVOT_S_50 + DT,
+            "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}"
+        );
     }
 
     /// Touching a forced runner with the glove interrupts the exchange even when
@@ -27136,8 +27944,8 @@ mod tests {
     /// holding the ball". He fielded it a second before he touches the bag, longer than his
     /// 0.65 s transfer, so on the touch he has nothing left to wait for but his turn: he lets
     /// go within 0.4 s of the touch (a turn at most 0.12 s less or more than the quarter turn,
-    /// and the 0.05 s of a release tick), not after a fresh 0.80 s pivot. Bug caught: the touch
-    /// restarting his clock with the full catch-to-release pivot (0.68 s or more).
+    /// and the 0.05 s of a release tick), not after a fresh 0.65 s transfer. Bug caught: the touch
+    /// restarting his clock with a full catch-to-release.
     #[test]
     fn a_carrier_to_second_keeps_the_set_up_he_spent_running_with_the_ball() {
         const SS: usize = 5;
@@ -27232,7 +28040,7 @@ mod tests {
                 assert_eq!(to_base, 1);
                 // An ordinary receiver lets go 0.7 × transfer after his catch at 2.0 s (no turn,
                 // no footwork: nothing owed); waiting for the bag would be 0.75 s later.
-                let ordinary = RELAY_TRANSFER_FRAC * sim.f[SS].a.transfer_quick;
+                let ordinary = throwing::base_throw_s(sim.f[SS].a.transfer_quick);
                 assert!(sim.t - 2.0 <= ordinary + 2.0 * DT, "let go {:.3} s after the catch, ordinary {ordinary:.3}", sim.t - 2.0);
                 assert!(!sim.f[SS].pivot && !sim.f[SS].pivot_wait_bag);
                 return;
@@ -27257,14 +28065,18 @@ mod tests {
         sim.holder_act();
         let fd = &sim.f[SS];
         assert!(!fd.pivot && !fd.pivot_wait_bag);
-        assert!((fd.set_base - RELAY_TRANSFER_FRAC * fd.a.transfer_quick).abs() < 1e-12, "set_base {}", fd.set_base);
+        assert!(
+            (fd.set_base - throwing::base_throw_s(fd.a.transfer_quick)).abs() < 1e-12,
+            "set_base {}",
+            fd.set_base
+        );
         assert!(fd.face.is_none(), "still facing the feed: {:?}", fd.face);
         assert!((fd.target - base_pos(2)).norm() > 0.5, "still heading for the bag: {:?}", fd.target);
     }
 
     /// Gemini pivot review P2-1 (b), agent-models §5.5: only a throw to first after the force at
     /// second is the pivot ("a force at second followed by a throw to first"). A pivot man who
-    /// throws to third or home is an ordinary thrower: 0.7 × transfer, not the 0.80 s pivot.
+    /// throws to third or home is an ordinary thrower: 0.73 s before turn and footwork, not the pivot's 0.45 s.
     #[test]
     fn only_a_throw_to_first_is_a_pivot() {
         const B2: usize = 3;
@@ -27284,7 +28096,10 @@ mod tests {
         let home = sim.set_up_for(B2, base_pos(4)).set_s;
         assert!(first >= throwing::pivot_s(tr) - 0.12 - 1e-9, "to first {first:.3}");
         for (name, s) in [("third", third), ("home", home)] {
-            assert!(s <= RELAY_TRANSFER_FRAC * tr + 0.12 + 0.2 + 1e-9, "to {name} {s:.3} s: a pivot clock");
+            assert!(
+                s <= throwing::base_throw_s(tr) + 0.12 + 0.2 + 1e-9,
+                "to {name} {s:.3} s: a pivot clock"
+            );
         }
     }
 
@@ -27556,10 +28371,12 @@ mod tests {
     #[test]
     fn the_pitcher_takes_the_force_at_second_only_with_time_in_hand() {
         let mut seen = (false, false);
-        for lead in [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6] {
+        for i in 0..17 {
+            let lead = 1.0 + 0.1 * f64::from(i);
             let (pb, m) = careful_throw(0, lead, 0, 2.6, false);
-            let (sb, _) = careful_throw(3, lead, 0, 2.6, false);
-            if m > SAFE_MARGIN_S && m < 0.5 {
+            let (sb, sm) = careful_throw(3, lead, 0, 2.6, false);
+            // (The second baseman's throw is a little slower: both must have time.)
+            if m.min(sm) > SAFE_MARGIN_S && m < 0.6 {
                 assert_eq!((pb, sb), (1, 2), "lead {lead}: margin {m:.2} s: the pitcher to first, an infielder to second");
                 seen.0 = true;
             }
@@ -27675,11 +28492,39 @@ mod tests {
     /// two here, and the flight model's difference).
     #[test]
     fn the_holder_predicts_the_pivot_the_world_makes() {
+        // No two throws are as hard (`ThrowNoise::FIELDER_PACE_REL`): the mean of ten plays.
+        let late = (0..10).map(holder_pivot_error).sum::<f64>() / 10.0;
+        assert!(
+            late.abs() <= 0.15,
+            "first base has it {late:.3} s after the estimate, on average"
+        );
+    }
+
+    /// The play of `the_holder_predicts_the_pivot_the_world_makes`, number `play`: how long after
+    /// the shortstop's estimate the relay is at first, s.
+    fn holder_pivot_error(play: u32) -> f64 {
         const SS: usize = 5;
         const B2: usize = 3;
         const B1: usize = 2;
         let fx = fixture(&[(5, 1)]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+                RunnerIn {
+                    id: 5,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+            ],
+        );
+        inp.play = play;
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 1.5;
@@ -27716,8 +28561,7 @@ mod tests {
             if matches!(sim.ball, Ball::Held { by: B1 }) {
                 let (pivot, at_first) = predicted.expect("a continuation was estimated");
                 assert!((released - caught - pivot).abs() <= DT + 1e-6, "pivot {:.3} s, predicted {pivot:.3}", released - caught);
-                assert!((sim.t - at_first).abs() <= 0.15, "first base has it at {:.3}, predicted {at_first:.3}", sim.t);
-                return;
+                return sim.t - at_first;
             }
             for k in [b, r1] {
                 let goal = sim.r[k].goal as f64 * BASE_L;
@@ -27816,6 +28660,7 @@ mod tests {
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         inp.fattrs[0].speed = 14.0;
         inp.fattrs[0].reaction = 0.05;
+        inp.fattrs[0].tau_a = 0.7;
         inp.fattrs[3].reaction = 0.50;
         // Struck 3 m/s down (was 5) since the measured ground bounce (physics-spec §9.2,
         // 2026-12-02): the steeper first hop now loses enough pace to meet him at 44.0 m.
@@ -27932,7 +28777,8 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         let std_1b = sim.f[2].pos;
         assert!((std_1b - base_pos(1)).norm() > 10.5);
-        sim.r[0].s = 12.0;
+        // (12 m until 2026-12-23: with the sourced, slower start he now loses that race.)
+        sim.r[0].s = 9.0;
         sim.r[0].v = 7.5;
         sim.r[0].goal = 1;
         held_at(&mut sim, 2, std_1b);
@@ -28138,9 +28984,15 @@ mod tests {
         sim.f[B1].role = Role::Cover(1);
         sim.f[B1].pos = base_pos(1);
         sim.f[B1].target = base_pos(1);
-        sim.r[0].s = 9.0; sim.r[0].v = 8.2; sim.r[0].goal = 1;
-        sim.r[1].s = BASE_L + 22.0; sim.r[1].v = 8.0; sim.r[1].goal = 2;
-        sim.r[2].s = 2.0 * BASE_L + 23.0; sim.r[2].v = 7.5; sim.r[2].goal = 3;
+        sim.r[0].s = 6.0;
+        sim.r[0].v = 8.2;
+        sim.r[0].goal = 1;
+        sim.r[1].s = BASE_L + 22.0;
+        sim.r[1].v = 8.0;
+        sim.r[1].goal = 2;
+        sim.r[2].s = 2.0 * BASE_L + 23.0;
+        sim.r[2].v = 7.5;
+        sim.r[2].goal = 3;
 
         let opts = sim.holder_options(B3);
         let carry3 = opts.iter().find(|o| o.base == 3 && o.carry && o.force).expect("carry 3 option");
@@ -28152,17 +29004,33 @@ mod tests {
         // handling) — still well sooner than a receiver's catch-to-release (0.7 × transfer ≈
         // 0.45 s).
         let fd = &sim.f[B3];
-        assert!(carry3.ball_at - fd.up_at > fd.a.transfer + 0.2, "setup: he is set before the touch");
-        let flight = throw_time(THROW_EFFORT * fd.a.arm, (base_pos(1) - base_pos(3)).norm());
+        assert!(
+            carry3.ball_at - fd.up_at > fd.a.transfer + 0.2,
+            "setup: he is set before the touch"
+        );
+        let flight = throw_time(
+            THROW_EFFORT * fd.a.arm * infield_share(B3, base_pos(3), 1),
+            (base_pos(1) - base_pos(3)).norm(),
+        );
         let expect = carry3.ball_at + CARRY_THROW_S + flight + 0.05;
-        assert!((ball_at_1 - expect).abs() < 0.02, "ball at first {ball_at_1:.3}, expected {expect:.3} (touch {:.3}, flight {flight:.3})", carry3.ball_at);
-        assert!(RELAY_TRANSFER_FRAC * fd.a.transfer_quick > CARRY_THROW_S + 0.15, "the branches are told apart");
-        assert!(carry3.value > carry3.p_out * carry3.p_out * carry3.weight, "the continuation is counted: {carry3:#?}");
+        assert!(
+            (ball_at_1 - expect).abs() < 0.02,
+            "ball at first {ball_at_1:.3}, expected {expect:.3} (touch {:.3}, flight {flight:.3})",
+            carry3.ball_at
+        );
+        assert!(
+            throwing::base_throw_s(fd.a.transfer_quick) > CARRY_THROW_S + 0.15,
+            "the branches are told apart"
+        );
+        assert!(
+            carry3.value > carry3.p_out * carry3.p_out * carry3.weight,
+            "the continuation is counted: {carry3:#?}"
+        );
     }
 
     /// Owner's saved play 7855/141: one out, runners on first and second, shortstop fields a
     /// grounder ~5 m from second while 2B is away and 3B covers third. Because carrying to
-    /// second does not owe a fresh 0.80 s catch-and-transfer pivot after the touch, the
+    /// second does not owe a fresh catch-and-transfer pivot after the touch, the
     /// shortstop steps on second himself and throws to first for the inning-ending 6U-3
     /// double play instead of throwing to third for a single force out.
     #[test]
@@ -28287,10 +29155,22 @@ mod tests {
         // 2B runs (-1, 0) away from 1st; SS runs (+0.92, -0.39) toward 1st.
         let (b2_delay, b2_world_dt, b2_est_dt) = run_case(B2, Vec3::new(4.0, 38.8, 0.0));
         let (ss_delay, ss_world_dt, ss_est_dt) = run_case(SS, Vec3::new(-3.7, 40.4, 0.0));
-        assert!(b2_delay > ss_delay + 0.15, "4U-3 running away from 1st must plant longer than 6U-3 toward 1st: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
-        assert!(b2_delay < 0.70 && ss_delay < 0.40, "neither owes a fresh 0.80 s pivot: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
-        assert!((b2_world_dt - b2_est_dt).abs() < 0.15, "4U-3 post-touch estimate vs world: est={b2_est_dt:.3} world={b2_world_dt:.3}");
-        assert!((ss_world_dt - ss_est_dt).abs() < 0.15, "6U-3 post-touch estimate vs world: est={ss_est_dt:.3} world={ss_world_dt:.3}");
+        assert!(
+            b2_delay > ss_delay + 0.15,
+            "4U-3 running away from 1st must plant longer than 6U-3 toward 1st: 2B={b2_delay:.3}s SS={ss_delay:.3}s"
+        );
+        assert!(
+            b2_delay < 0.70 && ss_delay < 0.40,
+            "neither owes a fresh exchange: 2B={b2_delay:.3}s SS={ss_delay:.3}s"
+        );
+        assert!(
+            (b2_world_dt - b2_est_dt).abs() < 0.15,
+            "4U-3 post-touch estimate vs world: est={b2_est_dt:.3} world={b2_world_dt:.3}"
+        );
+        assert!(
+            (ss_world_dt - ss_est_dt).abs() < 0.15,
+            "6U-3 post-touch estimate vs world: est={ss_est_dt:.3} world={ss_world_dt:.3}"
+        );
     }
 
     /// The first baseman's own read of where he would field the ball (his intercept, before
@@ -28486,8 +29366,8 @@ mod tests {
                 let a = f64::from(deg).to_radians();
                 let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
                 let (Some(old), Some(new)) = (
-                    controlled_grounder(v, &[], 7.6, false),
-                    controlled_grounder(v, &[], 7.6, true),
+                    controlled_grounder(v, &[], 7.2, false),
+                    controlled_grounder(v, &[], 7.2, true),
                 ) else {
                     continue;
                 };
@@ -29696,7 +30576,8 @@ mod tests {
         known_doing(&mut sim, 0, Role::Cover(1));
 
         // With no turn, the snap wins only if it too is timed to the lead point.
-        sim.f[2].a.arm = 35.0;
+        // (An arm that throws at 35 m/s over this short length.)
+        sim.f[2].a.arm = 35.0 / infield_share(2, sim.f[2].pos, 1);
         sim.f[2].face = Some(-Vec3::Y);
         assert!(!sim.flip_throw(2, bag));
         let snap = sim.throw_race(2, 1).direct - sim.t;
@@ -29732,29 +30613,42 @@ mod tests {
         assert!((flight - expected.t_flight).abs() < 1e-9);
     }
 
+    // A short feed is a soft one (`throwing::infield_share`), so throwing across his chest costs
+    // him nothing: the flip beats the snap at 5.8 m whichever way he faces, and at 11.5 m the
+    // snap beats the flip. The turn takes the same time 45° either side of the glove shoulder.
     #[test]
-    fn across_body_speed_loss_makes_the_flip_faster() {
+    fn a_short_feed_is_flipped_whichever_way_he_faces() {
         let fx = fixture(&[(5, 1)]);
         let inp = input(&fx, vec![d24_batter(&fx), RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         let bag = base_pos(2);
-        // Same turn time 45° either side of the glove shoulder. Only the forward
-        // feed crosses his chest. At 10.11 m even the slower snap beats the flip.
-        for (d, face_x, expect_flip) in [(5.8, -1.0, false), (5.8, 1.0, true), (10.11, 1.0, false)] {
+        for (d, face_x, expect_flip) in [(5.8, -1.0, true), (5.8, 1.0, true), (11.5, 1.0, false)] {
             held_at(&mut sim, 5, bag - Vec3::new(d, 0.0, 0.0));
+            let usual = infield_share(5, sim.f[5].pos, 2);
             let fd = &mut sim.f[5];
             fd.a.throws = bb_observe::Hand::Right;
-            fd.a.arm = 37.0;
             fd.set_quick = fd.a.transfer_quick;
             let face = Vec3::new(face_x, -1.0, 0.0);
             fd.face = Some(face);
 
             // Time both throws from a stationary catch, including the hand's lateral offset.
             let distance = m::hypot(d, THROW_ARM_OFFSET_M);
-            let flight = |z, v| solve_throw(&fx.env, z, THROW_CATCH_Z, distance, v).unwrap().t_flight;
-            let snap = SetUp::new(fd.set_quick, throwing::turn_extra_s(face, bag - fd.pos, fd.a.throws), 0.0);
-            let snap_at = snap.set_s + flight(THROW_RELEASE_Z, THROW_EFFORT * fd.a.arm * snap.speed_mult(0.0));
+            let flight = |z, v| {
+                solve_throw(&fx.env, z, THROW_CATCH_Z, distance, v)
+                    .unwrap()
+                    .t_flight
+            };
+            let snap = SetUp::new(
+                fd.set_quick,
+                throwing::turn_extra_s(face, bag - fd.pos, fd.a.throws),
+                0.0,
+            );
+            assert!(
+                snap.speed_mult(0.0) > usual,
+                "he has the across-body loss in reserve"
+            );
+            let snap_at = snap.set_s + flight(THROW_RELEASE_Z, usual * fd.a.arm);
             let flip_at = FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S + flight(FLIP_RELEASE_Z, FLIP_MPS);
             fd.up_at = sim.t;
             let flip = sim.flip_throw(5, bag);

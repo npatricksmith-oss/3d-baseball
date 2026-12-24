@@ -52,13 +52,13 @@ fn run_in(sim: &mut Sim) -> (f64, f64) {
     (worst, last)
 }
 
-// Nothing on him (the ball deep in left, an 83 m throw from second and nearer third than he
+// Nothing on him (the ball deep in left, a 70 m throw from second and nearer third than he
 // is) and no base to go on to: he brakes onto second on his feet, at no more than his braking
 // rate, and plants at no more than `APPROACH_MIN_MPS`. Before, he ran onto the bag at 8 m/s and
 // stood still.
 #[test]
 fn a_runner_with_nothing_on_him_brakes_onto_the_bag() {
-    let mut sim = coming_to_second(LF, Vec3::new(-75.0, 75.0, 0.0));
+    let mut sim = coming_to_second(LF, Vec3::new(-65.0, 65.0, 0.0));
     let (worst, last) = run_in(&mut sim);
     let r = &sim.r[1];
     assert_eq!((r.s, r.v, r.goal), (2.0 * BASE_L, 0.0, 2));

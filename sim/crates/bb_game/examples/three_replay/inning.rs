@@ -2,7 +2,7 @@ use super::*;
 use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
-fn snapshot(st: &RulesState) -> Value {
+pub fn snapshot(st: &RulesState) -> Value {
     json!({"inning": st.inning, "top": st.half == Half::Top,
         "balls": st.balls, "strikes": st.strikes, "outs": st.outs,
         "bases": st.bases, "score": st.score()})

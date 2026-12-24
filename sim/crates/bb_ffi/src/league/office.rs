@@ -269,7 +269,7 @@ impl BbLeague {
             }
             Command::Rank { .. } | Command::AutoDraft | Command::AutoTrades | Command::Fog => {
                 let mut plan = l.offices.get(&viewer).cloned().unwrap_or_default();
-                let mut fog = l.fog.on;
+                let mut fog = l.fog;
                 match cmd {
                     Command::Rank { id } => {
                         if !l.prospects().contains_key(&id) {
@@ -285,7 +285,7 @@ impl BbLeague {
                     }
                     Command::AutoDraft => plan.auto_draft = !plan.auto_draft,
                     Command::AutoTrades => plan.manual_trades = !plan.manual_trades,
-                    Command::Fog => fog = !fog,
+                    Command::Fog => fog.on = !fog.on,
                     _ => unreachable!(),
                 }
                 saved(db.set_office(l, viewer, plan, fog))?;

@@ -90,7 +90,9 @@ export function umpireBreakPlan(play, nextPlay, events, movers, duration, base =
       }
       let room = Infinity
       times.forEach((t, i) => {
-        if (t < plan.out.depart || t > plan.back.arrive) return
+        // The look just before he sets off counts too: a man jogging past
+        // covers a metre between two looks.
+        if (t <= plan.out.depart - STEP_S || t > plan.back.arrive) return
         const p = moverMotion(walkAt(plan, t).leg, t).position
         for (const q of traffic[i]) room = Math.min(room, Math.hypot(p.x - q.x, p.y - q.y))
       })

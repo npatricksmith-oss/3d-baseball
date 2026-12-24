@@ -43,6 +43,9 @@ class LeagueEndpoint(unittest.TestCase):
             return json.dumps({"game": int(extra[0]), "plays": []}).encode()
         if action == "box":
             return {"id": int(extra[0]), "teams": []}
+        if action == "keep":
+            Path(extra[0]).write_bytes(b"history")
+            return {}
         if action == "copy":
             Path(extra[0]).write_text(file.read_text())
             Path(extra[0] + "-wal").touch()
@@ -110,10 +113,14 @@ for line in sys.stdin:
             order = {"action": "pitcher", "token": first["token"], "at": 3, "player": 7}
             self.assertEqual(self.post(order)["echo"], {"do": "pitcher", "at": 3, "player": 7})
             self.assertEqual(self.post({**order, "action": "next"})["echo"], {"do": "next", "at": 3})
+            self.assertEqual(self.post({**order, "action": "visit"})["echo"], {"do": "visit", "at": 3})
+            self.assertEqual(self.post({**order, "action": "look"})["echo"], {"do": "look", "at": 3})
             self.assertIs(self.post({**order, "takeBack": True})["echo"]["takeBack"], True)
             self.assertNotIn("takeBack", self.post({**order, "takeBack": "yes"})["echo"])
             for fields in ({"action": "hitter", "player": 7}, {"action": "runner", "player": 7, "base": 2},
-                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"},
+                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "hitrun"},
+                           {"action": "tactic", "about": "infield", "tell": "in"}, {"action": "throw", "base": 1},
+                           {"action": "warm", "player": 7}, {"action": "sit", "player": 7},
                            {"action": "fielder", "player": 7, "position": 6},
                            {"action": "switch", "player": 7, "position": 9}, {"action": "auto", "until": "inning"}):
                 sent = {**fields, "at": 3}
@@ -140,15 +147,82 @@ for line in sys.stdin:
         self.session.stop()
         self.assertIsNotNone(running.returncode)
 
+    def test_statistics_come_from_one_reader_until_the_save_changes(self):
+        name = "Stats"
+        view = self.post({"action": "create", "name": name, "seed": "1"})
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, sys
+print("{}", flush=True)
+for line in sys.stdin:
+    question = json.loads(line)
+    if question["do"] == "past":
+        print(json.dumps({"echo": question}), flush=True)
+    elif question["season"] == 9:
+        print(json.dumps({"error": "The league has not played that season."}), flush=True)
+    elif question["season"] == 99:
+        break
+    else:
+        print(json.dumps({"echo": question}), flush=True)
+""")
+        ask = {"action": "stats", "name": name, "revision": view["revision"], "season": 1, "level": 0}
+        jobs = self.session.league_jobs
+        real = league.simulator
+        fake = lambda root, args: [sys.executable, "-I", str(script)] if args[0] == "browse" else real(root, args)
+        with patch.object(league, "simulator", side_effect=fake) as simulator:
+            for bad in ({"revision": "old"}, {"season": "1"}, {"season": -1}, {"level": None}, {"level": True},
+                        {"action": "player"}, {"action": "player", "player": 1.5}):
+                self.post({**ask, **bad}, 409)
+            simulator.assert_not_called()
+            self.assertEqual(self.post({**ask, "extra": 1})["echo"], {"do": "stats", "season": 1, "level": 0})
+            self.assertEqual(simulator.call_args.args[1], ["browse", str(self.saves / "Stats.bbl")])
+            self.assertEqual(self.post({**ask, "action": "player", "player": 7, "level": 2})["echo"],
+                             {"do": "player", "season": 1, "level": 2, "player": 7})
+            for action in ("logs", "scouting"):
+                self.assertEqual(self.post({**ask, "action": action})["echo"]["do"], action)
+            history = {"action": "past", "name": name, "revision": view["revision"], "page": "y1946"}
+            for bad in ({"page": None}, {"page": 7}, {"page": ""}, {"page": "p" * 61}, {"revision": "old"}):
+                self.post({**history, **bad}, 409)
+            self.assertEqual(self.post({**history, "season": 3})["echo"], {"do": "past", "page": "y1946"})
+            self.assertIn("not played", self.post({**ask, "season": 9}, 409)["error"])
+            self.assertEqual(simulator.call_count, 1)
+            # One that stops gives a plain answer, and the next question starts another.
+            self.assertIn("Could not read", self.post({**ask, "season": 99}, 409)["error"])
+            self.assertIsNone(jobs.reader)
+            self.post(ask)
+            self.assertEqual(simulator.call_count, 2)
+            # Reading other things leaves it open. A write ends it first.
+            old = jobs.reader.process
+            self.post({"action": "open", "name": name})
+            self.assertIs(jobs.reader.process, old)
+            view = self.post({"action": "club", "name": name, "revision": view["revision"], "club": 2})
+            self.assertIsNotNone(old.returncode)
+            self.assertIsNone(jobs.reader)
+            self.post(ask, 409)
+            self.post({**ask, "revision": view["revision"]})
+            running = jobs.reader.process
+        self.session.stop()
+        self.assertIsNotNone(running.returncode)
+
+    def test_days_still_in_the_write_ahead_log_change_the_revision(self):
+        self.saves.mkdir(exist_ok=True)
+        (self.saves / "Two.bbl").write_bytes(b"league")
+        wal = self.saves / "Two.bbl-wal"
+        with league.directory(self.saves) as folder:
+            alone = league.revision(folder, "Two.bbl")
+            wal.write_bytes(b"")
+            self.assertEqual(league.revision(folder, "Two.bbl"), alone)
+            wal.write_bytes(b"a day")
+            self.assertNotEqual(league.revision(folder, "Two.bbl"), alone)
+
     def test_create_open_select_and_advance_only_the_latest_save(self):
         name = "My league_1-2"
         path = str(self.saves / (name + ".bbl"))
         seed = str(2**64 - 1)
-        self.assertEqual(self.post({"action": "list"}), {"saves": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": []})
         created = self.post({"action": "create", "name": name, "seed": seed})
         self.assertEqual(created["name"], name)
         self.assertTrue(created["revision"])
-        self.assertEqual(self.post({"action": "list"}), {"saves": [name]})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [name], "histories": []})
         self.post({"action": "create", "name": name, "seed": seed}, 409)
         self.assertEqual(self.post({"action": "open", "name": name}), created)
         change = {"name": name, "revision": created["revision"]}
@@ -171,7 +245,7 @@ for line in sys.stdin:
         self.post(dict(action="create", name="Other", seed="2"))
         copy = dict(action="copy", name="First", to="First copy")
         self.saves.joinpath(".copy.part").write_text("left by a stopped copy")
-        self.assertEqual(self.post(copy), {"saves": ["First", "First copy", "Other"]})
+        self.assertEqual(self.post(copy), {"saves": ["First", "First copy", "Other"], "histories": []})
         self.assertEqual(sorted(p.name for p in self.saves.iterdir()), ["First copy.bbl", "First.bbl", "Other.bbl"])
         self.assertEqual(self.post(dict(action="open", name="First")), view)
         calls = self.execute.call_count
@@ -187,6 +261,40 @@ for line in sys.stdin:
             self.post(dict(copy, to="Second"), 409)
         self.assertEqual(len(list(self.saves.iterdir())), 3)
         self.assertIn("Second", self.post(dict(copy, to="Second"))["saves"])
+
+    def test_a_history_can_be_made_saved_and_used_again(self):
+        def last():
+            return self.execute.call_args.args[2]
+        view = self.post(dict(action="create", name="First", seed="1", history="new"))
+        path = str(self.saves / "First.bbl")
+        self.assertEqual(last(), ["create", path, "1 new"])
+        keep = dict(action="keep", name="First", revision=view["revision"], to="Old times")
+        self.assertEqual(self.post(keep), {"saves": ["First"], "histories": ["Old times"]})
+        # Saving it left the league alone, and never replaces another saved history.
+        self.assertEqual(self.post(dict(action="open", name="First")), view)
+        for bad in (keep, dict(keep, to="../Old"), dict(keep, to=""), dict(keep, to=None), dict(keep, name="Missing", to="B")):
+            self.post(bad, 409)
+        def fail(root, env, args, jobs):
+            Path(args[2]).write_text("half")
+            raise league.LeagueError("Stopped.")
+        with patch.object(league, "execute", side_effect=fail):
+            self.post(dict(keep, to="Half"), 409)
+        self.assertEqual(sorted(p.name for p in self.saves.iterdir()), ["First.bbl", "Old times.history"])
+        # A new league and an old one can both start from it.
+        old = str(self.saves / "Old times.history")
+        self.post(dict(action="create", name="Second", seed="2", history="saved", **{"from": "Old times"}))
+        self.assertEqual(last(), ["create", str(self.saves / "Second.bbl"), "2 " + old])
+        plain = self.post(dict(action="create", name="Third", seed="3", history="none"))
+        self.assertEqual(last()[2], "3")
+        give = dict(action="history", name="Third", revision=plain["revision"], history="saved", **{"from": "Old times"})
+        calls = self.execute.call_count
+        for bad in (dict(give, revision="old"), dict(give, history="none"), dict(give, history="other"),
+                    dict(give, **{"from": "Missing"}), dict(give, **{"from": "../First"}), dict(give, **{"from": None})):
+            self.post(bad, 409)
+        self.post(dict(action="create", name="Fourth", seed="4", history="saved", **{"from": "Missing"}), 409)
+        self.assertEqual(self.execute.call_count, calls)
+        self.post(give)
+        self.assertEqual(last(), ["history", str(self.saves / "Third.bbl"), old])
 
     def test_the_next_season_needs_the_current_save(self):
         view = self.post(dict(action="create", name="Winter", seed="1"))
@@ -235,6 +343,64 @@ for line in sys.stdin:
             self.assertNotEqual(saved["revision"], view["revision"])
             self.post(dict(request, revision=view["revision"]), 409)
             view = saved
+
+    def test_office_orders_need_a_whole_card_and_the_current_save(self):
+        name = "Office"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        good = dict(action="office", name=name, revision=view["revision"], board=[2**32 - 1, 3], autoDraft=False,
+                    autoTrades=True, scouting="Hard")
+        for key, wrong in (("board", (None, 3, {}, [3, 3], [-1], [True], ["3"], [2**32], list(range(16)))),
+                           ("autoDraft", (None, 1, "yes")), ("autoTrades", (None, 0)), ("scouting", ("hard", 1, True, []))):
+            for bad in wrong:
+                self.post(dict(good, **{key: bad}), 409)
+        self.execute.assert_called_once()
+        path = str(self.saves / (name + ".bbl"))
+        for change, card in (({}, '[[4294967295,3],false,true,"Hard"]'), ({"board": [], "scouting": None}, "[[],false,true,null]")):
+            saved = self.post(dict(good, revision=view["revision"], **change))
+            self.assertEqual(self.execute.call_args.args[2], ["office", path, card])
+            self.assertNotEqual(saved["revision"], view["revision"])
+            self.post(dict(good, revision=view["revision"]), 409)
+            view = saved
+
+    def test_front_office_cards_are_checked_before_a_question_or_a_write(self):
+        name = "Front"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, sys
+print("{}", flush=True)
+for line in sys.stdin:
+    print(json.dumps({"echo": json.loads(line)}), flush=True)
+""")
+        real = league.simulator
+        fake = lambda root, args: [sys.executable, "-I", str(script)] if args[0] == "browse" else real(root, args)
+        deals = (None, [], [1, [2]], [30, [2], []], [True, [2], []], [1, [], []], [1, [2, 2], []], [1, [2, 3, 4, 5], []],
+                 [1, ["2"], []], [1, 2, 3], [1, [-1], [3]])
+        pairs = (None, [1], [1, 1], [1, 2, 3], [1, True], [1, 2**32])
+        choices = (None, [], [0, [], 0], [-1, [], False], [True, [], False], [1, [[5, 100]], False], [1, [[5, 100, 0]], False],
+                   [1, [[5, 100, 6]], False], [1, [[5, -1, 1]], False], [1, [[5, 100, 1], [5, 200, 1]], False], [1, [5], False])
+        cards = (("deal", "trade", "deal", deals, [1, [2, 3], [4]]), ("signing", "contract", "players", pairs, [7, 8]),
+                 ("check", "choose", "choice", choices, [1, [[5, 250, 2]], True]))
+        with patch.object(league, "simulator", side_effect=fake) as simulator:
+            start = dict(name=name, revision=view["revision"])
+            for question, deed, key, wrong, _ in cards:
+                for action in (question, deed):
+                    for bad in wrong:
+                        self.post(dict(start, action=action, **{key: bad}), 409)
+            for bad in (None, "7", True, -1):
+                self.post(dict(start, action="shop", player=bad), 409)
+            simulator.assert_not_called()
+            for action in ("market", "winter"):
+                self.assertEqual(self.post(dict(start, action=action))["echo"], {"do": action})
+            self.assertEqual(self.post(dict(start, action="shop", player=7))["echo"], {"do": "shop", "player": 7})
+            for question, deed, key, _, good in cards:
+                self.assertEqual(self.post(dict(start, action=question, **{key: good}))["echo"], {"do": question, key: good})
+                saved = self.post(dict(start, action=deed, **{key: good}))
+                command = self.execute.call_args.args[2]
+                self.assertEqual(command[:2], [deed, str(self.saves / (name + ".bbl"))])
+                self.assertEqual(json.loads(command[2]), good)
+                self.assertIsNone(self.session.league_jobs.reader)
+                self.post(dict(start, action=question, **{key: good}), 409)
+                start["revision"] = saved["revision"]
 
     def test_scheduled_game_and_replay_require_current_revision_and_exact_target(self):
         name = "Home"
@@ -294,7 +460,7 @@ for line in sys.stdin:
         for data in [None, [], 1, "create", {}, {"action": "delete"}]:
             self.post(data, 409)
         self.assertEqual(self.post(valid.ljust(1024), **{"Content-Type": "application/json; charset=utf-8"}),
-                         {"saves": []})
+                         {"saves": [], "histories": []})
         self.execute.assert_not_called()
 
     def test_reject_invalid_names_seeds_and_club_ids(self):
@@ -343,7 +509,7 @@ for line in sys.stdin:
         (self.saves / "Folder.bbl").mkdir()
         (self.saves / "Link.bbl").symlink_to(self.saves / "Boston.bbl")
         (self.saves / "Unsafe.bbl-shm").symlink_to(self.tmp / "missing")
-        self.assertEqual(self.post({"action": "list"}), {"saves": ["atlanta", "Boston"]})
+        self.assertEqual(self.post({"action": "list"}), {"saves": ["atlanta", "Boston"], "histories": []})
         self.execute.assert_not_called()
 
     def test_simulator_error_releases_lock_and_keeps_local_paths_private(self):
@@ -369,7 +535,7 @@ for line in sys.stdin:
             self.post({"action": "create", "name": "League", "seed": "1"}, 409)
             self.post({"action": "list"}, 409)
         self.execute.assert_not_called()
-        self.assertEqual(self.post({"action": "list"}), {"saves": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": []})
         self.post({"action": "create", "name": "League", "seed": "1"})
         self.execute.assert_called_once()
 

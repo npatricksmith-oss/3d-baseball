@@ -1,7 +1,7 @@
 import * as T from 'three'
+import { bearing, penRun } from './pen-gate.js'
 
 const V = T.Vector3
-const bearing = ([x, y]) => (Math.abs(Math.atan2(x, y)) * 180) / Math.PI
 
 // Ease the seating rim back around each bullpen, retaining the original
 // center-field and corner setbacks. The playing boundary never moves.
@@ -90,13 +90,8 @@ function fieldSide(parent, park, rim, beam) {
 }
 
 function pen(parent, park, side, beam) {
-  const run = []
-  park.fence.forEach((point, i) => {
-    const angle = bearing(point)
-    if (Math.sign(point[0]) === side && angle >= 8 && angle <= 22)
-      run.push(new V(...point, park.heights?.[i] ?? park.height))
-  })
-  if (run.length < 2 || run[0].distanceTo(run.at(-1)) < 23) return
+  const run = penRun(park, side)
+  if (!run) return
   const name = side < 0 ? 'left-bullpen' : 'right-bullpen'
   const group = new T.Group()
   group.name = name

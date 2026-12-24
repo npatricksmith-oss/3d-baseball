@@ -4,42 +4,44 @@ import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
-import { deadBallAt } from './ease-down.js'
 import { ballAt } from './tracks.js'
 import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
-import { taggedLast } from './body-tag.js'
-import { fieldingAt } from './tags.js'
-import { hitterReset, returnAt } from './return-throw.js'
+import { momentAt } from './moment.js'
+import { drawPenGates } from './pen-gate.js'
+import { gateOpen } from './pitching-change.js'
+import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
+import { routeLines } from './overhead.js'
 import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
-import { playerPose } from './defense.js'
-import { dirtBallAt } from './catcher.js'
 import { batDrop, batPose, swingClock } from './bat-drop.js'
-import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
-import { carriedBat, swingPose, swingBat } from './swing.js'
+import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { carriedBat, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
-import { offTheWall } from './wall-room.js'
 import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 import { createPitchMarker, markAt } from './pitch-marker.js'
 
 // Both lenses use the same sim-to-render transform and posed players.
-function aim(camera, frustum, { position, target, fov, near = 0.1 }, aspect) {
+function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up }, aspect) {
   camera.position.set(position.x, position.z, -position.y)
+  // Straight down has no upright of its own: `up` is what lies at the top of the picture.
+  if (up) camera.up.set(up.x, up.z, -up.y)
+  else camera.up.set(0, 1, 0)
   camera.lookAt(target.x, target.z, -target.y)
   camera.aspect = aspect
   camera.fov = fov
   camera.near = near
+  camera.far = far
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(
@@ -71,6 +73,14 @@ function createScene(renderer, canvas, data, athlete) {
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
   const scoreboard = document.getElementById('scoreboard')
+  const panels = ['saved-note', 'ratings', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
+  // Where they are in the picture. A hidden one has no size.
+  const panelBoxes = () => {
+    const view = renderer.domElement.getBoundingClientRect()
+    return panels.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({
+      left: r.left - view.left, right: r.right - view.left, top: r.top - view.top, bottom: r.bottom - view.top,
+    }))
+  }
   const scene = new T.Scene()
   scene.fog = new T.Fog(0x79b2da, 68, 262)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
@@ -79,6 +89,7 @@ function createScene(renderer, canvas, data, athlete) {
   scene.add(world)
   const updateCrowd = park(world, data.park, attendance(data))
   const updateBoard = parkBoard(world, data.park)
+  const openGate = drawPenGates(world, data.park)
   const strikeZone = createStrikeZone(world)
   const showPitch = createPitchMarker(world)
   const drawWeather = fieldWeather(world, data.park)
@@ -104,6 +115,7 @@ function createScene(renderer, canvas, data, athlete) {
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
+  const drawRoutes = routeLines(world)
   const drawBounce = bounceEffects(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
@@ -195,7 +207,8 @@ function createScene(renderer, canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+  const draw = (play, t, view, info, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    const { timing, batting, ballEnd, events: sequence } = info
     updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
     updateBoard(extra?.boardFrame ?? false)
     drawWeather(weather, t)
@@ -230,37 +243,15 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const playTime = Math.min(t, play.duration)
-    // The catcher holds the pitch for a moment after a short recording ends.
-    const mittTime = changing ? play.duration : t
-    const fieldTime = Math.min(playTime, fieldEnd)
-    const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const received = sequence[0]?.receive
-    // So does the man with the last tag, until he has shown the glove.
-    const tagged = taggedLast(sequence)
-    const fielding = changing ? null
-      : fieldingAt(play, sequence, received || tagged.size ? mittTime : playTime, contact, data.park.base, data.park)
-    const dirtBall = changing || sequence.length ? null : dirtBallAt(play, null, contact, mittTime)
-    const hitter = play.actors.find((a) => a.id === play.batter)
-    const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
-    const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
-    // A foul ball goes on after the recording lets go of it.
-    const dead = changing ? null : deadBallAt(play, playTime)
-    // The catcher's throw back to the pitcher after a pitch nobody hit.
-    const back = changing ? null : returnAt(play, playTime, data.park.base, data.park)
-    const ballPos = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
-      ? hbpBallAt(hbpBall, playTime)
-      : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
+    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf } =
+      momentAt(play, t, info, data.park, changing)
+    const gate = changing && sideChange.gate
+    openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     ball.position.copy(ballPos)
     const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
-    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
-    // A runner returning to a base can outlast a stationary hitter's bat track.
-    // A hitter who held up his swing is still bringing the bat back.
-    const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-      ? play.returnThrow && playTime > batting.finish ? hitterReset(batting, playTime) : Math.min(playTime, batting.finish)
-      : playTime
+    ball.visible = ballVisible
     const drop = !changing && batting && batDrop(play, hitter, batting, data.park.base)
     const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = !changing && batting && hbpInfo(play, hitter, batting)
@@ -277,7 +268,7 @@ function createScene(renderer, canvas, data, athlete) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    const shot = shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
+    const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
@@ -290,17 +281,22 @@ function createScene(renderer, canvas, data, athlete) {
     const scoreBottom = scoreboard && !scoreboard.hidden
       ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
       : 0
-    const inset = changing ? null : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom)
+    const inset = changing ? null
+      : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
+    const fromAbove = shot.mode === 'birds-eye' || shot.mode === 'overhead'
     const wideView =
-      shot.mode === 'birds-eye' ||
+      fromAbove ||
       shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
+      shot.mode === 'broadcast-pitcher' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
-    scene.fog.near = wideView ? 140 : 68
-    scene.fog.far = wideView ? 420 : 262
+    // Straight down, the camera is hundreds of metres up: no haze at all.
+    scene.fog.near = shot.mode === 'overhead' ? main.far : wideView ? 140 : 68
+    scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
+    drawRoutes(shot.mode === 'overhead' && !changing ? play : null, playTime, data.park, main.height / height)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
@@ -317,9 +313,9 @@ function createScene(renderer, canvas, data, athlete) {
     }
     const glintRule = ballGlint(
       ballPixels(main.position.distanceTo(ball.position), fovScale, height),
-      shot.mode === 'birds-eye', ball.position.z,
+      fromAbove, ball.position.z,
     )
-    glint.visible = ball.visible && glintRule.opacity > 0.01 && (shot.mode === 'birds-eye' || !!flight)
+    glint.visible = ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
     glint.material.opacity = glintRule.opacity
     glint.scale.setScalar((glintRule.px * fovScale) / height)
     shadows.begin()
@@ -383,20 +379,8 @@ function createScene(renderer, canvas, data, athlete) {
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
-        else if (back?.poses.has(actor.id) && actor.fielding) pose = back.poses.get(actor.id)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
-        else if (batting && actor === hitter) {
-          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t : hitterTime
-          pose = swingPose(play, actor, clock, batting, data.park.base)
-        }
-        else if (actor === fielding?.actor) pose = fielding.pose
-        else {
-          const role = actor.fielding ? actor.id & 127 : 0
-          // A man who has scored walks on while the others wait for the next pitch.
-          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t
-            : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
-          pose = offTheWall(playerPose(play, actor, clock, contact, sequence, data.park.base), actor, clock, data.park, sequence)
-        }
+        else pose = poseOf(actor)
         drawActor(actor, pose)
       }
     }
@@ -415,10 +399,12 @@ function createScene(renderer, canvas, data, athlete) {
         'broadcast-coach': 12,
         action: 32,
         fielder: 6,
+        close: 9,
         'stands-lf': 68,
         'stands-home': 68,
         'stands-rf': 68,
         'birds-eye': 78,
+        overhead: Math.max(40, (main.height ?? 0) / 2 + 8),
       }[shot.mode] ?? 16
     lighting.focus(ratio < 0.9, target, radius)
     {

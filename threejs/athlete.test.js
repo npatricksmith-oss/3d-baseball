@@ -5,7 +5,7 @@ import { Color, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
 import { fieldKit } from './distance.js'
-import { physique, profile } from './profiles.js'
+import { BUILD, STATURE, physique, profile } from './profiles.js'
 import { playerRig } from './rig.js'
 import { sideChangePose } from './side-change.js'
 import { kits, undershirtColor } from './uniform.js'
@@ -83,6 +83,26 @@ test('all eight roster faces use their own atlas and keep their shape across a b
     assert.deepEqual(pose, initial)
   }
   assert.equal(shapes.size, 8)
+})
+
+test('every look keeps its features inside the drawn range, and countrymen differ', () => {
+  const ends = { Square: [-0.19, 1.19], Lean: [0, 1.16], Full: [-0.32, 1.07], Bridge: [-0.63, 0.91] }
+  const shapes = new Set(), faces = new Set()
+  for (const [i, country] of ['US', 'DO', 'JP'].entries()) {
+    for (let playerId = 40 * i; playerId < 40 * (i + 1); playerId++) {
+      const style = profile({ id: 7, fielding: true, playerId, country })
+      const group = new Group(), key = 'skin' + style.face, atlas = { name: key }
+      dressAthlete(group, { scene, maps: { [key]: atlas } }, style, kits[0], false)
+      const face = group.getObjectByName('Face')
+      assert.equal(face.material.map, atlas)
+      const { morphTargetDictionary: names, morphTargetInfluences: pose } = face
+      for (const [name, [low, high]] of Object.entries(ends)) assert.ok(pose[names[name]] >= low && pose[names[name]] <= high)
+      shapes.add(Object.keys(ends).map((name) => pose[names[name]].toFixed(3)).join())
+      faces.add(style.face)
+    }
+  }
+  assert.equal(shapes.size, 120)
+  assert.equal(faces.size, 9)
 })
 
 test('hair stays visible when the face switches detail in either direction', () => {
@@ -322,7 +342,7 @@ test('league players keep their individual frames when they change roles or team
   }
   const actor = { id: 5, playerId: 0, fielding: true }
   const tall = profile({ ...actor, physique: { stature: 2, build: NaN } })
-  assert.equal(tall.stature, 1.06)
+  assert.equal(tall.stature, STATURE[1])
   assert.equal(tall.build, profile(actor).build)
-  assert.equal(profile({ ...actor, physique: { build: 0 } }).build, 0.92)
+  assert.equal(profile({ ...actor, physique: { build: 0 } }).build, BUILD[0])
 })

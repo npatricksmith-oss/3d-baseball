@@ -956,7 +956,9 @@ export function gait(
     // A foot that lands under or behind the hips never puts its heel
     // down: the heel is already as high as the leg's reach needs.
     const off = travel - landing0 + pushBack
-    const heelStart = 0.08 * stature
+    // On a print that landed well ahead of him the heel has less room to
+    // rise in, so it starts sooner rather than snapping up.
+    const heelStart = Math.min(0.08 * stature, off - 0.26)
     const landed = rise * ease(pushBack - landing0, heelStart, off)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
@@ -1071,6 +1073,16 @@ export function gait(
       }
     }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
+    // A long side step to meet the pitch reaches hardly any farther, as long
+    // as the other foot still has room to land beside it.
+    if (print.lead && j > 0) {
+      const before = footprint(j - 1, -side)
+      const span = print.ankle.clone().sub(before.ankle)
+      const over = span.length() - 1.03 * FEET_WIDEST * stature
+      const room = steps[j + 1] == null ? over : footprint(j + 1, -side).ankle.distanceTo(print.ankle) - 0.2 * stature
+      const back = clamp(over, 0, Math.max(0, room))
+      print.ankle.addScaledVector(span.normalize(), -back * print.lead * before.lead)
+    }
     // A flat shoe can stand clear of the bag and still tip its toe into the
     // edge as the heel comes up to leave. The edge then lifts it in one step.
     // Stand it far enough off to roll.
@@ -1234,7 +1246,9 @@ export function gait(
     // On a hard stop put the shoe down beside the other one. Letting it
     // pass the last print would require a second move back after the stop.
     if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
-    const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
+    // A tall man takes his steps at the same beat here, so his foot has
+    // no more time than another's to come up. Lift it no higher.
+    const room = Math.min(stature, 1.05) * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
     const arc = lerp(1, room, ease(lift, 0.28, 0.85))
     ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165 + 0.1 * trailing * (u < 0.5 ? 1 : 0)) * arc
     // Once the out is clear, recover the heel lower on successive
@@ -1369,7 +1383,11 @@ export function gait(
       // the wall before the foot settles on the dirt beside the bag.
       const settling = next <= duration && bagDistance(to.ankle, base) > 0.23 + 0.13
       if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling || spin)) {
-        const end = Math.min(u, 1 - u)
+        // A quick short step has little time to clear the edge. Give the
+        // shoe up to 0.04 s to come up, and hold it from the wall until it
+        // has, but keep most of the step for the swing itself.
+        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
+        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))

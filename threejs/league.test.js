@@ -6,7 +6,6 @@ import { scoreboard } from './scoreboard.js'
 import {
   aheadDone,
   awardRows,
-  battingLines,
   championRows,
   clubCalendar,
   clubDivision,
@@ -64,18 +63,6 @@ test('each division keeps the league tiebreak order, even for the same division 
   assert.deepEqual(groups, [
     ['A · East', [clubs[2], clubs[0]]],
     ['B · East', [clubs[1]]],
-  ])
-})
-
-test('both orders contribute to batting lines without counting a player twice', () => {
-  const starter = { id: 0, name: 'A', ab: 3, h: 1, hr: 0, rbi: 0, avg: 1 / 3 }
-  const other = { id: 1, name: 'B', ab: 0, h: 0, hr: 0, rbi: 0, avg: null }
-  const pinch = { id: 2, name: 'B', ab: 2, h: 2, hr: 1, rbi: 2, avg: 1 }
-  const lines = battingLines({ vsRight: [starter, other], vsLeft: [pinch, starter] })
-  assert.deepEqual(lines.map((line) => line.values), [
-    ['A', 3, 1, 0, 0, '.333'],
-    ['B', 0, 0, 0, 0, '—'],
-    ['B', 2, 2, 1, 2, '1.000'],
   ])
 })
 
@@ -452,7 +439,7 @@ test('the winter report names skills plainly and shows the biggest changes first
     { id: 7, name: 'Ann Ode', position: 'SS', age: 22, playing: 0.625, changes },
     { id: 8, name: 'Bo Li', position: 'RP', age: 27, playing: 0, changes: [] },
   ])
-  assert.deepEqual(row.values, ['Ann Ode', 'SS', 22, '63%', 'Bat speed +6, Baserunning IQ +5, Command +4, Speed −2, Vision +2'])
+  assert.deepEqual(row.values, ['Ann Ode', 'SS', 22, '63%', 'Bat speed +6, Baserunning IQ +5, Control +4, Speed −2, Eyesight +2'])
   assert.equal(row.sortValues[4], 16)
   assert.ok(row.exportValues[4].endsWith('Hands +1'))
   assert.deepEqual(idle.values.slice(3), ['0%', 'No change'])

@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fielderLine, liveGame, managerMoment, managerPanel, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
+import { fielderLine, liveGame, managerMoment, managerPanel, newPitcher, nextWait, penLine, pitcherLine, playerLine, warmLine, warmNames } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
+
+// The launcher answers a refused order with a status. A lost call has none.
+const refused = (message) => Object.assign(new Error(message), { status: 409 })
 
 test('each order names the pitch it was made for', async () => {
   const sent = []
@@ -35,7 +38,7 @@ test('each order names the pitch it was made for', async () => {
 test('an order before the pitch takes it back once, and a refused one leaves it', async () => {
   const sent = []
   const answers = [
-    new Error('Your pitcher must stay in.'),
+    refused('Your pitcher must stay in.'),
     { state: state(0, 'Reliever') },
     { state: state(0, 'Closer') },
     { play: { n: 1 }, state: state(1, 'Closer') },
@@ -67,10 +70,99 @@ test('the manager may act whenever the ball is not in play', () => {
 })
 
 test('a refused order changes nothing and the game can go on', async () => {
-  const game = liveGame(async () => { throw new Error('Your pitcher must stay in.') }, 'key', state(0, 'Starter'), state(1, 'Starter'))
+  const game = liveGame(async () => { throw refused('Your pitcher must stay in.') }, 'key', state(0, 'Starter'), state(1, 'Starter'))
   await assert.rejects(game.order('pitcher', { player: 7 }), /must stay in/)
   assert.equal(game.state.pitcher.name, 'Starter')
   assert.equal(game.busy, false)
+})
+
+// The simulator's side of a live game: each pitch shows who threw it, and an order names a pitcher.
+function simulator() {
+  let pitcher = 'Starter', before = null, last = null
+  const plays = []
+  const state = () => ({ at: plays.length, over: false, pitcher: { name: pitcher } })
+  const refuse = () => { throw refused('That order was for another pitch.') }
+  return {
+    plays,
+    state,
+    answer(action, { at, player, takeBack }) {
+      if (action === 'look') return { state: state() }
+      if (action === 'next') {
+        if (at === plays.length - 1) return last
+        if (at !== plays.length) refuse()
+        before = pitcher
+        plays.push(pitcher + ' ' + at)
+        return last = { play: plays.at(-1), state: state() }
+      }
+      if (takeBack && at === plays.length - 1 && before) {
+        plays.pop()
+        before = last = null
+      } else if (at !== plays.length) refuse()
+      pitcher = player
+      return { state: state() }
+    },
+  }
+}
+
+test('lost calls and answers never lose, repeat or change a pitch, and never stop the game', async () => {
+  // Every way to lose up to three of the calls in a row around an order, before or after they arrive.
+  for (let pattern = 0; pattern < 3 ** 6; pattern++) {
+    for (const early of [false, true]) {
+      const sim = simulator()
+      const before = sim.state()
+      const first = sim.answer('next', { at: 0 })
+      const shown = [first.play]
+      let calls = 0
+      const game = liveGame(async (action, fields) => {
+        const fate = Math.floor(pattern / 3 ** calls++) % 3 // 0 arrives, 1 never gets there, 2 loses its answer
+        if (fate === 1) throw new TypeError('Failed to fetch')
+        const answer = sim.answer(action, fields)
+        if (fate === 2) throw new TypeError('Failed to fetch')
+        return structuredClone(answer)
+      }, 'key', before, first.state)
+      // What the viewer does when it wants a pitch, as often as it takes.
+      const pitch = async () => {
+        for (let tries = 0; tries < 8; tries++) {
+          try {
+            await game.settle()
+            const again = game.takenBack
+            const play = await game.next()
+            if (again) shown.pop()
+            shown.push(play)
+            return
+          } catch (error) {
+            assert.equal(error.status, undefined, 'the simulator refused: ' + error.message)
+          }
+        }
+        assert.fail('the game stopped')
+      }
+      if (!early) await pitch()
+      game.early = early
+      await game.order('pitcher', { player: 'Reliever' }).catch((error) => assert.match(error.message, /lost|No answer/))
+      game.early = false
+      await pitch()
+      await pitch()
+      assert.deepEqual(shown, sim.plays, `calls lost: ${pattern}, early: ${early}`)
+      assert.equal(game.state.pitcher.name, sim.state().pitcher.name)
+    }
+  }
+})
+
+test('an order after a lost pitch takes that pitch back, because nobody has seen it', async () => {
+  const sim = simulator()
+  const before = sim.state(), first = sim.answer('next', { at: 0 })
+  let lose = true
+  const game = liveGame(async (action, fields) => {
+    const answer = sim.answer(action, fields)
+    if (lose) throw new TypeError('Failed to fetch')
+    return answer
+  }, 'key', before, first.state)
+  await assert.rejects(game.next())
+  lose = false
+  await game.order('pitcher', { player: 'Reliever' })
+  assert.equal(game.takenBack, false)
+  assert.equal(await game.next(), 'Reliever 1')
+  assert.deepEqual(sim.plays, ['Starter 0', 'Reliever 1'])
 })
 
 test('leaving ends the game once', () => {
@@ -94,10 +186,17 @@ test('there is more time before a new batter, and the words fit one or many', ()
   assert.ok(nextWait(play(0, 0)) > nextWait(play(1, 0)))
   assert.equal(nextWait(play(1, 2, {})), nextWait(play(0, 0)))
   assert.equal(pitcherLine({ name: 'A', pitches: 1, condition: 'Fresh' }), 'A · 1 pitch · Fresh')
-  assert.equal(penLine({ role: 'Long', throws: 'L', condition: 'Working', yesterday: 12 }),
-    'Long · Left-handed · Working · threw 12 pitches yesterday')
+  assert.equal(penLine({ role: 'Long', throws: 'L', condition: 'Working', yesterday: 12, throwing: false, wait: 18 }),
+    'Not warm · Long · Left-handed · Working · threw 12 pitches yesterday')
   assert.equal(playerLine({ position: 'CF', bats: 'S', bat: 'Quick bat', speed: 'Fast' }),
     'CF · Switch hitter · Quick bat · Fast')
+})
+
+test('the bullpen shows who is ready and who is getting ready', () => {
+  const pen = [{ name: 'A', wait: 0 }, { name: 'B', wait: 1, throwing: true }, { name: 'C', wait: 9 }]
+  assert.deepEqual(pen.map(warmLine), ['Ready', 'Ready in about 1 pitch', 'Not warm'])
+  assert.equal(warmNames(pen), ' · Ready: A · Warming up: B')
+  assert.equal(warmNames([pen[2]]), '')
 })
 
 test('the game stops once for each important moment, and always when the computer hands it back', async () => {
@@ -197,12 +296,17 @@ test('managerPanel keeps controls and Play ball in a separate footer outside the
       ],
       stays: 'Your pitcher must stay in.',
       noWalk: null,
+      visits: 5,
+      noVisit: null,
+      tactics: { pitching: 'normal', infield: 'normal', outfield: 'normal', batting: 'normal', running: 'normal' },
+      throws: [],
+      throwTo: 0,
       advice: null,
       stops: [],
     }
 
     const ui = managerPanel(root, { open: () => true, play: () => {} })
-    const checkStructure = (label, expectFooterSettings = true) => {
+    const checkStructure = (label, { expectFooterSettings = true, expectPen = true } = {}) => {
       assert.equal(panel.children.length, 3, `${label}: expected heading, body, footer`)
       const [heading, body, footer] = panel.children
       assert.equal(heading.tagName, 'H2', `${label}: first child is heading`)
@@ -211,7 +315,9 @@ test('managerPanel keeps controls and Play ball in a separate footer outside the
       assert.ok(footer.querySelector('.primary'), `${label}: Play ball sits inside footer`)
       assert.equal(body.querySelector('.primary'), null, `${label}: Play ball is not inside scrolling body`)
       if (expectFooterSettings) {
-        assert.ok(body.children.some((c) => c.className === 'pen'), `${label}: .pen is a direct child of .manager-body`)
+        if (expectPen) {
+          assert.ok(body.children.some((c) => c.className === 'pen'), `${label}: .pen is a direct child of .manager-body`)
+        }
         assert.ok(footer.querySelector('.computer'), `${label}: computer controls sit in footer`)
         assert.ok(footer.querySelector('.settings'), `${label}: checkboxes sit in footer`)
         assert.ok(footer.querySelector('[name="stops"]'), `${label}: stops checkbox in footer`)
@@ -236,19 +342,27 @@ test('managerPanel keeps controls and Play ball in a separate footer outside the
     changeBtn.onclick()
     checkStructure('fielders change subview')
 
-    // 4. Batting view
+    // 4. Fielding Tactics tab
+    const fieldingTacticsBtn = panel.children[1].querySelector('.signs').children[2]
+    fieldingTacticsBtn.onclick()
+    checkStructure('fielding tactics tab', { expectPen: false })
+
+    // 5. Batting view (Tactics tab default, then Bench tab)
     const battingState = { ...sampleState, fielding: false, sign: 'free', noSteal: null }
     const battingGame = liveGame(async () => ({ state: battingState }), 'tok', battingState, battingState)
     ui.show(battingGame)
     ui.open(false)
-    checkStructure('batting view')
+    checkStructure('batting tactics tab', { expectPen: false })
+    const benchBtn = panel.children[1].querySelector('.signs').children[1]
+    benchBtn.onclick()
+    checkStructure('batting bench tab')
 
-    // 5. Computer-managed view
+    // 6. Computer-managed view
     const autoState = { ...sampleState, auto: 'inning' }
     const autoGame = liveGame(async () => ({ state: autoState }), 'tok', autoState, autoState)
     ui.show(autoGame)
     ui.open(false)
-    checkStructure('computer-managed view', false)
+    checkStructure('computer-managed view', { expectFooterSettings: false })
   } finally {
     globalThis.document = previousDocument
   }

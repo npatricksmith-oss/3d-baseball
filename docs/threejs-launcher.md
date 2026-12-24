@@ -63,14 +63,15 @@ server. You can also dismiss the message and finish the exhibition first.
 
 While an exhibition plays, click **Ratings** or press **R** to show or hide what each player can do.
 Every exhibition player has his own abilities, height and weight, and is drawn to that size.
-League games don't show ratings.
+In a league, the ratings are in the League menu. See [Scouting reports and the draft](#scouting-reports-and-the-draft).
 
 ### Try a scheduled game
 
 1. Open **3D Baseball (Three.js)** and choose **Watch a new game**. The short
    reel is enough. Click **League** in the browser to pause the exhibition.
 2. Open a saved league or enter a name and seed and click **Create league**.
-   Each new league has 30 clubs and 162 games per club. Try seed `2026`
+   Each new league has 30 clubs and 162 games per club, and starts with
+   [a hundred years of history](#the-hundred-years-before-season-1). Try seed `2026`
    and the Boston Lanterns for a quick way to find the game-day controls.
 3. Click **Choose My club**, pick your club, then **Save club** and confirm.
    The Hub shows your record, cap room and next opponent. You can also start
@@ -81,7 +82,7 @@ League games don't show ratings.
    pitch list and batter jumps just as in a whole exhibition.
 5. Click **Stats** (or press **B**) at any time for the box score so far and each club's
    [season statistics](../threejs/README.md) before this game. **Back to game** goes on from there.
-6. Click **Back to Hub** at any time. Check the final, **Box score** and
+6. Click **Back to Hub** at any time, or in the box score after the last out. Check the final, **Box score** and
    **Standings**. **Replay in 3D** watches the same game from the beginning.
    **Back to game** returns to the paused exhibition and its camera.
 
@@ -93,17 +94,19 @@ League games don't show ratings.
   includes its rest day. When the champion is
   decided, **Start season 2** (then 3, and so on) runs the off-season: players
   age and develop, veterans retire, and clubs re-sign, draft and sign players.
-  Your front office does this for My club too.
+  Your front office does this for My club too. It drafts from your
+  [draft board](#scouting-reports-and-the-draft) first. To choose the contracts and free
+  agents yourself, press [**Run my off-season myself**](#run-your-own-off-season).
 - **My club** then lists how each of your players changed over the winter, with
-  how much he played. A player of 25 or younger grows less when he sits.
+  how much he played. A player of 25 or younger grows less when he sits. It also lists
+  the players you drafted.
 - **Schedule** is the calendar of the whole season. See
   [The calendar and older box scores](#the-calendar-and-older-box-scores). **Lineups** compares the
-  orders against left- and right-handed starters. **Stats** shows regular
-  season batting totals for players in those orders. Playoff games count
-  separately. **Box score** includes both teams and substitutes from the
+  orders against left- and right-handed starters. **Stats** has the leaders and
+  every table. See [Statistics and player cards](#statistics-and-player-cards). **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
-  or club. **History** lists this season's transactions alongside champions,
-  awards, records, current leaders, and the Hall of Fame.
+  or club. **History** opens the hundred years before Season 1. **Since Season 1** there lists
+  this season's transactions alongside champions, awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay is
   available for the latest completed league day. Box scores stay available all season. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
@@ -133,7 +136,8 @@ You can also pick a later day in **Schedule** and press **Play through day**.
   the rest will take. A full day of 30 clubs took about a minute on a 4-core computer, so a whole season takes hours.
 - Press **Stop after this day** to stop. Every finished day is saved. If the page or the launcher
   closes, the league stays at its last saved day.
-- You can read the standings, schedule, news and statistics while the days play. Changes to your
+- You can read the standings, schedule and news while the days play, and the statistics tables that
+  you opened before the run. New statistics, changes to your
   club, box scores and other leagues wait until the run ends. You can go back to the game and
   the days keep playing.
 - Your front office and the computer's lineup choices work as they do for a single day. Only the last day can be replayed in 3D.
@@ -147,6 +151,87 @@ April 1. Choose any club, and press **◀** or **▶** to change the month. Pres
 its games. **Box score** opens any finished game of this season. Playoff games join the
 calendar when their round is known.
 
+### Statistics and player cards
+
+**Stats** opens with the leaders. The buttons at the top choose a table: batting, pitching, fielding,
+clubs, pitch movement, streaks, measurements (sprint speed, arm strength, bat speed and size), or
+the league beside recent MLB.
+
+- Pick the season, then the regular season, the playoffs or the farm league. You can also pick one
+  club or position. The batting and pitching tables show players with enough playing time.
+  Choose **Everyone** to see all of them.
+- Press a heading to sort by it. Hold the pointer on a heading to see what it stands for.
+- Press **Export CSV** to save the table for a spreadsheet, in the order shown.
+- Press a player's name to open his card: every season and his career, splits, streaks, each
+  game, and a pitcher's pitches. **Splits and games from** picks another season. A retired
+  player keeps his card, with his age now. The card starts with his
+  [scouting report](#scouting-reports-and-the-draft).
+- The first look late in a season can take several seconds, because the game reads the whole
+  league. Pitch movement and streaks read the record of every game.
+- The fielding table has no putouts, assists or errors, because the game does not record all of them yet.
+
+### Scouting reports and the draft
+
+**Scouting** shows how good the players are, as your scouts see them. The grades go from 20 to 80, and
+50 is an average big leaguer. "55 (51–59)" is the best guess and the range where the truth is. One
+number alone, such as bat speed, is measured. The more a player plays, the narrower his range. Your
+scouts know your own players best. The game never shows the true ratings.
+
+- **Hitters** and **Pitchers** list every player in the league. Filter by club, level, position and
+  age, and press a heading to sort. Overall puts the skills that win games in one grade.
+  Potential is how good he can become. A dash means that he will not get better.
+- Press a player's name for his full report. This also works in **Roster**, **Pitching**, **Lineups** (the bench),
+  **My club** and **Stats**. For a player of your club, the card also lists his last winters.
+- **Draft prospects** lists the next draft class in the order of your scouts. Press **Add** to put a
+  prospect on your board (15 at most), move him up or down, and press **Save draft board**. In the
+  off-season your club picks from your board first, then from your scouts' list.
+- **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, and the
+  lineups and pitching staff. Your front office handles contracts, free agents and cuts, unless
+  you [run your own off-season](#run-your-own-off-season).
+- **Scouting difficulty** makes the ranges narrower (Easy) or wider (Hard) for every club. It does
+  not change the players.
+
+### Contracts, trades and free agents
+
+**Front office** shows the money of every club and lets you make deals.
+
+- **Contracts** lists each player's salary and the last season of his contract. Above the list
+  are the salary cap, the payroll and the cap room, and below it the same for the next seasons.
+  Choose any club at the top. When a club releases a player, half of what he is still owed
+  stays on its cap.
+- **General managers** compares the clubs: what kind of general manager each one has, if the
+  club wants to win now or builds for later, and its cap room. The list below the table says what each
+  kind likes. Your own assistant has a kind too, and uses it when he decides for you.
+- **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
+  him. Press an offer to look at it. You can also build an offer yourself, with up to three players from each
+  club, and press **Ask their general manager**. The answer is yes, close or no, with
+  the reason. For a no, it names one player of yours that would make it a yes, if there is one.
+  Nothing changes until you press **Make the trade**. A trade sets the lineups
+  and the pitching staff of your club back to automatic.
+- **Free agents** lists the players without a club. One signs at once for what he asks, for the rest of
+  the season. You hold 46 contracts, so you choose a player to release in his place. The game shows
+  the cost before you confirm.
+
+The trade window closes about three quarters of the way through the season. The screen shows the last day.
+
+### Run your own off-season
+
+When the season is complete, press **Run my off-season myself** on the Hub. The steps are:
+
+1. **Contracts that ended.** For each player choose for how many seasons he stays, or let him go. He
+   stays for the salary he asks.
+2. The draft follows, from your [draft board](#scouting-reports-and-the-draft).
+3. **Free agents, five rounds.** Choose the players you want, the seasons and the salary. All clubs
+   make their offers at the same time. A player takes the offer with the most total money, which is
+   salary times seasons. One who gets no offer asks 10% less in the next round. After each round you see who
+   signed and where.
+4. **Your club for next season** shows the result. Press **Start season**.
+
+Each step is saved, and you cannot change it later. You can stop at any step: press **Let my front
+office do the rest**, or press **Make no more offers** in a round. Your front office still makes the last
+cuts to 46 players. It releases the players you signed this winter only when nobody else can go.
+The screen keeps $1.5M of your cap free for the last places on the roster.
+
 ### Alerts
 
 The Hub shows a short list when there is something to know about My club: a trade that your front
@@ -158,6 +243,30 @@ deadline when it is seven days away or less, and your place in the playoffs.
 Open **Leagues**. Under **Copy a league**, choose a league, enter a name and press **Save a copy**.
 The copy starts from the last saved day, and the two leagues then go their own ways. A copy never
 replaces a league that exists.
+
+### The hundred years before Season 1
+
+Under **Start a season**, choose the **History before Season 1**: a new one, one that you saved, or none.
+The years go by on the screen while clubs move, stars fall out and curses begin. Press **Skip** to read
+the history now, or **Go to the Hub** to start your season. The history stays under **History**:
+
+- **The story** tells the century in short, with stories to start with. Every name, year and club with a line under it
+  opens a page.
+- **Newspapers** has the front pages of each year. **Surprise me** opens one at random.
+- **Interviews**, **Hall of Fame**, **Tall tales** (curses, feuds, lucky bats), **Seasons**, **Clubs**, **People** and
+  **Records** do what they say. **People** can also find a person by name.
+- **Since Season 1** has your league's own champions, awards and records.
+
+Some of your league's players have a past in these pages. The history is made up: it does not change a player, a result or
+a statistic.
+
+**Use a history again.** At the end of **The story**, enter a name and press **Save this history**. You can then
+choose it when you start another league. The past is the same there, and the players of the new league take the last places in it.
+A saved history is a file `NAME.history` in the same folder as the leagues.
+
+**A league without a history** can still get one: open **History** and press **Make the history**. Nothing else in the league changes.
+
+[How it works](league-history.md).
 
 ### Edit your lineups
 
@@ -197,6 +306,7 @@ the next league game.
 **Roster** lists your 26 active players and your farm club, with this season's numbers at the level
 where each man is now. Choose a farm player to call up and an active player to send down, read the
 line above the button, and press **Make the move**. The move counts from the next league day.
+Overall and Potential are your scouts' grades.
 
 - When both are hitters, or both are pitchers, the new man takes the other man's job: his place in the
   field and in both batting orders, his turn in the rotation or his bullpen role. The rest of your
@@ -224,25 +334,73 @@ count, is not saved, and never changes the league.
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
   put the batter on first without a pitch. You cannot do this with the bases full.
+- **Warm up your relievers.** A pitcher in the bullpen needs about 18 pitches of the game to get
+  ready, fewer when an inning ends in that time. Press **Pitchers**, then **Warm up** beside his
+  name. You can do this while your club bats too. Two can throw at a time. A ready man stays ready
+  for about two half-innings, and then he is cold again. A second warm-up tires him.
+- **You can bring in a man who is not ready.** He is wild until he has thrown enough: he walks his
+  first batter about twice as often. The menu shows **Not loose yet** beside him until then.
+- **Mound visit** gives your bullpen half a minute more. It does not help the pitcher. You have four
+  in a game, one for each pitcher in an inning.
 - **Fielders:** press **Fielders**, then **Change** beside a position. **Bring in** sends a bench
   player there, and the man who leaves cannot return. **Swap** lets two of your fielders change
   places. The list says how much ground each man covers and where he usually plays.
-- **At bat:** press **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
+- **At bat:** press **Bench**, then **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
   **Run 3rd** to send him in as a runner. A player who leaves cannot return.
-- **Steal sign:** **Steal** sends your runners on first and second with the next pitch. **Hold**
-  stops them until you change it. **Runners decide** is the usual state. You cannot give the steal
-  sign with a runner on third.
+- **Steal:** **Steal** sends your runners on first and second with the next pitch. **Hold**
+  stops them until you change it. With **Hit and run** they go, and the batter swings at the next
+  pitch whatever it is. With **Normal** they decide. You cannot send them with a runner on third.
+- **Tactics at bat:** tell the batter to **Take** the next pitch, to **Be patient**, or to
+  **Protect** (swing at close pitches too) until his at-bat ends. **On a hit** says how boldly your
+  runners try for an extra base, until you change it.
+- **Tactics in the field:** press **Tactics**.
+  - **Pitching:** **Throw strikes** or **Pitch around** the batter, until his at-bat ends.
+  - **Throw:** with a runner on, your pitcher throws to that base first. He has two such throws in
+    an at-bat, so a button is off when he has none left.
+  - **Infield:** **In** cuts off a run at home, but more ground balls get through. **Corners** moves
+    only the first and third basemen in. **Lines** guards against a double. **Shift** puts three men
+    on the side where the batter pulls the ball. Batters in this game pull few ground balls so far,
+    so the shift often does not help.
+  - **Outfield:** **Shallow** or **Deep**. Positions go back to normal when the half-inning ends.
 - **Automatic stops:** the game also stops by itself, before the next batter, when a half-inning
-  starts, when your pitcher is tired and may leave, and when a runner is on base from the seventh
+  starts, when your starter may be done soon and nobody is warm, when your pitcher is tired and may leave, and when a runner is on base from the seventh
   inning on with the clubs two runs apart or closer. Clear **Stop at important moments** to turn
   this off.
-- **Bench coach:** he says what the computer would do now, if it would make a change. You can turn
+- **Bench coach:** he says what the computer would do now, if it would make a change, and when a
+  reliever should start to warm up. You can turn
   him off.
 - **Computer manages:** press **This inning** or **To the end** to let the computer manage your
   club. The game does not stop during that time. Open the menu and press **Take over** to manage
   again. After **This inning**, the game always stops and gives the club back to you.
-- You can go back to an earlier pitch at any time. The game waits at the newest one.
-- **Back to Hub** ends the game. A page reload ends it too.
+  Your tactics are then back at **Normal**, and a reliever is ready if you will need one soon.
+- **What to show** (the first list under the picture): **Every pitch**, or **Balls in play and big
+  moments**. See [below](#watch-less-or-skip-ahead). You still manage your club: the automatic stops
+  come as usual, also after a pitch that is not shown.
+- **Skip to…** plays on without the picture, to the next half-inning, an inning or the end of the
+  game. The computer manages your club in that time. Then the game stops and the club is yours again,
+  unless you gave it to the computer **To the end**. A skip to the end shows you the last play.
+  A whole game takes about 20 seconds. Press **Stop here** to stop sooner.
+- You can go back to an earlier pitch at any time, also to one that you skipped. The game waits at the newest one.
+- If the connection to the game drops for a moment, no pitch is lost or played twice. Close the
+  message and press **Play**. If the answer to an order was lost, the menu says so and shows the
+  game as it is now.
+- When the game is over, press **Back to Hub** in the box score. The same button at the top of the
+  viewer ends the game at any time. A page reload ends it too.
+
+### Watch less, or skip ahead
+
+The two lists under the picture work for every whole game: an exhibition, a league game or a practice game.
+
+- **Balls in play and big moments** leaves out the other balls, strikes and fouls. It shows about 80
+  of the 280 plays of a game: each ball in play, hit batter, run, steal and last out of a half-inning,
+  and each pitch of a plate appearance that can turn the game. Such a plate appearance can move the
+  chance to win at least twice as much as an average one. FanGraphs also calls that
+  ["high leverage"](https://library.fangraphs.com/misc/li/). About one plate appearance in ten is so big.
+  The last pitch before a new pitcher is always shown, so that you see him come in.
+- **Skip to…** goes to the next half-inning, an inning or the end. A half-inning that may not be
+  played says "if needed", so that the list does not tell you how the game goes. If the game ends
+  first, you see the last play.
+- The pitches in between stay in the list of plays. **‹ Play** and **Play ›** still go through all of them.
 
 ## Saving and reopening
 
@@ -305,7 +463,8 @@ runs. Sounds missed during the interruption stay skipped.
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
   `Flagged:`. Later flags in the same game point to that save.
 - In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
-  `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again.
+  `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again, with the clubs and
+  your note. It does not need the league file. This also works while the players walk back.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
@@ -449,6 +608,11 @@ node --test threejs/league.test.js threejs/manager.test.js
 (cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
 python3 bin/check_threejs_league.py
 ```
+
+The Rust tests also play whole practice games as the viewer does, with repeated requests and pitches
+taken back. Every pitch, every box score and the final log must equal the same game played straight
+through without graphics. `manager.test.js` loses calls and answers in every order around a pitching
+change, and the pitches shown must stay the ones the simulator has.
 
 The endpoint tests include stopping a delayed child before it commits a
 SQLite transaction and a normal retry. The last command is an opt-in end-to-end

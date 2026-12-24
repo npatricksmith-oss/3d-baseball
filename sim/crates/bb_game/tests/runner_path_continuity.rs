@@ -99,93 +99,117 @@ fn check_track(label: &str, agent: u16, pts: &[(f64, f64, f64)], dives: &[Runner
     }
 }
 
-#[test]
-fn live_runner_tracks_stay_continuous_including_doubles_and_triples() {
-    let mut doubles = 0usize;
-    let mut triples = 0usize;
-    let mut runner_tracks = 0usize;
-    let mut encoded_xbh_tracks = 0usize;
+/// What the games had, over which the tracks were checked.
+#[derive(Default)]
+struct Seen {
+    doubles: usize,
+    triples: usize,
+    runner_tracks: usize,
+    encoded_xbh_tracks: usize,
+}
 
-    for seed in 0..200u64 {
-        // Scan at least 40 games, and keep going until we have checked multiple triples as well.
-        if seed >= 40 && triples >= 3 && doubles >= 40 {
-            break;
+/// Checks every runner's track in one game.
+fn check_game(seed: u64) -> Seen {
+    let mut seen = Seen::default();
+    let mut g = Game::new(seed, true);
+    while let Some(s) = g.step_pitch() {
+        if s.batted.is_none() {
+            continue;
         }
-        let mut g = Game::new(seed, true);
-        while let Some(s) = g.step_pitch() {
-            if s.batted.is_none() {
+        let mut has_double = false;
+        let mut has_triple = false;
+        for e in &s.rules_events {
+            if let Event::RunnerAdvanced {
+                from: 0,
+                to,
+                cause: AdvanceCause::OnPlay,
+                ..
+            } = e
+            {
+                match to {
+                    2 => has_double = true,
+                    3 => has_triple = true,
+                    _ => {}
+                }
+            }
+        }
+        if has_double {
+            seen.doubles += 1;
+        }
+        if has_triple {
+            seen.triples += 1;
+        }
+
+        let label = format!("seed {seed} play {}", s.play);
+        // Always verify raw live-play runner tracks (never include post-play dead-ball jogs).
+        for (agent, tr) in &s.viz.actors {
+            if agent & 0x80 != 0 {
                 continue;
             }
-            let mut has_double = false;
-            let mut has_triple = false;
-            for e in &s.rules_events {
-                if let Event::RunnerAdvanced {
-                    from: 0,
-                    to,
-                    cause: AdvanceCause::OnPlay,
-                    ..
-                } = e
-                {
-                    match to {
-                        2 => has_double = true,
-                        3 => has_triple = true,
-                        _ => {}
-                    }
-                }
-            }
-            if has_double {
-                doubles += 1;
-            }
-            if has_triple {
-                triples += 1;
-            }
+            seen.runner_tracks += 1;
+            let pts: Vec<(f64, f64, f64)> = tr.iter().map(|&(t, p)| (t, p.x, p.y)).collect();
+            check_track(&label, *agent, &pts, &s.viz.runner_dives);
+        }
 
-            let label = format!("seed {seed} play {}", s.play);
-            // Always verify raw live-play runner tracks (never include post-play dead-ball jogs).
-            for (agent, tr) in &s.viz.actors {
-                if agent & 0x80 != 0 {
+        // On doubles and triples, also verify the encoded timeline strictly before `BallDead`.
+        if has_double || has_triple {
+            let bytes = bb_game::timeline::encode(&s, &g.st, &g.rosters);
+            let tl = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+            let dead = tl
+                .markers()
+                .unwrap()
+                .iter()
+                .find(|m| m.kind() == MarkerKind::BallDead)
+                .map(|m| m.t())
+                .unwrap_or(f32::INFINITY);
+            for a in tl.actors().unwrap().iter() {
+                if a.agent() & 0x80 != 0 {
                     continue;
                 }
-                runner_tracks += 1;
-                let pts: Vec<(f64, f64, f64)> = tr.iter().map(|&(t, p)| (t, p.x, p.y)).collect();
-                check_track(&label, *agent, &pts, &s.viz.runner_dives);
-            }
-
-            // On doubles and triples, also verify the encoded timeline strictly before `BallDead`.
-            if has_double || has_triple {
-                let bytes = bb_game::timeline::encode(&s, &g.st, &g.rosters);
-                let tl = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
-                let dead = tl
-                    .markers()
+                seen.encoded_xbh_tracks += 1;
+                let pts: Vec<(f64, f64, f64)> = a
+                    .root()
                     .unwrap()
                     .iter()
-                    .find(|m| m.kind() == MarkerKind::BallDead)
-                    .map(|m| m.t())
-                    .unwrap_or(f32::INFINITY);
-                for a in tl.actors().unwrap().iter() {
-                    if a.agent() & 0x80 != 0 {
-                        continue;
-                    }
-                    encoded_xbh_tracks += 1;
-                    let pts: Vec<(f64, f64, f64)> = a
-                        .root()
-                        .unwrap()
-                        .iter()
-                        .filter(|k| k.t() < dead - 1e-4)
-                        .map(|k| (k.t() as f64, k.p().x() as f64, k.p().y() as f64))
-                        .collect();
-                    check_track(
-                        &format!("{label} (tl)"),
-                        a.agent(),
-                        &pts,
-                        &s.viz.runner_dives,
-                    );
-                }
+                    .filter(|k| k.t() < dead - 1e-4)
+                    .map(|k| (k.t() as f64, k.p().x() as f64, k.p().y() as f64))
+                    .collect();
+                check_track(
+                    &format!("{label} (tl)"),
+                    a.agent(),
+                    &pts,
+                    &s.viz.runner_dives,
+                );
             }
         }
     }
+    seen
+}
 
-    assert!(doubles > 0, "expected to scan at least one double");
-    assert!(triples > 0, "expected to scan at least one triple");
-    assert!(runner_tracks > 0 && encoded_xbh_tracks > 0);
+#[test]
+fn live_runner_tracks_stay_continuous_including_doubles_and_triples() {
+    let mut all = Seen::default();
+    // Four games at a time: a triple comes about once in 27 games, so this can take a hundred.
+    for first in (0..200u64).step_by(4) {
+        // Scan at least 40 games, and keep going until we have checked multiple triples as well.
+        if first >= 40 && all.triples >= 3 && all.doubles >= 40 {
+            break;
+        }
+        std::thread::scope(|s| {
+            let games: Vec<_> = (first..first + 4)
+                .map(|seed| s.spawn(move || check_game(seed)))
+                .collect();
+            for game in games {
+                let seen = game.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                all.doubles += seen.doubles;
+                all.triples += seen.triples;
+                all.runner_tracks += seen.runner_tracks;
+                all.encoded_xbh_tracks += seen.encoded_xbh_tracks;
+            }
+        });
+    }
+
+    assert!(all.doubles > 0, "expected to scan at least one double");
+    assert!(all.triples > 0, "expected to scan at least one triple");
+    assert!(all.runner_tracks > 0 && all.encoded_xbh_tracks > 0);
 }
