@@ -40,7 +40,7 @@ function makeCamera({ position, target, fov }, aspect) {
   return camera
 }
 
-test('camera selector exposes only the 4 requested camera angles and resolves legacy links', () => {
+test('camera selector exposes only the 4 requested camera angles, with two Birds-eye views, and resolves legacy links', () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
   const select = html.match(/<select id="view"[^>]*>([\s\S]*?)<\/select>/)?.[1]
   assert.ok(select, 'expected #view select in index.html')
@@ -52,6 +52,7 @@ test('camera selector exposes only the 4 requested camera angles and resolves le
     'stands-home',
     'stands-rf',
     'birds-eye',
+    'overhead',
   ])
   assert.equal(resolveView('broadcast'), 'broadcast')
   assert.equal(resolveView('action'), 'action')
@@ -61,6 +62,7 @@ test('camera selector exposes only the 4 requested camera angles and resolves le
   assert.equal(resolveView('stands-home'), 'stands-home')
   assert.equal(resolveView('stands-rf'), 'stands-rf')
   assert.equal(resolveView('birds-eye'), 'birds-eye')
+  assert.equal(resolveView('overhead'), 'overhead')
   assert.equal(resolveView('unknown-view'), null)
 })
 

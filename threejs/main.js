@@ -4,7 +4,8 @@ import { stagedPlay } from './moment.js'
 import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
-import { closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
+import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
+import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -265,7 +266,9 @@ async function start(initial = null) {
   // The fielder close-up takes over from the Camera menu while it is on.
   let fielderOn = false
   let orbit = START_ORBIT
-  const camera = () => (fielderOn ? fielderPick.value : view.value)
+  // A close play shown again: the angle on screen, how many there are and the moment to go back to.
+  let again = null
+  const camera = () => (again ? `close-${again.angle}` : fielderOn ? fielderPick.value : view.value)
   function setFielder(on) {
     fielderOn = on
     fielderToggle.setAttribute('aria-pressed', String(on))
@@ -455,9 +458,92 @@ async function start(initial = null) {
     select()
     seek(from.back.t)
   }
+  // The close play that was on screen last, as far as the replay has shown it. In the highlights and
+  // in a saved play only the play on screen counts.
+  const LOOK_BACK = 40
+  const closeBefore = new WeakMap()
+  function wasClose(index) {
+    const raw = data.plays[index]
+    if (!raw.pitch || !raw.catches?.length) return false
+    if (!closeBefore.has(raw)) {
+      const staged = stagedPlay(raw, data.park, data.plays[index + 1])
+      closeBefore.set(raw, !!closePlay(staged, review(staged).events, data.park.base))
+    }
+    return closeBefore.get(raw)
+  }
+  let earlierClose = null
+  function findEarlierClose() {
+    earlierClose = null
+    if (!inning || reel || data.saved) return
+    const from = list.selectedIndex
+    for (let i = from - 1; i >= Math.max(0, from - LOOK_BACK) && earlierClose == null; i--) if (wasClose(i)) earlierClose = i
+  }
+  function lastClose() {
+    if (!inning) return null
+    const here = closePlay(play, info.events, data.park.base)
+    return here && t >= here.at + AFTER_S / 2 ? list.selectedIndex : earlierClose
+  }
+  // Show it slowly from the best angle, then from the second one, and go back.
+  function showAgain() {
+    const index = lastClose()
+    if (index == null || fetching || again) return
+    startAgain(index, 1, { index: list.selectedIndex, t, running })
+    if (again) run(true)
+  }
+  function startAgain(index, angle, back = null) {
+    const { index: from, t: moment } = { index: list.selectedIndex, t }
+    if (index !== list.selectedIndex) {
+      list.selectedIndex = index
+      select()
+    }
+    const angles = closeAngles(play, info, data.park).length
+    if (!angles) {
+      list.selectedIndex = from
+      select()
+      seek(moment)
+      return
+    }
+    const { at, title } = closePlay(play, info.events, data.park.base)
+    again = { angle: Math.min(angle, angles), angles, title, from: Math.max(startTime, at - BEFORE_S), to: Math.min(maxTime, at + AFTER_S), back }
+    seek(again.from)
+    drawAgain()
+  }
+  function showAngle(angle) {
+    const on = running
+    again.angle = angle
+    seek(again.from)
+    drawAgain()
+    if (on) run(true)
+  }
+  function endAgain() {
+    const { back } = again
+    again = null
+    if (back) {
+      if (back.index !== list.selectedIndex) {
+        list.selectedIndex = back.index
+        select()
+      }
+      seek(back.t)
+    }
+    drawAgain()
+    run(!!back?.running)
+  }
+  function drawAgain() {
+    byId('again').hidden = !again
+    drawReel()
+    if (!again) return
+    const pitch = play.pitch
+    byId('again-where').textContent =
+      `${again.title} · Inning ${pitch.before?.inning ?? '?'} · ${pitch.batter || 'Batter'}` +
+      (again.angles > 1 ? ` · Angle ${again.angle} of ${again.angles}` : '')
+    byId('again-angle').hidden = again.angles < 2
+  }
+  byId('close-play').onclick = showAgain
+  byId('again-angle').onclick = () => showAngle(again.angle === 1 ? 2 : 1)
+  byId('again-end').onclick = endAgain
   function drawReel() {
-    byId('reel').hidden = !reel && !visiting
-    byId('steps').hidden = !inning || !!reel || !!data.saved
+    byId('reel').hidden = !!again || (!reel && !visiting)
+    byId('steps').hidden = !!again || !inning || !!reel || !!data.saved
     byId('reel-end').textContent = visiting ? 'Back to your game' : 'Leave highlights'
     byId('reel-previous').hidden = byId('reel-next').hidden = !reel
     if (!reel) {
@@ -500,7 +586,7 @@ async function start(initial = null) {
     return t >= Math.min(info.ballEnd, play.duration)
   }
   function atEnd() {
-    return t >= maxTime && (!inning || !!data.saved || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
+    return !again && t >= maxTime && (!inning || !!data.saved || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
   }
   // The newest pitch of a live game that goes on: what comes next is not decided yet.
   function atLiveEnd() {
@@ -616,7 +702,9 @@ async function start(initial = null) {
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
     if (reel && picks[reel.at].at !== list.selectedIndex) reel = null
-    drawReel()
+    again = null
+    drawAgain()
+    findEarlierClose()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     play = stagedPlay(data.plays[list.value], data.park, nextPlay)
     // The next highlight follows at once, so nobody changes sides in between.
@@ -653,7 +741,16 @@ async function start(initial = null) {
     last = now
     // The line score holds the replay still for five real seconds, whatever the speed.
     // A change of sides shows its banner instead and never stops the replay.
-    if (card.visible) {
+    if (again) {
+      if (running) {
+        elapsed += (dt * Math.min(rate, REPLAY_RATE)) / 1000
+        t = Math.min(again.to, elapsed)
+        if (elapsed >= again.to) {
+          if (again.angle < again.angles) showAngle(again.angle + 1)
+          else endAgain()
+        }
+      }
+    } else if (card.visible) {
       if (card.tick(dt, running)) endCard()
     } else if (running && (live?.takenBack || live?.unsure)) {
       nextLivePitch()
@@ -764,6 +861,7 @@ async function start(initial = null) {
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
+    byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
       seen = Math.max(seen, t)
       // Someone moved on to the pitch itself: it is too late to manage it.
@@ -809,8 +907,19 @@ async function start(initial = null) {
   time.onpointerdown = () => run(false)
   // The slider rounds its value, so its right end can fall just short of the end of the play.
   time.oninput = () => seek(time.valueAsNumber > maxTime - 1e-6 ? maxTime : time.valueAsNumber)
-  view.onchange = () => setFielder(false)
-  fielderToggle.onclick = () => setFielder(!fielderOn)
+  // Another camera, chosen by hand, stays on the moment on screen.
+  const leaveAngle = () => {
+    again = null
+    drawAgain()
+  }
+  view.onchange = () => {
+    leaveAngle()
+    setFielder(false)
+  }
+  fielderToggle.onclick = () => {
+    leaveAngle()
+    setFielder(!fielderOn)
+  }
   fielderPick.onchange = schedule
   orbitControls(document.querySelector('canvas'), () => fielderOn, (change) => {
     orbit = change ? orbitBy(orbit, change) : START_ORBIT
@@ -872,6 +981,14 @@ async function start(initial = null) {
       if (event.target.tagName === 'TEXTAREA') return
       const index = list.selectedIndex + step
       if (index >= 0 && index < list.options.length && !data.saved) jump(index)
+      event.preventDefault()
+      return
+    }
+    if (closePlayShows(event) && event.target.tagName !== 'SELECT') {
+      if (!event.repeat) {
+        if (again) endAgain()
+        else showAgain()
+      }
       event.preventDefault()
       return
     }
@@ -943,6 +1060,8 @@ async function start(initial = null) {
     list.selectedIndex = link.play
     select()
     const targetView = link.camera && resolveView(link.camera)
+    const angle = CLOSE_VIEW.exec(targetView ?? '')
+    if (angle) startAgain(link.play, Number(angle[1]))
     const closeup = !!targetView && FIELDER_VIEW.test(targetView)
     if (targetView) setFielder(closeup)
     if (closeup) fielderPick.value = targetView

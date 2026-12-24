@@ -38,7 +38,10 @@
           <option value="stands-home">Stands · Behind home</option>
           <option value="stands-rf">Stands · Right field side</option>
         </optgroup>
-        <option value="birds-eye">Birds-eye view</option>
+        <optgroup label="Birds-eye">
+          <option value="birds-eye">Birds-eye view</option>
+          <option value="overhead">Straight down, with routes</option>
+        </optgroup>
       </select>
       <button id="fielder-toggle" type="button" aria-pressed="false" title="Zoom in on a fielder (C). Drag the picture to turn around him, scroll to zoom, double-click to reset">Fielder</button>
       <select id="fielder-pick" aria-label="Which fielder" title="Drag the picture to turn around him, scroll to zoom, double-click to reset" hidden>
@@ -195,11 +198,17 @@
         <button type="button" id="reel-next" aria-label="Next highlight">Highlight ›</button>
         <button type="button" id="reel-end">Leave highlights</button>
       </div>
+      <div id="again" hidden>
+        <span id="again-where" role="status"></span>
+        <button type="button" id="again-angle">Other angle</button>
+        <button type="button" id="again-end">Back to the game</button>
+      </div>
       <div id="steps" hidden>
         <button data-move="previousBatter" aria-label="Previous batter">« Batter</button>
         <button data-move="previous" aria-label="Previous play">‹ Play</button>
         <button data-move="next" aria-label="Next play">Play ›</button>
         <button data-move="nextBatter" aria-label="Next batter">Batter »</button>
+        <button type="button" id="close-play" title="See the last close play at a base again, slowly, from the angles that show it best (A)" disabled>Close play again</button>
       </div>
       <div id="game-info" class="row" hidden>
         <span class="bug-matchup"></span>
