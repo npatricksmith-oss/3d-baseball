@@ -1150,7 +1150,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
   const feet = [-1, 1].map(run.foot)
   // Where his back shoe stood as he took the throw he steps through.
-  const planted = split?.stepThrough && dt > 0 && dt < 0.2
+  const planted = weightShift !== PROBE && split?.stepThrough && dt > 0 && dt < 0.2
     ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm, { now: weightShift?.caught })
       .legs[throwingSide > 0 ? 1 : 0].print
     : null
@@ -1386,7 +1386,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The back foot has done its work as the ball leaves his hand, and as
     // he steps off first after a stretch. Let the front leg have his weight.
     const pushed = glove ? 0 : throwMove * ease(release, -0.13, -0.03)
-    const free = Math.max(1 - Math.min(1, held), airborne(ankle, heel), pushed)
+    // Reaching up for a high throw at a base he is up on the foot on the
+    // bag, and the other one comes off the ground with him.
+    const reachingUp = glove && split?.stepThrough ? high : 0
+    const free = Math.max(1 - Math.min(1, held), airborne(ankle, heel), pushed, reachingUp)
     withinReach(hip, ankle, 0.443 * style.stature, free, Math.min(1, 2 * run.walk))
     // His back shoe stays where it was at the catch until it steps
     // off. At full stretch the shifting hips would drag it along.
@@ -1394,6 +1397,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const pinned = 1 - ease(dt, 0.08, 0.2)
       ankle.x += (planted.x - ankle.x) * pinned
       ankle.y += (planted.y - ankle.y) * pinned
+      // It is let go as it leaves the bag, and comes along with his hips.
+      withinReach(hip, ankle, 0.443 * style.stature, airborne(ankle, heel))
     }
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
@@ -1422,7 +1427,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       clear,
     )
     leg.lift = lift
-    leg.grip = 1 - Math.max(pushed, !glove && split?.stepThrough ? ease(dt, 0, 0.08) : 0)
+    leg.grip = 1 - pushed
     return leg
   }
 
