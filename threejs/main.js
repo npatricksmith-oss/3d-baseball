@@ -679,6 +679,8 @@ async function start(initial = null) {
       const from = list.selectedIndex
       // The pitch that an order took back. The next one replaces it.
       const replaced = game.takenBack ? data.plays.at(-1) : null
+      // Is it the one on screen? If not, the pitch before it is, perhaps with a new pitcher on his way.
+      const onScreen = replaced && from === data.plays.length - 1
       let halfStarts, relieved, watched
       do {
         if (!await addPitch(game)) return
@@ -686,7 +688,7 @@ async function start(initial = null) {
         halfStarts = isSideChange(before, after)
         // A new pitcher comes in. If the pitch taken back had him too, he has come in already.
         relieved = isPitchingChange(before, after) &&
-          !(replaced && data.plays.length - 1 === from && !isPitchingChange(replaced, after))
+          !(onScreen && data.plays.length - 1 === from && !isPitchingChange(replaced, after))
         watched = everyPitch() || worthWatching(after)
       } while (!halfStarts && !relieved && !watched && !manager.stops())
       gameGrew()
@@ -696,7 +698,7 @@ async function start(initial = null) {
       if (!halfStarts && !relieved && !watched) return stopAtNewest()
       // Go back to the pitch before the new pitcher to see him come in. After an order that took a
       // pitch back, that one has been seen, so only its end is shown.
-      if (relieved && (replaced || from !== newest - 1)) {
+      if (relieved && (onScreen || from !== newest - 1)) {
         const on = running
         list.selectedIndex = newest - 1
         select()
@@ -716,7 +718,8 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-      if (!replaced) elapsed = t = play.duration
+      // An order during the break does not start it again, unless it brought in another pitcher.
+      if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
       last = performance.now()
       schedule()
     })
