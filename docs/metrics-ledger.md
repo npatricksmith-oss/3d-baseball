@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [the batter goes to second when the throw to first gets away](calibration/2026-12-24-overthrow-at-first.md) (#133, PR #787).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .263 [.253] (MLB .242). In 600 games, 47 batters get to second or beyond on such a throw, not 41. No rules warnings. See §3.
+
 **2026-12-24, [the runner sees that a charging outfielder is still coming in](calibration/2026-12-24-charging-throw-read.md) (#130, #129, PR #777).** Runs per team-game 3.92 → 3.84 [3.92 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .262 [.253] (MLB .242). First to third on a single 28.7% → 28.2% over both sets (MLB 31.7%), second to home 59.2% → 56.2% (MLB 61.7%). Both versions have PR #766. No rules warnings. See §3.
 
 **2026-12-24, [the runner sees the ball beside the fielder, and the runner ahead stopping](calibration/2026-12-24-ball-beside-fielder.md) (#128, PR #766).** Runs per team-game 3.88 → 3.92 [3.97 → 3.92], K 19.7% [19.3%], BB 12.0% [11.9%], HR/PA 2.34% [2.40%], reached on BIP 28.6% [28.0%], GB hit .263 [.251] (MLB .242). First to third on a single 30.9% → 28.7% over both sets (MLB 31.7%), put out on it 4.6% → 3.4% (MLB 1.1%). Both versions have PR #761. No rules warnings. See §3.
@@ -343,6 +345,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (the batter goes to second when the throw to first gets away, #133, PR #787)
+
+A batter who ran through first looks for a loose ball, and runs to second from where he is if he believes that he makes it ([note](calibration/2026-12-24-overthrow-at-first.md)). Main `a7c51ca` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.84 → 3.84 | 3.90 → 3.90 |
+| K% | 19.7 → 19.7 | 19.2 → 19.2 |
+| BB% | 11.9 → 11.9 | 11.9 → 11.9 |
+| HR/PA % | 2.32 → 2.32 | 2.37 → 2.37 |
+| Reached on BIP % | 28.6 → 28.6 | 28.0 → 28.0 |
+| GB hit rate | .262 → .263 | .253 → .253 |
+| LD hit rate | .628 → .627 | .622 → .622 |
+| FB hit rate | .079 → .078 | .069 → .069 |
+| PU hit rate | .001 → .001 | .003 → .003 |
+| PA/team-game | 38.1 → 38.1 | 38.3 → 38.3 |
+| Pitches/game | 282 → 282 | 282 → 282 |
+| SB / CS | 360 / 103 → 363 / 100 | 357 / 76 → 357 / 76 |
+
+Six plays change in the 600 games (`overthrow_probe`): five batters take second and one takes third; nobody is put out.
 
 ### 2026-12-24 (a runner sent back by a catch watches the ball before he dives, #131, PR #778)
 
