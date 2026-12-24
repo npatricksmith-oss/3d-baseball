@@ -282,12 +282,7 @@ score, or **Highlights** (the **H** key) at any time. The [viewer guide](../thre
 Press **Saved plays** at the top of the viewer to watch one kept play and then go back to your game.
 The [viewer guide](../threejs/README.md) says what it shows.
 
-- **Save play** (or the S key) keeps just the play on screen with a comment, in an exhibition, a league game or a
-  practice game. It works at any moment, also during the walk back. The recording of the play goes to
-  `~/3D Baseball Saved Games/Play archives/` with the viewer of that day, and a small record to `Play reports/`.
-  Nothing is sent to GitHub, also not with `--send-reports`. To tell the agents about a play, use **Flag play**.
-- **Open a saved play…** in the launcher window shows it in a page of its own, with the comment. The league file is not needed.
-- The list has the plays that you saved or flagged, if the launcher kept a recording of them, and the plays in
+- The list has the plays that you flagged, if the launcher kept a recording of them, and the plays in
   `saved-plays/` that the Unreal client saved with a `.timeline` file. The older saves without that file have only a note.
 - Each recording is checked when you open it. The launcher changes nothing (`bin/threejs_saved_plays.py`).
 - In a practice game, leave the practice game first.
@@ -310,7 +305,8 @@ runs. Sounds missed during the interruption stay skipped.
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
   `Flagged:`. Later flags in the same game point to that save.
 - In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
-  `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again.
+  `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again, with the clubs and
+  your note. It does not need the league file. This also works while the players walk back.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be

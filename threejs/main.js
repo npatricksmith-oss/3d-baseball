@@ -415,7 +415,7 @@ async function start(initial = null) {
     savedPlays.left()
     if (recording.highlights)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
-    byId('flag').disabled = byId('save-play').disabled = true
+    byId('flag').disabled = true
     list.selectedIndex = at
     select()
     return null
@@ -453,7 +453,7 @@ async function start(initial = null) {
     ended = from.ended
     savedPlays.left()
     setView(from.view)
-    byId('flag').disabled = byId('save-play').disabled = false
+    byId('flag').disabled = false
     list.selectedIndex = from.back.index
     select()
     seek(from.back.t)
@@ -954,7 +954,7 @@ async function start(initial = null) {
   leagueMenu(() => run(false), watch, backToExhibition)
   flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
-    (action) => visiting ? null : ({
+    () => visiting ? null : ({
       play: list.selectedIndex,
       label: list.selectedOptions[0]?.textContent || '',
       t,
@@ -963,8 +963,8 @@ async function start(initial = null) {
       league: gameCodes
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
         : undefined,
-      // A flag saves an exhibition whole. Otherwise the play itself is sent.
-      ...(gameCodes || action === 'save' ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
+      // The launcher saves an exhibition whole. A league or practice game sends the play itself.
+      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
     }),
     () => run(false),
     snapshot,

@@ -642,7 +642,6 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 }
 #steps button:disabled,
 #reel button:disabled,
-#save-play:disabled,
 #flag:disabled {
   opacity: 0.45;
   cursor: default;
@@ -1180,9 +1179,6 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   color: var(--gold);
 }
 
-#save-play {
-  flex-shrink: 0;
-}
 #flag {
   flex-shrink: 0;
   color: var(--gold);
@@ -1243,15 +1239,11 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   gap: 8px;
 }
 @media (max-width: 680px) {
-  #save-play,
   #flag {
     padding-inline: 6px;
   }
 }
 
-.flag-check[hidden] {
-  display: none !important;
-}
 .flag-check {
   display: flex !important;
   align-items: center;
