@@ -71,7 +71,7 @@ The same event files show no appeal out on a caught fly in 2023 or 2024. There w
 
 The standard run does not change: 3.84 runs per team-game before and after on one set, and 3.90 before and after on the other ([metrics ledger](../metrics-ledger.md)).
 
-Four tests in `live/tests/overthrow_tests.rs` cover the run to second from past first (not by way of the bag, and not before he can see the ball loose), a loose ball at the first baseman's feet (he stays), the turn back to first when the ball is picked up near second, and that the time he expects is the time his legs take. They also check that he never runs faster or turns harder than his legs can.
+Five tests in `live/tests/overthrow_tests.rs` cover the run to second from past first (not by way of the bag, and not before he can see the ball loose), a loose ball at the first baseman's feet (he stays), the turn back to first when the ball is picked up near second, that the time he expects is the time his legs take, and that a fielder with the ball can tag him once he has turned for second, but not before. They also check that he never runs faster or turns harder than his legs can.
 
 ## 8. Not checked
 

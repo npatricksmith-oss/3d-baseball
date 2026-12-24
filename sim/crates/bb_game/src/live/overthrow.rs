@@ -134,6 +134,17 @@ impl Sim<'_> {
         ))
     }
 
+    /// Off the base path between first and second, whether a tag cannot put him out: he is on
+    /// the bag at first, or he has not yet turned far enough to have tried for second and the
+    /// rules still protect his run through the bag (rules-spec §5.5). His path coordinate does
+    /// not show it: it is near first while he is metres down the line. `None` on the path.
+    pub(super) fn safe_off_line(&self, r: &Runner) -> Option<bool> {
+        let (pos, _) = r.off_line?;
+        let protected = matches!(&self.st.play, PlayState::Live(lp)
+            if lp.runners.iter().any(|x| x.runner == r.id && x.overrun == bb_rules::Overrun::Protected));
+        Some(protected || (pos - base_pos(1)).norm() < ON_BAG_TAG_M)
+    }
+
     /// Past first on his run through the bag, the batter looks for a ball that has got loose:
     /// `RUNNER_CONTACT_REACT_S` after it did (`schedule_loose_look`), and again as he pulls up,
     /// where coaching has him look over his right shoulder for an overthrow. He goes for second

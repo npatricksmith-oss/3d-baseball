@@ -12912,7 +12912,9 @@ impl<'a> Sim<'a> {
             // body laid out behind it (agent-models §6.4, "Diving back").
             let touch = Self::touch_s(r);
             let nearest = (touch / BASE_L).round();
-            let on_base = nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M;
+            let on_base = self.safe_off_line(r).unwrap_or_else(|| {
+                nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
+            });
             // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86).
             let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };

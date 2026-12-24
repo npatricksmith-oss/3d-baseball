@@ -256,3 +256,47 @@ fn his_time_to_second_is_the_time_his_legs_take() {
         );
     }
 }
+
+#[test]
+fn he_can_be_tagged_once_he_has_turned_for_second_wherever_he_is_past_first() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, batter(&fx));
+    // He is this far past the bag down the line and this far off the line toward second, with
+    // the first baseman beside him and the ball in his glove.
+    let tagged = |past: f64, into_fair: f64| {
+        let mut st = fx.st.clone();
+        let mut sim = coming_to_first(&inp, &mut st);
+        while sim.r[0].over_m < 1.0 {
+            sim.move_runners();
+            sim.t += DT;
+        }
+        sim.sample_runners();
+        let (line, up) = (
+            base_pos(1) * (1.0 / BASE_L),
+            (base_pos(2) - base_pos(1)) * (1.0 / BASE_L),
+        );
+        let at = base_pos(1) + line * past + up * into_fair;
+        let r = &mut sim.r[0];
+        (r.overrun, r.over_m, r.goal) = (OverrunPhase::None, 0.0, 2);
+        r.off_line = Some((at, up * 5.0));
+        // As near second as first is, or farther: his path coordinate still says first.
+        r.s = (2.0 * BASE_L - (base_pos(2) - at).norm()).max(BASE_L + 0.01);
+        assert!(r.s < BASE_L + ON_BAG_TAG_M, "{:.2}", r.s - BASE_L);
+        sim.sample_runners();
+        held_at(&mut sim, FIRST_BASEMAN, at + line * 0.3);
+        sim.secured_at = sim.t - 1.0;
+        sim.holder_act();
+        let tag = sim
+            .out
+            .facts
+            .iter()
+            .any(|f| matches!(f, Input::TagContact { .. }));
+        assert_eq!(tag, sim.r[0].out, "a tag puts him out");
+        tag
+    };
+    assert!(tagged(10.0, 1.7), "he has tried for second: out");
+    assert!(
+        !tagged(10.0, 1.0),
+        "still protected on his run through the bag: no play"
+    );
+}
