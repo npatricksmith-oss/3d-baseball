@@ -1,19 +1,18 @@
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { chaseAt, framing, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
-import { inning } from './inning-fixture.js'
+import { inning, reel } from './pool-games.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay } from './pool-games.js'
 import { setupStart, swingBat, swingPose } from './swing.js'
 import { savedRunningPlays } from './running-fixtures.js'
 import { fitToBase } from './motion.js'
 
-const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
+const { plays, park } = reel()
 const sample = [...plays, ...[4, 11, 28, 46, 97, 226].flatMap((seed) => exportReplay(seed).plays)]
 const relays = sample.filter((p) => p.catches.some((c, i) => i > 0 && c.throwAt != null))
 assert.ok(plays.length && relays.length, 'need a live reel and a relay throw')

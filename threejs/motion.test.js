@@ -1,8 +1,7 @@
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, reel } from './pool-games.js'
 import { firstWith } from './movement-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { setupStart, swingPose, swingBat } from './swing.js'
@@ -11,7 +10,7 @@ import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { profile } from './profiles.js'
 
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 const pitcher = (p) => p.actors.find((a) => a.fielding && (a.id & 127) === 1)
 const batter = (p) => p.actors.find((a) => a.id === p.batter)
 const pose = (p, actor, t) => {

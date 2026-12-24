@@ -1,10 +1,9 @@
 import {
   arrival, firstToHome, firstWith, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
 } from './movement-fixtures.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
@@ -19,7 +18,7 @@ import { bagOffset, course, fitToBase, forward, across } from './motion.js'
 import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 const doubles = matching(exportReplay(1, 2).plays, 'a double to center', (p) =>
   /\bdouble to center\b/i.test(p.summary))
 const d = park.base / Math.SQRT2

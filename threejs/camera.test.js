@@ -6,7 +6,7 @@ import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
-import { exportReplay, fieldPlays, wholeGame } from './replay-fixtures.js'
+import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { finishRunners } from './runner-finish.js'
@@ -14,7 +14,7 @@ import { finishScorers } from './scorer-finish.js'
 import { firstCoachBox } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'
 
-const defaultReel = JSON.parse(readFileSync('public/replay.json'))
+const defaultReel = reel()
 // Scan exported reels and innings by play shape rather than fixed plays (rule 9).
 const sample = [
   defaultReel,

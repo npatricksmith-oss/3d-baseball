@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reels } from './movement-fixtures.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { coachBox, firstCoachBox } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'

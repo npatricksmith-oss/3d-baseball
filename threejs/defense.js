@@ -1461,6 +1461,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         recover,
       ),
       clear,
+      split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
     leg.lift = lift
     leg.grip = 1 - Math.max(pushed, !glove && split?.stepThrough ? ease(dt, 0, 0.08) : 0)

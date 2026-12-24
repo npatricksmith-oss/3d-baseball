@@ -21,4 +21,6 @@ flatbuffers.workspace = true
 
 
 [dev-dependencies]
+# The exhibition exporter (examples/three_replay.rs) takes its players from the league.
+bb_league.workspace = true
 serde_json.workspace = true

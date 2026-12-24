@@ -468,7 +468,8 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 }
 
 /// The ground ball of seed 51001 play 66, the owner's saved play (calibration note
-/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.4 times its speed: one out, a runner on first,
+/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.6 times its speed (to 1.4 until 2026-12-24, when
+/// the second baseman came to start at a measured fielder's rate and needed a harder ball): one out, a runner on first,
 /// the shortstop fields it drifting away from second with the second baseman running to the bag.
 /// The shortstop once believed the second baseman would get there as from a standing start, and
 /// took the sure out at first. From the man's visible motion (agent-models §5.5, the receiver's
@@ -477,7 +478,7 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 #[test]
 fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time() {
     let mut seen = 0;
-    for i in 0..=12 {
+    for i in 0..=16 {
         let k = 0.8 + 0.05 * i as f64;
         let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
         let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else {
@@ -518,24 +519,55 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 }
 
 /// Seed 12 play 105 (Opus dp-cover review P1-1; frozen from the branch at `37bec49`): one out,
-/// a runner on first, a comebacker to the pitcher (re-pinned 2026-12-06 at 0.7 of the ball's
-/// speed, 76 → 53 mph, when the pitcher's glove came to start at his chest). Until 2026-12-08
-/// he fed second to the second baseman coming across from the first-base side; that feed's
-/// timing (held until it reaches the bag `RECEIVE_MARGIN_S` after the man can take it there)
-/// is tested in `live.rs`, `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since
-/// the pitcher's caution at second (owner 2026-12-08, agent-models §5.6, double-plays note
-/// §12: with 0–1 out he goes to second only with 0.7 s in hand), he sees about 0.66 s in hand
-/// there and takes the batter at first, as MLB pitchers did on about half such balls.
+/// a runner on first, a comebacker to the pitcher. Until 2026-12-08 he fed second to the second
+/// baseman coming across from the first-base side; that feed's timing (held until it reaches
+/// the bag `RECEIVE_MARGIN_S` after the man can take it there) is tested in `live.rs`,
+/// `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since the pitcher's caution at
+/// second (owner 2026-12-08, agent-models §5.6, double-plays note §12) he goes to second with
+/// 0–1 out only with 0.7 s in hand, and takes the batter at first with less, as MLB pitchers
+/// did on about half such balls. Checked over the ball at 0.5 to 1 times its speed, so that it
+/// does not depend on how much time one ball leaves him.
 #[test]
 fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
-    let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), 0.7));
-    let first = choices.iter().find(|c| c.holder & 0x7f == 1 && c.action == "throw").expect("the pitcher throws");
-    let second = first.options.iter().find(|o| o.base == 2 && o.kind == "throw").expect("a throw to second weighed");
-    let m = second.runner_at - second.ball_at;
-    assert!(m > 0.25 && m < 0.7, "the force at second was in hand by {m:.2} s");
-    assert_eq!(first.base, 1, "{first:#?}");
-    let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
-    assert!(calls.first().is_some_and(|c| c.0 == 1 && c.1 > 0.0), "the batter out at first: {calls:?}");
+    let (mut short, mut enough) = (0, 0);
+    for i in 0..=25 {
+        let k = 0.5 + 0.02 * i as f64;
+        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), k));
+        let Some(first) = choices
+            .iter()
+            .find(|c| c.holder & 0x7f == 1 && c.action == "throw")
+        else {
+            continue;
+        };
+        let Some(second) = first
+            .options
+            .iter()
+            .find(|o| o.base == 2 && o.kind == "throw")
+        else {
+            continue;
+        };
+        let m = second.runner_at - second.ball_at;
+        let base = if m > 0.25 && m < 0.7 {
+            short += 1;
+            1
+        } else if m > 0.75 {
+            enough += 1;
+            2
+        } else {
+            continue;
+        };
+        assert_eq!(
+            first.base, base,
+            "at {k:.2} of the speed, {m:.2} s in hand: {first:#?}"
+        );
+        let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+        assert!(
+            calls.first().is_some_and(|c| c.0 == base && c.1 > 0.0),
+            "at {k:.2} of the speed: {calls:?}"
+        );
+    }
+    assert!(short >= 1, "no ball left him 0.25 to 0.7 s at second");
+    assert!(enough >= 1, "no ball left him 0.75 s at second");
 }
 
 /// The fixture mirrored across the line from home through second (x → −x): the ball, its spin

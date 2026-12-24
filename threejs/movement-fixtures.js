@@ -1,7 +1,8 @@
 // Test input selectors. Keep all occurrences within the sampled reels and
 // stop the test if the action disappears from the sample.
 import { Vector3 } from 'three'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay } from './pool-games.js'
+import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
 export function matching(items, action, predicate) {

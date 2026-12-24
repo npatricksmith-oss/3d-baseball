@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { reel } from './pool-games.js'
 import { readFileSync } from 'node:fs'
 import { Group, Line3, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -19,7 +20,7 @@ const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
   '',
 )
-const { park, plays: live } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays: live } = reel()
 const plays = [...live, ...runningReel]
 const deg = 180 / Math.PI
 
