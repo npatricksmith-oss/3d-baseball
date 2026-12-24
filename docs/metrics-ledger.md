@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.33 → 3.35 [3.25 → 3.29], K 19.6% [19.1%], BB 11.7% [12.1%], HR/PA 2.34% [2.37%], reached on BIP 26.1% [25.6%], GB hit .212 [.200] (MLB about .24). Batters put out at second through a cutoff man 18 → 7 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+**2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.36 → 3.37 [3.19 → 3.26], K 19.5% [19.2%], BB 11.6% [12.1%], HR/PA 2.39% [2.35%], reached on BIP 25.9% [25.6%], GB hit .210 [.201] (MLB about .24). Batters put out at second through a cutoff man 17 → 6 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -336,24 +336,24 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-24 (runners read a throw better, #124, #154, PR #728)
 
-A runner places a throw by the hand it left and how fast it goes, and expects the cutoff man to take a low throw and turn on him. A man who takes a throw at a base needs 0.73 s to throw on, the average catcher's measured exchange (0.47 s before) ([note](calibration/2026-12-24-throw-reads.md)). Main `919d36d` against this change, 300 games per set. No rules warnings.
+A runner places a throw by the hand it left and how fast it goes, and expects the cutoff man to take a low throw and turn on him. A man who takes a throw at a base needs 0.73 s to throw on, the average catcher's measured exchange (0.47 s before) ([note](calibration/2026-12-24-throw-reads.md)). Main `1ca618b4` against this change, 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.33 → 3.35 | 3.25 → 3.29 |
-| K% | 19.6 → 19.6 | 19.2 → 19.1 |
-| BB% | 11.6 → 11.7 | 12.0 → 12.1 |
-| HR/PA % | 2.40 → 2.34 | 2.38 → 2.37 |
-| Reached on BIP % | 25.9 → 26.1 | 25.4 → 25.6 |
-| GB hit rate | .209 → .212 | .199 → .200 |
-| LD hit rate | .610 → .610 | .601 → .603 |
-| FB hit rate | .063 → .061 | .072 → .070 |
+| Runs/team-game | 3.36 → 3.37 | 3.19 → 3.26 |
+| K% | 19.4 → 19.5 | 19.3 → 19.2 |
+| BB% | 11.6 → 11.6 | 12.0 → 12.1 |
+| HR/PA % | 2.45 → 2.39 | 2.33 → 2.35 |
+| Reached on BIP % | 25.8 → 25.9 | 25.5 → 25.6 |
+| GB hit rate | .208 → .210 | .200 → .201 |
+| LD hit rate | .607 → .607 | .598 → .601 |
+| FB hit rate | .063 → .061 | .072 → .071 |
 | PU hit rate | .001 → .001 | .000 → .000 |
-| PA/team-game | 37.8 → 38.1 | 37.6 → 37.8 |
-| Pitches/game | 279 → 281 | 277 → 278 |
-| SB / CS | 390 / 94 → 395 / 101 | 359 / 78 → 341 / 84 |
+| PA/team-game | 37.8 → 37.8 | 37.6 → 37.8 |
+| Pitches/game | 279 → 279 | 277 → 278 |
+| SB / CS | 383 / 96 → 385 / 102 | 349 / 76 → 333 / 84 |
 
-No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 18 → 7 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
+No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 17 → 6 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
 
 ### 2026-12-24 (two-out forces at second; runners' read of a pickup, #123, PR #714)
 
