@@ -33,8 +33,10 @@ export function coveringStance(play, track, base) {
     // Once no runner needs the lane past the bag any more, he turns with the
     // ball as any man standing still does.
     const settled = Math.max(at + 0.2, ...play.actors.filter((a) => !a.fielding).map((a) => {
-      const last = a.track.findLastIndex(([, p]) => bag.distanceTo(new V(...p)) < LANE)
-      return last < 0 ? -Infinity : a.track[last + 1]?.[0] + 0.3 || Infinity
+      // A runner who has stopped on the bag is done with it too.
+      const last = a.track.findLastIndex(([when, p], i) => i && bag.distanceTo(new V(...p)) < LANE &&
+        new V(...p).distanceTo(new V(...a.track[i - 1][1])) > 0.3 * (when - a.track[i - 1][0]))
+      return last < 0 ? -Infinity : a.track[last][0] + 0.4
     }))
     cover = {
       brace: (t) => ease(t, at - 0.67, at + 0.08),

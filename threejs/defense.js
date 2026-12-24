@@ -963,7 +963,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // wrist path on its own clock so the ball still meets the fingertips.
   const back = event ? lookBack(event) : null
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
-  const eyes = eyesAt(play, actor, t, contact, base)
+  const eyes = eyesAt(play, actor, t, contact, base,
+    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact) : null, cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   const upperTurn = (beat, delay) =>

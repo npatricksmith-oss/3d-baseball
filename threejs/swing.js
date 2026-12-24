@@ -696,7 +696,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   // Once he runs his eyes have their own plan. It is made on the field, and
   // this pose may be its mirror image.
   const seen = exit && !kept ? eyesAt(play, actor, now, contact, base) : null
-  const eyes = seen && { ...seen, heading: mirror === 1 ? seen.heading : Math.PI - seen.heading }
+  const eyes = seen && (mirror === 1 ? seen
+    : { ...seen, facing: Math.PI - seen.facing, turned: -seen.turned, heading: Math.PI - seen.heading })
   const up = eyes ? exit * eyes.ball * (eyes.up + 0.08) : 0
   return {
     mirror,

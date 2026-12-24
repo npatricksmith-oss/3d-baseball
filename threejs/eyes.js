@@ -51,14 +51,13 @@ function nextBag(track, t, base) {
 
 const plans = new WeakMap()
 
-function plan(play, actor, contact, base) {
+function plan(play, actor, contact, base, facing) {
   const { track } = actor
   const batter = actor.id === play.batter
   const start = Math.min(contact, 0)
   const end = Math.max(play.duration ?? 0, track.at(-1)[0]) + 0.5
   const over = play.recordedEnd ?? Infinity
-  const ahead = (t) => course(track, t, actor.fielding ? 0.45 : 0.486)?.heading ??
-    (actor.fielding ? angle(poseAt(track, 0).position.negate()) : null)
+  const ahead = facing ?? ((t) => course(track, t, 0.486)?.heading ?? null)
   const out = []
   let at = 0
   let glancing = null
@@ -111,38 +110,51 @@ function plan(play, actor, contact, base) {
     const last = out.at(-1)
     if (last) {
       at += clamp((to - at) * FOLLOW * STEP_S, -NECK_SPEED * STEP_S, NECK_SPEED * STEP_S)
-      onBall = lerp(last[1], onBall, Math.min(1, FOLLOW * STEP_S))
+      onBall = lerp(last[3], onBall, Math.min(1, FOLLOW * STEP_S))
     } else at = to
-    out.push([(heading ?? 0) + at, onBall, clamp(Math.atan2(ball.z - 1.7, Math.max(off, 1.45)), -0.5, 0.8)])
+    const way = heading ?? 0
+    // What he would look at if his body pointed some other way than planned.
+    const seen = way + at + between(way + at, angle(ball.clone().sub(here))) * onBall
+    out.push([way, at, last ? last[2] + between(last[2], seen) : seen, onBall, clamp(Math.atan2(ball.z - 1.7, Math.max(off, 1.45)), -0.5, 0.8)])
   }
-  return { start, out, contact, ball: play.ball, base }
+  return { start, out, contact, ball: play.ball }
 }
 
-// Where he looks at `t`: a heading, how much of his attention the ball has,
-// from 0 to 1, and how far above his eyes the ball is, in radians. Null before the play is live or when nothing is hit.
-export function eyesAt(play, actor, t, contact, base) {
+// Where he looks at `t`: how far he turns his head from the way his body was
+// planned to point, the heading of what he looks at, how much of his attention
+// the ball has, from 0 to 1, and how far above his eyes it is, in radians. Null before
+// the play is live or when nothing is hit. A fielder brings `facing`, the way
+// his body points at any time, and `cover`, the stance at a bag it comes from.
+export function eyesAt(play, actor, t, contact, base, facing = null, cover = null) {
   if (play.pitch?.contact == null || !play.ball?.length || !actor.track?.length) return null
-  let kept = plans.get(actor.track)
-  if (kept?.ball !== play.ball || kept.contact !== contact || kept.base !== base) {
-    kept = plan(play, actor, contact, base)
-    plans.set(actor.track, kept)
+  if (!plans.has(actor.track)) plans.set(actor.track, new Map())
+  const kinds = plans.get(actor.track)
+  let kept = kinds.get(cover)
+  if (kept?.ball !== play.ball || kept.contact !== contact) {
+    kept = plan(play, actor, contact, base, facing)
+    kinds.set(cover, kept)
   }
   const { start, out } = kept
   const i = clamp((t - start) / STEP_S, 0, out.length - 1)
   const [a, b] = [out[Math.floor(i)], out[Math.ceil(i)]]
-  return { heading: lerp(a[0], b[0], i % 1), ball: lerp(a[1], b[1], i % 1), up: lerp(a[2], b[2], i % 1) }
+  const [planned, turned, heading, ball, up] = a.map((v, k) => lerp(v, b[k], i % 1))
+  return { facing: planned, turned, heading, ball, up }
 }
 
-// Turn from `facing` toward where he looks, as far as a neck goes, and with
-// his chest already turned `chest` that way, so much farther.
-export function headTurn(facing, eyes, chest = 0) {
+// How far off to one side he looks from `facing`. That is the planned turn while
+// his body points as planned. A catch or a throw can leave it pointing some
+// other way: then he looks at the same thing from there, or straight ahead if
+// it is right behind him, so that his head never flips from side to side.
+function aside(facing, eyes) {
   const off = between(facing, eyes.heading)
-  return clamp(off, chest - NECK, chest + NECK) * (1 - ease(Math.abs(off), 2.9, Math.PI))
+  const fresh = clamp(off, -NECK, NECK) * (1 - ease(Math.abs(off), NECK + 0.2, Math.PI))
+  return lerp(eyes.turned, fresh, ease(Math.abs(between(facing, eyes.facing)), 0.2, 2))
 }
+
+// Turn his head from `facing` toward where he looks, as far as a neck goes from
+// a chest already turned `chest` that way.
+export const headTurn = (facing, eyes, chest = 0) => clamp(aside(facing, eyes), chest - NECK, chest + NECK)
 
 // A man standing still brings his shoulders some of the way round too.
 const SHOULDERS = 0.42
-export function chestTurn(facing, eyes) {
-  const off = between(facing, eyes.heading)
-  return clamp(0.32 * off, -SHOULDERS, SHOULDERS) * (1 - ease(Math.abs(off), 2.7, Math.PI))
-}
+export const chestTurn = (facing, eyes) => clamp(0.32 * aside(facing, eyes), -SHOULDERS, SHOULDERS)
