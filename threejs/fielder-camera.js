@@ -1,6 +1,7 @@
 // Fielder close-up: a camera that stays with one fielder, to check how he moves.
 import { Vector3 as V } from 'three'
 import { moverMotion } from './change-steps.js'
+import { nearest, walls } from './ease-down.js'
 import { missedDives } from './events.js'
 import { clamp, ease } from './motion.js'
 import { moundHeight } from './mound.js'
@@ -98,11 +99,48 @@ export function fielderShot(view, play, t, events, sideChange, leaveAt) {
   return { mode: 'fielder', index: 0, actor, start, at: at.setZ(0) }
 }
 
+const side = ([ax, ay], [bx, by], [x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+const crosses = (a, b, { from, to }) =>
+  side(a, b, from) * side(a, b, to) < 0 && side(from, to, a) * side(from, to, b) < 0
+
+// Near a wall the lens would be behind the wall, which then hides him (#214). Find the smallest turn
+// that keeps the lens on the field for the whole play, or else for most of it.
+const LENS_ROOM = 0.5 // m between the lens and the wall
+const TURN_STEP = Math.PI / 36
+const clearTurns = new WeakMap()
+function clearTurn(actor, heading, park) {
+  const cached = clearTurns.get(actor)
+  if (cached?.park === park) return cached.turn
+  const reach = DISTANCE * Math.cos(TILT) + LENS_ROOM
+  const [first] = actor.track[0], [last] = actor.track.at(-1)
+  const sides = walls(park).filter((w) => w.height > 0)
+  const spots = []
+  for (let t = first; t < last + 0.1; t += 0.1) {
+    const { x, y } = poseAt(actor.track, Math.min(t, last)).position
+    const close = sides.filter(({ from, to }) => nearest(from, to, x, y) < reach)
+    if (close.length) spots.push({ at: [x, y], close })
+  }
+  const hidden = (turn) => {
+    const [dx, dy] = [Math.cos(heading + turn) * reach, Math.sin(heading + turn) * reach]
+    return spots.filter(({ at, close }) => close.some((w) => crosses(at, [at[0] + dx, at[1] + dy], w))).length
+  }
+  let turn = 0
+  let fewest = hidden(0)
+  for (let step = 1; fewest && step <= 36; step++)
+    for (const way of [step * TURN_STEP, -step * TURN_STEP]) {
+      const count = hidden(way)
+      if (count < fewest) [turn, fewest] = [way, count]
+    }
+  clearTurns.set(actor, { park, turn })
+  return turn
+}
+
 // The camera keeps one compass direction while he moves and turns, so any turn
 // seen on screen is his own. It starts in front of him, on the home-plate side.
 export function fielderFrame({ actor, start, at }, aspect, park, orbit = START_ORBIT) {
   const front = position(actor) === 2 ? new V(0, 1, 0) : HOME.clone().sub(start).normalize()
-  const heading = Math.atan2(front.y, front.x) + SIDE_ON + orbit.turn
+  const usual = Math.atan2(front.y, front.x) + SIDE_ON
+  const heading = usual + clearTurn(actor, usual, park) + orbit.turn
   const ground = (p) => (park?.moundRadius ? moundHeight(p.x, p.y, park) : 0)
   const target = at.clone().setZ(AIM_HEIGHT + ground(at))
   const distance = DISTANCE / orbit.zoom

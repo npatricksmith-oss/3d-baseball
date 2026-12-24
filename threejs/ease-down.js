@@ -27,7 +27,8 @@ const G = 9.81
 
 export const isFoul = (play) => play.pitch?.call === 'Foul' && play.pitch.contact != null
 
-function nearest([ax, ay], [bx, by], x, y) {
+// How far a spot is from a wall.
+export function nearest([ax, ay], [bx, by], x, y) {
   const dx = bx - ax
   const dy = by - ay
   const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1)

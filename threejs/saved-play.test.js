@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { scoreHistory } from './park-board.js'
+import { shotAt } from './camera.js'
+import { scoreFrame, scoreHistory } from './park-board.js'
+import { review } from './review.js'
+import { caption } from './scoreboard.js'
+import { umpireSignals } from './umpires.js'
 import { parseToml, readTimeline, savedPlayRecording } from './saved-play.js'
 import { dateText, listPlays, matches, openedPlay, readPlayFiles } from './saved-plays.js'
 import { md5Hex, sha256Hex, validateReplay } from './validate.js'
@@ -57,6 +61,46 @@ test('the board, the bases and the teams are the ones in the save', () => {
     assert.ok(play.pitch.batter && play.pitch.pitcher, name)
     assert.ok(play.actors.every((a) => a.playerId != null && a.throwingSide != null), name)
   }
+})
+
+// What the four recordings of the first demo have to show (#214), checked on every saved play like them.
+test('Broadcast, the calls and the hits fit what happened in the play', () => {
+  const seen = { hit: 0, hitBatter: 0, caught: 0, taken: 0 }
+  for (const { name, data: { park, plays: [play] } } of opened) {
+    const { before, after, boards, call, hitBatter } = play.pitch
+    const { timing, events } = review(play)
+    const signals = umpireSignals(play, events, park.base)
+    const camera = (t) => shotAt('broadcast', t, timing, events, play).mode
+    const hits = [0, 1].map((side) => boards[1].hits[side] - boards[0].hits[side])
+    const hit = /: (single|(double|triple)(?! play)|home run|inside-the-park)/i.test(play.summary)
+    assert.deepEqual(hits, [hit && before.top ? 1 : 0, hit && !before.top ? 1 : 0], `${name}: ${play.summary}`)
+    assert.equal(scoreFrame(play, false, 0, signals), before, `${name}: no result before the pitch`)
+    assert.equal(scoreFrame(play, true, play.duration, signals), after, name)
+    // A home run's caption adds his first name and the distance.
+    assert.ok(caption(play, { signals, baseDist: park.base }).includes(play.summary.replace(/^[^:]+: /, '')), name)
+    if (timing) {
+      assert.equal(camera(timing.contact - 0.05), 'broadcast-pitch', name)
+      assert.notEqual(camera(timing.contact + 0.3), 'broadcast-pitch', name)
+    }
+    if (hit) seen.hit++
+    if (hitBatter) {
+      seen.hitBatter++
+      assert.equal(after.bases[0], play.batter, `${name}: he gets first base`)
+      for (let t = -2; t <= play.duration; t += 0.1) assert.equal(camera(t), 'broadcast-pitch', name)
+    } else if (!timing && call === 'Ball' && !events.some((e) => e.throwAt != null)) {
+      seen.taken++
+      assert.equal(camera(play.duration), 'broadcast-pitch', name)
+    }
+    const [first] = events
+    if (timing && call === 'InPlay' && first?.caughtInAir) {
+      seen.caught++
+      const out = signals.find((s) => s.kind === 'out')
+      assert.ok(out.at >= first.at, `${name}: the out comes after the catch`)
+      assert.equal(scoreFrame(play, false, out.at - 0.01, signals).outs, before.outs, name)
+      assert.equal(scoreFrame(play, false, out.at, signals).outs, before.outs + 1, name)
+    }
+  }
+  assert.ok(Object.values(seen).every(Boolean), JSON.stringify(seen))
 })
 
 test('the ballpark has a wall all the way round', () => {
