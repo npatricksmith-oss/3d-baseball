@@ -205,11 +205,11 @@ export function managerPanel(root, { open, play }) {
     return el
   }
   function fielders({ field, bench }) {
-    if (changing == null) return list(field.map((p) => row(positions[p.at - 1] + ' · ' + p.name, fielderLine(p),
+    if (changing == null) return [list(field.map((p) => row(positions[p.at - 1] + ' · ' + p.name, fielderLine(p),
       named('Change', 'Change ' + p.name + ' at ' + positions[p.at - 1], () => {
         changing = p.at
         draw()
-      }))))
+      }))))]
     const out = field.find((p) => p.at === changing), place = positions[changing - 1]
     const el = list([
       ...bench.map((p) => row(p.name, ['Bench', p.position, fielderLine(p)].join(' · '),
@@ -223,9 +223,7 @@ export function managerPanel(root, { open, play }) {
       changing = null
       draw()
     }))
-    const both = node('div')
-    both.append(head, el)
-    return both
+    return [head, el]
   }
   function fieldingOrders(state) {
     const { pitcher, pen, stays, batter, noWalk } = state
@@ -249,7 +247,7 @@ export function managerPanel(root, { open, play }) {
       node('small', count(pitcher.batters, 'batter') + ' faced · ' + count(pitcher.runs, 'run') + ' while he pitched'),
       row('At bat: ' + batter.name, playerLine(batter), walk),
       choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')]], tab),
-      tab === 'fielders' ? fielders(state) : list(rows, 'No pitchers are left in the bullpen.'),
+      ...(tab === 'fielders' ? fielders(state) : [list(rows, 'No pitchers are left in the bullpen.')]),
     ]
   }
   function battingOrders({ batter, runners, bench, sign, noSteal }) {
@@ -305,18 +303,25 @@ export function managerPanel(root, { open, play }) {
     const settings = node('div', null, 'settings')
     settings.append(setting('stops', 'Stop at important moments'), setting('coach', 'Bench coach'))
     const parts = []
+    const footer = node('div', null, 'manager-footer')
     if (state.auto !== 'off') {
       parts.push(node('div', 'The computer manages your club ' + (state.auto === 'end' ? 'to the end of the game.' : 'for this inning.')),
         status, action('Take over', () => send('auto', { until: 'off' }, 'You manage your club again.')))
     } else {
       const [now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
+      const summary = node('div', null, 'manager-summary')
+      summary.append(now, about, ...onBase(state))
       const coach = wants.coach && state.advice ? [node('p', 'Bench coach: ' + state.advice, 'coach')] : []
-      parts.push(now, about, ...onBase(state), status, ...coach, ...orders, computer(), settings)
+      parts.push(summary, status, ...coach, ...orders)
+      footer.append(computer(), settings)
     }
-    panel.replaceChildren(node('h2', 'Manager'), ...parts, action('Play ball', () => {
+    footer.append(action('Play ball', () => {
       close()
       play()
     }, 'primary'))
+    const body = node('div', null, 'manager-body')
+    body.append(...parts)
+    panel.replaceChildren(node('h2', 'Manager'), body, footer)
     shown = null
   }
 
