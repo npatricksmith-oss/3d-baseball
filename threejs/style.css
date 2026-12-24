@@ -640,7 +640,17 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   text-overflow: ellipsis;
   color: var(--gold);
 }
+#steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+#steps[hidden] {
+  display: none;
+}
 #steps button:disabled,
+#steps select:disabled,
 #reel button:disabled,
 #flag:disabled {
   opacity: 0.45;

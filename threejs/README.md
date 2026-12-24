@@ -97,6 +97,9 @@ has loaded.
     `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
+- Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**, and use
+  **Skip to…** for the next half-inning, an inning or the end (`pacing.js`). See the
+  [launcher guide](../docs/threejs-launcher.md#watch-less-or-skip-ahead).
 - **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
   the game the box score offers them too, with **Watch the highlights**. **Play all** shows them one after
   the other, and a click on a play starts there. Under the picture, **‹ Highlight** and **Highlight ›** step

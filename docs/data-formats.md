@@ -617,7 +617,7 @@ Each directive has a **scope**: `NextPitch`, `PlateAppearance`, or `UntilChanged
 | | `BullpenWarmup` | pitcher, action: Start, Stop |
 | Control | `DelegateToAi` | scope: None, UntilHalfInningEnd, UntilGameEnd, PlayersOnly. Lets the AI manager run the team while the human skips ahead (PLAN §10.2) [C] |
 
-Pacing belongs to presentation. Manager pacing modes will use the stop conditions designed in §6.4. Every pacing mode runs the same simulation.
+Pacing belongs to presentation, and every pacing mode runs the same simulation. In the Three.js viewer (`threejs/pacing.js`) a skip is the orders of §6.1 one after another: `auto` to the `end`, `next` until the half-inning is there, then `auto` `off`. The stop conditions of §6.4 are still a design.
 
 ### 6.4 C ABI shape (informative)
 
