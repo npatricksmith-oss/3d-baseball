@@ -38,6 +38,10 @@ export function coveringStance(play, track, base) {
         new V(...p).distanceTo(new V(...a.track[i - 1][1])) > 0.3 * (when - a.track[i - 1][0]))
       return last < 0 ? -Infinity : a.track[last][0] + 0.4
     }))
+    // How far round he has come already since he stood ready for the pitch.
+    const run = course(track, at - 0.49, 0.486)
+    const ready = angle(new V(...track[0][1]).negate())
+    const wound = run ? end - run.first + turn(ready, run.first, 1) - ready : 0
     cover = {
       brace: (t) => ease(t, at - 0.67, at + 0.08),
       facing(t) {
@@ -46,7 +50,11 @@ export function coveringStance(play, track, base) {
         const now = t > settled ? course(track, t, 0.486)?.heading : null
         if (now == null) return set
         const then = course(track, settled, 0.486).heading
-        return lerp(set, now + turn(end, then, 1) - then, ease(t, settled, settled + 0.5))
+        // With the ball behind him he turns back the way he came, not on
+        // round in a full circle.
+        let to = turn(end, then, 1)
+        if (Math.abs(to - end) > 2.3 && (to - end) * wound > 0) to -= 2 * Math.PI * Math.sign(wound)
+        return lerp(set, now + to - then, ease(t, settled, settled + 0.5))
       },
       center(t) {
         const root = poseAt(track, t).position

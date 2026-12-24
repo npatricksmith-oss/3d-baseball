@@ -203,6 +203,7 @@ function standing(steps, facing, sight, contact, taking, relay, { pitcher, until
   // A pitcher who has not moved off yet is still finishing his delivery.
   if (!Number.isFinite(contact) || (pitcher && !steps.length)) return
   const last = taking ? taking.from : until
+  if (!Number.isFinite(last)) return
   const stops = [...steps.keys(), steps.length].map((i) => ({
     from: Math.max(contact + LATE, i ? steps[i - 1].end - 0.1 : -Infinity),
     to: Math.min(last, steps[i]?.start ?? Infinity),

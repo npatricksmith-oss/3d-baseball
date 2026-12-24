@@ -9,7 +9,8 @@ import { poseAt, batAt } from './tracks.js'
 import { BOX_APART, BOX_OPEN, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
-import { eyesAt, headTurn } from './eyes.js'
+import { between as angleTo } from './crew-look.js'
+import { eyesAt, headTurn, NECK } from './eyes.js'
 
 export { joint }
 
@@ -698,6 +699,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const seen = exit && !kept ? eyesAt(play, actor, now, contact, base) : null
   const eyes = seen && (mirror === 1 ? seen
     : { ...seen, facing: Math.PI - seen.facing, turned: -seen.turned, heading: Math.PI - seen.heading })
+  const look = heading + bank * 1.35 + (eyes ? headTurn(heading, eyes) : 0)
   const up = eyes ? exit * eyes.ball * (eyes.up + 0.08) : 0
   return {
     mirror,
@@ -715,7 +717,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
           torsoTurn + 1.426,
           1.27 - 0.81 * checkPlate + 0.037 * settle - 0.23 * turn + 0.61 * rise,
         ),
-        heading + bank * 1.35 + (eyes ? headTurn(heading, eyes) : 0),
+        // His shoulders swing against his hips as he runs. His neck reaches
+        // no farther for it.
+        eyes ? torsoTurn + MathUtils.clamp(angleTo(torsoTurn, look), -NECK, NECK) : look,
         !kept
           ? ease(t, finish + 0.04, finish + 0.38)
           : went == null

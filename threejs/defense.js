@@ -27,7 +27,7 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
-import { chestTurn, eyesAt, headTurn } from './eyes.js'
+import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -1257,7 +1257,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
   // Once the ball is hit his eyes have their own plan (eyes.js). The catcher
   // keeps his on the plate until then.
-  const glance = live ? lerp(near, headTurn(heading, eyes, gazing), live) : near
+  // His chest swings with each stride, and his neck reaches no farther for it.
+  const seen = live ? clamp(headTurn(heading, eyes, gazing), chest - heading - NECK, chest - heading + NECK) : 0
+  const glance = lerp(near, seen, live)
   let head =
     heading + (watching && back.head * watching) + reset * ease(dt, 0.085, 0.34) - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
