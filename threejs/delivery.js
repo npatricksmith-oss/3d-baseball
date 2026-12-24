@@ -1,5 +1,5 @@
 import { curve, followThrough, motionConfig, phaseLag, spring } from './kinetics.js'
-import { legTarget, soleHeight } from './legs.js'
+import { airborne, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { poseAt } from './tracks.js'
@@ -430,6 +430,13 @@ export function delivery(play, actor, t, style, pose, weight,
     pose.chest = lerp(pose.chest, b.chest, weight)
     pose.hips = lerp(pose.hips, b.hips, weight)
   }
+  // He steps back out of the finish low, and stands up once his feet are
+  // under him again.
+  if (!throwOver) {
+    const low = 0.06 * s * ease(t, 0.54, 0.8) * (1 - ease(t, 0.86, 1.03))
+    pose.pelvis.z -= low
+    pose.neck.z -= low
+  }
   // Eyes on the target through the stride; the head turns with the chest
   // only after release.
   const look = curve(t, lookKeys(m))[0]
@@ -453,10 +460,10 @@ export function delivery(play, actor, t, style, pose, weight,
   const drop = ease(hand * fieldTurn, 0.615, 1.53)
   const frontPath = [...e.front, ...strideKeys(m.knee)]
   const backPath = [...e.back, ...driveKeys]
-  for (const [i, side] of [-1, 1].entries()) {
-    if (stepping) break
+  const length = (0.444 + 0.009 * weight) * style.stature
+  const legPose = (side, stood) => {
     const back = side === hand
-    const leg = pose.legs[i]
+    const leg = { ...stood, hip: stood.hip.clone(), ankle: stood.ankle.clone() }
     const ankle = at(curve(t, back ? backPath : frontPath))
     // Back toe along the rubber, then turned toward the plate as the heel
     // comes up behind the opening hips. Front toe closed in the air and a
@@ -520,20 +527,37 @@ export function delivery(play, actor, t, style, pose, weight,
     leg.hip
       .copy(pose.pelvis)
       .addScaledVector(across(pose.hips), side * (0.109 - 0.004 * weight) * style.build)
-    const stepSpan = leg.ankle.clone().sub(leg.hip)
-    const span = Math.sqrt(Math.max(0, (1.006 * style.stature) ** 2 - stepSpan.z ** 2))
-    if (stepSpan.setZ(0).length() > span)
-      leg.ankle.copy(stepSpan.setLength(span).add(leg.hip).setZ(leg.ankle.z))
+    // The hips pull the back toe off the rubber and along the dirt once
+    // that leg is straight. Nothing moves the front shoe while it is down.
+    if (back && t < 0.1) {
+      const stepSpan = leg.ankle.clone().sub(leg.hip)
+      const span = Math.sqrt(Math.max(0, (2.015 * length) ** 2 - stepSpan.z ** 2))
+      if (stepSpan.setZ(0).length() > span)
+        leg.ankle.copy(stepSpan.setLength(span).add(leg.hip).setZ(leg.ankle.z))
+    }
+    // Once the back foot is down he takes his weight off the front one and
+    // picks it up, then does the same with the back one.
+    const grip = back ? 1 - ease(t, resetAt, resetAt + 0.04) : 1 - ease(t, 0.515, 0.555)
+    const lifted = back ? 1 - grip : ease(t, 0.54, 0.57)
+    withinReach(leg.hip, leg.ankle, length, Math.max(lifted, airborne(leg.ankle, leg.heel)))
     // Turn the knee with the foot as the heel lifts.
-    pose.legs[i] = legTarget(
-      leg.hip,
-      leg.ankle,
-      leg.toe,
-      leg.heel,
-      pose.hips,
-      (0.444 + 0.009 * weight) * style.stature,
-      side * 0.04,
-    )
+    return {
+      ...legTarget(leg.hip, leg.ankle, leg.toe, leg.heel, pose.hips, length, side * 0.04), grip,
+    }
+  }
+  if (!stepping) {
+    const stood = pose.legs
+    const stand = () => stood.map((leg, i) => legPose(i ? 1 : -1, leg))
+    pose.legs = stand()
+    // He settles over the braced front leg instead of stretching it.
+    for (let i = 0; i < 3; i++) {
+      const shift = overFeet(pose.legs)
+      if (shift.length() < 0.001) break
+      pose.pelvis.add(shift)
+      for (const neck of [pose.neck, b.neck]) neck.addScaledVector(shift, 0.8)
+      b.pelvis.add(shift)
+      pose.legs = stand()
+    }
   }
 
   // Hands together at the chest until they split, then each arm by its own
