@@ -2963,6 +2963,12 @@ struct Runner {
     /// `SEEN_MOVING_MPS`), from the previous tick's motion; `None` while he is. What a
     /// runner behind him can see (agent-models §6.4).
     still_since: Option<f64>,
+    /// His signed speed on the last tick, m/s, and since when he has been slowing down without
+    /// a break (losing speed at more than half of `BRAKE`; stopped, until he goes forward
+    /// again): what a runner behind him can see of a stop before it is made (`stopping_past`).
+    /// A man who slowed for the turn at a bag and runs through it at one speed is not stopping.
+    last_fwd: f64,
+    slowing_since: Option<f64>,
     /// The base he turned back from because the runner ahead was seen holding it, while he
     /// is on his way back; he resumes if that base visibly clears.
     turned_back: Option<u8>,
@@ -3842,6 +3848,10 @@ const SEEN_MOVING_MPS: f64 = 0.5;
 /// the base ahead is held, s [E, unsourced: a visual reaction time]. A runner who has just
 /// decided to go is still under `SEEN_MOVING_MPS` for about three ticks.
 const HOLD_READ_S: f64 = 0.2;
+/// How far short of the next base a slowing runner must be seen stopping before the runner
+/// behind takes it that he is not going there, m [E: a stop or a slide at the base itself ends
+/// within a step of it].
+const STOP_SHORT_M: f64 = 2.0;
 /// Height at which a runner takes a throw in the air to come down, m [E]: chest height at the
 /// receiver, where throws are aimed (`THROW_CATCH_Z`). His read of where it is going is the
 /// ballistic projection of its position and velocity to this height (agent-models §6.4).
@@ -11075,8 +11085,20 @@ impl<'a> Sim<'a> {
                 && o.start > r.start
                 && ((o.s <= b as f64 * BASE_L + 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9))
                     // Visibly coming back to it from beyond: it is his.
-                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b))
+                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b)
+                    || self.stopping_past(o, b))
         })
+    }
+
+    /// Whether runner `o`, off base `b` on his way to the next with the ball down, is seen
+    /// pulling up short of the next: slowing for `HOLD_READ_S`, and at `BRAKE` stopped more than
+    /// `STOP_SHORT_M` before it. Then `b` is his to come back to (agent-models §6.4).
+    fn stopping_past(&self, o: &Runner, b: u8) -> bool {
+        let fwd = (o.direction * o.v).max(0.0);
+        self.no_catch_at.is_some()
+            && o.s > b as f64 * BASE_L + 0.5
+            && o.s + fwd * fwd / (2.0 * BRAKE) < (b + 1) as f64 * BASE_L - STOP_SHORT_M
+            && o.slowing_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
     }
 
     /// How far past base `b` runner `k`, crossing the bag at `t_bag` at `v` m/s forward, takes
@@ -11474,7 +11496,8 @@ impl<'a> Sim<'a> {
     }
 
     /// The trailing runner giving way: a lead runner visibly coming back to the base he is
-    /// heading for, and a base of his own to go back to (the guard `settle_guard` is the
+    /// heading for, or pulling up past it (`stopping_past`), and a base of his own to go back
+    /// to (the guard `settle_guard` is the
     /// last word at the base).
     fn runner_yields(&mut self, k: usize) {
         let r = &self.r[k];
@@ -11486,7 +11509,7 @@ impl<'a> Sim<'a> {
         let Some(g) = (r.goal as f64 * BASE_L > r.s + 1e-6).then_some(r.goal) else { return };
         let (id, start, s) = (r.id, r.start, r.s);
         let coming_back = self.r.iter().any(|o| {
-            o.id != id && !self.runner_sees_out(k, o) && !o.scored && o.start > start && o.direction * o.v < -SEEN_MOVING_MPS && o.s > s && ((o.s / BASE_L).floor() as u8) == g
+            o.id != id && !self.runner_sees_out(k, o) && !o.scored && o.start > start && o.s > s && ((o.s / BASE_L).floor() as u8) == g && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
         });
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
@@ -11804,6 +11827,13 @@ impl<'a> Sim<'a> {
             } else if r.still_since.is_none() {
                 r.still_since = Some(self.t);
             }
+            let fwd = r.direction * r.v;
+            if fwd < r.last_fwd - 0.5 * BRAKE * DT {
+                r.slowing_since.get_or_insert(self.t);
+            } else if fwd > SEEN_MOVING_MPS || fwd > r.last_fwd + 1e-6 {
+                r.slowing_since = None;
+            }
+            r.last_fwd = fwd;
             // The rules judge the catch immediately. A runner reacts to the public
             // call after carrying his old movement through the reaction window.
             let at_start = (self.r[k].s - self.r[k].start as f64 * BASE_L).abs() < 1e-6;
@@ -14247,6 +14277,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             tag_up: false,
             set_start: None,
             still_since: None,
+            last_fwd: 0.0,
+            slowing_since: None,
             turned_back: None,
             moving_since: 0.0,
             last_base: x.base,

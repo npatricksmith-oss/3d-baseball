@@ -110,3 +110,66 @@ fn a_runner_between_bases_sees_a_throw_go_before_he_acts_on_it() {
     assert!(sim.runner_relook(1), "then he looks");
     assert_eq!(sim.r[1].decisions, looks + 1);
 }
+
+/// Runners from first and second on a hit, a throw in the air to the plate: the lead runner,
+/// `lead_past` m past second, runs to `lead_goal`; the runner from first, 2 m past second, is
+/// on his way to third. Returns when the runner behind gave up third (s after the start), and the lead
+/// runner's signed speed then, m/s.
+fn runner_behind_gives_up_third(lead_past: f64, lead_goal: u8) -> Option<(f64, f64)> {
+    const LEAD: AgentId = 0x0008;
+    let fx = fixture(&[(RUNNER, 1), (LEAD, 2)]);
+    let mut inp = nearing_second(&fx);
+    inp.runners.push(RunnerIn {
+        id: LEAD,
+        base: 2,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    });
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    throw_to_base(&mut sim, Vec3::new(0.0, 60.0, 0.0), 4, 38.0);
+    sim.no_catch_at = Some(inp.t_contact + 0.5);
+    for (id, s, goal) in [(RUNNER, 2.0, 3), (LEAD, lead_past, lead_goal)] {
+        let r = sim.r.iter_mut().find(|r| r.id == id).unwrap();
+        (r.s, r.v, r.direction, r.goal) = (2.0 * BASE_L + s, 8.1, 1.0, goal);
+        (r.last_fwd, r.hold_s, r.reading_contact) = (r.v, None, false);
+        r.last_base = (r.s / BASE_L).floor() as u8;
+    }
+    let find = |sim: &Sim, id| sim.r.iter().position(|r| r.id == id).unwrap();
+    let (behind, lead) = (find(&sim, RUNNER), find(&sim, LEAD));
+    let t0 = sim.t;
+    while sim.t < t0 + 2.0 {
+        sim.runner_yields(behind);
+        if sim.r[behind].goal == 2 {
+            let o = &sim.r[lead];
+            return Some((sim.t - t0, o.direction * o.v));
+        }
+        sim.move_runners();
+        sim.t += DT;
+    }
+    None
+}
+
+/// The runner behind sees the lead runner pull up past third, and does not wait until he
+/// comes back.
+#[test]
+fn a_runner_behind_sees_the_runner_ahead_pull_up_past_the_base() {
+    let (after, lead_v) = runner_behind_gives_up_third(BASE_L + 4.0, 3).expect("third is the lead runner's");
+    assert!(
+        after >= HOLD_READ_S - 1e-9 && after < HOLD_READ_S + 0.1,
+        "gave it up after {after:.2} s"
+    );
+    assert!(
+        lead_v > 3.0,
+        "the lead runner still ran forward, {lead_v:.1} m/s"
+    );
+    assert!(
+        runner_behind_gives_up_third(BASE_L + 4.0, 4).is_none(),
+        "a lead runner on his way home leaves him third"
+    );
+    // Rounding third for home he slows before the bag and holds that speed through the turn.
+    assert!(
+        runner_behind_gives_up_third(BASE_L - 8.0, 4).is_none(),
+        "a lead runner slowing for the turn at third leaves him third"
+    );
+}

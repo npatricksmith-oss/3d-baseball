@@ -1,7 +1,8 @@
 //! Diagnostic (issue #128): runners who turn back between bases after a ball is down. CSV, two
 //! kinds of row. `B`: a runner going on past base `from` whose goal turned back to it: how far
 //! past it he was, his speed, the seconds since the last release or glove, his own times and
-//! the ball's as he believed them, and how he ended. `O`: every runner tagged out on a ball in
+//! the ball's as he believed them, how he ended, and how far the runner from second got (9:
+//! put out). `O`: every runner tagged out on a ball in
 //! play, and whether he had turned back (and from where). `D`: each look at third by a runner
 //! from first with the ball down (what he believed, what he chose, how the play ended for him,
 //! and when the ball really was at third or first came into a fielder's hand).
@@ -44,6 +45,15 @@ fn main() {
                             let mut ids: Vec<u16> = ticks.iter().map(|t| t.runner).collect();
                             ids.sort_unstable();
                             ids.dedup();
+                            // How far the runner from second got (0: nobody there).
+                            let lead_to = bases[1].map_or(0, |id| {
+                                st.rules_events.iter().fold(2, |b, e| match *e {
+                                    Event::RunScored { runner } if runner == id => 4,
+                                    Event::RunnerAdvanced { runner, to, .. } if runner == id => b.max(to),
+                                    Event::RunnerOut { runner, .. } if runner == id => 9,
+                                    _ => b,
+                                })
+                            });
                             for id in ids {
                                 let start = bases.iter().position(|b| *b == Some(id)).map_or(0, |b| b + 1);
                                 let tr: Vec<_> = ticks.iter().filter(|t| t.runner == id).collect();
@@ -91,7 +101,7 @@ fn main() {
                                         let (dt, what) = hands.iter().rev().find(|h| h.0 <= q.t + 1e-6).map_or((f64::NAN, 9), |h| (q.t - h.0, h.1));
                                         let d = dec.iter().rev().find(|d| d.runner == id && d.t <= q.t + 1e-6);
                                         out.push(format!(
-                                            "B,{seed},{},{start},{from},{past:.2},{:.2},{:.2},{what},{dt:.2},{},{:.2},{:.2},{:.2},{},{},{},{outs},{:?}",
+                                            "B,{seed},{},{start},{from},{past:.2},{:.2},{:.2},{what},{dt:.2},{},{:.2},{:.2},{:.2},{},{},{},{outs},{:?},{lead_to}",
                                             st.play,
                                             p.signed_mps,
                                             q.t,
