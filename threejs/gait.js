@@ -1234,7 +1234,9 @@ export function gait(
     // On a hard stop put the shoe down beside the other one. Letting it
     // pass the last print would require a second move back after the stop.
     if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
-    const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
+    // A tall man takes his steps at the same beat here, so his foot has
+    // no more time than another's to come up. Lift it no higher.
+    const room = Math.min(stature, 1.05) * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
     const arc = lerp(1, room, ease(lift, 0.28, 0.85))
     ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165 + 0.1 * trailing * (u < 0.5 ? 1 : 0)) * arc
     // Once the out is clear, recover the heel lower on successive
