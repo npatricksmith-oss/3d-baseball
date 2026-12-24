@@ -317,13 +317,20 @@ impl Game {
         }
     }
 
-    /// Have the pitcher throw to `base` before he pitches.
-    pub fn order_throw(&mut self, side: usize, base: u8) -> Result<(), &'static str> {
-        if let Some(why) = self.cannot_throw_to(side, base) {
+    /// The base the pitcher of `side` was told to throw to before he pitches.
+    pub fn throw_ordered(&self, side: usize) -> Option<u8> {
+        self.board
+            .throw_to
+            .filter(|_| self.st.half.batting() != side)
+    }
+
+    /// Have the pitcher throw to `base` before he pitches, or, with `None`, just pitch.
+    pub fn order_throw(&mut self, side: usize, base: Option<u8>) -> Result<(), &'static str> {
+        if let Some(why) = base.and_then(|b| self.cannot_throw_to(side, b)) {
             return Err(why);
         }
         self.expire_tactics(false);
-        self.board.throw_to = Some(base);
+        self.board.throw_to = base;
         Ok(())
     }
 
@@ -370,6 +377,278 @@ impl Game {
         PitchCall {
             pitching: self.board.sides[1 - batting].pitching,
             swing,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::PitchStep;
+    use crate::orders::StealSign;
+    use crate::pa::Call;
+    use crate::running::Action;
+
+    /// Play whole games, one after the other, and offer `each` every decision point with the
+    /// side at bat. It ends when `each` has seen enough.
+    fn at_each_pitch(mut each: impl FnMut(&mut Game, usize) -> bool) {
+        for seed in 0..60 {
+            let mut g = Game::new(seed, false);
+            (0..2).for_each(|side| g.person_manages(side));
+            loop {
+                let batting = g.st.half.batting();
+                if each(&mut g, batting) {
+                    return;
+                }
+                if g.step_action().is_none() {
+                    break;
+                }
+            }
+        }
+        panic!("the games never showed enough");
+    }
+
+    /// Play on to the next pitch.
+    fn pitch(g: &mut Game) -> PitchStep {
+        loop {
+            match g.step_action().expect("a pitch is to come") {
+                Action::Pitch(p) => return p,
+                Action::ThrowOver(_) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_batter_told_to_take_never_swings_and_on_the_hit_and_run_he_always_does() {
+        let (mut takes, mut swings, mut free) = (0, 0, [0; 2]);
+        at_each_pitch(|g, batting| {
+            let mut told = g.clone();
+            told.order_tactic(batting, Tactic::Batting(Batting::Take))
+                .unwrap();
+            assert!(!pitch(&mut told).record.swung);
+            takes += 1;
+            assert_eq!(told.tactics(batting).batting, Batting::Normal, "one pitch");
+            if g.cannot_steal(batting).is_none() {
+                let mut told = g.clone();
+                told.order_sign(batting, StealSign::HitAndRun).unwrap();
+                // Unless a runner is put out by a throw first, a pitch is next.
+                if let Some(Action::Pitch(p)) = told.step_action() {
+                    assert!(p.record.swung || p.record.call == Call::HitByPitch);
+                    assert_eq!(told.steal_sign(batting), StealSign::Free, "one pitch");
+                    swings += 1;
+                }
+            }
+            free[usize::from(pitch(&mut g.clone()).record.swung)] += 1;
+            takes >= 150 && swings >= 20
+        });
+        assert!(
+            free[0] > 20 && free[1] > 20,
+            "by himself he does both: {free:?}"
+        );
+    }
+
+    #[test]
+    fn each_instruction_ends_when_its_time_is_over() {
+        let field = FieldCall {
+            infield: Infield::In,
+            outfield: Outfield::Deep,
+        };
+        let (mut same, mut next, mut halves) = (0, 0, 0);
+        at_each_pitch(|g, batting| {
+            let fielding = 1 - batting;
+            let mut told = g.clone();
+            for order in [
+                Tactic::Pitching(Pitching::Around),
+                Tactic::Infield(field.infield),
+                Tactic::Outfield(field.outfield),
+                Tactic::Running(Running::Careful),
+            ] {
+                told.order_tactic(fielding, order).unwrap();
+            }
+            told.order_tactic(batting, Tactic::Batting(Batting::Patient))
+                .unwrap();
+            told.order_tactic(batting, Tactic::Running(Running::Bold))
+                .unwrap();
+            let up = told.st.next_up[batting];
+            if told.step_action().is_none() || told.finished() {
+                return false;
+            }
+            let (us, them) = (told.tactics(fielding), told.tactics(batting));
+            let new_half = told.st.half.batting() != batting;
+            let new_batter = new_half || told.st.next_up[batting] != up;
+            let ends = |ended: bool| {
+                if ended {
+                    Pitching::Normal
+                } else {
+                    Pitching::Around
+                }
+            };
+            assert_eq!(us.pitching, ends(new_batter));
+            assert_eq!(them.batting == Batting::Patient, !new_batter);
+            assert_eq!(
+                us.field,
+                if new_half {
+                    FieldCall::default()
+                } else {
+                    field
+                }
+            );
+            assert_eq!(
+                (us.running, them.running),
+                (Running::Careful, Running::Bold)
+            );
+            same += u32::from(!new_batter);
+            next += u32::from(new_batter && !new_half);
+            halves += u32::from(new_half);
+            same > 20 && next > 20 && halves > 5
+        });
+    }
+
+    #[test]
+    fn the_pitcher_throws_to_the_base_he_was_told_or_the_order_is_refused() {
+        let (mut thrown, mut used, mut empty) = ([0; 4], 0, 0);
+        at_each_pitch(|g, batting| {
+            let fielding = 1 - batting;
+            for base in 1..=3 {
+                assert!(g.order_throw(batting, Some(base)).is_err(), "at bat");
+                let mut told = g.clone();
+                match g.cannot_throw_to(fielding, base) {
+                    Some(why) => {
+                        assert_eq!(told.order_throw(fielding, Some(base)), Err(why));
+                        assert_eq!(told.throw_ordered(fielding), None);
+                        used += u32::from(why.contains("two throws"));
+                        empty += u32::from(why.contains("No runner"));
+                    }
+                    None => {
+                        told.order_throw(fielding, Some(base)).unwrap();
+                        assert_eq!(told.throw_ordered(fielding), Some(base));
+                        assert_eq!(told.throw_ordered(batting), None);
+                        let Some(Action::ThrowOver(p)) = told.step_action() else {
+                            panic!("he pitched");
+                        };
+                        assert_eq!(p.contest.base, base);
+                        assert_eq!(told.throw_ordered(fielding), None, "one throw");
+                        thrown[base as usize] += 1;
+                        // The manager may think again.
+                        let mut calm = g.clone();
+                        calm.order_throw(fielding, Some(base)).unwrap();
+                        calm.order_throw(fielding, None).unwrap();
+                        assert_eq!(calm.throw_ordered(fielding), None);
+                    }
+                }
+            }
+            // Use both throws up at times, so that a third is refused.
+            if g.cannot_throw_to(fielding, 1).is_none() {
+                g.order_throw(fielding, Some(1)).unwrap();
+            }
+            thrown[1..].iter().all(|&n| n > 3) && used > 3 && empty > 3
+        });
+    }
+
+    #[test]
+    fn only_the_side_it_is_for_can_give_an_instruction() {
+        let mut g = Game::new(2, false);
+        let batting = g.st.half.batting();
+        let fielding = 1 - batting;
+        assert!(
+            g.order_tactic(fielding, Tactic::Batting(Batting::Take))
+                .is_err()
+        );
+        for order in [
+            Tactic::Pitching(Pitching::Attack),
+            Tactic::Infield(Infield::In),
+            Tactic::Outfield(Outfield::Deep),
+        ] {
+            assert!(g.order_tactic(batting, order).is_err());
+            g.order_tactic(fielding, order).unwrap();
+        }
+        // The computer starts with nothing left over from the person.
+        g.computer_manages(fielding);
+        assert_eq!(g.tactics(fielding), Tactics::default());
+        while g.step_action().is_some() {}
+        assert!(g.order_tactic(0, Tactic::Running(Running::Bold)).is_err());
+    }
+
+    #[test]
+    fn the_same_instructions_give_the_same_game_and_none_change_nothing() {
+        let play = |orders: &[Tactic]| {
+            let mut g = Game::new(4, false);
+            while !g.finished() {
+                let batting = g.st.half.batting();
+                for &order in orders {
+                    let side = match order {
+                        Tactic::Batting(_) | Tactic::Running(_) => batting,
+                        _ => 1 - batting,
+                    };
+                    g.order_tactic(side, order).unwrap();
+                }
+                g.step_action();
+            }
+            g.finish().digest
+        };
+        let none = [
+            Tactic::Pitching(Pitching::Normal),
+            Tactic::Batting(Batting::Normal),
+            Tactic::Infield(Infield::Auto),
+            Tactic::Outfield(Outfield::Normal),
+            Tactic::Running(Running::Normal),
+        ];
+        assert_eq!(play(&none), play(&[]));
+        let some = [
+            Tactic::Pitching(Pitching::Attack),
+            Tactic::Batting(Batting::Protect),
+            Tactic::Outfield(Outfield::Shallow),
+        ];
+        assert_eq!(play(&some), play(&some));
+        assert_ne!(play(&some), play(&[]));
+    }
+
+    #[test]
+    fn the_fielders_stand_where_they_are_told() {
+        let spots = |bats, holds, infield, outfield| {
+            let mut home = crate::play::home_positions_for(bats, holds, false, 0);
+            FieldCall { infield, outfield }.place(&mut home, bats, holds);
+            home
+        };
+        // How far a spot is past the line from first or third to second, m.
+        let past_path = |p: Vec3| {
+            (p.x.abs() + p.y) / core::f64::consts::SQRT_2 - crate::play::base_pos(1).norm()
+        };
+        for bats in [Hand::Left, Hand::Right] {
+            for holds in [false, true] {
+                let told = |infield, outfield| spots(bats, holds, infield, outfield);
+                let usual = told(Infield::Auto, Outfield::Normal);
+                assert_eq!(
+                    usual,
+                    crate::play::home_positions_for(bats, holds, false, 0)
+                );
+                let drawn = told(Infield::In, Outfield::Normal);
+                let shift = told(Infield::Shift, Outfield::Normal);
+                let lines = told(Infield::Lines, Outfield::Normal);
+                for i in 2..6 {
+                    if holds && i == 2 {
+                        for home in [drawn, shift, lines] {
+                            assert_eq!(home[2], usual[2], "he holds the runner");
+                        }
+                        continue;
+                    }
+                    assert!(past_path(drawn[i]) < 0.0, "{i} is on the grass");
+                    assert!(drawn[i].y > 0.0 && drawn[i].norm() <= usual[i].norm());
+                }
+                for home in [lines, drawn] {
+                    for p in home {
+                        assert!(p.x.abs() <= p.y + 1e-9 || p.y <= 0.0, "in fair ground");
+                    }
+                }
+                assert!(lines[4].x.abs() / lines[4].y > usual[4].x.abs() / usual[4].y);
+                // Three men on the side he pulls to: right field for a left-handed batter.
+                let pull = if bats == Hand::Left { 1.0 } else { -1.0 };
+                let men = shift[2..6].iter().filter(|p| p.x * pull > 0.0).count();
+                assert_eq!(men, 3, "{bats:?} {holds}");
+                let depth = |home: [Vec3; 9]| home[6..].iter().map(|p| p.norm()).sum::<f64>();
+                assert!(depth(told(Infield::Auto, Outfield::Shallow)) < depth(usual));
+                assert!(depth(told(Infield::Auto, Outfield::Deep)) > depth(usual));
+            }
         }
     }
 }

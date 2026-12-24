@@ -4,6 +4,7 @@
 use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign, morning_condition};
 use bb_game::spec::PenRole;
+use bb_game::tactics::{Batting, Infield, Outfield, Pitching, Running, Tactic};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
@@ -1006,6 +1007,28 @@ enum Auto {
     End,
 }
 
+/// Everything a manager can tell his players to try, as `(about, word, instruction)`.
+const TACTICS: [(&str, &str, Tactic); 18] = [
+    ("pitching", "normal", Tactic::Pitching(Pitching::Normal)),
+    ("pitching", "attack", Tactic::Pitching(Pitching::Attack)),
+    ("pitching", "around", Tactic::Pitching(Pitching::Around)),
+    ("batting", "normal", Tactic::Batting(Batting::Normal)),
+    ("batting", "take", Tactic::Batting(Batting::Take)),
+    ("batting", "patient", Tactic::Batting(Batting::Patient)),
+    ("batting", "protect", Tactic::Batting(Batting::Protect)),
+    ("infield", "normal", Tactic::Infield(Infield::Auto)),
+    ("infield", "in", Tactic::Infield(Infield::In)),
+    ("infield", "corners", Tactic::Infield(Infield::Corners)),
+    ("infield", "lines", Tactic::Infield(Infield::Lines)),
+    ("infield", "shift", Tactic::Infield(Infield::Shift)),
+    ("outfield", "normal", Tactic::Outfield(Outfield::Normal)),
+    ("outfield", "shallow", Tactic::Outfield(Outfield::Shallow)),
+    ("outfield", "deep", Tactic::Outfield(Outfield::Deep)),
+    ("running", "normal", Tactic::Running(Running::Normal)),
+    ("running", "careful", Tactic::Running(Running::Careful)),
+    ("running", "bold", Tactic::Running(Running::Bold)),
+];
+
 /// A practice game that waits for its manager. It only read the save, so nothing in it counts.
 struct Practice {
     game: Game,
@@ -1077,6 +1100,24 @@ impl Practice {
         self.auto = auto;
     }
 
+    /// The instructions My club has now, by what they are about.
+    fn tactics(&self) -> Value {
+        let t = self.game.tactics(self.side);
+        let now = [
+            Tactic::Pitching(t.pitching),
+            Tactic::Batting(t.batting),
+            Tactic::Infield(t.field.infield),
+            Tactic::Outfield(t.field.outfield),
+            Tactic::Running(t.running),
+        ];
+        TACTICS
+            .iter()
+            .filter(|(.., tactic)| now.contains(tactic))
+            .map(|&(about, word, _)| (about.to_owned(), json!(word)))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
     /// What the manager knows before the next pitch.
     fn state(&self) -> Value {
         let g = &self.game;
@@ -1109,8 +1150,15 @@ impl Practice {
             "sign": match g.steal_sign(self.side) {
                 StealSign::Free => "free",
                 StealSign::Steal => "steal",
+                StealSign::HitAndRun => "hitrun",
                 StealSign::Hold => "hold",
             },
+            "tactics": self.tactics(),
+            // The base the pitcher will throw to first, 0 for none, and the throws he can make.
+            "throwTo": g.throw_ordered(self.side).unwrap_or(0),
+            "throws": g.runners_view().iter().map(|&(base, _)| {
+                json!({"base": base, "no": g.cannot_throw_to(self.side, base)})
+            }).collect::<Vec<_>>(),
             "noSteal": g.cannot_steal(self.side), "noWalk": g.cannot_walk(self.side),
             "field": g.field_view(self.side).iter().map(|(position, p)| {
                 let mut fielder = person(p);
@@ -1209,10 +1257,24 @@ impl Practice {
                 let sign = match order["sign"].as_str() {
                     Some("free") => StealSign::Free,
                     Some("steal") => StealSign::Steal,
+                    Some("hitrun") => StealSign::HitAndRun,
                     Some("hold") => StealSign::Hold,
                     _ => return Err("Unreadable order.".into()),
                 };
                 self.game.order_sign(self.side, sign)?;
+            }
+            Some("tactic") => {
+                let asked = (order["about"].as_str(), order["tell"].as_str());
+                let &(.., tactic) = TACTICS
+                    .iter()
+                    .find(|&&(about, word, _)| asked == (Some(about), Some(word)))
+                    .ok_or("Unreadable order.")?;
+                self.game.order_tactic(self.side, tactic)?;
+            }
+            Some("throw") => {
+                let base = u8::try_from(id("base")?).map_err(|_| "Unreadable order.")?;
+                let base = Some(base).filter(|&b| b != 0);
+                self.game.order_throw(self.side, base)?;
             }
             _ => return Err("Unknown order.".into()),
         }
@@ -2598,6 +2660,59 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         state = order(json!({"do": "next"})).unwrap()["state"].clone();
     }
     assert!(walked && hit && signed);
+
+    // Every word he can tell his players comes back as what they do now, and each is refused
+    // for the side it is not for. So is each throw to a base that cannot be made.
+    let (mut live, opening) = practice(&file, &other, "home", "7").unwrap();
+    let mut state = opening["state"].clone();
+    let (mut told, mut refused) = (std::collections::HashSet::new(), 0);
+    let mut thrown = [0, 0];
+    while state["over"] == false && !(told.len() == TACTICS.len() && thrown[0] > 0 && thrown[1] > 0)
+    {
+        let at = state["at"].clone();
+        let fielding = state["fielding"] == true;
+        for (about, word, _) in TACTICS {
+            let order = json!({"do": "tactic", "at": at, "about": about, "tell": word});
+            let answer = live.answer(&order.to_string());
+            if about == "running" || (about == "batting") != fielding {
+                let now = &answer.unwrap()["state"]["tactics"];
+                assert_eq!(now[about], word);
+                assert_eq!(now.as_object().unwrap().len(), 5);
+                told.insert((about, word));
+            } else {
+                assert!(answer.is_err());
+                refused += 1;
+            }
+        }
+        for tell in [("batting", "deep"), ("moon", "in")] {
+            let order = json!({"do": "tactic", "at": at, "about": tell.0, "tell": tell.1});
+            assert!(live.answer(&order.to_string()).is_err());
+        }
+        // Leave no order behind that could keep a runner from reaching base.
+        for about in ["pitching", "batting"] {
+            let order = json!({"do": "tactic", "at": at, "about": about, "tell": "normal"});
+            let _ = live.answer(&order.to_string());
+        }
+        let mut threw = false;
+        for throw in state["throws"].as_array().unwrap() {
+            let order = json!({"do": "throw", "at": at, "base": throw["base"]});
+            let answer = live.answer(&order.to_string());
+            if throw["no"].is_null() {
+                assert_eq!(answer.unwrap()["state"]["throwTo"], throw["base"]);
+                threw = true;
+            } else {
+                assert_eq!(answer.unwrap_err(), throw["no"].as_str().unwrap());
+            }
+            thrown[usize::from(threw)] += 1;
+        }
+        let next = json!({"do": "next", "at": at}).to_string();
+        let after = live.answer(&next).unwrap();
+        let call = &after["play"]["pitch"]["call"];
+        assert!(!threw || call == "Pickoff", "{call}");
+        state = after["state"].clone();
+        assert_eq!(state["throwTo"], 0);
+    }
+    assert!(told.len() == TACTICS.len() && refused > 0 && thrown[0] > 0 && thrown[1] > 0);
     assert_eq!(std::fs::read(&file).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }

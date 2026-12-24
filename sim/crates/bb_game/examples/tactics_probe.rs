@@ -82,7 +82,7 @@ fn follow(g: &Game, order: Order, one: bool) -> Tally {
             g.order_sign(batting, StealSign::HitAndRun).unwrap()
         }
         Order::Throw if first => {
-            let _ = g.order_throw(1 - batting, 1);
+            let _ = g.order_throw(1 - batting, Some(1));
         }
         _ => {}
     };

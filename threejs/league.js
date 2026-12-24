@@ -955,7 +955,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function practiceForm() {
     const form = node('form')
     form.append(node('h2', 'Manage a practice game'),
-      node('div', 'You manage ' + club.name + ': pitchers, pinch hitters and runners, intentional walks and steals. The computer makes your defensive changes. The game does not count and is not saved.'))
+      node('div', 'You manage ' + club.name + ': pitchers, pinch hitters and runners, fielders, steals and tactics. The game does not count and is not saved.'))
     const select = field(form, 'Opponent', node('select'))
     for (const c of view.clubs) if (c.id !== view.myClub) select.add(new Option(c.name, c.id))
     const place = field(form, 'Where', node('select'))

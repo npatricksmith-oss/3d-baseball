@@ -116,7 +116,8 @@ for line in sys.stdin:
             self.assertIs(self.post({**order, "takeBack": True})["echo"]["takeBack"], True)
             self.assertNotIn("takeBack", self.post({**order, "takeBack": "yes"})["echo"])
             for fields in ({"action": "hitter", "player": 7}, {"action": "runner", "player": 7, "base": 2},
-                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "steal"},
+                           {"action": "walk", "batter": 8}, {"action": "sign", "sign": "hitrun"},
+                           {"action": "tactic", "about": "infield", "tell": "in"}, {"action": "throw", "base": 1},
                            {"action": "fielder", "player": 7, "position": 6},
                            {"action": "switch", "player": 7, "position": 9}, {"action": "auto", "until": "inning"}):
                 sent = {**fields, "at": 3}

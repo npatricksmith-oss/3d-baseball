@@ -1,5 +1,5 @@
-// Manage a live practice game (PLAN §10): pitchers, pinch players, fielders, walks and steal
-// signs, automatic stops, and time when the computer manages.
+// Manage a live practice game (PLAN §10): pitchers, pinch players, fielders, walks, steal signs
+// and other tactics, automatic stops, and time when the computer manages.
 // The simulator decides what is legal. This file sends orders and shows its answers.
 
 import { FOUL_BREAK_S } from './inning.js'
@@ -71,7 +71,8 @@ export function liveGame(ask, token, before, first) {
       states.push(state)
       return play
     },
-    // An order: 'pitcher', 'hitter', 'runner', 'fielder', 'switch', 'walk', 'sign' or 'auto'. A refused one changes nothing.
+    // An order: 'pitcher', 'hitter', 'runner', 'fielder', 'switch', 'walk', 'sign', 'tactic', 'throw' or
+    // 'auto'. A refused one changes nothing.
     async order(action, fields) {
       const takeBack = game.early && !game.takenBack
       const { state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) })
@@ -115,7 +116,7 @@ export function fielderLine({ at, position, glove, speed }) {
   return (at && positions[at - 1] !== position ? ['Usually ' + position] : []).concat(glove, speed).join(' · ')
 }
 
-const baseName = ['', 'first', 'second', 'third']
+const baseName = ['', 'first', 'second', 'third'], shortBase = ['', '1st', '2nd', '3rd']
 
 export function playerLine({ position, bats, bat, speed }) {
   const side = { L: 'Bats left', R: 'Bats right', S: 'Switch hitter' }[bats]
@@ -126,8 +127,9 @@ export function managerPanel(root, { open, play }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
-  // The open list of the side in the field: pitchers, fielders, or who takes one position.
-  let tab = 'pitchers', changing = null
+  // The open list: tactics, and pitchers or fielders in the field, or the bench at bat. Then
+  // the position that gets a new fielder.
+  let tab = null, changing = null
   const wants = { stops: true, coach: true }
 
   function node(tag, text, className) {
@@ -204,6 +206,67 @@ export function managerPanel(root, { open, play }) {
     }))
     return el
   }
+  const show = (next) => () => {
+    tab = next
+    changing = null
+    draw()
+  }
+  // What My club can be told to do, as [word, button, what the menu then says].
+  const TOLD = {
+    pitching: ['Pitching', [
+      ['normal', 'Normal', 'Your pitcher decides how to pitch to him.'],
+      ['attack', 'Throw strikes', 'Your pitcher throws more strikes to this batter. A walk is less likely, but the pitches are easier to hit.'],
+      ['around', 'Pitch around', 'Your pitcher gives this batter little to hit. A walk is likely.'],
+    ]],
+    infield: ['Infield', [
+      ['normal', 'Normal', 'Your infield plays its usual positions.'],
+      ['in', 'In', 'Your infield plays in for this half-inning, to throw a runner out at home. More ground balls get through.'],
+      ['corners', 'Corners', 'Your first and third basemen play in for this half-inning.'],
+      ['lines', 'Lines', 'Your first and third basemen guard the lines for this half-inning, against a double.'],
+      ['shift', 'Shift', 'Three infielders play on the side where each batter pulls the ball, for this half-inning.'],
+    ]],
+    outfield: ['Outfield', [
+      ['normal', 'Normal', 'Your outfield plays at its usual depth.'],
+      ['shallow', 'Shallow', 'Your outfield plays shallow for this half-inning. More balls can go over it.'],
+      ['deep', 'Deep', 'Your outfield plays deep for this half-inning. More short hits can fall in front of it.'],
+    ]],
+    batting: ['Batter', [
+      ['normal', 'Normal', 'The batter decides when to swing.'],
+      ['take', 'Take', 'The batter does not swing at the next pitch.'],
+      ['patient', 'Be patient', 'The batter swings only at good pitches in this at-bat.'],
+      ['protect', 'Protect', 'The batter also swings at close pitches in this at-bat, so as not to strike out looking.'],
+    ]],
+    running: ['On a hit', [
+      ['normal', 'Normal', 'Your runners take an extra base when it looks safe.'],
+      ['careful', 'Careful', 'Your runners take fewer chances until you change this.'],
+      ['bold', 'Bold', 'Your runners take more chances until you change this.'],
+    ]],
+  }
+  // One thing to decide, with a button for each answer.
+  function ask(text, entries, on) {
+    const el = node('div', null, 'tactic')
+    el.append(node('small', text), choices(text, entries, on))
+    return el
+  }
+  function tell(about, now) {
+    const [text, entries] = TOLD[about]
+    return ask(text, entries.map(([value, name, done]) =>
+      [value, name, () => send('tactic', { about, tell: value }, done)]), now[about])
+  }
+  function fieldTactics({ tactics, throws, throwTo }) {
+    const to = (base, text, done, no) => [base, text, () => send('throw', { base }, done), no]
+    const before = throws.length ? [ask('Throw', [
+      to(0, 'Normal', 'Your pitcher decides when to throw to a base.'),
+      ...throws.map(({ base, no }) => to(base, shortBase[base],
+        'Your pitcher throws to ' + baseName[base] + ' before he pitches.', no)),
+    ], throwTo)] : []
+    return stack(tell('pitching', tactics), ...before, tell('infield', tactics), tell('outfield', tactics))
+  }
+  function stack(...parts) {
+    const el = node('div', null, 'tactics')
+    el.append(...parts)
+    return el
+  }
   function fielders({ field, bench }) {
     if (changing == null) return list(field.map((p) => row(positions[p.at - 1] + ' · ' + p.name, fielderLine(p),
       named('Change', 'Change ' + p.name + ' at ' + positions[p.at - 1], () => {
@@ -229,11 +292,6 @@ export function managerPanel(root, { open, play }) {
   }
   function fieldingOrders(state) {
     const { pitcher, pen, stays, batter, noWalk } = state
-    const show = (next) => () => {
-      tab = next
-      changing = null
-      draw()
-    }
     const rows = pen.map((p) => {
       const bring = named('Bring in', 'Bring in ' + p.name, () =>
         send('pitcher', { player: p.id }, p.name + ' is the new pitcher.'))
@@ -246,29 +304,32 @@ export function managerPanel(root, { open, play }) {
     walk.title = noWalk ?? 'Give him first base without a pitch'
     return [
       node('div', 'Pitching now: ' + pitcherLine(pitcher)),
-      node('small', count(pitcher.batters, 'batter') + ' faced · ' + count(pitcher.runs, 'run') + ' while he pitched'),
+      tab === 'tactics' ? '' : node('small', count(pitcher.batters, 'batter') + ' faced · ' + count(pitcher.runs, 'run') + ' while he pitched'),
       row('At bat: ' + batter.name, playerLine(batter), walk),
-      choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')]], tab),
-      tab === 'fielders' ? fielders(state) : list(rows, 'No pitchers are left in the bullpen.'),
+      choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')],
+        ['tactics', 'Tactics', show('tactics')]], tab),
+      tab === 'fielders' ? fielders(state) : tab === 'tactics' ? fieldTactics(state) : list(rows, 'No pitchers are left in the bullpen.'),
     ]
   }
-  function battingOrders({ batter, runners, bench, sign, noSteal }) {
+  function battingOrders({ batter, runners, bench, sign, noSteal, tactics }) {
     const give = (value, text, done, off) => [value, text, () => send('sign', { sign: value }, done), off]
-    const signs = choices('Steal sign', [
-      give('free', 'Runners decide', 'Your runners decide when to steal.'),
+    const signs = ask('Steal', [
+      give('free', 'Normal', 'Your runners decide when to steal.'),
       give('steal', 'Steal', 'Your runners go on the next pitch.', noSteal),
+      give('hitrun', 'Hit and run', 'Your runners go on the next pitch, and the batter swings at it.', noSteal),
       give('hold', 'Hold', 'Your runners do not steal until you change the sign.'),
     ], sign)
     const rows = bench.map((p) => row(p.name, playerLine(p),
       named('Bat', p.name + ' bats for ' + batter.name, () =>
         send('hitter', { player: p.id }, p.name + ' bats for ' + batter.name + '.')),
-      ...runners.map((r) => named('Run ' + ['', '1st', '2nd', '3rd'][r.base], p.name + ' runs for ' + r.name, () =>
+      ...runners.map((r) => named('Run ' + shortBase[r.base], p.name + ' runs for ' + r.name, () =>
         send('runner', { player: p.id, base: r.base }, p.name + ' runs for ' + r.name + '.')))))
     return [
       node('div', 'At bat: ' + batter.name),
       node('small', playerLine(batter)),
-      signs,
-      list(rows, 'No players are left on your bench.'),
+      choices('List', [['tactics', 'Tactics', show('tactics')], ['bench', 'Bench', show('bench')]], tab),
+      tab === 'bench' ? list(rows, 'No players are left on your bench.')
+        : stack(signs, tell('batting', tactics), tell('running', tactics)),
     ]
   }
   // The computer manages for a time. The menu closes and the game goes on.
@@ -300,6 +361,9 @@ export function managerPanel(root, { open, play }) {
   }
   function draw(message) {
     const { state } = live
+    if (!(state.fielding ? ['pitchers', 'fielders', 'tactics'] : ['tactics', 'bench']).includes(tab)) {
+      tab = state.fielding ? 'pitchers' : 'tactics'
+    }
     const status = node('p', message ?? (state.fielding && tab === 'pitchers' ? state.stays : null) ?? '', 'manager-status')
     status.setAttribute('role', 'status')
     const settings = node('div', null, 'settings')
@@ -331,7 +395,7 @@ export function managerPanel(root, { open, play }) {
     open(early) {
       live.timeCalled = false
       live.early = early
-      tab = 'pitchers'
+      tab = null
       changing = null
       const why = early ? null : live.stop()
       panel.hidden = false

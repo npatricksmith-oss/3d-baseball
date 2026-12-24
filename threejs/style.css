@@ -2051,7 +2051,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   box-sizing: border-box;
   gap: 8px;
   width: min(390px, calc(100vw - 24px));
-  max-height: 86%;
+  max-height: calc(100% - 28px);
   margin: 0 0 14px clamp(12px, 3vw, 44px);
   padding: 12px 14px;
   background: #0c1a27f2;
@@ -2128,6 +2128,27 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
 }
 #manager .signs button {
   flex: 1;
+}
+/* All of it is in view at once, so only the panel scrolls. */
+#manager .tactics {
+  display: grid;
+  flex: none;
+  gap: 6px;
+}
+#manager .tactic {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+#manager .tactic .signs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#manager .tactic button {
+  flex: 1 0 auto;
+  padding: 5px 6px;
+  font-size: 13px;
 }
 #manager .signs [aria-pressed='true'] {
   border-color: var(--gold);

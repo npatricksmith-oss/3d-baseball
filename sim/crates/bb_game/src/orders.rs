@@ -1,8 +1,9 @@
 //! Orders from a person who manages one side (PLAN §10): pitching changes, pinch hitters and
-//! runners, fielders, intentional walks and steal signs. He can also let the computer manage.
+//! runners, fielders, intentional walks and steal signs. What he tells his players to try is in
+//! `crate::tactics`. He can also let the computer manage.
 //!
-//! The computer manager still fills open positions for him (`crate::manager`). An order is made at a decision point, before the next pitch, and the
-//! rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
+//! The computer manager still fills open positions for him (`crate::manager`). An order is made
+//! at a decision point, before the next pitch, and the rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
 //! is what a manager sees: names, roles, pitch counts and tiredness in words, never a number
 //! for a hidden ability.
 
