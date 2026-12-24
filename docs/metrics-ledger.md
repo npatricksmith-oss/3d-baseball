@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [runners can misjudge an outfielder's range](calibration/2026-12-24-fly-misjudged.md) (#122, PR #744).** Runs per team-game 3.72 → 3.70 [3.75 → 3.81], K 19.6% [19.3%], BB 11.8% [12.0%], HR/PA 2.41% [2.39%], reached on BIP 28.3% [28.5%], GB hit .248 [.248] (MLB .242). Doubled off on balls an outfielder catches 0.38% → 0.48% (MLB 0.53%); flies 0.01% → 0.19% (MLB 0.33%). Both versions have PR #728. No rules warnings. See §3.
+
 **2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). With the new leads (#695) in both versions: runs 3.33 → 3.81 [3.25 → 3.76], GB hit .209 → .248 [.199 → .248]. With #714 as well: runs 3.36 → 3.81 [3.19 → 3.76], GB hit .247 [.246]. No rules warnings. See §3.
 
 **2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -333,6 +335,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (runners can misjudge an outfielder's range, #122, PR #744)
+
+A runner misjudges how far the outfielders can run by one share for the whole play, expects a dive on any ball low enough for one, and looks again every 0.25 s instead of 0.5 s ([note](calibration/2026-12-24-fly-misjudged.md)). Main `9b2d0049` against `56f0cf2f`, both with PR #728 (`9cc3f87a`) merged in, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.72 → 3.70 | 3.75 → 3.81 |
+| K% | 19.6 → 19.6 | 19.4 → 19.3 |
+| BB% | 11.8 → 11.8 | 12.0 → 12.0 |
+| HR/PA % | 2.39 → 2.41 | 2.36 → 2.39 |
+| Reached on BIP % | 28.4 → 28.3 | 28.2 → 28.5 |
+| GB hit rate | .246 → .248 | .244 → .248 |
+| LD hit rate | .630 → .623 | .620 → .617 |
+| FB hit rate | .076 → .072 | .074 → .072 |
+| PU hit rate | .000 → .000 | .002 → .002 |
+| GB with 2+ outs | .049 → .047 | .055 → .056 |
+| PA/team-game | 38.6 → 38.6 | 38.0 → 38.2 |
+| Pitches/game | 287 → 286 | 281 → 282 |
+
+Runners doubled off on balls an outfielder catches (0–1 out, not going on the pitch, 600 games with each play run 5 times): flies 1 of 9,595 → 18 of 9,475 (MLB 0.33%), liners 1.56% → 1.41% (MLB 1.17%), all 0.38% → 0.48% (MLB 0.53%). Extra bases on balls that drop do not change. Open: short liners double off too many; no runner from third is doubled off on a fly; the lead off third is in #486.
 
 ### 2026-12-23 (infielders start as fast as measured fielders do, PR #680)
 
