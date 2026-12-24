@@ -134,7 +134,12 @@ impl Sim<'_> {
             let (t, v) = release(rp, at);
             t + self.leg_time(fd.pos, rp, v, Cut::No)
                 + throwing::relay_s(self.f[i].a.transfer_quick)
-                + self.leg_time(rp, base_pos(base), THROW_EFFORT * self.f[i].a.arm, Cut::No)
+                + self.leg_time(
+                    rp,
+                    base_pos(base),
+                    THROW_EFFORT * self.f[i].a.arm * infield_share(i, rp, base),
+                    Cut::No,
+                )
         };
         let d = direct(self.t);
         let v = via(self.t);
