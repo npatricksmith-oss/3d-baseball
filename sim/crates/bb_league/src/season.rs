@@ -398,6 +398,9 @@ pub struct NextGame {
     pub playoff: bool,
 }
 
+/// The series still open, by index, and the next game of each.
+type PlayoffMorning = (Vec<usize>, Vec<Job>);
+
 /// The largest league the club list has names for.
 pub const MOST_CLUBS: u16 = 30;
 
@@ -992,12 +995,30 @@ impl League {
     fn play_one(&self, j: &Job, managed: Option<Managed>) -> Result<Played, DayError> {
         let mut game = self.home_game(j, false);
         match managed.filter(|m| m.game_id == j.game_id) {
-            Some(m) if !(m.play)(&mut game) => return Err(DayError::NotAsManaged { game_id: j.game_id }),
+            Some(m) if !(m.play)(&mut game) => {
+                return Err(DayError::NotAsManaged { game_id: j.game_id });
+            }
             Some(_) => {}
             None => while game.step_pitch().is_some() {},
         }
         let r = game.finish();
-        Ok(Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log })
+        Ok(Played {
+            complete: r.complete && r.runs[0] != r.runs[1],
+            record: GameRecord {
+                weather: None,
+                game_id: j.game_id,
+                day: j.day,
+                home: j.home,
+                away: j.away,
+                runs: r.runs,
+                innings: r.innings,
+                starters: j.starters,
+                playoff: j.playoff,
+                digest: r.digest,
+                log_bytes: r.log.len() as u32,
+            },
+            log: r.log,
+        })
     }
 
     /// A practice game between two clubs as they are this morning: the next league day's
@@ -1230,7 +1251,12 @@ impl League {
 
     /// Play these games in parallel and merge them in order (the day barrier). A game with
     /// no winner stops the day before any result is merged.
-    fn play(&mut self, jobs: &[Job], threads: usize, managed: Option<Managed>) -> Result<(), DayError> {
+    fn play(
+        &mut self,
+        jobs: &[Job],
+        threads: usize,
+        managed: Option<Managed>,
+    ) -> Result<(), DayError> {
         if let Some(m) = managed.filter(|m| !jobs.iter().any(|j| j.game_id == m.game_id)) {
             return Err(DayError::NotAsManaged { game_id: m.game_id });
         }
@@ -1502,7 +1528,11 @@ impl League {
         for (k, i) in open.iter().enumerate() {
             let g = self.games[n - open.len() + k];
             let s = &mut self.playoffs.as_mut().unwrap().series[*i];
-            let winner = if g.runs[1] > g.runs[0] { g.home } else { g.away };
+            let winner = if g.runs[1] > g.runs[0] {
+                g.home
+            } else {
+                g.away
+            };
             s.wins[(winner != s.high) as usize] += 1;
             s.games.push(g.game_id);
         }
@@ -1520,7 +1550,7 @@ impl League {
 
     /// Everything of a playoff day that comes before its games: the open series, and a game in
     /// each. `None`: there is no round to play.
-    fn playoff_morning(&mut self) -> Result<Option<(Vec<usize>, Vec<Job>)>, DayError> {
+    fn playoff_morning(&mut self) -> Result<Option<PlayoffMorning>, DayError> {
         if self.needs_round() {
             if !self.next_playoff_round() {
                 return Ok(None);
@@ -1554,11 +1584,21 @@ impl League {
     }
 
     /// The next day with a game that a person managed. That game must be one of the day's.
-    pub fn advance_managed_day(&mut self, threads: usize, managed: Managed) -> Result<bool, DayError> {
+    pub fn advance_managed_day(
+        &mut self,
+        threads: usize,
+        managed: Managed,
+    ) -> Result<bool, DayError> {
         if self.season_over() {
             return Ok(false);
         }
-        self.whole(|l| if l.regular_season_over() { l.playoff_day(threads, Some(managed)) } else { l.regular_day(threads, Some(managed)) })
+        self.whole(|l| {
+            if l.regular_season_over() {
+                l.playoff_day(threads, Some(managed))
+            } else {
+                l.regular_day(threads, Some(managed))
+            }
+        })
     }
 
     /// This club's game on the next league day, before its first pitch. It is the game that
@@ -1569,15 +1609,29 @@ impl League {
         }
         let mut league = self.clone();
         let jobs = if league.regular_season_over() {
-            league.playoff_morning()?.map(|(_, jobs)| jobs).unwrap_or_default()
+            league
+                .playoff_morning()?
+                .map(|(_, jobs)| jobs)
+                .unwrap_or_default()
         } else {
             league.regular_morning()
         };
-        let Some(j) = jobs.into_iter().find(|j| !is_farm(j.game_id) && (j.away == club || j.home == club)) else {
+        let Some(j) = jobs
+            .into_iter()
+            .find(|j| !is_farm(j.game_id) && (j.away == club || j.home == club))
+        else {
             return Ok(None);
         };
         let game = league.home_game(&j, true);
-        Ok(Some(NextGame { league, game, game_id: j.game_id, day: j.day, away: j.away, home: j.home, playoff: j.playoff }))
+        Ok(Some(NextGame {
+            league,
+            game,
+            game_id: j.game_id,
+            day: j.day,
+            away: j.away,
+            home: j.home,
+            playoff: j.playoff,
+        }))
     }
 
     /// Play the playoffs to the champion.

@@ -3740,6 +3740,7 @@ fn news_transactions_and_history_export_public_scoped_fields() {
 
 /// A new league on the morning of My club's first game: its folder, the save, the view, the game
 /// and its day.
+#[cfg(test)]
 fn before_my_game(name: &str) -> (PathBuf, PathBuf, Value, String, String) {
     let dir = env::temp_dir().join(format!("three-{name}-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
@@ -3760,6 +3761,7 @@ fn before_my_game(name: &str) -> (PathBuf, PathBuf, Value, String, String) {
     }
 }
 
+#[cfg(test)]
 fn copy_of(file: &Path, name: &str) -> PathBuf {
     let to = file.with_file_name(name);
     run("copy", file, Some(to.to_str().unwrap())).unwrap();
@@ -3767,6 +3769,7 @@ fn copy_of(file: &Path, name: &str) -> PathBuf {
 }
 
 /// The digests of a save without faults.
+#[cfg(test)]
 fn sound(file: &Path) -> ([u8; 32], [u8; 32]) {
     let (save, league) = Save::open(file).unwrap();
     assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());

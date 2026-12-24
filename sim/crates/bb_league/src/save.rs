@@ -127,7 +127,10 @@ impl core::fmt::Display for SaveError {
             SaveError::History(e) => write!(f, "{e}"),
             SaveError::HasHistory => write!(f, "this league has a history already"),
             SaveError::GameInProgress => write!(f, "finish the game in progress first"),
-            SaveError::GameMoved => write!(f, "this game goes on in another window, or its day has been played"),
+            SaveError::GameMoved => write!(
+                f,
+                "this game goes on in another window, or its day has been played"
+            ),
         }
     }
 }
@@ -1214,11 +1217,13 @@ impl Save {
         if read_only {
             conn.execute_batch("BEGIN DEFERRED")?;
         }
-        let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|e| match e.sqlite_error_code() {
-            // Another program has it open. That says nothing about the file.
-            Some(rusqlite::ErrorCode::DatabaseBusy) => e.into(),
-            _ => SaveError::NotALeagueFile,
-        })?;
+        let app: i32 = conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .map_err(|e| match e.sqlite_error_code() {
+                // Another program has it open. That says nothing about the file.
+                Some(rusqlite::ErrorCode::DatabaseBusy) => e.into(),
+                _ => SaveError::NotALeagueFile,
+            })?;
         if app != APPLICATION_ID {
             return Err(SaveError::NotALeagueFile);
         }
@@ -1605,15 +1610,31 @@ impl Save {
     /// Finish the day of the game that waits ([`Save::live_game`]): `play` plays that game again
     /// with its manager's `orders`, which are kept with the result, the day's other games are played, and all of it is committed
     /// as in [`Save::advance_day`]. An error leaves the game waiting. `false`: no game waits.
-    pub fn advance_managed_day(&mut self, league: &mut League, threads: usize, orders: String, play: &(dyn Fn(&mut bb_game::game::Game) -> bool + Sync)) -> Result<bool, SaveError> {
+    pub fn advance_managed_day(
+        &mut self,
+        league: &mut League,
+        threads: usize,
+        orders: String,
+        play: &(dyn Fn(&mut bb_game::game::Game) -> bool + Sync),
+    ) -> Result<bool, SaveError> {
         let Some(live) = self.live_game()? else {
             return Ok(false);
         };
-        let managed = crate::season::Managed { game_id: live.game_id, play };
-        self.advance(league, Some((&live, &orders)), |next| next.advance_managed_day(threads, managed))
+        let managed = crate::season::Managed {
+            game_id: live.game_id,
+            play,
+        };
+        self.advance(league, Some((&live, &orders)), |next| {
+            next.advance_managed_day(threads, managed)
+        })
     }
 
-    fn advance(&mut self, league: &mut League, live: Option<(&LiveGame, &str)>, day: impl FnOnce(&mut League) -> Result<bool, DayError>) -> Result<bool, SaveError> {
+    fn advance(
+        &mut self,
+        league: &mut League,
+        live: Option<(&LiveGame, &str)>,
+        day: impl FnOnce(&mut League) -> Result<bool, DayError>,
+    ) -> Result<bool, SaveError> {
         let mut next = league.clone();
         let before = (next.games.len(), next.farm.games.len());
         if !day(&mut next).map_err(SaveError::Day)? {
@@ -1627,7 +1648,12 @@ impl Save {
     /// Write the day the league has just played: its big-league games from index `first.0`
     /// on, then its farm games from index `first.1` on (id order).
     /// `live` is the game among them that a person managed.
-    fn commit_day(&mut self, league: &mut League, first: (usize, usize), live: Option<(&LiveGame, &str)>) -> Result<(), SaveError> {
+    fn commit_day(
+        &mut self,
+        league: &mut League,
+        first: (usize, usize),
+        live: Option<(&LiveGame, &str)>,
+    ) -> Result<(), SaveError> {
         let logs = std::mem::take(&mut league.day_logs);
         let games: Vec<GameRecord> = league.games[first.0..].iter().chain(&league.farm.games[first.1..]).copied().collect();
         let games = &games[..];
@@ -2232,7 +2258,12 @@ impl Save {
         }
         if has_table(&self.conn, "game_orders")? {
             e.str("game_orders");
-            hash_rows(&mut e, &self.conn, "SELECT * FROM game_orders ORDER BY 1, 2", None)?;
+            hash_rows(
+                &mut e,
+                &self.conn,
+                "SELECT * FROM game_orders ORDER BY 1, 2",
+                None,
+            )?;
         }
         Ok(*e.digest().as_bytes())
     }
