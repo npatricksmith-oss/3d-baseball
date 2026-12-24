@@ -7,7 +7,8 @@ league played several times, the same players with the same grades and other luc
 A player's difference (his results less what his grades promise) has two parts. Luck is new
 in every copy. The rest comes back in every copy. So the mean product of one player's
 differences in two copies is the variance of the part that comes back, with no luck in it.
-Club-mates share a park and a defense: the part that a whole club has is taken out.
+Club-mates share a park and a defense, which are not the player's own: the mean product of
+two club-mates' differences in two copies is that shared part, and it is taken off.
 
     python3 analysis/league/results_weight.py rows.csv [more.csv ...]
 """
@@ -52,20 +53,28 @@ def center(rows, key, field, into):
         r[into] = r[field] - a / b
 
 
-def returning(by, least):
-    """Sum of weight x product and of weight, over every pair of copies of one player."""
-    top = bottom = 0.0
-    for rs in by.values():
+def products(rows, least):
+    """The mean product of the differences in two copies, weighed by playing time: of one
+    player with himself, and of two club-mates."""
+    own = [0.0, 0.0, 0.0]
+    mates = [0.0, 0.0, 0.0]
+    clubs = defaultdict(list)
+    for r in rows:
+        if r["n"] >= least:
+            clubs[r["club"]].append(r)
+    for rs in clubs.values():
         for i, a in enumerate(rs):
             for b in rs[:i]:
-                if min(a["n"], b["n"]) >= least:
+                if a["copy"] != b["copy"]:
                     w = a["n"] * b["n"] / (a["n"] + b["n"])
-                    top += w * a["d"] * b["d"]
-                    bottom += w
-    return top, bottom
+                    part = own if a["id"] == b["id"] else mates
+                    part[0] += w * a["d"] * b["d"]
+                    part[1] += w
+                    part[2] += w * w / (a["n"] * b["n"])
+    return own, mates
 
 
-def measure(rows, name, least, club):
+def measure(rows, name, least):
     full = FULL[name]
     rows = [dict(r) for r in rows if r["group"] == name]
     center(rows, lambda r: (r["copy"], r["role"]), "y", "dy")
@@ -75,41 +84,46 @@ def measure(rows, name, least, club):
     share = slope / per_run
     for r in rows:
         r["d"] = (r["dy"] - slope * r["dx"]) / per_run
-    if club:
-        center(rows, lambda r: (r["copy"], r["club"]), "d", "d")
+    # Each club's sums, so that the error can come from drawing the clubs again.
     by = defaultdict(list)
     for r in rows:
-        by[r["id"]].append(r)
-    top, bottom = returning(by, least)
-    var = top / bottom if bottom else float("nan")
-    # The error of that: players drawn again.
-    parts = [returning({k: v}, least) for k, v in by.items()]
-    parts = [p for p in parts if p[1] > 0]
+        by[r["club"]].append(r)
+    parts = [products(rs, least) for rs in by.values()]
+
+    def answer(parts):
+        own, mates = [[sum(p[k][j] for p in parts) for j in (0, 1)] for k in (0, 1)]
+        shared = mates[0] / mates[1] if mates[1] else 0.0
+        return (own[0] / own[1] - shared) / share**2, shared / share**2
+
+    var, shared = answer(parts)
     rng = random.Random(1)
-    draws = []
-    for _ in range(400):
-        pick = [parts[rng.randrange(len(parts))] for _ in parts]
-        draws.append(sum(p[0] for p in pick) / sum(p[1] for p in pick))
+    draws = [answer([rng.choice(parts) for _ in parts])[0] for _ in range(1000)]
     mean = sum(draws) / len(draws)
     error = (sum((d - mean) ** 2 for d in draws) / len(draws)) ** 0.5
     # Luck: what is left of the spread, against what the formula takes it to be.
     regular = [r for r in rows if r["n"] >= least]
-    left = sum(r["n"] * (r["d"] ** 2 - var) for r in regular)
+    left = sum(r["n"] * (r["d"] ** 2 - (var + shared) * share**2) for r in regular)
     said = sum(r["n"] * r["noise"] / per_run**2 for r in regular)
     unit = sum(r["noise"] * r["n"] ** 2 for r in regular) / sum(r["n"] for r in regular) / per_run**2 / full
-    print(f"{name:10} {'club out' if club else 'all':8} players {len(parts):4}  runs per Value run {slope * full:5.2f}  "
-          f"comes back: variance {var / share**2:6.1f} +- {error / share**2:4.1f}, sd {max(var, 0) ** 0.5 / share:4.2f}  "
-          f"luck in a full season: variance {unit:6.1f} (measured / formula {left / said:4.2f})")
-    return var / share**2, error / share**2
+    print(f"{name:9} {len({r['id'] for r in regular}):4} players, {slope * full:5.2f} runs for a Value run, "
+          f"his own part: variance {var:5.1f} +- {error:4.1f} (sd {max(var, 0) ** 0.5:4.2f}), his club's {shared:4.1f}; "
+          f"luck in a full season {unit:5.1f} (measured / formula {left / said:4.2f})")
+    # The error that luck alone gives: the weight of this group when groups are put together.
+    # (The error above follows the result by chance, so it would favor small results.)
+    luck = unit * full / share**2 * sum(p[0][2] for p in parts) ** 0.5 / sum(p[0][1] for p in parts)
+    return var, error, luck
 
 
 def main():
     rows = load(sys.argv[1:])
     copies = len({r["copy"] for r in rows})
     print(f"{copies} seasons of {len({r['league'] for r in rows})} league(s)")
-    for club in (False, True):
-        for name, least in (("hitters", 200), ("starters", 200), ("relievers", 60)):
-            measure(rows, name, least, club)
+    found = [measure(rows, *g) for g in (("hitters", 200), ("starters", 200), ("relievers", 60))]
+    weight = [1 / luck**2 for _, _, luck in found]
+    var = sum(w * v for w, (v, _, _) in zip(weight, found)) / sum(weight)
+    error = sum((w * e) ** 2 for w, (_, e, _) in zip(weight, found)) ** 0.5 / sum(weight)
+    low, high = (max(var + k * error, 0) ** 0.5 for k in (-1, 1))
+    print(f"together: variance {var:.1f} +- {error:.1f}, model_sd {max(var, 0) ** 0.5:.1f} ({low:.1f} to {high:.1f})")
 
 
 if __name__ == "__main__":
