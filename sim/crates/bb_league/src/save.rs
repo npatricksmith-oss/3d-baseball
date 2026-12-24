@@ -1179,7 +1179,10 @@ impl Save {
             let games = games.ok_or_else(damaged)?;
             Ok(PlayoffSeries { games, ..series })
         };
-        read_series(&self.conn, season)?.into_iter().map(whole).collect()
+        read_series(&self.conn, season)?
+            .into_iter()
+            .map(whole)
+            .collect()
     }
 
     /// Decode one game on demand, keeping SQLite and compression private to this crate.
