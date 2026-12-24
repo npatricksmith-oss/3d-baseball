@@ -68,6 +68,7 @@ export function openedPlay(play, answer, options) {
   if (play.kind === 'pair')
     return { recording: savedPlayRecording(answer.toml, bytesOf(answer.timeline), options), at: 0, moment: null }
   const { recording, at, moment } = answer
+  // Recordings from before 2026-12-24 have no `codes`.
   const teams = recording.matchup?.split(' @ ')
   return {
     recording: {
@@ -161,7 +162,7 @@ export function savedPlaysMenu(dialog, { open, spare, pause, resume }) {
       rows.append(item)
     }
     const words = !launcher ? 'Open the game with the launcher to see the list. You can still choose files here.'
-      : !list.plays.length ? 'None yet. Flag a play to keep it here.'
+      : !list.plays.length ? 'None yet. Press Save play during a game to keep one here.'
         : !plays.length ? 'No saved play has these words.' : ''
     body.replaceChildren(...(words ? [node('div', words, 'highlights-note')] : []), rows)
     if (list.notes) body.append(node('div', `${list.notes} older saves have only a note and no recording, so they cannot be shown.`, 'highlights-note'))

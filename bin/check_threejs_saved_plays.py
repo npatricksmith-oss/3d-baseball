@@ -45,11 +45,22 @@ def walkthrough(page, session, errors):
     page.locator("#flag-send").click()
     expect(page.locator("#flag-toast")).not_to_contain_text("Sending", timeout=60000)
 
+    # And save it with a comment, which goes nowhere else.
+    page.locator("#save-play").click()
+    expect(page.locator("#flag-title")).to_have_text("Save this play")
+    assert page.locator("#flag-note").input_value() == "" and page.locator("#flag-picture").is_hidden()
+    page.locator("#flag-note").fill("A play saved by the check.")
+    screenshot("save-play")
+    page.locator("#flag-send").click()
+    expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
+
     recorded = sorted(path.stem for path in PAIRS.glob("*.timeline") if path.with_suffix(".toml").is_file())
     assert recorded, "There are no saved plays to check."
     open_window()
-    expect(rows).to_have_count(len(recorded) + 1)
-    expect(rows.first).to_contain_text("A play flagged by the check.")
+    expect(rows).to_have_count(len(recorded) + 2)
+    mine = {word: rows.filter(has_text=f"A play {word} by the check.") for word in ("saved", "flagged")}
+    for row in mine.values():
+        expect(row).to_have_count(1)
     screenshot("list")
     words = rows.last.locator("span").inner_text().split()[:2]
     find.fill(" ".join(words))
@@ -64,10 +75,10 @@ def walkthrough(page, session, errors):
     # saved-play.test.js reads every one.
     step = 1 if os.getenv("BB_ALL_SAVED_PLAYS") else len(recorded) // 6 + 1
     seen = []
-    for number in range(1, len(recorded) + 1, step):
+    for number in range(2, len(recorded) + 2, step):
         if not window.is_visible():
             open_window()
-            expect(rows).to_have_count(len(recorded) + 1)
+            expect(rows).to_have_count(len(recorded) + 2)
         row = rows.nth(number)
         about, row_note = row.locator("small").inner_text(), row.locator("span").inner_text()
         row.click()
@@ -91,14 +102,16 @@ def walkthrough(page, session, errors):
     page.locator("#toggle").click()
     expect(page.locator("#toggle")).to_have_text("Pause")
 
-    # The flagged play goes to the moment and the camera of the flag.
-    open_window()
-    rows.first.click()
-    expect(page.locator("#saved-moment")).to_be_visible(timeout=30000)
-    page.locator("#saved-moment").click()
-    expect(page.locator("#clock")).to_have_text(game[3])
-    assert page.input_value("#view") == "action"
-    screenshot("flagged-moment")
+    # Both of today's plays go to the moment and the camera at which they were kept.
+    for word, row in mine.items():
+        open_window()
+        row.click()
+        expect(note.locator("#saved-words")).to_have_text(f"A play {word} by the check.", timeout=30000)
+        assert page.locator("#save-play").is_disabled()
+        page.locator("#saved-moment").click()
+        expect(page.locator("#clock")).to_have_text(game[3])
+        assert page.input_value("#view") == "action"
+        screenshot(f"{word}-moment")
 
     page.locator("#reel-end").click()
     expect(note).to_be_hidden()
@@ -118,7 +131,7 @@ def walkthrough(page, session, errors):
     page.locator("#reel-end").click()
     assert place() == game
     assert not errors, errors
-    print(f"Watched {len(seen)} of {len(recorded)} saved plays and one flagged play, and went back to the game.")
+    print(f"Watched {len(seen)} of {len(recorded)} saved plays, one flagged now and one saved now, and went back to the game.")
 
 
 def main():

@@ -355,6 +355,7 @@ async function start(initial = null) {
         list.add(new Option(data.saved ? savedTitle(p) : playTitle(p, pitches, total), i))
       })
     } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
+    if (data.saved) showOnly(0)
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
     if (!inning && example >= 0) list.selectedIndex = example
   }
@@ -414,18 +415,26 @@ async function start(initial = null) {
     savedPlays.left()
     if (!recording.saved)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
-    byId('flag').disabled = true
+    byId('flag').disabled = byId('save-play').disabled = true
     list.selectedIndex = at
     select()
     return null
+  }
+  // The other plays of a saved play are there only for the way it ends.
+  function showOnly(at) {
+    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+  }
+  // The recording that this page was opened with. The launcher can open it with one saved play.
+  function loadOwn(recording, warnings) {
+    const { codes, names } = recording.saved ? recording : {}
+    loadGame(recording, codes, undefined, names, warnings)
   }
   // A saved play starts with the usual cameras and speed. `moment` is where Nathan flagged it.
   async function visitSaved(recording, at, moment) {
     const problem = await visit(recording, at)
     if (problem) return problem
     setView({ camera: 'broadcast', fielder: false, orbit: START_ORBIT, speed: '1' })
-    // The other plays are there only for the way this one ends.
-    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+    showOnly(at)
     const button = byId('saved-moment')
     button.hidden = !moment
     button.onclick = () => goTo({ ...moment, play: at })
@@ -444,7 +453,7 @@ async function start(initial = null) {
     ended = from.ended
     savedPlays.left()
     setView(from.view)
-    byId('flag').disabled = false
+    byId('flag').disabled = byId('save-play').disabled = false
     list.selectedIndex = from.back.index
     select()
     seek(from.back.t)
@@ -816,7 +825,7 @@ async function start(initial = null) {
   }
   function backToExhibition() {
     if (!pausedExhibition) return
-    loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+    loadOwn(exhibition, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
     speed.value = pausedExhibition.speed
@@ -828,7 +837,7 @@ async function start(initial = null) {
   onPickedRecording = (recording, warnings) => {
     run(false)
     pausedExhibition = null
-    loadGame(recording, undefined, undefined, undefined, warnings)
+    loadOwn(recording, warnings)
     select()
   }
   window.addEventListener('keydown', (event) => {
@@ -905,7 +914,7 @@ async function start(initial = null) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
-  loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+  loadOwn(exhibition, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
   // With `label`, only when that play in this game has the same name.
@@ -945,7 +954,7 @@ async function start(initial = null) {
   leagueMenu(() => run(false), watch, backToExhibition)
   flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
-    () => visiting ? null : ({
+    (action) => visiting ? null : ({
       play: list.selectedIndex,
       label: list.selectedOptions[0]?.textContent || '',
       t,
@@ -954,8 +963,8 @@ async function start(initial = null) {
       league: gameCodes
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
         : undefined,
-      // The launcher saves an exhibition whole. A league or practice game sends the play itself.
-      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes) : {}),
+      // A flag saves an exhibition whole. Otherwise the play itself is sent.
+      ...(gameCodes || action === 'save' ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
     }),
     () => run(false),
     snapshot,

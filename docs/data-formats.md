@@ -388,6 +388,14 @@ of its own. `saved` holds `about`, `note`, `when`, `commit` and, for a save with
 the first column are `null`. The timeline does not say how an out was made. The viewer works it out from the
 rules: a man is forced when everyone behind him has to run, and any other out on a base is a tag.
 
+**One play kept by the launcher** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Play archives/<name>/replay.json`
+is a replay JSON with the play and the one after it, which shows how the first one ends. **Save play** writes one for
+any game, and **Flag play** for a league or practice game. It keeps `seed`, `park`, `kits`, `day`, `matchup`, `codes`,
+`names`, `batting`, `inSeason`, `players` (ratings, exhibition only), `game_commit` and `saved` (as above), so it needs no
+other file. The substitutes are in `pitch.box` and the men on the field in `actors`. `play.json` beside it has the
+comment, the moment, the camera and the SHA-256 of the recording. The record in `Play reports/` names the folder
+(`play_archive`). A saved play's record has no `issue_body`, so it is never sent to GitHub.
+
 ### 5.2 Structure
 
 ```fbs

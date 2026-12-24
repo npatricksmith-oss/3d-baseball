@@ -282,7 +282,12 @@ score, or **Highlights** (the **H** key) at any time. The [viewer guide](../thre
 Press **Saved plays** at the top of the viewer to watch one kept play and then go back to your game.
 The [viewer guide](../threejs/README.md) says what it shows.
 
-- The list has the plays that you flagged, if the launcher kept a recording of them, and the plays in
+- **Save play** (or the S key) keeps just the play on screen with a comment, in an exhibition, a league game or a
+  practice game. It works at any moment, also during the walk back. The recording of the play goes to
+  `~/3D Baseball Saved Games/Play archives/` with the viewer of that day, and a small record to `Play reports/`.
+  Nothing is sent to GitHub, also not with `--send-reports`. To tell the agents about a play, use **Flag play**.
+- **Open a saved play…** in the launcher window shows it in a page of its own, with the comment. The league file is not needed.
+- The list has the plays that you saved or flagged, if the launcher kept a recording of them, and the plays in
   `saved-plays/` that the Unreal client saved with a `.timeline` file. The older saves without that file have only a note.
 - Each recording is checked when you open it. The launcher changes nothing (`bin/threejs_saved_plays.py`).
 - In a practice game, leave the practice game first.

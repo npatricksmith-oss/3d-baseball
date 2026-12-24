@@ -123,6 +123,63 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     print("Watched the highlights and opened them again from the launcher.")
 
 
+def save_a_play(page, screenshot, comment, clubs):
+    """Save the play on screen with the S key. The list then has it, and it opens over the game."""
+    place = page.input_value("#plays"), page.locator("#clock").inner_text()
+    page.locator("#save-play").focus()
+    page.keyboard.press("s")
+    page.locator("#flag-note").fill(comment)
+    screenshot("save-play")
+    page.locator("#flag-note").press("Control+Enter")
+    expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
+    page.locator("#saved-plays").click()
+    row = page.locator("#saved-plays-dialog ol button").first
+    expect(row).to_contain_text(comment)
+    row.click()
+    expect(page.locator("#reel-where")).to_have_text("Saved play")
+    expect(page.locator("#seed")).to_have_text("Saved play · " + " @ ".join(clubs))
+    page.locator("#saved-moment").click()
+    expect(page.locator("#clock")).to_have_text(place[1])
+    screenshot("saved-play")
+    page.locator("#reel-end").click()
+    assert (page.input_value("#plays"), page.locator("#clock").inner_text()) == place
+
+
+def save_league_plays(page, screenshot, plays, clubs):
+    """The end of a half-inning is saved while the players change sides, and opens without the league."""
+    ends = [i for i in range(len(plays) - 1) if plays[i]["pitch"]["before"]["top"] != plays[i + 1]["pitch"]["before"]["top"]]
+    index = ends[len(ends) // 2]
+    kept = page.input_value("#plays"), page.locator("#clock").inner_text()
+    page.select_option("#plays", index=index)
+    page.locator("#cues button").last.click()
+    for _ in range(5):
+        page.locator("#clock").evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Shift+ArrowRight")
+    expect(page.locator("#phase")).to_contain_text("Changing sides")
+    moment = page.locator("#clock").inner_text()
+    save_a_play(page, screenshot, "The walk back.", clubs)
+    saved, = app.list_saved_plays()
+    assert saved["walk_back"] and saved["play"] == index and saved["day"] >= 0 and not saved.get("issue_body")
+    # The launcher opens it in a page of its own, which has no league at all.
+    alone = app.Session(open_browser=False)
+    try:
+        other = page.context.browser.new_page(viewport=page.viewport_size)
+        other.goto(alone.open_saved_play(saved))
+        expect(other.locator("#toggle")).to_be_enabled()
+        expect(other.locator("#clock")).to_have_text(moment)
+        expect(other.locator("#phase")).to_contain_text("Changing sides")
+        expect(other.locator("#seed")).to_have_text("Saved play · " + " @ ".join(clubs))
+        expect(other.locator("#saved-words")).to_have_text("The walk back.")
+        expect(other.locator("#league")).to_be_hidden()
+        other.close()
+    finally:
+        alone.stop()
+    page.select_option("#plays", kept[0])
+    page.locator("#time").press("End")
+    expect(page.locator("#clock")).to_have_text(kept[1])
+    print("Saved a play during the change of sides and opened it without the league.")
+
+
 def staff_and_roster(page, capture, click, screenshot, before):
     """Give a reliever the first start and a new man the last inning, then call up a farm pitcher."""
     click("Pitching")
@@ -318,6 +375,7 @@ def walkthrough(page, session, saves):
     click("Back to game")
     expect(stats).to_be_hidden()
     watch_highlights(page, click, screenshot, after, result, len(plays))
+    save_league_plays(page, screenshot, plays, (away, home))
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -378,6 +436,14 @@ def walkthrough(page, session, saves):
     screenshot("stats-season")
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
+    saves_before = len(app.list_saved_plays())
+    page.locator("#save-play").click()
+    page.locator("#flag-note").fill("From a practice game.")
+    page.locator("#flag-send").click()
+    expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
+    practice = app.list_saved_plays()
+    assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
+    assert "practice" in practice[0]["league"]["teams"]
     play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")

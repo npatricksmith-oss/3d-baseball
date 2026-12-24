@@ -46,6 +46,8 @@ async function take(shot) {
     })
     const { problem } = await ready.jsonValue()
     if (problem) throw new Error(problem)
+    // The note of a saved play was not on Nathan's screen.
+    await page.addStyleTag({ content: '#saved-note { display: none !important }' })
     if (shot.picture) await matchShape(page, shot.picture)
     const label = await page.evaluate(() => document.getElementById('plays').selectedOptions[0]?.textContent ?? '')
     const start = await page.evaluate(() => document.getElementById('time').valueAsNumber)

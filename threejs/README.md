@@ -84,11 +84,16 @@ has loaded.
   column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
   [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
   counts the box score from the plays, which can miss a substitute who did not bat.
+- **Save play** (or the **S** key) keeps only the play on screen, with your comment (`flag.js`). It works in
+  every kind of game and at any moment, also while the players walk back or change sides. It stays on this
+  computer, and nothing goes to GitHub. The saved play has the recorded movements, the park, the clubs and their
+  uniforms, the day, the men on the field and both batting orders with the substitutes, and the game version.
+  You can open it when the league file is gone. It is off while a saved play or an earlier game's highlights are on screen.
 - **Saved plays** shows one play that was kept, over the game on screen (`saved-plays.js`). The list has the
-  plays that you flagged and the older plays in [`saved-plays/`](../saved-plays), newest first. Type words
+  plays that you saved or flagged and the older plays in [`saved-plays/`](../saved-plays), newest first. Type words
   to find a note. The play has its own park, teams, board, note and movements. It starts on the Broadcast
-  camera at normal speed and stops at its end. **Go to the flagged moment** shows the moment and the camera of
-  the flag. **Back to your game** returns to the moment, the camera and the speed that you left.
+  camera at normal speed and stops at its end. **Go to the saved moment** shows the moment and the camera at
+  which you saved or flagged it. **Back to your game** returns to the moment, the camera and the speed that you left.
   - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
     `.json` recording. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
