@@ -154,7 +154,8 @@ fn runner_behind_gives_up_third(lead_past: f64, lead_goal: u8) -> Option<(f64, f
 /// comes back.
 #[test]
 fn a_runner_behind_sees_the_runner_ahead_pull_up_past_the_base() {
-    let (after, lead_v) = runner_behind_gives_up_third(BASE_L + 4.0, 3).expect("third is the lead runner's");
+    let (after, lead_v) =
+        runner_behind_gives_up_third(BASE_L + 4.0, 3).expect("third is the lead runner's");
     assert!(
         after >= HOLD_READ_S - 1e-9 && after < HOLD_READ_S + 0.1,
         "gave it up after {after:.2} s"
