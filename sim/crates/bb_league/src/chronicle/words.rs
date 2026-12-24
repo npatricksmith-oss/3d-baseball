@@ -102,6 +102,8 @@ pub const TOWNS_SPANISH: &[(&str, &str)] = &[
     ("Puerto Rico", "Ponce"), ("Puerto Rico", "Mayagüez"), ("Mexico", "Culiacán"), ("Mexico", "Hermosillo"),
     ("Panama", "Colón"), ("Colombia", "Barranquilla"), ("Colombia", "Cartagena"),
 ];
+pub const PROVINCES: &[&str] = &["Saskatchewan", "Quebec", "Ontario"];
+pub const TOWNS_AUSTRALIA: &[&str] = &["Wagga Wagga", "Geelong", "Toowoomba", "Ballarat", "Bunbury"];
 pub const TOWNS_JAPAN: &[&str] = &["Sendai, Japan", "Nagoya, Japan", "Hiroshima, Japan", "Sapporo, Japan", "Kobe, Japan", "Fukuoka, Japan"];
 pub const TOWNS_KOREA: &[&str] = &["Busan, South Korea", "Daegu, South Korea", "Incheon, South Korea", "Gwangju, South Korea"];
 

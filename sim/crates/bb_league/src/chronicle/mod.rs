@@ -12,8 +12,8 @@
 //! one that caused it. The text is not stored: [`tell`], [`press`], [`talk`] and [`pages`] write
 //! it from the events, so a name, a score or a date is the same wherever it appears.
 //!
-//! **A history can be used again.** [`History::generate`] needs only a seed. [`History::join`]
-//! gives the players of the last seasons the identities of a league's own players, so the same
+//! **A history can be used again.** [`History::generate`] needs only a seed. [`History::cast`]
+//! gives the players of the last season the identities of a league's own players, so the same
 //! history fits any league.
 
 mod join;
@@ -23,6 +23,8 @@ mod talk;
 mod tell;
 mod words;
 mod world;
+
+pub use join::{Cast, Part};
 
 #[cfg(test)]
 mod tests;
@@ -195,9 +197,10 @@ pub struct Person {
     /// He still played when the history ended, and so becomes one of a league's own players.
     #[serde(default, skip_serializing_if = "is_false")]
     pub open: bool,
-    /// The league's own player he is (`PlayerId`), and the club that drafted him before Season 1.
+    /// The league's own player he is (`PlayerId`), and the club that chose him before Season 1.
+    /// Only [`History::with`] sets it; a stored history never has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub living: Option<(u32, u8)>,
+    pub living: Option<(u32, Option<u8>)>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -364,9 +367,13 @@ impl History {
                     && s.awards.iter().all(|a| a.0 < 3 && a.1 < 2 && person(&a.2))
             })
             && self.people.iter().all(|p| {
-                p.nick.is_none_or(|n| (n as usize) < words::NICKNAMES.len())
+                p.living.is_none()
+                    && p.nick.is_none_or(|n| (n as usize) < words::NICKNAMES.len())
                     && p.role.is_none_or(|r| (r as usize) < crate::role::ROLE_COUNT)
                     && p.lines.iter().all(|l| year(l.0) && club(&l.1))
+                    && p.lines.windows(2).all(|w| w[0].0 < w[1].0)
+                    && p.first().is_none_or(|y| p.born < y)
+                    && p.died.is_none_or(|y| p.born < y)
                     && p.stints.iter().all(|s| club(&s.1))
                     && p.kin.iter().all(|(id, _)| person(id))
             })

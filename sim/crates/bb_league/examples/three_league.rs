@@ -5,6 +5,7 @@ use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign, morning_condition};
 use bb_game::spec::PenRole;
 use bb_league::{
+    chronicle::{History, pages::years_in_short},
     farm::MoveError,
     game_spec::player_spec,
     honors::AwardKind,
@@ -1250,7 +1251,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1262,19 +1263,56 @@ fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
     Ok((save, league, club))
 }
 
+/// A new history, a saved one, or none.
+fn past_from(from: &str, seed: u64) -> Result<Option<History>, String> {
+    match from {
+        "none" => Ok(None),
+        "new" => Ok(Some(History::generate(seed))),
+        file => {
+            let bytes = std::fs::read(file).map_err(|_| "The saved history could not be read.")?;
+            History::decode(&bytes)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
+    // What a new history was made of, one line for each year.
+    let mut years = None;
     let (save, league) = match (command, arg) {
-        ("create", Some(seed)) => {
+        ("create", Some(card)) => {
+            // The seed, then where the history comes from: "none", "new" or a saved history.
+            let (seed, from) = card.split_once(' ').unwrap_or((card, "none"));
             let seed = seed.parse().map_err(|_| "Invalid league seed.")?;
             if path.exists() {
                 return Err("The save file already exists.".into());
             }
+            let past = past_from(from, seed)?;
             let league = League::new(seed, 30, 162)
                 .map_err(|e| format!("Could not create the schedule. {e:?}"))?;
-            (
-                Save::create(path, &league).map_err(|e| e.to_string())?,
-                league,
-            )
+            let save =
+                Save::create_with(path, &league, past.as_ref()).map_err(|e| e.to_string())?;
+            years = past.as_ref().map(years_in_short);
+            (save, league)
+        }
+        ("history", Some(from)) => {
+            // Give a history to a league that has none.
+            let (mut save, league) = Save::open(path).map_err(|e| e.to_string())?;
+            let past = past_from(from, league.seeds.league_seed)?.ok_or("Choose a history.")?;
+            save.add_history(&league, &past)
+                .map_err(|e| e.to_string())?;
+            years = Some(years_in_short(&past));
+            (save, league)
+        }
+        ("keep", Some(to)) => {
+            // Write the league's history to a file of its own, for other leagues.
+            let (save, _) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            let bytes = save.history_file().map_err(|e| e.to_string())?;
+            let bytes = bytes.ok_or("This league has no history.")?;
+            History::decode(&bytes).map_err(|e| e.to_string())?;
+            std::fs::write(to, bytes).map_err(|e| e.to_string())?;
+            return Ok(json!({}));
         }
         ("open", None) => Save::open_read_only(path).map_err(|e| e.to_string())?,
         ("club", Some(id)) => {
@@ -1426,6 +1464,10 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let mut data = view(&league, club);
     if let Some(game) = club.and_then(|id| todays_game(&league, id)) {
         data["box"] = box_score(&save, game)?;
+    }
+    data["past"] = json!(save.has_history().map_err(|e| e.to_string())?);
+    if let Some(years) = years {
+        data["years"] = json!(years);
     }
     save.close().map_err(|e| e.to_string())?;
     Ok(data)

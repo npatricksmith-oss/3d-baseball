@@ -420,7 +420,7 @@ impl Asker<'_> {
 /// Every event before the interview that names him, newest last.
 fn past(h: &History, t: Talk) -> Vec<EventId> {
     let until = t.about.map_or(h.events.len(), |e| e as usize);
-    (0..until).filter(|i| h.events[*i].who.contains(&t.who)).map(|i| i as EventId).collect()
+    (0..until).filter(|i| h.events[*i].y < t.y && h.events[*i].who.contains(&t.who)).map(|i| i as EventId).collect()
 }
 
 /// The strongest man of the other kind in his years, from another club.
@@ -440,7 +440,6 @@ fn rival(h: &History, id: PersonId) -> Option<PersonId> {
 pub(super) fn interview(h: &History, i: usize) -> Option<Interview> {
     let t = *h.talks.get(i)?;
     let p = &h.people[t.who as usize];
-    let voice = p.voice as usize % 8;
     let about = &h.events[t.about? as usize];
     let (city, _) = h.club_name(t.club, t.y);
     let mut on = Asker { h, t, lines: Vec::new(), tail: false };
@@ -602,7 +601,7 @@ fn opening(on: &mut Asker, e: &Event) -> String {
         CurseBroken => {
             on.ask(format!("{} is dead. Did you ever believe in it?", tell::capital(&e.s[0])), ["My aunt did, and she's no fool.", "No. And I never said its name in the clubhouse. That's not the same as believing.", "Believe in it? I'd been paying rent to it.", "Of course not. I did keep a list of the incidents.", "Curses need a hero. Here I am.", "A little.", "Not I. But I saw what it did to the older people here, and I am glad for them.", "Believe? I could smell it. It smelled like a wet dog."][v]);
             on.told("What happens in the city tonight?", format!("I hope they sleep. They've waited {} years.", number(n(0))));
-            format!("The Man Who Buried {}", tell::capital(&e.s[0]))
+            format!("The Man Who Buried {}", e.s[0])
         }
         Title => {
             on.ask(format!("You beat the {}, and you were the hero.", team(1)), q(Mood::Win));

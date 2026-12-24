@@ -640,7 +640,7 @@ fn copy(e: &Event) -> Option<Copy> {
         CurseEcho => Copy {
             heads: &["{s0} Lives", "Again! Again!", "There Is No Other Explanation"],
             decks: &["{n0} Years and Counting"],
-            leads: &["Reasonable people do not believe in {s0}. Reasonable people were hard to find in {A.c} this morning. The {A} have lost the final, {n0} years after it all began."],
+            leads: &["Reasonable people do not believe in {s0}. Reasonable people were hard to find in {A.c} this morning. The {A} have lost the final, {w0} years after it all began."],
             more: &["{echo}"],
             ends: &["A priest, a rabbi and a plumber have offered to look at the ballpark. The club has accepted all three."],
             talk: None,

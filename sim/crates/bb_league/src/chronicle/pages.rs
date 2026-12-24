@@ -351,7 +351,7 @@ fn arc_story(h: &History, i: EventId, all: &[EventId]) -> String {
         Kind::Feud => {
             let (a, b) = (person(h, e.who[0]), person(h, e.who[1]));
             let (fights, peace, grave) = (has(Kind::Brawl).len(), has(Kind::MadeUp), has(Kind::ToTheGrave));
-            let mut s = format!("{a} and {b} were teammates on the {} until {}. Then came {}.", club(h, e.clubs[0], e.y), year(e.y), e.s[0]);
+            let mut s = format!("{a} and {b} were friends and teammates on the {} until {}. Then they fell out over {}.", club(h, e.clubs[0], e.y), year(e.y), e.s[0]);
             if fights > 0 {
                 s += &format!(" They came to blows {}.", times(fights));
             }
@@ -869,8 +869,9 @@ fn life(h: &History, id: PersonId) -> Vec<String> {
     }
     match (p.died, p.living) {
         (Some(d), _) => out.push(format!("{he} died in {} at the age of {}.", year(d), d - p.born)),
-        (None, Some((_, c))) => out.push(format!("He was still playing when the hundred years ended. In the great draft of that winter the {} chose him. The rest of his story is yours.", h.club_name(c, LAST_YEAR).1)),
+        (None, Some((_, Some(c)))) => out.push(format!("He was still playing when the hundred years ended. In the great draft of that winter the {} chose him. The rest of his story is being played now.", h.club_name(c, LAST_YEAR).1)),
         (None, None) if p.open => out.push("He was still playing when the hundred years ended.".into()),
+        (None, Some(_)) => out.push("He was still playing when the hundred years ended. The rest of his story is being played now.".into()),
         _ => out.push(format!("{he} was {} years old when the hundred years ended.", LAST_YEAR - p.born)),
     }
     out

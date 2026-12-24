@@ -242,7 +242,7 @@ impl World {
             },
         };
         w.lay_out_clubs(&mut d);
-        let boss = w.make_person(&mut d, 1927, d_age(50, 62), false);
+        let boss = w.make_person(&mut d, 1927, (50, 62), false);
         w.commissioner = boss;
         w.h.people[boss as usize].stints.push(Stint(Job::Commissioner, 0, 1927, LAST_YEAR));
         w.h.cup = format!("the {} {}", w.h.people[boss as usize].family, d.pick(words::CUP_WORDS));
@@ -316,6 +316,10 @@ impl World {
                     _ => next,
                 };
             }
+            // The last one is the ballpark that the club plays in now.
+            if let Some(last) = parks.last_mut() {
+                last.name = bb_game::park::get(c as u16).name.to_string();
+            }
             let mut p = vec![(from, papers.pop().unwrap_or("News").to_string())];
             if let Some(m) = move_year {
                 p.push((m, words::PAPERS[(c * 7 + 3) % words::PAPERS.len()].to_string()));
@@ -346,7 +350,7 @@ impl World {
                 break (g, f);
             }
         };
-        self.add(d, family, born, she, 1, d_town(1))
+        self.add(d, family, born, she, 1, None)
     }
 
     fn add(&mut self, d: &mut Dice, name: (String, String), born: u16, she: bool, origin: u8, home: Option<String>) -> PersonId {
@@ -2041,13 +2045,4 @@ impl World {
 /// `x`, but never past `most`: the best are far ahead of the rest, and no farther.
 fn soft(x: f64, most: f64) -> f64 {
     if x > 0.0 { most * (x / most).tanh() } else { x }
-}
-
-fn d_age(lo: i32, hi: i32) -> (i32, i32) {
-    (lo, hi)
-}
-
-/// No set home town: `add` draws one.
-fn d_town(_origin: u8) -> Option<String> {
-    None
 }

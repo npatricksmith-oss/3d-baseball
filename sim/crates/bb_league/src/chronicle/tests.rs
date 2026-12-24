@@ -69,7 +69,7 @@ fn print(p: &Option<pages::Page>) {
     for b in &p.blocks { match b {
         Head { text } => println!("\n## {text}"),
         Text { text } => println!("{}", tell::plain(text)),
-        List { items } => for i in items.iter().take(60) { println!("  {:14} {}", tell::plain(&i.when), tell::plain(&i.text)) },
+        List { items } => for i in items.iter().take(60) { println!("  {:14} {} [{}]", tell::plain(&i.when), tell::plain(&i.text), i.open.as_deref().unwrap_or("")) },
         Table { head, rows, .. } => { println!("  {}", head.join(" | ")); for r in rows.iter().take(14) { println!("  {}", tell::plain(&r.join(" | "))) } }
         Row { items } => println!("  <{}>", items.iter().map(|i| i.1.clone()).collect::<Vec<_>>().join("> <")),
         Paper { paper: q } => { println!("{} | {} | {} | {}\n# {}\n  {}\n  By {}", q.name, q.date, q.price, q.weather, q.head, q.deck, tell::plain(&q.by)); for x in q.body.iter().chain(&q.scores) { println!("  {}", tell::plain(x)) } for s in &q.side { println!("  + {}: {}", s.0, tell::plain(&s.1)) } println!("  AD: {}\n  LETTER: {}", q.ad, q.letter) }

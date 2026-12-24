@@ -7,6 +7,7 @@ use super::{bat_row, club_name, pitch_row};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
+    chronicle::History,
     gamelog::{GameDay, Streaks},
     player::{PlayerId, TeamId},
     runner::all_threads,
@@ -25,6 +26,7 @@ use bb_stats::{
     tracking::{PitchBook, pitch_code},
 };
 use serde_json::{Value, json};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -199,17 +201,26 @@ fn threads() -> usize {
 pub struct Browser {
     save: Save,
     league: League,
+    /// The hundred years before Season 1, read when somebody first asks.
+    past: OnceCell<Option<History>>,
 }
 
 impl Browser {
     pub fn open(path: &Path) -> Result<Browser, String> {
         let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
-        Ok(Browser { save, league })
+        Ok(Browser {
+            save,
+            league,
+            past: OnceCell::new(),
+        })
     }
 
     /// Answer one request. An error is a sentence for the reader.
     pub fn answer(&self, line: &str) -> Result<Value, String> {
         let ask: Value = serde_json::from_str(line).map_err(|_| "Unreadable request.")?;
+        if ask["do"] == "past" {
+            return self.past(ask["page"].as_str().unwrap_or_default());
+        }
         let whole = |key: &str| {
             ask[key]
                 .as_i64()
@@ -234,6 +245,17 @@ impl Browser {
             }
             _ => Err("Unknown request.".into()),
         }
+    }
+
+    /// A page of the league's history before Season 1.
+    fn past(&self, page: &str) -> Result<Value, String> {
+        if self.past.get().is_none() {
+            let past = self.save.history().map_err(|e| e.to_string())?;
+            let _ = self.past.set(past);
+        }
+        let past = self.past.get().and_then(Option::as_ref);
+        let page = past.ok_or("This league has no history.")?.page(page);
+        Ok(json!(page.ok_or("There is no such page.")?))
     }
 
     /// The seasons and levels there are numbers for, the newest first.
