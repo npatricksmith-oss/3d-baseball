@@ -298,7 +298,10 @@ mod tests {
                 calls += usize::from(walked.is_some());
                 let before = (g.st.batter, g.st.bases);
                 if let Some(crate::running::Action::Pitch(p)) = g.step_action() {
-                    assert_eq!(p.batter, before.0, "the calls were made before the snapshot");
+                    assert_eq!(
+                        p.batter, before.0,
+                        "the calls were made before the snapshot"
+                    );
                     assert!(walked.is_none() || before.1[0].is_some());
                 }
             }
