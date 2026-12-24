@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [the runner sees that a charging outfielder is still coming in](calibration/2026-12-24-charging-throw-read.md) (#130, #129, PR #777).** Runs per team-game 3.92 → 3.84 [3.92 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .262 [.253] (MLB .242). First to third on a single 28.7% → 28.2% over both sets (MLB 31.7%), second to home 59.2% → 56.2% (MLB 61.7%). Both versions have PR #766. No rules warnings. See §3.
+
 **2026-12-24, [the runner sees the ball beside the fielder, and the runner ahead stopping](calibration/2026-12-24-ball-beside-fielder.md) (#128, PR #766).** Runs per team-game 3.88 → 3.92 [3.97 → 3.92], K 19.7% [19.3%], BB 12.0% [11.9%], HR/PA 2.34% [2.40%], reached on BIP 28.6% [28.0%], GB hit .263 [.251] (MLB .242). First to third on a single 30.9% → 28.7% over both sets (MLB 31.7%), put out on it 4.6% → 3.4% (MLB 1.1%). Both versions have PR #761. No rules warnings. See §3.
 
 **2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.88 [3.81 → 3.97], K 19.8% [19.2%], BB 11.8% [11.8%], HR/PA 2.35% [2.47%], reached on BIP 28.6% [28.4%], GB hit .262 [.256] (MLB .242). Double plays 10.0% → 10.8% of opportunities (MLB 9.8%). No rules warnings. See §3.
@@ -341,6 +343,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (the runner sees that a charging outfielder is still coming in, #130, #129, PR #777)
+
+A runner and the third-base coach expect an outfielder who runs in to throw from where he will have pulled up to, and count what the run adds to a throw on a loose ball too. `first_to_third_z` 0.5 → −0.25. The batter needs 0.25 s to see that the ball is down before he follows a runner past second ([note](calibration/2026-12-24-charging-throw-read.md)). Before: PR #766 (`d2c8d119`). 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.92 → 3.84 | 3.92 → 3.90 |
+| K% | 19.7 → 19.7 | 19.3 → 19.2 |
+| BB% | 12.0 → 11.9 | 11.9 → 11.9 |
+| HR/PA % | 2.34 → 2.32 | 2.40 → 2.37 |
+| Reached on BIP % | 28.6 → 28.6 | 28.0 → 28.0 |
+| GB hit rate | .263 → .262 | .251 → .253 |
+| GB fielder's choice | .032 → .031 | .034 → .034 |
+| LD hit rate | .625 → .628 | .624 → .623 |
+| FB hit rate | .077 → .079 | .072 → .070 |
+| PU hit rate | .001 → .001 | .003 → .003 |
+| GB with 2+ outs | .057 → .058 | .063 → .063 |
+| PA/team-game | 38.2 → 38.1 | 38.2 → 38.3 |
+| Pitches/game | 283 → 282 | 281 → 282 |
+| SB / CS | 362 / 105 → 360 / 103 | 355 / 74 → 356 / 76 |
+
+Runners, both sets together (600 games, `extra_base_rates`): first to third on a single 28.7% → 28.2%, put out on it 68 → 64; second to home on a single 59.2% → 56.2%; first to home on a double 42.9% → 43.1%. **Open:** with none or one out, runners from second now go home on a single too seldom (48.6% → 44.3%), and only 1 of about 290 sends is put out (MLB 2.4%): the late read hid that they are too careful.
 
 ### 2026-12-24 (the runner sees the ball beside the fielder, and the runner ahead stopping, #128, PR #766)
 
