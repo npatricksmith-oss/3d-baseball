@@ -32,7 +32,7 @@ import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSli
 import { pickupSteps } from './field-steps.js'
 import { delivery, holdSet, setBody } from './delivery.js'
 import { setupStart } from './swing.js'
-import { fieldingEvents, missedDives } from './events.js'
+import { fieldingEvents, missedDives, poppedCatches } from './events.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
@@ -365,6 +365,12 @@ function afterMiss(event, events) {
   return { next, start: Math.max(event.at + 0.1, end - 0.55), end }
 }
 
+// The ball is off his glove at once. His hands go with it to the second catch.
+function afterPop(event, events) {
+  const next = event?.popped && events.find((e) => e.actor === event.actor && e.at > event.at)
+  return next ? { next, start: event.at + 0.02, end: Math.min(event.at + 0.4, next.at - 0.03) } : null
+}
+
 // A man who steps off the bag after a force keeps his feet there while he is
 // near it. If the recording then has him carry the ball in, he walks with it.
 const walkOffs = new WeakMap()
@@ -434,7 +440,11 @@ export function handOver(from, to, k, way) {
     leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
     // The hips can leave the trailing foot behind, but never by more than a straight leg.
     withinReach(leg.hip, leg.ankle, leg.length, 1, 1)
-    if (a.print && b.print) leg.print = a.print.clone().lerp(b.print, step)
+    // The print goes up with the shoe. One left on the dirt would slide.
+    if (a.print && b.print) {
+      leg.print = a.print.clone().lerp(b.print, step)
+      leg.print.z += 0.13 * lift
+    }
     leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
     return leg
   })
@@ -491,7 +501,8 @@ function keepSight(play, actor, contact, events) {
 
 export function playerPose(play, actor, t, contact, events, base) {
   // A missed dive joins the player's own catches in the order they happen.
-  const missed = missedDives(play).filter((e) => e.actor === actor)
+  // So does the first touch of a fly that popped off his glove.
+  const missed = [...missedDives(play), ...poppedCatches(play)].filter((e) => e.actor === actor)
   if (missed.length && Array.isArray(events))
     events = [...events, ...missed].sort((a, b) => a.at - b.at)
   // A pickoff starts with the ball already in the pitcher's hands.
@@ -501,7 +512,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     : eventFor(actor, events, t)
   relayPlan(actor, events)
   if (actor.fielding && (actor.id & 127) > 2) keepSight(play, actor, contact, events)
-  const change = (missed.length ? afterMiss(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
+  const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
   const to = playPose(play, actor, t, contact, change.next, base)
   if (t >= change.end) return to
@@ -978,7 +989,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // loading leg so that the hand can pass in front of the face.
     const offset = releasePoint.clone().sub(poseAt(actor.track, event.throwAt).position)
     const extent = offset.dot(forward(outgoing))
-    if (flip) setBack = clamp(0.39 - extent, 0, 0.33)
+    // A feed swings forward from an elbow at the ribs, never from one held above the hand.
+    if (flip) setBack = clamp(0.52 - extent, 0, 0.52)
     else {
       // Account for the height of the arm slot and the size of this
       // player before choosing a plant. The elbow should still have

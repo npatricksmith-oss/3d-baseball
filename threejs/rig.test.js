@@ -1,5 +1,5 @@
 import { firstWith, matching, overruns, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
-import { exportReplay, savedPlays, wholeGame, reel } from './pool-games.js'
+import { exportReplay, pickedOff, savedPlays, wholeGame, reel } from './pool-games.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -547,19 +547,17 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
 
 // Check the skinned fingers against the flat top of first, not just the
 // hand target. A wrist can be over the bag while the fingers miss it.
-// Scan whole games, retaining every contested dive back to first, until
-// they hold a dive that beat the tag and one that did not. The recorded
-// times decide who won, including on older throws. Games 5 and 21 come
-// first only because they had both when this was written.
+// Scan whole games until one holds a contested dive that beat the tag, and keep
+// every contested dive on the way. The recorded times decide who won. A dive
+// that did not beat it is too rare to wait for, so a saved one joins them.
 const beatTag = (p) => p.dive.touch <= p.catches[0].tags[0].at
 const liveDives = []
-for (const seed of new Set([5, 21, ...Array.from({ length: 80 }, (_, i) => i + 1)])) {
-  if (liveDives.some(beatTag) && !liveDives.every(beatTag)) break
+for (let seed = 1; seed <= 80 && !liveDives.some(beatTag); seed++) {
   liveDives.push(...wholeGame(seed).plays
     .filter((p) => p.dive && p.dive.runner === p.pitch.before.bases[0] &&
       p.catches?.some((c) => c.tags?.some((tag) => tag.runner === p.dive.runner))))
 }
-const dives = [...liveDives, ...savedPlays.pickoffs]
+const dives = [...liveDives, ...savedPlays.pickoffs, ...pickedOff]
 
 function pickoffAtFirst(play) {
   const { events } = review(play)
@@ -635,8 +633,8 @@ test('safe dives retain contact with first from the recorded touch through stand
 })
 
 test('an earlier tag stops the dive short of first', () => {
-  const outs = liveDives.filter((p) => p.catches[0].tags[0].at < p.dive.touch)
-  assert.ok(outs.length > 0, 'no live tag before the touch')
+  const outs = dives.filter((p) => !beatTag(p))
+  assert.ok(outs.length > 0, 'no tag before the touch')
   for (const play of outs) {
     const { sample, tag, dive, checkSupport } = pickoffAtFirst(play)
     assert.equal(tag, dive.end)
