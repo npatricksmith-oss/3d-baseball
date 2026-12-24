@@ -29,12 +29,14 @@ fn an_outfielder_lobs_it_in_unless_a_runner_could_go_on() {
     assert_eq!(lob(0.3 * BASE_L, 7.0), throwing::LOB_EFFORT);
     // Rounding first at speed he could go for second: harder, the farther he has got, until no
     // throw keeps him from it and third is the base to hold.
-    let rounding: Vec<f64> = (0..=4)
-        .map(|k| lob(BASE_L + 2.0 * k as f64, 7.5))
-        .collect();
+    let rounding: Vec<f64> = (0..=4).map(|k| lob(BASE_L + 2.0 * k as f64, 7.5)).collect();
     assert!(rounding.windows(2).all(|w| w[1] >= w[0]), "{rounding:?}");
     assert!(rounding[4] > throwing::LOB_EFFORT, "{rounding:?}");
-    assert!(rounding.iter().all(|e| (throwing::LOB_EFFORT..=1.0).contains(e)));
+    assert!(
+        rounding
+            .iter()
+            .all(|e| (throwing::LOB_EFFORT..=1.0).contains(e))
+    );
 }
 
 #[test]

@@ -9,7 +9,10 @@
 use bb_math::units::mps_to_mph;
 
 fn main() {
-    let a: Vec<u64> = std::env::args().skip(1).filter_map(|s| s.parse().ok()).collect();
+    let a: Vec<u64> = std::env::args()
+        .skip(1)
+        .filter_map(|s| s.parse().ok())
+        .collect();
     let games = a.first().copied().unwrap_or(100);
     let first = a.get(1).copied().unwrap_or(0);
     let threads = a.get(2).copied().unwrap_or(4).max(1);
@@ -35,21 +38,40 @@ fn main() {
 fn game(seed: u64, rows: &mut Vec<String>) {
     let mut g = bb_game::game::Game::new(seed, true);
     while let Some(step) = g.step_pitch() {
-        let Some((_, la, _)) = step.record.batted else { continue };
+        let Some((_, la, _)) = step.record.batted else {
+            continue;
+        };
         let la = la.to_degrees();
-        let on: String = step.viz.delivery.runners.iter().map(|r| if r.is_some() { '1' } else { '0' }).collect();
-        let result = step.scorer_ruling.as_ref().map_or("none".to_string(), |r| format!("{:?}", r.outcome));
+        let on: String = step
+            .viz
+            .delivery
+            .runners
+            .iter()
+            .map(|r| if r.is_some() { '1' } else { '0' })
+            .collect();
+        let result = step
+            .scorer_ruling
+            .as_ref()
+            .map_or("none".to_string(), |r| format!("{:?}", r.outcome));
         let viz = &step.viz;
         for (k, &(t, id)) in viz.released.iter().enumerate() {
             let next = viz.secured.iter().find(|s| s.0 > t);
             let end = next.map_or(f64::INFINITY, |s| s.0);
             let i = viz.batted.partition_point(|p| p[0] < t - 1e-9);
-            let Some(p) = viz.batted.get(i..i + 3).filter(|p| p[2][0] < end) else { continue };
-            let v = |a: [f64; 4], b: [f64; 4]| ((b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2) + (b[3] - a[3]).powi(2)).sqrt() / (b[0] - a[0]);
+            let Some(p) = viz.batted.get(i..i + 3).filter(|p| p[2][0] < end) else {
+                continue;
+            };
+            let v = |a: [f64; 4], b: [f64; 4]| {
+                ((b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2) + (b[3] - a[3]).powi(2)).sqrt()
+                    / (b[0] - a[0])
+            };
             // Each segment's mean speed is its speed halfway along; carried back to the release.
             let (v1, v2) = (v(p[0], p[1]), v(p[1], p[2]));
             let release = v1 + (v1 - v2) * (p[1][0] - p[0][0]) / (p[2][0] - p[0][0]);
-            let j = viz.batted.partition_point(|p| p[0] < end - 1e-9).min(viz.batted.len() - 1);
+            let j = viz
+                .batted
+                .partition_point(|p| p[0] < end - 1e-9)
+                .min(viz.batted.len() - 1);
             let length = (viz.batted[j][1] - p[0][1]).hypot(viz.batted[j][2] - p[0][2]);
             let out = step.calls.iter().find(|c| (c.t_out - end).abs() < 0.3);
             let (base, margin) = out.map_or((0, 0.0), |c| (c.base, c.margin_s));
