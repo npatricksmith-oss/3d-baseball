@@ -1290,7 +1290,7 @@ test('moving cameras pull back to the batter as an outfielder throws the ball in
       const place = (t) => poseAt(hitter.recorded ?? hitter.track, t).position
       const inside = inFrame(view, play, park, timing, events, 16 / 9)
       const lens = (t) => framing(play, t, shotAt(view, t, timing, events, play), 16 / 9, events, { base: park.base, park }).fov
-      if (view === 'broadcast' && lens(pickup.at) < 20) close++
+      if (lens(pickup.at) <= HIGH_FOV.contact) close++
       throws++
       for (let t = pickup.throwAt + 0.5; t < next.at; t += 0.1) {
         if (shotAt(view, t, timing, events, play).mode === 'broadcast-base') break
@@ -1301,7 +1301,8 @@ test('moving cameras pull back to the batter as an outfielder throws the ball in
       }
     }
     assert.ok(throws > 10 && frames > 50, `need throws from the outfield with the bases empty (${throws}, ${frames} frames)`)
-    if (view === 'broadcast') assert.ok(close > throws / 2, `the lens must still close in on the pickup (${close}/${throws})`)
+    // It opens for the throw, not before the outfielder has the ball.
+    if (view === 'broadcast') assert.ok(close / throws > 0.9, `the lens is close at the pickup on ${close} of ${throws}`)
     assert.ok(batter / frames > 0.95, `${view} shows the batter ${batter}/${frames}`)
     assert.ok(ball / frames > 0.98, `${view} holds the ball ${ball}/${frames}`)
     seen[view] = `${throws} throws, batter ${batter}/${frames}, ball ${ball}/${frames}`
