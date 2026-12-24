@@ -140,6 +140,10 @@ function derivatives(p, arm, side, stature) {
   }
 }
 
+// Half the width and half the depth of the shirt at his waist, with room for
+// the arm itself, in metres.
+const WAIST = [0.22, 0.18]
+
 function obstacles(fit, at, p, d, row) {
   const { elbow, wrist, cap } = p
   const { head, out, ribs, neck, keep } = row
@@ -180,6 +184,22 @@ function obstacles(fit, at, p, d, row) {
   outside(neck, elbow, wrist, 0.176, d.joint)
   outside(ribs, elbow, wrist, 0.191, d.joint)
   outside(ribs, cap, elbow, 0.153, d.cap, d.joint)
+  // Below the ribs his elbow and forearm go round the front of his shirt.
+  const { pelvis, spine, front } = row
+  for (const share of [0, 0.4]) {
+    const from = elbow.clone().lerp(wrist, share).sub(pelvis)
+    const height = from.dot(spine) / row.trunk
+    const [x, y] = [from.dot(out) / WAIST[0], from.dot(front) / WAIST[1]]
+    const r = Math.hypot(x, y)
+    if (height < 0 || height > 0.75 || r >= 1) continue
+    const away = out.clone().multiplyScalar(x / WAIST[0]).addScaledVector(front, y / WAIST[1]).normalize()
+      .addScaledVector(front, 0.8).addScaledVector(out, 0.5).normalize()
+    // How far along that way the edge of the shirt is.
+    const [dx, dy] = [away.dot(out) / WAIST[0], away.dot(front) / WAIST[1]]
+    const [a, b, c] = [dx * dx + dy * dy, x * dx + y * dy, r * r - 1]
+    fit.plane(at, d.joint.map((v, i) => i === 0 ? v.clone().lerp(d.hand, share) : v.clone().multiplyScalar(1 - share)),
+      away, (Math.sqrt(b * b - a * c) - b) / a, w(0.017))
+  }
 }
 
 // Relative tolerances for pose, speed and acceleration. Positions
@@ -230,6 +250,10 @@ function plan(keys, i, stature) {
       neck: s.neck,
       out: across(s.chest).multiplyScalar(side),
       ribs: s.neck.clone().lerp(s.pelvis, 0.39),
+      pelvis: s.pelvis,
+      spine: s.neck.clone().sub(s.pelvis).normalize(),
+      trunk: s.neck.distanceTo(s.pelvis),
+      front: forward(s.chest),
     }
   })
   const fit = corrections(keys.length, 6)

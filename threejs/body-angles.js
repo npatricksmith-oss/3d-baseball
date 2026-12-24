@@ -87,8 +87,11 @@ export function bodyAngles(pose, actor) {
     // Straight out to the side is 0, straight ahead 90, and more is across
     // the chest. Behind the back is less than zero.
     a['arm across'] = Math.atan2(upper.dot(ahead), upper.dot(out)) * degrees
-    // Turn the hanging arm to where it is by the shortest way. A forearm that
-    // then points ahead is 0. Rolled out (a cocked throw) is more than zero.
+    // How far the upper arm is rolled about its own length. With the elbow bent
+    // and the hanging arm at his side, a forearm that points ahead is 0. Raise
+    // that arm to the side, then sweep it level round to the front, and it is
+    // still 0 with the forearm across his chest. Rolled out (a cocked throw) is
+    // more than zero, rolled in (a hand behind the back) is less.
     const down = up.clone().negate()
     const axis = cross(down, upper)
     const by = Math.atan2(axis.length(), down.dot(upper))
@@ -96,7 +99,8 @@ export function bodyAngles(pose, actor) {
     axis.normalize()
     const zero = ahead.clone().applyAxisAngle(axis, by)
     const rolled = out.clone().applyAxisAngle(axis, by)
-    a['shoulder roll'] = Math.atan2(fore.dot(rolled), fore.dot(zero)) * degrees
+    a['shoulder roll'] = wrap(Math.atan2(fore.dot(rolled), fore.dot(zero))
+      + (a['arm across'] / degrees) * (1 - Math.cos(by)))
     // The forearm's own frame: toward the wrist, back toward the shoulder, and
     // the elbow's hinge (arms.js). The palm turns about the first.
     const back = upper.clone().addScaledVector(fore, -upper.dot(fore)).negate().normalize()

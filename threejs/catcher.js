@@ -43,8 +43,13 @@ export const CATCHER = Object.freeze({
   palmUpMiss: 0.1,
   frameRoll: 0.17,
   frameHinge: 0.38,
-  // The most the wrist cocks sideways, as a sine: 37 degrees.
-  wristSide: 0.6,
+  // How far the fingers lie across his body for the lowest ball, in radians.
+  // His elbow comes up as they do: thumb under with the elbow down would turn
+  // the forearm farther than it goes.
+  across: 1,
+  elbowUp: 1,
+  // The most the wrist cocks sideways, as a sine: 27 degrees.
+  wristSide: 0.45,
   // The mitt finishes its small move, then holds dead still.
   frameTime: 0.08,
   stick: 0.33,
@@ -484,6 +489,13 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   // over, and turns it back as he brings the ball in.
   const over = read.palmUp ? ease(t, 0.05, read.at - 0.04) * (1 - gather) : 0
 
+  // High in the zone the fingers point up. Lower, they lie across his body
+  // with the thumb under the ball. Only a ball near the dirt that nobody could
+  // call a strike makes him turn it over, by way of thumb up.
+  const height = read.point && t > 0 && !read.palmUp ? lerp(target.z, read.point.z, sees) : target.z
+  const work = read.point ? ease(caught, -0.05, read.frameTime) : 0
+  const hinge = CATCHER.frameHinge * (read.lift ?? 0) * sees * (1 - work)
+  const fingers = lerp(-0.5, -0.16 - CATCHER.across * (1 - ease(height, 0.27, 0.93)), show) - hinge
   // Keep the bare arm inside its reach. The mitt always meets the ball.
   const roll = 0.03 * blocks
   function armAt(side, hand) {
@@ -499,6 +511,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const elbowFor = (hand, behind, block = blocks) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
+      if (glove) pole.z = lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1))
       // Palm up, the elbow comes in behind the mitt.
       if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over)
       if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)
@@ -519,13 +532,6 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   mine[gloveIndex] = armAt(out, mitt)
   mine[1 - gloveIndex] = armAt(throwing, fist)
 
-  // High in the zone the fingers point up. Lower, they lie across his body
-  // with the thumb under the ball. Only a ball near the dirt that nobody could
-  // call a strike makes him turn it over, by way of thumb up.
-  const height = read.point && t > 0 && !read.palmUp ? lerp(target.z, read.point.z, sees) : target.z
-  const work = read.point ? ease(caught, -0.05, read.frameTime) : 0
-  const hinge = CATCHER.frameHinge * (read.lift ?? 0) * sees * (1 - work)
-  const fingers = lerp(-0.5, -0.16 - 1.3 * (1 - ease(height, 0.27, 0.93)), show) - hinge
   // The pocket turns in from the corner, or up from the knees, as he catches.
   const corner = read.corner ?? 0
   const yaw = CATCHER.frameRoll * corner * (work - 0.4 * sees)
