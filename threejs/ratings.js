@@ -92,7 +92,7 @@ function node(tag, text = '', className = '') {
 
 function manCard({ job, player, only }) {
   const section = node('section')
-  const facts = [player.position, '#' + player.number, bodyLine(player), player.age && 'age ' + player.age]
+  const facts = [player.position, '#' + player.number, bodyLine(player), player.age && 'age ' + player.age, player.country]
   section.append(node('small', job), node('h3', player.name), node('small', facts.filter(Boolean).join(' · ')))
   if (player.pitches?.length && (!only || only.includes('pitching')))
     section.append(node('small', player.pitches.map((code) => PITCHES[code] ?? code).join(', ')))

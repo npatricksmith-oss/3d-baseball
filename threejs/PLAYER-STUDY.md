@@ -109,7 +109,7 @@ belt and chest turn fastest and when the hand moves fastest.
 
 ## Player builds
 
-League players can share one of eight faces without sharing height or
+Players can share one of nine painted faces without sharing height or
 shoulder width. Every player in an exhibition, a scheduled league game or a
 practice game is drawn at his own height and weight. The exporters share one
 rule (`physique` in `sim/crates/bb_game/examples/three_replay/body.rs`), so a
@@ -188,6 +188,28 @@ the player rises over both feet with his knees tracking over his shoes.
 The ball should travel back toward his chest with the closed glove.
 A man who is still running to the bag as the ball comes keeps running until
 each foot can reach its place.
+
+## Player looks
+
+The recordings carry the code of each player's country (`country` on an actor).
+`looks.js` draws his skin tone, painted face, hair colour, jaw and small changes
+to his features from that country and his ID. He looks the same in every game
+and in the dugout. His name plays no part, and men from one country differ
+from one another as people there do.
+
+- **Skin tone** follows the measured mean and spread for the Dominican
+  Republic, Venezuela, Mexico, Panama and Colombia: whole populations in the 2010
+  AmericasBarometer, rated on an 11-step palette
+  ([Telles and Flores 2013, Table 1](https://perla.soc.ucsb.edu/sites/default/files/docs/2013_Not%20Just%20Color-Whiteness,%20Nation%20and%20Status%20in%20Latin%20America.pdf)).
+- **The United States** follows the 2023 count of major leaguers: 6.2% Black
+  and 40.5% players of color in all
+  ([CBS Sports on the TIDES report card](https://cbssports.com/mlb/news/mlb-has-record-low-percentage-of-black-players-on-opening-day-rosters-for-second-consecutive-year)).
+  About 72% of players that year were born there ([MLB](https://mlb.com/press-release/press-release-opening-day-rosters-feature-269-internationally-born-players)).
+- **Estimates:** the tones for all other countries and groups, hair colours,
+  facial hair, and the shades that stand for the 11 steps.
+
+Ballplayers from a country may differ from its whole population. Players in
+older recordings, and umpires, keep the eight looks in `profiles.js`.
 
 ## Other movement references
 

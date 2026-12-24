@@ -10,12 +10,12 @@ The fictional players share one adapted MakeHuman character. The source data bel
 | `athlete.glb` body | [hm08 base](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/3dobjs/base.obj), [shape targets](https://github.com/makehumancommunity/mpfb2/tree/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/targets). Blended adult male, athletic build, proportion, facial and blink shapes, with a viewer-specific beard contour. Split at the uniform and glove boundaries, repacked UVs, triangulated and converted to metres. | MakeHuman Community | CC0 |
 | `athlete.glb` skeleton | [Game engine rig](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/rigs/standard/rig.game_engine.json) and [skin weights](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/rigs/standard/weights.game_engine.json). Evaluated 53 joints on the shaped body. Kept up to four weights per vertex and normalized them to bytes. | MakeHuman Community | CC0 |
 | `athlete.glb` accessories, `eyes.webp`, `brows.webp`, `hair.webp` | [System pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) entries `eyes/low-poly`, `eyes/materials/brown`, `eyebrows/eyebrow001` and `hair/short04`. Fitted to the head and resized maps to 256 or 384 pixels. Converted the eyebrow strands to a tintable mask. | MakeHuman Team | CC0 |
-| `skin0.webp` through `skin7.webp` | [System pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) diffuse maps in `skins/`, listed below. Packed the head, neck, arms and hands into 1024×1024 WebP maps. Added original facial hair, eye black and shading for the brim, sockets, jaw and collar. | MakeHuman Team | CC0 |
+| `skin0.webp` through `skin8.webp` | [System pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) diffuse maps in `skins/`, listed below. Packed the head, neck, arms and hands into 1024×1024 WebP maps. Added original facial hair, eye black and shading for the brim, sockets, jaw and collar. Number 8 is number 4 without the moustache. | MakeHuman Team | CC0 |
 
 | Skin numbers | Original material |
 | --- | --- |
 | 0 | `middleage_african_male` |
-| 1, 4 | `young_asian_male` |
+| 1, 4, 8 | `young_asian_male` |
 | 2, 5 | `young_african_male` |
 | 3 | `young_caucasian_male` |
 | 6, 7 | `middleage_caucasian_male` |
