@@ -530,9 +530,19 @@ async function start(initial = null) {
   function nextLivePitch() {
     const game = live
     if (game.busy || fetching === game) return
-    const again = game.takenBack
     fetching = game
-    game.next().then(async (next) => {
+    let again
+    const ask = async () => {
+      if (game.unsure) {
+        await game.settle()
+        // The order did not count: the newest pitch stands and can be shown.
+        if (!game.takenBack) return null
+      }
+      again = game.takenBack
+      return game.next()
+    }
+    ask().then(async (next) => {
+      if (!next) return
       // The play is checked like any recording before it is shown.
       const check = await validateReplay({ ...data, plays: [next] })
       if (live !== game) return
@@ -592,7 +602,7 @@ async function start(initial = null) {
     card.hide()
     cardDone = -1
     // A pitch that was taken back is never shown.
-    const end = live?.takenBack && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
+    const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
     t = Math.max(startTime, Math.min(end, at))
     elapsed = t
     run(false)
@@ -645,7 +655,7 @@ async function start(initial = null) {
     // A change of sides shows its banner instead and never stops the replay.
     if (card.visible) {
       if (card.tick(dt, running)) endCard()
-    } else if (running && live?.takenBack) {
+    } else if (running && (live?.takenBack || live?.unsure)) {
       nextLivePitch()
     } else if (running) {
       elapsed += (dt * rate) / 1000
