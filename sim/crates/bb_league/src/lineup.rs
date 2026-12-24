@@ -543,7 +543,7 @@ impl Lineup {
         let slot = |id: PlayerId| order.iter().position(|x| *x == id).map_or(0, |i| i as u8 + 1);
         let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
         let spec = |id: PlayerId, position: u8| player_spec(&people[&id], position, slot(id), num(id));
-        TeamSpec { name: name.to_string(), fielders: core::array::from_fn(|i| if i == 0 { spec(starter, 1) } else { spec(self.field[i - 1], i as u8 + 1) }), dh: Some(spec(self.dh, 10)), bench: Vec::new(), bullpen: Vec::new() }
+        TeamSpec { name: name.to_string(), fielders: core::array::from_fn(|i| if i == 0 { spec(starter, 1) } else { spec(self.field[i - 1], i as u8 + 1) }), dh: Some(spec(self.dh, 10)), bench: Vec::new(), bullpen: Vec::new(), manager: None }
     }
 }
 

@@ -54,6 +54,7 @@ use crate::signing::{SignError, Signing};
 use crate::stream::Seeds;
 use crate::teams::Team;
 use bb_game::spec::PenRole;
+use bb_game::style::Style;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -1273,7 +1274,18 @@ impl Save {
         let fog_number = |key: &str| conn.query_row("SELECT value FROM league_config WHERE key = ?1", params![key], |r| r.get::<_, i64>(0)).ok().map(|bits| f64::from_bits(bits as u64));
         let fog = crate::scout::FogConfig::from_numbers(config("fog")? != 0, &fog_number);
         let mut offices = BTreeMap::new();
+        // Older saves have no managers stored either: they are drawn from the league's seed.
+        let mut managers = crate::gm::managers(seeds.stream(), n as u16);
         for club in 0..n as TeamId {
+            let sql = "SELECT value FROM league_config WHERE key = ?1";
+            let chosen: Option<u8> = conn
+                .query_row(sql, [format!("manager_{club}")], |r| r.get(0))
+                .optional()?;
+            if let Some(style) = chosen {
+                managers[club as usize] = *Style::ALL
+                    .get(usize::from(style))
+                    .ok_or_else(|| SaveError::Damaged(format!("manager {style}")))?;
+            }
             let key = format!("office_{club}");
             let flags: Option<u32> = conn.query_row("SELECT value FROM league_config WHERE key = ?1", [&key], |r| r.get(0)).optional()?;
             if let Some(flags) = flags {
@@ -1309,6 +1321,7 @@ impl Save {
             trades: read_trades(&conn, season)?,
             day_trades: Vec::new(),
             gms,
+            managers,
             farm,
             return_day,
             pool_since,
@@ -1579,6 +1592,46 @@ impl Save {
         Ok(())
     }
 
+    /// Give one club a manager of another style and commit it.
+    pub fn set_manager(
+        &mut self,
+        l: &mut League,
+        club: TeamId,
+        style: Style,
+    ) -> Result<(), SaveError> {
+        let Some(&old) = l.managers.get(club as usize) else {
+            return Err(SaveError::Damaged("Invalid club".into()));
+        };
+        if style == old {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        // The style that played the last day stays, to build that day's game again
+        // ([`Save::restore_played`]). A second change on the same day keeps the first.
+        let day = format!("{} {} ", l.season, l.day);
+        tx.execute(
+            "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+             WHERE substr(value, 1, length(?3)) <> ?3",
+            params![
+                format!("played_by_{club}"),
+                format!("{day}{}", old as u8),
+                day
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO league_config VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("manager_{club}"), style as u8],
+        )?;
+        seal(&tx, l.season)?;
+        tx.commit()?;
+        l.managers[club as usize] = style;
+        Ok(())
+    }
+
     /// Keep one club's own choices of the coming winter ([`WinterPlan`]), if the rules allow
     /// all of them and none of the earlier ones changed. Returns the choices that the rules do
     /// not allow; with any of those nothing is written.
@@ -1791,10 +1844,26 @@ impl Save {
         Ok(())
     }
 
-    /// Put back, in `l` only, the orders and active rosters that played the last day, for the
-    /// clubs that have changed them since. [`League::replay_today`] then builds the same game.
+    /// Put back, in `l` only, the orders, active rosters and managers that played the last day,
+    /// for the clubs that have changed them since. [`League::replay_today`] then builds the same
+    /// game.
     pub fn restore_played(&self, l: &mut League) -> Result<(), SaveError> {
         for c in 0..l.clubs.len() {
+            let by: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT value FROM meta WHERE key = ?1",
+                    [format!("played_by_{c}")],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let style = by.as_deref().and_then(|by| {
+                let style = by.strip_prefix(&format!("{} {} ", l.season, l.day))?;
+                Style::ALL.get(style.parse::<usize>().ok()?)
+            });
+            if let Some(style) = style {
+                l.managers[c] = *style;
+            }
             let kept: Option<Vec<u8>> = self
                 .conn
                 .query_row(
@@ -3551,6 +3620,41 @@ mod tests {
                 .get(&1)
                 .is_none_or(|o| o.winter == WinterPlan::default())
         );
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// Each club has the manager its league drew. A new one stays with the club, and the last
+    /// day's game can still be built again with the one who managed it.
+    #[test]
+    fn a_new_manager_is_saved_and_the_last_game_keeps_the_old_one() {
+        let path = temp("manager");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let drawn = crate::gm::managers(league.seeds.stream(), 2);
+        assert_eq!(league.managers, drawn);
+        assert_ne!(
+            crate::gm::managers(1, 30),
+            crate::gm::managers(2, 30),
+            "leagues differ"
+        );
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert!(save.set_manager(&mut league, 2, Style::Balanced).is_err());
+        let [first, second] = [1, 2].map(|k| Style::ALL[(drawn[0] as usize + k) % 7]);
+        save.set_manager(&mut league, 0, first).unwrap();
+        save.set_manager(&mut league, 0, second).unwrap();
+        save.close().unwrap();
+
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(l.managers, [second, drawn[1]]);
+        assert_eq!(l.digest(), league.digest());
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        assert_eq!(played.managers, drawn);
+        // After another day the new manager is the one who managed the last game.
+        assert!(save.advance_day(&mut l, 4).unwrap());
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        assert_eq!(played.managers, l.managers);
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 

@@ -552,6 +552,12 @@ impl Game {
         if !batch.is_empty() {
             self.substitute(side, &batch).map_err(refusal)?;
         }
+        self.walk_batter(side);
+        Ok(())
+    }
+
+    /// `side` walks the batter who is up on purpose.
+    pub(crate) fn walk_batter(&mut self, side: usize) {
         let ev = bb_rules::intentional_walk(&mut self.st);
         self.pending_rules.extend(ev.iter().cloned());
         self.log.extend(ev);
@@ -570,7 +576,6 @@ impl Game {
         self.walks.push(self.play);
         self.checks = 0;
         self.expire_tactics(false);
-        Ok(())
     }
 
     pub fn steal_sign(&self, side: usize) -> StealSign {

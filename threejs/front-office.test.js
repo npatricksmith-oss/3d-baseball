@@ -38,6 +38,15 @@ test('every general manager has a style in words, a plan and his cap room', () =
   assert.deepEqual(front.capRows(4, 10000, club)[1].values, ['Season 5', '$49.5M', '$0.5M', '$50.0M'])
 })
 
+test('every manager has a style in words', () => {
+  const styles = Object.keys(front.MANAGERS)
+  const market = { clubs: styles.map((manager, id) => ({ id, manager })) }
+  const table = front.managerTable(market, new Map(styles.map((_, id) => [id, { name: 'Club ' + id }])), 1)
+  whole(table)
+  assert.ok(table.rows.every((_, i) => cell(table, i, 'What he does').length > 10))
+  assert.deepEqual(table.rows.filter((r) => r.mine).map((r) => r.values[0]), ['Club 1'])
+})
+
 test('a side of a trade holds three players at most', () => {
   assert.deepEqual(front.toggle([1, 2], 3), [1, 2, 3])
   assert.deepEqual(front.toggle([1, 2, 3], 4), [1, 2, 3])

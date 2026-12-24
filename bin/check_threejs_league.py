@@ -198,6 +198,16 @@ def front_office(page, capture, click, screenshot, before):
     click("General managers")
     expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
     screenshot("front-managers")
+    click("Managers")
+    expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
+    screenshot("front-field-managers")
+    with capture("market") as answer:  # The screen reads the clubs again after the change.
+        content.locator("[data-control=manager]").select_option(
+            "Balanced" if club["manager"] == "Old school" else "Old school")
+    changed = next(c for c in answer.value.json()["clubs"] if c["id"] == mine)["manager"]
+    assert changed != club["manager"]
+    expect(status).to_contain_text("Your club has a new manager: " + changed)
+    expect(content.locator("[data-control=manager]")).to_have_value(changed)
 
     click("Trades")
     own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])
@@ -250,7 +260,7 @@ def front_office(page, capture, click, screenshot, before):
     assert name in roster and out["id"] not in roster.values()
     expect(status).to_contain_text("Signed " + name)
     expect(content.get_by_role("button", name="Sign him")).to_have_count(0)
-    print("Read the contracts, made a trade and signed a free agent.")
+    print("Read the contracts, chose a manager, made a trade and signed a free agent.")
     return after
 
 

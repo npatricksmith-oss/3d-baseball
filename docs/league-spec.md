@@ -370,6 +370,7 @@ The starting league is the year after a history nobody watched, built with the s
    7. **Power first:** adds 15% [E] to his worth for hitters with top bat speed.
    8. **Balanced:** no lean.
    Nathan's assistant GM (the auto switches) uses Balanced unless he picks another. The all-CPU and greedy-trader tests of section 7.6 run with personalities on.
+5. **Field managers (2026-12-24, #198).** Each club also has a manager with one of seven styles (agent-models §7), drawn at league creation (stream `ManagerStyle`, every style with the same chance), shown under Front office, Managers. Nathan can give his club another one at any time (`Save::set_manager`; `league_config` key `manager_<club>`, `meta` key `played_by_<club>` keeps the one who managed the last day, so that its game can be built again). He is no part of what a general manager weighs. Farm clubs use the common calls. Managers do not move between clubs yet, and nobody is dismissed.
 
 ### 7.4 Trades in version 1 (L11)
 

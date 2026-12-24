@@ -308,6 +308,8 @@ pub struct League {
     pub money: crate::money::MoneyConfig,
     /// Each club's general manager (league-spec §7.3).
     pub gms: Vec<crate::gm::Gm>,
+    /// Each club's field manager (league-spec §7.3 item 5).
+    pub managers: Vec<bb_game::style::Style>,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
     /// part of the league's state.
     pub debuts: Vec<PlayerId>,
@@ -579,6 +581,7 @@ impl League {
             books,
             money,
             gms,
+            managers: crate::gm::managers(seeds.stream(), clubs),
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -691,7 +694,11 @@ impl League {
             if farm {
                 self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
-                self.lineups[club as usize].team_spec_full(&name, &self.people, starter, facing, &players, &load)
+                let line = &self.lineups[club as usize];
+                bb_game::spec::TeamSpec {
+                    manager: Some(self.managers[club as usize]),
+                    ..line.team_spec_full(&name, &self.people, starter, facing, &players, &load)
+                }
             }
         };
         GameSpec { teams: [side(j.away, 0), side(j.home, 1)], game_id: j.game_id }
@@ -1223,6 +1230,7 @@ impl League {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);
         }
+        self.managers.iter().for_each(|m| e.u8(*m as u8));
         self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
         for (_, x) in self.fog.numbers() {

@@ -393,6 +393,12 @@ test('home run captions reveal hitter, distance, and exit speed at the call and 
   assert.equal(caption(itp), itp.summary)
 })
 
+test('the pitch after an intentional walk tells of it', () => {
+  const next = { summary: 'Alex Smith: Ball', pitch: { call: 'Ball', batter: 'Alex Smith' } }
+  const walked = { ...next, pitch: { ...next.pitch, walked: 'Cole Johnson' } }
+  assert.equal(caption(walked), caption(next) + ' · Before this, an intentional walk to Cole Johnson')
+})
+
 test('close outs appear at the umpire call without marking routine outs', () => {
   const BASE_NAMES = ['home', '1st', '2nd', '3rd', 'home']
   let closeChecked = 0

@@ -4,6 +4,7 @@
 use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign, morning_condition};
 use bb_game::spec::PenRole;
+use bb_game::style::Style;
 use bb_game::tactics::{Batting, Infield, Outfield, Pitching, Running, Tactic};
 use bb_league::{
     attr::Attr,
@@ -1365,7 +1366,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1496,6 +1497,17 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             // Orders that are automatic already are no error.
             save.set_automatic(&mut league, club)
                 .map_err(|e| e.to_string())?;
+            (save, league)
+        }
+        ("manager", Some(name)) => {
+            let style = Style::ALL.into_iter().find(|s| s.name() == name);
+            let (mut save, mut league, club) = open_my_club(path)?;
+            save.set_manager(
+                &mut league,
+                club,
+                style.ok_or("Choose a manager from the list.")?,
+            )
+            .map_err(|e| e.to_string())?;
             (save, league)
         }
         ("office", Some(card)) => {
@@ -2123,6 +2135,16 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     let other = if side == 0 { game.home } else { game.away };
     run("club", &file, Some(&other.to_string())).unwrap();
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+
+    // A new manager starts with the next game, too.
+    let manager = || Save::open_read_only(&file).unwrap().1.managers[other as usize];
+    let old = manager();
+    let new = Style::ALL.into_iter().find(|s| *s != old).unwrap();
+    assert!(run("manager", &file, Some("Nobody")).is_err());
+    assert_eq!(manager(), old);
+    let changed = run("manager", &file, Some(new.name())).unwrap();
+    assert_eq!((manager(), &changed["myClub"]), (new, &json!(other)));
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
 }

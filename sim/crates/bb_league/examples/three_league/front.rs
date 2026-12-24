@@ -69,6 +69,7 @@ pub fn market(league: &League, club: TeamId) -> Value {
             row["id"] = json!(team.id);
             row["style"] = json!(gm.personality.name());
             row["mode"] = json!(gm.mode.name());
+            row["manager"] = json!(league.managers[team.id as usize].name());
             row
         })
         .collect();

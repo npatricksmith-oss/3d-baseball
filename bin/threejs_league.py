@@ -343,6 +343,9 @@ def is_choice(choice):
 FRONT = {"market": (None, None), "winter": (None, None), "deal": ("deal", is_deal),
          "shop": ("player", lambda player: player_ids([player], 1)),
          "signing": ("players", lambda players: player_ids(players, 2)), "check": ("choice", is_choice)}
+# The styles a club's manager can have.
+MANAGERS = ("Balanced", "Quick hook", "Trusts his starters", "Uses his bench", "Bold on the bases",
+            "By the numbers", "Old school")
 # What the front office saves. Each has the same card as the question that looks at it first.
 DEEDS = {"trade": "deal", "contract": "signing", "choose": "check"}
 
@@ -387,7 +390,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office",
+            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager",
             "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS,
             *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
@@ -467,6 +470,10 @@ def request(saves, root, env, data, jobs):
             elif action in DEEDS:
                 card, = front_card(data, DEEDS[action]).values()
                 args.append(json.dumps(card, separators=(",", ":")))
+            elif action == "manager":
+                if data.get("style") not in MANAGERS:
+                    raise LeagueError("Choose a manager from the list.")
+                args.append(data["style"])
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":
