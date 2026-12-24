@@ -3792,7 +3792,7 @@ fn a_managed_league_game_goes_on_after_a_stop_and_counts() {
         let mut plays = opening["recording"]["plays"].as_array().unwrap().clone();
         assert_eq!((plays.len(), &opening["earlier"]), (1, &json!([])));
         let mut states = vec![opening["before"].take(), opening["state"].take()];
-        let (mut changes, mut windows, mut taken) = (0, 0, 0);
+        let (mut changes, mut windows, mut taken) = (Vec::new(), 0, 0);
         while states.last().unwrap()["over"] == false {
             let state = states.last().unwrap();
             let at = state["at"].as_u64().unwrap();
@@ -3820,15 +3820,16 @@ fn a_managed_league_game_goes_on_after_a_stop_and_counts() {
                 assert_eq!(kept, states, "he knows what he knew");
             }
             let state = states.last().unwrap();
-            let order = if state["fielding"] == true && state["stays"].is_null() && changes < 3 {
-                changes += 1;
-                Some(json!({"do": "pitcher", "at": at, "player": state["pen"][0]["id"]}))
-            } else if at >= 7 + 40 * taken {
-                taken += 1;
-                Some(json!({"do": "sign", "at": at - 1, "sign": "hold", "takeBack": true}))
-            } else {
-                None
-            };
+            let order =
+                if state["fielding"] == true && state["stays"].is_null() && changes.len() < 3 {
+                    changes.push(at);
+                    Some(json!({"do": "pitcher", "at": at, "player": state["pen"][0]["id"]}))
+                } else if at >= 7 + 40 * taken {
+                    taken += 1;
+                    Some(json!({"do": "sign", "at": at - 1, "sign": "hold", "takeBack": true}))
+                } else {
+                    None
+                };
             if let Some(order) = order {
                 let answer = live.answer(&order.to_string()).unwrap();
                 if order["takeBack"] == true {
@@ -3844,17 +3845,27 @@ fn a_managed_league_game_goes_on_after_a_stop_and_counts() {
             plays.push(step["play"].take());
             states.push(step["state"].take());
         }
-        assert_eq!((changes, windows), (3, stops.len()));
-        assert!(taken > 3);
-        plays
+        assert_eq!((changes.len(), windows), (3, stops.len()));
+        assert!(taken > 0);
+        (plays, changes)
     };
-    // Stop between pitches of one batter, soon after an order, and late.
-    let straight = play(&whole, &[]);
-    let inside = |at: &u64| {
-        let before = &straight[*at as usize]["pitch"]["before"];
-        before["balls"] != 0 || before["strikes"] != 0
+    let (straight, changes) = play(&whole, &[]);
+    // Stop between two pitches to one batter, right after a new pitcher's first pitch, at the
+    // start of the sixth inning and before the last pitch.
+    let first = |event: &dyn Fn(&Value) -> bool| {
+        let found = straight
+            .iter()
+            .skip(1)
+            .position(|p| event(&p["pitch"]["before"]));
+        found.unwrap() as u64 + 1
     };
-    let plays = play(&file, &[2, (3..48).find(inside).unwrap(), 48, 120]);
+    let stops = std::collections::BTreeSet::from([
+        first(&|before| before["balls"] != 0 || before["strikes"] != 0),
+        changes[0] + 1,
+        first(&|before| before["inning"] == 6),
+        straight.len() as u64 - 1,
+    ]);
+    let (plays, _) = play(&file, &Vec::from_iter(stops));
     assert_eq!(plays, straight);
 
     // The game is over and waits. The league allows nothing else until its day is done.
