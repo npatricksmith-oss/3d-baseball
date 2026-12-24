@@ -15,14 +15,44 @@ impl Sim<'_> {
             || r.round_bag.is_some()
             || r.direction < 0.0
             || !(-w..-w + 0.3).contains(&u)
-            || !matches!(self.ball, Ball::Free { .. })
         {
             return false;
+        }
+        if !matches!(self.ball, Ball::Free { .. }) {
+            return self.play_at_third_or_home(k);
         }
         // The look his next decision will use: this choice takes no draw of its own.
         let pred = self.runner_predict(k, 2 * (r.decisions + 1) + 1);
         self.believed_field_intercept(&pred)
             .is_none_or(|(_, p)| m::hypot(p.x, p.y) > INFIELD_BREAK_R)
+    }
+
+    /// Whether the batter-runner, coming to first, sees the play go to a runner at third or home
+    /// (a throw he reads as going there, a throw taken there, or a rundown between the two), and
+    /// believes, with his caution, that the ball cannot come back to first before him. He then
+    /// has nothing to run through the bag for, and rounds it (agent-models §6.2, the turn; #134).
+    pub(super) fn play_at_third_or_home(&self, k: usize) -> bool {
+        let r = &self.r[k];
+        if r.start != 0 || r.goal != 1 {
+            return false;
+        }
+        let sub = 2 * (r.decisions + 1) + 1;
+        let there = match &self.ball {
+            Ball::Free { .. } => false,
+            Ball::Thrown { .. } => self.thrown_read(k, sub).dest >= 3,
+            Ball::Held { by } => {
+                let f = &self.f[*by];
+                self.r.iter().any(|o| o.rundown == Some(3))
+                    || f.catch_received_throw
+                        && (3..=4).any(|b| (f.pos - base_pos(b)).norm() <= RECEIVE_REACH)
+            }
+        };
+        if !there {
+            return false;
+        }
+        let at = self.t + runner_time_from(BASE_L - r.s, r.direction * r.v, r.vmax, r.tau);
+        let adv = &self.inp.advance;
+        (self.ball_time_to(k, 1, sub, at) - at) / adv.sigma_race_s - adv.caution_z >= 0.0
     }
 
     /// Whether the batter-runner, on his path round first, comes through it at the path's

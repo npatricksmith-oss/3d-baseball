@@ -147,22 +147,24 @@ impl Sim<'_> {
 
     /// Past first on his run through the bag, the batter looks for a ball that has got loose:
     /// `RUNNER_CONTACT_REACT_S` after it did (`schedule_loose_look`), and again as he pulls up,
-    /// where coaching has him look over his right shoulder for an overthrow. He goes for second
+    /// where coaching has him look over his right shoulder for an overthrow. He looks too when he
+    /// sees a rundown begin ahead of him (§6.4). He goes for second
     /// from where he is, at the speed he has, by the rule of every other base (§6.3).
     pub(super) fn overrun_look(&mut self, k: usize) {
-        if !self.r[k]
+        let loose = self.r[k]
             .loose_look_at
             .is_some_and(|at| self.t + 1e-9 >= at)
-            || self.r[k].over_m <= 0.0
-        {
+            && matches!(self.ball, Ball::Free { .. });
+        let rundown = self.new_rundown_ahead(k);
+        if !(loose || rundown) || self.r[k].over_m <= 0.0 {
             return;
         }
         // A runner ahead still holding second leaves him nothing to decide: he keeps watching.
-        if !matches!(self.ball, Ball::Free { .. })
-            || self.awaiting_call(k)
-            || self.base_uncleared_ahead(k, 2)
-        {
+        if self.awaiting_call(k) || self.base_uncleared_ahead(k, 2) {
             return;
+        }
+        if rundown {
+            self.see_rundown_ahead(k);
         }
         let from = self.runner_pos(&self.r[k]);
         let line = base_pos(1) * (1.0 / base_pos(1).norm());
