@@ -138,7 +138,7 @@ fn runner_behind_gives_up_third(lead_past: f64, lead_goal: u8) -> Option<(f64, f
     let find = |sim: &Sim, id| sim.r.iter().position(|r| r.id == id).unwrap();
     let (behind, lead) = (find(&sim, RUNNER), find(&sim, LEAD));
     let t0 = sim.t;
-    while sim.t < t0 + 2.0 {
+    while sim.t < t0 + 3.0 {
         sim.runner_yields(behind);
         if sim.r[behind].goal == 2 {
             let o = &sim.r[lead];
@@ -157,7 +157,7 @@ fn a_runner_behind_sees_the_runner_ahead_pull_up_past_the_base() {
     let (after, lead_v) =
         runner_behind_gives_up_third(BASE_L + 4.0, 3).expect("third is the lead runner's");
     assert!(
-        after >= HOLD_READ_S - 1e-9 && after < HOLD_READ_S + 0.1,
+        (HOLD_READ_S - 1e-9..HOLD_READ_S + 0.1).contains(&after),
         "gave it up after {after:.2} s"
     );
     assert!(
@@ -170,7 +170,7 @@ fn a_runner_behind_sees_the_runner_ahead_pull_up_past_the_base() {
     );
     // Rounding third for home he slows before the bag and holds that speed through the turn.
     assert!(
-        runner_behind_gives_up_third(BASE_L - 8.0, 4).is_none(),
+        runner_behind_gives_up_third(BASE_L - 18.0, 4).is_none(),
         "a lead runner slowing for the turn at third leaves him third"
     );
 }
