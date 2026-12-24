@@ -14,15 +14,15 @@ Share of the two outs taken at second instead of first, with two out and a runne
 
 | Fielder | Before | Now | MLB 2024 |
 |---|---|---|---|
-| Pitcher | 0% | 0% | 2% (4 of 238) |
-| First baseman | 0% | 11% | 1% (4 of 377) |
-| Second baseman | 14% | 11% | 15% (128 of 838) |
-| Third baseman | 0% | 33% | 36% (240 of 665) |
-| Shortstop | 18% | 65% | 57% (460 of 810) |
+| Pitcher | 0% | 0% | 1% (1 of 194) |
+| First baseman | 0% | 11% | 1% (3 of 323) |
+| Second baseman | 14% | 11% | 15% (109 of 704) |
+| Third baseman | 0% | 33% | 36% (205 of 565) |
+| Shortstop | 18% | 65% | 57% (392 of 689) |
 
 With about 120 plays, a share here is good to about ±4 points.
 
-**MLB data.** Statcast search, 2024 regular season, ground balls with two out, runner on first only, first out at first or second by the play's description. Counted on 2026-12-07 and checked by a reviewer then; not counted again for this change. Script: `analysis/statcast/two_out_choice_mlb.py`.
+**MLB data.** Statcast search, 2024 regular season, ground balls with two out, runner on first only, first out at first or second by the play's description. Counted again on 2026-12-24: the count of 2026-12-07 also held plays with a runner on third. Without them the shares stay the same to within 1.2 points. Script: `analysis/statcast/two_out_choice_mlb.py`.
 
 **Cause.** With two out either out ends the inning. When he has time in hand at both, their chances are both close to 1. The tie went to the out with more time in hand, which is nearly always the batter at first.
 
@@ -66,7 +66,7 @@ Main `5e0fbdda` against this change, 300 games a set: runs 3.23 → 3.25 [3.26 �
 
 ## 5. Open
 
-- The first baseman takes second too often (7 of 66; MLB 4 of 377).
+- The first baseman takes second too often (7 of 66; MLB 3 of 323).
 - With runners on first and second, or the bases loaded, the choice was not fitted and not measured again.
 - More runners are out at third than in MLB (3.4% against 1.1%).
 - Runners score from second on a single, and from first on a double, less often than in MLB. This change does not touch that.

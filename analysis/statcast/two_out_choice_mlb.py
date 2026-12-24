@@ -5,7 +5,7 @@ for f in sorted(glob.glob(sys.argv[1]+'/gb-*.csv')):
     rows+=list(csv.DictReader(open(f,encoding='utf-8-sig')))
 out=[]
 for r in rows:
-    if not r['on_1b'] or r['on_2b'] or r['hit_location'] not in ('1','3','4','5','6'): continue
+    if not r['on_1b'] or r['on_2b'] or r['on_3b'] or r['hit_location'] not in ('1','3','4','5','6'): continue
     d=r['des']
     if 'out at 2nd' in d: k=2
     elif re.search(r'grounds out|out at 1st',d): k=1

@@ -9,7 +9,7 @@ import collections
 import json
 import sys
 
-MLB = {1: (234, 4), 3: (373, 4), 4: (710, 128), 5: (425, 240), 6: (350, 460)}  # to first, to second
+MLB = {1: (193, 1), 3: (320, 3), 4: (595, 109), 5: (360, 205), 6: (297, 392)}  # to first, to second
 RACE_MIN_P = 0.3
 
 
