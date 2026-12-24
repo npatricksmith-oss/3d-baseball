@@ -5,7 +5,7 @@ import { Color, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
 import { fieldKit } from './distance.js'
-import { physique, profile } from './profiles.js'
+import { BUILD, STATURE, physique, profile } from './profiles.js'
 import { playerRig } from './rig.js'
 import { sideChangePose } from './side-change.js'
 import { kits, undershirtColor } from './uniform.js'
@@ -322,7 +322,7 @@ test('league players keep their individual frames when they change roles or team
   }
   const actor = { id: 5, playerId: 0, fielding: true }
   const tall = profile({ ...actor, physique: { stature: 2, build: NaN } })
-  assert.equal(tall.stature, 1.06)
+  assert.equal(tall.stature, STATURE[1])
   assert.equal(tall.build, profile(actor).build)
-  assert.equal(profile({ ...actor, physique: { build: 0 } }).build, 0.92)
+  assert.equal(profile({ ...actor, physique: { build: 0 } }).build, BUILD[0])
 })

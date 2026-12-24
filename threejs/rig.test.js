@@ -11,7 +11,7 @@ import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
-import { profile } from './profiles.js'
+import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
@@ -737,12 +737,15 @@ test('the mitt meets every exhibition build at the tag, on either hand', () => {
     for (const throws of [-1, 1]) {
       // Exercise the original eight joint frames with both guard
       // choices even though league IDs now span a continuous range.
-      for (let playerId = 0; playerId < 24; playerId++) {
-        if (playerId % 3 === 2) continue
+      // Then the smallest and largest men the game can send.
+      const cases = Array.from({ length: 24 }, (_, id) => [id, profile({ id: id % 8 })])
+        .filter(([id]) => id % 3 !== 2)
+      for (const build of BUILD) for (const stature of STATURE)
+        cases.push([3, { build, stature }], [4, { build, stature }])
+      for (const [playerId, { build: width, stature: height }] of cases) {
         const play = structuredClone(recorded)
         play.actors.find((a) => a.id === first).throwingSide = throws
         const actor = play.actors.find((a) => a.id === play.dive.runner)
-        const { build: width, stature: height } = profile({ id: playerId % 8 })
         actor.playerId = playerId
         actor.physique = { build: width, stature: height }
         const { contact, tag, runner, gloveArm } = tagContact(play)
@@ -756,7 +759,7 @@ test('the mitt meets every exhibition build at the tag, on either hand', () => {
       }
     }
   }
-  assert.equal(builds.size, 16, 'not every build with and without a guard')
+  assert.equal(builds.size, 24, 'not every build with and without a guard')
   assert.equal(hands.size, 2, 'the mitt was only ever on one hand')
 })
 
