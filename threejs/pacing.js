@@ -1,6 +1,7 @@
 // Which pitches to show, and how far a skip goes (PLAN §10.2). Every choice shows the same game:
 // the pitches that nobody watches are played by the same simulator and stay in the pitch list.
 import { homeChance, inningText } from './highlights.js'
+import { isPitchingChange } from './pitching-change.js'
 
 // What a plate appearance can bring, with its share of all of them (about MLB 2024) and the state
 // after it. `on` holds the runner on each base, so 1 stands for the batter.
@@ -50,8 +51,9 @@ function happens({ call, hitBatter, before, after, lineScore }) {
 export const worthWatching = ({ pitch }) => happens(pitch) || bigMoment(pitch.before)
 
 // The next play to show after play i, or undefined if none is recorded yet. `every` shows them all.
+// The last pitch before a new pitcher is always one of them, because he comes in right after it.
 export function nextShown(plays, i, every) {
-  const next = plays.findIndex((p, j) => j > i && (every || worthWatching(p)))
+  const next = plays.findIndex((p, j) => j > i && (every || worthWatching(p) || isPitchingChange(p, plays[j + 1])))
   return next < 0 ? undefined : next
 }
 

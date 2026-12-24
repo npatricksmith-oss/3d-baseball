@@ -1094,6 +1094,8 @@ pub struct RunnerStartParams {
     /// Each base's runner's first step if he goes with this pitch, s from the release (index 0
     /// unused); `None`: from the pitch's draws (`steal_starts`).
     pub steal_go: Option<[f64; 4]>,
+    /// Where the fielders were told to stand (`crate::tactics`).
+    pub field: crate::tactics::FieldCall,
 }
 
 /// Fallback for a live-ball fixture without a Game or battery ratings.
@@ -14186,7 +14188,13 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
     let on_first = st.bases[0].is_some();
     let plays_for_first =
         on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
-    let mut home = home_positions_for(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs);
+    let mut home = crate::play::positions_called(
+        inp.bats,
+        plays_for_first,
+        st.bases[1].is_some(),
+        st.outs,
+        inp.runner_start.field,
+    );
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }
