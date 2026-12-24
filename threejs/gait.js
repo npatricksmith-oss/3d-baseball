@@ -1025,9 +1025,13 @@ export function gait(
       // of the supporting ankle. Split the correction between the feet.
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
-      // Side by side in a fast shuffle, the shoes need more room.
-      const beside = lerp(0.18, 0.22, print.lead * other.lead)
-      offset = Math.max(offset, 0.5 * (beside - gap.dot(out)) * close * parallel)
+      // In a fast shuffle the hips can carry a shoe past the planted one.
+      // It never crosses: it lands beside it, however far that is.
+      const shuffling = print.lead * other.lead
+      offset = Math.max(
+        offset,
+        0.5 * (lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
+      )
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
