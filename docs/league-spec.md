@@ -636,7 +636,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). A pitcher's share is real since 2026-12-24 (#188): his starts and relief appearances at the two levels. Before that every rostered pitcher grew with a full share. A free agent's share is 0.
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). A pitcher's share is real since 2026-12-24 (#188): his starts and relief appearances at the two levels. Before that every rostered pitcher grew with a full share. With bullpen pitchers at a share of only 0.5 the 50-offseason test still shows no trend: mean fastball 42.1 to 42.4 m/s from year 5 to year 50 (42.2 to 42.4 with every pitcher at 1). A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.

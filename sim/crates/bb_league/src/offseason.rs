@@ -934,10 +934,14 @@ mod tests {
     use super::*;
     use crate::bootstrap::{BootConfig, startup};
 
+    /// A bullpen pitcher's share in the test below: a low bound, less than relievers get in
+    /// played seasons (examples/long_test prints theirs), so the league is level with room.
+    const BULLPEN_SHARE: f64 = 0.5;
+
     /// League-spec §5.5 and the B3 test, on the players alone: 50 offseasons of a full-size
     /// league with no games (the draft in a fixed order). Playing time is what the lineups
     /// give: a hitter in his club's lineup or its farm club's lineup has a share of 1,
-    /// another hitter 0, a pitcher the interim 1. The league stays level: about 150 players leave and enter each year,
+    /// another hitter 0, a pitcher in a rotation 1 and one in a bullpen [`BULLPEN_SHARE`]. The league stays level: about 150 players leave and enter each year,
     /// every club stays whole, and the mean fastball, bat speed, sprint speed and age do not
     /// drift.
     #[test]
@@ -988,12 +992,21 @@ mod tests {
                 (lineups, active, farm)
             };
             let regulars: std::collections::BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.order).collect();
+            let rotations: BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.rotation.iter().copied()).collect();
             let pitchers: std::collections::BTreeSet<PlayerId> = people.values().filter(|p| p.player.role.is_pitcher()).map(|p| p.player.id).collect();
             for (f, a) in farm.iter().zip(&active) {
                 assert_eq!(a.len(), crate::lineup::ACTIVE);
                 assert!(f.order.iter().chain(&f.rotation).all(|id| !a.contains(id)), "a farm player is on the active roster");
             }
-            let share = |id: PlayerId| if pitchers.contains(&id) || regulars.contains(&id) { 1.0 } else { 0.0 };
+            let share = |id: PlayerId| {
+                if regulars.contains(&id) || rotations.contains(&id) {
+                    1.0
+                } else if pitchers.contains(&id) {
+                    BULLPEN_SHARE
+                } else {
+                    0.0
+                }
+            };
             if exposure.is_empty() {
                 exposure = crate::scout::startup_exposure(&people, &active, season);
             }
