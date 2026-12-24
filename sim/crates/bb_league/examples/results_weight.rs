@@ -18,7 +18,7 @@ use bb_league::scout::PUBLIC;
 use bb_league::season::League;
 use bb_league::statbook::{Book, EvidenceConfig, Level};
 use bb_league::stream::Seeds;
-use bb_league::value::ValueModel;
+use bb_league::value::{StatRow, ValueModel};
 use bb_stats::rates;
 use std::io::Write;
 
@@ -48,8 +48,19 @@ fn effects(l: &League) {
     let teams = l.teams.len() as u16;
     let plain = Market::new(&lens, teams, &ValueModel::first(), &money);
     for sd in [0.0, 3.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0] {
-        let rows = evidence.iter().map(|r| (r.player, r.stat_row())).collect();
-        let model = ValueModel::first().with_evidence(rows, sd * sd, cfg.cap);
+        let rows = evidence
+            .iter()
+            .map(|r| {
+                (
+                    r.player,
+                    StatRow {
+                        model_var: sd * sd,
+                        ..r.stat_row()
+                    },
+                )
+            })
+            .collect();
+        let model = ValueModel::first().with_evidence(rows, cfg.cap);
         let market = Market::new(&lens, teams, &model, &money);
         for (name, least) in [
             ("hitters", 400.0),
