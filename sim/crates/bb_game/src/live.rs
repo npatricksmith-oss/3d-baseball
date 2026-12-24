@@ -404,7 +404,10 @@ fn runner_fielder_run(run_s: f64, v0: Option<f64>, misread: f64) -> (f64, f64) {
     let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
     let route_m = RUNNER_FIELDER_ROUTE_MPS * run_s.max(0.0);
     let misread_m = RUNNER_RANGE_MISREAD * typical.max(0.0);
-    (typical + misread * misread_m, m::sqrt(speed_m * speed_m + route_m * route_m + misread_m * misread_m))
+    (
+        typical + misread * misread_m,
+        m::sqrt(speed_m * speed_m + route_m * route_m + misread_m * misread_m),
+    )
 }
 
 /// [`RUNNER_CURVE_FIRST_M`] or [`RUNNER_CURVE_SEEN_M`] at `flight` seconds, linear between knots.
@@ -5961,7 +5964,8 @@ impl<'a> Sim<'a> {
 
     #[cfg(test)]
     fn runner_catch_probability(&self, pred: &BallPath) -> f64 {
-        self.runner_catch_read(pred, false, 0.0).map_or(0.0, |read| read.score)
+        self.runner_catch_read(pred, false, 0.0)
+            .map_or(0.0, |read| read.score)
     }
 
     /// The best catch chance over a projection's first flight, and where on the ground it
@@ -5980,7 +5984,12 @@ impl<'a> Sim<'a> {
     /// and the chances of the height and wall margins sets the score; the wall margin (how far inside the glove's
     /// reach over the wall the point is) is in the glove and curve spread, so a point he
     /// projects a little into the seats is not out of the question (agent-models §6.3).
-    fn runner_catch_read(&self, pred: &BallPath, seen_axis: bool, misread: f64) -> Option<CatchRead> {
+    fn runner_catch_read(
+        &self,
+        pred: &BallPath,
+        seen_axis: bool,
+        misread: f64,
+    ) -> Option<CatchRead> {
         let ground = pred.first_bounce().map_or(f64::INFINITY, |(t, ..)| t);
         let wall = pred.walls.first().map_or(f64::INFINITY, |(t, ..)| *t);
         let touch = ground.min(wall).min(pred.t_end());
@@ -6028,7 +6037,17 @@ impl<'a> Sim<'a> {
                 let u = if d > 1e-9 { to * (1.0 / d) } else { line };
                 let toward = curve_in(u, grow);
                 let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
-                horizontal = horizontal.max(runner_reach_chance(typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + run_spread * run_spread + toward * toward), side, b.z <= DIVE_MAX_Z));
+                horizontal = horizontal.max(runner_reach_chance(
+                    typical,
+                    d,
+                    m::sqrt(
+                        RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M
+                            + run_spread * run_spread
+                            + toward * toward,
+                    ),
+                    side,
+                    b.z <= DIVE_MAX_Z,
+                ));
                 if horizontal >= cap {
                     break;
                 }
@@ -19034,7 +19053,18 @@ mod tests {
                     continue;
                 }
                 let t = tr.first().t + RUNNER_CONTACT_REACT_S;
-                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_CONTACT_REACT_S, contact_since: Some(RUNNER_CONTACT_REACT_S), rolling: false, seen: None, axis: None, err: [0.0; 4], range_err: 0.0 };
+                let look = ContactLook {
+                    motion: path.at(t),
+                    from: base_pos(2),
+                    t,
+                    view: RUNNER_CONTACT_REACT_S,
+                    contact_since: Some(RUNNER_CONTACT_REACT_S),
+                    rolling: false,
+                    seen: None,
+                    axis: None,
+                    err: [0.0; 4],
+                    range_err: 0.0,
+                };
                 let read = look.project(&field, [0.0; 4]);
                 match read.first_bounce() {
                     Some((_, rx, ry)) => miss.push(m::hypot(rx, ry) - truth),
@@ -22122,12 +22152,19 @@ mod tests {
             // Statcast's fielders have no misjudgment of themselves in them: only the fit's own
             // spreads (`runner_fielder_fit.py`), so his is taken out.
             let misread_m = RUNNER_RANGE_MISREAD * typical;
-            let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + spread * spread - misread_m * misread_m);
+            let sigma = m::sqrt(
+                RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + spread * spread
+                    - misread_m * misread_m,
+            );
             // Bisect for the even chance.
             let (mut lo, mut hi) = (0.0, 60.0);
             for _ in 0..60 {
                 let mid = 0.5 * (lo + hi);
-                if runner_reach_chance(typical, mid, sigma, 0.0, true) >= 0.5 { lo = mid } else { hi = mid }
+                if runner_reach_chance(typical, mid, sigma, 0.0, true) >= 0.5 {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
             }
             let model_ft = lo / FT;
             assert!((model_ft - mlb_ft).abs() <= 1.5, "{opportunity} s: model {model_ft:.1} ft, MLB {mlb_ft} ft");
@@ -22141,7 +22178,15 @@ mod tests {
     #[test]
     fn a_runner_misjudges_a_fielders_long_run_but_not_a_fielder_under_the_ball() {
         let fx = fixture(&[(7, 1)]);
-        let inp = input(&fx, vec![RunnerIn { id: 7, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: 7,
+                base: 1,
+                speed: 8.2,
+                tau_s: RUNNER_TAU,
+            }],
+        );
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = inp.t_contact + 1.0;
@@ -22166,13 +22211,22 @@ mod tests {
             Sim::catch_score(&sim.runner_catch_paths(ContactLook { range_err, ..look }))
         };
         // The distance at which a runner with no misjudgment is in two minds.
-        let off = (0..400).map(|i| f64::from(i) * 0.1).find(|&off| read(&mut sim, off, 0.0) <= 0.5).expect("a fly out of his range");
+        let off = (0..400)
+            .map(|i| f64::from(i) * 0.1)
+            .find(|&off| read(&mut sim, off, 0.0) <= 0.5)
+            .expect("a fly out of his range");
         assert!(off > 5.0, "no long run: {off:.1} m");
         let (low, high) = (read(&mut sim, off, -2.0), read(&mut sim, off, 2.0));
-        assert!(low < 0.4 && high > 0.6, "at {off:.1} m: {low:.2} and {high:.2}");
+        assert!(
+            low < 0.4 && high > 0.6,
+            "at {off:.1} m: {low:.2} and {high:.2}"
+        );
         let under = [-2.0, 0.0, 2.0].map(|e| read(&mut sim, 0.0, e));
         assert!(under.iter().all(|&p| p >= 0.6), "under it: {under:.2?}");
-        assert!(under[2] - under[0] < 0.5 * (high - low), "under it {under:.2?}, at {off:.1} m {low:.2} to {high:.2}");
+        assert!(
+            under[2] - under[0] < 0.5 * (high - low),
+            "under it {under:.2?}, at {off:.1} m {low:.2} to {high:.2}"
+        );
     }
 
     // His misjudgment lasts the play (`RUNNER_RANGE_MISREAD`): each new look at the same ball has
@@ -22180,7 +22234,23 @@ mod tests {
     #[test]
     fn a_runners_misjudgment_of_the_fielders_lasts_the_play() {
         let fx = fixture(&[(7, 1), (8, 2)]);
-        let inp = input(&fx, vec![RunnerIn { id: 7, base: 1, speed: 8.2, tau_s: RUNNER_TAU }, RunnerIn { id: 8, base: 2, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: 7,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: RUNNER_TAU,
+                },
+                RunnerIn {
+                    id: 8,
+                    base: 2,
+                    speed: 8.2,
+                    tau_s: RUNNER_TAU,
+                },
+            ],
+        );
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         let mut errs = Vec::new();
@@ -22242,7 +22312,19 @@ mod tests {
             }
             (sim.f[who].pos, sim.f[who].vel) = place(t - inp.t_contact, t_land - inp.t_contact, land);
             let since = t - inp.t_contact;
-            let look = ContactLook { motion: sim.ball_at(t), from: sim.runner_pos(&sim.r[0]), t, view: since, contact_since: Some(since), rolling: false, seen: None, axis: None, err: [0.0; 4], range_err: 0.0 }.with_seen(seen);
+            let look = ContactLook {
+                motion: sim.ball_at(t),
+                from: sim.runner_pos(&sim.r[0]),
+                t,
+                view: since,
+                contact_since: Some(since),
+                rolling: false,
+                seen: None,
+                axis: None,
+                err: [0.0; 4],
+                range_err: 0.0,
+            }
+            .with_seen(seen);
             out.push((since, Sim::catch_score(&sim.runner_catch_paths(look))));
             seen = look.kept();
             t += RUNNER_FLY_LOOK_S;
@@ -22400,7 +22482,18 @@ mod tests {
             let mut seen = None;
             let mut t = t1;
             while t < t_land - 0.3 {
-                let mut look = ContactLook { motion: path.at(t), from, t, view: t, contact_since: Some(t), rolling: false, seen: None, axis: None, err: [0.0; 4], range_err: 0.0 };
+                let mut look = ContactLook {
+                    motion: path.at(t),
+                    from,
+                    t,
+                    view: t,
+                    contact_since: Some(t),
+                    rolling: false,
+                    seen: None,
+                    axis: None,
+                    err: [0.0; 4],
+                    range_err: 0.0,
+                };
                 let (los, sp, sv) = look.scales(look.motion);
                 look.motion = noisy_ball_motion(look.motion, los, sp, sv, [g.n(), g.n(), g.n(), g.n()]);
                 let look = look.with_seen(seen);
@@ -22661,7 +22754,15 @@ mod tests {
             let t_down = path.first_bounce().map(|b| b.0).into_iter().chain(path.walls.first().map(|w| w.0)).fold(path.t_end(), f64::min);
             assert!(!reads_down_fair(&path), "{dir_deg}°: the true path comes down fair");
             for seed in 0..40 {
-                let mut inp = input(&fx, vec![RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
+                let mut inp = input(
+                    &fx,
+                    vec![RunnerIn {
+                        id: R,
+                        base: 1,
+                        speed: 8.2,
+                        tau_s: RUNNER_TAU,
+                    }],
+                );
                 inp.ball = ball;
                 inp.seed = seed;
                 let mut st = fx.st.clone();
@@ -22683,7 +22784,13 @@ mod tests {
                     sim.t += DT;
                     farthest = farthest.max(sim.r[0].s);
                 }
-                assert!(sim.r[0].hold_s.is_some() && farthest <= hold + 0.5, "{dir_deg}°, seed {seed}: hold {:?}, {:.1} m off first at most (hold {:.1})", sim.r[0].hold_s, farthest - BASE_L, hold - BASE_L);
+                assert!(
+                    sim.r[0].hold_s.is_some() && farthest <= hold + 0.5,
+                    "{dir_deg}°, seed {seed}: hold {:?}, {:.1} m off first at most (hold {:.1})",
+                    sim.r[0].hold_s,
+                    farthest - BASE_L,
+                    hold - BASE_L
+                );
             }
         }
     }
