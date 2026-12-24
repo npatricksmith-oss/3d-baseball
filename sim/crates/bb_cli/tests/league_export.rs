@@ -32,36 +32,51 @@ fn a_league_is_exported_and_goes_back_to_a_point() {
         assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
     };
 
-    let file = ["--file", "league.bbl"];
-    let export = |more: &[&str]| [&["export"], &file[..], more].concat();
-    let games = said(&dir, &export(&["--table", "games"]));
-    let made = said(&dir, &export(&["--table", "games", "--out", "games.csv"]));
+    fn with<'a>(command: &'a str, more: &[&'a str]) -> Vec<&'a str> {
+        [&[command, "--file", "league.bbl"], more].concat()
+    }
+    let games = said(&dir, &with("export", &["--table", "games"]));
+    let made = said(
+        &dir,
+        &with("export", &["--table", "games", "--out", "games.csv"]),
+    );
     assert!(made.contains(&format!("{} rows", games.lines().count() - 1)));
-    assert_eq!(std::fs::read_to_string(dir.join("games.csv")).unwrap(), games);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("games.csv")).unwrap(),
+        games
+    );
     // A file that is there is never written over.
-    refused(&export(&["--table", "players", "--out", "games.csv"]));
-    refused(&export(&["--table", "games", "--season", "2"]));
+    refused(&with(
+        "export",
+        &["--table", "players", "--out", "games.csv"],
+    ));
+    refused(&with("export", &["--table", "games", "--season", "2"]));
     for table in ["batting", "pitching", "transactions", "players"] {
-        let text = said(&dir, &export(&["--table", table, "--season", "1"]));
+        let text = said(&dir, &with("export", &["--table", table, "--season", "1"]));
         assert!(text.starts_with("season,"), "{table}");
     }
 
     // The log of the first game of the table is a whole one.
     let id = games.lines().nth(1).unwrap().split(',').nth(1).unwrap();
-    let log = |id| [&["export-log"], &file[..], &["--game-id", id]].concat();
+    let log = |id| with("export-log", &["--game-id", id]);
     said(&dir, &log(id));
     let bytes_out = std::fs::read(dir.join(format!("game-{id}.bbev"))).unwrap();
     bb_stats::box_score(&bytes_out).unwrap();
     refused(&log("1"));
 
-    let restore = |more: &[&str]| [&["restore"], &file[..], more].concat();
-    assert!(said(&dir, &restore(&[])).starts_with("no restore points"));
+    assert!(said(&dir, &with("restore", &[])).starts_with("no restore points"));
     std::fs::write(points.join("season-1-start.bbl"), &bytes).unwrap();
-    assert!(said(&dir, &restore(&[])).starts_with("season-1-start "));
-    let back = restore(&["--point", "season-1-start", "--to", "back.bbl"]);
+    assert!(said(&dir, &with("restore", &[])).starts_with("season-1-start "));
+    let back = with(
+        "restore",
+        &["--point", "season-1-start", "--to", "back.bbl"],
+    );
     assert!(said(&dir, &back).starts_with("made back.bbl: season 1"));
     refused(&back);
-    refused(&restore(&["--point", "season-1-end", "--to", "other.bbl"]));
+    refused(&with(
+        "restore",
+        &["--point", "season-1-end", "--to", "other.bbl"],
+    ));
     assert!(!dir.join("other.bbl").exists());
     assert!(said(&dir, &["verify", "--file", "back.bbl"]).contains("the save is good"));
     // Nothing here changed the league.

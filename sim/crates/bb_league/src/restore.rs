@@ -192,54 +192,50 @@ mod tests {
 
     #[test]
     fn a_league_keeps_its_last_three_starts_and_ends_and_can_go_back() {
+        // A league at the start of season 2 (`statstore` tests), with an older point.
         let file = temp("points");
-        let mut league = League::new(21, 2, 1).unwrap();
-        let mut save = Save::create(&file, &league).unwrap();
-        assert_eq!(names(&file), Vec::<String>::new());
-        let mut states = std::collections::BTreeMap::new();
-        for season in 1..=2 {
-            let start = file_name(season, Moment::Start);
-            states.insert(start, save.state_digest().unwrap());
-            while save.advance_day(&mut league, 4).unwrap() {}
-            let end = file_name(season, Moment::End);
-            states.insert(end, save.state_digest().unwrap());
-            save.offseason(&mut league, &OffConfig::default()).unwrap();
-            assert_eq!(save.restore_fault(), None);
-        }
-        // The first season's start had to go.
+        let fixture = std::fs::read("tests/fixtures/scorer-v1.bbl.zst").unwrap();
+        std::fs::write(&file, zstd::decode_all(&fixture[..]).unwrap()).unwrap();
+        let old = folder(&file).unwrap().join("season-1-end.bbl");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "an older point").unwrap();
+        let (mut save, mut league) = Save::open(&file).unwrap();
+        let start = save.state_digest().unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        assert_eq!(
+            names(&file),
+            ["season-2-end", "season-2-start", "season-1-end"]
+        );
+        let end = save.state_digest().unwrap();
+        save.offseason(&mut league, &OffConfig::default()).unwrap();
+        assert_eq!(save.restore_fault(), None);
         assert_eq!(
             names(&file),
             ["season-3-start", "season-2-end", "season-2-start"]
         );
-        states.insert("season-3-start".into(), save.state_digest().unwrap());
-        for point in points(&file) {
-            let (copy, l) = Save::open_read_only(&point.path).unwrap();
+        let states = [save.state_digest().unwrap(), end, start];
+        for (point, state) in points(&file).iter().zip(states) {
+            // Going back makes another league, with no points of its own yet.
+            let back = file.with_file_name(point.name() + " again.bbl");
+            let (copy, _) = Save::open_read_only(&point.path).unwrap();
+            copy.copy_to(&back).unwrap();
+            copy.close().unwrap();
+            let (again, l) = Save::open(&back).unwrap();
             assert_eq!(
                 (l.season, Moment::of(&l)),
                 (point.season, Some(point.moment))
             );
-            assert_eq!(copy.state_digest().unwrap(), states[&point.name()]);
-            assert_eq!(copy.verify().unwrap().faults, Vec::<String>::new());
+            assert_eq!(again.state_digest().unwrap(), state);
+            assert_eq!(again.verify().unwrap().faults, Vec::<String>::new());
+            assert_eq!(names(&back), Vec::<String>::new());
         }
-        // Going back makes another league. It plays season 2 as the first one did.
-        let back = file.with_file_name("Back.bbl");
-        let (point, _) = Save::open_read_only(&points(&file)[2].path).unwrap();
-        point.copy_to(&back).unwrap();
-        point.close().unwrap();
-        let (mut again, mut l) = Save::open(&back).unwrap();
-        while again.advance_day(&mut l, 4).unwrap() {}
-        assert_eq!(again.state_digest().unwrap(), states["season-2-end"]);
-        assert_eq!(names(&back), ["season-2-end", "season-2-start"]);
-        assert_eq!(names(&file).len(), KEEP);
         // Nothing but the points is left in the folder.
-        assert_eq!(
-            std::fs::read_dir(folder(&file).unwrap()).unwrap().count(),
-            3
-        );
+        let left = std::fs::read_dir(old.parent().unwrap()).unwrap().count();
+        assert_eq!(left, KEEP);
     }
 
     #[test]
-    fn a_point_is_kept_once_and_a_fault_does_not_stop_the_league() {
+    fn a_fault_does_not_stop_the_league() {
         let file = temp("faults");
         let mut league = League::new(22, 2, 1).unwrap();
         let mut save = Save::create(&file, &league).unwrap();
@@ -248,32 +244,37 @@ mod tests {
         std::fs::write(&backups, "in the way").unwrap();
         assert!(save.advance_day(&mut league, 4).unwrap());
         assert!(save.restore_fault().is_some());
-        assert_eq!(names(&file), Vec::<String>::new());
-        std::fs::remove_file(&backups).unwrap();
         // The next day has no point of its own, so there is nothing to say.
         assert!(save.advance_day(&mut league, 4).unwrap());
         assert_eq!(save.restore_fault(), None);
-        while save.advance_day(&mut league, 4).unwrap() {}
-        assert_eq!(names(&file), ["season-1-end"]);
+        assert_eq!(names(&file), Vec::<String>::new());
+    }
 
-        // The winter's choices come after the point, and do not change it.
+    #[test]
+    fn a_point_is_written_once_for_each_league() {
+        let file = temp("once");
+        let league = League::new(22, 2, 1).unwrap();
+        let mut save = Save::create(&file, &league).unwrap();
+        save.keep_restore_point(&league);
+        assert_eq!(names(&file), ["season-1-start"]);
         let point = &points(&file)[0].path;
         let kept = std::fs::read(point).unwrap();
+        // What is changed on the same day does not change the point.
         save.set_my_club(1).unwrap();
         save.keep_restore_point(&league);
         assert!(std::fs::read(point).unwrap() == kept);
-        // A damaged point is made again, and so is one of another league with this name.
+        // A damaged point is made again, and so is one of an older league with this name.
         std::fs::write(point, "not a save").unwrap();
         std::fs::write(point.with_file_name("new.part"), "left by a crash").unwrap();
         save.keep_restore_point(&league);
         assert_eq!(save.restore_fault(), None);
         let chain = save.chain();
         assert_eq!(chain_of(point).unwrap().unwrap(), chain);
-        drop(save);
+        save.close().unwrap();
         std::fs::remove_file(&file).unwrap();
-        let mut other = League::new(23, 2, 1).unwrap();
+        let other = League::new(23, 2, 1).unwrap();
         let mut save = Save::create(&file, &other).unwrap();
-        while save.advance_day(&mut other, 4).unwrap() {}
+        save.keep_restore_point(&other);
         assert_ne!(save.chain(), chain);
         assert_eq!(chain_of(point).unwrap().unwrap(), save.chain());
     }

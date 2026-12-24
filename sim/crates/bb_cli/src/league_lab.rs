@@ -913,7 +913,9 @@ fn restore(a: RestoreArgs) -> Result<(), String> {
     let points = bb_league::restore::points(&a.file);
     let (Some(name), Some(to)) = (a.point, a.to) else {
         if points.is_empty() {
-            println!("no restore points yet: a league makes one at the start and at the end of each season");
+            println!(
+                "no restore points yet: a league makes one at the start and at the end of each season"
+            );
         }
         for p in points {
             println!("{:<16} {}", p.name(), p.path.display());
@@ -926,7 +928,12 @@ fn restore(a: RestoreArgs) -> Result<(), String> {
     save.copy_to(&to).map_err(|e| e.to_string())?;
     // Read the copy back before anyone relies on it.
     let (_, l) = Save::open(&to).map_err(|e| e.to_string())?;
-    println!("made {}: season {}, league day {}", to.display(), l.season, l.day);
+    println!(
+        "made {}: season {}, league day {}",
+        to.display(),
+        l.season,
+        l.day
+    );
     Ok(())
 }
 
@@ -965,7 +972,9 @@ fn export(a: ExportArgs) -> Result<(), String> {
 fn export_log(a: ExportLogArgs) -> Result<(), String> {
     let (save, _) = bb_league::save::Save::open_read_only(&a.file).map_err(|e| e.to_string())?;
     let season = bb_league::schedule::game_season(a.game_id);
-    let log = save.game_log(season, a.game_id).map_err(|e| e.to_string())?;
+    let log = save
+        .game_log(season, a.game_id)
+        .map_err(|e| e.to_string())?;
     let log = log.ok_or(format!("no game {} in this save", a.game_id))?;
     let name = || format!("game-{}.bbev", a.game_id).into();
     let out = a.out.unwrap_or_else(name);
