@@ -59,6 +59,7 @@
       </select>
       <button id="zone-toggle" type="button" aria-pressed="true" title="Toggle strike zone in Broadcast pitch view (Z)">Zone</button>
       <button id="stats" type="button" aria-haspopup="dialog" title="Box score and season statistics (B)" hidden>Stats</button>
+      <button id="ratings-toggle" type="button" aria-pressed="false" aria-controls="ratings" title="Show or hide the players' ratings (R)" hidden>Ratings</button>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
       <div class="hub-bar">
@@ -149,6 +150,7 @@
         </div>
       </div>
     </aside>
+    <aside id="ratings" hidden aria-label="Player ratings"></aside>
     <aside id="manager" hidden aria-label="Manager">
       <div id="manager-line"></div>
       <button type="button" id="manager-open" title="Open the Manager menu (T). It opens at any time the ball is not in play">Manager</button>

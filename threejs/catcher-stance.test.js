@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { catcherQuiet, catcherSettle, playerPose } from './defense.js'
 import { catcherStance } from './catcher.js'
 import { soleHeight } from './legs.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
 
@@ -12,8 +11,8 @@ import { setupStart } from './swing.js'
 // knees and moves his feet a little while the pitcher gets ready. Check every
 // pitch with a catcher in his crouch, in the default reel and a whole game.
 function* setups() {
-  const reel = JSON.parse(readFileSync('public/replay.json')).plays
-  for (const play of [...reel, ...wholeGame(26416).plays]) {
+  const { plays } = reel()
+  for (const play of [...plays, ...wholeGame(26416).plays]) {
     if (!play.pitch || play.pitch.call === 'Pickoff' || !play.ball?.length) continue
     const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
     if (!catcher) continue

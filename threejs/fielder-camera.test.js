@@ -5,7 +5,7 @@ import { PerspectiveCamera } from 'three'
 import { framing, resolveView, shotAt } from './camera.js'
 import { missedDives } from './events.js'
 import { START_ORBIT, orbitBy } from './fielder-camera.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerPose } from './defense.js'
@@ -14,7 +14,7 @@ import { isSideChange, sideChangePlan, sideChangeState } from './side-change.js'
 import { moverMotion } from './change-steps.js'
 
 const reels = [
-  JSON.parse(readFileSync('public/replay.json')),
+  reel(),
   ...[4, 11, 28].map((seed) => exportReplay(seed)),
   exportReplay(1, 1),
   exportReplay(6, 1),

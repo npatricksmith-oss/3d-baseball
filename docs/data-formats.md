@@ -97,6 +97,8 @@ The game seed is `derive(season_seed, game_id)` (PLAN §4.2). Because the RNG is
 
 ### 2.4 Game rosters (owner backlog A2; interim until the league generator, M7)
 
+**Since 2026-12-23** the Three.js exhibitions take their clubs from the league generator (`bb_league::exhibition`). The rosters below remain for `Game::new` and `Game::with_park`: the labs, the paused Unreal client and the viewer's test pool (`three_replay --average-players`).
+
 Every game has a **roster** for each side: who the players are. A roster is identity only. Until the league generator assigns abilities, a generated game draws one, each batter's `BatSpeed` (step 5); every other attribute stays average.
 
 **One team, nine players.** Until substitutions and the designated hitter exist, a side has exactly nine players, one per fielding position 1–9, and the pitcher bats. Each player has:

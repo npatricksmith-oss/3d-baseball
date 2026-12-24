@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Vector3 as V } from 'three'
 import { BAT_COM, batDrop, batPose, lowestBatPoint, REST_PITCH } from './bat-drop.js'
 import { review } from './review.js'
@@ -8,7 +7,7 @@ import { segmentDistance } from './arms.js'
 import { profile } from './profiles.js'
 import { carriedBat, swingBat, swingPose } from './swing.js'
 import { poseAt } from './tracks.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame, reel } from './pool-games.js'
 
 const X_AXIS = new V(1, 0, 0)
 
@@ -217,7 +216,7 @@ test('games exercised every bat-drop case across both boxes and dugouts', () => 
 })
 
 test('default reel plays drop the bat cleanly without vanishing', () => {
-  const { park, plays } = JSON.parse(readFileSync('public/replay.json', 'utf8'))
+  const { park, plays } = reel()
   let dropped = 0
   for (const play of plays) {
     const { batting } = review(play)

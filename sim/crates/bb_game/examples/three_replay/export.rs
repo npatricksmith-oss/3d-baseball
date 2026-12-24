@@ -113,9 +113,7 @@ pub fn replay(
             json!({"id": id, "fielding": id & 128 != 0, "track": track, "throwingSide": side});
         // An agent id is a slot. Read its occupant on every action so the
         // same player can bat and field, and a reliever takes over the slot.
-        if super::LEAGUE_ROSTERS
-            && let Some(p) = player
-        {
+        if let Some(p) = player {
             actor["playerId"] = json!(p.player_id);
             actor["number"] = json!(p.number);
         }
