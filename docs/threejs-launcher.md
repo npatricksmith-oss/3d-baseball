@@ -294,11 +294,23 @@ count, is not saved, and never changes the league.
 - **Fielders:** press **Fielders**, then **Change** beside a position. **Bring in** sends a bench
   player there, and the man who leaves cannot return. **Swap** lets two of your fielders change
   places. The list says how much ground each man covers and where he usually plays.
-- **At bat:** press **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
+- **At bat:** press **Bench**, then **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
   **Run 3rd** to send him in as a runner. A player who leaves cannot return.
-- **Steal sign:** **Steal** sends your runners on first and second with the next pitch. **Hold**
-  stops them until you change it. **Runners decide** is the usual state. You cannot give the steal
-  sign with a runner on third.
+- **Steal:** **Steal** sends your runners on first and second with the next pitch. **Hold**
+  stops them until you change it. With **Hit and run** they go, and the batter swings at the next
+  pitch whatever it is. With **Normal** they decide. You cannot send them with a runner on third.
+- **Tactics at bat:** tell the batter to **Take** the next pitch, to **Be patient**, or to
+  **Protect** (swing at close pitches too) until his at-bat ends. **On a hit** says how boldly your
+  runners try for an extra base, until you change it.
+- **Tactics in the field:** press **Tactics**.
+  - **Pitching:** **Throw strikes** or **Pitch around** the batter, until his at-bat ends.
+  - **Throw:** with a runner on, your pitcher throws to that base first. He has two such throws in
+    an at-bat, so a button is off when he has none left.
+  - **Infield:** **In** cuts off a run at home, but more ground balls get through. **Corners** moves
+    only the first and third basemen in. **Lines** guards against a double. **Shift** puts three men
+    on the side where the batter pulls the ball. Batters in this game pull few ground balls so far,
+    so the shift often does not help.
+  - **Outfield:** **Shallow** or **Deep**. Positions go back to normal when the half-inning ends.
 - **Automatic stops:** the game also stops by itself, before the next batter, when a half-inning
   starts, when your pitcher is tired and may leave, and when a runner is on base from the seventh
   inning on with the clubs two runs apart or closer. Clear **Stop at important moments** to turn
