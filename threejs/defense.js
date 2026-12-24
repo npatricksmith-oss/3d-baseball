@@ -496,7 +496,7 @@ const SHIFT_HZ = 60
 const PROBE = Symbol('probe')
 const braces = new WeakMap()
 function braceShift(play, actor, t, contact, event, base, stepsAt) {
-  if (!actor.fielding || !event || event.pickoff) return null
+  if (!actor.fielding || !event || event.pickoff || event.diving || event.riseAt) return null
   let kept = braces.get(event)
   if (kept?.play !== play || kept.track !== actor.track || kept.contact !== contact || kept.base !== base)
     braces.set(event, (kept = { play, track: actor.track, contact, base, at: new Map() }))
@@ -526,7 +526,7 @@ function playPose(play, actor, t, contact, event, base) {
   )
   const steps = stepsAt(t)
   const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt)
-  const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, shiftAt(t))
+  const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
   if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
   // A slide into second or third on a ball in play. A runner forced out on
   // the pivot is drawn by that slide alone.
@@ -548,7 +548,7 @@ function playPose(play, actor, t, contact, event, base) {
       event,
       () => {
         const caught = stepsAt(event.at)
-        return poseFor(play, actor, event.at, contact, event, base, caught, caught?.rhythm, shiftAt(event.at))
+        return poseFor(play, actor, event.at, contact, event, base, caught, caught?.rhythm, { now: shiftAt(event.at) })
       },
       profile(actor).stature,
     )
@@ -1151,7 +1151,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const feet = [-1, 1].map(run.foot)
   // Where his back shoe stood as he took the throw he steps through.
   const planted = split?.stepThrough && dt > 0 && dt < 0.2
-    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm)
+    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm, { now: weightShift?.caught })
       .legs[throwingSide > 0 ? 1 : 0].print
     : null
   // A stationary pivot can have the release over the bag or a full
@@ -1313,7 +1313,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     // Shorten an overextended step on a cut, preserving sole height.
     // Up on his toes for a high throw he keeps his feet where they are.
-    const spread = lerp(0.915, 1.01, ease(hip.z / style.stature, 0.9, 0.95))
+    const spread = event?.diving || event?.riseAt ? 1.01 : lerp(0.915, 1.01, ease(hip.z / style.stature, 0.9, 0.95))
     const span = ankle.clone().sub(hip).setZ(0)
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
@@ -1431,9 +1431,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Lying or sliding on the ground he has no weight on his feet.
   if (weightShift === PROBE)
     return overFeet(legs).clampLength(0, MAX_SHIFT_M).multiplyScalar((1 - (slide || 0)) * (1 - (dive?.weight ?? 0)))
-  if (weightShift?.lengthSq()) {
-    pelvis.add(weightShift)
-    neck.addScaledVector(weightShift, 0.8)
+  if (weightShift?.now?.lengthSq()) {
+    pelvis.add(weightShift.now)
+    neck.addScaledVector(weightShift.now, 0.8)
     legs = stand()
   }
   if (!actor.fielding) for (const leg of legs) leg.runner = true
