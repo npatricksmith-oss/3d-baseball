@@ -273,7 +273,8 @@ export function closeShot(view, play, info, park) {
   return angle ? { mode: 'close', index: number - 1, angle } : null
 }
 
-const FOV = { min: 20, max: 75 }
+// An upright phone is narrow: there the runner's trailing shoe needs the widest lens.
+const FOV = { min: 20, max: 90 }
 export function closeFrame({ eye, path }, t, aspect) {
   const [x, y, z, wide] = path(t)
   const half = Math.tan(wide + 0.05) / Math.min(1, aspect)

@@ -48,8 +48,9 @@ use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
+use crate::runner::{all_threads, par_map};
 use crate::schedule::{Schedule, ScheduledGame, Series, game_season, is_farm, is_playoff};
-use crate::season::{ClubRecord, DayError, GameRecord, League, Playoffs, PlayoffSeries, Stats};
+use crate::season::{ClubRecord, DayError, ExtractedGame, GameRecord, League, Playoffs, PlayoffSeries, Stats, extract_game};
 use crate::signing::{SignError, Signing};
 use crate::stream::Seeds;
 use crate::teams::Team;
@@ -1350,29 +1351,145 @@ impl Save {
             league.history.push(SeasonSummary::decode(&mut d)?);
             d.done()?;
         }
-        // Derived state: replay the books from the results and the logs (D9).
+        // Derived state for the current season (D9): check the results and load from the
+        // checksummed cache tables when every cache check passes; otherwise decompress and
+        // replay the season's logs in parallel.
+        let mut current_cache_clean = false;
+        let mut rebuilt_derived: Option<Vec<(u32, Vec<u8>)>> = None;
         {
-            // Every result of the season, with its log or without: a result with no log is
-            // reported by its id, never left out of the books without a word.
-            let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.runs_away, r.runs_home, r.innings, r.starter_away, r.starter_home, r.playoff, r.digest, r.log_bytes, l.log FROM game_result r LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
-            let rows = q.query_map(params![season], |r| {
-                Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?))
-            })?;
-            for row in rows {
-                let (mut g, digest, stored) = row?;
-                g.digest = digest32(digest)?;
-                let stored = stored.ok_or_else(|| SaveError::Damaged(format!("game {} has no log", g.game_id)))?;
-                let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;
-                if g.home as usize >= n || g.away as usize >= n || g.home == g.away {
-                    return Err(SaveError::Damaged(format!("game {} names a club that is not in the league", g.game_id)));
+            let mut results: Vec<GameRecord> = Vec::new();
+            {
+                let mut q = conn.prepare(
+                    "SELECT game_id, day, home, away, runs_away, runs_home, innings, starter_away, starter_home, playoff, digest, log_bytes \
+                     FROM game_result WHERE season = ?1 ORDER BY game_id",
+                )?;
+                let rows = q.query_map(params![season], |r| {
+                    Ok((
+                        GameRecord {
+                            weather: None,
+                            game_id: r.get(0)?,
+                            day: r.get(1)?,
+                            home: r.get(2)?,
+                            away: r.get(3)?,
+                            runs: [r.get(4)?, r.get(5)?],
+                            innings: r.get(6)?,
+                            starters: [r.get(7)?, r.get(8)?],
+                            playoff: r.get(9)?,
+                            digest: [0; 32],
+                            log_bytes: r.get(11)?,
+                        },
+                        r.get::<_, Vec<u8>>(10)?,
+                    ))
+                })?;
+                for row in rows {
+                    let (mut g, digest) = row?;
+                    g.digest = digest32(digest)?;
+                    if g.home as usize >= n || g.away as usize >= n || g.home == g.away {
+                        return Err(SaveError::Damaged(format!(
+                            "game {} names a club that is not in the league",
+                            g.game_id
+                        )));
+                    }
+                    if g.runs[0] == g.runs[1] {
+                        return Err(SaveError::Damaged(format!(
+                            "game {} has no winner",
+                            g.game_id
+                        )));
+                    }
+                    results.push(g);
                 }
-                if g.runs[0] == g.runs[1] {
-                    return Err(SaveError::Damaged(format!("game {} has no winner", g.game_id)));
+            }
+            // Every result of the season must have its log row (checked via the covering primary
+            // key index without reading the compressed blobs).
+            if let Some(missing) = conn
+                .query_row(
+                    "SELECT r.game_id FROM game_result r \
+                     LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id \
+                     WHERE r.season = ?1 AND l.game_id IS NULL ORDER BY r.game_id LIMIT 1",
+                    params![season],
+                    |r| r.get::<_, u32>(0),
+                )
+                .optional()?
+            {
+                return Err(SaveError::Damaged(format!("game {missing} has no log")));
+            }
+            if !results.is_empty() {
+                let cached = if version >= 2 {
+                    crate::statstore::load_current_checked(&conn, season, &results)?
+                } else {
+                    None
+                };
+                if let Some((books, derived)) = cached {
+                    league.apply_cached_season(
+                        books,
+                        results.into_iter().zip(derived).collect(),
+                    );
+                    current_cache_clean = true;
+                } else {
+                    // Cache miss, stale scorer, or v1 save: replay from logs in parallel chunks.
+                    const CHUNK: usize = 128;
+                    let mut q = conn.prepare(
+                        "SELECT game_id, log FROM game_log WHERE season = ?1 ORDER BY game_id",
+                    )?;
+                    let mut log_rows = q.query_map(params![season], |r| {
+                        Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?))
+                    })?;
+                    let mut derived_out = (!read_only).then(|| Vec::with_capacity(results.len()));
+                    let mut chunk: Vec<(GameRecord, Vec<u8>)> = Vec::with_capacity(CHUNK);
+                    let mut idx = 0usize;
+                    while idx < results.len() {
+                        chunk.clear();
+                        for g in &results[idx..(idx + CHUNK).min(results.len())] {
+                            let (log_id, stored) = log_rows
+                                .next()
+                                .transpose()?
+                                .filter(|(id, _)| *id == g.game_id)
+                                .ok_or_else(|| {
+                                    SaveError::Damaged(format!("game {} has no log", g.game_id))
+                                })?;
+                            let _ = log_id;
+                            chunk.push((*g, stored));
+                        }
+                        idx += chunk.len();
+                        let threads = if chunk.len() >= 8 { all_threads() } else { 1 };
+                        let people = &league.people;
+                        let parsed: Vec<Result<ExtractedGame, SaveError>> =
+                            par_map(&chunk, threads, |(g, stored)| {
+                                let log = zstd::decode_all(&stored[..]).map_err(|e| {
+                                    SaveError::Damaged(format!(
+                                        "the log of game {} does not unpack ({e})",
+                                        g.game_id
+                                    ))
+                                })?;
+                                extract_game(*g, &log, |id| {
+                                    people.get(&id).map_or(0.0, |p| p.attrs.get(Attr::ArmSpeed))
+                                })
+                                .map_err(|e| {
+                                    SaveError::Damaged(format!(
+                                        "the log of game {}: {e:?}",
+                                        g.game_id
+                                    ))
+                                })
+                            });
+                        for ex in parsed {
+                            let ex = ex?;
+                            let gid = ex.record.game_id;
+                            let (home, away) = (ex.record.home as usize, ex.record.away as usize);
+                            if let Some(out) = derived_out.as_mut() {
+                                out.push((gid, ex.derived.encode()));
+                            }
+                            league.merge_extracted(ex);
+                            let turn = if is_farm(gid) {
+                                &mut league.farm.turn
+                            } else {
+                                &mut league.turn
+                            };
+                            turn[home] += 1;
+                            turn[away] += 1;
+                        }
+                    }
+                    rebuilt_derived = derived_out;
                 }
-                league.merge(g, &log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
-                let turn = if is_farm(g.game_id) { &mut league.farm.turn } else { &mut league.turn };
-                turn[g.home as usize] += 1;
-                turn[g.away as usize] += 1;
             }
         }
         league.day = day;
@@ -1406,7 +1523,7 @@ impl Save {
             if !report.faults.is_empty() {
                 return Err(SaveError::Damaged(report.faults.join(", ")));
             }
-            crate::statstore::attach(&tx, &mut league)?;
+            crate::statstore::attach(&tx, &mut league, false, rebuilt_derived.as_deref())?;
             rescore_career_pitching(Some(&tx), &mut league)?;
             seal(&tx, season)?;
             tx.pragma_update(None, "user_version", 2)?;
@@ -1415,7 +1532,12 @@ impl Save {
             tx.commit()?;
         } else {
             let tx = save.conn.transaction()?;
-            crate::statstore::attach(&tx, &mut league)?;
+            crate::statstore::attach(
+                &tx,
+                &mut league,
+                current_cache_clean,
+                rebuilt_derived.as_deref(),
+            )?;
             tx.commit()?;
         }
         Ok((save, league))
@@ -1475,6 +1597,7 @@ impl Save {
         tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
         crate::statstore::write_dirty(&tx, league)?;
+        crate::statstore::write_derived_day(&tx, league, games, &logs)?;
         seal(&tx, league.season)?;
         tx.commit()?;
         self.chain = chain;
@@ -1531,6 +1654,7 @@ impl Save {
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("offseason after season {finished}")])?;
         // The finished season's schedule, playoff series and trades are sealed for good.
         tx.execute("INSERT INTO seal VALUES (?1, ?2)", params![season_part(finished), &part_digest(&tx, &season_part(finished), finished)?[..]])?;
+        crate::statstore::clear_derived_before(&tx, league.season)?;
         seal(&tx, league.season)?;
         tx.commit()?;
         self.chain = chain;

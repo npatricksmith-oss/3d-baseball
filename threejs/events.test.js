@@ -1,3 +1,4 @@
+import { firstWith } from './movement-fixtures.js'
 import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -55,8 +56,8 @@ test('the reel and relays follow the recorded fielders, releases and receptions'
 })
 
 test('the final stretch requires both a recorded out and a reachable throw', () => {
-  const terminal = matching('a long final throw to first', (c, p) => {
-    const last = c.at(-1)
+  const terminal = firstWith('a long final throw to first', (p) => {
+    const last = p.catches?.at(-1)
     if (last?.base !== 1 || last.at !== p.ball.at(-1)[0] || !/ground out/i.test(p.summary)) return false
     const { x, y } = ballAt(p.ball, last.at)
     return Math.hypot(x - d, y - d) > 1.8

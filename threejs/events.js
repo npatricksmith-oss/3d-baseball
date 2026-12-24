@@ -98,6 +98,36 @@ export function missedDives(play) {
   return missed.get(play)
 }
 
+// A fly that pops off the edge of a glove and is caught again before it is
+// down. The recording keeps one catch, the second. He met the ball the first
+// time with his body to the flight too, so the body needs both moments.
+const popped = new WeakMap()
+export function poppedCatches(play) {
+  if (!play.catches) return []
+  if (!popped.has(play))
+    popped.set(play, play.catches.flatMap((c) => {
+      const actor = play.actors.find((a) => a.id === c.id)
+      const off = c.caughtInAir && !c.receive && actor ? poppedAt(play.ball, actor, c.at) : null
+      if (off == null) return []
+      const event = reception(play.ball, actor, off)
+      Object.assign(event, { caughtInAir: true, popped: true, terminal: false, throwingSide: actor.throwingSide })
+      setForm(event)
+      return [event]
+    }))
+  return popped.get(play)
+}
+
+// When the ball lost most of its speed beside him, shortly before the catch.
+function poppedAt(ball, actor, caught) {
+  const speed = (i) => Math.hypot(...ball[i][2])
+  for (let i = 1; i < ball.length && ball[i][0] < caught - 0.05; i++) {
+    const [t, [x, y]] = ball[i]
+    if (t < caught - 2 || speed(i - 1) < 8 || speed(i) > 0.5 * speed(i - 1)) continue
+    if (distance({ x, y }, root(actor, t)) < 2.5) return t
+  }
+  return null
+}
+
 // agent-models §5.8. Ordinary receiving reach is from the player. Only
 // the extra reach of a set defender is measured from the bag.
 function reachable(actor, at, point, release, base) {
@@ -215,6 +245,8 @@ export function fieldingEvents(play, contact) {
   }
   for (const e of events) {
     e.throwingSide = e.actor.throwingSide ?? sides.get(e.actor)
+    const first = poppedCatches(play).find((p) => p.actor === e.actor && p.at < e.at)
+    if (first && e.caughtInAir) e.flight = first.form.from
     setForm(e)
   }
   return events

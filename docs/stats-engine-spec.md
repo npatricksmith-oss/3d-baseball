@@ -268,24 +268,26 @@ A player with more than one club in a season has a row for each club and one for
 
 ### 6.2 In the save
 
-Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. Three tables:
+Statistics and current-season per-game derived facts follow from the logs, so by league-spec §9.2 they are **caches**. Five tables:
 
 | Table | Row | Content |
 | :--- | :--- | :--- |
 | `cache_stat_line` | season, level, player, club | his batting and pitching totals and splits and his fielding lines: a version byte, then sections (a tag, a split or a position, the counters as variable-length whole numbers) |
 | `cache_stat_env` | season, level | games counted, the run environment, each club's games |
 | `cache_stat_sum` | season, level | a checksum (BLAKE3) of the scorer version and that season's rows in the two tables above |
+| `cache_game_derived` | season, game | current season only (cleared on offseason): weather, pitcher arm-load outings and award fielding lines |
+| `cache_season_sum` | season | current season only: game count and a checksum (BLAKE3) over the season's day-0 player digest, every `game_result.digest` and every `cache_game_derived` row |
 
 The writer omits trailing pickoff and fielding counters when all the added
 counters in that section are zero. Missing counters read as zero. This keeps
 older rows byte-for-byte identical when verifying a save against its logs.
 
-1. **Written with each league day**, in the day's transaction: the rows of the players who played that day and the checksum (league-spec §9.5).
+1. **Written with each league day**, in the day's transaction: the rows of the players who played that day, the day's derived game rows and the checksums (league-spec §9.5).
 2. **Opening a save trusts no cached number it has not checked.** This runs before anything can read the statistics, so a stale or damaged cache cannot reach a valuation or a screen:
-   - *The season in progress* is made again from its logs (as the league's own season lines are). The cached rows are compared with it in full, splits and all, and written again if anything differs.
-   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. A change of scorer version invalidates the old checksum. When that happens, or if rows or checksums are missing or damaged, the season is **made again from its logs**. A normal open writes the rebuilt cache. A spectator sees the new totals without changing the file.
-   - Rows that belong to nothing (a season the league has not played, a level that does not exist) are removed.
-3. **Checked by `league verify`** (league-spec §9.8 item 4): every season's statistics are made again from the stored logs and compared with the stored rows, row for row. Each row that differs is named (player, club; changed, missing or not in the logs; the first five). Rows for a season with no games or for a level that does not exist are faults too, and so is a wrong checksum.
+   - *The season in progress* checks every `game_result` row and confirms every `game_log` row exists via its primary-key index. On layout 2 saves, when `cache_stat_*` (for all three levels, with splits) and `cache_game_derived` / `cache_season_sum` all exist, match their game counts and BLAKE3 checksums (including the current scorer version, day-0 player digest and every `game_result.digest`), and decode cleanly, the season loads directly from the caches without decompressing `game_log`. Otherwise, it is **made again from its logs in parallel**, and a normal open writes the rebuilt caches (a spectator leaves the file untouched).
+   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. A change of scorer version invalidates the old checksum. When that happens, or if rows or checksums are missing or damaged, the season is **made again from its logs in parallel**. A normal open writes the rebuilt cache. A spectator sees the new totals without changing the file.
+   - Rows that belong to nothing (a season the league has not played, a level that does not exist, or derived rows of finished seasons) are removed.
+3. **Checked by `league verify`** (league-spec §9.8 item 4): every season's statistics — and, when present, the current season's derived game cache — are made again from the stored logs and compared with the stored rows, row for row. Each row that differs is named (changed, missing or not in the logs; the first five). Rows for a season with no games or for a level that does not exist are faults too, and so is a wrong checksum. Saves written before `cache_game_derived` existed have neither derived table and continue to pass verification.
 4. **Outside every digest and seal.** The tables are not in the full-state digest or the day chain, so they cannot change the league's identity, and they can be deleted: the next open makes them again from the logs.
 
 **What the checksum does and does not do.** It is kept in the file beside the rows, as every seal of the save is. It finds damage, deleted or swapped rows and edited numbers without reading a season's logs again (reading them takes about as long as playing back that season). Someone who edits a row and also works out the new checksum is not found on open; `league verify` finds that, because it reads the logs. The logs themselves are under the save's seal.

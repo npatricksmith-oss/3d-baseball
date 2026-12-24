@@ -413,7 +413,9 @@ export function pickupSteps(event, t, sample, split, base) {
       const run = lerp(a.run, b.run, travel)
       const low = Math.max(lerp(a.low, b.low, travel), 1 - ease(pelvis.z, 0.545, 0.763))
       const distance = a.ankle.distanceTo(b.ankle)
-      const shift = a.drive ? 1 : ease(distance, 0, 0.226)
+      // A foot that moves only a little hardly lifts. But he picks the lead foot
+      // up to step into a throw, even if it already stands where it will land.
+      const shift = a.drive ? 1 : Math.max(ease(distance, 0, 0.226), ease(b.stride, 0, 0.4))
       const lift = Math.sin(Math.PI * u)
       const recovery = Math.sin(Math.PI * (u + 0.135 * lift)) ** 2
       const ankle = a.ankle.clone().lerp(b.ankle, travel)

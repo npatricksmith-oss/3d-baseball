@@ -27,15 +27,28 @@ function recordedPlays() {
   return samples
 }
 
+// Read one more game after another when the samples hold no example.
+function* moreGames(last = 150) {
+  for (let seed = 200; seed < 200 + last; seed++) {
+    const { plays, park } = exportReplay(seed)
+    yield* plays.map((p) => analyze(p, park))
+  }
+}
+
 function checkEvents(title, matches, check) {
   test(title, (t) => {
     let count = 0
-    for (const game of recordedPlays()) {
+    const all = (game) => {
       for (const [index, event] of game.events.entries()) {
         if (!matches(event, game, index)) continue
         check(event, game, index)
         count++
       }
+    }
+    for (const game of recordedPlays()) all(game)
+    for (const game of count ? [] : moreGames()) {
+      all(game)
+      if (count) break
     }
     assert.ok(count, 'no matching events in the replays')
     t.diagnostic(count + (count === 1 ? ' event' : ' events'))
@@ -174,8 +187,14 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
   const kneeBend = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
   assert.ok(kneeBend(lead(caught)) > 1.1)
   assert.ok(lead(caught).ankle.z > caught.legs[1 - caught.gloveArm].ankle.z + 0.08)
-  const landing = lead(pose(e, e.at + 0.36))
-  assert.ok(landing.ankle.z < 0.1 && kneeBend(landing) > 0.76)
+  // The higher he is, the later his lead foot is down.
+  let down = 0
+  while (lead(pose(e, e.at + down)).ankle.z >= 0.1) {
+    down += 1 / 240
+    assert.ok(down < 0.45, 'he hangs in the air after a high catch')
+  }
+  assert.ok(down > 0.2)
+  assert.ok(kneeBend(lead(pose(e, e.at + down))) > 0.76)
   let previous
   for (let i = -21; i <= 23; i++) {
     const p = pose(e, e.at + i / 60)
