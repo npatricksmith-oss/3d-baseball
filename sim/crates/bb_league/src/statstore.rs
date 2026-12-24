@@ -543,6 +543,15 @@ impl Save {
         stored.map(|s| zstd::decode_all(&s[..]).map_err(|e| SaveError::Damaged(format!("the log of game {game_id} does not unpack ({e})")))).transpose()
     }
 
+    /// The same log as it is stored, compressed. It is an error if the save has no such game.
+    pub(crate) fn stored_log(&self, season: i32, game_id: u32) -> Result<Vec<u8>, SaveError> {
+        Ok(self.conn().query_row(
+            "SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2",
+            params![season, game_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// The games of a season in id order (`club`: only that club's).
     pub fn game_rows(&self, season: i32, club: Option<TeamId>) -> Result<Vec<GameRow>, SaveError> {
         let mut q = self.conn().prepare("SELECT game_id, day, home, away, runs_away, runs_home, playoff FROM game_result WHERE season = ?1 ORDER BY game_id")?;
