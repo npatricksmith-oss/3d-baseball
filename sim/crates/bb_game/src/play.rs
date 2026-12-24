@@ -99,7 +99,17 @@ pub fn tag_extra_at(base: u8) -> f64 {
 /// share of all the league's throws together, most of them by the strongest arms. Indexed P0 C1
 /// 1B2 2B3 3B4 SS5 LF6 CF7 RF8. `None`: the leaderboard has no pitcher (he keeps
 /// [`ARM_UNSOURCED_MPS`]), and catchers are on a separate one ([`CATCHER_ARM_MPH`]).
-pub const ARM_MEAN_MPH: [Option<f64>; 9] = [None, Some(CATCHER_ARM_MPH), Some(75.2), Some(78.2), Some(83.6), Some(84.5), Some(86.3), Some(88.3), Some(89.1)];
+pub const ARM_MEAN_MPH: [Option<f64>; 9] = [
+    None,
+    Some(CATCHER_ARM_MPH),
+    Some(75.2),
+    Some(78.2),
+    Some(83.6),
+    Some(84.5),
+    Some(86.3),
+    Some(88.3),
+    Some(89.1),
+];
 /// The mean of a man's full throws as a share of that figure, his hardest ones only [S]: for
 /// 2B, 3B and SS his throws to first from 45 m and more (0.93); for a first baseman, whose
 /// figure is his hardest 1%, from his throws to second (1.02); for an outfielder his
@@ -119,7 +129,9 @@ pub const ARM_UNSOURCED_MPS: f64 = 36.0;
 /// player's full throws, [`ARM_MEAN_MPH`] times [`FULL_THROW_SHARE`]. His hardest throws come out
 /// of their scatter (`ThrowNoise::FIELDER_PACE_REL`).
 pub fn arm_strength_50_mps(pos: usize) -> f64 {
-    ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, |mph| bb_math::units::mph_to_mps(mph) * FULL_THROW_SHARE[pos])
+    ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, |mph| {
+        bb_math::units::mph_to_mps(mph) * FULL_THROW_SHARE[pos]
+    })
 }
 
 /// An average outfielder's reaction, s [E, fitted to Statcast's Outfielder Jump split; includes
@@ -516,7 +528,9 @@ mod attr_tests {
     #[test]
     fn arm_strength_follows_the_published_positional_means() {
         // Catcher: Statcast Catcher Throwing, 79.7 mph on steal attempts (`CATCHER_ARM_MPH`).
-        let want = [36.0, 35.629, 34.290, 32.511, 34.756, 35.131, 36.843, 37.697, 38.039];
+        let want = [
+            36.0, 35.629, 34.290, 32.511, 34.756, 35.131, 36.843, 37.697, 38.039,
+        ];
         for (i, w) in want.iter().enumerate() {
             let a = FielderAttrs::average(i).arm;
             assert!((a - w).abs() < 5e-4, "position {i}: {a:.4} m/s, want {w}");
@@ -526,8 +540,21 @@ mod attr_tests {
         // left, center, right strongest.
         let arm = |i| FielderAttrs::average(i).arm;
         let lb = |i: usize| ARM_MEAN_MPH[i].unwrap();
-        assert!(lb(2) < lb(3) && lb(3) < lb(4) && lb(4) < lb(5) && lb(5) < lb(6) && lb(6) < lb(7) && lb(7) < lb(8));
-        assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(6) < arm(7) && arm(7) < arm(8));
+        assert!(
+            lb(2) < lb(3)
+                && lb(3) < lb(4)
+                && lb(4) < lb(5)
+                && lb(5) < lb(6)
+                && lb(6) < lb(7)
+                && lb(7) < lb(8)
+        );
+        assert!(
+            arm(3) < arm(2)
+                && arm(2) < arm(4)
+                && arm(4) < arm(5)
+                && arm(6) < arm(7)
+                && arm(7) < arm(8)
+        );
         // Every outfielder out-throws every infielder, as on the leaderboard (issue #125: the
         // left fielder was under the shortstop until both were measured the same way).
         assert!((6..9).all(|o| (2..6).all(|i| arm(o) > arm(i))));

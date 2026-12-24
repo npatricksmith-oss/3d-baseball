@@ -67,19 +67,46 @@ pub fn effort_sigma_mult(effort: f64) -> f64 {
 /// The second and third basemen and shortstops share one curve. A harder-hit ball (so more time)
 /// or an infield hit does not change it: an infielder throws nearly as he always does, and the
 /// man at the bag must be able to take a short one. To first, and home (no data of its own).
-const INFIELD_TO_FIRST: [(f64, f64); 9] = [(5.0, 0.76), (10.0, 0.80), (14.0, 0.83), (18.0, 0.86), (22.5, 0.90), (27.5, 0.925), (32.5, 0.957), (37.5, 0.976), (50.0, 1.0)];
+const INFIELD_TO_FIRST: [(f64, f64); 9] = [
+    (5.0, 0.76),
+    (10.0, 0.80),
+    (14.0, 0.83),
+    (18.0, 0.86),
+    (22.5, 0.90),
+    (27.5, 0.925),
+    (32.5, 0.957),
+    (37.5, 0.976),
+    (50.0, 1.0),
+];
 /// The same to second (and third): a feed, thrown softer from near the bag. Overhand throws
 /// only (45 mph and up); the flips are `flip_feed`'s in the game.
-const INFIELD_FEED: [(f64, f64); 7] = [(10.0, 0.675), (14.0, 0.71), (18.0, 0.76), (22.5, 0.84), (27.5, 0.87), (32.5, 0.93), (37.5, 0.976)];
+const INFIELD_FEED: [(f64, f64); 7] = [
+    (10.0, 0.675),
+    (14.0, 0.71),
+    (18.0, 0.76),
+    (22.5, 0.84),
+    (27.5, 0.87),
+    (32.5, 0.93),
+    (37.5, 0.976),
+];
 
 /// The share of his arm an infielder throws at over `length_m` to base `base` (1–4).
 pub fn infield_share(length_m: f64, base: u8) -> f64 {
-    let curve: &[(f64, f64)] = if (base == 2 || base == 3) && length_m < 37.5 { &INFIELD_FEED } else { &INFIELD_TO_FIRST };
+    let curve: &[(f64, f64)] = if (base == 2 || base == 3) && length_m < 37.5 {
+        &INFIELD_FEED
+    } else {
+        &INFIELD_TO_FIRST
+    };
     let (first, last) = (curve[0], curve[curve.len() - 1]);
     if length_m <= first.0 {
         return first.1;
     }
-    curve.windows(2).find(|w| length_m <= w[1].0).map_or(last.1, |w| w[0].1 + (w[1].1 - w[0].1) * (length_m - w[0].0) / (w[1].0 - w[0].0))
+    curve
+        .windows(2)
+        .find(|w| length_m <= w[1].0)
+        .map_or(last.1, |w| {
+            w[0].1 + (w[1].1 - w[0].1) * (length_m - w[0].0) / (w[1].0 - w[0].0)
+        })
 }
 
 /// The share of his arm an outfielder lobs the ball in at with nobody to stop [S]: after catches
@@ -475,7 +502,10 @@ mod tests {
     fn pivot_time_by_transfer_grade() {
         assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
         let g70 = pivot_s(0.65 * transfer_scale(70.0));
-        assert!((g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32, "{g70}");
+        assert!(
+            (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
+            "{g70}"
+        );
         assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
     }
 
@@ -765,9 +795,16 @@ mod tests {
         assert!(close(infield_share(16.0, 1), 0.845) && close(infield_share(2.0, 1), 0.76));
         assert!(close(infield_share(60.0, 4), 1.0) && close(infield_share(60.0, 3), 1.0));
         for base in 1..=4 {
-            let by_length: Vec<f64> = (0..=120).map(|d| infield_share(0.5 * d as f64, base)).collect();
+            let by_length: Vec<f64> = (0..=120)
+                .map(|d| infield_share(0.5 * d as f64, base))
+                .collect();
             assert!(by_length.windows(2).all(|w| w[1] >= w[0]), "to base {base}");
-            assert!(by_length.iter().enumerate().all(|(d, s)| *s <= infield_share(0.5 * d as f64, 1)));
+            assert!(
+                by_length
+                    .iter()
+                    .enumerate()
+                    .all(|(d, s)| *s <= infield_share(0.5 * d as f64, 1))
+            );
         }
     }
 }
