@@ -4,9 +4,10 @@
 
 use crate::player::{PlayerId, TeamId};
 use crate::save::{Save, SaveError};
-use crate::schedule::is_farm;
+use crate::schedule::{game_season, is_farm};
 use crate::statbook::Level;
 use crate::statstore::GameRow;
+use bb_schema::log::LogError;
 use bb_stats::game::game_book;
 use bb_stats::line::{BatLine, PitLine};
 use bb_stats::streak::{Streak, hitting, on_base, scoreless};
@@ -51,11 +52,8 @@ pub struct SeasonLogs {
     pub pitches: PitchBook,
 }
 
-fn read_game(row: GameRow, stored: &[u8], tracked: bool) -> Result<GameDay, SaveError> {
-    let damaged =
-        |why: String| SaveError::Damaged(format!("the log of game {}: {why}", row.game_id));
-    let log = zstd::decode_all(stored).map_err(|e| damaged(e.to_string()))?;
-    let book = game_book(&log).map_err(|e| damaged(format!("{e:?}")))?;
+fn read_game(row: GameRow, log: &[u8], tracked: bool) -> Result<GameDay, LogError> {
+    let book = game_book(log)?;
     let mut day = GameDay {
         row,
         batting: Vec::new(),
@@ -63,7 +61,7 @@ fn read_game(row: GameRow, stored: &[u8], tracked: bool) -> Result<GameDay, Save
         pitches: PitchBook::new(),
     };
     if tracked {
-        day.pitches = pitches(&log).map_err(|e| damaged(format!("{e:?}")))?;
+        day.pitches = pitches(log)?;
     }
     for (side, team) in book.sides.iter().zip([row.away, row.home]) {
         day.batting.extend(
@@ -105,21 +103,44 @@ impl Save {
             of == level && clubs.is_none_or(|c| c.contains(&g.home) || c.contains(&g.away))
         });
         rows.sort_by_key(|g| (g.day, g.game_id));
+        self.read_logs(
+            &rows,
+            threads,
+            |g, log| read_game(g, log, tracked),
+            &mut each,
+        )
+    }
+
+    /// Unpack the logs of some games, read each with `read` on many threads, and hand the
+    /// answers to `each` in the order of `rows`.
+    pub(crate) fn read_logs<T: Send>(
+        &self,
+        rows: &[GameRow],
+        threads: usize,
+        read: impl Fn(GameRow, &[u8]) -> Result<T, LogError> + Sync,
+        mut each: impl FnMut(T),
+    ) -> Result<(), SaveError> {
+        let one = |row: GameRow, stored: &[u8]| {
+            let damaged =
+                |why: String| SaveError::Damaged(format!("the log of game {}: {why}", row.game_id));
+            let log = zstd::decode_all(stored).map_err(|e| damaged(e.to_string()))?;
+            read(row, &log).map_err(|e| damaged(format!("{e:?}")))
+        };
         // A few games for each thread at a time, so a season's logs are never all in memory.
         const EACH: usize = 8;
         for part in rows.chunks(threads.max(1) * EACH) {
             let stored: Vec<(GameRow, Vec<u8>)> = part
                 .iter()
-                .map(|g| Ok((*g, self.stored_log(season, g.game_id)?)))
+                .map(|g| Ok((*g, self.stored_log(game_season(g.game_id), g.game_id)?)))
                 .collect::<Result<_, SaveError>>()?;
             let days = std::thread::scope(|scope| {
                 let jobs: Vec<_> = stored
                     .chunks(EACH)
                     .map(|games| {
-                        scope.spawn(move || {
+                        scope.spawn(|| {
                             games
                                 .iter()
-                                .map(|(g, log)| read_game(*g, log, tracked))
+                                .map(|(g, log)| one(*g, log))
                                 .collect::<Result<Vec<_>, _>>()
                         })
                     })
