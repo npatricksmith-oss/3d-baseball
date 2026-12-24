@@ -18,9 +18,9 @@ pub struct Interview {
 /// Country boy, grump, joker, professor, showman, quiet man, gentleman, believer in signs.
 type Ways = [&'static str; 8];
 /// The same, with more than one thing that each might say.
-type Many = [&'static [&'static str]; 8];
+pub(super) type Many = [&'static [&'static str]; 8];
 
-const SCENES: Many = [
+pub(super) const SCENES: Many = [
     &[
         "We met on his porch in {home}. He was shelling peas and gave us a bowl of our own to do.",
         "We met at a county fair near {home}. He was judging pies and could not be hurried.",
@@ -63,12 +63,12 @@ const SCENES: Many = [
     ],
 ];
 
-const BEGIN_Q: &[&str] = &[
+pub(super) const BEGIN_Q: &[&str] = &[
     "How did you start?",
     "What was it like in {home}?",
     "When did you know that you could play?",
 ];
-const BEGIN_A: Many = [
+pub(super) const BEGIN_A: Many = [
     &[
         "We had a barn in {town} with a knot in one board. I threw at that knot till the board gave up.",
         "Daddy tied a ball to a rope and the rope to a tree. I had to give that tree a rest on Sundays.",
@@ -194,11 +194,11 @@ const BOSS_A: Many = [
     ],
 ];
 
-const REGRET_Q: &[&str] = &[
+pub(super) const REGRET_Q: &[&str] = &[
     "Would you do anything differently?",
     "What do you still think about at night?",
 ];
-const REGRET_A: Many = [
+pub(super) const REGRET_A: Many = [
     &[
         "I'd have written home more.",
         "I'd have bought the farm next to ours when it was cheap.",
@@ -237,11 +237,11 @@ const REGRET_A: Many = [
     ],
 ];
 
-const NOW_Q: &[&str] = &[
+pub(super) const NOW_Q: &[&str] = &[
     "What would you tell a boy who wants to play?",
     "Any advice for the young ones?",
 ];
-const NOW_A: Many = [
+pub(super) const NOW_A: Many = [
     &[
         "Be nice to your mama and hit the ball where it's pitched.",
         "Drink your milk, and don't believe a thing they say about you, good or bad.",
@@ -355,7 +355,7 @@ const FAN_Q: [(&str, Ways); 3] = [
 ];
 
 /// What this one of the eight says; two people who talk alike seldom say the same.
-fn one(ways: &Many, voice: u8, who: PersonId) -> &'static str {
+pub(super) fn one(ways: &Many, voice: u8, who: PersonId) -> &'static str {
     let from = ways[voice as usize % 8];
     from[who as usize / 3 % from.len()]
 }

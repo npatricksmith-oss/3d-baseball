@@ -81,6 +81,8 @@ pub enum Purpose {
     /// The made-up hundred years before Season 1 (docs/league-history.md): subject = the year
     /// (0 for the set-up), facet = the part of the work.
     Chronicle = 267,
+    /// A club's field manager's style, drawn once at league creation (§7.3).
+    ManagerStyle = 268,
 }
 
 /// The tag in the counter of [`derive`]: "DERI".

@@ -1307,24 +1307,33 @@ mod tests {
             assert_eq!(clubs, bat);
             assert_eq!((bat.pa, bat.h, bat.r, bat.k, bat.sb), (pit.bf, pit.h, pit.r, pit.k, pit.sb));
             assert_eq!(fld[1].outs, pit.outs);
-            // The constants: league wOBA is league OBP, the league's batting runs are zero, each
+            // The constants: league wOBA is league OBP (which counts intentional walks), the
+            // league's batting runs are zero over the plate appearances wOBA counts, each
             // position's range runs are zero, league FIP is league ERA.
             let c = book.constants();
             assert!((rates::woba(&bat, &c) - rates::obp(&bat)).abs() < 1e-12);
             let ids: BTreeSet<PlayerId> = book.bat.keys().map(|k| k.0).collect();
             let raa: f64 = ids.iter().map(|id| rates::wraa(&book.player_bat(*id), &c)).sum();
-            assert!(raa.abs() < 1e-6, "{raa}");
+            // Batting runs count his intentional walks as average plate appearances of his own
+            // (FanGraphs: wOBA leaves them out, wRAA is for every PA), so they add up to that.
+            let of_walks = |id: &PlayerId| {
+                let b = book.player_bat(*id);
+                rates::wraa(&b, &c) * f64::from(b.ibb) / f64::from(b.pa.max(1))
+            };
+            let walked: f64 = ids.iter().map(of_walks).sum();
+            assert!((raa - walked).abs() < 1e-6, "{raa} {walked}");
             for pos in 1..=9u8 {
                 let runs: f64 = book.fld.iter().filter(|(k, _)| k.2 == pos).map(|(_, f)| rates::range_runs(f, pos, &c)).sum();
                 assert!(runs.abs() < 1e-6, "position {pos}: {runs}");
             }
             assert!((rates::fip(&pit, &c) - rates::era(&pit)).abs() < 1e-9);
-            // Wins above replacement: the hitters' sum is their replacement level alone (batting,
-            // fielding and the positional and league adjustments cancel; stolen-base runs do
-            // too), and the pitchers' sum is theirs.
+            // Wins above replacement: the hitters' sum is their replacement level (batting cancels
+            // but for the intentional walks; fielding, the positional and league adjustments and
+            // stolen-base runs do too), and the pitchers' sum is theirs.
             let hitters: f64 = ids.iter().map(|id| rates::batter_war(&book.player_bat(*id), &book.player_fld(*id), &c).war).sum();
             let pitcher_fielding: f64 = book.fld.iter().filter(|(k, _)| !ids.contains(&k.0)).map(|(k, f)| rates::range_runs(f, k.2, &c)).sum();
-            assert!((hitters - (c.repl_pa * bat.pa as f64 - pitcher_fielding) / c.rpw).abs() < 1e-6, "{hitters}");
+            let expected = (c.repl_pa * bat.pa as f64 + raa - pitcher_fielding) / c.rpw;
+            assert!((hitters - expected).abs() < 1e-6, "{hitters}");
             let pitchers: f64 = book.pit.values().map(|p| rates::pitcher_war(p, &c)).sum();
             assert!((pitchers - c.repl_out * pit.outs as f64 / c.rpw).abs() < 1e-6, "{pitchers}");
             // The order of the linear weights is baseball's.

@@ -89,7 +89,25 @@ pub struct CatchLook {
     pub score: f64,
 }
 
+/// A runner's read of the throw that races him back to his base after a catch (diagnostic,
+/// #131): what he believed when he chose whether to dive.
+#[derive(Clone, Copy, Debug)]
+pub struct RetouchLook {
+    pub runner: u16,
+    pub t: f64,
+    pub base: u8,
+    /// How far off his base he was, m, and his speed toward it, m/s.
+    pub off_m: f64,
+    pub back_mps: f64,
+    /// When he believed the ball could be at his base, s (game clock).
+    pub t_ball: f64,
+    /// When he believed he would be back, braking onto the bag, s (game clock).
+    pub t_self: f64,
+    pub dives: bool,
+}
+
 thread_local! {
+    static RETOUCH: RefCell<Vec<RetouchLook>> = const { RefCell::new(Vec::new()) };
     static CATCH_LOOKS: RefCell<Vec<CatchLook>> = const { RefCell::new(Vec::new()) };
     static DECISIONS: RefCell<Vec<Decision>> = const { RefCell::new(Vec::new()) };
     static ON: Cell<bool> = const { Cell::new(false) };
@@ -111,6 +129,15 @@ pub(super) fn push_decision(d: Decision) {
 
 pub(super) fn push_catch_look(c: CatchLook) {
     CATCH_LOOKS.with_borrow_mut(|v| v.push(c));
+}
+
+pub(super) fn push_retouch(r: RetouchLook) {
+    RETOUCH.with_borrow_mut(|v| v.push(r));
+}
+
+/// The retouch looks recorded since the last call (only while a capture is on).
+pub fn take_retouch_looks() -> Vec<RetouchLook> {
+    RETOUCH.with_borrow_mut(core::mem::take)
 }
 
 /// The catch looks recorded since the last call (only while a capture is on).
@@ -145,6 +172,7 @@ pub fn capture_with_looks<T>(f: impl FnOnce() -> T) -> (T, Vec<Tick>, Vec<BaseLo
             LOOKS.with_borrow_mut(Vec::clear);
             DECISIONS.with_borrow_mut(Vec::clear);
             CATCH_LOOKS.with_borrow_mut(Vec::clear);
+            RETOUCH.with_borrow_mut(Vec::clear);
         }
     }
     let _guard = Guard;

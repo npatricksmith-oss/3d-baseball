@@ -71,6 +71,32 @@ def read_history(page, capture, click, screenshot, league):
     print("Read the history of the league and saved it.")
 
 
+def read_news(page, capture, click, screenshot, result):
+    """The day that was played has a front page. A player's name in it opens his card."""
+    content = page.locator("#hub-content")
+    page.locator("#hub-tabs").get_by_text("News", exact=True).click()
+    with capture("past") as opened:
+        click("Read the newspapers")
+    month = opened.value.json()
+    assert month["key"] == "news1-0" and "issue1-1" in [i["open"] for i in month["blocks"][1]["items"]]
+    expect(content.get_by_role("button", name="Latest news", exact=True)).to_have_attribute("aria-pressed", "true")
+    screenshot("news")
+    with capture("past") as opened:
+        content.locator(".past-list a[href='#issue1-1']").click()
+    paper = opened.value.json()["blocks"][0]["paper"]
+    expect(content.locator(".paper h2")).to_have_text(paper["head"])
+    # The scores are those of the day, the watched game with them.
+    best, least = max(result["runs"]), min(result["runs"])
+    assert len(paper["scores"]) == 15 and any(f" {best}, " in s and f" {least}" in s for s in paper["scores"])
+    screenshot("news-front-page")
+    with capture("player"):
+        content.locator(".paper-story a[href^='#card']").first.click()
+    expect(content.locator("[data-player-card]")).to_be_visible()
+    screenshot("news-player")
+    click("Close")
+    print("Read the front page of the day.")
+
+
 def statistics(page, capture, click, screenshot, after):
     """Look at every table of the Stats screen, sort and export one, and open a player's card."""
     content = page.locator("#hub-content")
@@ -198,6 +224,16 @@ def front_office(page, capture, click, screenshot, before):
     click("General managers")
     expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
     screenshot("front-managers")
+    click("Managers")
+    expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
+    screenshot("front-field-managers")
+    with capture("market") as answer:  # The screen reads the clubs again after the change.
+        content.locator("[data-control=manager]").select_option(
+            "Balanced" if club["manager"] == "Old school" else "Old school")
+    changed = next(c for c in answer.value.json()["clubs"] if c["id"] == mine)["manager"]
+    assert changed != club["manager"]
+    expect(status).to_contain_text("Your club has a new manager: " + changed)
+    expect(content.locator("[data-control=manager]")).to_have_value(changed)
 
     click("Trades")
     own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])
@@ -250,7 +286,7 @@ def front_office(page, capture, click, screenshot, before):
     assert name in roster and out["id"] not in roster.values()
     expect(status).to_contain_text("Signed " + name)
     expect(content.get_by_role("button", name="Sign him")).to_have_count(0)
-    print("Read the contracts, made a trade and signed a free agent.")
+    print("Read the contracts, chose a manager, made a trade and signed a free agent.")
     return after
 
 
@@ -654,6 +690,7 @@ def walkthrough(page, session, saves):
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")
     statistics(page, capture, click, screenshot, after)
+    read_news(page, capture, click, screenshot, result)
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():

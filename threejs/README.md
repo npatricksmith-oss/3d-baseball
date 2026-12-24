@@ -30,6 +30,11 @@ npm run dev
 Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
+- On phones and short windows, the scoreboard sits above the field. Tap
+  **More** to pause and show the extra controls, including pitch and batter
+  jumps, sound and camera options. **Less** keeps the game paused. **Play**
+  returns to the compact view and resumes. Turn the phone sideways to see
+  the pitch list alongside the camera while watching a whole game.
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
@@ -857,6 +862,26 @@ the size and speed. `motion.test.js` checks every setup in the reel.
 The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
+### Hands and gear from close up
+
+Open a play with `view=fielder-2` or `fielder-3` for the catcher and the first
+baseman, or **Batter** for the hitter (issue 226).
+
+- **Mitts.** The catcher wears a round padded mitt with a closed web. The first
+  baseman wears a long scoop with one post up its web. Neither has separate
+  fingers. Everyone else wears the glove with four. All three fold on the same
+  hinge around the same pocket, so catches and tags land where they did. The
+  shapes are in `hands.js`.
+- **Hitter.** His batting gloves are white in the palm and have the club's
+  colour across the back of the hand. He wears a guard on the shin nearest the
+  pitcher, and keeps it on until the next pitch. As a runner after that he has none.
+- **Helmet and cage.** The helmet is one shell over the ears and the back of
+  the head. The bars of a mask all end on a frame that runs from the brow to the chin.
+
+`gear.test.js` checks the pocket of each mitt on either hand, the guard over
+the trousers of every build, the colours of the gloves, and that the fingers
+are closed round the ball after the handoff for right- and left-handed throwers.
+
 ### Close-up rendering
 
 Try **Broadcast** during the windup, then **Action cam** as a hitter leaves
@@ -1070,6 +1095,13 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 
 ## Reproduce the checks
 
+The [Viewer workflow](../.github/workflows/viewer.yml) runs `node --test` on
+each pull request to main that changes the viewer, the simulator or the saved
+plays, because a game change can break a viewer test. It splits the test files
+into four parts that run side by side. **Viewer tests** passes only when all
+four do. Other pull requests pass it in under a minute without running them.
+A new `*.test.js` file is included without a change to the workflow.
+
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
   seek tests. Other fixtures use the launcher's standard output export
   so the default reel stays in place. The tests follow the
@@ -1138,7 +1170,7 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   long anywhere else, and it checks the lean and the front-to-back split
   of the legs of every batter who reaches a sprint. `defense.test.js` finds every throw made from a set position and
   checks that the hips travel toward the target and rise onto the front
-  leg. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  leg. In `runner-games/`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–35.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
@@ -1223,8 +1255,12 @@ into a temporary directory under `node_modules`. From `threejs/`, after
 
 ```sh
 git fetch origin main:refs/remotes/origin/main
-node --test runner-clearance.test.js
+node --test runner-clearance.test.js 'runner-games/*.test.js'
 ```
+
+`runner-sweep.js` holds the check. `runner-clearance.test.js` runs it on saved
+plays, and the files in `runner-games/` run it on full games 1–35, three to a
+file, so that Node can play them side by side. A game takes about a minute.
 
 For a shallow checkout or source archive without that ref, set
 `RUNNER_BASELINE` to a copy of the `threejs/` directory from main with

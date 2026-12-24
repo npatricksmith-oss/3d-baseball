@@ -202,6 +202,10 @@ scouts know your own players best. The game never shows the true ratings.
 - **General managers** compares the clubs: what kind of general manager each one has, if the
   club wants to win now or builds for later, and its cap room. The list below the table says what each
   kind likes. Your own assistant has a kind too, and uses it when he decides for you.
+- **Managers** shows who runs each club's games and what he does his own way: when he takes his
+  starter out, how often he uses a pinch hitter, when he walks a batter on purpose, when his infield
+  comes in and how boldly his runners go. Choose your own club's under **Your manager**. He runs your games when you do not,
+  and he is your bench coach in a practice game. The change counts from your next game.
 - **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
   him. Press an offer to look at it. You can also build an offer yourself, with up to three players from each
   club, and press **Ask their general manager**. The answer is yes, close or no, with
@@ -259,6 +263,11 @@ the history now, or **Go to the Hub** to start your season. The history stays un
 
 Some of your league's players have a past in these pages. The history is made up: it does not change a player, a result or
 a statistic.
+
+**Latest news** has the newspapers of the seasons that you play. Each day has a front page for the league and one from
+your club's city, written from the real results and box scores. Each week has two interviews. After a season
+come the awards and interviews with the winners. **Read the newspapers** on the **News** screen opens the
+same pages. A league without a history has them too.
 
 **Use a history again.** At the end of **The story**, enter a name and press **Save this history**. You can then
 choose it when you start another league. The past is the same there, and the players of the new league take the last places in it.

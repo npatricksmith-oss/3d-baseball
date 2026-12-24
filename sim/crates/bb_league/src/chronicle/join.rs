@@ -190,7 +190,7 @@ impl History {
 }
 
 /// A town in a player's own country.
-fn town(from: Nationality, id: PlayerId) -> String {
+pub(super) fn town(from: Nationality, id: PlayerId) -> String {
     let country = from.name();
     let canada = |t: &str| words::PROVINCES.iter().any(|p| t.ends_with(p));
     let list: Vec<String> = match from {

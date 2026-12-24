@@ -556,7 +556,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let walk_of = r.left_in_count.filter(|_| ruling.is_some_and(|r| r.outcome == Outcome::Walk));
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
         let mut pa_of_play = r.pa;
-        let mut pitch_counted = false;
+        let mut pa_known = false;
         let mut steals = 0u32;
         let mut caught = 0u32;
         let mut runs_on_play = 0u32;
@@ -579,12 +579,12 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                 }
                 EventBody::PlateAppearanceStarted => {
                     r.start_pa(e.body_as_plate_appearance_started().unwrap().batter());
-                    if !pitch_counted {
+                    if !pa_known {
                         pa_of_play = r.pa;
                     }
                 }
                 EventBody::PitchResult => {
-                    pitch_counted = true;
+                    pa_known = true;
                     let x = e.body_as_pitch_result().unwrap();
                     (r.balls, r.strikes) = (x.balls(), x.strikes());
                     let outcome = x.outcome();
@@ -752,7 +752,12 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                         r.record = None;
                     }
                 }
-                EventBody::PlateAppearanceEnded => ended = e.body_as_plate_appearance_ended(),
+                EventBody::PlateAppearanceEnded => {
+                    ended = e.body_as_plate_appearance_ended();
+                    // A plate appearance that starts now is not the one this record ended, also
+                    // when no pitch did (an intentional walk).
+                    pa_known = true;
+                }
                 EventBody::HalfInningEnded => {
                     half_closed = true;
                     (r.balls, r.strikes) = (0, 0);
