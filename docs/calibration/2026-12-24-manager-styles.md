@@ -36,7 +36,35 @@ The rule in `bb_game::manager` follows this.
 
 ## What the styles do
 
-MEASURED
+`cargo run --release --locked -p bb_league --example manager_styles -- 60 2` plays the same 60 games
+between twelve clubs of one new league with both managers of each style (120 team-games a row).
+"No club" is a game without a club's manager.
+
+| Style | Starter's pitches | Pitchers | Pinch hitters | Pinch runners | Late field changes | Intentional walks | Steal tries | Runs |
+|:---|:---|:---|:---|:---|:---|:---|:---|:---|
+| No club | 85.6 | 4.47 | 0.59 | 0.20 | 0.42 | 0 | 0.62 | 3.83 |
+| Balanced | 85.6 | 4.51 | 0.62 | 0.21 | 0.45 | 0.06 | 0.63 | 3.82 |
+| Quick hook | 78.6 | 4.52 | 0.57 | 0.22 | 0.37 | 0.11 | 0.62 | 3.96 |
+| Trusts his starters | 90.4 | 4.35 | 0.67 | 0.26 | 0.38 | 0.09 | 0.68 | 4.01 |
+| Uses his bench | 85.5 | 4.51 | 1.13 | 0.16 | 0.47 | 0.09 | 0.63 | 3.93 |
+| Bold on the bases | 85.5 | 4.38 | 0.66 | 0.17 | 0.39 | 0.05 | 0.81 | 3.95 |
+| By the numbers | 83.9 | 4.52 | 0.68 | 0.19 | 0.38 | 0 | 0.57 | 3.93 |
+| Old school | 87.8 | 4.33 | 0.47 | 0.19 | 0.33 | 0.20 | 0.62 | 3.86 |
+
+- **Starters, pinch hitters and intentional walks** cover most of the distance between the lowest and
+  the highest big-league club and do not go past it. The seven styles together give 0.09 intentional
+  walks, MLB 0.10.
+- **Relievers.** A quick hook does not use many more pitchers. Each does more: 24% of his relievers
+  face six batters or more, against 16% for the one who trusts his starters.
+- **Players decide too.** In another league (80 games, seed 5) the Balanced manager walked 0.12 and
+  had 0.99 steal tries.
+- **The bench manager** sends up almost twice as many pinch hitters. His pinch runners and field
+  changes do not differ by more than the luck of 120 team-games.
+- **Runs** differ by less than that luck too. A style is a taste, not an advantage.
+
+The sizes in `Style::habits` are [E], set so that this table fits the one above. Games without a
+club's manager are the same as before the change: `sim-cli games` gives the same report on both
+builds.
 
 ## What is not built
 
