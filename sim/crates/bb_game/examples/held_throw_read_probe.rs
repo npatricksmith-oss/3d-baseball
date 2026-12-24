@@ -7,8 +7,8 @@
 //! them less the real ones (s), the real flight (s), the length from the ball at his look and at
 //! the release to the base (m), how fast the fielder came toward the base over the last 0.2 s
 //! before he took the ball (m/s), how hurried the throw was, and whether the runner went.
-use bb_math::units::mps_to_mph;
 use bb_game::{game::Game, live::runner_trace, play::base_pos};
+use bb_math::units::mps_to_mph;
 
 fn main() {
     let a: Vec<u64> = std::env::args()
@@ -29,7 +29,9 @@ fn main() {
             })
         })
         .collect();
-    println!("ball,seed,play,runner,base,mph,took,to_release,d_release,d_flight,flight,len_look,len_release,toward_mps,hurry,go,between");
+    println!(
+        "ball,seed,play,runner,base,mph,took,to_release,d_release,d_flight,flight,len_look,len_release,toward_mps,hurry,go,between"
+    );
     for w in workers {
         for r in w.join().expect("a worker") {
             println!("{r}");
@@ -72,7 +74,8 @@ fn game(seed: u64, rows: &mut Vec<String>) {
             }
             let to = base_pos(d.next);
             let far = |p: &[f64; 4]| (p[1] - to.x).hypot(p[2] - to.y);
-            let (Some(look), Some(rel), Some(end)) = (ball(took.max(d.t)), ball(released), ball(caught))
+            let (Some(look), Some(rel), Some(end)) =
+                (ball(took.max(d.t)), ball(released), ball(caught))
             else {
                 continue;
             };

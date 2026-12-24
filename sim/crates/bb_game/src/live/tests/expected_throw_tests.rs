@@ -65,7 +65,10 @@ fn read_less_truth(far: f64, speed: f64, play: u32) -> f64 {
         ..
     } = &sim.ball
     else {
-        panic!("{far} m, {speed} m/s: he throws straight home, not {:?}", sim.holder_options(RF));
+        panic!(
+            "{far} m, {speed} m/s: he throws straight home, not {:?}",
+            sim.holder_options(RF)
+        );
     };
     let home = |t: f64| m::hypot(path.at(t).0.x, path.at(t).0.y);
     let mut t = sim.t;
