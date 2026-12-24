@@ -6,6 +6,7 @@ import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, framing
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
+import { stagedPlay } from './moment.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -1121,7 +1122,7 @@ test('Broadcast focuses on the calling fielder during high fair and foul pop fli
 })
 
 test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {
-  let chases = 0, throws = 0, frames = 0
+  let chases = 0, tight = 0, throws = 0, frames = 0
   for (const { plays, park } of sample) for (const play of plays) {
     const { timing, events } = review(play)
     const [pickup, receiver] = events
@@ -1136,8 +1137,11 @@ test('Broadcast holds both outfielders on a rolling ball, closes on the pickup a
     if (!nearby.length) continue
     const aspect = 16 / 9
     const frameAt = (t) => framing(play, t, shotAt('broadcast', t, timing, events, play), aspect, events, { park })
-    const pickupFrame = frameAt(pickup.at)
-    assert.ok(pickupFrame.fov < frameAt(pickup.at - 1.45).fov, 'should tighten on the pickup')
+    // With men on base the lens stays open for the lead runner instead (#216).
+    if (!play.actors.some((a) => !a.fielding && a.id !== play.batter)) {
+      assert.ok(frameAt(pickup.at).fov < frameAt(pickup.at - 1.45).fov, 'should tighten on the pickup')
+      tight++
+    }
     chases++
     const end = pickup.throwAt != null && receiver ? receiver.at : pickup.at
     if (end > pickup.at) throws++
@@ -1163,8 +1167,8 @@ test('Broadcast holds both outfielders on a rolling ball, closes on the pickup a
       frames++
     }
   }
-  assert.ok(chases && throws && frames)
-  ctx.diagnostic(`${chases} chases, ${throws} returns, ${frames} frames at 60 Hz`)
+  assert.ok(chases && tight && throws && frames)
+  ctx.diagnostic(`${chases} chases (${tight} with the bases empty), ${throws} returns, ${frames} frames at 60 Hz`)
 })
 
 test('moving cameras hold the recorded end of a home run, then follow the batter home', (ctx) => {
@@ -1213,6 +1217,57 @@ test('moving cameras hold the recorded end of a home run, then follow the batter
   }
   assert.ok(homers && frames)
   ctx.diagnostic(`${homers} home runs, ${frames} trot frames including shortened tracks`)
+})
+
+// Nathan, 2026-12-16 (#216) and 2026-12-23 (#718).
+test('moving cameras turn to the lead runner on a hit to the outfield and show each man cross the plate', (ctx) => {
+  const games = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  const seen = {}
+  for (const view of ['broadcast', 'action']) {
+    let hits = 0, moving = 0, runner = 0, live = 0, ball = 0, scored = 0, crossed = 0
+    for (const { plays, park } of games) for (const [n, recorded] of plays.entries()) {
+      const play = stagedPlay(recorded, park, plays[n + 1])
+      const { timing, events } = review(play)
+      const pickup = events[0]
+      const men = play.actors.filter((a) => !a.fielding && a.id !== play.batter)
+      if (!timing || !pickup || !men.length) continue
+      const route = (a) => a.recorded ?? a.track
+      const plate = (a) => route(a).find(([t, [x, y]]) => t > (pickup.caughtInAir ? pickup.at : timing.contact) && Math.hypot(x, y) < 0.9)?.[0]
+      const inside = (t, point) => {
+        const shot = shotAt(view, t, timing, events, play)
+        const p = point.project(makeCamera(framing(play, t, shot, 16 / 9, events, { base: park.base, park }), 16 / 9))
+        return p.z < 1 && Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97
+      }
+      for (const man of men) {
+        const at = plate(man)
+        if (at == null) continue
+        // A tag or an out at another base has the picture first.
+        if (shotAt(view, at, timing, events, play).mode === 'broadcast-base') continue
+        scored++
+        const feet = () => poseAt(route(man), at).position.setZ(0)
+        if (inside(at, feet()) && inside(at, feet().setZ(1.9))) crossed++
+      }
+      if (pickup.caughtInAir || (pickup.actor.id & 127) < 7) continue
+      hits++
+      for (let t = pickup.at; t < Math.min(events.at(-1).at, play.duration); t += 0.1) {
+        if (shotAt(view, t, timing, events, play).mode === 'broadcast-base') continue
+        live++
+        if (inside(t, ballAt(play.ball, t))) ball++
+        const place = (a, dt = 0) => poseAt(route(a), t + dt).position
+        const lead = men.filter((a) => !(plate(a) < t) && place(a, -0.1).distanceTo(place(a, 0.1)) > 0.8)
+          .sort((a, b) => a.track[0][1][0] - b.track[0][1][0])[0]
+        if (!lead) continue
+        moving++
+        if (inside(t, place(lead).setZ(1))) runner++
+      }
+    }
+    assert.ok(hits > 10 && scored > 5 && moving > 100, `need hits with men on base (${hits}, ${scored} scored)`)
+    assert.equal(crossed, scored, `${view} shows ${crossed} of ${scored} men cross the plate`)
+    assert.ok(ball / live > 0.98, `${view} holds the ball ${ball}/${live}`)
+    assert.ok(runner / moving > 0.9, `${view} holds the lead runner ${runner}/${moving}`)
+    seen[view] = `${hits} hits, ${crossed}/${scored} at the plate, runner ${runner}/${moving}, ball ${ball}/${live}`
+  }
+  ctx.diagnostic(JSON.stringify(seen))
 })
 
 // Pan and tilt rates (deg/s) of consecutive 60 Hz frames in one unbroken shot.
