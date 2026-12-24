@@ -7,6 +7,7 @@ use bb_game::spec::PenRole;
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
+    chronicle::{History, pages::years_in_short},
     develop::Growth,
     farm::MoveError,
     game_spec::player_spec,
@@ -1286,7 +1287,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1298,19 +1299,54 @@ fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
     Ok((save, league, club))
 }
 
+/// A new history, a saved one, or none.
+fn past_from(from: &str, seed: u64) -> Result<Option<History>, String> {
+    match from {
+        "none" => Ok(None),
+        "new" => Ok(Some(History::generate(seed))),
+        file => {
+            let bytes = std::fs::read(file).map_err(|_| "The saved history could not be read.")?;
+            History::decode(&bytes).map(Some).map_err(|e| e.to_string())
+        }
+    }
+}
+
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
+    // What a new history was made of, one line for each year.
+    let mut years = None;
     let (save, league) = match (command, arg) {
-        ("create", Some(seed)) => {
+        ("create", Some(card)) => {
+            // The seed, then where the history comes from: "none", "new" or a saved history.
+            let (seed, from) = card.split_once(' ').unwrap_or((card, "none"));
             let seed = seed.parse().map_err(|_| "Invalid league seed.")?;
             if path.exists() {
                 return Err("The save file already exists.".into());
             }
+            let past = past_from(from, seed)?;
             let league = League::new(seed, 30, 162)
                 .map_err(|e| format!("Could not create the schedule. {e:?}"))?;
-            (
-                Save::create(path, &league).map_err(|e| e.to_string())?,
-                league,
-            )
+            let save =
+                Save::create_with(path, &league, past.as_ref()).map_err(|e| e.to_string())?;
+            years = past.as_ref().map(years_in_short);
+            (save, league)
+        }
+        ("history", Some(from)) => {
+            // Give a history to a league that has none.
+            let (mut save, league) = Save::open(path).map_err(|e| e.to_string())?;
+            let past = past_from(from, league.seeds.league_seed)?.ok_or("Choose a history.")?;
+            save.add_history(&league, &past)
+                .map_err(|e| e.to_string())?;
+            years = Some(years_in_short(&past));
+            (save, league)
+        }
+        ("keep", Some(to)) => {
+            // Write the league's history to a file of its own, for other leagues.
+            let (save, _) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            let bytes = save.history_file().map_err(|e| e.to_string())?;
+            let bytes = bytes.ok_or("This league has no history.")?;
+            History::decode(&bytes).map_err(|e| e.to_string())?;
+            std::fs::write(to, bytes).map_err(|e| e.to_string())?;
+            return Ok(json!({}));
         }
         ("open", None) => Save::open_read_only(path).map_err(|e| e.to_string())?,
         ("club", Some(id)) => {
@@ -1477,6 +1513,10 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let mut data = view(&league, club);
     if let Some(game) = club.and_then(|id| todays_game(&league, id)) {
         data["box"] = box_score(&save, game)?;
+    }
+    data["past"] = json!(save.has_history().map_err(|e| e.to_string())?);
+    if let Some(years) = years {
+        data["years"] = json!(years);
     }
     save.close().map_err(|e| e.to_string())?;
     Ok(data)
@@ -1736,6 +1776,48 @@ fn older_days_and_a_copy(file: &Path, view: &Value, finals: &[Value]) {
 }
 
 /// The Hub starts the next season once, and shows how My club's own players changed.
+#[test]
+fn a_history_is_made_with_the_league_and_can_start_another() {
+    let dir = env::temp_dir().join(format!("three-history-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("first league.bbl");
+    let first = run("create", &file, Some("5 new")).unwrap();
+    assert_eq!(first["past"], true);
+    let years = first["years"].as_array().unwrap();
+    assert_eq!(years.len(), 100);
+    let opened = run("open", &file, None).unwrap();
+    assert!(opened["past"] == true && opened["years"].is_null());
+    // The league is the one that the seed gives without a history.
+    let second = dir.join("second.bbl");
+    let plain = run("create", &second, Some("5")).unwrap();
+    assert_eq!(plain["past"], false);
+    assert_eq!(plain["clubs"], first["clubs"]);
+    assert_eq!(plain["nextGames"], first["nextGames"]);
+
+    let kept = dir.join("old times.history");
+    let path = kept.to_str().unwrap();
+    run("keep", &file, Some(path)).unwrap();
+    assert!(run("keep", &second, Some(path)).is_err());
+    assert!(run("history", &second, Some(file.to_str().unwrap())).is_err());
+    let given = run("history", &second, Some(path)).unwrap();
+    assert!(given["past"] == true && given["years"] == first["years"]);
+    assert!(run("history", &second, Some("new")).is_err());
+    let third = dir.join("third.bbl");
+    let used = run("create", &third, Some(&format!("6 {path}"))).unwrap();
+    assert_eq!(used["years"], first["years"]);
+
+    let past = |file: &Path, page: &str| {
+        let ask = json!({ "do": "past", "page": page }).to_string();
+        stats::Browser::open(file).unwrap().answer(&ask)
+    };
+    assert_eq!(
+        past(&file, "y1940").unwrap(),
+        past(&third, "y1940").unwrap()
+    );
+    assert!(past(&file, "nothing").unwrap_err().ends_with('.'));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_next_season_starts_once_with_a_development_report() {
     let dir = env::temp_dir().join(format!("three-season-{}", std::process::id()));

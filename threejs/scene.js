@@ -4,16 +4,13 @@ import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
-import { deadBallAt } from './ease-down.js'
 import { ballAt } from './tracks.js'
 import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
-import { taggedLast } from './body-tag.js'
-import { fieldingAt } from './tags.js'
-import { hitterReset, returnAt } from './return-throw.js'
+import { momentAt } from './moment.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
@@ -22,14 +19,11 @@ import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
-import { playerPose } from './defense.js'
-import { dirtBallAt } from './catcher.js'
 import { batDrop, batPose, swingClock } from './bat-drop.js'
-import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
-import { carriedBat, swingPose, swingBat } from './swing.js'
+import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { carriedBat, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
-import { offTheWall } from './wall-room.js'
 import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 import { createPitchMarker, markAt } from './pitch-marker.js'
 
@@ -203,7 +197,8 @@ function createScene(renderer, canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  const draw = (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false, extra = null) => {
+  const draw = (play, t, view, info, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    const { timing, batting, ballEnd, events: sequence } = info
     updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
     updateBoard(extra?.boardFrame ?? false)
     drawWeather(weather, t)
@@ -238,37 +233,13 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const playTime = Math.min(t, play.duration)
-    // The catcher holds the pitch for a moment after a short recording ends.
-    const mittTime = changing ? play.duration : t
-    const fieldTime = Math.min(playTime, fieldEnd)
-    const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const received = sequence[0]?.receive
-    // So does the man with the last tag, until he has shown the glove.
-    const tagged = taggedLast(sequence)
-    const fielding = changing ? null
-      : fieldingAt(play, sequence, received || tagged.size ? mittTime : playTime, contact, data.park.base, data.park)
-    const dirtBall = changing || sequence.length ? null : dirtBallAt(play, null, contact, mittTime)
-    const hitter = play.actors.find((a) => a.id === play.batter)
-    const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
-    const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
-    // A foul ball goes on after the recording lets go of it.
-    const dead = changing ? null : deadBallAt(play, playTime)
-    // The catcher's throw back to the pitcher after a pitch nobody hit.
-    const back = changing ? null : returnAt(play, playTime, data.park.base, data.park)
-    const ballPos = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
-      ? hbpBallAt(hbpBall, playTime)
-      : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
+    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf } =
+      momentAt(play, t, info, data.park, changing)
     ball.position.copy(ballPos)
     const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
-    ball.visible = !changing && playTime >= play.ball[0][0] && (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
-    // A runner returning to a base can outlast a stationary hitter's bat track.
-    // A hitter who held up his swing is still bringing the bat back.
-    const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-      ? play.returnThrow && playTime > batting.finish ? hitterReset(batting, playTime) : Math.min(playTime, batting.finish)
-      : playTime
+    ball.visible = ballVisible
     const drop = !changing && batting && batDrop(play, hitter, batting, data.park.base)
     const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = !changing && batting && hbpInfo(play, hitter, batting)
@@ -392,20 +363,8 @@ function createScene(renderer, canvas, data, athlete) {
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
-        else if (back?.poses.has(actor.id) && actor.fielding) pose = back.poses.get(actor.id)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
-        else if (batting && actor === hitter) {
-          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t : hitterTime
-          pose = swingPose(play, actor, clock, batting, data.park.base)
-        }
-        else if (actor === fielding?.actor) pose = fielding.pose
-        else {
-          const role = actor.fielding ? actor.id & 127 : 0
-          // A man who has scored walks on while the others wait for the next pitch.
-          const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t
-            : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
-          pose = offTheWall(playerPose(play, actor, clock, contact, sequence, data.park.base), actor, clock, data.park, sequence)
-        }
+        else pose = poseOf(actor)
         drawActor(actor, pose)
       }
     }

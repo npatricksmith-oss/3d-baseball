@@ -1,10 +1,7 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
-import { stopOnBases } from './base-stop.js'
-import { finishRunners } from './runner-finish.js'
-import { easeDown } from './ease-down.js'
-import { returnThrow } from './return-throw.js'
-import { finishScorers, scorersDone } from './scorer-finish.js'
+import { stagedPlay } from './moment.js'
+import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
@@ -611,8 +608,7 @@ async function start(initial = null) {
     if (reel && picks[reel.at].at !== list.selectedIndex) reel = null
     drawReel()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
-    const recorded = finishRunners(stopOnBases(data.plays[list.value], data.park.base), data.park.base)
-    play = returnThrow(finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay), nextPlay)
+    play = stagedPlay(data.plays[list.value], data.park, nextPlay)
     // The next highlight follows at once, so nobody changes sides in between.
     sideChange = nextPlay && !reel && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()

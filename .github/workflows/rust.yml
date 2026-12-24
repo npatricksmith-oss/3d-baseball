@@ -35,21 +35,26 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
-  rust:
+  # The tests in two parts, side by side: one after the other they came close to the time
+  # limit on a slow machine. The league's own tests take about as long as all the others.
+  suites:
     name: ${{ matrix.suite }}
+    if: ${{ !inputs.calibration }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.calibration && '["Calibration"]' || '["Tests", "Quality"]') }}
+        suite: [League tests, Game tests]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # The PR merge commit's first parent is the base revision.
           fetch-depth: 2
           persist-credentials: false
-      - name: Changed files
+      - &changes
+        name: Changed files
         id: changes
         shell: bash
         run: |
@@ -64,29 +69,66 @@ jobs:
             fi
           fi
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
-      - name: Set up the project's Rust toolchain
+      - &toolchain
+        name: Set up the project's Rust toolchain
         id: setup
         if: steps.changes.outputs.rust == 'true'
         run: bin/cloud-setup.sh --force
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - &cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.changes.outputs.rust == 'true'
         with:
           workspaces: sim
           key: ${{ matrix.suite }}
 
-      - name: Workspace tests and doctests
-        if: matrix.suite == 'Tests' && steps.changes.outputs.rust == 'true'
+      # Every crate but bb_league, so a new crate is tested without a change here.
+      - name: Workspace tests and doctests but the league's
+        if: matrix.suite == 'Game tests' && steps.changes.outputs.rust == 'true'
         working-directory: sim
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --exclude bb_league --locked --no-fail-fast
       - name: Replay exporter and throw choices
-        if: ${{ !cancelled() && matrix.suite == 'Tests' && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'Game tests' && steps.setup.outcome == 'success' }}
         working-directory: sim
         run: cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe
 
+      - name: League tests and doctests
+        if: matrix.suite == 'League tests' && steps.changes.outputs.rust == 'true'
+        working-directory: sim
+        run: cargo test --locked --no-fail-fast -p bb_league
       - name: League save and scheduled replay
-        if: ${{ !cancelled() && matrix.suite == 'Tests' && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'League tests' && steps.setup.outcome == 'success' }}
         working-directory: sim
         run: cargo test --locked --no-fail-fast -p bb_league --example three_league
+
+  # The check that main requires. It runs even when a part fails or is cancelled, because
+  # GitHub counts a skipped check as passed.
+  tests:
+    name: Tests
+    needs: suites
+    if: ${{ always() && !inputs.calibration }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both parts passed
+        env:
+          RESULT: ${{ needs.suites.result }}
+        run: |
+          echo "League tests and Game tests: $RESULT"
+          [ "$RESULT" = success ]
+
+  rust:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.calibration && '["Calibration"]' || '["Quality"]') }}
+    steps:
+      - *checkout
+      - *changes
+      - *toolchain
+      - *cache
 
       - name: Verify the quality checker on a small offline crate
         if: matrix.suite == 'Quality' && steps.changes.outputs.rust == 'true'

@@ -2,6 +2,12 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #758 · A new league can start with 100 years of made-up history, with a Hall of Fame, old newspapers and interviews.
+- 2026-12-24 · #765 · When an outfielder throws the ball in, the camera now pulls back to show the ball, the batter and the runners, and it follows a throw that gets away.
+- 2026-12-24 · #744 · Runners sometimes misjudge how far an outfielder can run, so they can be caught off base when an outfielder catches a fly.
+- 2026-12-24 · #764 · On a hit to the outfield with runners on, the camera now turns quickly to the lead runner and the throw, and shows him cross home plate.
+- 2026-12-24 · #763 · A new test makes sure that the viewer shows the ball and the players of each saved play within 1 cm of where the game has them, also after a rewind.
+- 2026-12-24 · #759 · None: tests and their workflow only.
 - 2026-12-24 · #728 · Runners now watch the cutoff man before they take a base on a throw, so fewer batters are thrown out at second.
 - 2026-12-24 · #756 · Players in league, practice and exhibition games are drawn at their own height and weight, and the plate umpire is now a man of usual size.
 - 2026-12-24 · #762 · Saved plays no longer hide the small picture of the runner on first behind their note, and the Fielder camera no longer goes behind a wall.

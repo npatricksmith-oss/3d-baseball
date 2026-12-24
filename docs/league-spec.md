@@ -222,7 +222,7 @@ The key is `(game_seed u64, play_index u32, agent_id u16, purpose u16, sub_index
 1. `game_seed` = `derive(league_seed, 0x4C454147)`, a stream seed that cannot equal a game seed. `season_seed = derive(league_seed, season)` and `game_seed = derive(season_seed, game_id)` (PLAN §4.2).
 2. `play_index` is the subject (a `PlayerId`, `TeamId`, season or virtual year). `agent_id` is a facet (an attribute index, a `TeamId`, 0xFFFF for the public view, or a round). `sub_index` is the draw number.
 3. **`ScoutError` key:** `play_index` = `PlayerId`, `agent_id` = `TeamId` (0xFFFF is the public view), `sub_index` = attribute index. `derive(parent, child)` is the existing `bb_math` function that PLAN §4.2 uses for seeds; the league adds only the child values shown here.
-4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId).
+4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId); `Chronicle` 267 ([league-history](league-history.md)).
 
 There is no stream for development, retirement, injury or morale (D1). **No RNG state is ever saved**; the generator is counter-based.
 
@@ -588,7 +588,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Part | Module | State |
 | :--- | :--- | :--- |
 | Attributes, fixed grade scale | `attr` | 36 attributes in physical units; anchors of agent-models §10 |
-| Random streams | `stream`, `bb_math::rng` | purposes 256 to 266; `derive(parent, child)` |
+| Random streams | `stream`, `bb_math::rng` | purposes 256 to 267; `derive(parent, child)` |
 | Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
 | Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
@@ -596,6 +596,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
+| The hundred years before Season 1 | `chronicle` | optional and made up; it changes no player, result or statistic. See [league-history](league-history.md) |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
 
 **B1, built in part.**
