@@ -443,7 +443,7 @@ export function activeBenchCrew(roster, play, park, options = null) {
     const dugout = specs[team]
     if (!dugout) continue
     const { reserves, manager } = roster.teams[team]
-    const lineup = roster.lineupsByPlay?.get(play)?.[team] ?? roster.teams[team].lineup
+    const lineup = roster.lineupsByPlay?.get(play.source ?? play)?.[team] ?? roster.teams[team].lineup
     const totalSeats = lineup.length + reserves.length
     const seatStart = 1.85
     const seatEnd = dugout.length - 0.75
