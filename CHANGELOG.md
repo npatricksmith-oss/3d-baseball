@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #788 · You can manage your club's next league game in 3D: the result counts, and the game is saved after each pitch so you can stop and continue later.
 - 2026-12-24 · #787 · A batter who runs through first base now goes on to second when the throw gets away from the first baseman.
 - 2026-12-24 · #789 · Fielders and runners now turn their heads to follow the ball, men who stand and watch turn to face the play, and a steady jog has longer, more natural steps.
 - 2026-12-24 · #786 · Catchers and first basemen now wear their own kinds of mitt, hitters wear a shin guard and gloves in their club's colour, and helmets and masks look right from close up.

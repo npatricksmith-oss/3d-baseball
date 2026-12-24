@@ -7,7 +7,7 @@
 PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) for coverage and M6 dependencies.
 
 - [?] [#310](https://github.com/npatricksmith-oss/3d-baseball/issues/310) League: Owner to confirm the build choices in league-spec §5.6 (40 start classes… (`league`, `sim`)
-- [ ] [#311](https://github.com/npatricksmith-oss/3d-baseball/issues/311) League: B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game… (`league`, `sim`)
+- [x] [#311](https://github.com/npatricksmith-oss/3d-baseball/issues/311) League: B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game… (`league`, `sim`)
 - [ ] [#312](https://github.com/npatricksmith-oss/3d-baseball/issues/312) League: B1 left: parks (the game takes only the reference park). (Load hand-off and the… (`league`, `sim`)
 - [ ] [#313](https://github.com/npatricksmith-oss/3d-baseball/issues/313) League: B2 left: live-game checkpoint (needs the game's SaveState), migrations, restore… (`league`, `sim`)
 - [ ] [#314](https://github.com/npatricksmith-oss/3d-baseball/issues/314) League: B3 left: O1 refit of Value weights and awards; six separate offseason phases; long… (`league`, `sim`)

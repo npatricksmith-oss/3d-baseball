@@ -99,7 +99,7 @@ class Jobs:
         self._closed = False
         self._active = 0
         self._groups = set()
-        self.practice = None  # The live practice game.
+        self.practice = None  # The live game: a practice game, or a league game that its manager plays.
         self.reader = None    # A league held open for its statistics, and the save it read.
         self.reading = None
 
@@ -127,8 +127,8 @@ class Jobs:
             self._groups.add(process.pid)
             live = Live(process, gone)
             setattr(self, kind, live)
-        live.opening = live.read()
-        if live.opening is None:
+        live.opening = live.process.stdout.readline()
+        if not live.opening.endswith(b"\n"):
             self.end(kind)
             return None
         return live
@@ -136,7 +136,20 @@ class Jobs:
     def start_practice(self, command, root, env):
         game = self.start("practice", "The practice game has stopped. Start a new one from the Hub.",
                           command, root, env)
-        return game and {**game.opening, "token": game.token}
+        return game and {**json.loads(game.opening), "token": game.token}
+
+    def start_managed(self, command, root, env):
+        """Begin a league game, or go on with it. The save keeps it, so it can stop at any time."""
+        game = self.start("practice", "The game has stopped. It is saved: go back to the Hub to go on with it.",
+                          command, root, env)
+        if not game:
+            return None
+        opening = game.opening.strip()
+        if opening == b'{"changed":true}':  # Today's simulator plays this game in another way.
+            self.end("practice")
+            return {"changed": True}
+        # The plays so far can be a whole game. Pass them straight through, as for a replay.
+        return opening[:-1] + b',"token":"' + game.token.encode() + b'"}'
 
     def end(self, kind):
         with self._condition:
@@ -291,10 +304,10 @@ WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning",
 
 
 def order(data, jobs):
-    """Pass one order to the live practice game. It never touches a save."""
+    """Pass one order to the live game. The simulator itself keeps a league game in its save."""
     game = jobs.practice
     if not game or data.get("token") != game.token:
-        raise LeagueError("This practice game has ended. Start a new one from the Hub.")
+        raise LeagueError("This game is not open here any more. Open a game from the Hub.")
     if data["action"] == "end":
         jobs.end("practice")
         return {}
@@ -391,7 +404,7 @@ def request(saves, root, env, data, jobs):
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager",
-            "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS,
+            "watch", "manage", "finish", "abandon", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS,
             *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
@@ -431,6 +444,8 @@ def request(saves, root, env, data, jobs):
                 return ask(saves, filename, stamp, root, env, data, jobs)
             if action not in ("replay", "box", "practice"):
                 jobs.end("reader")  # Nothing reads a save while it is written.
+            if action in ("finish", "abandon"):
+                jobs.end("practice")  # The game is not played any further.
             if action == "club":
                 club = data.get("club")
                 if type(club) is not int or club not in range(30):
@@ -500,6 +515,13 @@ def request(saves, root, env, data, jobs):
                 if type(game) is not int or not 0 < game < 2**32:
                     raise LeagueError("Choose a game on the schedule.")
                 args.append(str(game))
+                if action == "manage":
+                    # The save knows the newest window by this name and takes no pitch from an older one.
+                    args.append(secrets.token_hex(8))
+                    opening = jobs.start_managed(simulator(root, args), root, env)
+                    if opening is None:
+                        raise LeagueError("Could not open the game. Reopen the league and try again.")
+                    return opening
         view = execute(root, env, args, jobs)
         if action in ("replay", "box"):
             return view

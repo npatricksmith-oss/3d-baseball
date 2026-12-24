@@ -1252,6 +1252,12 @@ impl Game {
         )
     }
 
+    /// The digest of the game's log so far (data-formats §4.4). Two games with the same one have
+    /// played the same pitches.
+    pub fn digest(&self) -> [u8; 32] {
+        self.writer.digest()
+    }
+
     /// Close the log and tally the result from the rules events (PLAN §4.3).
     pub fn finish(self) -> GameResult {
         let mut res = self.res;
