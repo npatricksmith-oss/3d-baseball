@@ -352,7 +352,15 @@ fn lineup_from(b: &[u8]) -> Result<Lineup, DecodeError> {
         }
         d.done()?;
     }
-    Ok(Lineup { field, dh, order, vs_left, rotation, roles, numbers })
+    Ok(Lineup {
+        field,
+        dh,
+        order,
+        vs_left,
+        rotation,
+        roles,
+        numbers,
+    })
 }
 
 fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
@@ -878,7 +886,16 @@ fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
 /// Read one lineup blob of a club and check that every player it names is one of `among`.
 fn club_lineup(bytes: &[u8], club: usize, among: &[PlayerId], what: &str) -> Result<Lineup, SaveError> {
     let l = lineup_from(bytes)?;
-    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.vs_left).chain(&l.rotation).chain(l.roles.keys()).find(|id| !among.contains(id)) {
+    if let Some(id) = l
+        .field
+        .iter()
+        .chain([&l.dh])
+        .chain(&l.order)
+        .chain(&l.vs_left)
+        .chain(&l.rotation)
+        .chain(l.roles.keys())
+        .find(|id| !among.contains(id))
+    {
         return Err(SaveError::Damaged(format!("club {club}'s {what} names player {id}, who is not one of its players at that level")));
     }
     let mut nine = l.field.to_vec();

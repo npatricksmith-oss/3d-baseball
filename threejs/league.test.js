@@ -25,6 +25,15 @@ import {
   leaderRows,
   leagueDate,
   lineupDraft,
+  pitchingDraft,
+  swapPitchers,
+  setPenRole,
+  nextStarter,
+  moveProblem,
+  pitcherRow,
+  hitterRow,
+  PITCHER_STATS,
+  HITTER_STATS,
   matchesResult,
   moveBatter,
   newsKindLabel,
@@ -378,6 +387,63 @@ test('standingsRows computes Win% and run differential cleanly', () => {
   assert.equal(rows[1].sortValues[3], null)
   assert.equal(rows[2].values[6], '-15')
   assert.equal(rows[2].exportValues[6], -15)
+})
+
+test('editing a pitching staff trades jobs and never loses a pitcher', () => {
+  const man = (id, role) => ({ id, role, rested: true })
+  const pitching = {
+    turn: 3,
+    rotation: [1, 2, 3, 4, 5].map((id) => man(id)),
+    bullpen: [man(6, 'Closer'), man(7, 'Setup'), man(8, 'Middle'), man(9, 'Long')],
+  }
+  const draft = pitchingDraft(pitching)
+  assert.deepEqual(draft, { rotation: [1, 2, 3, 4, 5], bullpen: [[6, 'Closer'], [7, 'Setup'], [8, 'Middle'], [9, 'Long']] })
+  // A reliever for a starter, two starters, and a new closer.
+  assert.deepEqual(swapPitchers(draft, 2, 8), { rotation: [1, 8, 3, 4, 5], bullpen: [[6, 'Closer'], [7, 'Setup'], [2, 'Middle'], [9, 'Long']] })
+  assert.deepEqual(swapPitchers(draft, 1, 5), { ...draft, rotation: [5, 2, 3, 4, 1] })
+  assert.deepEqual(swapPitchers(draft, 6, 9).bullpen, [[9, 'Closer'], [7, 'Setup'], [8, 'Middle'], [6, 'Long']])
+  assert.deepEqual(setPenRole(draft, 8, 'Setup').bullpen[2], [8, 'Setup'])
+  assert.deepEqual(draft, pitchingDraft(pitching))
+
+  // The turn goes round, past the men who pitched too recently.
+  assert.equal(nextStarter(pitching, draft.rotation), 4)
+  pitching.rotation[3].rested = pitching.rotation[4].rested = false
+  assert.equal(nextStarter(pitching, draft.rotation), 1)
+  assert.equal(nextStarter(pitching, swapPitchers(draft, 4, 9).rotation), 9)
+  for (const p of pitching.rotation) p.rested = false
+  assert.equal(nextStarter(pitching, draft.rotation), 4)
+})
+
+test('a call-up says why it is not allowed', () => {
+  const men = (pitchers, hitters) => [
+    ...Array.from({ length: pitchers }, (_, i) => ({ name: 'P' + i, pitcher: true, back: null })),
+    ...Array.from({ length: hitters }, (_, i) => ({ name: 'H' + i, pitcher: false, back: null })),
+  ]
+  const at = (active, farm) => ({ active: men(...active), farm: men(...farm) })
+  const usual = at([13, 13], [10, 10])
+  const [pitcher, hitter] = [usual.farm[0], usual.farm.at(-1)]
+  assert.match(moveProblem(usual, undefined, hitter), /Choose a player/)
+  assert.match(moveProblem(usual, pitcher, undefined), /Choose a player/)
+  assert.equal(moveProblem(usual, pitcher, pitcher), '')
+  assert.equal(moveProblem(usual, pitcher, hitter), '')
+  assert.match(moveProblem(usual, { ...pitcher, back: 14 }, hitter), /day 14/)
+  assert.match(moveProblem(at([15, 11], [8, 12]), pitcher, hitter), /at most 15 active pitchers/)
+  assert.match(moveProblem(at([14, 11], [10, 10]), pitcher, hitter), /at least 11 active hitters/)
+  assert.match(moveProblem(at([13, 13], [12, 8]), hitter, pitcher), /at least eight hitters/)
+  assert.equal(moveProblem(at([15, 11], [8, 12]), hitter, hitter), '')
+})
+
+test('season rows show innings and rates, and sort by the numbers behind them', () => {
+  const pitcher = pitcherRow(['Ann'], { g: 3, gs: 2, w: 1, l: 0, sv: 1, outs: 20, k: 9, bb: 4, era: 0.5 })
+  assert.deepEqual(pitcher.values, ['Ann', 3, 2, 1, 0, 1, '6.2', 9, 4, '0.50'])
+  assert.equal(pitcher.sortValues[6], 20 / 3)
+  assert.equal(pitcher.values.length, 1 + PITCHER_STATS.length)
+  const hitter = hitterRow(['Bo'], { g: 2, ab: 8, h: 3, hr: 1, rbi: 2, avg: 0.375, ops: 1.125 })
+  assert.deepEqual(hitter.values, ['Bo', 2, 8, 3, 1, 2, '.375', '1.125'])
+  assert.equal(hitter.values.length, 1 + HITTER_STATS.length)
+  // A man who has not played has no rates.
+  assert.deepEqual([pitcherRow(['Cy'], null).values.at(-1), hitterRow(['Di'], null).values.at(-1)], ['—', '—'])
+  assert.deepEqual([pitcherRow(['Cy'], null).exportValues.at(-1), hitterRow(['Di'], null).sortValues.at(-1)], ['', null])
 })
 
 test('the winter report names skills plainly and shows the biggest changes first', () => {

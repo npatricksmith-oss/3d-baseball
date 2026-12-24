@@ -623,6 +623,76 @@ export function moveBatter(draft, hand, index, step) {
   return { ...draft, [hand]: order }
 }
 
+// The jobs in the bullpen besides the closer's.
+export const PEN_ROLES = ['Setup', 'Middle', 'Long']
+
+// A pitching staff being edited: the rotation in order, and each other pitcher with his role.
+export function pitchingDraft(pitching) {
+  return {
+    rotation: pitching.rotation.map((p) => p.id),
+    bullpen: pitching.bullpen.map((p) => [p.id, p.role]),
+  }
+}
+
+// Two pitchers trade jobs.
+export function swapPitchers(draft, a, b) {
+  const swap = (id) => id === a ? b : id === b ? a : id
+  return { rotation: draft.rotation.map(swap), bullpen: draft.bullpen.map(([id, role]) => [swap(id), role]) }
+}
+
+export function setPenRole(draft, id, role) {
+  return { ...draft, bullpen: draft.bullpen.map((job) => job[0] === id ? [id, role] : job) }
+}
+
+// Who starts the next game: the man whose turn it is, or the first rested man after him. If no
+// one is rested, the man whose turn it is.
+export function nextStarter(pitching, rotation) {
+  const rested = new Map([...pitching.rotation, ...pitching.bullpen].map((p) => [p.id, p.rested]))
+  const turns = rotation.map((_, k) => rotation[(pitching.turn + k) % rotation.length])
+  return turns.find((id) => rested.get(id)) ?? turns[0]
+}
+
+const innings = (outs) => Math.floor(outs / 3) + '.' + outs % 3
+const rate = (value, digits) => value == null ? '—' : value.toFixed(digits).replace(/^0/, digits === 3 ? '' : '0')
+
+function statRow(first, stats) {
+  const all = [...first.map((value) => [value, value]), ...stats]
+  return { values: all.map(([shown]) => shown), sortValues: all.map(([, value]) => value), exportValues: all.map(([, value]) => value ?? '') }
+}
+
+export const PITCHER_STATS = ['G', 'GS', 'W', 'L', 'SV', 'IP', 'K', 'BB', 'ERA']
+
+// A table row for one pitcher: these first cells, then his season so far.
+export function pitcherRow(first, season) {
+  const s = season ?? { g: 0, gs: 0, w: 0, l: 0, sv: 0, outs: 0, k: 0, bb: 0, era: null }
+  return statRow(first, [
+    ...[s.g, s.gs, s.w, s.l, s.sv].map((n) => [n, n]), [innings(s.outs), s.outs / 3], [s.k, s.k], [s.bb, s.bb],
+    [rate(s.era, 2), s.era],
+  ])
+}
+
+export const HITTER_STATS = ['G', 'AB', 'H', 'HR', 'RBI', 'AVG', 'OPS']
+
+export function hitterRow(first, season) {
+  const s = season ?? { g: 0, ab: 0, h: 0, hr: 0, rbi: 0, avg: null, ops: null }
+  return statRow(first, [
+    ...[s.g, s.ab, s.h, s.hr, s.rbi].map((n) => [n, n]), [rate(s.avg, 3), s.avg], [rate(s.ops, 3), s.ops],
+  ])
+}
+
+// Why the league would refuse this call-up, or nothing. The simulator has the last word.
+export function moveProblem(roster, up, down) {
+  if (!up || !down) return 'Choose a player to call up and a player to send down.'
+  if (up.back) return up.name + ' was sent down and can come back on day ' + up.back + '.'
+  if (up.pitcher === down.pitcher) return ''
+  const count = (players, pitcher) => players.filter((p) => p.pitcher === pitcher).length
+  const kind = (pitcher) => pitcher ? 'pitchers' : 'hitters'
+  if (count(roster.active, up.pitcher) >= 15) return 'You can have at most 15 active ' + kind(up.pitcher) + '.'
+  if (count(roster.active, down.pitcher) <= 11) return 'You need at least 11 active ' + kind(down.pitcher) + '.'
+  if (count(roster.farm, up.pitcher) <= 8) return 'Your farm club needs at least eight ' + kind(up.pitcher) + '.'
+  return ''
+}
+
 function field(form, label, control) {
   const pair = node('label', label)
   pair.append(control)
@@ -678,7 +748,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       dialog.showModal()
       // Reloads can only read. Recover even if a save finished while
       // the browser was waiting for a response from the launcher.
-      load('open', { name: resume.name }, 'Hub', resume.game)
+      load('open', { name: resume.name }, 'Hub', { game: resume.game })
     }
   })
 
@@ -694,12 +764,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (view) load('open', { name: view.name })
     else load('list', {}, 'Leagues')
   }
-  // The lineup on screen is only in the page until Save lineups.
+  // The lineup or pitching staff on screen is only in the page until it is saved.
   function unsaved() {
-    return draft && JSON.stringify(draft) !== JSON.stringify(lineupDraft(view.lineup))
+    if (!draft) return false
+    const now = draft.rotation ? pitchingDraft(view.pitching) : lineupDraft(view.lineup)
+    return JSON.stringify(draft) !== JSON.stringify(now)
   }
   function mayLeave() {
-    if (unsaved() && !confirm('Leave without saving your lineups?')) return false
+    if (unsaved() && !confirm('Leave without saving your changes?')) return false
     draft = null
     return true
   }
@@ -784,12 +856,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
   }
 
-  async function load(action, fields, next = 'Hub', game = fields.game) {
+  async function load(action, fields, next = 'Hub', { game = fields.game, done = '' } = {}) {
     if (pending) return
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = action === 'lineup' ? 'Saving your lineups…' : advancing
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic'].includes(action) ? 'Saving your club…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
       : action === 'box' ? 'Opening the box score…'
@@ -820,10 +892,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
         }
       }
       show(next)
-      if (action === 'copy') status.textContent = 'Saved a copy as ' + fields.to + '.'
+      status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
-      else if (view) show(draft ? 'Lineups' : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || action === 'move' || action === 'automatic' ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
@@ -904,7 +976,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const suggest = () => { to.value = from.value.slice(0, 35).trim() + ' copy' }
       from.onchange = suggest
       suggest()
-      submit(copy, 'Save a copy', () => load('copy', { name: from.value, to: to.value.trim() }, 'Leagues'))
+      submit(copy, 'Save a copy', () => load('copy', { name: from.value, to: to.value.trim() }, 'Leagues',
+        { done: 'Saved a copy as ' + to.value.trim() + '.' }))
       grid.append(copy)
     }
     content.append(grid)
@@ -1457,6 +1530,165 @@ export function leagueMenu(pause, watch, backToExhibition) {
     draw()
   }
 
+  // Lineups, rotation and bullpen roles go back to the computer's choice together.
+  function automatic() {
+    return button('Use automatic choices', () => {
+      if (confirm('Let the computer set your lineups, rotation and bullpen roles again? This replaces the ones you saved.'))
+        load('automatic', saved(), screen, { done: 'The computer set your lineups, rotation and bullpen roles.' })
+    })
+  }
+
+  const pitcherName = (p) => p.name + ' (' + p.usual + ', ' + p.throws + ')'
+  const conditionOf = (p) => p.condition + (p.yesterday ? ' · ' + p.yesterday + ' pitches yesterday' : '')
+
+  function pitchingStaff() {
+    const { rotation, bullpen } = view.pitching
+    const starts = nextStarter(view.pitching, rotation.map((p) => p.id))
+    if (!view.complete) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(button('Edit pitching staff', () => {
+        draft = pitchingDraft(view.pitching)
+        show('Pitching')
+      }), automatic())
+      content.append(actions)
+    }
+    content.append(node('h2', club.code + ' rotation'),
+      tableWrap(['Starter', 'Throws', 'Condition', ...PITCHER_STATS], rotation.map((p, i) => ({
+        ...pitcherRow([(i + 1) + '. ' + p.name, p.throws, conditionOf(p)], p.season),
+        mine: !view.complete && p.id === starts,
+      })), [0, 1, 2]))
+    if (!view.complete)
+      content.append(caption(rotation.find((p) => p.id === starts).name + ' starts your next game. A starter who pitched in the last three days is skipped.'))
+    content.append(node('h2', 'Bullpen'),
+      tableWrap(['Reliever', 'Role', 'Throws', 'Condition', ...PITCHER_STATS], ['Closer', ...PEN_ROLES].flatMap((role) =>
+        bullpen.filter((p) => p.role === role).map((p) => pitcherRow([p.name, role, p.throws, conditionOf(p)], p.season))), [0, 1, 2, 3]))
+  }
+
+  function editPitching() {
+    const players = new Map([...view.pitching.rotation, ...view.pitching.bullpen].map((p) => [p.id, p]))
+    const actions = node('div')
+    actions.className = 'hub-actions'
+    const save = button('Save pitching staff', () => {
+      if (unsaved()) return load('pitching', { ...saved(), ...draft }, 'Pitching')
+      draft = null
+      show('Pitching')
+    })
+    save.className = 'primary'
+    actions.append(save, button('Cancel', () => { if (mayLeave()) show('Pitching') }))
+    const grid = node('div')
+    grid.className = 'hub-grid'
+    content.append(
+      node('h2', 'Edit ' + club.name + ' pitching staff'),
+      caption('Pick the five starters in order and the closer. When you pick a man, he and the man he replaces trade jobs. In brackets: his usual job and his throwing hand.'),
+      actions, grid,
+    )
+
+    // Redraw after each change, and keep the keyboard on the control that made it.
+    function change(next, focus) {
+      draft = next
+      draw()
+      grid.querySelector('[data-control="' + focus + '"]')?.focus()
+    }
+
+    function place(column, label, control, select) {
+      select.dataset.control = control
+      select.setAttribute('aria-label', label)
+      const pair = node('label')
+      pair.className = 'lineup-place pitching-place'
+      pair.append(node('b', label), select)
+      column.append(pair)
+    }
+
+    function draw() {
+      const jobs = new Map([...draft.rotation.map((id, i) => [id, 'starter ' + (i + 1)]),
+        ...draft.bullpen.map(([id, role]) => [id, role.toLowerCase()])])
+      const pick = (id, control) => {
+        const select = node('select')
+        for (const p of players.values())
+          select.add(new Option(pitcherName(p) + (p.id === id ? '' : ' · ' + jobs.get(p.id)), p.id, false, p.id === id))
+        select.onchange = () => change(swapPitchers(draft, id, Number(select.value)), control)
+        return select
+      }
+      const starters = node('div'), relievers = node('div')
+      starters.append(node('h2', 'Rotation'))
+      draft.rotation.forEach((id, i) => place(starters, 'Starter ' + (i + 1), 'starter' + i, pick(id, 'starter' + i)))
+      starters.append(caption(players.get(nextStarter(view.pitching, draft.rotation)).name + ' starts your next game.'))
+      relievers.append(node('h2', 'Bullpen'))
+      const closer = draft.bullpen.find(([, role]) => role === 'Closer')[0]
+      place(relievers, 'Closer', 'closer', pick(closer, 'closer'))
+      for (const [id, role] of draft.bullpen.filter(([, role]) => role !== 'Closer')) {
+        const select = node('select')
+        for (const name of PEN_ROLES) select.add(new Option(name, name, false, name === role))
+        select.onchange = () => change(setPenRole(draft, id, select.value), 'role' + id)
+        place(relievers, pitcherName(players.get(id)), 'role' + id, select)
+      }
+      relievers.append(caption('Closer: the last inning of a close game that you lead. Setup: close games from the seventh inning. Middle: other innings from the sixth. Long: several innings when a starter leaves early. If nobody with the right role is rested, another man pitches.'))
+      grid.replaceChildren(starters, relievers)
+    }
+    draw()
+  }
+
+  function roster() {
+    const { active, farm } = view.roster
+    const jobs = new Map([
+      ...view.lineup.bench.map((p) => [p.id, 'Bench']), ...view.lineup.vsRight.map((p) => [p.id, p.position]),
+      ...view.pitching.rotation.map((p, i) => [p.id, 'Starter ' + (i + 1)]), ...view.pitching.bullpen.map((p) => [p.id, p.role]),
+    ])
+    const about = (p) => p.name + ' (' + p.usual + ', ' + p.age + ')'
+    if (!view.complete) {
+      const form = node('form')
+      const choose = (label, players, note) => {
+        const select = field(form, label, node('select'))
+        select.add(new Option('Choose a player', ''))
+        for (const p of players) select.add(new Option(about(p) + note(p), p.id))
+        return () => players.find((p) => p.id === Number(select.value))
+      }
+      form.append(node('h2', 'Call up a player'))
+      const up = choose('Call up from the farm', farm, (p) => p.back ? ' · from day ' + p.back : '')
+      const down = choose('Send down to the farm', active, (p) => ' · ' + jobs.get(p.id))
+      const note = caption('')
+      note.setAttribute('role', 'status')
+      form.append(note)
+      submit(form, 'Make the move', () => {
+        const [a, b] = [up(), down()]
+        load('move', { ...saved(), up: a.id, down: b.id }, 'Roster',
+          { done: a.name + ' is on the active roster. ' + b.name + ' is on the farm.' })
+      })
+      const move = form.querySelector('button')
+      form.onchange = () => {
+        const [a, b] = [up(), down()]
+        const problem = moveProblem(view.roster, a, b)
+        move.disabled = Boolean(problem)
+        note.textContent = problem || (a.pitcher === b.pitcher
+          ? a.name + ' takes the job of ' + b.name + ' (' + jobs.get(b.id) + ').'
+          : 'Look at your lineups and pitching staff after this move. The computer fills a place that is left open.') +
+          ' ' + b.name + ' must stay on the farm until day ' + (view.day + 11) + '.' +
+          (a.rookie ? ' The first contract of ' + a.name + ' starts with the first big-league game day.' : '')
+      }
+      form.onchange()
+      content.append(form)
+    }
+    const groups = [
+      ['Active hitters', active, false], ['Active pitchers', active, true],
+      ['Farm hitters', farm, false], ['Farm pitchers', farm, true],
+    ]
+    for (const [title, all, pitcher] of groups) {
+      const players = all.filter((p) => p.pitcher === pitcher)
+      const job = (p) => all === active ? jobs.get(p.id) : p.back ? 'Back from day ' + p.back : 'Ready'
+      const stats = pitcher ? PITCHER_STATS : HITTER_STATS
+      content.append(node('h2', title + ' (' + players.length + ')'), sortableTable({
+        key: 'roster:' + title,
+        headers: ['Player', 'Pos', 'Age', all === active ? 'Job' : 'Call-up', ...stats],
+        rows: players.map((p) => (pitcher ? pitcherRow : hitterRow)([p.name, p.usual, p.age, job(p)], p.season)),
+        leftCols: [0, 1, 3],
+        defaultDirs: ['asc', 'asc', 'asc', 'asc', ...stats.map((name) => name === 'ERA' ? 'asc' : 'desc')],
+        csvName: safeFilePart(view.name) + '-s' + view.season + '-' + safeFilePart(title) + '.csv',
+      }))
+    }
+    content.append(caption('The numbers are this season’s, at the level where the player is now.'))
+  }
+
   function safeFilePart(value) {
     return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
   }
@@ -1607,7 +1839,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'News', 'History']
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Stats', 'News', 'History']
       if (view.box || sheet) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => {
@@ -1666,6 +1898,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
       )
       return
     }
+    if (screen === 'Pitching') return draft ? editPitching() : pitchingStaff()
+    if (screen === 'Roster') return roster()
     if (draft) return editLineups()
     const existingCard = renderPlayerCard()
     if (existingCard) {
@@ -1678,7 +1912,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(button('Edit lineups', () => {
         draft = lineupDraft(view.lineup)
         show('Lineups')
-      }))
+      }), automatic())
       content.append(actions)
     }
     for (const [key, opponent] of [['vsRight', 'right-handers'], ['vsLeft', 'left-handers']]) {

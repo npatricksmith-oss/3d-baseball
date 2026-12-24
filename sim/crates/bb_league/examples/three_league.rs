@@ -1898,7 +1898,11 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
             .collect()
     };
     assert_eq!(ids(&roster["active"]).len(), 26);
-    let mut listed: Vec<u32> = rotation.iter().chain(pen.iter().map(|p| &p.0)).copied().collect();
+    let mut listed: Vec<u32> = rotation
+        .iter()
+        .chain(pen.iter().map(|p| &p.0))
+        .copied()
+        .collect();
     let mut active = pitchers(&roster["active"], true);
     listed.sort_unstable();
     active.sort_unstable();
@@ -1906,9 +1910,18 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
     let public = [
         "id", "name", "usual", "pitcher", "age", "back", "rookie", "season",
     ];
-    for man in roster["active"].as_array().unwrap().iter().chain(roster["farm"].as_array().unwrap())
+    for man in roster["active"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(roster["farm"].as_array().unwrap())
     {
-        assert!(man.as_object().unwrap().keys().all(|k| public.contains(&k.as_str())));
+        assert!(
+            man.as_object()
+                .unwrap()
+                .keys()
+                .all(|k| public.contains(&k.as_str()))
+        );
         assert!(man["season"].is_null() && man["back"].is_null());
     }
 
@@ -1930,7 +1943,11 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
         wrong[0] = bad;
         assert!(run("pitching", &file, Some(&card(&wrong, &pen))).is_err());
     }
-    for (k, role) in [(old_closer, "Closer"), (new_starter, "Middle"), (0, "Spare")] {
+    for (k, role) in [
+        (old_closer, "Closer"),
+        (new_starter, "Middle"),
+        (0, "Spare"),
+    ] {
         let mut wrong = pen.clone();
         wrong[k].1 = role.into();
         assert!(run("pitching", &file, Some(&card(&rotation, &wrong))).is_err());
@@ -1946,7 +1963,10 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
         pen
     };
     let (got, got_pen) = staff(&edited);
-    assert_eq!((got, sorted(got_pen)), (rotation.clone(), sorted(pen.clone())));
+    assert_eq!(
+        (got, sorted(got_pen)),
+        (rotation.clone(), sorted(pen.clone()))
+    );
     assert_eq!(edited["lineup"], view["lineup"]);
 
     // A farm pitcher comes up for the closer and takes his job. Nothing else moves.
@@ -1955,13 +1975,21 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
     let moved = run("move", &file, Some(&up)).unwrap();
     pen[new_starter].0 = farmhand;
     let (got, got_pen) = staff(&moved);
-    assert_eq!((got, sorted(got_pen)), (rotation.clone(), sorted(pen.clone())));
+    assert_eq!(
+        (got, sorted(got_pen)),
+        (rotation.clone(), sorted(pen.clone()))
+    );
     assert_eq!(moved["lineup"], view["lineup"]);
     let sent = moved["roster"]["farm"].as_array().unwrap();
     let sent = sent.iter().find(|p| p["id"] == closer).unwrap();
     assert_eq!(sent["back"], league.day + 11);
     // He may not come straight back, and a move needs one man from each level.
-    for bad in [card_of(closer, farmhand), up, card_of(stranger, rotation[0]), "[1]".into()] {
+    for bad in [
+        card_of(closer, farmhand),
+        up,
+        card_of(stranger, rotation[0]),
+        "[1]".into(),
+    ] {
         assert!(run("move", &file, Some(&bad)).is_err());
     }
 
@@ -1981,7 +2009,9 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
     assert_eq!(game.starters[side], starter);
     assert_eq!(view["box"][side]["pitchers"][0]["id"], starter);
     let row = &view["pitching"]["rotation"][0];
-    assert!(row["rested"] == false && row["season"]["gs"] == 1 && row["yesterday"].as_u64() > Some(0));
+    assert!(
+        row["rested"] == false && row["season"]["gs"] == 1 && row["yesterday"].as_u64() > Some(0)
+    );
     assert_eq!(view["pitching"]["turn"], 1);
 
     // Every kind of change after the game, for men who played in it.
