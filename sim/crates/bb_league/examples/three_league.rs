@@ -2891,6 +2891,8 @@ fn a_live_game_is_the_same_game_as_one_without_graphics() {
             for (_, player) in orders.iter().filter(|(before, _)| *before == at as u64) {
                 plain.order_pitcher(side, *player).unwrap();
             }
+            // The computer can walk the batter before this pitch.
+            plain.managers_call();
             let pitch = &play["pitch"];
             assert_eq!(pitch["before"], export::inning::snapshot(&plain.st));
             let fielding = 1 - plain.st.half.batting();

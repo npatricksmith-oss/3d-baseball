@@ -843,6 +843,17 @@ mod tests {
             };
             assert_eq!((drawn(0), drawn(1)), (walks, 0));
             assert_eq!((charged(0), charged(1)), (0, walks));
+            // The same men have them in both.
+            for (side, lines) in b.batting.iter().enumerate() {
+                for l in lines {
+                    let batters = &book.sides[side].batters;
+                    let x = batters
+                        .iter()
+                        .find(|x| x.who.player_id == l.player_id)
+                        .unwrap();
+                    assert_eq!((x.lines[0].pa, x.lines[0].bb), (l.pa, l.bb), "{}", l.name);
+                }
+            }
         }
     }
 
