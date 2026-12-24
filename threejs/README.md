@@ -862,6 +862,26 @@ the size and speed. `motion.test.js` checks every setup in the reel.
 The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
+### Hands and gear from close up
+
+Open a play with `view=fielder-2` or `fielder-3` for the catcher and the first
+baseman, or **Batter** for the hitter (issue 226).
+
+- **Mitts.** The catcher wears a round padded mitt with a closed web. The first
+  baseman wears a long scoop with one post up its web. Neither has separate
+  fingers. Everyone else wears the glove with four. All three fold on the same
+  hinge around the same pocket, so catches and tags land where they did. The
+  shapes are in `hands.js`.
+- **Hitter.** His batting gloves are white in the palm and have the club's
+  colour across the back of the hand. He wears a guard on the shin nearest the
+  pitcher, and keeps it on until the next pitch. As a runner after that he has none.
+- **Helmet and cage.** The helmet is one shell over the ears and the back of
+  the head. The bars of a mask all end on a frame that runs from the brow to the chin.
+
+`gear.test.js` checks the pocket of each mitt on either hand, the guard over
+the trousers of every build, the colours of the gloves, and that the fingers
+are closed round the ball after the handoff for right- and left-handed throwers.
+
 ### Close-up rendering
 
 Try **Broadcast** during the windup, then **Action cam** as a hitter leaves

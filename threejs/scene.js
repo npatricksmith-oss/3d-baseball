@@ -324,6 +324,8 @@ function createScene(renderer, canvas, data, athlete) {
 
     function drawActor(actor, pose) {
       fitMound(pose, data.park, playTime)
+      // The hitter keeps the guard on his shin until the next pitch.
+      pose.batting = !actor.fielding && actor.id === play.batter
       if (pose.heldBall) {
         ball.position.copy(pose.heldBall)
         ball.position.z += pose.moundLift
