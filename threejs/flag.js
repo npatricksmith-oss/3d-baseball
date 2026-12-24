@@ -72,8 +72,10 @@ export function flagMenu(current, pause, snapshot) {
 
   function open() {
     if (dialog.open) return
+    const now = current()
+    if (!now) return
     pause()
-    state = current()
+    state = now
     try {
       state.picture = snapshot?.()
     } catch {

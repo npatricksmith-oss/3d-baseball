@@ -228,6 +228,22 @@ count, is not saved, and never changes the league.
     It does not change the save.
 - The same seed and simulator version export the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
 
+## Highlights
+
+At the end of a whole game, a league game or a practice game, press **Watch the highlights** in the box
+score, or **Highlights** (the **H** key) at any time. The [viewer guide](../threejs/README.md) says how the plays are chosen.
+
+- The launcher keeps the recordings of the key plays by itself when you reach the end of a game. You do not
+  have to save anything. They are recordings, so they look the same after the game code changes, and a league
+  game's highlights stay after the league has moved on.
+- **Highlights**, then **Earlier games**, lists them, newest first. The newest 30 games stay, and an older one
+  goes when a new one comes. Press **Keep** to hold a game for good. Press it again to let it go.
+- **Watch** plays an earlier game's highlights over the game on screen. **Back to your game** returns to it.
+  In a practice game, leave the practice game first.
+- They are in `~/3D Baseball Saved Games/Highlights/`, two files for each game and about 1 MB
+  ([data formats](data-formats.md)). `python3 bin/test_threejs_highlights.py` checks them.
+- A league day that you only play, and do not watch, has no highlights. Neither has a single inning or the play reel.
+
 ## Flagging a play for the agents
 
 While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
