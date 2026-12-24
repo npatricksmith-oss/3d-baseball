@@ -703,7 +703,8 @@ fn defense_with_reliever(
                         .total_cmp(&range(&spec(g, side, b).fielder))
                         .then(b.cmp(&a))
                 });
-            if let Some(b) = best.filter(|&b| range(&spec(g, side, b).fielder) >= here + DEF_EDGE * bench_edge) {
+            let enough = here + DEF_EDGE * bench_edge;
+            if let Some(b) = best.filter(|&b| range(&spec(g, side, b).fielder) >= enough) {
                 batch.push(Sub::Defensive {
                     player: b,
                     position: pos,
@@ -760,7 +761,8 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
                             > 1
                 })
                 .collect();
-            if let Some(b) = best_bat(&pool).filter(|&b| bat(b) >= bat(up) + PH_EDGE_MPS * bench_edge) {
+            let enough = bat(up) + PH_EDGE_MPS * bench_edge;
+            if let Some(b) = best_bat(&pool).filter(|&b| bat(b) >= enough) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);
             }
@@ -784,7 +786,8 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
                 .iter()
                 .copied()
                 .max_by(|&a, &b| speed(a).total_cmp(&speed(b)).then(b.cmp(&a)));
-            if let Some(b) = best.filter(|&b| speed(b) >= speed(runner) + PR_EDGE_MPS * bench_edge) {
+            let enough = speed(runner) + PR_EDGE_MPS * bench_edge;
+            if let Some(b) = best.filter(|&b| speed(b) >= enough) {
                 batch.push(Sub::PinchRunner { base, player: b });
                 bench.retain(|&x| x != b);
                 break;
