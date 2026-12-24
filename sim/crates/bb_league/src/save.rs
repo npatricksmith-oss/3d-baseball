@@ -41,6 +41,7 @@
 
 use crate::attr::Attr;
 use crate::bootstrap::Person;
+use crate::chronicle::{History, HistoryError};
 use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
@@ -81,6 +82,10 @@ pub enum SaveError {
     Offseason(OffError),
     /// The day could not be played; nothing was written.
     Day(DayError),
+    /// The history before Season 1 cannot be read, or does not fit this league.
+    History(HistoryError),
+    /// The league has a history already, and it is written only once.
+    HasHistory,
 }
 
 impl From<rusqlite::Error> for SaveError {
@@ -111,6 +116,8 @@ impl core::fmt::Display for SaveError {
             SaveError::NotAtTheStart => write!(f, "a league can be put in a new file only before its first game"),
             SaveError::Offseason(e) => write!(f, "the offseason was refused and nothing was written: {e:?}"),
             SaveError::Day(e) => write!(f, "the day could not be played and nothing was written: {e:?}"),
+            SaveError::History(e) => write!(f, "{e}"),
+            SaveError::HasHistory => write!(f, "this league has a history already"),
         }
     }
 }
@@ -247,6 +254,13 @@ CREATE TABLE hall_of_fame (player_id INTEGER PRIMARY KEY REFERENCES player(id), 
 const DEVELOPMENT: &str = "development";
 const DEVELOPMENT_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS development (season INTEGER PRIMARY KEY, report BLOB NOT NULL);";
+
+/// The hundred years before Season 1 (docs/league-history.md): the `history` as it was made,
+/// which any league can use, and the `cast`, the players of this league who are in it. A league
+/// made without a history has no such table, so an older save needs no migration. Written once.
+const CHRONICLE: &str = "chronicle";
+const CHRONICLE_TABLE: &str =
+    "CREATE TABLE chronicle (part TEXT PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;";
 
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
@@ -760,7 +774,7 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) || part == DEVELOPMENT {
+    if SEALED_WHOLE.contains(&part) || part == DEVELOPMENT || part == CHRONICLE {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
         e.i32(season);
@@ -778,12 +792,38 @@ fn season_part(season: i32) -> String {
     format!("season {season}")
 }
 
-fn has_development(conn: &Connection) -> Result<bool, SaveError> {
+fn has_table(conn: &Connection, name: &str) -> Result<bool, SaveError> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        [DEVELOPMENT],
+        [name],
         |r| r.get(0),
     )?)
+}
+
+fn has_development(conn: &Connection) -> Result<bool, SaveError> {
+    has_table(conn, DEVELOPMENT)
+}
+
+/// Put a history into a league that has none, with this league's players in it.
+fn write_chronicle(
+    tx: &rusqlite::Transaction,
+    league: &League,
+    history: &History,
+) -> Result<(), SaveError> {
+    let cast = history.cast(league).map_err(SaveError::History)?;
+    let cast = serde_json::to_vec(&cast).map_err(|e| SaveError::Damaged(e.to_string()))?;
+    tx.execute_batch(CHRONICLE_TABLE)?;
+    let mut put = tx.prepare("INSERT INTO chronicle VALUES (?1, ?2)")?;
+    put.execute(params!["history", history.encode()])?;
+    put.execute(params![
+        "cast",
+        zstd::encode_all(&cast[..], LOG_ZSTD_LEVEL)?
+    ])?;
+    tx.execute(
+        "INSERT INTO seal VALUES (?1, ?2)",
+        params![CHRONICLE, &part_digest(tx, CHRONICLE, league.season)?[..]],
+    )?;
+    Ok(())
 }
 
 /// Keep the report of the winter after season `finished`.
@@ -865,6 +905,7 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
     let finished: Vec<i32> = tx.prepare("SELECT DISTINCT season FROM schedule_info UNION SELECT DISTINCT season FROM day_commit ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let parts = SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).map(|p| (p.to_string(), season)).chain(finished.into_iter().filter(|s| *s < season).map(|s| (season_part(s), s)));
     let parts = parts.chain(has_development(tx)?.then(|| (DEVELOPMENT.to_string(), season)));
+    let parts = parts.chain(has_table(tx, CHRONICLE)?.then(|| (CHRONICLE.to_string(), season)));
     for (part, of) in parts {
         match sealed.get(&part) {
             Some(d) if d[..] == part_digest(tx, &part, of)?[..] => {}
@@ -925,6 +966,15 @@ impl Save {
 
     /// Write a new league to a new file. The league must not have played a game.
     pub fn create(path: &Path, league: &League) -> Result<Save, SaveError> {
+        Self::create_with(path, league, None)
+    }
+
+    /// [`Save::create`], with the hundred years before Season 1.
+    pub fn create_with(
+        path: &Path,
+        league: &League,
+        history: Option<&History>,
+    ) -> Result<Save, SaveError> {
         if league.day != 0 || !league.games.is_empty() {
             return Err(SaveError::NotAtTheStart);
         }
@@ -966,8 +1016,64 @@ impl Save {
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
         seal(&tx, league.season)?;
+        if let Some(h) = history {
+            write_chronicle(&tx, league, h)?;
+        }
         tx.commit()?;
         Ok(Save { conn, chain })
+    }
+
+    /// Give a history to a league that was made without one.
+    pub fn add_history(&mut self, league: &League, history: &History) -> Result<(), SaveError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        if has_table(&tx, CHRONICLE)? {
+            return Err(SaveError::HasHistory);
+        }
+        write_chronicle(&tx, league, history)?;
+        tx.execute(
+            "INSERT INTO save_log (at, what) VALUES (datetime('now'), 'history added')",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn chronicle_part(&self, part: &str) -> Result<Option<Vec<u8>>, SaveError> {
+        if !has_table(&self.conn, CHRONICLE)? {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .query_row("SELECT body FROM chronicle WHERE part = ?1", [part], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn has_history(&self) -> Result<bool, SaveError> {
+        has_table(&self.conn, CHRONICLE)
+    }
+
+    /// The hundred years before Season 1, with this league's players in it.
+    pub fn history(&self) -> Result<Option<History>, SaveError> {
+        let (Some(history), Some(cast)) = (
+            self.chronicle_part("history")?,
+            self.chronicle_part("cast")?,
+        ) else {
+            return Ok(None);
+        };
+        let cast = serde_json::from_slice(&zstd::decode_all(&cast[..])?)
+            .map_err(|e| SaveError::Damaged(format!("the history's players: {e}")))?;
+        let history = History::decode(&history).map_err(SaveError::History)?;
+        Ok(Some(history.with(&cast).map_err(SaveError::History)?))
+    }
+
+    /// The history as it was made, for other leagues: the bytes [`History::decode`] reads.
+    pub fn history_file(&self) -> Result<Option<Vec<u8>>, SaveError> {
+        self.chronicle_part("history")
     }
 
     /// Open a save, check it, and rebuild the league at its last committed day (§9.6).
@@ -1674,6 +1780,15 @@ impl Save {
                 None,
             )?;
         }
+        if has_table(&self.conn, CHRONICLE)? {
+            e.str(CHRONICLE);
+            hash_rows(
+                &mut e,
+                &self.conn,
+                "SELECT * FROM chronicle ORDER BY 1",
+                None,
+            )?;
+        }
         Ok(*e.digest().as_bytes())
     }
 
@@ -1722,6 +1837,12 @@ impl Save {
             parts.push((
                 DEVELOPMENT.to_string(),
                 "the development reports".to_string(),
+            ));
+        }
+        if has_table(conn, CHRONICLE)? {
+            parts.push((
+                CHRONICLE.to_string(),
+                "the league's history before Season 1".to_string(),
             ));
         }
         for (part, what) in &parts {
@@ -2933,6 +3054,65 @@ mod tests {
         assert!(matches!(Save::open(&path.with_file_name("missing.bbl")), Err(SaveError::Io(_))));
         // A league that has played cannot be put in a new file.
         assert!(matches!(Save::create(&path.with_file_name("late.bbl"), &league), Err(SaveError::NotAtTheStart)));
+    }
+
+    /// The hundred years before Season 1 stay in the save, are sealed, and serve other leagues.
+    #[test]
+    fn a_history_is_kept_checked_and_used_again() {
+        let path = temp("history");
+        let league = League::new(9, 30, 162).unwrap();
+        let history = History::generate(9);
+        let save = Save::create_with(&path, &league, Some(&history)).unwrap();
+        save.close().unwrap();
+        let (mut save, reopened) = Save::open(&path).unwrap();
+        assert_eq!(reopened.digest(), league.digest()); // It changes nothing in the league.
+        assert!(save.verify().unwrap().faults.is_empty());
+        let told = save.history().unwrap().unwrap();
+        assert_eq!(
+            told,
+            history
+                .clone()
+                .with(&history.cast(&league).unwrap())
+                .unwrap()
+        );
+        assert!(matches!(
+            save.add_history(&league, &history),
+            Err(SaveError::HasHistory)
+        ));
+        // What it hands on has none of this league's players.
+        let bytes = save.history_file().unwrap().unwrap();
+        assert_eq!(History::decode(&bytes).unwrap(), history);
+
+        let second = path.with_file_name("second.bbl");
+        let other = League::new(10, 30, 162).unwrap();
+        let mut without = Save::create(&second, &other).unwrap();
+        assert!(!without.has_history().unwrap() && without.history().unwrap().is_none());
+        without
+            .add_history(&other, &History::decode(&bytes).unwrap())
+            .unwrap();
+        assert!(without.verify().unwrap().faults.is_empty());
+        let again = without.history().unwrap().unwrap();
+        assert_eq!(again.seasons, told.seasons);
+        assert_ne!(again.people, told.people);
+
+        for change in [
+            "UPDATE chronicle SET body = x'00' WHERE part = 'cast'",
+            "DELETE FROM chronicle WHERE part = 'history'",
+        ] {
+            let copy = path.with_file_name("changed.bbl");
+            let _ = std::fs::remove_file(&copy);
+            save.conn
+                .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+                .unwrap();
+            let c = Connection::open(&copy).unwrap();
+            c.execute_batch(change).unwrap();
+            drop(c);
+            let found = match Save::open(&copy) {
+                Err(_) => true,
+                Ok((s, _)) => !s.verify().unwrap().faults.is_empty(),
+            };
+            assert!(found, "{change}");
+        }
     }
 
     /// A trade made by hand needs a yes from the other club (review finding 3).
