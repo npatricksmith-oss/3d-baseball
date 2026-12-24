@@ -1337,7 +1337,10 @@ export function gait(
       // Settle early beside the bag on a through stride. On a reversal
       // finish swinging past the other shoe before lowering the foot.
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
-      const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
+      // The wider he swings it, the sooner he starts to bring it back in,
+      // or the shoe has to dart sideways just before it lands.
+      const bringIn = u < 0.5 ? 0.56 : lerp(0.56, 0.95, ease(room, 0.2, 0.34))
+      const passing = ease(lift, 0, bringIn) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
       // When the shuffle turns into a run the trailing heel can cross
       // the planted toe. Bow the swing away without moving either print.
@@ -1382,9 +1385,10 @@ export function gait(
         // before mid-step, even with the starting heel outside it.
         const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
-        // At a trot he leaves the bag more gently than he comes down beside
-        // it, or the shoe jumps as it catches up with its path off the top.
-        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.105, 0.13, trot) : 0.105) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
+        // At a trot, or as he gets going from beside it, he leaves the bag
+        // more gently than he comes down there, or the shoe jumps as it
+        // catches up with its path off the top.
+        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.105, 0.13, Math.max(trot, accelOut)) : 0.105) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
         overEdge = 0.1 * clearance

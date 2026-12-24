@@ -32,14 +32,15 @@ const STEP = 1 / 120
 const HAND_MPS = 12
 const SWING_STEPS = 8
 
+// His arms and legs are drawn thicker on a bigger man, as his trunk is.
 function solids(pose, { build }) {
   const right = pose.arms[1].shoulder.clone().sub(pose.arms[0].shoulder).setLength(TRUNK.side * build)
   const list = [-1, 1].map((side) => [
     pose.pelvis.clone().addScaledVector(right, side), pose.neck.clone().addScaledVector(right, side), TRUNK.radius * build])
   for (const { shoulder, elbow, hand } of pose.arms)
-    list.push([shoulder, elbow, LIMBS.upper], [elbow, hand, LIMBS.lower])
+    list.push([shoulder, elbow, LIMBS.upper * build], [elbow, hand, LIMBS.lower * build])
   for (const { hip, knee, ankle } of pose.legs)
-    list.push([hip, knee, LIMBS.thigh], [knee, ankle, LIMBS.shin])
+    list.push([hip, knee, LIMBS.thigh * build], [knee, ankle, LIMBS.shin * build])
   return list
 }
 
