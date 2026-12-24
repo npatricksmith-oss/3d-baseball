@@ -748,7 +748,8 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
 
 /// Put back the lineups that started a finished game, from its log. My club's manager can
 /// change the standing lineup after the game, and the replay needs the one that played. Newer
-/// saves keep the whole club that played (`Save::restore_played`). This covers an older one.
+/// saves keep the whole club that played (`Save::restore_played`). Call this after that: an older
+/// save can have kept a lineup that was edited after the game.
 fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
     for (side, club) in [game.away, game.home].into_iter().enumerate() {
         // A substitute's line comes after the starter's in the same batting place. The numbers
@@ -1410,9 +1411,9 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
                 .ok_or("Choose My club.")?;
             if let Some(game) = todays_game(&league, club).cloned() {
                 let score = save.box_score(game.game_id).map_err(|e| e.to_string())?;
-                restore_starters(&mut league, &game, &score);
                 save.restore_played(&mut league)
                     .map_err(|e| e.to_string())?;
+                restore_starters(&mut league, &game, &score);
             }
             return replay(&league, club, id);
         }
@@ -1846,6 +1847,20 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     let edited = run("lineup", &file, Some(&same)).unwrap();
     assert_eq!(ids(&edited["lineup"]["vsRight"]), line.order);
     assert_eq!(edited["box"], view["box"]);
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+
+    // A save from before `Save::restore_played` holds only the edited lineup. The first change
+    // of the staff keeps that one, and the nine in the box score still win.
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let kept = db.execute("DELETE FROM meta WHERE key LIKE 'played_%'", []);
+    assert_eq!(kept.unwrap(), 1);
+    drop(db);
+    assert!(run("replay", &file, Some(&id)).unwrap() == recording);
+    let mut rotation = ids(&edited["pitching"]["rotation"]);
+    rotation.rotate_left(2);
+    let pen = edited["pitching"]["bullpen"].as_array().unwrap().iter();
+    let pen: Vec<Value> = pen.map(|p| json!([p["id"], p["role"]])).collect();
+    run("pitching", &file, Some(&json!([rotation, pen]).to_string())).unwrap();
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     let other = if side == 0 { game.home } else { game.away };
     run("club", &file, Some(&other.to_string())).unwrap();
