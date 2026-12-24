@@ -1380,6 +1380,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         recover,
       ),
       clear,
+      split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
   }
 

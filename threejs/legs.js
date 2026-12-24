@@ -120,7 +120,7 @@ export function solveLeg(leg, ground = 0) {
   return leg
 }
 
-export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0) {
+export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0, guide = 1) {
   const delta = turn(hips, toe, 1) - hips
   const maxAngle = 1.28
   if (Math.abs(delta) > maxAngle) toe = hips + clamp(delta, -maxAngle, maxAngle)
@@ -130,8 +130,10 @@ export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 
   const thigh = kneeAt(hip, ankle, toe, length, opening).sub(hip).normalize()
   const lateral = thigh.dot(hipSide)
   const bias = ease(Math.abs(lateral), 0.763, 0.97) * Math.sign(lateral)
+  // `guide` fades the toe's share of it for a step that is already turning
+  // the shoe round. Coming on in mid-air it spun the foot too fast.
   if (bias) {
-    toe -= bias * 0.379
+    toe -= bias * 0.379 * guide
     opening -= bias * 0.21
   }
   if (clear) ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
