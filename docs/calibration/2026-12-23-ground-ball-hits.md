@@ -87,13 +87,37 @@ None of the three has a fitted number.
 
 The two groups #681 left high are now near MLB. Most other groups fell a little and are now on the low side of MLB.
 
+### With the new leads (#695)
+
+#695 (runners' leads) was merged while this was tested. The two together, `56f72060`, same seeds. "Before" is main with #695, from [its note](2026-12-23-runner-leads.md):
+
+- Runs per team-game 3.33 → 3.81 [3.25 → 3.76]. Ground-ball hits .209 → .248 [.199 → .248].
+- Now: K 19.4% [19.3%], BB 11.8% [12.1%], HR/PA 2.46% [2.34%], line-drive hits .635 [.615], fly balls .078 [.072], pop-ups .001 [.003], two or more outs on a ground ball 5.0% [5.7%]. No rules warnings.
+- **Doubled off on liners, all infielders:** 173 of 769 (22%) → 133 of 733 (18%), MLB 17%. This count has the few runners who went on the pitch in it, as #695's does. By group, without them, the same way as the table above:
+
+| Caught by | Runner on | MLB 2022-24 | Now, with #695 | Chance |
+|---|---|---|---|---|
+| Pitcher | First | 65% | 19 of 26 (73%) | 0.61 |
+| First baseman, only first occupied | First | 69% | 39 of 47 (83%) | 0.07 |
+| First baseman, first and second | First | 20% | 6 of 23 (26%) | 0.56 |
+| Second baseman | First | 17% | 17 of 98 (17%) | 1.00 |
+| Third baseman | First | 7% | 2 of 82 (2%) | 0.13 |
+| Shortstop | First | 6% | 3 of 94 (3%) | 0.34 |
+| Second baseman | Second | 22% | 13 of 66 (20%) | 0.74 |
+| Shortstop | Second | 23% | 15 of 58 (26%) | 0.61 |
+| Third baseman | Second | 9% | 2 of 58 (3%) | 0.25 |
+| First baseman | Second | 12% | 0 of 50 (0%) | 0.005 |
+| All infielders | All | 17% | 123 of 723 (17%) | 0.96 |
+
+Only one group is clearly off: the first baseman never doubles off a runner at second. That was so before too.
+
 ## Still off
 
 - **Where the balls go.** .245 is close to .242 partly by luck. On major-league balls our fielders give .224. Our batters make up for it: 21% of our grounders go up the middle, 11% in the major leagues, and too few are pulled. See [grounders and pull](2026-12-13-grounders-and-pull.md).
 - **Infield hits** are too common, .091 against .074. They were .082.
 - **Infielders still reach 1.5–3 m farther** than major leaguers on the hardest balls. The reach and dive on the run ([dive on the run](2026-12-22-dive-on-the-run.md)) and the time to read the ball's direction are the leads. No source was found for either.
 - **Pitchers** touch 10% of grounders, against 7%. Most of that is direction too.
-- **Double plays** are about half a point low.
-- **Runners doubled off** are a little rare, 14% against 17%.
+- **Double plays** are about 1 point low with the new leads, 5.0% [5.7%] of grounders with two or more outs against 6.3%.
+- **First baseman to second.** He never doubles off the runner on second, 0 of 50 against 12%. It was 0 of 55 before.
 - **Carrying the ball to a bag** a fielder slows to stop on it, about 0.3 s later than he plans (found in #681). It may cost outs on grounders too; not measured.
 - **Runners** judge a throw with a typical fielder of their own (8.0 m/s, 0.9 s). That was not changed.

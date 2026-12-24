@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). No rules warnings. See §3.
+**2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). With the new leads (#695) in both versions: runs 3.33 → 3.81 [3.25 → 3.76], GB hit .209 → .248 [.199 → .248]. No rules warnings. See §3.
 
 **2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -351,7 +351,7 @@ Infielders, the pitcher and the catcher get up to speed with the same time const
 | PA/team-game | 37.3 → 38.5 | 37.5 → 38.7 |
 | Pitches/game | 275 → 285 | 276 → 286 |
 
-The missing ground-ball hits were balls through the infield: .123 → .160 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .173 → .224, MLB .242. Runners doubled off on liners (1,620 games) 18% → 14%, MLB 17%. Open: too many of our grounders go up the middle; infield hits .091 against .074; infielders still reach 1.5–3 m too far on the hardest balls; double plays half a point low.
+The missing ground-ball hits were balls through the infield: .123 → .160 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .173 → .224, MLB .242. With #695 in both versions (`56f72060`): runs 3.33 → 3.81 [3.25 → 3.76], K 19.4% [19.3%], BB 11.8% [12.1%], HR/PA 2.46% [2.34%], GB hit .209 → .248 [.199 → .248], LD .635 [.615], FB .078 [.072], PU .001 [.003], GB with 2+ outs .050 [.057]. Runners doubled off on liners (1,620 games) 22% → 18%, MLB 17%. Open: too many of our grounders go up the middle; infield hits .091 against .074; infielders still reach 1.5–3 m too far on the hardest balls; double plays about 1 point low.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 

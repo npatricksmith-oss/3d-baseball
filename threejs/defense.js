@@ -517,21 +517,21 @@ export function playerPose(play, actor, t, contact, events, base) {
 const SETTLE_S = 0.15
 const MAX_SHIFT_M = 0.3
 const SHIFT_HZ = 60
-const PROBE = Symbol('probe')
 const braces = new WeakMap()
-function braceShift(play, actor, t, contact, event, base, stepsAt) {
+function braceShift(play, actor, t, contact, event, base, stepsAt, caught = null) {
   if (!actor.fielding || !event || event.pickoff || event.diving || event.riseAt) return null
   let kept = braces.get(event)
   if (kept?.play !== play || kept.track !== actor.track || kept.contact !== contact || kept.base !== base)
-    braces.set(event, (kept = { play, track: actor.track, contact, base, at: new Map() }))
+    braces.set(event, (kept = { play, track: actor.track, contact, base, at: new Map(), pinned: new Map() }))
+  const needs = caught ? kept.pinned : kept.at
   const shift = new V()
   for (let k = Math.ceil((t - SETTLE_S) * SHIFT_HZ); k <= (t + SETTLE_S) * SHIFT_HZ; k++) {
     const time = k / SHIFT_HZ
-    if (!kept.at.has(k)) {
+    if (!needs.has(k)) {
       const steps = stepsAt(time)
-      kept.at.set(k, poseFor(play, actor, time, contact, event, base, steps, steps?.rhythm, PROBE))
+      needs.set(k, poseFor(play, actor, time, contact, event, base, steps, steps?.rhythm, { probe: true, caught }))
     }
-    const need = kept.at.get(k)
+    const need = needs.get(k)
     const share = 1 - ease(Math.abs(t - time), 0, SETTLE_S)
     for (const axis of ['x', 'y', 'z'])
       if (Math.abs(need[axis]) * share > Math.abs(shift[axis])) shift[axis] = need[axis] * share
@@ -549,7 +549,12 @@ function playPose(play, actor, t, contact, event, base) {
     base,
   )
   const steps = stepsAt(t)
-  const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt)
+  // Stepping through a throw he keeps his shoes where they stood at the
+  // catch, so where he stood then counts in how far he has to sink.
+  const caught = event && receivingStance(relayEvent(event))?.stepThrough
+    ? braceShift(play, actor, event.at, contact, event, base, stepsAt)
+    : null
+  const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
   const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
   if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
   // A slide into second or third on a ball in play. A runner forced out on
@@ -1020,12 +1025,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     0.075 * low +
     0.075 * gatherLow -
     0.082 * throwMove * (1 - ease(release, -0.124, 0.019))
+  let shoulderFront = 0
   const shoulderAt = (side) =>
     point(
       neck,
       shoulders,
       side * 0.203 * style.build,
-      0,
+      side === throwingSide ? 0 : shoulderFront,
       (side === throwingSide ? -shoulderLift : shoulderLift) -
         side * (0.015 + 0.013 * run.sprint) * balance -
         (side === throwingSide ? 0.006 : 0.032) * settleGlove,
@@ -1056,6 +1062,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const arm = 0.686 + 0.026 * low * ease(event.offset ?? 0, 0.5, 0.65) * (event.bag || event.diving ? 0 : 1)
       const lean = Math.max(0, need.length() - arm * style.stature) * field * (1 - leave)
       neck.addScaledVector(need.normalize(), lean)
+      // Far across his body at shoulder height, he brings that shoulder
+      // round in front of him, so that the arm passes clear of his chin.
+      const offArm = pocket.clone().sub(neck)
+      shoulderFront = 0.09 * ease(offArm.dot(across(chest)) * throwingSide, 0.25, 0.45) * ease(offArm.z, -0.25, 0) * field * (1 - leave)
       const spine = neck.clone().sub(pelvis)
       if (spine.length() < 0.463 * style.stature)
         pelvis.copy(neck).sub(spine.setLength(0.463 * style.stature))
@@ -1348,7 +1358,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
     )
-    if (weightShift !== PROBE && span.length() > maxStep) {
+    if (!weightShift?.probe && span.length() > maxStep) {
       const landing = span.setLength(maxStep).add(hip)
       ankle.set(landing.x, landing.y, ankle.z)
     }
@@ -1460,7 +1470,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const stand = () => [legPose(-1, feet[0]), legPose(1, feet[1])]
   let legs = stand()
   // Lying or sliding on the ground he has no weight on his feet.
-  if (weightShift === PROBE)
+  if (weightShift?.probe)
     return overFeet(legs).clampLength(0, MAX_SHIFT_M).multiplyScalar((1 - (slide || 0)) * (1 - (dive?.weight ?? 0)))
   if (weightShift?.now?.lengthSq()) {
     pelvis.add(weightShift.now)
