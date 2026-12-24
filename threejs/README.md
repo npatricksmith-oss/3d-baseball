@@ -34,13 +34,17 @@ has loaded.
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
   Only a text box, such as the Flag play note, takes Space as a typed space.
-- Select **1/16× Spin**, **¼×**, **½×**, **1×** or **2×**. For a close look
-  at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
+- Select a speed from **1/16× Spin** to **10×**. The keys **1** to **5** go to 1×, 2×, 4×, 6× and 10×.
+  **-** and **=** go down and up by ¼× at a time, from ¼× to 10× (`playback-speed.js`). They work while
+  the play runs or is paused. The sound is off above 2×.
+  For a close look at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
   and press **Play**. A magnified ball appears in a bottom corner during
   measured flights and follows the camera angle. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
+- **Setup**, the first of the named moments, restarts the play from any point. It pauses at the start.
+  Press **Play** or Space to watch the play again.
 - After a home run, a TV-style **graphic** (`home-run-card.js`) names the hitter one second after the
   ball comes down and stays until the play ends. It shows his home runs and runs batted in today, the
   projected distance (to field level, as if there were no seats), the greatest height above the field, and the speed off the bat. A league game also shows

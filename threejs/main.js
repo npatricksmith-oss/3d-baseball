@@ -33,6 +33,7 @@ import { ratingsPanel } from './ratings.js'
 import { setupStart } from './swing.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
+import { showSpeed, speedForKey } from './playback-speed.js'
 import { dateText, readPlayFiles, savedPlaysMenu } from './saved-plays.js'
 
 const byId = (id) => document.getElementById(id)
@@ -442,8 +443,7 @@ async function start(initial = null) {
   function setView(to) {
     view.value = to.camera
     orbit = to.orbit
-    speed.value = to.speed
-    rate = Number(speed.value)
+    setSpeed(to.speed)
     if (to.pick) fielderPick.value = to.pick
     setFielder(to.fielder)
   }
@@ -789,11 +789,17 @@ async function start(initial = null) {
     }
     run(!running)
   }
-  speed.onchange = () => {
+  function setSpeed(to) {
+    rate = Number(to)
+    showSpeed(speed, rate)
+  }
+  function changeSpeed(to) {
+    // The time that has passed was at the old speed.
     advance(performance.now())
-    rate = Number(speed.value)
+    setSpeed(to)
     schedule()
   }
+  speed.onchange = () => changeSpeed(speed.value)
   time.onpointerdown = () => run(false)
   // The slider rounds its value, so its right end can fall just short of the end of the play.
   time.oninput = () => seek(time.valueAsNumber > maxTime - 1e-6 ? maxTime : time.valueAsNumber)
@@ -828,8 +834,7 @@ async function start(initial = null) {
     loadOwn(exhibition, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
-    speed.value = pausedExhibition.speed
-    rate = Number(speed.value)
+    setSpeed(pausedExhibition.speed)
     select()
     seek(pausedExhibition.t)
     pausedExhibition = null
@@ -867,6 +872,13 @@ async function start(initial = null) {
     // Space plays and pauses even when a button or the camera list has focus (#432).
     if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
+      event.preventDefault()
+      return
+    }
+    // A speed key works on a focused list too: there it would only jump to an entry with that number.
+    const to = speedForKey(event, rate)
+    if (to != null) {
+      if (to !== rate) changeSpeed(to)
       event.preventDefault()
       return
     }
