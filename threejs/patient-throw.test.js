@@ -59,13 +59,16 @@ test('an infielder with time turns his glove shoulder to the target well before 
 test('he shuffles with his shoes across the throw and does not patter', () => {
   for (const { e, hard, hand, pose, closed, label } of throws) {
     const landings = []
-    let last
+    // A shoe that has come down and rolls a few millimetres has not taken
+    // another step. It has to leave the ground before it can land again.
+    const up = pose(e.at - e.throwAt).legs.map(({ ankle }) => ankle.z >= 0.095)
     for (let t = e.at; t <= e.throwAt; t += 1 / 120) {
-      const p = pose(t - e.throwAt)
-      if (last) p.legs.forEach(({ ankle }, i) => {
-        if (ankle.z < 0.095 && last.legs[i].ankle.z >= 0.095) landings.push({ t, i })
+      pose(t - e.throwAt).legs.forEach(({ ankle }, i) => {
+        if (up[i] && ankle.z < 0.095) {
+          landings.push({ t, i })
+          up[i] = false
+        } else if (ankle.z > 0.102) up[i] = true
       })
-      last = p
     }
     const most = Math.max(5, Math.ceil((e.throwAt - e.at) / 0.29))
     assert.ok(landings.length <= most, `${label}: ${landings.length} steps in ${(e.throwAt - e.at).toFixed(2)} s`)

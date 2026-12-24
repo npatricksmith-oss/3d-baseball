@@ -1724,6 +1724,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const short = clamp(down.length() - 0.72 * style.stature, 0, 0.08)
       shoulder.addScaledVector(down.normalize(), short * field)
     }
+    // Stretched out from the bag he has no more to give in the legs or
+    // the trunk. A short man slides the shoulder blade out after the glove.
+    if (glove && field && split) {
+      const out = hand.clone().sub(shoulder)
+      const short = clamp(out.length() - 0.72 * style.stature, 0, 0.08)
+      shoulder.addScaledVector(out.normalize(), short * field)
+    }
     if (field || slide || dive) {
       const reach = hand
         .clone()
