@@ -10,15 +10,19 @@
 //! or a new lineup would make it another game. [`Save::advance_managed_day`] finishes the day
 //! with it, and [`Save::drop_game`] forgets it.
 //!
-//! Both tables are made with the first game a person manages, so an older save needs no
-//! migration. `live_game` is outside the digests and the seals (§9.8). `game_orders` keeps the
-//! orders of a finished game, which a replay needs; its log is the truth.
+//! Each table is made when it is first needed, so an older save needs no migration, and a
+//! forgotten game leaves no trace in the digests. `live_game` is outside the digests and the seals
+//! (§9.8). `game_orders` keeps the orders of a finished game, which a replay needs; its log is
+//! the truth.
 
 use crate::player::TeamId;
 use crate::save::{Save, SaveError, has_table};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use std::path::Path;
 
-const TABLES: &str = "
+const LIVE_GAME: &str = "
 CREATE TABLE IF NOT EXISTS live_game (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     season INTEGER NOT NULL,
@@ -33,7 +37,9 @@ CREATE TABLE IF NOT EXISTS live_game (
     runs_home INTEGER NOT NULL,
     over INTEGER NOT NULL,
     writer TEXT NOT NULL
-);
+);";
+
+const GAME_ORDERS: &str = "
 CREATE TABLE IF NOT EXISTS game_orders (
     season INTEGER NOT NULL,
     game_id INTEGER NOT NULL,
@@ -105,7 +111,12 @@ pub(crate) fn waiting(conn: &Connection) -> Result<Option<LiveGame>, SaveError> 
 }
 
 /// The waiting game is in the books now: keep its orders with its result.
-pub(crate) fn file_orders(tx: &Transaction, game: &LiveGame, orders: &str) -> Result<(), SaveError> {
+pub(crate) fn file_orders(
+    tx: &Transaction,
+    game: &LiveGame,
+    orders: &str,
+) -> Result<(), SaveError> {
+    tx.execute_batch(GAME_ORDERS)?;
     tx.execute(
         "INSERT INTO game_orders VALUES (?1, ?2, ?3, ?4)",
         params![game.season, game.game_id, game.club, orders],
@@ -131,7 +142,7 @@ impl Save {
     /// so that an old window cannot write over a newer one.
     pub fn begin_game(&self, game: &LiveGame, writer: &str) -> Result<(), SaveError> {
         let tx = Transaction::new_unchecked(self.conn(), TransactionBehavior::Immediate)?;
-        tx.execute_batch(TABLES)?;
+        tx.execute_batch(LIVE_GAME)?;
         // Another program can have played the day since this one read the league.
         let last: Vec<u8> = tx.query_row(
             "SELECT chain FROM day_commit ORDER BY season DESC, day DESC LIMIT 1",
@@ -165,9 +176,14 @@ impl Save {
         Ok(())
     }
 
-    /// Keep the game as it stands now. One small transaction after each pitch and each order.
-    pub fn keep_game(&self, game: &LiveGame, writer: &str) -> Result<(), SaveError> {
-        let kept = self.conn().execute(
+    /// Keep the game as it stands now in the save at `path`. One small transaction after each
+    /// pitch and each order. An open [`Save`] locks its file, and a game goes on for an hour, so
+    /// this opens the file for the moment only: the Hub can read the league between two pitches.
+    pub fn keep_game(path: &Path, game: &LiveGame, writer: &str) -> Result<(), SaveError> {
+        let access = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, access)?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        let kept = conn.execute(
             "UPDATE live_game SET orders = ?1, played = ?2, digest = ?3, inning = ?4, top = ?5,
                  runs_away = ?6, runs_home = ?7, over = ?8
              WHERE season = ?9 AND game_id = ?10 AND writer = ?11",

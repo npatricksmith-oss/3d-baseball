@@ -1214,7 +1214,11 @@ impl Save {
         if read_only {
             conn.execute_batch("BEGIN DEFERRED")?;
         }
-        let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| SaveError::NotALeagueFile)?;
+        let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|e| match e.sqlite_error_code() {
+            // Another program has it open. That says nothing about the file.
+            Some(rusqlite::ErrorCode::DatabaseBusy) => e.into(),
+            _ => SaveError::NotALeagueFile,
+        })?;
         if app != APPLICATION_ID {
             return Err(SaveError::NotALeagueFile);
         }
