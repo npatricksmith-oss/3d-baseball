@@ -381,7 +381,7 @@ p {
   }
 }
 
-canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings {
+canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note {
   grid-area: 2 / 1;
 }
 #runner-inset {
@@ -990,7 +990,8 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings {
   margin-bottom: 12px;
 }
 
-#highlights-dialog {
+#highlights-dialog,
+#saved-plays-dialog {
   width: min(760px, 96vw);
   max-height: 92dvh;
   background: linear-gradient(135deg, #172f42, var(--ink) 52%);
@@ -1000,14 +1001,16 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings {
   border-radius: 14px;
   box-shadow: 0 16px 80px #02142099;
 }
-#highlights-dialog::backdrop {
+#highlights-dialog::backdrop,
+#saved-plays-dialog::backdrop {
   background: #020d18b8;
 }
 #highlights-tabs [aria-current] {
   background: var(--gold);
   color: var(--ink);
 }
-#highlights-status {
+#highlights-status,
+#saved-plays-status {
   min-height: 1.4em;
   margin: 8px 0;
   font-size: 13px;
@@ -1036,12 +1039,14 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings {
   line-height: 1.5;
   margin-bottom: 12px;
 }
-#highlights-body :is(ol, ul) {
+#highlights-body :is(ol, ul),
+#saved-plays-body ol {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-#highlights-body li + li {
+#highlights-body li + li,
+#saved-plays-body li + li {
   margin-top: 6px;
 }
 #highlights-body ol button {
@@ -1081,6 +1086,93 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings {
 }
 .highlights-game [aria-pressed='true'] {
   color: var(--gold);
+}
+#saved-plays-title {
+  flex: 1;
+  margin: 0;
+  color: #fafaf7;
+  font-size: 20px;
+}
+#saved-plays-dialog label {
+  display: block;
+  margin-top: 12px;
+}
+#saved-plays-dialog label[hidden] {
+  display: none;
+}
+#saved-plays-find {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  background: #ffffff0d;
+  color: #fafaf7;
+  border: 1px solid #426076;
+  border-radius: 6px;
+  font: inherit;
+}
+#saved-plays-body button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
+}
+#saved-plays-body button span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+#saved-plays-body [aria-current] {
+  border-color: var(--gold);
+}
+#saved-plays-body small {
+  color: var(--soft);
+}
+#saved-plays-body .highlights-note {
+  margin: 12px 0;
+}
+/* Under the score box, and as wide as it. */
+#saved-note {
+  z-index: 1;
+  place-self: start;
+  box-sizing: border-box;
+  width: clamp(230px, 27vw, 420px);
+  max-height: 34%;
+  margin: calc(clamp(8px, 4.6dvh, 48px) + 13.4 * clamp(10px, min(1.06vw, 2.1dvh), 24px)) 0 0 clamp(8px, 5.6vw, 110px);
+  padding: 9px 12px;
+  overflow: auto;
+  background: #0c1a27e0;
+  border-left: 3px solid var(--gold);
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.4;
+  scrollbar-width: thin;
+}
+#saved-note[hidden] {
+  display: none;
+}
+#saved-note strong {
+  display: block;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+#saved-note small {
+  display: block;
+  color: var(--soft);
+}
+#saved-note p {
+  position: static;
+  margin: 6px 0;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#saved-note button {
+  margin-top: 6px;
 }
 #reel-where {
   margin: 0 10px;
