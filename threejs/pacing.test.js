@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bigMoment, halfAfter, landing, nextShown, pressure, reached, skipChoices, worthWatching } from './pacing.js'
+import { isPitchingChange } from './pitching-change.js'
 import { wholeGame } from './replay-fixtures.js'
 
 const state = (inning, top, outs, on, away, home) =>
@@ -41,6 +42,22 @@ test('balls in play and big moments leave out most pitches, and nothing that cha
     })
     assert.deepEqual(plays.map((_, i) => nextShown(plays, i, true)), plays.map((_, i) => plays[i + 1] && i + 1))
   }
+})
+
+test('the pitch before a new pitcher is always shown, so that he is seen to come in', () => {
+  const change = ([a, b]) => isPitchingChange(a, b)
+  const real = games.flatMap((plays) => plays.slice(1).map((next, i) => [plays[i], next])).find(change)
+  assert.ok(real, 'no new pitcher in any game')
+  // Two ordinary balls to the first batter, with a new pitcher for the second one.
+  const ball = (play) => {
+    const now = state(2, real[0].pitch.before.top, 0, [], 0, 0)
+    return { ...play, pitch: { ...play.pitch, call: 'Ball', hitBatter: false, lineScore: null, before: now, after: { ...now, balls: 1 } } }
+  }
+  const plays = [ball(real[0]), ball(real[0]), ball(real[1]), ball(real[1])]
+  assert.ok(plays.every((p) => !worthWatching(p)))
+  assert.ok(change(plays.slice(1, 3)))
+  assert.equal(nextShown(plays, -1, false), 1)
+  assert.equal(nextShown(plays, 1, false), undefined)
 })
 
 test('the half after each pitch is the half of the next one', () => {

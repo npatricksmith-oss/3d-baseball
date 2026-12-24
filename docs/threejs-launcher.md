@@ -396,6 +396,7 @@ The two lists under the picture work for every whole game: an exhibition, a leag
   and each pitch of a plate appearance that can turn the game. Such a plate appearance can move the
   chance to win at least twice as much as an average one. FanGraphs also calls that
   ["high leverage"](https://library.fangraphs.com/misc/li/). About one plate appearance in ten is so big.
+  The last pitch before a new pitcher is always shown, so that you see him come in.
 - **Skip to…** goes to the next half-inning, an inning or the end. A half-inning that may not be
   played says "if needed", so that the list does not tell you how the game goes. If the game ends
   first, you see the last play.
