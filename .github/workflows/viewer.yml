@@ -94,7 +94,8 @@ jobs:
         run: |
           # The shoe check compares the runners with those on main.
           git update-ref refs/remotes/origin/main HEAD^1
-          node --test --test-concurrency=4 --test-shard=${{ matrix.part }}/4
+          # The spec reporter lists the failed tests again at the end of the log.
+          node --test --test-reporter=spec --test-concurrency=4 --test-shard=${{ matrix.part }}/4
 
   # One result for all four parts. It runs even when a part fails or is cancelled, because
   # GitHub counts a skipped check as passed.
