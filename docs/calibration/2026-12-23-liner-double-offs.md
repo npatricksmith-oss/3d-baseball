@@ -31,28 +31,26 @@ The probe now also prints the throw, who had the ball at the base and when, when
 
 ## Results
 
-**On #680** (`58e0dfca`, which slows every infielder's start), same 1,620 games before and after:
+Main `c63d705` before and after, the same 1,620 games:
 
 | Caught by | Runner on | MLB 2022-24 | Before | After | Chance of a gap this big if there is none |
 |---|---|---|---|---|---|
-| Pitcher | First | 33 of 51 (65%) | 18 of 26 (69%) | 17 of 24 (71%) | 0.793 |
-| First baseman | First | 144 of 271 (53%) | 34 of 76 (45%) | 45 of 79 (57%) | 0.608 |
-| First baseman, only first occupied | First | 117 of 169 (69%) | 24 of 45 (53%) | 36 of 47 (77%) | 0.369 |
-| First baseman, first and second | First | 14 of 71 (20%) | 6 of 17 (35%) | 5 of 18 (28%) | 0.522 |
-| Second baseman | First | 81 of 469 (17%) | 14 of 113 (12%) | 12 of 111 (11%) | 0.113 |
-| Third baseman | First | 26 of 363 (7%) | 2 of 87 (2%) | 1 of 90 (1%) | 0.025 |
-| Shortstop | First | 30 of 497 (6%) | 3 of 86 (3%) | 3 of 86 (3%) | 0.454 |
-| Second baseman | Second | 56 of 251 (22%) | 8 of 56 (14%) | 8 of 57 (14%) | 0.206 |
-| Shortstop | Second | 57 of 252 (23%) | 10 of 49 (20%) | 10 of 48 (21%) | 0.852 |
-| Third baseman | Second | 14 of 162 (9%) | 3 of 56 (5%) | 3 of 57 (5%) | 0.569 |
-| First baseman | Second | 20 of 166 (12%) | 0 of 41 (0%) | 0 of 40 (0%) | 0.016 |
-| All infielders | All | 502 of 2,924 (17%) | 93 of 683 (14%) | 99 of 686 (14%) | 0.088 |
+| Pitcher | First | 33 of 51 (65%) | 12 of 18 (67%) | 13 of 20 (65%) | 1.000 |
+| First baseman | First | 144 of 271 (53%) | 44 of 93 (47%) | 50 of 91 (55%) | 0.809 |
+| First baseman, only first occupied | First | 117 of 169 (69%) | 26 of 56 (46%) | 32 of 56 (57%) | 0.105 |
+| First baseman, first and second | First | 14 of 71 (20%) | 17 of 33 (52%) | 17 of 32 (53%) | 0.001 |
+| Second baseman | First | 81 of 469 (17%) | 14 of 97 (14%) | 14 of 99 (14%) | 0.553 |
+| Third baseman | First | 26 of 363 (7%) | 13 of 101 (13%) | 9 of 99 (9%) | 0.523 |
+| Shortstop | First | 30 of 497 (6%) | 5 of 113 (4%) | 4 of 115 (3%) | 0.369 |
+| Second baseman | Second | 56 of 251 (22%) | 9 of 61 (15%) | 9 of 61 (15%) | 0.222 |
+| Shortstop | Second | 57 of 252 (23%) | 23 of 64 (36%) | 25 of 66 (38%) | 0.017 |
+| Third baseman | Second | 14 of 162 (9%) | 7 of 47 (15%) | 4 of 45 (9%) | 1.000 |
+| First baseman | Second | 20 of 166 (12%) | 3 of 55 (5%) | 0 of 53 (0%) | 0.005 |
+| All infielders | All | 502 of 2,924 (17%) | 132 of 727 (18%) | 129 of 726 (18%) | 0.701 |
 
-#680 alone moved several groups, before this change: the third baseman from 13% to 2%, the first baseman with first and second occupied from 52% to 35%, the shortstop with a runner on second from 36% to 20%.
+The groups #650 got right stay: pitcher 65% (MLB 65%), second baseman and the runner on first 14% before and after (MLB 17%). The third baseman and the lone runner on first are now within chance of MLB. Scoring did not change ([ledger](../metrics-ledger.md)).
 
-**On main without #680** (`c63d705`): third baseman 13 of 101 → 9 of 99, first baseman with only first occupied 26 of 56 → 32 of 56, with first and second 17 of 33 → 17 of 32, pitcher 12 of 18 → 13 of 20, second baseman with a runner on first 14 of 97 → 14 of 99, shortstop with a runner on second 23 of 64 → 25 of 66, all 132 of 727 → 129 of 726.
-
-Scoring did not change ([ledger](../metrics-ledger.md)).
+**Together with #680** (`58e0dfca`, not merged when this was written; it slows every infielder's start), same games: first baseman with only first occupied 24 of 45 → 36 of 47 (77%), with first and second 6 of 17 → 5 of 18 (28%), third baseman 2 of 87 → 1 of 90 (1%), shortstop with a runner on second 10 of 49 → 10 of 48 (21%), second baseman with a runner on first 14 of 113 → 12 of 111 (11%), all 93 of 683 → 99 of 686 (14%). So #680 alone closes the shortstop's gap and most of the first baseman's with two on, and takes the third baseman below MLB.
 
 ## Tried and left out
 
@@ -62,7 +60,8 @@ Scoring did not change ([ledger](../metrics-ledger.md)).
 
 ## Open
 
-- **The third baseman is now low** on #680: 1 of 90 against 7%. All infielders together are 14% against 17%, which is within chance.
-- **First baseman and the runner on second:** 0 of 40 against 12%. The runner on second goes straight back, by Nathan's rule.
-- **The moving lead** (#487) decides the shortstop's group. #695 makes the leads longer, which will raise it.
+- **First baseman with first and second occupied**, 53% against 20%, and **the shortstop with the runner on second**, 38% against 23%. Causes 3 and 4 above. #680 moves both to within chance.
+- **Third baseman** too low if #680 lands as it was (1 of 90 against 7%).
+- **First baseman and the runner on second:** 0 of 53 against 12%. The runner on second goes straight back, by Nathan's rule.
+- **The moving lead** (#487). The thread on leads (#695) tried a runner who has stopped at contact in full games: all infielders fell to 6%, so a full stop is too much.
 - The simulator picks liners by launch angle and the major-league count by the scorer's label.
