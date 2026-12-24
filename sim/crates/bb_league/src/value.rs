@@ -95,7 +95,11 @@ impl ValueModel {
     }
 
     /// The same weights, with the statistics' evidence.
-    pub fn with_evidence(mut self, rows: std::collections::BTreeMap<crate::player::PlayerId, StatRow>, cap: f64) -> Self {
+    pub fn with_evidence(
+        mut self,
+        rows: std::collections::BTreeMap<crate::player::PlayerId, StatRow>,
+        cap: f64,
+    ) -> Self {
         self.evidence = Some(std::sync::Arc::new(Evidence { rows, cap }));
         self
     }

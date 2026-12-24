@@ -51,7 +51,12 @@ pub struct HonorConfig {
 
 impl Default for HonorConfig {
     fn default() -> Self {
-        Self { rookie_big: 250, hall_bar: 500.0, glove_games: 0.5, glove_games_pitcher: 0.1 }
+        Self {
+            rookie_big: 250,
+            hall_bar: 500.0,
+            glove_games: 0.5,
+            glove_games_pitcher: 0.1,
+        }
     }
 }
 
@@ -258,7 +263,17 @@ fn tenths(x: f64) -> i32 {
 /// games: the lines kept for a career, and the Stats screen's. `exposure`: playing time before
 /// the season (for the rookies). `games`: the games of a club's season.
 #[allow(clippy::too_many_arguments)]
-pub fn decide(season: i32, stats: &Stats, book: &Book, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], league_of: &[u8], exposure: &BTreeMap<PlayerId, Exposure>, games: u32, cfg: &HonorConfig) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
+pub fn decide(
+    season: i32,
+    stats: &Stats,
+    book: &Book,
+    people: &BTreeMap<PlayerId, Person>,
+    clubs: &[Vec<PlayerId>],
+    league_of: &[u8],
+    exposure: &BTreeMap<PlayerId, Exposure>,
+    games: u32,
+    cfg: &HonorConfig,
+) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
     let c = book.constants();
     let score = scores(book, &c);
     let club_of: BTreeMap<PlayerId, TeamId> = clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId))).collect();
@@ -285,9 +300,17 @@ pub fn decide(season: i32, stats: &Stats, book: &Book, people: &BTreeMap<PlayerI
     type Pick<'a> = dyn Fn(PlayerId, &SeasonLine) -> Option<f64> + 'a;
     for league in leagues {
         let own = |id: PlayerId, _: &SeasonLine| Some(score[&id]);
-        let pitcher = |id: PlayerId, _: &SeasonLine| people[&id].player.role.is_pitcher().then_some(score[&id]);
-        let rookie = |id: PlayerId, _: &SeasonLine| (exposure.get(&id).map_or(0, |e| e.big) < cfg.rookie_big).then_some(score[&id]);
-        let plain: [(AwardKind, &Pick); 3] = [(AwardKind::Mvp, &own), (AwardKind::Pitcher, &pitcher), (AwardKind::Rookie, &rookie)];
+        let pitcher = |id: PlayerId, _: &SeasonLine| {
+            people[&id].player.role.is_pitcher().then_some(score[&id])
+        };
+        let rookie = |id: PlayerId, _: &SeasonLine| {
+            (exposure.get(&id).map_or(0, |e| e.big) < cfg.rookie_big).then_some(score[&id])
+        };
+        let plain: [(AwardKind, &Pick); 3] = [
+            (AwardKind::Mvp, &own),
+            (AwardKind::Pitcher, &pitcher),
+            (AwardKind::Rookie, &rookie),
+        ];
         for (kind, value) in plain {
             if let Some((score, player, team)) = best(league, value) {
                 awards.push(Award { season, league, kind, role: people[&player].player.role, player, team, score });
@@ -297,8 +320,17 @@ pub fn decide(season: i32, stats: &Stats, book: &Book, people: &BTreeMap<PlayerI
         for role in Role::ALL.into_iter().filter(|r| *r != Role::RP) {
             let glove = |id: PlayerId, _: &SeasonLine| {
                 let position = role.position();
-                let need = games as f64 * if position == 1 { cfg.glove_games_pitcher } else { cfg.glove_games };
-                let line = book.player_fld(id).into_iter().find(|(p, _)| *p == position)?.1;
+                let need = games as f64
+                    * if position == 1 {
+                        cfg.glove_games_pitcher
+                    } else {
+                        cfg.glove_games
+                    };
+                let line = book
+                    .player_fld(id)
+                    .into_iter()
+                    .find(|(p, _)| *p == position)?
+                    .1;
                 (line.g as f64 >= need).then(|| rates::range_runs(&line, position, &c))
             };
             if let Some((score, player, team)) = best(league, &glove) {
@@ -325,7 +357,17 @@ impl League {
     /// (§2.3 O1). Call before the playing time of the season is put on the players' records.
     pub(crate) fn close_season_honors(&mut self) {
         let league_of: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
-        let (lines, awards) = decide(self.season, &self.stats, &self.book.now[Level::Big as usize], &self.people, &self.clubs, &league_of, &self.exposure, self.games_each as u32, &self.honor_cfg);
+        let (lines, awards) = decide(
+            self.season,
+            &self.stats,
+            &self.book.now[Level::Big as usize],
+            &self.people,
+            &self.clubs,
+            &league_of,
+            &self.exposure,
+            self.games_each as u32,
+            &self.honor_cfg,
+        );
         for (id, line) in lines {
             self.career.entry(id).or_default().push(line);
         }
@@ -499,18 +541,44 @@ mod tests {
     /// A season's book made by hand: a hitter's or a pitcher's line, and his fielding.
     fn hitter(book: &mut Book, id: PlayerId, position: u8, pa: u32, h: u32, hr: u32, plays: u32) {
         let g = pa / 4;
-        let bat = BatLine { g, pa, ab: pa - pa / 12, h, d2: h / 5, hr, bb: pa / 12, r: h / 2, ..Default::default() };
+        let bat = BatLine {
+            g,
+            pa,
+            ab: pa - pa / 12,
+            h,
+            d2: h / 5,
+            hr,
+            bb: pa / 12,
+            r: h / 2,
+            ..Default::default()
+        };
         book.bat.insert((id, 0), bat);
         fielder(book, id, position, g, plays);
     }
 
     fn pitcher(book: &mut Book, id: PlayerId, g: u32, outs: u32, r: u32, plays: u32) {
-        book.pit.insert((id, 0), PitLine { g, outs, r, er: r, bf: outs * 3 / 2, ..Default::default() });
+        book.pit.insert(
+            (id, 0),
+            PitLine {
+                g,
+                outs,
+                r,
+                er: r,
+                bf: outs * 3 / 2,
+                ..Default::default()
+            },
+        );
         fielder(book, id, 1, g, plays);
     }
 
     fn fielder(book: &mut Book, id: PlayerId, position: u8, g: u32, plays: u32) {
-        let mut line = FldLine { g, outs: 27 * g, bip: 27 * g, plays, ..Default::default() };
+        let mut line = FldLine {
+            g,
+            outs: 27 * g,
+            bip: 27 * g,
+            plays,
+            ..Default::default()
+        };
         line.opp[0] = line.bip;
         line.made[0] = plays;
         book.fld.insert((id, 0, position), line);
@@ -533,7 +601,9 @@ mod tests {
         pitcher(&mut book, 7, 10, 200, 20, 5);
         let c = book.constants();
         let s = scores(&book, &c);
-        let war = |id: PlayerId| crate::statbook::bat_value("war", &book.player_bat(id), &book.player_fld(id), &c);
+        let war = |id: PlayerId| {
+            crate::statbook::bat_value("war", &book.player_bat(id), &book.player_fld(id), &c)
+        };
         let pitching = |id: PlayerId| crate::statbook::pit_value("pwar", &book.player_pit(id), &c);
         for id in 1..=4 {
             assert!((s[&id] / c.rpw - war(id)).abs() < 1e-9, "hitter {id}");
@@ -545,13 +615,25 @@ mod tests {
         // Forty runs allowed are forty runs of score.
         assert!((s[&5] - s[&6] - 40.0).abs() < 1e-9);
         // The published numbers for a shortstop and a first baseman, 20 runs a season apart.
-        let fielding = |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, &c);
+        let fielding =
+            |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, &c);
         let apart = (s[&1] - fielding(1, 6)) - (s[&3] - fielding(3, 3));
         let season = book.player_fld(1)[0].1.outs as f64 / rates::FULL_SEASON_OUTS;
         assert!((apart - 20.0 * season).abs() < 1e-9, "{apart}");
         assert_eq!(tenths(12.34), 123);
-        let bat = BatStat { g: 1, pa: 5, h: 2, sf: 1, ..Default::default() };
-        let pit = PitchStat { g: 1, outs: 9, pitches: 40, ..Default::default() };
+        let bat = BatStat {
+            g: 1,
+            pa: 5,
+            h: 2,
+            sf: 1,
+            ..Default::default()
+        };
+        let pit = PitchStat {
+            g: 1,
+            outs: 9,
+            pitches: 40,
+            ..Default::default()
+        };
         assert_eq!(bat_from(&bat_fields(&bat)), bat);
         assert_eq!(pit_from(&pit_fields(&pit)), pit);
     }
@@ -566,10 +648,31 @@ mod tests {
         l.farm.schedule.games.clear();
         while l.play_day(4).unwrap() {}
         let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
-        let club: BTreeMap<PlayerId, usize> = l.clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t))).collect();
-        let page = |id: PlayerId| l.stat_player(id).rows.into_iter().find(|r| r.level == Level::Big && r.team.is_some()).unwrap();
+        let club: BTreeMap<PlayerId, usize> = l
+            .clubs
+            .iter()
+            .enumerate()
+            .flat_map(|(t, c)| c.iter().map(move |id| (*id, t)))
+            .collect();
+        let page = |id: PlayerId| {
+            l.stat_player(id)
+                .rows
+                .into_iter()
+                .find(|r| r.level == Level::Big && r.team.is_some())
+                .unwrap()
+        };
         let (book, cfg) = (&l.book.now[Level::Big as usize], HonorConfig::default());
-        let (lines, awards) = decide(l.season, &l.stats, book, &l.people, &l.clubs, &league_of, &l.exposure, 6, &cfg);
+        let (lines, awards) = decide(
+            l.season,
+            &l.stats,
+            book,
+            &l.people,
+            &l.clubs,
+            &league_of,
+            &l.exposure,
+            6,
+            &cfg,
+        );
         assert_eq!(lines.len(), book.keys().len());
         let c = book.constants();
         // As the screen counts: a hitter's wins for a man with a batting line, a pitcher's
@@ -580,17 +683,49 @@ mod tests {
         };
         let mut seen = 0;
         for league in league_of.iter().copied().collect::<BTreeSet<u8>>() {
-            let own: Vec<PlayerId> = lines.iter().map(|x| x.0).filter(|id| league_of[club[id]] == league).collect();
-            let most = |ids: &mut dyn Iterator<Item = PlayerId>| ids.map(war).max_by(f64::total_cmp).unwrap();
-            let winner = |kind: AwardKind| awards.iter().find(|a| a.league == league && a.kind == kind).unwrap().player;
+            let own: Vec<PlayerId> = lines
+                .iter()
+                .map(|x| x.0)
+                .filter(|id| league_of[club[id]] == league)
+                .collect();
+            let most = |ids: &mut dyn Iterator<Item = PlayerId>| {
+                ids.map(war).max_by(f64::total_cmp).unwrap()
+            };
+            let winner = |kind: AwardKind| {
+                awards
+                    .iter()
+                    .find(|a| a.league == league && a.kind == kind)
+                    .unwrap()
+                    .player
+            };
             assert!((war(winner(AwardKind::Mvp)) - most(&mut own.iter().copied())).abs() < 1e-9);
-            let pitchers = &mut own.iter().copied().filter(|id| l.people[id].player.role.is_pitcher());
+            let pitchers = &mut own
+                .iter()
+                .copied()
+                .filter(|id| l.people[id].player.role.is_pitcher());
             assert!((war(winner(AwardKind::Pitcher)) - most(pitchers)).abs() < 1e-9);
-            for a in awards.iter().filter(|a| a.league == league && a.kind == AwardKind::GoldGlove) {
+            for a in awards
+                .iter()
+                .filter(|a| a.league == league && a.kind == AwardKind::GoldGlove)
+            {
                 let position = a.role.position();
-                let need = 6.0 * if position == 1 { cfg.glove_games_pitcher } else { cfg.glove_games };
-                let range = |id: PlayerId| book.player_fld(id).into_iter().find(|(p, f)| *p == position && f.g as f64 >= need).map(|(_, f)| rates::range_runs(&f, position, &c));
-                let best = own.iter().filter_map(|id| range(*id)).max_by(f64::total_cmp).unwrap();
+                let need = 6.0
+                    * if position == 1 {
+                        cfg.glove_games_pitcher
+                    } else {
+                        cfg.glove_games
+                    };
+                let range = |id: PlayerId| {
+                    book.player_fld(id)
+                        .into_iter()
+                        .find(|(p, f)| *p == position && f.g as f64 >= need)
+                        .map(|(_, f)| rates::range_runs(&f, position, &c))
+                };
+                let best = own
+                    .iter()
+                    .filter_map(|id| range(*id))
+                    .max_by(f64::total_cmp)
+                    .unwrap();
                 assert_eq!(range(a.player), Some(best), "{}", a.title());
                 seen += 1;
             }
@@ -635,11 +770,29 @@ mod tests {
             if role.is_pitcher() {
                 pitcher(&mut book, *id, 20, 300, 30 + k, 10 + k % 5);
             } else {
-                hitter(&mut book, *id, role.position(), 300, 60 + k, 5 + k % 7, 150 + k);
+                hitter(
+                    &mut book,
+                    *id,
+                    role.position(),
+                    300,
+                    60 + k,
+                    5 + k % 7,
+                    150 + k,
+                );
             }
         }
         let league_of = [0u8, 0, 1, 1];
-        let (lines, awards) = decide(1, &Stats::default(), &book, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 81, &cfg);
+        let (lines, awards) = decide(
+            1,
+            &Stats::default(),
+            &book,
+            &l.people,
+            &l.clubs,
+            &league_of,
+            &BTreeMap::new(),
+            81,
+            &cfg,
+        );
         assert_eq!(awards.len(), 24);
         for league in 0..2u8 {
             let own: Vec<&Award> = awards.iter().filter(|a| a.league == league).collect();
@@ -713,7 +866,17 @@ mod tests {
         }
         assert!(l.play_day(1).unwrap());
         let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
-        let (_, awards) = decide(1, &l.stats, &l.book.now[Level::Big as usize], &l.people, &l.clubs, &league_of, &BTreeMap::new(), 1, &HonorConfig::default());
+        let (_, awards) = decide(
+            1,
+            &l.stats,
+            &l.book.now[Level::Big as usize],
+            &l.people,
+            &l.clubs,
+            &league_of,
+            &BTreeMap::new(),
+            1,
+            &HonorConfig::default(),
+        );
         let mut gloves = 0;
         for a in awards.iter().filter(|a| a.kind == AwardKind::GoldGlove) {
             gloves += 1;

@@ -434,7 +434,15 @@ pub struct EvidenceConfig {
 
 impl Default for EvidenceConfig {
     fn default() -> Self {
-        Self { hitter_weights: [5.0, 4.0, 3.0], pitcher_weights: [3.0, 2.0, 1.0], full_pa: 650.0, full_outs: 600.0, slope_bounds: (0.5, 4.0), model_sd: [8.0, 5.0, 2.0], cap: 6.0 }
+        Self {
+            hitter_weights: [5.0, 4.0, 3.0],
+            pitcher_weights: [3.0, 2.0, 1.0],
+            full_pa: 650.0,
+            full_outs: 600.0,
+            slope_bounds: (0.5, 4.0),
+            model_sd: [8.0, 5.0, 2.0],
+            cap: 6.0,
+        }
     }
 }
 
@@ -470,7 +478,13 @@ pub struct EvidenceRow {
 impl EvidenceRow {
     /// The row a Value model keeps: the results alone, with no club's reading in them.
     pub fn stat_row(&self) -> crate::value::StatRow {
-        crate::value::StatRow { played: self.played / self.per_value_run, level: self.level, share: self.share, noise: self.noise, model_var: self.model_var }
+        crate::value::StatRow {
+            played: self.played / self.per_value_run,
+            level: self.level,
+            share: self.share,
+            noise: self.noise,
+            model_var: self.model_var,
+        }
     }
 }
 
@@ -540,12 +554,27 @@ impl League {
                     let by_runs = c.r_out * l.outs as f64 - l.r as f64;
                     let by_fip = rates::fip_runs_saved(&l, c);
                     // An out's noise: a plate appearance's, for the batters an out takes.
-                    let per_out = if c.pit.outs > 0 { c.pit.bf as f64 / c.pit.outs as f64 } else { 1.4 };
-                    (cfg.pitcher_weights[k] / cfg.pitcher_weights[0], l.outs as f64, 0.5 * (by_runs + by_fip), pa_variance(c) * per_out * l.outs as f64)
+                    let per_out = if c.pit.outs > 0 {
+                        c.pit.bf as f64 / c.pit.outs as f64
+                    } else {
+                        1.4
+                    };
+                    (
+                        cfg.pitcher_weights[k] / cfg.pitcher_weights[0],
+                        l.outs as f64,
+                        0.5 * (by_runs + by_fip),
+                        pa_variance(c) * per_out * l.outs as f64,
+                    )
                 } else {
                     let (l, fld) = (book.player_bat(id), book.player_fld(id));
-                    let luck_in_field: f64 = fld.iter().map(|(p, f)| rates::range_luck(f, *p, c)).sum();
-                    (cfg.hitter_weights[k] / cfg.hitter_weights[0], l.pa as f64, rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&fld, c), pa_variance(c) * l.pa as f64 + luck_in_field)
+                    let luck_in_field: f64 =
+                        fld.iter().map(|(p, f)| rates::range_luck(f, *p, c)).sum();
+                    (
+                        cfg.hitter_weights[k] / cfg.hitter_weights[0],
+                        l.pa as f64,
+                        rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&fld, c),
+                        pa_variance(c) * l.pa as f64 + luck_in_field,
+                    )
                 };
                 r.n += w * sample;
                 r.n2 += w * w * sample;
@@ -594,7 +623,18 @@ impl League {
                 let expected = 1.0 / if r.role.is_pitcher() { cfg.full_outs } else { cfg.full_pa };
                 let per_value_run = s.max(expected);
                 let level = mean[r.role.index()].2 / mean[r.role.index()].0;
-                EvidenceRow { player: r.id, sample: r.n * r.n / r.n2, played: y, promised: s * x, per_value_run, residual: (y - s * x) / per_value_run, noise: r.var / (r.n * r.n) / (per_value_run * per_value_run), level, share: s / per_value_run, model_var: cfg.model_sd[group(r.role)].powi(2) }
+                EvidenceRow {
+                    player: r.id,
+                    sample: r.n * r.n / r.n2,
+                    played: y,
+                    promised: s * x,
+                    per_value_run,
+                    residual: (y - s * x) / per_value_run,
+                    noise: r.var / (r.n * r.n) / (per_value_run * per_value_run),
+                    level,
+                    share: s / per_value_run,
+                    model_var: cfg.model_sd[group(r.role)].powi(2),
+                }
             })
             .collect()
     }
@@ -1463,8 +1503,20 @@ mod tests {
                 in_field += field;
             }
             let noise = (var / n + field / (n * n)) / (r.per_value_run * r.per_value_run);
-            assert!((r.sample - n).abs() < 1e-9 && (r.noise - noise).abs() < 1e-9, "{r:?}");
-            assert!(r.per_value_run >= 1.0 / if role.is_pitcher() { cfg.full_outs } else { cfg.full_pa } - 1e-15);
+            assert!(
+                (r.sample - n).abs() < 1e-9 && (r.noise - noise).abs() < 1e-9,
+                "{r:?}"
+            );
+            assert!(
+                r.per_value_run
+                    >= 1.0
+                        / if role.is_pitcher() {
+                            cfg.full_outs
+                        } else {
+                            cfg.full_pa
+                        }
+                        - 1e-15
+            );
         }
         assert!(in_field > 0.0);
         let (base, model) = (ValueModel::first(), l.stat_model());
@@ -1506,14 +1558,42 @@ mod tests {
         let total = |m: &Market| m.asks.values().sum::<crate::money::Money>();
         assert_eq!(total(&before), total(&after));
         // The cap holds whatever the sample says.
-        let wild = ValueModel::first().with_evidence([(best.player, crate::value::StatRow { played: 500.0, level: 0.0, share: 1.0, noise: 0.0001, model_var: 0.0 })].into(), cfg.cap);
+        let wild = ValueModel::first().with_evidence(
+            [(
+                best.player,
+                crate::value::StatRow {
+                    played: 500.0,
+                    level: 0.0,
+                    share: 1.0,
+                    noise: 0.0001,
+                    model_var: 0.0,
+                },
+            )]
+            .into(),
+            cfg.cap,
+        );
         assert!((public.value(&wild) - public.value(&base) - cfg.cap).abs() < 1e-9);
 
         // The fog off: every view is the truth, and results add nothing if the grades hold
         // all there is to know.
         let clear = played(6, 4, 6, FogConfig::off());
-        let evidence = |cfg: &EvidenceConfig| ValueModel::first().with_evidence(clear.stat_evidence(cfg).iter().map(|r| (r.player, r.stat_row())).collect(), cfg.cap);
-        let (lens, model) = (clear.lens(), evidence(&EvidenceConfig { model_sd: [0.0; 3], ..cfg }));
+        let evidence = |cfg: &EvidenceConfig| {
+            ValueModel::first().with_evidence(
+                clear
+                    .stat_evidence(cfg)
+                    .iter()
+                    .map(|r| (r.player, r.stat_row()))
+                    .collect(),
+                cfg.cap,
+            )
+        };
+        let (lens, model) = (
+            clear.lens(),
+            evidence(&EvidenceConfig {
+                model_sd: [0.0; 3],
+                ..cfg
+            }),
+        );
         assert!(model.evidence.as_ref().is_some_and(|e| !e.rows.is_empty()));
         for id in clear.clubs.iter().flatten() {
             let v = lens.view(0, *id);
@@ -1525,10 +1605,19 @@ mod tests {
         let model = clear.stat_model();
         for r in &clear.stat_evidence(&cfg) {
             let role = clear.people[&r.player].player.role;
-            let kind = if !role.is_pitcher() { 0 } else if role == Role::SP { 1 } else { 2 };
+            let kind = if !role.is_pitcher() {
+                0
+            } else if role == Role::SP {
+                1
+            } else {
+                2
+            };
             let (s, var) = (r.share, cfg.model_sd[kind] * cfg.model_sd[kind]);
             let v = lens.view(0, r.player);
-            assert!(var > 0.0 && (model.stat_weight(&v) - s * var / (s * s * var + r.noise)).abs() < 1e-12);
+            assert!(
+                var > 0.0
+                    && (model.stat_weight(&v) - s * var / (s * s * var + r.noise)).abs() < 1e-12
+            );
         }
     }
 
@@ -1548,7 +1637,25 @@ mod tests {
         let truth = |id: PlayerId| l.people[&id].value(&base);
         let ids: Vec<PlayerId> = l.clubs.iter().flatten().copied().collect();
         let (level, noise) = (1.5, 4.0);
-        let with = |eps: &dyn Fn(PlayerId) -> f64| ValueModel::first().with_evidence(ids.iter().map(|id| (*id, StatRow { played: truth(*id) - level + eps(*id), level, share: 1.0, noise, model_var: 0.0 })).collect(), 6.0);
+        let with = |eps: &dyn Fn(PlayerId) -> f64| {
+            ValueModel::first().with_evidence(
+                ids.iter()
+                    .map(|id| {
+                        (
+                            *id,
+                            StatRow {
+                                played: truth(*id) - level + eps(*id),
+                                level,
+                                share: 1.0,
+                                noise,
+                                model_var: 0.0,
+                            },
+                        )
+                    })
+                    .collect(),
+                6.0,
+            )
+        };
 
         // 1. Exact results.
         let exact = with(&|_| 0.0);

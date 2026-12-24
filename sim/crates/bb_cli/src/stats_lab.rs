@@ -544,9 +544,21 @@ pub fn value_text(l: &League, top: usize) -> String {
         })
         .collect();
     rows.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.player.cmp(&b.0.player)));
-    let mut out = format!("Results against grades: big-league play of the last three seasons through season {} (fog {})\n", l.season, if l.fog.on { "on" } else { "off" });
-    let _ = writeln!(out, "A club adds weight x difference to a player's Value (at most {:.0} runs). The weight is what the club's scouts and his grades do not tell about him against that and the luck in his sample.\n", cfg.cap);
-    let _ = writeln!(out, "{:<24}{:>5}{:>8}{:>10}{:>10}{:>12}{:>9}{:>12}", "", "role", "sample", "played", "promised", "difference", "weight", "public adj.");
+    let mut out = format!(
+        "Results against grades: big-league play of the last three seasons through season {} (fog {})\n",
+        l.season,
+        if l.fog.on { "on" } else { "off" }
+    );
+    let _ = writeln!(
+        out,
+        "A club adds weight x difference to a player's Value (at most {:.0} runs). The weight is what the club's scouts and his grades do not tell about him against that and the luck in his sample.\n",
+        cfg.cap
+    );
+    let _ = writeln!(
+        out,
+        "{:<24}{:>5}{:>8}{:>10}{:>10}{:>12}{:>9}{:>12}",
+        "", "role", "sample", "played", "promised", "difference", "weight", "public adj."
+    );
     let line = |(r, weight, adjust): &(statbook::EvidenceRow, f64, f64)| {
         let p = &l.people[&r.player].player;
         let per = if p.role.is_pitcher() { cfg.full_outs } else { cfg.full_pa };
