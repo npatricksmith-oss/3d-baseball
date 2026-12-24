@@ -13466,7 +13466,7 @@ impl<'a> Sim<'a> {
         }
         let avg = FielderAttrs::average(3);
         let on = throwing::pivot_s(avg.transfer_quick)
-            + throw_time(THROW_EFFORT * avg.arm * infield_share(3, base_pos(b), 1), (base_pos(1) - base_pos(b)).norm());
+            + throw_time(THROW_EFFORT * avg.arm * throwing::PIVOT_SHARE, (base_pos(1) - base_pos(b)).norm());
         Some(eta(0, 1).map_or(lead, |batter| lead.min(batter - own - on)))
     }
 
@@ -13548,6 +13548,9 @@ impl<'a> Sim<'a> {
     /// it) and he is an infielder (`throwing::infield_share`); `None` for any other throw.
     fn infield_throw(&self, by: usize, tgt: Vec3) -> Option<f64> {
         let base = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() <= RECEIVE_REACH)?;
+        if self.f[by].pivot && base == 1 {
+            return Some(throwing::PIVOT_SHARE);
+        }
         (2..=5).contains(&by).then(|| infield_share(by, self.f[by].pos, base))
     }
 
@@ -27560,33 +27563,33 @@ mod tests {
         }
     }
 
-    /// agent-models §5.5: a grade-50 pivot man on the bag lets go 0.80 s after the feed plus
+    /// agent-models §5.5: a grade-50 pivot man on the bag lets go 0.45 s after the feed plus
     /// §5.5's turn. Standing, he faces the feed, which comes from the second baseman's side
     /// (12, 40): his glove side (a right-hander's left) is then about north and first base is
     /// southeast of the bag, φ ≈ 135° off it, so the turn is 0.12·(φ − 90°)/90° ≈ +0.06 s.
-    /// With the batter 2.4 s from first at the feed (about 0.16 s in hand at the pivot man's
-    /// set release, under the 0.25 s at which the general rule would hurry the throw) he still
-    /// takes his full pivot: no early release.
+    /// With the batter 2.0 s from first at the feed (little in hand at the pivot man's set
+    /// release, where the general rule would hurry the throw) he still takes his full pivot: no
+    /// early release.
     #[test]
     fn a_pivot_man_on_the_bag_lets_go_after_his_pivot_time() {
-        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.4, BASE_L / 2.0);
+        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.0, BASE_L / 2.0);
         let feed = Vec3::new(12.0 - base_pos(2).x, 40.0 - base_pos(2).y, 0.0).normalized();
         let glove = Vec3::new(-feed.y, feed.x, 0.0);
         let to_first = (base_pos(1) - base_pos(2)).normalized();
         let phi = glove.dot(to_first).clamp(-1.0, 1.0).acos();
-        let expected = 0.80 + 0.12 * (phi - core::f64::consts::FRAC_PI_2) / core::f64::consts::FRAC_PI_2;
+        let expected = throwing::PIVOT_S_50 + 0.12 * (phi - core::f64::consts::FRAC_PI_2) / core::f64::consts::FRAC_PI_2;
         assert!((released - caught - expected).abs() <= 0.02 + DT, "pivot {:.3} s, expected {expected:.3}", released - caught);
         assert_eq!(sim.out.hurry.last().copied(), Some((0.0, false)), "released set, not hurried");
     }
 
     /// agent-models §5.5: he must have the bag. Taking the feed 2 m off it, his pivot starts
-    /// when he reaches it: he lets go at least 0.68 s after he gets there (the 0.80 s pivot
-    /// less the most a turn can save, 0.12 s), and more than 0.80 s after the catch.
+    /// when he reaches it: he lets go at least 0.33 s after he gets there (the 0.45 s pivot
+    /// less the most a turn can save, 0.12 s), and more than 0.45 s after the catch.
     #[test]
     fn a_pivot_off_the_bag_starts_when_he_gets_it() {
         let (_, caught, on_bag, released) = feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0, BASE_L / 2.0);
         assert!(on_bag > caught, "he caught it off the bag ({caught:.3}) and got there at {on_bag:.3}");
-        assert!(released - on_bag >= 0.80 - 0.12 - 1e-9 && released - caught > 0.80 + DT, "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}");
+        assert!(released - on_bag >= throwing::PIVOT_S_50 - 0.12 - 1e-9 && released - caught > throwing::PIVOT_S_50 + DT, "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}");
     }
 
     /// Touching a forced runner with the glove interrupts the exchange even when
@@ -27674,8 +27677,8 @@ mod tests {
     /// holding the ball". He fielded it a second before he touches the bag, longer than his
     /// 0.65 s transfer, so on the touch he has nothing left to wait for but his turn: he lets
     /// go within 0.4 s of the touch (a turn at most 0.12 s less or more than the quarter turn,
-    /// and the 0.05 s of a release tick), not after a fresh 0.80 s pivot. Bug caught: the touch
-    /// restarting his clock with the full catch-to-release pivot (0.68 s or more).
+    /// and the 0.05 s of a release tick), not after a fresh 0.65 s transfer. Bug caught: the touch
+    /// restarting his clock with a full catch-to-release.
     #[test]
     fn a_carrier_to_second_keeps_the_set_up_he_spent_running_with_the_ball() {
         const SS: usize = 5;
@@ -27806,7 +27809,7 @@ mod tests {
 
     /// Gemini pivot review P2-1 (b), agent-models §5.5: only a throw to first after the force at
     /// second is the pivot ("a force at second followed by a throw to first"). A pivot man who
-    /// throws to third or home is an ordinary thrower: 0.7 × transfer, not the 0.80 s pivot.
+    /// throws to third or home is an ordinary thrower: 0.73 s before turn and footwork, not the pivot's 0.45 s.
     #[test]
     fn only_a_throw_to_first_is_a_pivot() {
         const B2: usize = 3;
@@ -28729,7 +28732,7 @@ mod tests {
 
     /// Owner's saved play 7855/141: one out, runners on first and second, shortstop fields a
     /// grounder ~5 m from second while 2B is away and 3B covers third. Because carrying to
-    /// second does not owe a fresh 0.80 s catch-and-transfer pivot after the touch, the
+    /// second does not owe a fresh catch-and-transfer pivot after the touch, the
     /// shortstop steps on second himself and throws to first for the inning-ending 6U-3
     /// double play instead of throwing to third for a single force out.
     #[test]
@@ -28855,7 +28858,7 @@ mod tests {
         let (b2_delay, b2_world_dt, b2_est_dt) = run_case(B2, Vec3::new(4.0, 38.8, 0.0));
         let (ss_delay, ss_world_dt, ss_est_dt) = run_case(SS, Vec3::new(-3.7, 40.4, 0.0));
         assert!(b2_delay > ss_delay + 0.15, "4U-3 running away from 1st must plant longer than 6U-3 toward 1st: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
-        assert!(b2_delay < 0.70 && ss_delay < 0.40, "neither owes a fresh 0.80 s pivot: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
+        assert!(b2_delay < 0.70 && ss_delay < 0.40, "neither owes a fresh exchange: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
         assert!((b2_world_dt - b2_est_dt).abs() < 0.15, "4U-3 post-touch estimate vs world: est={b2_est_dt:.3} world={b2_world_dt:.3}");
         assert!((ss_world_dt - ss_est_dt).abs() < 0.15, "6U-3 post-touch estimate vs world: est={ss_est_dt:.3} world={ss_world_dt:.3}");
     }

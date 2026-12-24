@@ -62,7 +62,7 @@ pub fn effort_sigma_mult(effort: f64) -> f64 {
     1.0 - (1.0 - e) / (1.0 - EFFORT_MIN) * (1.0 - EFFORT_MIN_ERROR_RATIO)
 }
 /// How hard infielders throw, by the length of the throw: (length m, share of his arm). Measured
-/// [S]: 14,000 infield throws on 600 games of 2024, each against its thrower's own hardest
+/// [S]: 5,000 infield throws on 600 games of 2024, each against its thrower's own hardest
 /// (Statcast; `analysis/statcast/throw_speeds.py`, docs/calibration/2026-12-24-throw-speeds.md).
 /// The second and third basemen and shortstops share one curve. A harder-hit ball (so more time)
 /// or an infield hit does not change it: an infielder throws nearly as he always does, and the
@@ -86,6 +86,12 @@ pub fn infield_share(length_m: f64, base: u8) -> f64 {
 /// on which no runner moved, 0.655 of his hardest 10%, 0.69 of his arm (Statcast 2024, 2,790
 /// throws; the same note).
 pub const LOB_EFFORT: f64 = 0.69;
+
+/// The share of his arm a double play's pivot man throws to first at [S]: MLB's throw 0.905 of
+/// Statcast's figure at second base (71.1 mph, 362 throws of 2024) and 0.876 at shortstop
+/// (74.5 mph, 279), a little harder than a fielded ball's throw of that length
+/// (docs/calibration/2026-12-24-throw-speeds.md §3).
+pub const PIVOT_SHARE: f64 = 0.96;
 
 /// Direction σ grows by this much at full hurry (k_rush), and by this much more when he was
 /// also off balance (k_off) [E].
@@ -307,10 +313,13 @@ pub fn momentum_gain_mps(vel: Vec3, to_target: Vec3) -> f64 {
 }
 
 /// The double-play pivot's catch-to-release at a `Transfer` grade of 50, s (agent-models
-/// §5.5) [E]: the middle of the 0.7–0.9 s coaching norm (low confidence); scaled by the
-/// `Transfer` grade it is 0.69 s at grade 70, near the one measured elite pivot (J.J. Hardy,
-/// 0.67 s, FanGraphs 2014). No split by pivot man or feed type is known.
-pub const PIVOT_S_50: f64 = 0.80;
+/// §5.5) [E, partly sourced]: the middle of five pivots timed on 2024 MLB video (0.32–0.6 s; the
+/// catch is often hidden, docs/calibration/2026-12-07-runner-race.md §9); Sports Illustrated's
+/// 1961 count was three to five tenths. With MLB's own throw speeds it gives MLB's rate of
+/// double plays (docs/calibration/2026-12-24-throw-speeds.md §5). It was 0.80 s, the middle of an
+/// unmeasured coaching norm, which passed only while the feeds were far too hard. No split by
+/// pivot man or feed type is known.
+pub const PIVOT_S_50: f64 = 0.45;
 /// An infielder's quickest catch-to-release with his usual footwork at grade 50, s
 /// (`FielderAttrs::transfer_quick`): the quickest of Kita, Yamamoto & Maeda 2014 (0.640 s). The
 /// pivot, relay and flip times scale with his own quick exchange against this.
@@ -460,13 +469,14 @@ impl SetUp {
 #[cfg(test)]
 mod tests {
 
-    /// agent-models §5.5: the pivot is 0.80 s at a grade-50 `Transfer` (0.65 s), and at grade
-    /// 70 it comes within 0.02 s of the measured elite pivot, 0.67 s (0.80 × 1.08⁻² = 0.686).
+    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
+    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65) - 0.80).abs() < 1e-12);
+        assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
         let g70 = pivot_s(0.65 * transfer_scale(70.0));
-        assert!((g70 - 0.80 / (1.08f64 * 1.08)).abs() < 1e-9 && (g70 - 0.67).abs() < 0.02, "{g70}");
+        assert!((g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32, "{g70}");
+        assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for

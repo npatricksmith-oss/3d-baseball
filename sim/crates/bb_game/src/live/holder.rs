@@ -282,7 +282,7 @@ impl Sim<'_> {
             (
                 pivot,
                 self.pivot_release(pivot, fd.pos, t_bag, arriving) + delay,
-                THROW_EFFORT * pf.a.arm * infield_share(pivot, bag, 1),
+                THROW_EFFORT * pf.a.arm * throwing::PIVOT_SHARE,
             )
         } else {
             let next = &self.f[option.receiver];
