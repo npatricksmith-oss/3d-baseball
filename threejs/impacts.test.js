@@ -322,7 +322,12 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
           }
         }
       }
-      if (kindsSet.has('fielder/i_got_it')) {
+      if (p.firstBaseCall) {
+        // The first baseman's call to the pitcher, on a grounder (#189).
+        const calls = cues.filter(c => c.kind === 'fielder/i_got_it')
+        assert.deepEqual(calls.map(c => c.at), [p.firstBaseCall.at])
+        assert.ok(!kindsSet.has('fielder/take_it'))
+      } else if (kindsSet.has('fielder/i_got_it')) {
         const contact = p.pitch?.contact ?? playInfo.timing?.contact
         const first = playInfo.events.find(e => !e.receive && !e.reachOnly)
         assert.ok(contact != null && first?.caughtInAir && first.at - contact >= 2.5)

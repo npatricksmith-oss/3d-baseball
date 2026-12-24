@@ -292,6 +292,9 @@ export function voiceCues(play, info, park, sfxCues = null) {
     }
   }
 
+  // The first baseman tells the pitcher he will take the ball to first himself.
+  if (play.firstBaseCall) add('fielder/i_got_it', play.firstBaseCall.at)
+
   return cues.sort((a, b) => a.at - b.at)
 }
 
