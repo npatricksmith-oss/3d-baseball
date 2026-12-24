@@ -12049,6 +12049,10 @@ impl<'a> Sim<'a> {
             // A runner who has touched home is done, unless the catch is still to be seen: his
             // run is only pending until then (day-fixes review #1).
             if self.r[k].out || self.done || (self.r[k].scored && (self.r[k].catch_seen || !self.caught())) {
+                // The run is in. One who slid across the plate slides on to a stop.
+                if !self.r[k].out && !self.done && self.r[k].slide.is_some() {
+                    self.step_slide(k);
+                }
                 continue;
             }
             let start_t = if self.r[k].start == 0 { self.inp.t_contact + BATTER_START } else { self.inp.t_contact };
@@ -12371,10 +12375,10 @@ impl<'a> Sim<'a> {
                 || r.retouch
                 || dir < 0.0
                 || standing_in;
-            // Running in, he has looked and stays: he leaves his feet `SLIDE_LEAD_S` short of
-            // the bag.
+            // Running in, he has looked and stays (or the play at home is close): he leaves his
+            // feet `SLIDE_LEAD_S` short of the bag.
             if !stopping
-                && r.slide_look.is_some_and(|l| l.0 == r.goal)
+                && (r.slide_look.is_some_and(|l| l.0 == r.goal) || coming_in == Some(ComeIn::Slide))
                 && r.direction > 0.0
                 && r.v >= SLIDE_MIN_MPS
                 && Self::run_to_goal_m(r) <= SLIDE_LEAD_S * r.v
@@ -14345,6 +14349,10 @@ impl<'a> Sim<'a> {
         }
         if let Some((at, _)) = r.off_line {
             return at;
+        }
+        if let Some(past) = r.slide.map(|s| s.past_m).filter(|&p| p > 0.0) {
+            // Past the plate at the end of a slide home, straight on.
+            return base_pos(4) + come_in::past_home_dir() * past;
         }
         if r.start == 0 && r.s < BOX_EXIT_M {
             let b = self.inp.batter_box;

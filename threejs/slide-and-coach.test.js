@@ -154,7 +154,7 @@ test('every exported slide is drawn low at its touch and names a runner on his w
   let slides = 0
   let touched = 0
   let stopped = 0
-  const bags = { 2: new V(0, 2 * d, 0), 3: new V(-d, d, 0) }
+  const bags = { 2: new V(0, 2 * d, 0), 3: new V(-d, d, 0), 4: new V() }
   for (const seed of [1, 2]) {
     for (const play of wholeGame(seed).plays) {
       for (const slide of play.slides ?? []) {
@@ -173,11 +173,14 @@ test('every exported slide is drawn low at its touch and names a runner on his w
           const pose = playerPose(play, runner, slide.at, timing?.contact ?? 0.3, events, base)
           assert.ok(pose.pelvis.z < 0.35, `seed ${seed} play ${play.index}: seat ${pose.pelvis.z.toFixed(2)} m up`)
         }
-        // The track has a sample every 0.1 s: he is at rest on the bag by the next one,
+        // Home does not stop him (issue #135): he comes to rest past it, on the line from third.
+        const rest = slide.base === 4 ? new V(...slide.to) : bags[slide.base]
+        if (slide.base === 4) assert.ok(rest.x > 0 && Math.abs(rest.x + rest.y) < 0.01 && rest.length() < 6)
+        // The track has a sample every 0.1 s: he is at rest there by the next one,
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue
         stopped++
-        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(bags[slide.base]) < 0.05)
+        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(rest) < 0.05)
       }
     }
   }
