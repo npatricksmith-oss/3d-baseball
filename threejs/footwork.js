@@ -6,6 +6,7 @@ import { Vector3 as V } from 'three'
 // knot. Treat the bag as the inside edge of the covering stance. Only
 // use this for players without a catch, throw or recorded base touch.
 const covers = new WeakMap()
+const LANE = 2.5
 export function coveringStance(play, track, base) {
   if (covers.has(track)) return covers.get(track)
   const d = base / Math.SQRT2
@@ -29,11 +30,31 @@ export function coveringStance(play, track, base) {
     const stance = bag.addScaledVector(outward, 0.74)
     const watch = angle(outward) + Math.PI / 2 + 0.34
     const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    // Once no runner needs the lane past the bag any more, he turns with the
+    // ball as any man standing still does.
+    const settled = Math.max(at + 0.2, ...play.actors.filter((a) => !a.fielding).map((a) => {
+      // A runner who has stopped on the bag is done with it too.
+      const last = a.track.findLastIndex(([when, p], i) => i && bag.distanceTo(new V(...p)) < LANE &&
+        new V(...p).distanceTo(new V(...a.track[i - 1][1])) > 0.3 * (when - a.track[i - 1][0]))
+      return last < 0 ? -Infinity : a.track[last][0] + 0.4
+    }))
+    // How far round he has come already since he stood ready for the pitch.
+    const run = course(track, at - 0.49, 0.486)
+    const ready = angle(new V(...track[0][1]).negate())
+    const wound = run ? end - run.first + turn(ready, run.first, 1) - ready : 0
     cover = {
       brace: (t) => ease(t, at - 0.67, at + 0.08),
       facing(t) {
         const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
-        return lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+        const set = lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+        const now = t > settled ? course(track, t, 0.486)?.heading : null
+        if (now == null) return set
+        const then = course(track, settled, 0.486).heading
+        // With the ball behind him he turns back the way he came, not on
+        // round in a full circle.
+        let to = turn(end, then, 1)
+        if (Math.abs(to - end) > 2.3 && (to - end) * wound > 0) to -= 2 * Math.PI * Math.sign(wound)
+        return lerp(set, now + to - then, ease(t, settled, settled + 0.5))
       },
       center(t) {
         const root = poseAt(track, t).position

@@ -24,6 +24,7 @@ mod come_in;
 mod expected_throw;
 mod holder;
 mod keep_after;
+mod overthrow;
 mod pivot_slide;
 mod rounding;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
@@ -3049,6 +3050,10 @@ struct Runner {
     /// the bag down the first-base line he is, m (his `s` stays at first meanwhile).
     overrun: OverrunPhase,
     over_m: f64,
+    /// Going to second from past first after an overthrow, off the base path (agent-models
+    /// §6.2, "The overthrow"): where he is and his velocity. `s` is then his distance short of
+    /// second, and `v` his speed toward it.
+    off_line: Option<(Vec3, Vec3)>,
     /// The base whose curved path he is on (agent-models §6.2, rounding a base): set as he
     /// comes within `RoundPath::w` of a bag he means to go on past, cleared once he is that far
     /// from it again. On it he is drawn on the path and his coordinate moves `1/lam` as fast as
@@ -11789,8 +11794,23 @@ impl<'a> Sim<'a> {
         let v_fwd = r.direction * r.v;
         // Going on, by the rest of the path round the bag behind him if he is on it (review
         // P3-7): the same legs.
-        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { runner_time_from(d_on, v_fwd, r.vmax, r.tau) };
-        let t_back = self.time_back(k, from);
+        let t_on = if let Some(t) = self.open_time_to(k, next) {
+            t
+        } else if v_fwd > 0.0 {
+            run_time_rounding(
+                r.s,
+                next as f64 * BASE_L,
+                v_fwd,
+                r.vmax,
+                r.tau,
+                r.round_bag.map(|b| (b, r.wide_in)),
+            )
+        } else {
+            runner_time_from(d_on, v_fwd, r.vmax, r.tau)
+        };
+        let t_back = self
+            .open_time_to(k, from)
+            .unwrap_or_else(|| self.time_back(k, from));
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
         let (ball_on, ball_back) = self.runner_ball_races(k, 2 * n + 1, (next, self.t + t_on), (from, self.t + t_back));
@@ -12145,6 +12165,9 @@ impl<'a> Sim<'a> {
                 continue;
             }
             if self.r[k].overrun != OverrunPhase::None {
+                self.overrun_look(k);
+            }
+            if self.r[k].overrun != OverrunPhase::None {
                 self.step_overrun(k);
                 if self.done {
                     return;
@@ -12263,6 +12286,13 @@ impl<'a> Sim<'a> {
             self.trace_runner(k);
             if self.r[k].retouch_watch {
                 self.retouch_look(k);
+            }
+            if self.r[k].off_line.is_some() {
+                self.step_off_line(k);
+                if self.done {
+                    return;
+                }
+                continue;
             }
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
             // choice lapses with any change of goal, or before take-off if the holder is visibly
@@ -12927,7 +12957,8 @@ impl<'a> Sim<'a> {
     /// speed, braking at `OVERRUN_DECEL` down the line, then walking back at
     /// `OVERRUN_RETURN_MPS` until he touches it again. He leaves the bag on the first tick
     /// after his touch, like any runner (rules-spec §5.5 judges his protection from that
-    /// `BaseLeft` and the position samples).
+    /// `BaseLeft` and the position samples). A loose ball may send him on from here
+    /// (`overrun_look`).
     fn step_overrun(&mut self, k: usize) {
         let id = self.r[k].id;
         let r = &mut self.r[k];
@@ -12938,7 +12969,11 @@ impl<'a> Sim<'a> {
                 r.v = (r.v - OVERRUN_DECEL * DT).max(0.0);
                 r.over_m += r.v * DT;
                 if r.v == 0.0 {
+                    // Pulled up, he looks for a loose ball again (`overrun_look`).
                     r.overrun = OverrunPhase::Back;
+                    if matches!(self.ball, Ball::Free { .. }) {
+                        r.loose_look_at = Some(self.t);
+                    }
                 }
                 if leaving {
                     self.emit(Input::BaseLeft { t: self.t, agent: id, base: 1 });
@@ -12952,6 +12987,10 @@ impl<'a> Sim<'a> {
                     r.v = 0.0;
                     r.overrun = OverrunPhase::None;
                     r.last_base = 1;
+                    // Back on the bag with the ball still loose, he looks once more from there.
+                    if matches!(self.ball, Ball::Free { .. }) {
+                        r.loose_look_at = Some(self.t);
+                    }
                     self.emit(Input::BaseTouched { t: self.t, agent: id, base: 1, holding_ball: false });
                 }
             }
@@ -13042,7 +13081,9 @@ impl<'a> Sim<'a> {
             // body laid out behind it (agent-models §6.4, "Diving back").
             let touch = Self::touch_s(r);
             let nearest = (touch / BASE_L).round();
-            let on_base = nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M;
+            let on_base = self.safe_off_line(r).unwrap_or_else(|| {
+                nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
+            });
             // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86).
             let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };
@@ -14302,6 +14343,9 @@ impl<'a> Sim<'a> {
             // Past first, straight down the first-base line.
             return base_pos(1) * (1.0 + r.over_m / BASE_L);
         }
+        if let Some((at, _)) = r.off_line {
+            return at;
+        }
         if r.start == 0 && r.s < BOX_EXIT_M {
             let b = self.inp.batter_box;
             let (b, s0) = (Vec3::new(b.x, b.y, 0.0), batter_start_s(b));
@@ -14594,6 +14638,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             throw_watch: None,
             overrun: OverrunPhase::None,
             over_m: 0.0,
+            off_line: None,
             round_bag: None,
             wide_in: false,
             blend: None,
@@ -15074,6 +15119,7 @@ mod tests {
     mod keep_after_tests;
     mod liner_freeze_tests;
     mod out_at_first_tests;
+    mod overthrow_tests;
     mod retouch_tests;
     mod rounding_tests;
     mod shuffle_stop_tests;

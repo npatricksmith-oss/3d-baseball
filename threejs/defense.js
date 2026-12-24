@@ -27,6 +27,7 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
+import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -496,7 +497,8 @@ function keepSight(play, actor, contact, events) {
   const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
   const plan = relayPlan(actor, plays)
   const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
-  watchBall(track, ready, sight, until, taking, contact, relay)
+  watchBall(track, ready, sight, until, taking, contact, relay,
+    { pitcher: (actor.id & 127) === 1, until: own ? until : play.duration ?? until })
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
@@ -511,7 +513,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
   relayPlan(actor, events)
-  if (actor.fielding && (actor.id & 127) > 2) keepSight(play, actor, contact, events)
+  if (actor.fielding && (actor.id & 127) !== 2) keepSight(play, actor, contact, events)
   const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
   const to = playPose(play, actor, t, contact, change.next, base)
@@ -961,8 +963,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // wrist path on its own clock so the ball still meets the fingertips.
   const back = event ? lookBack(event) : null
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
+  const eyes = eyesAt(play, actor, t, contact, base,
+    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact) : null, cover)
+  const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
+  const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   const upperTurn = (beat, delay) =>
-    heading - 0.058 * sway + (watching && back.chest * watching) +
+    heading + gazing - 0.058 * sway + (watching && back.chest * watching) +
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) -
     (0.19 + 0.09 * run.sprint) * beat * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
@@ -1247,11 +1253,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // between its left and right limits, nor should a held ball aim at his feet.
   const distance = Math.hypot(sight.x, sight.y)
   const bearing = angle(sight) - heading
-  const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
+  const near = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4) *
+    (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+  // Once the ball is hit his eyes have their own plan (eyes.js). The catcher
+  // keeps his on the plate until then.
+  // His chest swings with each stride, and his neck reaches no farther for it.
+  const seen = live ? clamp(headTurn(heading, eyes, gazing), chest - heading - NECK, chest - heading + NECK) : 0
+  const glance = lerp(near, seen, live)
   let head =
     heading + (watching && back.head * watching) + reset * ease(dt, 0.085, 0.34) - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
-    glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+    glance * (1 - faceThrow) * (1 - faceBall)
   // Check the way back over the left shoulder.
   const checkBase = run.lead?.glance ?? 0
   head -= checkBase
@@ -1281,9 +1293,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     Math.max(faceThrow, catcher, ease(dt, 0.018, 0.328)),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
+  // A man looking where he runs keeps it level too.
+  const onBall = lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live)
   const look = actor.fielding
-    ? ballLook
-    : lerp(lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
+    ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
+    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
 
   const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
   const settle = role === 2 ? catcherFeet(play, actor, t) : [still, still]

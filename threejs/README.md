@@ -675,6 +675,17 @@ load and the hips counter the shoulders. Cadence, arm drive and lean
 respond to speed and acceleration. A runner shuffling off the bag staggers
 his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
+A man at a steady jog takes long steps, about 0.35 s apart. Quick steps are for
+speeding up, braking, turning and running flat out. `steadyBeat` in `gait.js`
+has the measured step rates.
+
+Once the ball is hit, `eyes.js` plans where each man looks for the whole play.
+A runner looks where he is going and glances at the ball, about half a second
+at a time. The hitter peeks on his third step out of the box. Over the last
+4.5 m he looks at the bag. With the ball behind him, a runner on his way to
+third looks at the third-base coach. No head turns more than about 80° from
+the chest.
+
 A runner at full speed carries his chest about 20° ahead of his hips. He
 leans more while he is gaining speed, up to about 40° out of the box, and
 leans back as he brakes into a base. His legs open from front to back. The
@@ -768,6 +779,12 @@ second still takes his steps: glove foot, foot on the bag, glove foot, then the
 back foot after the throw. If he has less than half a second, he starts the
 first step before the ball arrives. On an underhand feed he stays far enough
 behind the ball that the hand swings forward from an elbow at the ribs.
+
+A fielder who stands and watches turns to the ball, feet and all, and turns
+again when it has gone well round him (`standing` in `motion.js`). His head
+follows it between turns. A man covering a bag waits until no runner needs the
+lane beside it. A pitcher finishes his delivery first. A fielder running with
+the ball behind him glances over his shoulder.
 
 When a fly pops off the glove and he catches it again, he keeps his body to the
 flight and the glove meets the ball both times (`poppedCatches` in `events.js`).
