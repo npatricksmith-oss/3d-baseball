@@ -447,6 +447,16 @@ pub fn range_runs(f: &FldLine, position: u8, c: &Constants) -> f64 {
     (f.plays as f64 - expected_plays(f, position, c)) * c.play_runs
 }
 
+/// The variance of those range runs from luck alone: each ball in play he saw is one try at
+/// the average fielder's chance for its bucket.
+pub fn range_luck(f: &FldLine, position: u8, c: &Constants) -> f64 {
+    let rates = &c.range[(position as usize).min(9)];
+    let plays: f64 = (0..BUCKETS)
+        .map(|b| rates[b] * (1.0 - rates[b]) * f.opp[b] as f64)
+        .sum();
+    plays * c.play_runs * c.play_runs
+}
+
 // ---- wins above replacement --------------------------------------------------------------------
 
 /// The parts of a position player's wins above replacement, in runs, and the wins.
@@ -656,6 +666,8 @@ mod tests {
         c.range[6][2] = 0.60;
         assert!(close(expected_plays(&f, 6, &c), 240.0, 1e-9));
         assert!(close(range_runs(&f, 6, &c), 7.5, 1e-9));
+        // Luck: 400 tries at 60% vary by 400 x 0.6 x 0.4 = 96 plays squared, 0.75 runs each.
+        assert!(close(range_luck(&f, 6, &c), 54.0, 1e-9));
         let w = batter_war(&b, &[(6, f)], &c);
         assert!(close(w.fielding, 7.5, 1e-9));
         // Position: +7.5 runs for 4,374 outs at shortstop; he had 4,050.
