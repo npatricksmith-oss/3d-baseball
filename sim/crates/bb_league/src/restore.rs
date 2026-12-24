@@ -149,9 +149,14 @@ impl Save {
             .map_err(SaveError::from)
             .and_then(|()| self.copy_to(&part))
             .and_then(|()| {
+                let copy = Connection::open(&part)?;
+                // A person may have begun the first game before the point was due. The point is
+                // from before it (nothing else changes while a game waits).
+                let tx = copy.unchecked_transaction()?;
+                crate::live_game::clear(&tx)?;
+                tx.commit()?;
                 // One file with no write-ahead log beside it, so that it can be moved and read
                 // as it is.
-                let copy = Connection::open(&part)?;
                 copy.pragma_update(None, "journal_mode", "DELETE")?;
                 copy.close().map_err(|(_, e)| SaveError::Sqlite(e))
             })
@@ -177,6 +182,7 @@ impl Save {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live_game::LiveGame;
     use crate::offseason::OffConfig;
 
     fn temp(name: &str) -> PathBuf {
@@ -248,6 +254,32 @@ mod tests {
         assert!(save.advance_day(&mut league, 4).unwrap());
         assert_eq!(save.restore_fault(), None);
         assert_eq!(names(&file), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_point_is_from_before_a_game_that_waits() {
+        let file = temp("waiting");
+        let league = League::new(22, 2, 1).unwrap();
+        let mut save = Save::create(&file, &league).unwrap();
+        let game = LiveGame {
+            season: 1,
+            game_id: 100_001,
+            club: 0,
+            orders: String::new(),
+            played: 3,
+            digest: [7; 32],
+            inning: 1,
+            top: true,
+            runs: [0, 0],
+            over: false,
+        };
+        save.begin_game(&game, "test").unwrap();
+        save.keep_restore_point(&league);
+        assert_eq!(save.restore_fault(), None);
+        assert_eq!(save.live_game().unwrap(), Some(game));
+        let (point, _) = Save::open_read_only(&points(&file)[0].path).unwrap();
+        assert_eq!(point.live_game().unwrap(), None);
+        assert_eq!(point.state_digest().unwrap(), save.state_digest().unwrap());
     }
 
     #[test]

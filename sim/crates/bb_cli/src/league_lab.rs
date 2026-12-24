@@ -791,6 +791,12 @@ fn advance(a: AdvanceArgs) {
     let cfg = bb_league::offseason::OffConfig::default();
     let mut left = a.days.unwrap_or(u32::MAX);
     let (mut played, mut finished) = (0usize, 0u32);
+    // Each day and each offseason forgets the fault of the one before.
+    let tell = |save: &bb_league::save::Save| {
+        if let Some(e) = save.restore_fault() {
+            println!("no restore point: {e}");
+        }
+    };
     loop {
         if l.season_over() {
             // No day to play: the offseason is not run either ("--days 0" changes nothing).
@@ -804,12 +810,10 @@ fn advance(a: AdvanceArgs) {
                     println!("season {}: {trades} trades", s.season);
                     println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len() + rep.undrafted.len());
                     println!("{}", money_line(&l, &rep));
+                    tell(&save);
                 }
                 Err(e) => return println!("{e}"),
             }
-        }
-        if let Some(e) = save.restore_fault() {
-            println!("no restore point: {e}");
         }
         while left > 0 {
             // Every game of the day is counted, the farm league's too.
@@ -818,6 +822,7 @@ fn advance(a: AdvanceArgs) {
                 Ok(true) => {
                     left -= 1;
                     played += l.games.len() + l.farm.games.len() - before;
+                    tell(&save);
                 }
                 Ok(false) => break,
                 Err(e) => return println!("{e}"),

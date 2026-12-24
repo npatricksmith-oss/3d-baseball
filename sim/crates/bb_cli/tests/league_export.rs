@@ -83,3 +83,18 @@ fn a_league_is_exported_and_goes_back_to_a_point() {
     assert!(std::fs::read(dir.join("league.bbl")).unwrap() == bytes);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_restore_point_that_fails_is_told() {
+    let dir = std::env::temp_dir().join(format!("bb-cli-point-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let made = ["new", "--file", "l.bbl", "--teams", "2", "--games", "1"];
+    said(&dir, &made);
+    // Something stands where the folder must be.
+    std::fs::write(dir.join("backups"), "in the way").unwrap();
+    let day = said(&dir, &["advance", "--file", "l.bbl", "--days", "1"]);
+    assert_eq!(day.matches("no restore point: ").count(), 1, "{day}");
+    assert!(day.contains("to season 1 day 1"), "{day}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
