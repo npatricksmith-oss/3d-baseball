@@ -42,7 +42,7 @@ Status tags follow the physics spec: **[S]** sourced, **[D]** derived, **[E]** e
 
 - **Play time** `t` (seconds) restarts at 0 at the start of each play. For a pitch, `t = 0` is the start of the pitcher's delivery. Release, plate crossing, contact, and every later moment are offsets from that.
 - Stored as **f64 in the event log** (exact event times for determinism checks) and **f32 in timelines** (f32 resolves about 4 µs at 30 s, far finer than rendering needs).
-- There is no game clock between plays (PLAN §9). Bullpen warm-up uses **elapsed game time**, an f64 total of play durations plus fixed between-play gaps [E: 20 s between pitches, 2 min between half-innings, 30 s per mound visit]. These gaps are rules/game parameters, so warm-up and fatigue never depend on how fast the human watches.
+- There is no game clock between plays (PLAN §9). Bullpen warm-up uses **elapsed game time**, an f64 total of play durations plus fixed between-play gaps [E: 20 s between pitches, 2 min between half-innings, 30 s per mound visit]. These gaps are rules/game parameters, so warm-up and fatigue never depend on how fast the human watches. *Built 2026-12-24 (`bb_game::bullpen`) with the gaps alone: the time a ball is in play is not counted.*
 
 ### 2.3 RNG key layout
 
@@ -555,7 +555,7 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 - Each command carries `expected_play_index`. A command whose index does not match the current decision point is rejected as stale. This prevents a command typed during a replay from landing on the wrong pitch.
 - Some commands are **only legal at certain decision points** (a pitching change between batters, a pinch runner when the runner is on base). The rules engine validates them (`rules-spec.md`, including the three-batter minimum, D17).
 
-**Built so far (2026-12-22): pitching changes, pinch players, defensive changes, intentional walks, steal signs and time with the computer as manager, in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
+**Built so far (2026-12-22): pitching changes, pinch players, defensive changes, intentional walks, steal signs, tactics, bullpen warm-ups, mound visits and time with the computer as manager, in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
 
 | Order | Answer |
 | :--- | :--- |
@@ -564,14 +564,26 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 | `{"do":"hitter","at":n,"player":id}` | Sends a pinch hitter up for the batter. |
 | `{"do":"runner","at":n,"base":1,"player":id}` | Sends a pinch runner in at that base. |
 | `{"do":"walk","at":n,"batter":id}` | Walks the batter on purpose. It names him, so a repeat never walks the next one. Refused with the bases full. |
-| `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal` or `hold`. |
+| `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal`, `hitrun` (hit and run) or `hold`. |
+| `{"do":"tactic","at":n,"about":"infield","tell":"in"}` | Tells the players what to try (table below). |
+| `{"do":"throw","at":n,"base":1}` | The pitcher throws to that base before he pitches. `0` takes the order back. |
+| `{"do":"warm","at":n,"player":id}` | A reliever starts to throw in the bullpen. `sit` in place of `warm` stops him. Two can throw at a time. |
+| `{"do":"visit","at":n}` | A mound visit. It gives the bullpen 30 s and does nothing for the pitcher. |
 | `{"do":"fielder","at":n,"player":id,"position":7}` | Brings a bench player in at a position from 2 to 9. |
 | `{"do":"switch","at":n,"player":id,"position":9}` | Moves a fielder to a position. The man there takes his place. |
 | `{"do":"auto","at":n,"until":"inning"}` | Lets the computer manage: for this `inning`, to the `end`, or `off`. Other orders are refused in that time. |
 
+| `about` | `tell` | Lasts |
+| :--- | :--- | :--- |
+| `pitching` | `normal`, `attack` (throw strikes), `around` (pitch around him) | until the plate appearance ends |
+| `batting` | `normal`, `take`, `patient`, `protect` | until the plate appearance ends; `take` is for one pitch |
+| `infield` | `normal`, `in`, `corners`, `lines`, `shift` | until the half-inning ends |
+| `outfield` | `normal`, `shallow`, `deep` | until the half-inning ends |
+| `running` | `normal`, `careful`, `bold` | until it changes |
+
 An order may also carry `"takeBack":true`, with `at` one less than the actions played. It then takes the newest action back, because that pitch has not left the pitcher's hand on screen, and applies before it. The next `next` plays that pitch again. A refused order leaves the pitch as it was. The opening answer has `before`, the state before the first pitch, for this use.
 
-`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen`, `batter`, `runners`, `bench`, `sign`, `noSteal` and `noWalk` (why not, if not), `field` (positions 2 to 9, each with `at`), `auto`, `advice` (what the computer would do) and `stops`. Each stop has a `key` and a `text`, and the viewer stops once for each key. An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
+`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen` (each man with `throwing`, and `wait`, the pitches of the game until he is ready, 0 when he is), `visits` (mound visits left), `noVisit` (why not now, if not), `batter`, `runners`, `bench`, `sign`, `noSteal` and `noWalk` (why not, if not), `tactics` (the word now in force for each `about` above), `throwTo` (the base of an ordered throw, or 0), `throws` (each base with a runner, and in `no` why the pitcher cannot throw there), `field` (positions 2 to 9, each with `at`), `auto`, `advice` (what the computer would do) and `stops`. Each stop has a `key` and a `text`, and the viewer stops once for each key. An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
 
 ### 6.2 Envelope and result
 

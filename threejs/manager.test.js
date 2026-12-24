@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fielderLine, liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine } from './manager.js'
+import { fielderLine, liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine, warmLine, warmNames } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -185,10 +185,17 @@ test('there is more time before a new batter, and the words fit one or many', ()
   assert.ok(nextWait(play(0, 0)) > nextWait(play(1, 0)))
   assert.equal(nextWait(play(1, 2, {})), nextWait(play(0, 0)))
   assert.equal(pitcherLine({ name: 'A', pitches: 1, condition: 'Fresh' }), 'A · 1 pitch · Fresh')
-  assert.equal(penLine({ role: 'Long', throws: 'L', condition: 'Working', yesterday: 12 }),
-    'Long · Left-handed · Working · threw 12 pitches yesterday')
+  assert.equal(penLine({ role: 'Long', throws: 'L', condition: 'Working', yesterday: 12, throwing: false, wait: 18 }),
+    'Not warm · Long · Left-handed · Working · threw 12 pitches yesterday')
   assert.equal(playerLine({ position: 'CF', bats: 'S', bat: 'Quick bat', speed: 'Fast' }),
     'CF · Switch hitter · Quick bat · Fast')
+})
+
+test('the bullpen shows who is ready and who is getting ready', () => {
+  const pen = [{ name: 'A', wait: 0 }, { name: 'B', wait: 1, throwing: true }, { name: 'C', wait: 9 }]
+  assert.deepEqual(pen.map(warmLine), ['Ready', 'Ready in about 1 pitch', 'Not warm'])
+  assert.equal(warmNames(pen), ' · Ready: A · Warming up: B')
+  assert.equal(warmNames([pen[2]]), '')
 })
 
 test('the game stops once for each important moment, and always when the computer hands it back', async () => {
