@@ -415,3 +415,41 @@ fn half_ending_plays_carry_the_line_score() {
         "no game ended without a last home half"
     );
 }
+
+/// Every play carries the box score as it stands after it: it agrees with the score on the
+/// field, the runs by inning and the pitches thrown, and the last one is the final box score.
+#[test]
+fn every_play_carries_the_box_score_so_far() {
+    let mut checked = 0;
+    for seed in 1..=3 {
+        let mut game = Game::new(seed, true);
+        let plays = whole_game(&mut game).unwrap();
+        let sum = |men: &Value, key: &str| -> u64 {
+            let men = men.as_array().unwrap().iter();
+            men.map(|m| m[key].as_u64().unwrap()).sum()
+        };
+        for play in &plays {
+            let pitch = &play["pitch"];
+            let (line, teams) = (&pitch["box"]["line"], &pitch["box"]["teams"]);
+            assert_eq!(line["total"], pitch["after"]["score"]);
+            for side in 0..2 {
+                let innings = line["runs"][side].as_array().unwrap().iter();
+                let runs: u64 = innings.map(|r| r.as_u64().unwrap()).sum();
+                assert_eq!(line["total"][side], runs);
+                assert_eq!(sum(&teams[side]["batters"], "r"), runs);
+                assert_eq!(sum(&teams[1 - side]["pitchers"], "r"), runs);
+                assert_eq!(line["hits"][side], sum(&teams[side]["batters"], "h"));
+            }
+            if pitch["lineScore"].is_object() {
+                assert_eq!(pitch["lineScore"], *line);
+            }
+            checked += 1;
+        }
+        let last = &plays.last().unwrap()["pitch"]["box"];
+        assert_eq!(last["line"]["final"], true);
+        let log = game.log_through(u32::MAX);
+        let final_box = bb_stats::box_score(&log).unwrap();
+        assert_eq!(last["teams"], inning::box_teams(&final_box));
+    }
+    assert!(checked > 0);
+}

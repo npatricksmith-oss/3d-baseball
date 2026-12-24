@@ -144,6 +144,38 @@ impl Book {
         }
     }
 
+    /// The season's totals (no splits) as they were without `g`, a game that is in this book.
+    /// Lines are whole-number counters, so this is exact. `teams`: away, home.
+    pub fn without_game(&self, g: &GameBook, teams: [TeamId; 2]) -> Book {
+        fn less(all: Vec<u32>, game: Vec<u32>) -> Vec<u32> {
+            all.iter().zip(game).map(|(a, g)| a - g).collect()
+        }
+        let mut book = self.without_splits();
+        book.games -= 1;
+        book.env.take(&g.env);
+        for (side, team) in g.sides.iter().zip(teams) {
+            *book.team_games.entry(team).or_default() -= 1;
+            for b in &side.batters {
+                let line = book.bat.entry((b.who.player_id, team)).or_default();
+                *line = BatLine::from_values(&less(line.values(), b.lines[0].values()));
+            }
+            for p in &side.pitchers {
+                let line = book.pit.entry((p.who.player_id, team)).or_default();
+                *line = PitLine::from_values(&less(line.values(), p.lines[0].values()));
+            }
+            for f in &side.fielders {
+                let key = (f.who.player_id, team, f.who.position);
+                let line = book.fld.entry(key).or_default();
+                *line = FldLine::from_values(&less(line.values(), f.line.values()));
+            }
+        }
+        book.team_games.retain(|_, n| *n > 0);
+        book.bat.retain(|_, line| !line.is_zero());
+        book.pit.retain(|_, line| !line.is_zero());
+        book.fld.retain(|_, line| !line.is_zero());
+        book
+    }
+
     /// The league's batting and pitching totals and its fielding totals by position.
     pub fn totals(&self) -> (BatLine, PitLine, [FldLine; 10]) {
         let (mut b, mut p, mut f) = (BatLine::default(), PitLine::default(), [FldLine::default(); 10]);
@@ -1146,6 +1178,22 @@ mod tests {
         let mut back = Book::default();
         back.take_row(1, 0, &book.row(1, 0), true).unwrap();
         assert_eq!(back, book);
+    }
+
+    /// Taking a game out gives the book, and so the league's constants, from before it.
+    #[test]
+    fn a_book_without_a_game_is_the_book_before_it() {
+        let league = League::new(21, 2, 1).unwrap();
+        let mut book = Book::default();
+        for seed in 1..=3 {
+            let mut game = league.practice_game(0, 1, seed).unwrap();
+            while game.step_action().is_some() {}
+            let played = game_book(&game.log_through(u32::MAX)).unwrap();
+            let before = book.clone();
+            book.add_game(&played, [0, 1], 0, &mut BTreeSet::new());
+            assert_ne!(book.totals(), before.totals());
+            assert_eq!(book.without_game(&played, [0, 1]), before.without_splits());
+        }
     }
 
     #[test]

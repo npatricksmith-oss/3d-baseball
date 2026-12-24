@@ -172,6 +172,22 @@ def walkthrough(page, session, saves):
     runs, allowed = result["runs"]
     expect(page.locator("#scoreboard strong")).to_have_text(f"Final {away} {runs} {home} {allowed}")
     screenshot("final")
+    # The Stats screen shows the same box as the League Hub, and no season before the first game.
+    page.keyboard.press("b")
+    stats = page.locator("#stats-dialog")
+    expect(stats.locator("h2").first).to_contain_text("FINAL")
+    for side, team in enumerate(after["box"]):
+        section = stats.locator(".box-team").nth(side)
+        for line, table in ((team["batters"], 0), (team["pitchers"], 1)):
+            rows = section.locator("table").nth(table).locator("tbody tr:not(.box-total)")
+            expect(rows).to_have_count(len(line))
+            for row, man in zip(rows.all_inner_texts(), line):
+                assert man["name"] in row and row.split("\t")[-1] == str(man["k" if table == 0 else "pitches"])
+    screenshot("stats-box")
+    stats.locator("#stats-tabs button").nth(1).click()
+    expect(stats).to_contain_text("has not played yet")
+    click("Back to game")
+    expect(stats).to_be_hidden()
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -215,8 +231,25 @@ def walkthrough(page, session, saves):
         click("Back to Hub")
     assert reopened.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
+    # A practice game after the first day has a season to show, the day's game included.
+    with capture("practice") as opening:
+        click("Manage in 3D")
+    season = opening.value.json()["recording"]["seasonStats"]["teams"]
+    page.locator("#stats").click()
+    for side, team in enumerate(season):
+        assert team["w"] + team["l"] == 1 and team["batters"] and team["pitchers"]
+        stats.locator("#stats-tabs button").nth(side + 1).click()
+        expect(stats).to_contain_text(f"{team['w']}–{team['l']} · {team['rs']} runs scored, {team['ra']} allowed")
+        batting = stats.locator("table").first
+        expect(batting.locator("tbody tr")).to_have_count(len(team["batters"]) + 1)
+        batting.get_by_role("button", name="AVG", exact=True).click()
+        best = max(b["avg"] for b in team["batters"] if b["avg"] is not None)
+        assert f"{best:.3f}".removeprefix("0") in batting.locator("tbody tr").first.inner_text()
+    screenshot("stats-season")
+    page.keyboard.press("Escape")
+    expect(stats).to_be_hidden()
     assert not errors, errors
-    print("Passed playback, final, stale retry, Hub, box, exhibition, replay and reload.")
+    print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload and practice.")
 
 
 def main():

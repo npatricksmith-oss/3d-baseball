@@ -49,3 +49,8 @@ export function zoneToggles(event) {
   return plainKey(event, 'KeyZ')
 }
 
+
+// B opens the statistics screen (the box score) when focus is not in a text input.
+export function statsOpens(event) {
+  return plainKey(event, 'KeyB')
+}
