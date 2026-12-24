@@ -1475,6 +1475,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (weightShift?.now?.lengthSq()) {
     pelvis.add(weightShift.now)
     neck.addScaledVector(weightShift.now, 0.8)
+    // For a throw from high over his shoulder he stays tall as his hips
+    // sink into the stride. The shoulder would drop out of reach otherwise.
+    if (throwMove) {
+      const above = ballAt(play.ball, event.throwAt).z - neck.z
+      neck.z -= 0.8 * weightShift.now.z * throwMove * ease(above, 0.44 * style.stature, 0.54 * style.stature)
+    }
     legs = stand()
   }
   if (!actor.fielding) for (const leg of legs) leg.runner = true
