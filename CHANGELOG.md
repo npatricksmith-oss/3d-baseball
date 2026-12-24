@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #685 · The PR guide and template now ask authors to write the change-log sentence when they open a PR, even a draft.
+- 2026-12-24 · #684 · Draft pull requests can leave the changelog sentence blank until they are ready for review.
+- 2026-12-24 · #774 · Player cards show each player's country, and players' faces, hair and skin tones now vary the way they do in the countries they come from.
 - 2026-12-24 · #761 · Fielders now throw as hard as tracked major leaguers do: infielders by the length of the throw, outfielders with a soft throw when no runner can advance, and with a quicker turn on the double play. With fewer than two out, they also go for the lead runner more often.
 - 2026-12-24 · #775 · You now see a new pitcher come in also when you watch only balls in play and big moments.
 - 2026-12-24 · #768 · In a practice game you can now give your players tactics, warm up relievers and visit the mound.

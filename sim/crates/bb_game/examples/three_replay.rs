@@ -7,13 +7,14 @@ use bb_league::{
 };
 use bb_schema::tl;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::{error::Error, fs, io::Write};
 
 #[path = "three_replay/body.rs"]
 mod body;
 #[path = "three_replay/export.rs"]
 mod export;
-use body::{Athlete, bodies, dress, physique};
+use body::{Athlete, Figure, dress, figures, physique};
 use export::{inning, pitch_catches, replay, slides, whole_game};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -70,7 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     };
     match &clubs {
-        Some(clubs) => dress(&mut plays, &bodies(&clubs.people, exhibition_body)),
+        Some(clubs) => dress(&mut plays, &exhibition_figures(clubs)),
         None => forget_ids(&mut plays),
     }
     let park = export::park(&game);
@@ -107,6 +108,12 @@ fn exhibition_body(person: &Person) -> Value {
     physique(person, athlete(person))
 }
 
+fn exhibition_figures(clubs: &Exhibition) -> BTreeMap<u32, Figure> {
+    figures(&clubs.people, exhibition_body, |p| {
+        clubs.countries[&p.player.id]
+    })
+}
+
 /// The average players of the test pool are known by their places in the lineup only.
 fn forget_ids(plays: &mut [Value]) {
     for play in plays {
@@ -137,7 +144,7 @@ fn players(clubs: &Exhibition) -> Vec<Value> {
             let mut player = json!({
                 "id": p.player_id, "side": team.side, "name": p.full_name(), "number": p.number,
                 "position": if role.is_pitcher() { role.code() } else { p.position_code() },
-                "age": person.player.age(clubs.season),
+                "age": person.player.age(clubs.season), "country": clubs.countries[&p.player_id].name(),
                 "heightM": person.attrs.get(Attr::Height), "massKg": person.attrs.get(Attr::Mass),
                 "running": grades(&RUNNING), "fielding": grades(&FIELDING),
             });
@@ -203,13 +210,15 @@ fn bodies_follow_height_and_weight_and_stay_with_the_player() {
         let clubs = exhibition(seed).unwrap();
         let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
         let mut plays = inning::export(&mut game, 1, "both").unwrap();
-        dress(&mut plays, &bodies(&clubs.people, exhibition_body));
+        dress(&mut plays, &exhibition_figures(&clubs));
         for play in &plays {
             for actor in play["actors"].as_array().unwrap() {
                 let Some(id) = actor["playerId"].as_u64() else {
                     assert_eq!(actor["physique"], Value::Null);
+                    assert_eq!(actor["country"], Value::Null);
                     continue;
                 };
+                assert_eq!(actor["country"], clubs.countries[&(id as u32)].code());
                 assert_eq!(
                     actor["physique"],
                     exhibition_body(&clubs.people[&(id as u32)])
