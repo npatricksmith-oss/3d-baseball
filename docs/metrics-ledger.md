@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.92 [3.81 → 3.94], K 19.8% [19.2%], BB 11.8% [11.9%], HR/PA 2.37% [2.44%], reached on BIP 28.2% [27.9%], GB hit .263 [.256] (MLB .242). Double plays 10.0% → 10.3% of opportunities (MLB 9.8%). No rules warnings. See §3.
+**2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.88 [3.81 → 3.97], K 19.8% [19.2%], BB 11.8% [11.8%], HR/PA 2.35% [2.47%], reached on BIP 28.6% [28.4%], GB hit .262 [.256] (MLB .242). Double plays 10.0% → 10.8% of opportunities (MLB 9.8%). No rules warnings. See §3.
 
 **2026-12-24, [runners can misjudge an outfielder's range](calibration/2026-12-24-fly-misjudged.md) (#122, PR #744).** Runs per team-game 3.72 → 3.70 [3.75 → 3.81], K 19.6% [19.3%], BB 11.8% [12.0%], HR/PA 2.41% [2.39%], reached on BIP 28.3% [28.5%], GB hit .248 [.248] (MLB .242). Doubled off on balls an outfielder catches 0.38% → 0.48% (MLB 0.53%); flies 0.01% → 0.19% (MLB 0.33%). Both versions have PR #728. No rules warnings. See §3.
 
@@ -346,22 +346,22 @@ Infielders throw at a share of their arm set by the length of the throw, outfiel
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.70 → 3.92 | 3.81 → 3.94 |
+| Runs/team-game | 3.70 → 3.88 | 3.81 → 3.97 |
 | K% | 19.6 → 19.8 | 19.3 → 19.2 |
-| BB% | 11.8 → 11.8 | 12.0 → 11.9 |
-| HR/PA % | 2.41 → 2.37 | 2.39 → 2.44 |
-| Reached on BIP % | 28.3 → 28.2 | 28.5 → 27.9 |
-| GB hit rate | .248 → .263 | .248 → .256 |
-| GB fielder's choice | .045 → .025 | .041 → .027 |
-| LD hit rate | .623 → .622 | .617 → .626 |
-| FB hit rate | .072 → .073 | .072 → .072 |
-| PU hit rate | .000 → .000 | .002 → .003 |
-| GB with 2+ outs | .047 → .054 | .056 → .061 |
-| PA/team-game | 38.6 → 38.2 | 38.2 → 38.2 |
-| Pitches/game | 286 → 282 | 282 → 281 |
-| SB / CS | 352 / 96 → 342 / 94 | 363 / 72 → 363 / 78 |
+| BB% | 11.8 → 11.8 | 12.0 → 11.8 |
+| HR/PA % | 2.41 → 2.35 | 2.39 → 2.47 |
+| Reached on BIP % | 28.3 → 28.6 | 28.5 → 28.4 |
+| GB hit rate | .248 → .262 | .248 → .256 |
+| GB fielder's choice | .045 → .031 | .041 → .036 |
+| LD hit rate | .623 → .625 | .617 → .627 |
+| FB hit rate | .072 → .075 | .072 → .072 |
+| PU hit rate | .000 → .000 | .002 → .004 |
+| GB with 2+ outs | .047 → .056 | .056 → .060 |
+| PA/team-game | 38.6 → 38.1 | 38.2 → 38.2 |
+| Pitches/game | 286 → 282 | 282 → 280 |
+| SB / CS | 352 / 96 → 351 / 100 | 363 / 72 → 367 / 74 |
 
-The extra runs come from soft feeds (fewer forces at second, fewer fielder's choices) and soft throws from the outfield. Runners, 300 games: first to third on a single 28.7% → 29.9%, second to home 57.5% → 59.7%, first to home on a double 39.9% → 43.0%, triples 10 → 38 (MLB rate: about 88). Outfielders' throws at 80 mph and more, 5.5 → 1.3 a team-game (MLB 1.45). Double plays 10.0% → 10.3% of opportunities (120 games, MLB 9.8%); with the old 0.80 s turn they fell to 6.4%. **Open:** the runner from first is forced out at second less often with 0–1 out, 48.5% → 41.8% (150 games, MLB 66%); infield hits .104 of grounders (.092 before, MLB .074); the spread of arms between players is wider than MLB's.
+With 0–1 out a fielder now goes for the lead runner from an 83% (nobody out) or 86% (one out) chance, by run expectancy; before, from 95% (note §6). The extra runs come from soft throws from the outfield and soft feeds. Runners, 300 games: first to third on a single 28.7% → 29.2%, second to home 57.5% → 59.5%, first to home on a double 39.9% → 42.0%, triples 10 → 40 (MLB rate: about 88). Outfielders' throws at 80 mph and more, 5.5 → 1.3 a team-game (MLB 1.45). Double plays 10.0% → 10.8% of opportunities (120 games, ±0.7, MLB 9.8%); with the old 0.80 s turn they fell to 6.4%. **Open:** the runner from first is still forced out at second too seldom with 0–1 out, 48.5% → 47.9% (150 games, MLB 66%, #769); infield hits .104 of grounders (.092 before, MLB .074); the spread of arms between players is wider than MLB's.
 
 ### 2026-12-24 (runners can misjudge an outfielder's range, #122, PR #744)
 
