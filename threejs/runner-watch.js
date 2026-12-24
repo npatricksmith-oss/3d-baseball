@@ -84,6 +84,14 @@ function stoppedAt(actor, at) {
   return at + HOLD_TURN_S
 }
 
+// When he has moved for the last time.
+function restsAt(play, actor) {
+  const place = (t) => poseAt(route(actor), t).position
+  let t = play.duration
+  while (t > 0 && place(t).distanceTo(place(t - 0.2)) < 0.2) t -= 0.1
+  return t
+}
+
 // The ball is a hit to the outfield once it is down and past the infield.
 function downAt(play, first, contact) {
   let down = false
@@ -120,16 +128,16 @@ function untilCaught(events, from, until) {
 const THROW_CLEAR_S = 0.3
 function wideShot(play, men, release) {
   if (men.every((m) => m.hold <= release)) return null
-  const points = []
+  const points = [], ball = []
   for (let t = release; t <= play.duration; t += 0.1) {
-    if (t > release + THROW_CLEAR_S) points.push(ballAt(play.ball, t))
+    if (t > release + THROW_CLEAR_S) ball.push(ballAt(play.ball, t))
     for (const { actor, from, until: end } of men) {
       if (t < from || t > end) continue
       const feet = poseAt(route(actor), t).position.setZ(0)
       points.push(feet, feet.clone().setZ(2.1))
     }
   }
-  return { from: release, points, trailing: men.every((m) => m.trailing) }
+  return { from: release, points: [...ball, ...points], ball, trailing: men.every((m) => m.trailing) }
 }
 
 export function runnerWatch(play, events, { contact, isFoul, isHomeRun }, base) {
@@ -171,8 +179,7 @@ export function runnerWatch(play, events, { contact, isFoul, isHomeRun }, base) 
   // The batter comes last. Before the throw the shot closes in on the pickup.
   if (batter && follow && !first.caughtInAir && release != null) {
     const last = basesReached(play, batter, 0, { contact, caughtAt: null }, spots).at(-1)
-    let until = !last ? -Infinity : last.base === 4 ? last.at + HOLD_SCORE_S : stoppedAt(batter, last.at) + HOLD_BASE_S
-    if (after && last?.base !== 4 && !after.includes(batter.id)) until = Math.max(until, route(batter).at(-1)[0])
+    const until = last?.base === 4 ? last.at + HOLD_SCORE_S : restsAt(play, batter)
     if (until > release) men.push({ actor: batter, from: release, until, hold: untilCaught(events, release, until), start: 0, trailing: true })
   }
   if (!men.length) return null

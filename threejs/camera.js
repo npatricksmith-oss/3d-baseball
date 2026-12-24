@@ -926,8 +926,21 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
     const aim = right.clone().multiplyScalar(h.at).addScaledVector(top, v.at).addScaledVector(look, middle.dot(look))
     return [...place.toArray(), ...aim.toArray(), WATCH_FOV * Math.max(1, boxAspect / aspect)]
   }
-  // Behind a lead runner this camera follows him, not the batter.
-  const still = watch.wide?.trailing ? frame(watch.wide.points) : null
+  // Behind a lead runner this camera follows him, not the batter. In a narrow
+  // window the still shot must at least hold the ball.
+  const holds = ([x, y, z, ax, ay, az, fov]) => {
+    const camera = new PerspectiveCamera(Math.min(62, fov), aspect)
+    camera.up.set(0, 0, 1)
+    camera.position.set(x, y, z)
+    camera.lookAt(ax, ay, az)
+    camera.updateMatrixWorld()
+    return watch.wide.ball.every((p) => {
+      const at = p.clone().project(camera)
+      return at.z < 1 && Math.max(Math.abs(at.x), Math.abs(at.y)) < 0.95
+    })
+  }
+  const shot = watch.wide?.trailing && frame(watch.wide.points)
+  const still = shot && holds(shot) ? shot : null
   const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => frame(points), still)
   return values && ((t) => glide({ from, values }, t, ACTION_REACH))
 }
