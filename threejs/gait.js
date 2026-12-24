@@ -199,6 +199,9 @@ const LEAD_TOE = 0.17
 const STANCE_SPEED = 0.045
 const FEET_APART = 0.32
 const QUICK_STEP = 0.165
+// Making room for the step after it may not push a side step farther than
+// FEET_WIDEST metres, at standard stature, from the shoe planted before it.
+const FEET_WIDEST = 1.3
 // He shuffles in a gallop, not a march: the foot nearer the way he is
 // going reaches out, and the other one closes up behind it this much of
 // a step early. Both feet then travel nearly together and his legs never
@@ -993,6 +996,17 @@ export function gait(
     return { ...print, ankle: print.ankle.clone() }
   }
 
+  // Two side steps `short` metres too close split the correction. The first
+  // of them gives only what its distance from the step before it allows.
+  function roomShare(j, k, side, short) {
+    const first = Math.min(j, k)
+    if (first < 1) return 0.5
+    const own = first === j ? side : -side
+    const wide = footprint(first, own).ankle.distanceTo(footprint(first - 1, -own).ankle)
+    const share = Math.min(0.5, Math.max(0, FEET_WIDEST * stature - wide) / short)
+    return first === j ? share : 1 - share
+  }
+
   function planPrint(j, side) {
     const print = footprint(j, side)
     // A checking step can land beside a shoe still pointing up the old
@@ -1015,22 +1029,23 @@ export function gait(
         print.restart = (1 - ease(print.speed, 1.5, 2.6)) * ease(other.speed - print.speed, 1, 3.4)
         stagger = 0.15 * print.restart * (1 - ease(ankles, 0.35, 0.55))
       }
+      const shuffling = print.lead * other.lead
+      const give = (short) => short * (shuffling && short > 0 ? lerp(0.5, roomShare(j, k, side, short), shuffling) : 0.5)
       // A short stride can put the leading heel over the trailing toe
       // even with a full shoe length between the two ankles.
       const heelToToe = gap.clone()
         .addScaledVector(ahead, j > k ? -0.07 : 0.15)
         .addScaledVector(next, j > k ? -0.15 : 0.07)
-      offset = Math.max(offset, (0.2 - heelToToe.length()) * 0.6)
+      offset = Math.max(offset, give((0.2 - heelToToe.length()) * 1.2))
       // A short crossover can put the next print on the wrong side
       // of the supporting ankle. Split the correction between the feet.
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
       // In a fast shuffle the hips can carry a shoe past the planted one.
       // It never crosses: it lands beside it, however far that is.
-      const shuffling = print.lead * other.lead
       offset = Math.max(
         offset,
-        0.5 * (lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
+        give(lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
       )
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
@@ -1038,7 +1053,7 @@ export function gait(
       // room for the inturned toe as the trailing heel lifts.
       const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
       const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
-      offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
+      offset = Math.max(offset, give((0.34 - distance) * 1.2) + extra)
     }
     print.ankle.addScaledVector(out, offset)
     // A short track can end during the first plant. The next running
