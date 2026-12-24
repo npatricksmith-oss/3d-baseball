@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #713 · Agents can now replay any play you flag at the same moment and camera, with pictures, and flagged league and practice plays keep their own recording.
+- 2026-12-23 · #681 · Runners no longer take off on a line drive that an infielder may catch, and first basemen turn back to the bag faster to double them off.
 - 2026-12-23 · #709 · Base coaches now watch the ball and clap for hits and runs, and coaches, bench players and base umpires no longer jump from one pose to another.
 - 2026-12-23 · #712 · In a home run trot, the runner's shoe now lifts smoothly off the bag.
 - 2026-12-23 · #705 · A Stats button now opens the box score during any game, and both clubs' season statistics in league games.

@@ -27,6 +27,10 @@ const SETTLE_S = 0.15
 const SHOW_S = 0.9
 const LOWER_S = 0.45
 const STEP = 1 / 120
+// The fastest the glove goes past his body, m/s, and how far to each side of
+// a faster step the swing is spread. Our choices, no source.
+const HAND_MPS = 12
+const SWING_STEPS = 8
 
 function solids(pose, { build }) {
   const right = pose.arms[1].shoulder.clone().sub(pose.arms[0].shoulder).setLength(TRUNK.side * build)
@@ -170,6 +174,11 @@ function follow({ from, at, until, root, wanted, clear, poses }) {
     const now = poses(t)
     return { t, now, point: wanted(t, now) }
   })
+  const soften = (from = 1, to = steps.length - 2) => {
+    const old = steps.map(({ point }) => point.clone())
+    for (let i = Math.max(from, 1); i <= Math.min(to, steps.length - 2); i++)
+      if (i !== before) steps[i].point.multiplyScalar(2).add(old[i - 1]).add(old[i + 1]).multiplyScalar(0.25)
+  }
   const free = (step) => {
     if (step === steps[before]) return
     const here = root(step.t)
@@ -180,11 +189,15 @@ function follow({ from, at, until, root, wanted, clear, poses }) {
   for (const passes of [4, 2]) {
     steps.forEach(free)
     // Take the corners off the pushes.
-    for (let pass = 0; pass < passes; pass++) {
-      const old = steps.map(({ point }) => point.clone())
-      for (let i = 1; i < steps.length - 1; i++)
-        if (i !== before) steps[i].point.multiplyScalar(2).add(old[i - 1]).add(old[i + 1]).multiplyScalar(0.25)
-    }
+    for (let pass = 0; pass < passes; pass++) soften()
+  }
+  // A runner who goes through the fielder can push the glove out on one side
+  // of him and then, a step later, on the other. Spread that swing out until
+  // a hand could make it.
+  for (let pass = 0; pass < 200; pass++) {
+    const fast = steps.findIndex(({ point }, i) => i && point.distanceTo(steps[i - 1].point) > HAND_MPS * STEP)
+    if (fast < 0) break
+    soften(fast - SWING_STEPS, fast + SWING_STEPS)
   }
   return { from: at - before * STEP, points: steps.map(({ point }) => point) }
 }

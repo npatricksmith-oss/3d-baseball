@@ -33,6 +33,7 @@ import {
   standingsRows,
   toCsv,
   transactionRows,
+  savedUniforms,
   uniformsFor,
 } from './league.js'
 import { cardRows } from './linescore.js'
@@ -156,6 +157,13 @@ test('league players keep their numbers and appearance across fielding and batti
   // The score box needs CSS colors, also for a color that starts with a zero.
   for (const color of [away.primary, home.numeral]) assert.match(clubText(color), /^#(111111|ffffff)$/)
   assert.equal(uniformsFor([{ primary: 0x007570, accent: 1, home: 2 }, host])[0].primary, '#007570')
+})
+
+test('a saved league play keeps its uniforms and an exhibition uses the usual ones', () => {
+  const kits = [{ primary: 1, accent: 2, home: 3 }, { primary: 4, accent: 5, home: 6 }]
+  assert.deepEqual(savedUniforms(kits), uniformsFor(kits))
+  for (const other of [undefined, null, [], [kits[0]], [{ cap: '#112233' }, kits[1]]])
+    assert.equal(savedUniforms(other), undefined)
 })
 
 test('a league game labels its line score with the nicknames the league sends', () => {

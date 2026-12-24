@@ -200,7 +200,9 @@ If the browser interrupts sound just after play resumes, the viewer tries again 
 runs. Sounds missed during the interruption stay skipped.
 
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
-  `Flagged:`. Later flags in the same game point to that save. A league game is not copied.
+  `Flagged:`. Later flags in the same game point to that save.
+- In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
+  `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
@@ -227,7 +229,34 @@ the game on screen is marked **This game**. Click one to open it:
 
 The repository is public, so the pictures are too.
 
-Agents: list open reports with `gh issue list --label play-report`. Close an issue when the
+### For agents: see what Nathan saw
+
+Run this before you change anything:
+
+```sh
+bin/play_reports.py              # list the open reports
+bin/play_reports.py 704 702      # replay these reports and take pictures
+bin/play_reports.py --all        # replay every open report
+bin/play_reports.py 704 --today  # also replay with today's code, to check a fix
+```
+
+For each report, `out/play-reports/issue-<N>/` gets Nathan's own picture and pictures from the same
+camera 0.5 s before, at and 0.5 s after his moment (`--around 0.2` changes the step).
+The pictures have the same shape as his, so the camera frames the same field.
+
+- `as-seen` pictures show the game that he watched. On his laptop they come from the saved game or
+  saved play. Elsewhere the command gets the game code named in the report, if it is on `main`, and plays
+  the same seed again. The same code and seed give the same game. The first replay of each version builds
+  that code in `~/.cache/3d-baseball/play-reports/` (about 150 MB each; you can delete the folder).
+- `today` pictures use the code in your folder. The command says when the game now goes another way and a
+  different play is at that place.
+- A league or practice play can be replayed only on the laptop that has its recording.
+- If Nathan turned or zoomed the **Fielder** camera, only his own picture shows that angle.
+
+It needs Node, Rust and Playwright with Chromium (`npm install -g playwright`). Set `BB_CHROMIUM` to use
+a Chromium that is already installed. `python3 bin/test_play_reports.py` checks the command offline.
+
+Close an issue when the
 fix is merged, or say in a comment why the play is right.
 
 ## From a terminal

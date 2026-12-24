@@ -5,9 +5,9 @@ import { easeDown } from './ease-down.js'
 import { returnThrow } from './return-throw.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
-import { flagMenu, parseFlagLink } from './flag.js'
+import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { closeupToggles, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
-import { leagueMenu } from './league.js'
+import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
@@ -275,7 +275,7 @@ async function start(initial = null) {
     // Only an exhibition carries ratings. A league's true ratings stay with its scouts.
     ratings.load(recording.players)
     card.hide()
-    uniforms = kits
+    uniforms = kits ?? savedUniforms(recording.kits)
     gameCodes = codes
     gameNames = names
     render = loadScene(recording)
@@ -776,6 +776,8 @@ async function start(initial = null) {
       league: gameCodes
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
         : undefined,
+      // The launcher saves an exhibition whole. A league or practice game sends the play itself.
+      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes) : {}),
     }),
     () => run(false),
     snapshot,

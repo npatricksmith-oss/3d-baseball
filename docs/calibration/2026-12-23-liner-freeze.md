@@ -55,6 +55,8 @@ Scoring did not clearly change ([ledger](../metrics-ledger.md)). Pitchers threw 
 
 ## Open
 
+*Followed up in [doubled off by first, third and shortstop](2026-12-23-liner-double-offs.md).*
+
 - **Third basemen now double off the runner on first too often**, 15% against 7%. The freeze did this.
 - **Shortstops and the runner on second**, 36% against 23%. It was 30% before, and the difference is within chance.
 - **First basemen with first and second occupied** still double off about half (17 of 33, against 20%), though they now play back. With only first occupied they are low (47% against 69%).
