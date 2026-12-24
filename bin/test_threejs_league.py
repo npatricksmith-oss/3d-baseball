@@ -140,6 +140,66 @@ for line in sys.stdin:
         self.session.stop()
         self.assertIsNotNone(running.returncode)
 
+    def test_statistics_come_from_one_reader_until_the_save_changes(self):
+        name = "Stats"
+        view = self.post({"action": "create", "name": name, "seed": "1"})
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, sys
+print("{}", flush=True)
+for line in sys.stdin:
+    question = json.loads(line)
+    if question["season"] == 9:
+        print(json.dumps({"error": "The league has not played that season."}), flush=True)
+    elif question["season"] == 99:
+        break
+    else:
+        print(json.dumps({"echo": question}), flush=True)
+""")
+        ask = {"action": "stats", "name": name, "revision": view["revision"], "season": 1, "level": 0}
+        jobs = self.session.league_jobs
+        real = league.simulator
+        fake = lambda root, args: [sys.executable, "-I", str(script)] if args[0] == "browse" else real(root, args)
+        with patch.object(league, "simulator", side_effect=fake) as simulator:
+            for bad in ({"revision": "old"}, {"season": "1"}, {"season": -1}, {"level": None}, {"level": True},
+                        {"action": "player"}, {"action": "player", "player": 1.5}):
+                self.post({**ask, **bad}, 409)
+            simulator.assert_not_called()
+            self.assertEqual(self.post({**ask, "extra": 1})["echo"], {"do": "stats", "season": 1, "level": 0})
+            self.assertEqual(simulator.call_args.args[1], ["browse", str(self.saves / "Stats.bbl")])
+            self.assertEqual(self.post({**ask, "action": "player", "player": 7, "level": 2})["echo"],
+                             {"do": "player", "season": 1, "level": 2, "player": 7})
+            self.assertEqual(self.post({**ask, "action": "logs"})["echo"]["do"], "logs")
+            self.assertIn("not played", self.post({**ask, "season": 9}, 409)["error"])
+            self.assertEqual(simulator.call_count, 1)
+            # One that stops gives a plain answer, and the next question starts another.
+            self.assertIn("Could not read", self.post({**ask, "season": 99}, 409)["error"])
+            self.assertIsNone(jobs.reader)
+            self.post(ask)
+            self.assertEqual(simulator.call_count, 2)
+            # Reading other things leaves it open. A write ends it first.
+            old = jobs.reader.process
+            self.post({"action": "open", "name": name})
+            self.assertIs(jobs.reader.process, old)
+            view = self.post({"action": "club", "name": name, "revision": view["revision"], "club": 2})
+            self.assertIsNotNone(old.returncode)
+            self.assertIsNone(jobs.reader)
+            self.post(ask, 409)
+            self.post({**ask, "revision": view["revision"]})
+            running = jobs.reader.process
+        self.session.stop()
+        self.assertIsNotNone(running.returncode)
+
+    def test_days_still_in_the_write_ahead_log_change_the_revision(self):
+        self.saves.mkdir(exist_ok=True)
+        (self.saves / "Two.bbl").write_bytes(b"league")
+        wal = self.saves / "Two.bbl-wal"
+        with league.directory(self.saves) as folder:
+            alone = league.revision(folder, "Two.bbl")
+            wal.write_bytes(b"")
+            self.assertEqual(league.revision(folder, "Two.bbl"), alone)
+            wal.write_bytes(b"a day")
+            self.assertNotEqual(league.revision(folder, "Two.bbl"), alone)
+
     def test_create_open_select_and_advance_only_the_latest_save(self):
         name = "My league_1-2"
         path = str(self.saves / (name + ".bbl"))

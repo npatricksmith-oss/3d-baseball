@@ -33,6 +33,8 @@ use std::{
 
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
+#[path = "three_league/stats.rs"]
+mod stats;
 
 fn order(league: &League, club: TeamId, facing: Hand) -> Vec<Value> {
     let lineup = &league.lineups[club as usize];
@@ -1233,21 +1235,22 @@ fn practice(
 }
 
 /// One JSON order a line in, one JSON answer a line out, until the launcher hangs up.
-fn serve(mut live: Practice, opening: Value) -> std::io::Result<()> {
+fn serve(
+    opening: Value,
+    mut answer: impl FnMut(&str) -> Result<Value, String>,
+) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     writeln!(out, "{opening}")?;
     out.flush()?;
     for line in std::io::stdin().lock().lines() {
-        let answer = live
-            .answer(&line?)
-            .unwrap_or_else(|error| json!({"error": error}));
+        let answer = answer(&line?).unwrap_or_else(|error| json!({"error": error}));
         writeln!(out, "{answer}")?;
         out.flush()?;
     }
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1431,6 +1434,13 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
 fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let result = match args.as_slice() {
+        [cmd, path] if cmd == "browse" => match stats::Browser::open(Path::new(path)) {
+            Ok(browser) => {
+                let served = serve(json!({}), |line| browser.answer(line));
+                return served.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+            }
+            Err(message) => Err(message),
+        },
         [cmd, path] => run(cmd.to_str().unwrap_or_default(), Path::new(path), None),
         [cmd, path, arg] => run(
             cmd.to_str().unwrap_or_default(),
@@ -1441,8 +1451,9 @@ fn main() -> ExitCode {
             let text = |arg: &std::ffi::OsString| arg.to_string_lossy().into_owned();
             match practice(Path::new(path), &text(opponent), &text(place), &text(seed)) {
                 // The launcher has gone if a line cannot be read or written.
-                Ok((live, opening)) => {
-                    return serve(live, opening).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+                Ok((mut live, opening)) => {
+                    let served = serve(opening, |line| live.answer(line));
+                    return served.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
                 }
                 Err(message) => Err(message),
             }

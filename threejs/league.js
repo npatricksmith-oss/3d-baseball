@@ -1,5 +1,6 @@
 import { cuts } from './uniform.js'
 import { liveGame } from './manager.js'
+import * as stats from './league-stats.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
@@ -580,16 +581,6 @@ export function developmentRows(development) {
   }))
 }
 
-export function battingLines(lineup) {
-  const players = new Map([...lineup.vsRight, ...lineup.vsLeft].map((p) => [p.id, p]))
-  return [...players.values()].map((p) => ({
-    values: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '—' : p.avg.toFixed(3).replace(/^0/, '')],
-    sortValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg ?? null],
-    exportValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '' : Number(p.avg.toFixed(3))],
-    playerKey: { id: p.id, name: p.name },
-  }))
-}
-
 export const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']
 
 // A lineup being edited: who plays each of POSITIONS, and the batting order for each hand, by player id.
@@ -732,6 +723,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let sheet = null // An older box score, opened from the calendar.
   let ahead = null // Set while the league plays several days.
   let calendar = {} // The club, month and day picked in the calendar.
+  let books = {} // The statistics read from the league so far, by season and level.
+  let picked = {} // What the Stats screen shows: the table, the season, the level and the filters.
+  let page = null // The open player's page, read from the league.
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -792,7 +786,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (previous?.name !== view.name) {
       newsFilter = { scope: 'all', league: null, division: null, clubId: null }
       tableSorts = new Map()
-      openPlayer = null
+      openPlayer = page = null
+      picked = {}
     }
     if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
     else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
@@ -853,6 +848,25 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } finally {
       pending = false
       content.inert = false
+    }
+  }
+
+  // Read something without changing the screen. Null if the league did not answer.
+  async function read(action, fields, text) {
+    if (pending) return null
+    pending = true
+    content.inert = tabs.inert = true
+    status.textContent = text
+    try {
+      const answer = await request(action, { ...saved(), ...fields })
+      status.textContent = ''
+      return answer
+    } catch (error) {
+      failed(error, view.name)
+      return null
+    } finally {
+      pending = false
+      content.inert = tabs.inert = false
     }
   }
 
@@ -1300,22 +1314,27 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function renderPlayerCard() {
-    const data = openPlayer ? playerCardData(view, openPlayer) : null
-    if (!data) return null
+    if (page && page.revision !== view.revision && !ahead) openPlayer = page = null
+    if (!openPlayer) return null
+    const data = playerCardData(view, openPlayer) ??
+      { name: page?.name ?? openPlayer.name ?? 'Player', awards: [], records: [], leaders: [], transactions: [] }
     const card = node('section')
-    card.className = 'game-day'
+    card.className = 'game-day player-card'
+    card.dataset.playerCard = 'true'
     const bar = node('div')
     bar.className = 'hub-bar'
     const head = node('div')
     head.append(node('small', 'Player card'), node('h2', data.name))
     bar.append(head, button('Close', () => {
-      openPlayer = null
+      openPlayer = page = null
       card.remove()
     }))
     card.append(bar)
-    const meta = [data.club, data.position, data.bats ? 'Bats ' + data.bats : null].filter(Boolean)
+    const meta = page ? stats.playerFacts(page) : [data.club, data.position, data.bats ? 'Bats ' + data.bats : null].filter(Boolean)
     if (meta.length) card.append(node('div', meta.join(' · ')))
-    if (data.batting) {
+    if (page) playerPage(card)
+    else if (ahead) card.append(caption('More statistics open when the run of days stops.'))
+    if (data.batting && !page) {
       card.append(
         node('h2', 'Season ' + view.season + ' batting'),
         tableWrap(
@@ -1388,18 +1407,81 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return card
   }
 
-  function showPlayer(ref) {
-    openPlayer = ref
-    const existing = content.querySelector('[data-player-card]')
-    const card = renderPlayerCard()
-    if (!card) return
-    card.dataset.playerCard = 'true'
-    if (existing) existing.replaceWith(card)
-    else content.prepend(card)
-    content.scrollTop = 0
+  const shortDate = (day) => {
+    const { month, date } = leagueDate(day)
+    return month.slice(0, 3) + ' ' + date
   }
 
-  function sortableTable({ key, headers, rows, leftCols = [0], defaultDirs = [], csvName, playerCol = null }) {
+  // A player's seasons, and one of them in detail.
+  function playerPage(card) {
+    const file = safeFilePart(page.name)
+    const section = (title, table) => card.append(node('h2', title), sortableTable({
+      ...table, key: 'card:' + title, csvName: file + '-' + safeFilePart(title) + '.csv',
+    }))
+    const facts = stats.measuredFacts(page.measured)
+    if (facts.length) card.append(caption(facts.join(' · ')))
+    for (const [title, table] of stats.seasonTables(page)) section(title, table)
+    const { detail } = page
+    if (!detail) return card.append(emptyNote('No league games yet.'))
+    const label = ({ season, level }) => 'Season ' + season + ' · ' + stats.LEVELS[level]
+    const seasons = new Map(page.seasons.map((row) => [label(row), row]))
+    const select = node('select')
+    select.dataset.control = 'detail'
+    for (const name of [...seasons.keys()].reverse()) select.add(new Option(name, name, false, name === label(detail)))
+    select.disabled = Boolean(ahead)
+    select.onchange = async () => {
+      const { season, level } = seasons.get(select.value)
+      await readPlayer(season, level)
+      const again = content.querySelector('[data-control="detail"]')
+      again?.scrollIntoView({ block: 'center' })
+      again?.focus()
+    }
+    const bar = node('div')
+    bar.className = 'news-filters'
+    const pair = node('label', 'Splits and games from')
+    pair.append(select)
+    bar.append(pair)
+    card.append(bar)
+    const streaks = stats.streakFacts(detail, shortDate)
+    if (streaks.length) card.append(node('div', streaks.join(' · ')))
+    if (detail.pitches.length) section('Pitches', stats.pitchTable(detail))
+    for (const [title, table] of stats.splitTables(detail)) section(title, table)
+    for (const [title, table] of stats.gameLogs(detail, shortDate)) section(title, table)
+  }
+
+  function drawPlayer() {
+    const existing = content.querySelector('[data-player-card]')
+    const card = renderPlayerCard()
+    if (!card) existing?.remove()
+    else if (existing) existing.replaceWith(card)
+    else content.prepend(card)
+  }
+
+  async function readPlayer(season, level) {
+    const ref = openPlayer
+    const ask = (when) => read('player', { player: ref.id, season: when.season, level: when.level }, 'Reading ' + (ref.name ?? 'the player') + '’s statistics…')
+    let next = await ask({ season, level })
+    // Someone who did not play then. Show the last season that he did.
+    const last = next && !next.detail && next.seasons.toSorted((a, b) => b.season - a.season || a.level - b.level)[0]
+    if (last) next = await ask(last)
+    if (!next || openPlayer !== ref) return
+    page = { ...next, revision: view.revision }
+    drawPlayer()
+  }
+
+  function showPlayer(ref) {
+    openPlayer = ref
+    page = null
+    drawPlayer()
+    content.scrollTop = 0
+    if (ref.id == null || ahead) return
+    const { season, level } = screen === 'Stats' ? picked : { season: statSeason(), level: 0 }
+    readPlayer(season, level)
+  }
+
+  // `titles` says what each heading stands for, `start` is the column that sorts at first, and
+  // the `foot` rows stay last.
+  function sortableTable({ key, headers, titles = [], rows, foot = [], leftCols = [0], defaultDirs = [], start = null, csvName, playerCol = null }) {
     const left = new Set(leftCols)
     const section = node('div')
     const controls = node('div')
@@ -1410,9 +1492,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const headRow = tbl.createTHead().insertRow()
     const body = tbl.createTBody()
 
+    const sorting = () => tableSorts.get(key) ?? (start == null ? null : { col: start, dir: defaultDirs[start] })
+    const sorted = () => {
+      const sort = sorting()
+      return [...(sort ? sortRows(rows, sort.col, sort.dir) : rows), ...foot]
+    }
+
     function renderBody() {
-      const sort = tableSorts.get(key) ?? null
-      const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
+      const sort = sorting()
       headRow.replaceChildren()
       headers.forEach((label, col) => {
         const th = node('th')
@@ -1421,16 +1508,19 @@ export function leagueMenu(pause, watch, backToExhibition) {
         th.setAttribute('aria-sort', isCurrent ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none')
         const arrow = isCurrent ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''
         const btn = button(label + arrow, () => {
-          tableSorts.set(key, nextSortState(tableSorts.get(key), col, defaultDirs[col] ?? (left.has(col) ? 'asc' : 'desc')))
+          tableSorts.set(key, nextSortState(sorting(), col, defaultDirs[col] ?? (left.has(col) ? 'asc' : 'desc')))
           renderBody()
+          headRow.children[col].firstChild.focus()
         })
+        if (titles[col]) btn.title = titles[col]
         th.append(btn)
         headRow.append(th)
       })
       body.replaceChildren()
-      for (const row of activeRows) {
+      for (const row of sorted()) {
         const tr = body.insertRow()
         if (row.mine) tr.className = 'mine'
+        if (foot.includes(row)) tr.className = 'total'
         row.values.forEach((value, col) => {
           const td = tr.insertCell()
           if (left.has(col)) td.className = 'left'
@@ -1441,21 +1531,148 @@ export function leagueMenu(pause, watch, backToExhibition) {
           }
         })
       }
-      return activeRows
     }
 
     if (csvName) {
-      controls.append(button('Export CSV', () => {
-        const sort = tableSorts.get(key) ?? null
-        const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
-        downloadCsv(csvName, headers, activeRows)
-      }))
+      controls.append(button('Export CSV', () => downloadCsv(csvName, headers, sorted())))
       section.append(controls)
     }
     wrap.append(tbl)
     section.append(wrap)
     renderBody()
     return section
+  }
+
+  // The season with the latest games: before opening day, the one that ended.
+  const statSeason = () => view.day || view.season === 1 ? view.season : view.season - 1
+
+  function statsScreen() {
+    if (books.revision !== view.revision && !ahead) books = { revision: view.revision, stats: new Map(), logs: new Map() }
+    picked = { table: 'Leaders', season: statSeason(), level: 0, club: null, position: null, everyone: false, ...picked }
+    const { table } = picked
+    const at = picked.season + '/' + picked.level
+    const logs = Boolean(stats.TABLES[table]?.logs)
+    const data = books.stats?.get(at)
+    const deep = books.logs?.get(at)
+
+    // Draw again with something else picked, and keep the keyboard on the control that did it.
+    function pick(change, focus = null) {
+      picked = { ...picked, ...change, focus, fault: false }
+      show('Stats')
+    }
+
+    const missing = !data ? 'stats' : logs && !deep && data.games ? 'logs' : null
+    if (missing && !ahead && !picked.fault) {
+      content.append(node('h2', 'Statistics'))
+      read(missing, { season: picked.season, level: picked.level }, missing === 'logs'
+        ? 'Reading every game of the season… Late in a season this takes a few seconds.'
+        : 'Reading the statistics… Late in a season the first look takes a while.').then((answer) => {
+        if (answer) books[missing].set(at, answer)
+        else picked.fault = true
+        if (screen === 'Stats') show('Stats', !answer)
+      })
+      return
+    }
+    const closed = () => ahead ? [emptyNote('This opens when the run of days stops.')]
+      : [emptyNote('The statistics could not be read.'), button('Try again', () => pick({}))]
+    if (!data) return content.append(node('h2', 'Statistics'), ...closed())
+
+    function choice(label, name, options, value, choose) {
+      const select = node('select')
+      select.dataset.control = name
+      for (const [text, option] of options) select.add(new Option(text, option ?? '', false, option === value))
+      select.onchange = () => pick(choose(select.value), name)
+      const pair = node('label', label)
+      pair.append(select)
+      return pair
+    }
+
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+    const kinds = node('div')
+    kinds.className = 'news-scopes'
+    kinds.setAttribute('role', 'group')
+    kinds.setAttribute('aria-label', 'Table')
+    for (const name of ['Leaders', ...Object.keys(stats.TABLES), 'League']) {
+      const kind = button(name, () => pick({ table: name }, name))
+      kind.dataset.control = name
+      kind.setAttribute('aria-pressed', String(name === table))
+      kinds.append(kind)
+    }
+
+    const filters = node('div')
+    filters.className = 'news-filters'
+    const from = stats.TABLES[table]?.from
+    const all = (logs ? deep : data)?.[from] ?? []
+    const today = table === 'Measurements' // These do not belong to a season.
+    if (!today) {
+      const levels = data.seasons.find((s) => s.season === picked.season)?.levels ?? []
+      filters.append(
+        choice('Season', 'season', data.seasons.map((s) => [s.season, s.season]), picked.season,
+          (value) => ({ season: Number(value), level: 0 })),
+        choice('Games', 'level', stats.LEVELS.map((name, i) => [name, i]).filter(([, i]) => !i || levels[i]), picked.level,
+          (value) => ({ level: Number(value) })))
+    }
+    if (!['Clubs', 'League'].includes(table))
+      filters.append(choice('Club', 'club', [['All clubs', null], ...view.clubs.map((c) => [c.name, c.id])], picked.club,
+        (value) => ({ club: value === '' ? null : Number(value) })))
+    const places = stats.positionsIn(all)
+    const position = places.includes(picked.position) ? picked.position : null
+    if (places.length > 1)
+      filters.append(choice('Position', 'position', [['All', null], ...places.map((p) => [p, p])], position,
+        (value) => ({ position: value || null })))
+    const ranked = from === 'batting' || from === 'pitching'
+    if (ranked)
+      filters.append(choice('Players', 'everyone', [['Qualified', false], ['Everyone', true]], picked.everyone,
+        (value) => ({ everyone: value === 'true' })))
+    content.append(kinds, filters)
+    if (ahead) content.append(caption('Through day ' + data.day + '. The new days show when the run stops.'))
+
+    const notes = {
+      Leaders: 'A rate needs 3.1 plate appearances or one inning pitched for each game of the player’s club.',
+      Fielding: 'A play is a ball in play that he was the first to field and that became an out. The game does not record most putouts, assists and errors yet.',
+      'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
+      Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
+      League: 'Recent MLB seasons are there to compare with, where there is a figure.',
+    }
+    const note = ranked ? 'Qualified: 3.1 plate appearances or one inning pitched for each game of his club.' : notes[table]
+    if (note) content.append(caption(note))
+    const rows = stats.pickRows(all, { club: table === 'Clubs' ? null : picked.club, position, everyone: picked.everyone || !ranked })
+    if (!data.games && !today) content.append(emptyNote('No games yet.'))
+    else if (logs && !deep) content.append(...closed())
+    else if (table === 'Leaders') leaderBoards(data)
+    else if (table === 'League') content.append(tableWrap(['The league', 'This league', 'MLB'], stats.overviewRows(data.league)))
+    else if (!rows.length) content.append(emptyNote(ranked && !picked.everyone ? 'No one here has enough playing time. Choose Everyone.' : 'No one to show.'))
+    else {
+      const when = today ? ['today'] : ['s' + picked.season, ...(picked.level ? [stats.LEVELS[picked.level]] : [])]
+      const shown = sortableTable({
+        ...stats.statTable(table, rows, view.myClub),
+        key: 'stats:' + table,
+        csvName: [view.name, ...when, table].map(safeFilePart).join('-') + '.csv',
+        playerCol: table === 'Clubs' ? null : 0,
+      })
+      shown.className = 'stat-table'
+      content.append(shown)
+    }
+    if (picked.focus) content.querySelector('[data-control="' + picked.focus + '"]')?.focus()
+    picked.focus = null
+  }
+
+  function leaderBoards(data) {
+    const grid = node('div')
+    grid.className = 'leader-boards'
+    for (const { title, places } of stats.leaderBoards(data, { club: picked.club })) {
+      if (!places.length) continue
+      const board = node('section')
+      const list = table(['', '', '', ''], places.map(({ place, row, value }) => ({
+        mine: view.myClub != null && row.clubs.includes(view.myClub),
+        values: [place + '.', button(row.name, () => showPlayer({ id: row.id, name: row.name })), row.club, value],
+      })), [0, 1, 2])
+      list.tHead.remove()
+      board.append(node('h2', title), list)
+      grid.append(board)
+    }
+    content.append(grid.children.length ? grid : emptyNote('No one to show.'))
   }
 
   function editLineups() {
@@ -1696,11 +1913,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function historyScreen() {
     const history = view.history ?? {}
     const prefix = safeFilePart(view.name) + '-s' + view.season
-    const existingCard = renderPlayerCard()
-    if (existingCard) {
-      existingCard.dataset.playerCard = 'true'
-      content.append(existingCard)
-    }
+    const card = renderPlayerCard()
+    if (card) content.append(card)
 
     content.append(node('h2', 'Transactions · Season ' + view.season))
     const txRaw = view.transactions ?? []
@@ -1860,6 +2074,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'News') return newsScreen()
     if (screen === 'History') return historyScreen()
     if (screen === 'Schedule') return schedule()
+    if (screen === 'Stats') return statsScreen()
     if (screen === 'Standings') {
       const prefix = safeFilePart(view.name) + '-s' + view.season
       for (const [division, clubs] of divisions(view)) {
@@ -1878,34 +2093,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
       return
     }
     if (!club) return content.append(button('Choose My club', () => show('My club')))
-    if (screen === 'Stats') {
-      const existingCard = renderPlayerCard()
-      if (existingCard) {
-        existingCard.dataset.playerCard = 'true'
-        content.append(existingCard)
-      }
-      content.append(
-        node('h2', club.name + ' · Regular season batting'),
-        sortableTable({
-          key: 'stats:batting',
-          headers: ['In the lineups', 'AB', 'H', 'HR', 'RBI', 'AVG'],
-          rows: battingLines(view.lineup),
-          leftCols: [0],
-          defaultDirs: ['asc', 'desc', 'desc', 'desc', 'desc', 'desc'],
-          csvName: safeFilePart(view.name) + '-' + safeFilePart(club.code) + '-s' + view.season + '-batting.csv',
-          playerCol: 0,
-        }),
-      )
-      return
-    }
     if (screen === 'Pitching') return draft ? editPitching() : pitchingStaff()
     if (screen === 'Roster') return roster()
     if (draft) return editLineups()
-    const existingCard = renderPlayerCard()
-    if (existingCard) {
-      existingCard.dataset.playerCard = 'true'
-      content.append(existingCard)
-    }
+    const card = renderPlayerCard()
+    if (card) content.append(card)
     if (!view.complete) {
       const actions = node('div')
       actions.className = 'hub-actions'

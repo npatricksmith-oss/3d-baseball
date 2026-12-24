@@ -7,6 +7,7 @@ pub mod attr;
 pub mod develop;
 pub mod exhibition;
 pub mod farm;
+pub mod gamelog;
 pub mod generate;
 pub mod gm;
 pub mod honors;
