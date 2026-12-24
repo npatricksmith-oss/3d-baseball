@@ -456,7 +456,8 @@ fn rescore_career_pitching(tx: Option<&rusqlite::Transaction>, league: &mut Leag
             let pit = PitchStat { g: p.g, w: p.w, l: p.l, outs: p.outs, bf: p.bf, h: p.h, runs: p.r, bb: p.bb, k: p.k, hr: p.hr, hbp: p.hbp, pitches: p.pitches };
             if pit != line.pit {
                 // Reassigning a run leaves the league rate and outs unchanged. Each
-                // run charged costs ten points in honors::scores (tenths of a run).
+                // run charged costs ten points of a season's score (tenths of a run), in the
+                // score those seasons were given and in honors::scores.
                 line.score += 10 * (line.pit.runs as i32 - pit.runs as i32);
                 line.pit = pit;
                 if let Some(tx) = tx {

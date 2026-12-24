@@ -1,68 +1,48 @@
 //! Awards, career lines, records, the Hall of Fame and news (league-spec §2.4 item 3, L14;
 //! build step B8).
 //!
-//! **A season's score** is a player's run value from his season line, which comes from the
-//! game logs (D9): runs above a replacement player. All the numbers are placeholders [C]
-//! (§13 item 8).
+//! **A season's score** is a player's wins above replacement on the Stats screen
+//! ([`bb_stats::rates`], stats-engine-spec §3.4), kept in runs: the same formula, the same
+//! season's books and the same league constants, so the awards and the Stats screen name the
+//! same best player. The position adjustment and the replacement level are FanGraphs'
+//! published numbers (owner, 2026-12-24, issue #330).
 //!
-//! - *A hitter:* batting runs by linear weights (single, double, triple, home run, walk or
-//!   hit by pitch). An out is weighed each season so that the whole league sums to zero, so
-//!   the scale follows the sim. Then he is compared with the average hitter **of his own
-//!   position** (a hitting shortstop beats a hitting first baseman, §7.1 item 2), and gets
-//!   a credit for each plate appearance (playing time counts).
-//! - *A pitcher:* the runs he allowed against the league's rate for his outs, and a credit
-//!   for each out (a replacement pitcher allows a quarter more than the league).
-//! - *A fielder:* the plays he made against the plays an average fielder of his position
-//!   makes on the same number of balls in play. A play is a ball in play that he was the
-//!   first to handle and that put a runner out ([`fielding_from_log`]). Each play above
-//!   the average counts as the runs between a hit and an out. In the season's score the
-//!   fielding runs count in part, by the balls in play he saw (they are part luck).
+//! - *A hitter:* batting, stolen-base and range runs above the average player, the runs of
+//!   the positions he played, and the replacement level for his plate appearances.
+//! - *A pitcher:* the league's runs for his outs and the replacement level, less the runs he
+//!   allowed.
+//!
+//! A Gold Glove goes by the range runs of the Stats screen's fielding table.
 //!
 //! Awards, in each league: Most Valuable Player (best score), Pitcher of the Year (best
 //! pitcher), Rookie of the Year (best score of a player who had less than a quarter of a
 //! full big-league season before this one), and a Gold Glove at each of the nine positions
-//! (best fielding runs of a regular there).
+//! (most range runs of a regular there).
 //!
 //! The Hall of Fame takes a player when he leaves the league if his career score reaches
 //! the bar. News is derived: nothing of it is stored (§9.2).
 
 use crate::bootstrap::Person;
 use crate::player::{Enc, PlayerId, TeamId};
-use crate::role::{ROLE_COUNT, Role};
+use crate::role::Role;
 use crate::scout::Exposure;
 use crate::season::{BatStat, FieldStat, League, PitchStat, Stats};
+use crate::statbook::{Book, Level};
 use bb_schema::ev::{self, EventBody};
 use bb_schema::log::{self, LogError};
-use std::collections::BTreeMap;
+use bb_stats::rates::{self, Constants};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The awards' numbers [C].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HonorConfig {
-    /// Linear weights, in runs.
-    pub single: f64,
-    pub double: f64,
-    pub triple: f64,
-    pub home_run: f64,
-    pub walk: f64,
-    /// A hitter's credit over a replacement player, in runs for each plate appearance (20
-    /// runs for 600).
-    pub replacement_per_pa: f64,
-    /// A replacement pitcher allows this share more runs than the league.
-    pub pitcher_replacement: f64,
     /// A rookie had less than this much big-league playing time before the season
     /// (thousandths of a full season; 250 is about 130 at-bats or 40 innings).
     pub rookie_big: u32,
     /// The Hall of Fame bar: career score in runs (about 50 wins), for seasons of 162
-    /// games. A league with shorter seasons has the bar in proportion.
+    /// games [E]: a guess, to be checked after a long league (issue #327). A league with
+    /// shorter seasons has the bar in proportion.
     pub hall_bar: f64,
-    /// The runs between a hit and an out: what a play above the average is worth.
-    pub play_runs: f64,
-    /// In a season's score, a fielder's runs count by `chances / (chances + this)`: plays
-    /// above the average are part luck. Measured in two 40-game seasons of an 8-club league
-    /// (52 regulars, about 1,000 balls in play each): a fielder's plays above the average
-    /// repeat from one season to the next with a correlation of 0.41. A Gold Glove uses the
-    /// runs as counted.
-    pub field_regress: f64,
     /// A Gold Glove needs this share of the club's games in the field (a pitcher: the
     /// second number, he starts one game in five).
     pub glove_games: f64,
@@ -71,7 +51,7 @@ pub struct HonorConfig {
 
 impl Default for HonorConfig {
     fn default() -> Self {
-        Self { single: 0.47, double: 0.78, triple: 1.09, home_run: 1.40, walk: 0.33, replacement_per_pa: 20.0 / 600.0, pitcher_replacement: 0.25, rookie_big: 250, hall_bar: 500.0, play_runs: 0.75, field_regress: 1400.0, glove_games: 0.5, glove_games_pitcher: 0.1 }
+        Self { rookie_big: 250, hall_bar: 500.0, glove_games: 0.5, glove_games_pitcher: 0.1 }
     }
 }
 
@@ -252,62 +232,20 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, u8, FieldStat)>,
     Ok(out)
 }
 
-/// Each fielder's runs above the average fielder of the position he played, for each
-/// position he played in a season of `stats`.
-pub fn fielding_runs_at(stats: &Stats, cfg: &HonorConfig) -> BTreeMap<(PlayerId, u8), f64> {
-    let mut at_position = [(0u64, 0u64); 10];
-    for ((_, position), f) in &stats.field_at {
-        at_position[*position as usize % 10].0 += f.plays as u64;
-        at_position[*position as usize % 10].1 += f.chances as u64;
+/// Each player's score for a season, in runs above a replacement player: the wins above
+/// replacement of the Stats screen times the runs a win costs. A hitter's part counts for a
+/// player with a batting line and a pitcher's part for one with a pitching line, as the
+/// screen's batting and pitching tables list them.
+pub fn scores(book: &Book, c: &Constants) -> BTreeMap<PlayerId, f64> {
+    let hitters: BTreeSet<PlayerId> = book.bat.keys().map(|k| k.0).collect();
+    let pitchers: BTreeSet<PlayerId> = book.pit.keys().map(|k| k.0).collect();
+    let mut out: BTreeMap<PlayerId, f64> = book.fld.keys().map(|k| (k.0, 0.0)).collect();
+    for id in hitters {
+        *out.entry(id).or_default() +=
+            rates::batter_war(&book.player_bat(id), &book.player_fld(id), c).war * c.rpw;
     }
-    stats
-        .field_at
-        .iter()
-        .map(|((id, position), f)| {
-            let (plays, chances) = at_position[*position as usize % 10];
-            let rate = if chances > 0 { plays as f64 / chances as f64 } else { 0.0 };
-            ((*id, *position), cfg.play_runs * (f.plays as f64 - rate * f.chances as f64))
-        })
-        .collect()
-}
-
-/// Each fielder's runs above the average fielder at the positions he played.
-pub fn fielding_runs(stats: &Stats, cfg: &HonorConfig) -> BTreeMap<PlayerId, f64> {
-    let mut out = BTreeMap::new();
-    for ((id, _), runs) in fielding_runs_at(stats, cfg) {
-        *out.entry(id).or_insert(0.0) += runs;
-    }
-    out
-}
-
-/// Each player's score for a season of `stats`, in runs (module header). `role_of`: None for
-/// a player the league no longer has.
-pub fn scores(stats: &Stats, role_of: &dyn Fn(PlayerId) -> Option<Role>, cfg: &HonorConfig) -> BTreeMap<PlayerId, f64> {
-    let raw = |b: &BatStat| cfg.single * (b.h - b.doubles - b.triples - b.hr) as f64 + cfg.double * b.doubles as f64 + cfg.triple * b.triples as f64 + cfg.home_run * b.hr as f64 + cfg.walk * (b.bb + b.hbp) as f64;
-    let outs = |b: &BatStat| (b.ab - b.h + b.sf) as f64;
-    let (all_raw, all_outs) = stats.bat.values().fold((0.0, 0.0), |x, b| (x.0 + raw(b), x.1 + outs(b)));
-    let out_weight = if all_outs > 0.0 { all_raw / all_outs } else { 0.0 };
-    let runs = |b: &BatStat| raw(b) - out_weight * outs(b);
-    let mut at_role = [(0.0, 0.0); ROLE_COUNT];
-    for (id, b) in &stats.bat {
-        if let Some(r) = role_of(*id) {
-            at_role[r.index()].0 += runs(b);
-            at_role[r.index()].1 += b.pa as f64;
-        }
-    }
-    let mut out = BTreeMap::new();
-    for (id, b) in &stats.bat {
-        let level = role_of(*id).map_or(0.0, |r| if at_role[r.index()].1 > 0.0 { at_role[r.index()].0 / at_role[r.index()].1 } else { 0.0 });
-        out.insert(*id, runs(b) + (cfg.replacement_per_pa - level) * b.pa as f64);
-    }
-    let (all_runs, all_outs) = stats.pit.values().fold((0.0, 0.0), |x, p| (x.0 + p.runs as f64, x.1 + p.outs as f64));
-    let per_out = if all_outs > 0.0 { all_runs / all_outs } else { 0.0 };
-    for (id, p) in &stats.pit {
-        *out.entry(*id).or_insert(0.0) += (1.0 + cfg.pitcher_replacement) * per_out * p.outs as f64 - p.runs as f64;
-    }
-    for (id, runs) in fielding_runs(stats, cfg) {
-        let chances = stats.field[&id].chances as f64;
-        *out.entry(id).or_insert(0.0) += runs * chances / (chances + cfg.field_regress);
+    for id in pitchers {
+        *out.entry(id).or_default() += rates::pitcher_war(&book.player_pit(id), c) * c.rpw;
     }
     out
 }
@@ -316,13 +254,13 @@ fn tenths(x: f64) -> i32 {
     (x * 10.0).round() as i32
 }
 
-/// The awards of a season and every player's line for it. `exposure`: playing time before
+/// The awards of a season and every player's line for it. `stats` and `book` hold the same
+/// games: the lines kept for a career, and the Stats screen's. `exposure`: playing time before
 /// the season (for the rookies). `games`: the games of a club's season.
 #[allow(clippy::too_many_arguments)]
-pub fn decide(season: i32, stats: &Stats, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], league_of: &[u8], exposure: &BTreeMap<PlayerId, Exposure>, games: u32, cfg: &HonorConfig) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
-    let role_of = |id: PlayerId| people.get(&id).map(|p| p.player.role);
-    let score = scores(stats, &role_of, cfg);
-    let gloves = fielding_runs_at(stats, cfg);
+pub fn decide(season: i32, stats: &Stats, book: &Book, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], league_of: &[u8], exposure: &BTreeMap<PlayerId, Exposure>, games: u32, cfg: &HonorConfig) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
+    let c = book.constants();
+    let score = scores(book, &c);
     let club_of: BTreeMap<PlayerId, TeamId> = clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId))).collect();
     let lines: Vec<(PlayerId, SeasonLine)> = score
         .iter()
@@ -333,21 +271,22 @@ pub fn decide(season: i32, stats: &Stats, people: &BTreeMap<PlayerId, Person>, c
         .collect();
     let mut awards = Vec::new();
     let leagues: std::collections::BTreeSet<u8> = league_of.iter().copied().collect();
-    // The best by `value` (in runs) of the players of `league` who pass `fits`; a tie goes
-    // to the lower id.
+    // The best by `value` (in runs, not rounded: the order of the Stats screen) of the
+    // players of `league`; a tie goes to the lower id.
     let best = |league: u8, value: &dyn Fn(PlayerId, &SeasonLine) -> Option<f64>| {
         lines
             .iter()
             .filter(|(id, l)| people.contains_key(id) && l.team != TeamId::MAX && league_of[l.team as usize] == league)
-            .filter_map(|(id, l)| value(*id, l).map(|v| (tenths(v), *id, l.team)))
-            .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
+            .filter_map(|(id, l)| value(*id, l).map(|v| (v, *id, l.team)))
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(v, id, team)| (tenths(v), id, team))
     };
     /// A player's score for an award, or `None` when he cannot win it.
     type Pick<'a> = dyn Fn(PlayerId, &SeasonLine) -> Option<f64> + 'a;
     for league in leagues {
-        let own = |_: PlayerId, l: &SeasonLine| Some(l.score as f64 / 10.0);
-        let pitcher = |id: PlayerId, l: &SeasonLine| people[&id].player.role.is_pitcher().then_some(l.score as f64 / 10.0);
-        let rookie = |id: PlayerId, l: &SeasonLine| (exposure.get(&id).map_or(0, |e| e.big) < cfg.rookie_big).then_some(l.score as f64 / 10.0);
+        let own = |id: PlayerId, _: &SeasonLine| Some(score[&id]);
+        let pitcher = |id: PlayerId, _: &SeasonLine| people[&id].player.role.is_pitcher().then_some(score[&id]);
+        let rookie = |id: PlayerId, _: &SeasonLine| (exposure.get(&id).map_or(0, |e| e.big) < cfg.rookie_big).then_some(score[&id]);
         let plain: [(AwardKind, &Pick); 3] = [(AwardKind::Mvp, &own), (AwardKind::Pitcher, &pitcher), (AwardKind::Rookie, &rookie)];
         for (kind, value) in plain {
             if let Some((score, player, team)) = best(league, value) {
@@ -359,7 +298,8 @@ pub fn decide(season: i32, stats: &Stats, people: &BTreeMap<PlayerId, Person>, c
             let glove = |id: PlayerId, _: &SeasonLine| {
                 let position = role.position();
                 let need = games as f64 * if position == 1 { cfg.glove_games_pitcher } else { cfg.glove_games };
-                stats.field_at.get(&(id, position)).filter(|f| f.g as f64 >= need).map(|_| gloves.get(&(id, position)).copied().unwrap_or(0.0))
+                let line = book.player_fld(id).into_iter().find(|(p, _)| *p == position)?.1;
+                (line.g as f64 >= need).then(|| rates::range_runs(&line, position, &c))
             };
             if let Some((score, player, team)) = best(league, &glove) {
                 awards.push(Award { season, league, kind: AwardKind::GoldGlove, role, player, team, score });
@@ -385,7 +325,7 @@ impl League {
     /// (§2.3 O1). Call before the playing time of the season is put on the players' records.
     pub(crate) fn close_season_honors(&mut self) {
         let league_of: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
-        let (lines, awards) = decide(self.season, &self.stats, &self.people, &self.clubs, &league_of, &self.exposure, self.games_each as u32, &self.honor_cfg);
+        let (lines, awards) = decide(self.season, &self.stats, &self.book.now[Level::Big as usize], &self.people, &self.clubs, &league_of, &self.exposure, self.games_each as u32, &self.honor_cfg);
         for (id, line) in lines {
             self.career.entry(id).or_default().push(line);
         }
@@ -554,53 +494,108 @@ pub fn pit_from(v: &[u32]) -> PitchStat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bb_stats::line::{BatLine, FldLine, PitLine};
 
-    fn bat(pa: u32, h: u32, doubles: u32, hr: u32, bb: u32) -> BatStat {
-        BatStat { g: pa / 4, pa, ab: pa - bb, h, doubles, hr, bb, ..Default::default() }
+    /// A season's book made by hand: a hitter's or a pitcher's line, and his fielding.
+    fn hitter(book: &mut Book, id: PlayerId, position: u8, pa: u32, h: u32, hr: u32, plays: u32) {
+        let g = pa / 4;
+        let bat = BatLine { g, pa, ab: pa - pa / 12, h, d2: h / 5, hr, bb: pa / 12, r: h / 2, ..Default::default() };
+        book.bat.insert((id, 0), bat);
+        fielder(book, id, position, g, plays);
     }
 
-    /// The score: the league's hitters sum to their playing-time credit (an out is weighed so
-    /// that batting runs sum to zero); a hitter is compared with his own position; more
-    /// hits, more score; a pitcher who allows fewer runs for the same outs scores more, and
-    /// the league's pitchers sum to their credit.
+    fn pitcher(book: &mut Book, id: PlayerId, g: u32, outs: u32, r: u32, plays: u32) {
+        book.pit.insert((id, 0), PitLine { g, outs, r, er: r, bf: outs * 3 / 2, ..Default::default() });
+        fielder(book, id, 1, g, plays);
+    }
+
+    fn fielder(book: &mut Book, id: PlayerId, position: u8, g: u32, plays: u32) {
+        let mut line = FldLine { g, outs: 27 * g, bip: 27 * g, plays, ..Default::default() };
+        line.opp[0] = line.bip;
+        line.made[0] = plays;
+        book.fld.insert((id, 0, position), line);
+    }
+
+    /// The score is the Stats screen's wins above replacement, in runs: the same for every
+    /// player, with FanGraphs' position runs and replacement level in it. A shortstop with
+    /// the bat of a first baseman is worth more than he is.
     #[test]
-    fn a_score_is_runs_above_a_replacement_player() {
-        let cfg = HonorConfig::default();
-        let mut stats = Stats::default();
-        // Two shortstops (ids 1, 2) and two first basemen (3, 4). First basemen hit more.
-        let roles: BTreeMap<PlayerId, Role> = [(1, Role::SS), (2, Role::SS), (3, Role::B1), (4, Role::B1), (5, Role::SP), (6, Role::SP)].into();
-        stats.bat.insert(1, bat(600, 150, 30, 10, 50));
-        stats.bat.insert(2, bat(600, 130, 20, 5, 40));
-        stats.bat.insert(3, bat(600, 170, 35, 30, 70));
-        stats.bat.insert(4, bat(300, 75, 15, 12, 30));
-        stats.pit.insert(5, PitchStat { g: 30, outs: 600, runs: 60, ..Default::default() });
-        stats.pit.insert(6, PitchStat { g: 30, outs: 600, runs: 100, ..Default::default() });
-        let s = scores(&stats, &|id| roles.get(&id).copied(), &cfg);
-        let hitters: f64 = (1..=4).map(|id| s[&id]).sum();
-        assert!((hitters - 20.0 / 600.0 * 2100.0).abs() < 1e-9, "{hitters}");
-        // Each position sums to its own credit: the better shortstop beats the average
-        // shortstop, though he hits less than a first baseman.
-        assert!((s[&1] + s[&2] - 40.0).abs() < 1e-9 && s[&1] > 20.0 && s[&2] < 20.0);
-        assert!((s[&3] + s[&4] - 30.0).abs() < 1e-9);
-        let mut more = stats.clone();
-        more.bat.get_mut(&2).unwrap().h += 10;
-        assert!(scores(&more, &|id| roles.get(&id).copied(), &cfg)[&2] > s[&2]);
-        // Pitchers: 160 runs in 1,200 outs; each gets 80 for his outs and a quarter more.
-        assert!((s[&5] - (100.0 - 60.0)).abs() < 1e-9 && (s[&6] - (100.0 - 100.0)).abs() < 1e-9);
-        assert_eq!(tenths(12.34), 123);
-        // Fielding: the two shortstops saw the same balls in play; the one who made more
-        // plays is above the average of his position by as much as the other is below.
-        let field = |plays: u32| FieldStat { g: 150, chances: 4000, plays };
-        for (id, plays) in [(1, 520), (2, 480), (3, 100)] {
-            stats.add_fielding(id, roles[&id].position(), &field(plays));
+    fn a_score_is_the_wins_above_replacement_of_the_stats_screen() {
+        let mut book = Book::default();
+        hitter(&mut book, 1, 6, 600, 150, 20, 400);
+        hitter(&mut book, 2, 6, 600, 130, 5, 380);
+        hitter(&mut book, 3, 3, 600, 150, 20, 200);
+        hitter(&mut book, 4, 3, 300, 80, 12, 100);
+        pitcher(&mut book, 5, 30, 600, 60, 20);
+        pitcher(&mut book, 6, 30, 600, 100, 20);
+        // One man who bats and pitches has both parts.
+        hitter(&mut book, 7, 9, 200, 60, 8, 60);
+        pitcher(&mut book, 7, 10, 200, 20, 5);
+        let c = book.constants();
+        let s = scores(&book, &c);
+        let war = |id: PlayerId| crate::statbook::bat_value("war", &book.player_bat(id), &book.player_fld(id), &c);
+        let pitching = |id: PlayerId| crate::statbook::pit_value("pwar", &book.player_pit(id), &c);
+        for id in 1..=4 {
+            assert!((s[&id] / c.rpw - war(id)).abs() < 1e-9, "hitter {id}");
         }
-        let runs = fielding_runs(&stats, &cfg);
-        assert!((runs[&1] - 0.75 * 20.0).abs() < 1e-9 && (runs[&1] + runs[&2]).abs() < 1e-9 && runs[&3].abs() < 1e-9, "{runs:?}");
-        let with_gloves = scores(&stats, &|id| roles.get(&id).copied(), &cfg);
-        // In the score the fielding runs count in part (4,000 balls in play: 4000/5400).
-        assert!((with_gloves[&1] - s[&1] - 15.0 * 4000.0 / 5400.0).abs() < 1e-9 && (with_gloves[&3] - s[&3]).abs() < 1e-9);
-        assert_eq!(bat_from(&bat_fields(&stats.bat[&1])), stats.bat[&1]);
-        assert_eq!(pit_from(&pit_fields(&stats.pit[&5])), stats.pit[&5]);
+        for id in 5..=6 {
+            assert!((s[&id] / c.rpw - pitching(id)).abs() < 1e-9, "pitcher {id}");
+        }
+        assert!((s[&7] / c.rpw - war(7) - pitching(7)).abs() < 1e-9);
+        // Forty runs allowed are forty runs of score.
+        assert!((s[&5] - s[&6] - 40.0).abs() < 1e-9);
+        // The published numbers for a shortstop and a first baseman, 20 runs a season apart.
+        let fielding = |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, &c);
+        let apart = (s[&1] - fielding(1, 6)) - (s[&3] - fielding(3, 3));
+        let season = book.player_fld(1)[0].1.outs as f64 / rates::FULL_SEASON_OUTS;
+        assert!((apart - 20.0 * season).abs() < 1e-9, "{apart}");
+        assert_eq!(tenths(12.34), 123);
+        let bat = BatStat { g: 1, pa: 5, h: 2, sf: 1, ..Default::default() };
+        let pit = PitchStat { g: 1, outs: 9, pitches: 40, ..Default::default() };
+        assert_eq!(bat_from(&bat_fields(&bat)), bat);
+        assert_eq!(pit_from(&pit_fields(&pit)), pit);
+    }
+
+    /// The awards of a played season go to the leaders of the Stats screen: the most wins
+    /// above replacement in each league (hitters and pitchers together), the most of a
+    /// pitcher, and the most range runs of the regulars at each position.
+    #[test]
+    fn awards_go_to_the_leaders_of_the_stats_screen() {
+        let mut l = League::new(3, 2, 6).unwrap();
+        // The farm's games are not part of the awards.
+        l.farm.schedule.games.clear();
+        while l.play_day(4).unwrap() {}
+        let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
+        let club: BTreeMap<PlayerId, usize> = l.clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t))).collect();
+        let page = |id: PlayerId| l.stat_player(id).rows.into_iter().find(|r| r.level == Level::Big && r.team.is_some()).unwrap();
+        let (book, cfg) = (&l.book.now[Level::Big as usize], HonorConfig::default());
+        let (lines, awards) = decide(l.season, &l.stats, book, &l.people, &l.clubs, &league_of, &l.exposure, 6, &cfg);
+        assert_eq!(lines.len(), book.keys().len());
+        let c = book.constants();
+        // As the screen counts: a hitter's wins for a man with a batting line, a pitcher's
+        // for one with a pitching line.
+        let war = |id: PlayerId| {
+            let r = page(id);
+            (if r.bat.is_zero() { 0.0 } else { r.war.war }) + r.pitching_war
+        };
+        let mut seen = 0;
+        for league in league_of.iter().copied().collect::<BTreeSet<u8>>() {
+            let own: Vec<PlayerId> = lines.iter().map(|x| x.0).filter(|id| league_of[club[id]] == league).collect();
+            let most = |ids: &mut dyn Iterator<Item = PlayerId>| ids.map(war).max_by(f64::total_cmp).unwrap();
+            let winner = |kind: AwardKind| awards.iter().find(|a| a.league == league && a.kind == kind).unwrap().player;
+            assert!((war(winner(AwardKind::Mvp)) - most(&mut own.iter().copied())).abs() < 1e-9);
+            let pitchers = &mut own.iter().copied().filter(|id| l.people[id].player.role.is_pitcher());
+            assert!((war(winner(AwardKind::Pitcher)) - most(pitchers)).abs() < 1e-9);
+            for a in awards.iter().filter(|a| a.league == league && a.kind == AwardKind::GoldGlove) {
+                let position = a.role.position();
+                let need = 6.0 * if position == 1 { cfg.glove_games_pitcher } else { cfg.glove_games };
+                let range = |id: PlayerId| book.player_fld(id).into_iter().find(|(p, f)| *p == position && f.g as f64 >= need).map(|(_, f)| rates::range_runs(&f, position, &c));
+                let best = own.iter().filter_map(|id| range(*id)).max_by(f64::total_cmp).unwrap();
+                assert_eq!(range(a.player), Some(best), "{}", a.title());
+                seen += 1;
+            }
+        }
+        assert!(seen >= 9);
     }
 
     /// The Hall of Fame: a player who leaves with a career score over the bar goes in; the
@@ -633,19 +628,18 @@ mod tests {
         // Seed 2, four clubs.
         let l = League::new(2, 4, 81).unwrap();
         let cfg = HonorConfig::default();
-        let mut stats = Stats::default();
+        let mut book = Book::default();
         for id in l.clubs.iter().flatten() {
             let k = *id % 17;
-            if l.people[id].player.role.is_pitcher() {
-                stats.pit.insert(*id, PitchStat { g: 20, outs: 300, runs: 30 + k, ..Default::default() });
-                stats.add_fielding(*id, l.people[id].player.role.position(), &FieldStat { g: 20, chances: 300, plays: 10 + k % 5 });
+            let role = l.people[id].player.role;
+            if role.is_pitcher() {
+                pitcher(&mut book, *id, 20, 300, 30 + k, 10 + k % 5);
             } else {
-                stats.bat.insert(*id, bat(300, 60 + k, 12, 5 + k % 7, 25));
-                stats.add_fielding(*id, l.people[id].player.role.position(), &FieldStat { g: 81, chances: 2000, plays: 150 + k });
+                hitter(&mut book, *id, role.position(), 300, 60 + k, 5 + k % 7, 150 + k);
             }
         }
         let league_of = [0u8, 0, 1, 1];
-        let (lines, awards) = decide(1, &stats, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 81, &cfg);
+        let (lines, awards) = decide(1, &Stats::default(), &book, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 81, &cfg);
         assert_eq!(awards.len(), 24);
         for league in 0..2u8 {
             let own: Vec<&Award> = awards.iter().filter(|a| a.league == league).collect();
@@ -719,7 +713,7 @@ mod tests {
         }
         assert!(l.play_day(1).unwrap());
         let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
-        let (_, awards) = decide(1, &l.stats, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 1, &HonorConfig::default());
+        let (_, awards) = decide(1, &l.stats, &l.book.now[Level::Big as usize], &l.people, &l.clubs, &league_of, &BTreeMap::new(), 1, &HonorConfig::default());
         let mut gloves = 0;
         for a in awards.iter().filter(|a| a.kind == AwardKind::GoldGlove) {
             gloves += 1;

@@ -18,7 +18,7 @@ Nathan's ask (2026-12-14): "a baseball statistic engine. Current game, current s
 | :--- | :--- | :--- |
 | The official scorer: hit, out, fielder's choice, sacrifice fly, RBI for each plate appearance, from the event log | `bb_stats::scorer`, `bb_stats::box_score` | Uses its rulings as they are. Changes nothing in it |
 | Season lines (13 batting, 12 pitching, 3 fielding numbers), sums of box scores | `bb_league::season` (`BatStat`, `PitchStat`, `FieldStat`) | Stays; the awards and playing time read it. The engine's totals are tested equal to it |
-| A season score (runs above replacement), awards, career lines, record book, Hall of Fame | `bb_league::honors` | Stays (section 8.4 says what should change later) |
+| A season score (runs above replacement), awards, career lines, record book, Hall of Fame | `bb_league::honors` | Stays; the score is this engine's wins above replacement since 2026-12-24 (section 8.4) |
 | Leaders in six statistics in `league status` | `bb_cli::league_lab` | Stays; the new viewers are `sim-cli stats` |
 
 The engine adds: full lines for every batter, pitcher and fielder; splits; three levels; rate and advanced statistics with constants made from the league itself; wins above replacement; a cache in the save; a query for each screen; and a first use in the clubs' valuations.
@@ -400,9 +400,9 @@ Other proposed uses of the statistics follow.
 
 The proposal for these other decisions follows the fog rule of 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
 
-### 8.4 Awards and the yearly Value refit (designed)
+### 8.4 Awards (built) and the yearly Value refit (designed)
 
-1. **Awards** (`honors`) keep their own score. They should use WAR of section 3.4 and the fielding lines of this engine once the league bug-fix job (issue 23) is merged; the two are close in form, and this engine's fielding lines do not have the two faults that job is fixing.
+1. **Awards** (`honors`) *(built 2026-12-24, #330)*: a season's score is WAR of section 3.4 times the runs a win costs, and a Gold Glove goes by the range runs of section 3.3. The most valuable player is the leader of the Stats screen in his league. Tested: the winners of a played season are the leaders of the player pages.
 2. **The O1 refit of the Value weights** (league-spec §7.1) regresses run value on attributes. `wRAA`, range runs and pitcher runs of this engine are that run value; the slope of 8.2 step 1 is a one-number version of the same fit.
 
 ---
@@ -523,7 +523,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
 2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
-3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
+3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.
 6. **More baserunning:** extra bases taken on hits and outs made on the bases, from `RunnerAdvanced` and the scorer's touches.
@@ -542,6 +542,6 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 1. **How much should results count?** `model_sd` is 0: results only help a club see through the fog, a few percent of weight. Recommend measuring one full season (how much of the spread of results the grades do not explain) and setting it from that.
 2. **The cap** of 6 Value runs on what results can add or take [E].
-3. **Positional adjustments** are FanGraphs' MLB numbers. The league could compute its own from how its positions hit; awards today compare a hitter with his own position instead.
-4. **Replacement level** is MLB's share (1,000 wins for 2,430 games). The awards use 20 runs for 600 plate appearances and a pitcher a quarter worse than the league (league-spec §13 item 8). One of the two should win.
+3. *(Settled 2026-12-24, #330: FanGraphs' positional adjustments, for the Stats screen and the awards.)*
+4. *(Settled 2026-12-24, #330: FanGraphs' replacement level, 1,000 wins for 2,430 games, for both.)*
 5. **Months** are a label on league days from April 1. A real calendar is a league-spec choice.
