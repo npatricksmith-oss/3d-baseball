@@ -4,6 +4,7 @@ import { across, angle, forward } from './axes.js'
 import { fieldingEvents } from './events.js'
 import { soleHeight, studShift } from './legs.js'
 import { wholeGame } from './replay-fixtures.js'
+import { STATURE } from './profiles.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { poseAt } from './tracks.js'
@@ -25,7 +26,7 @@ const span = values => Math.max(...values) - Math.min(...values)
 
 test('walking in rolls from heel to toe with a planted shoe and opposite arm swing', () => {
   for (const [speed, side] of [[0.8, 1], [1.38, -1], [1.38, 1]]) {
-    const sample = carry(speed, side, side < 0 ? 1.06 : 0.96)
+    const sample = carry(speed, side, STATURE[side < 0 ? 1 : 0])
     const support = [null, null]
     const free = [], glove = [], height = [], pitch = []
     let landings = 0, overlap = 0, opposite = 0

@@ -110,18 +110,34 @@ belt and chest turn fastest and when the hand moves fastest.
 ## Player builds
 
 League players can share one of eight faces without sharing height or
-shoulder width. In `profiles.js`, `profile(actor)` maps a player ID to two
-independent frame dimensions. They remain stable across roles and teams.
-Without an ID, as in older exhibitions, the viewer keeps a preset frame for
-the team, role and slot. For league players these dimensions are illustrative.
+shoulder width. Every player in an exhibition, a scheduled league game or a
+practice game is drawn at his own height and weight. The exporters share one
+rule (`physique` in `sim/crates/bb_game/examples/three_replay/body.rs`), so a
+man of one size looks the same in all of them.
 
-Exhibition players are drawn from their simulated bodies. The exporter
-(`physique` in `three_replay.rs`) turns height into `stature`, weight for
-that height into width, waist, chest depth, hips and legs, and bat speed or
-arm speed into chest and arms. Fast men have slightly leaner waists. How far
-each figure moves the drawing is art direction.
+- **Height is to scale.** The base model stands 1.81 m from the ground to the
+  top of his head, and grows 1.43 m for each 1.0 of `stature`. His head keeps
+  one size. A 1.76 m man is drawn 1.76 m tall next to a 1.97 m man.
+- **Width follows weight.** `build` goes with the square root of his weight
+  for each metre of height. The waist, chest depth, hips and legs follow his
+  weight for his height. How far those move the drawing is art direction.
+- **Strength and speed** also change the chest, arms and waist a little, in
+  an exhibition only. In a league those ratings belong to the scouts, so the
+  recording leaves them out.
 
-The optional `physique.stature` (0.96–1.06) and `physique.build`
+Recordings made before this carry no bodies for league players, and older
+exhibitions have a smaller spread of heights. For a player with an ID and no
+body, `profile(actor)` in `profiles.js` maps the ID to two made-up frame
+dimensions. Without an ID, the viewer keeps a preset frame for the team, role
+and slot.
+
+**Umpires** have sizes of their own (`crew` in `profiles.js`), on the same
+scale. The plate umpire is 1.84 m, a little under the average player. That is
+the mean of the 119 umpires since 2015 with a listed height in the
+[Retrosheet biographical file](https://www.retrosheet.org/BIOFILE.TXT), read
+on 2026-12-24. They average 92 kg. The base umpires are 1.88, 1.79 and 1.84 m.
+
+The optional `physique.stature` (0.90–1.17, 1.67 to 2.05 m) and `physique.build`
 (0.92–1.13) scale the joint frame used for stride, reach and clothing.
 They are ratios to the base model, not measurements in metres. Set them
 consistently on every appearance of a player. The eight surface dimensions

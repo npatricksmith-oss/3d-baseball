@@ -5,6 +5,7 @@ import { ballAt } from './tracks.js'
 import { fieldingEvents } from './events.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
+import { STATURE, profile } from './profiles.js'
 import { review } from './review.js'
 
 const { plays } = reel()
@@ -275,6 +276,18 @@ test('recorded stretches at first meet the ball before the first held sample', (
     assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at)) < 1e-6)
   }
   assert.ok(longest > 1.8, 'the reel must include a long stretch followed by a hold')
+})
+
+test('the shortest and the tallest men get the glove to every throw at first', () => {
+  for (const stature of STATURE) for (const p of stretches) {
+    const actors = p.actors.map((a) => a.fielding ? { ...a, physique: { stature } } : a)
+    const { events, timing } = review({ ...p, actors })
+    const e = events[1]
+    assert.equal(profile(e.actor).stature, stature)
+    const pose = playerPose({ ...p, actors }, e.actor, e.at, timing.contact, events)
+    const gap = pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at))
+    assert.ok(gap < 0.01, `play ${p.index}, stature ${stature}: glove ${gap.toFixed(3)} m from the ball`)
+  }
 })
 
 test('old reels measure the stretch from first with the receiver behind the bag', () => {
