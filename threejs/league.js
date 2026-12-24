@@ -58,6 +58,13 @@ export function uniformsFor(kits) {
   ]
 }
 
+// A saved league play carries its clubs' colors. An exhibition, or a damaged list, has none.
+export function savedUniforms(kits) {
+  const usable = Array.isArray(kits) && kits.length === 2 &&
+    kits.every((kit) => ['primary', 'accent', 'home'].every((name) => Number.isInteger(kit?.[name])))
+  return usable ? uniformsFor(kits) : undefined
+}
+
 function node(tag, text) {
   const el = document.createElement(tag)
   if (text != null) el.textContent = text
