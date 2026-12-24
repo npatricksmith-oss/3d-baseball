@@ -1,4 +1,5 @@
 import { Color, Group, Vector3 } from 'three'
+import { ease } from './axes.js'
 import { layout, onCloth, sew } from './lettering.js'
 import { part } from './shapes.js'
 
@@ -115,10 +116,33 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
         }
       }
       if (shell) {
-        oval(crown, 0.098, 0, 0.012, 0.054, 0.113, 0.078)
+        // One shell from the crown down over the ears and the back of the
+        // head, cut away above the brow. The edge is rolled.
+        const edge = (a) => 0.044 - 0.118 * ease(Math.cos(a), -0.5, -0.12) + 0.02 * ease(Math.cos(a), 0.25, 0.95)
+        const low = [
+          [-0.074, 0.123, 0.116, 0.017],
+          [-0.052, 0.131, 0.121, 0.016],
+          [-0.026, 0.135, 0.123, 0.013],
+          [0.002, 0.135, 0.122, 0.01],
+          [0.024, 0.133, 0.119, 0.008],
+          [0.044, 0.131, 0.116, 0.006],
+          [0.062, 0.133, 0.117, 0.006],
+        ]
+        // The outline of the shell at a height, for a point on its cut edge.
+        const at = (a, z) => {
+          const i = Math.max(1, low.findIndex(([h]) => h >= z))
+          const [b, c] = [low[i - 1], low[i]]
+          const u = Math.max(0, Math.min(1, (z - b[0]) / (c[0] - b[0])))
+          const mix = (k) => b[k] + (c[k] - b[k]) * u
+          return [mix(3) + mix(1) * Math.cos(a), mix(2) * Math.sin(a), z]
+        }
+        loft(crown, low, 48, (v, a, [z]) => v.set(...at(a, Math.max(z, edge(a)))))
+        seam(crown, 0.0052, Array.from({ length: 48 }, (_, i) => {
+          const a = (i * Math.PI) / 24
+          return at(a, edge(a))
+        }), true, 6)
         for (const s of [-1, 1]) {
-          oval(crown, 0, 0.109 * s, 0.007, 0.058, 0.02, 0.081)
-          oval('#0b1727', -0.004, 0.128 * s, -0.01, 0.021, 0.005, 0.021)
+          oval('#0b1727', 0.004, 0.121 * s, -0.012, 0.019, 0.005, 0.019)
           oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
@@ -136,14 +160,19 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
           ])
         }
       }
-      for (const z of [-0.091, -0.056, -0.021, 0.045])
-        seam(plateMask ? '#2c323a' : '#3f4752', 0.006, [
-          [-0.03, -0.122, z],
-          [-0.146, -0.092, z],
+      // Every bar ends on a frame that runs from the brow, down in front of
+      // the ears, to the chin.
+      const wire = plateMask ? '#2c323a' : '#3f4752'
+      const frame = [[-0.05, 0.114, 0.047], [-0.044, 0.118, 0.012], [-0.047, 0.117, -0.03], [-0.062, 0.108, -0.072], [-0.086, 0.088, -0.106]]
+      for (const s of [-1, 1]) seam(wire, 0.0068, frame.map(([x, y, z]) => [x, s * y, z]), false, 6)
+      for (const [z, x, y] of [[-0.091, -0.074, 0.099], [-0.056, -0.055, 0.112], [-0.021, -0.046, 0.117], [0.045, -0.05, 0.114]])
+        seam(wire, 0.006, [
+          [x, -y, z],
+          [-0.143, -0.08, z],
           [-0.172, 0, z],
-          [-0.146, 0.092, z],
-          [-0.03, 0.122, z],
-        ])
+          [-0.143, 0.08, z],
+          [x, y, z],
+        ], false, 6)
       for (const s of [-1, 1]) {
         bar(plateMask ? '#313840' : '#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
         bar(plateMask ? '#3a414a' : '#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
