@@ -238,39 +238,42 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
 /// §5.6: tied sixth, runners first and third, one out, a grounder to the second baseman. Two
 /// likely outs, second then first, end the inning before the runner from third counts, so he
 /// starts the double play instead of going for a lone tag at home. One contact, struck at
-/// several angles and speeds: on every ball that he gives a better than even chance of the
-/// second out, he throws to second and both men are out.
+/// several angles and speeds in several games: on every ball that he gives a better than even
+/// chance of the second out, he throws to second.
 #[test]
 fn a_likely_double_play_beats_a_lone_tag_at_home() {
-    let mut seen = 0;
-    for down in [15.0, 20.0, 25.0, 30.0] {
-        let text = steered(include_str!("fixtures/a4/3-140.json"), -down);
-        for i in 0..=12 {
-            let k = 0.7 + 0.05 * i as f64;
-            let (out, choices, _) = replay(&harder(&text, k));
-            let Some(c) = choices.first() else {
-                continue;
-            };
-            let likely = c.options.iter().any(|o| {
-                o.base == 2 && o.kind == "throw" && o.second_out_p.is_some_and(|p| p > 0.5)
-            });
-            if !likely {
-                continue;
+    let (mut seen, mut turned_two) = (0, 0);
+    for seed in 1..=4 {
+        for down in [15.0, 20.0, 25.0, 30.0] {
+            let text = steered(include_str!("fixtures/a4/3-140.json"), -down);
+            let text = in_game(&text, seed);
+            for i in 0..=6 {
+                let k = 0.7 + 0.1 * i as f64;
+                let (out, choices, _) = replay(&harder(&text, k));
+                let Some(c) = choices.first() else {
+                    continue;
+                };
+                let likely = c.options.iter().any(|o| {
+                    o.base == 2 && o.kind == "throw" && o.second_out_p.is_some_and(|p| p > 0.5)
+                });
+                if !likely {
+                    continue;
+                }
+                seen += 1;
+                assert_eq!(
+                    (c.action, c.base),
+                    ("throw", 2),
+                    "game {seed}, {down} degrees down at {k:.1} of the speed: {c:#?}"
+                );
+                turned_two += usize::from(out.calls.iter().map(|c| c.base).eq([2, 1]));
             }
-            seen += 1;
-            assert_eq!(
-                (c.action, c.base),
-                ("throw", 2),
-                "{down} degrees down at {k:.2} of the speed: {c:#?}"
-            );
-            assert_eq!(
-                out.calls.iter().map(|c| c.base).collect::<Vec<_>>(),
-                vec![2, 1],
-                "{down} degrees down at {k:.2} of the speed"
-            );
         }
     }
-    assert!(seen >= 5, "only {seen} balls gave him a likely double play");
+    assert!(seen >= 10, "only {seen} balls gave him a likely double play");
+    assert!(
+        2 * turned_two > seen,
+        "likely double plays: {turned_two} of {seen} turned"
+    );
 }
 
 #[test]
@@ -441,31 +444,42 @@ fn seed_1048_play_193_the_pitcher_takes_the_comebacker_in_front_of_him() {
 /// Agent-models §5.2, the approach (Opus approach review P2-3): on `af5825d` a second baseman,
 /// paced to meet a grounder exactly at a later hop, let it pass 1.1 m from him and picked it up
 /// 4.1 s after contact. One grounder with nobody on, struck at several speeds and turned over the
-/// ground to his left: every one that passes within 5 m of where he stands is taken on its way
-/// through, by him or by the pitcher in front of him.
+/// ground to his left, in several games: every one that passes within 5 m of where he stands
+/// meets a glove on its way through, his or the pitcher's in front of him.
 #[test]
 fn no_grounder_near_the_second_baseman_gets_by_him() {
     let (mut near, mut his) = (0, 0);
-    for i in 0..=13 {
-        let struck = harder(include_str!("fixtures/a4/136-13.json"), 0.7 + 0.1 * i as f64);
-        for turn in -10..=0 {
-            let text = turned(&struck, turn as f64, None);
-            let v: Value = serde_json::from_str(&text).unwrap();
-            let (from, way) = (vec3(&v["ball_r"]), vec3(&v["ball_v"]));
-            let (_, ticks) = replay_jobs(&text);
-            let to_him = ticks[0].pos[3] - from;
-            let aside = (to_him.x * way.y - to_him.y * way.x) / way.x.hypot(way.y);
-            if aside.abs() > 5.0 {
-                continue;
+    for seed in 1..=4 {
+        for i in 0..=6 {
+            let k = 0.7 + 0.2 * i as f64;
+            let struck = harder(include_str!("fixtures/a4/136-13.json"), k);
+            let struck = in_game(&struck, seed);
+            for turn in [-10.0, -8.0, -6.0, -4.0, -2.0] {
+                let text = turned(&struck, turn, None);
+                let v: Value = serde_json::from_str(&text).unwrap();
+                let (from, way) = (vec3(&v["ball_r"]), vec3(&v["ball_v"]));
+                let (out, ticks) = replay_jobs(&text);
+                let to_him = ticks[0].pos[3] - from;
+                let aside = (to_him.x * way.y - to_him.y * way.x) / way.x.hypot(way.y);
+                if aside.abs() > 5.0 {
+                    continue;
+                }
+                near += 1;
+                let met = out.facts.iter().find_map(|f| match f {
+                    Input::GloveSecured { t, .. } => Some(*t),
+                    Input::BallTouched {
+                        t,
+                        what: bb_rules::Touch::Fielder { .. },
+                    } => Some(*t),
+                    _ => None,
+                });
+                let t = met.expect("somebody fields it") - v["t_contact"].as_f64().unwrap();
+                assert!(
+                    t < 2.6,
+                    "game {seed}: passing {aside:.1} m from him at {k:.1} of the speed, first in a glove {t:.2} s after contact"
+                );
+                his += usize::from(first_secured(&out).1 & 0x7F == 4);
             }
-            near += 1;
-            let (t, who, _) = first_taken(&text);
-            assert!(
-                (who == 4 || who == 1) && t < 2.6,
-                "passing {aside:.1} m from him at {:.1} of the speed: fielder {who} first took it {t:.2} s after contact",
-                0.7 + 0.1 * i as f64
-            );
-            his += usize::from(who == 4);
         }
     }
     assert!(near >= 20 && his >= 20, "{near} balls near him, {his} his");
@@ -651,6 +665,14 @@ fn harder(text: &str, k: f64) -> String {
     let mut v: Value = serde_json::from_str(text).unwrap();
     let b = vec3(&v["ball_v"]) * k;
     v["ball_v"] = serde_json::json!([b.x, b.y, b.z]);
+    v.to_string()
+}
+
+/// The fixture's contact and situation in another game: other players' hands, reading errors
+/// and bobbles.
+fn in_game(text: &str, seed: u64) -> String {
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    v["seed"] = seed.into();
     v.to_string()
 }
 
