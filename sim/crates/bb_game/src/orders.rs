@@ -664,9 +664,19 @@ mod tests {
     fn at_every(
         side: usize,
         ready: impl Fn(&Game) -> bool,
+        act: impl FnMut(&mut Game),
+    ) -> Vec<(crate::game::GameResult, u32)> {
+        at_every_in(3, side, ready, act)
+    }
+
+    /// [`at_every`] over the first `seeds` games, for a rarer moment.
+    fn at_every_in(
+        seeds: u64,
+        side: usize,
+        ready: impl Fn(&Game) -> bool,
         mut act: impl FnMut(&mut Game),
     ) -> Vec<(crate::game::GameResult, u32)> {
-        let games: Vec<_> = (0..3)
+        let games: Vec<_> = (0..seeds)
             .map(|seed| {
                 let mut g = Game::new(seed, true);
                 g.person_manages(side);
@@ -726,7 +736,8 @@ mod tests {
                 && g.pen_view(0).len() > 1
         };
         let (mut mound, mut other) = (0, 0);
-        at_every(
+        at_every_in(
+            12,
             0,
             |g| open(g) || hits(g),
             |g| {
