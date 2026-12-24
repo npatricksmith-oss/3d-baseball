@@ -12584,7 +12584,8 @@ impl<'a> Sim<'a> {
             self.r[k].retouch_watch = false;
             return;
         }
-        let (rem_next, v_next) = return_run_step(rem, -(r.direction * r.v), r.vmax, r.tau, self.stop_rate(k));
+        let (rem_next, v_next) =
+            return_run_step(rem, -(r.direction * r.v), r.vmax, r.tau, self.stop_rate(k));
         if can_brake_to_base(rem_next, v_next, runner_brake(self.inp.field)) {
             return;
         }
@@ -12603,7 +12604,12 @@ impl<'a> Sim<'a> {
     fn retouch_dive_pays(&mut self, k: usize, b: u8) -> bool {
         let mine = self.t + self.time_back(k, b);
         let bag = base_pos(b);
-        let throw_from = |at: Vec3| typical_throw_time(m::hypot(bag.x - at.x, bag.y - at.y), self.cut_seen(None, at, b));
+        let throw_from = |at: Vec3| {
+            typical_throw_time(
+                m::hypot(bag.x - at.x, bag.y - at.y),
+                self.cut_seen(None, at, b),
+            )
+        };
         // A throw he has not yet had time to see (`RUNNER_CONTACT_REACT_S`) is, for him, still
         // in the hand of the man who made it.
         let unseen = matches!(self.ball, Ball::Thrown { .. })
@@ -12615,16 +12621,17 @@ impl<'a> Sim<'a> {
             Ball::Held { by } => Some(&self.f[by]),
             _ => unseen,
         };
-        let (soonest, ball) = if let Some(fd) = holder {
+        let (ball, too_late) = if let Some(fd) = holder {
             let got = self.out.secured.last().map_or(self.t, |&(t, _)| t);
             let throw = throw_from(fd.pos);
-            (self.t + throw, (got + TYPICAL_TRANSFER).max(self.t) + throw)
+            let ball = (got + TYPICAL_TRANSFER).max(self.t) + throw;
+            (ball, self.t + throw >= mine)
         } else {
             self.r[k].decisions += 1;
             let ball = self.ball_time_to(k, b, 2 * self.r[k].decisions + 1, mine);
-            (ball, ball)
+            (ball, false)
         };
-        let dives = ball - mine < DIVE_CLOSE_S && (holder.is_none() || soonest < mine);
+        let dives = !too_late && ball - mine < DIVE_CLOSE_S;
         if runner_trace::enabled() {
             let r = &self.r[k];
             runner_trace::push_retouch(runner_trace::RetouchLook {
@@ -30370,7 +30377,8 @@ mod tests {
         held_at(&mut sim, 5, at);
         sim.out.secured.push((2.0, sim.f[5].id));
         let r = &mut sim.r[1];
-        (r.s, r.v, r.direction, r.goal, r.hold_s, r.retouch, r.retouch_watch) = (2.0 * BASE_L + 4.0, 0.0, 1.0, 2, None, true, true);
+        (r.s, r.v, r.direction) = (2.0 * BASE_L + 4.0, 0.0, 1.0);
+        (r.goal, r.hold_s, r.retouch, r.retouch_watch) = (2, None, true, true);
         let mine = run_time_to_stop(4.0, 0.0, sim.r[1].vmax, sim.r[1].tau, BRAKE);
         assert!(mine > 1.4, "his way back from rest: {mine:.2} s");
         // He runs hard, and settles it at the last moment he could still brake.
