@@ -908,9 +908,15 @@ fn season(h: &History, y: u16) -> Page {
                 comma(*ra as i32),
             ]);
     }
+    // Before the divisions, a league is one group.
+    let split = groups.keys().any(|g| g.1 > 0);
     for ((league, div), rows) in groups {
-        let parts = ["", " East", " Central", " West"];
-        let part = parts.get(div as usize).copied().unwrap_or("");
+        let part = match div {
+            _ if !split => "",
+            0 => " East",
+            1 => " Central",
+            _ => " West",
+        };
         b.push(head(format!("{}{part}", LEAGUES[league as usize % 2])));
         b.push(table(1, ["Club", "W", "L", "Pct", "R", "RA"], rows));
     }

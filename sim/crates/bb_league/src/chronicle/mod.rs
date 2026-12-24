@@ -380,6 +380,7 @@ impl History {
             && self.seasons.len() == (LAST_YEAR - FIRST_YEAR + 1) as usize
             && self.seasons.iter().zip(FIRST_YEAR..).all(|(s, y)| {
                 s.y == y
+                    && !s.table.is_empty()
                     && s.table.iter().all(|r| club(&r.0))
                     && s.series.iter().all(|x| club(&x.winner) && club(&x.loser))
                     && s.champion.iter().all(club)

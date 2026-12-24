@@ -92,7 +92,8 @@ fn a_damaged_or_newer_file_is_refused() {
         changed(&|h| h.version = VERSION + 1),
         Err(HistoryError::Newer(VERSION + 1))
     );
-    let wrong: [&dyn Fn(&mut History); 9] = [
+    let wrong: [&dyn Fn(&mut History); 10] = [
+        &|h| h.seasons[0].table.clear(),
         &|h| h.events[last].who.push(nobody),
         &|h| h.events[last].clubs.push(CLUBS as u8),
         &|h| h.events[0].why = Some(last as EventId),
@@ -176,6 +177,37 @@ fn the_books_balance() {
             }
         }
     }
+}
+
+#[test]
+fn a_season_names_each_division_as_the_league_does() {
+    let h = History::generate(4);
+    let teams = crate::teams::default_teams();
+    let mut parts = std::collections::BTreeSet::new();
+    for s in &h.seasons {
+        let page = h.page(&format!("y{}", s.y)).unwrap();
+        let divisions: std::collections::BTreeSet<u8> = s.table.iter().map(|r| r.5).collect();
+        let mut place = "";
+        for b in &page.blocks {
+            match b {
+                Block::Head { text } => place = text,
+                Block::Table { head, rows, .. } if head.first().is_some_and(|x| x == "Club") => {
+                    let part = ["East", "Central", "West"]
+                        .iter()
+                        .position(|p| place.ends_with(p));
+                    assert_eq!(part.is_some(), divisions.len() > 1, "{}: {place}", s.y);
+                    parts.extend(part);
+                    for row in rows.iter().filter(|_| divisions.len() == 3) {
+                        let key = links(&row[0]).next().unwrap();
+                        let team = &teams[key[1..].parse::<usize>().unwrap()];
+                        assert_eq!(part, Some(team.division as usize), "{}: {key}", s.y);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(parts.len(), 3);
 }
 
 #[test]
