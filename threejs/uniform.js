@@ -479,12 +479,14 @@ export function uniform(parent, style, kit, catcher, mirror) {
     if (style.number != null) number(add, style.number, mirror, kit, shirt)
     if (!catcher) return
     for (const s of [-1, 1]) {
-      seam((kit.gear ?? kit.dark), 0.032, [
-        [0.125, s * 0.103, 0.27],
-        [0.09, s * 0.141, 0.513],
-        [0, s * 0.148, 0.561],
-        [-0.153, s * 0.125, 0.424],
-      ])
+      seam((kit.gear ?? kit.dark), 0.02, [
+        [0.137, s * 0.103, 0.27],
+        [0.121, s * 0.124, 0.43],
+        [0.082, s * 0.137, 0.51],
+        [0, s * 0.142, 0.549],
+        [-0.082, s * 0.136, 0.503],
+        [-0.15, s * 0.12, 0.424],
+      ], false, 8)
       // A flexible flap over the sleeve follows the shoulder slope.
       oval((kit.gear ?? kit.dark), -0.077, s * 0.193, 0.485, 0.061, 0.093, 0.069, 0, -s * 0.38)
     }

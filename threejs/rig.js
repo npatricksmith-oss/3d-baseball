@@ -28,7 +28,31 @@ function align(mesh, from, to, angle, length, width = 1) {
   mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
 }
 
-function legModel(rig, style, kit, side, catcher) {
+// The guard on a hitter's leg nearest the pitcher, from below the knee to the
+// top of the shoe, with two straps round the calf. He is on the bases without it.
+function shinGuard(rig, style, kit) {
+  const mesh = part(rig, ({ loft, oval }) => {
+    const size = Math.max(1, style.body.calf / 0.91)
+    const plate = (grow, rows) => rows.map(([z, r]) => [z, (r + grow) * size, (r + grow) * 0.96 * size, -0.001])
+    // Only the front half shows. The rest turns in behind the plate.
+    const front = (from) => (v, a) => {
+      if (Math.cos(a) <= from) return
+      v.x = 0.02
+      v.y *= 0.8
+    }
+    const shape = [[0.058, 0.05], [0.066, 0.058], [0.1, 0.061], [0.16, 0.07], [0.23, 0.079], [0.29, 0.08], [0.322, 0.077], [0.33, 0.068]]
+    loft(kit.gear ?? kit.dark, plate(0.004, shape), 28, front(-0.1))
+    loft(kit.trim, plate(0.009, [[0.1, 0.057], [0.106, 0.061], [0.16, 0.07], [0.23, 0.079], [0.284, 0.08], [0.29, 0.074]]), 28, front(-0.72))
+    for (const [z, r] of [[0.13, 0.067], [0.262, 0.081]])
+      loft('#20242b', plate(0.0045, [[z, r], [z + 0.022, r + 0.001]]), 24)
+    // A flap over the ankle bone.
+    oval(kit.gear ?? kit.dark, -0.034, 0, 0.052, 0.024, 0.043, 0.03)
+  }, true)
+  mesh.name = 'shin-guard'
+  return mesh
+}
+
+function legModel(rig, style, kit, side, catcher, hitter) {
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
   const gear = kit.gear ?? kit.dark
   const shin = part(rig, ({ loft, oval }) => {
@@ -70,9 +94,10 @@ function legModel(rig, style, kit, side, catcher) {
         ])
     }
   })
+  const guard = side === 1 && hitter ? shinGuard(rig, style, kit) : null
   const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
-  return ({ hip, knee, ankle, toe, heel, bank }, waist) => {
+  return ({ hip, knee, ankle, toe, heel, bank }, waist, batting) => {
     align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
     align(shin, ankle, knee, toe, 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
@@ -88,6 +113,12 @@ function legModel(rig, style, kit, side, catcher) {
     belt.position.applyQuaternion(waist.quaternion).add(waist.position)
     belt.quaternion.copy(waist.quaternion)
     belt.scale.copy(waist.scale)
+    if (guard) {
+      guard.visible = !!batting
+      guard.position.copy(shin.position)
+      guard.quaternion.copy(shin.quaternion)
+      guard.scale.copy(shin.scale)
+    }
     shoe.position.copy(ankle)
     shoe.rotation.set(bank, -heel, -toe, 'ZYX')
   }
@@ -215,7 +246,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     ? null
     : far
       ? fieldMitt(rig, style.team)
-      : mitt(rig, catcher, style.team)
+      : mitt(rig, actor.id & 127, style.team)
   const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
@@ -276,7 +307,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
 function equipment(rig, style, kit, hitter, catcher, mirror) {
   const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
   const head = headgear(rig, style, kit, hitter, catcher, mirror)
-  const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
+  const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hipTilt, hipPitch, t) => {
@@ -307,7 +338,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror) {
       folds[0] = Math.max(0, Math.min(1, compression - bias))
       folds[1] = Math.max(0, Math.min(1, compression + bias))
     }
-    legs.forEach((move, i) => move(p.legs[i], waist))
+    legs.forEach((move, i) => move(p.legs[i], waist, p.batting))
     caps.forEach((cap, i) => {
       const panel = shoulders[i]
       panel.quaternion.copy(body.quaternion)
