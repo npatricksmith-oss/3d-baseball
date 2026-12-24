@@ -82,6 +82,7 @@
       <div class="stats-bar">
         <nav id="stats-tabs" aria-label="Statistics screens"></nav>
         <button type="button" id="stats-highlights" hidden>Watch the highlights</button>
+        <button type="button" id="stats-hub" hidden>Back to Hub</button>
         <button type="button" id="stats-close" autofocus>Back to game</button>
       </div>
       <div id="stats-body"></div>
@@ -209,6 +210,11 @@
         <button data-move="previous" aria-label="Previous play">‹ Play</button>
         <button data-move="next" aria-label="Next play">Play ›</button>
         <button data-move="nextBatter" aria-label="Next batter">Batter »</button>
+        <select id="show" aria-label="What to show" title="Which pitches to show as the game goes on. The others are still in the list of plays">
+          <option value="every">Every pitch</option>
+          <option value="big">Balls in play and big moments</option>
+        </select>
+        <select id="skip" aria-label="Skip ahead"></select>
       </div>
       <div id="game-info" class="row" hidden>
         <span class="bug-matchup"></span>

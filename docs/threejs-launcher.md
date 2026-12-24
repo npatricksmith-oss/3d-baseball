@@ -82,7 +82,7 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
    pitch list and batter jumps just as in a whole exhibition.
 5. Click **Stats** (or press **B**) at any time for the box score so far and each club's
    [season statistics](../threejs/README.md) before this game. **Back to game** goes on from there.
-6. Click **Back to Hub** at any time. Check the final, **Box score** and
+6. Click **Back to Hub** at any time, or in the box score after the last out. Check the final, **Box score** and
    **Standings**. **Replay in 3D** watches the same game from the beginning.
    **Back to game** returns to the paused exhibition and its camera.
 
@@ -351,11 +351,33 @@ count, is not saved, and never changes the league.
 - **Computer manages:** press **This inning** or **To the end** to let the computer manage your
   club. The game does not stop during that time. Open the menu and press **Take over** to manage
   again. After **This inning**, the game always stops and gives the club back to you.
-- You can go back to an earlier pitch at any time. The game waits at the newest one.
+- **What to show** (the first list under the picture): **Every pitch**, or **Balls in play and big
+  moments**. See [below](#watch-less-or-skip-ahead). You still manage your club: the automatic stops
+  come as usual, also after a pitch that is not shown.
+- **Skip to…** plays on without the picture, to the next half-inning, an inning or the end of the
+  game. The computer manages your club in that time. Then the game stops and the club is yours again,
+  unless you gave it to the computer **To the end**. A skip to the end shows you the last play.
+  A whole game takes about 20 seconds. Press **Stop here** to stop sooner.
+- You can go back to an earlier pitch at any time, also to one that you skipped. The game waits at the newest one.
 - If the connection to the game drops for a moment, no pitch is lost or played twice. Close the
   message and press **Play**. If the answer to an order was lost, the menu says so and shows the
   game as it is now.
-- **Back to Hub** ends the game. A page reload ends it too.
+- When the game is over, press **Back to Hub** in the box score. The same button at the top of the
+  viewer ends the game at any time. A page reload ends it too.
+
+### Watch less, or skip ahead
+
+The two lists under the picture work for every whole game: an exhibition, a league game or a practice game.
+
+- **Balls in play and big moments** leaves out the other balls, strikes and fouls. It shows about 80
+  of the 280 plays of a game: each ball in play, hit batter, run, steal and last out of a half-inning,
+  and each pitch of a plate appearance that can turn the game. Such a plate appearance can move the
+  chance to win at least twice as much as an average one. FanGraphs also calls that
+  ["high leverage"](https://library.fangraphs.com/misc/li/). About one plate appearance in ten is so big.
+- **Skip to…** goes to the next half-inning, an inning or the end. A half-inning that may not be
+  played says "if needed", so that the list does not tell you how the game goes. If the game ends
+  first, you see the last play.
+- The pitches in between stay in the list of plays. **‹ Play** and **Play ›** still go through all of them.
 
 ## Saving and reopening
 
