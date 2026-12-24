@@ -338,7 +338,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-24 (runners can misjudge an outfielder's range, #122, PR #744)
 
-A runner misjudges how far the outfielders can run by one share for the whole play, expects a dive on any ball low enough for one, and looks again every 0.25 s instead of 0.5 s ([note](calibration/2026-12-24-fly-misjudged.md)). Main `9b2d0049` against `56f0cf2f`, both with PR #728 (`9cc3f87a`) merged in, 300 games per set. No rules warnings.
+A runner misjudges how far the outfielders can run by one share for the whole play, expects a dive on any ball low enough for one, and looks again every 0.25 s instead of 0.5 s ([note](calibration/2026-12-24-fly-misjudged.md)). Main `9b2d004c` against `56f0cf24`, both with PR #728 (`9cc3f87a`) merged in, 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
