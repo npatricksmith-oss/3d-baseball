@@ -115,14 +115,23 @@ export function geometry(draw, woven = false) {
       color,
     )
   }
-  function seam(color, radius, points, closed = false) {
+  function seam(color, radius, points, closed = false, sides = 4) {
     const curve = new T.CatmullRomCurve3(
       points.map((v) => new T.Vector3(...v)),
       closed,
     )
-    add(new T.TubeGeometry(curve, points.length * 2, radius, 4, closed), color)
+    add(new T.TubeGeometry(curve, points.length * 2, radius, sides, closed), color)
   }
-  draw({ add, loft, oval, bar, seam })
+  // A stuffed leather pad across the YZ plane, `thick` metres to each side.
+  // `cup` gives how far each point of it curves toward -X.
+  function pad(color, [y, z], [thick, across, up], cup, tilt = 0) {
+    const g = new T.SphereGeometry(1, 24, 14).rotateY(Math.PI / 2).scale(thick, across, up).rotateX(tilt).translate(0, y, z)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) - cup(p.getY(i), p.getZ(i)))
+    g.computeVertexNormals()
+    add(g, color)
+  }
+  draw({ add, loft, oval, bar, seam, pad })
   return mergeGeometries(pieces)
 }
 

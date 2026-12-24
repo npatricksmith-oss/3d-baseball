@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   Color,
   DoubleSide,
   Float32BufferAttribute,
@@ -7,6 +8,7 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
   TextureLoader,
+  Vector3,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { ease } from './axes.js'
@@ -82,6 +84,45 @@ function sleeveLight(geometry) {
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
 }
 
+// A batting glove is white leather in the palm and on the fingers, with the
+// club's colour across the back of the hand and a strap at the wrist. The two
+// colours follow the shape of the hand at rest. Everyone in the same colour
+// shares one mesh.
+const gloves = new WeakMap()
+function battingGlove(mesh, color) {
+  const { geometry, skeleton, name } = mesh
+  if (!gloves.has(geometry)) gloves.set(geometry, new Map())
+  const made = gloves.get(geometry)
+  if (made.has(color)) return made.get(color)
+  const side = name.startsWith('Hand_l') ? '_l' : '_r'
+  const rest = (joint) => {
+    const i = skeleton.bones.findIndex((bone) => bone.name === joint + side)
+    return new Vector3().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
+  }
+  const wrist = rest('hand')
+  const along = rest('middle_01').sub(wrist)
+  const length = along.length()
+  along.normalize()
+  const outward = along.clone().cross(rest('index_01').sub(rest('pinky_01'))).normalize()
+    .multiplyScalar(side === '_l' ? -1 : 1)
+  const { position, normal } = geometry.attributes
+  const colors = new Float32Array(position.count * 3)
+  const v = new Vector3()
+  const leather = new Color('#f2eee2')
+  const dyed = new Color(color)
+  const shade = new Color()
+  for (let i = 0; i < position.count; i++) {
+    const u = v.fromBufferAttribute(position, i).sub(wrist).dot(along) / length
+    const back = v.fromBufferAttribute(normal, i).dot(outward)
+    const panel = ease(back, 0.2, 0.36) * ease(u, 0.2, 0.25) * (1 - ease(u, 0.93, 0.98))
+    shade.copy(leather).lerp(dyed, panel).toArray(colors, 3 * i)
+  }
+  const glove = new BufferGeometry().copy(geometry)
+  glove.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  made.set(color, glove)
+  return glove
+}
+
 export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // All primitives bind to a single named hierarchy. Clone that hierarchy
   // once per actor, then keep only the meshes for this camera distance.
@@ -128,7 +169,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const plain = surface(tint)
   const undershirt = surface(undershirtColor(kit, style.pitcher), null, { vertexColors: true })
   const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
-  const batting = surface('#f2eee2')
+  const batting = surface('#ffffff', null, { vertexColors: true })
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
   const materials = {
     Face: surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }),
@@ -149,6 +190,10 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     materials['Hand_' + side] = hitter ? batting : skin
     materials['Hand_' + side + 'Low'] = hitter ? batting : plain
   }
+  if (hitter)
+    for (const side of ['l', 'r'])
+      for (const name of ['Hand_' + side, 'Hand_' + side + 'Low'])
+        pieces[name].geometry = battingGlove(pieces[name], kit.gear ?? kit.primary)
   for (const part of Object.values(pieces)) {
     part.material = materials[part.name]
     part.castShadow = !['Hair', 'Eyes', 'Brows'].includes(part.name)
