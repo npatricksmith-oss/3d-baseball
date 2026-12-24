@@ -506,6 +506,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const share =
       free <= most ? 1 : free === held ? 0 : MathUtils.clamp((most - held) / (free - held), 0, 1)
     neck.addScaledVector(going, share)
+    // A hitter who holds up while he leans out keeps his back its own length:
+    // his hips give the last of it. Standing, it is 0.52 of his height.
+    const spine = neck.clone().sub(pelvis)
+    if (spine.length() > 0.585 * stature) pelvis.copy(neck).sub(spine.setLength(0.585 * stature))
   } else if (last && now < dropAt + handover) {
     // Carry the finish with the advancing runner. The old handle
     // position is already behind him by the time both arms are free.
@@ -691,8 +695,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   if (bat && !planning)
     battingArms(play.bat, mirror, timing, t, arms, stature, (at) =>
-      pose(play, actor, at, timing, base, null, null, null, true),
-    )
+      pose(play, actor, at, timing, base, null, null, null, true), hbp?.batYaw)
   partKnees(...legs)
   // Once he runs his eyes have their own plan. It is made on the field, and
   // this pose may be its mirror image.
@@ -709,6 +712,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     stride: run.stride * exit,
     hipPitch: run.hipPitch * exit,
     chest: torsoTurn,
+    batYaw: hbp?.batYaw,
     legs,
     arms,
     head:

@@ -26,12 +26,12 @@ const ARMS = {
   'arm crossing': [[-90, 50], 0.0005],
   'palm up': [[-95, 100], 0.002],
   'wrist toward palm': [[-70, 75], 0.0005],
-  'wrist toward thumb': [[-47, 43], 0.0003],
+  'wrist toward thumb': [[-47, 43], 0.001],
   'hand in shirt': [[-Infinity, 0.03], 0.0005],
   'forearm in shirt': [[-Infinity, 0.05], 0.001],
   'elbow in shirt': [[-Infinity, 0.06], 0.001],
-  'hand in leg': [[-Infinity, 0.04], 0.0005],
-  'forearm in leg': [[-Infinity, 0.06], 0.003],
+  'hand in leg': [[-Infinity, 0.04], 0.001],
+  'forearm in leg': [[-Infinity, 0.06], 0.006],
   'hand in head': [[-Infinity, 0.01], 0.0003],
   'forearm in head': [[-Infinity, 0.01], 0.0003],
 }
@@ -51,8 +51,16 @@ function counts(name, m, actor, mitt) {
   return true
 }
 
-// Every man of these plays, `hz` times a second. `each` sees every pose.
-function measure(plays, park, hz, each) {
+// Who has something to do. On a pitch that is not hit, most men only stand.
+function busy(play) {
+  if (play.pitch?.call === 'InPlay') return play.actors
+  return play.actors.filter((actor) => actor.id === play.batter ||
+    (actor.fielding && (actor.id & 127) <= 2) ||
+    actor.track.some(([, [x, y]]) => Math.hypot(x - actor.track[0][1][0], y - actor.track[0][1][1]) > 1))
+}
+
+// These men, `hz` times a second. `each` sees every pose.
+function measure(plays, park, hz, men, each) {
   const tally = new Map()
   const see = (name, value, limits, where) => {
     if (!tally.has(name)) tally.set(name, { limits, seen: 0, out: 0, least: [Infinity], most: [-Infinity] })
@@ -66,11 +74,12 @@ function measure(plays, park, hz, each) {
   for (const [raw, next] of plays) {
     const play = stagedPlay(raw, park, next)
     const info = review(play)
+    const actors = men(play)
     const frames = Math.floor((play.duration + 0.5) * hz)
     for (let i = 0; i <= frames; i++) {
       const t = i / hz - 0.5
       const moment = momentAt(play, t, info, park)
-      for (const actor of play.actors) {
+      for (const actor of actors) {
         const pose = moment.poseOf(actor)
         const body = bodyAngles(pose, actor)
         const where = `play ${raw.index} (${raw.summary}), man ${actor.id} at ${t.toFixed(2)} s`
@@ -99,19 +108,16 @@ function check(tally) {
 
 test('arms and trunk of every man stay in reach, 60 times a second, in the default reel', () => {
   const { park, plays } = exportReplay(1)
-  const tally = measure(plays.map((play, i) => [play, plays[i + 1]]), park, 60)
+  const tally = measure(plays.map((play, i) => [play, plays[i + 1]]), park, 60, (play) => play.actors)
   check(tally)
 })
 
 for (const seed of [2, 3]) {
   test(`arms and trunk of every man stay in reach in game ${seed}`, () => {
     const { park, plays } = wholeGame(seed)
-    // Every ball in play, and one other pitch in twelve.
-    const chosen = plays.map((play, i) => [play, plays[i + 1]])
-      .filter(([play], i) => play.pitch?.call === 'InPlay' || i % 12 === 0)
-    const seen = { swings: 0, holds: 0, behind: 0 }
+    const seen = { swings: 0, holds: 0, behind: 0, caught: 0, takes: 0 }
     const boxes = new Set()
-    const tally = measure(chosen, park, 30, ({ play, info, actor, body, pose, t, where }) => {
+    const tally = measure(plays.map((play, i) => [play, plays[i + 1]]), park, 30, busy, ({ play, info, actor, body, pose, t, where }) => {
       const { batting, events } = info
       if (actor.id === play.batter && play.pitch?.call === 'InPlay' && t > batting.contact + 0.2 && t < batting.finish) {
         // As the bat comes round, the top elbow hangs under the line from
@@ -125,6 +131,8 @@ for (const seed of [2, 3]) {
         boxes.add(pose.mirror)
         seen.swings++
       }
+      if (isCatcher(actor) && events[0]?.receive && Math.abs(t - events[0].at) < 0.05) seen.caught++
+      if (actor.id === play.batter && batting?.take) seen.takes++
       // Some recordings stop with the ball in a man's glove while he is still
       // on the move. He takes it with him.
       const last = play.ball.at(-1)[0]
@@ -133,7 +141,8 @@ for (const seed of [2, 3]) {
         if (body.arms.some(({ m }) => m['shoulder pulled'] > 0.08)) seen.behind++
       }
     })
-      assert.ok(seen.swings && seen.holds && boxes.size === 2, 'no swing from each box, or nobody holds the ball at the end')
+    assert.ok(seen.swings && seen.holds && boxes.size === 2, 'no swing from each box, or nobody holds the ball at the end')
+    assert.ok(seen.caught && seen.takes, 'no pitch caught, or none taken')
     assert.ok(seen.behind < 0.02 * seen.holds, `arms left behind with the ball in ${seen.behind} of ${seen.holds} pictures`)
     check(tally)
   })

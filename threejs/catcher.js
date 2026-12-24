@@ -230,15 +230,30 @@ function palmFrame(palm, fingers) {
   return new Matrix4().makeBasis(x, f.clone().cross(x), f)
 }
 
-// One smooth turn from `a` to `c` by way of `b`. A straight blend would be
-// half a turn, which can go round either way from one frame to the next.
-function turnOver(a, b, c, u) {
-  const [p, q, r] = [a, b, c].map((m) => new Quaternion().setFromRotationMatrix(m))
-  const sum = [p, q, r].map((k, i) => {
-    const w = [(1 - u) ** 2, 2 * u * (1 - u), u * u][i] * (k.dot(q) < 0 ? -1 : 1)
-    return [k.x * w, k.y * w, k.z * w, k.w * w]
-  }).reduce((m, k) => m.map((v, i) => v + k[i]))
-  return new Matrix4().makeRotationFromQuaternion(new Quaternion(...sum).normalize())
+// The mitt on a straight wrist, rolled about the forearm from thumb up:
+// a quarter turn is palm up, less a quarter is palm down.
+function rolled(forearm, throwing, roll) {
+  const thumb = new V(0, 0, 1).addScaledVector(forearm, -forearm.z).normalize()
+  const palm = forearm.clone().cross(thumb).multiplyScalar(throwing * Math.cos(roll)).addScaledVector(thumb, Math.sin(roll))
+  return palmFrame(palm, forearm)
+}
+
+// Turn the mitt over from `a` to `b` as a forearm does it, and bend the wrist
+// from the one to the other on the way. A blend of the two could go round
+// either way, and through a wrist that is bent double. While the forearm is on
+// the move it must not steer an end of the turn that is behind him: `left` and
+// `leaving` put a plain hand there in place of `a` and of `b`.
+function rollOver(a, b, forearm, throwing, u, left, leaving) {
+  const zero = rolled(forearm, throwing, 0).transpose()
+  const [from, to] = [[a, -0.75 * Math.PI, -Math.PI, left], [b, Math.PI / 2, Math.PI / 2, leaving]].map(([frame, near, plain, w]) => {
+    const palm = new V(-1, 0, 0).transformDirection(frame).transformDirection(zero)
+    // The palm at no roll is -x here, and the thumb is along y, up or down by his hand.
+    const roll = turn(near, Math.atan2(throwing * palm.y, -palm.x), 1)
+    const wrist = new Quaternion().setFromRotationMatrix(rolled(forearm, throwing, roll).transpose().multiply(frame))
+    return { roll: lerp(roll, plain, w), wrist: wrist.slerp(new Quaternion(), w) }
+  })
+  return rolled(forearm, throwing, lerp(from.roll, to.roll, u))
+    .multiply(new Matrix4().makeRotationFromQuaternion(from.wrist.slerp(to.wrist, u)))
 }
 
 // A wrist bends back a long way but only a little to either side. Swing the
@@ -512,8 +527,8 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
       if (glove) pole.z = lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1))
-      // Palm up, the elbow comes in behind the mitt.
-      if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over)
+      // Palm up, the elbow comes in behind the mitt, by way of below it.
+      if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over).z -= 0.5 * Math.sin(Math.PI * over)
       if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)
       const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build, !glove && !behind)
       return joint(shoulder, hand, clear, 0.343 * stature)
@@ -538,21 +553,19 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const tip = 0.05 + 0.16 * (read.lift ?? 0) * (work - 0.5 * sees) - 0.1 * (read.top ?? 0) * work
   const forearm = mine[gloveIndex].hand.clone().sub(mine[gloveIndex].elbow).normalize()
   let frame = mittFrame(heading, out, withinWrist(fingers, forearm, heading, out), yaw, tip)
-  // Once the mitt starts to turn over, the falling forearm no longer steers it.
-  if (over) frame = blend(frame, mittFrame(heading, out, fingers, yaw, tip), ease(over, 0, 0.15))
   if (blocks) frame = blend(frame, mittFrame(heading, out, -Math.PI * 0.97, 0, -0.12), blocks)
   if (gather) frame = blend(frame, mittFrame(heading, out, -0.75, throwing * 0.75, 0.42), gather)
   if (over) {
-    // The hand rolls over like a handshake: thumb up with the fingers toward
-    // the pitcher, then palm up with the fingers down along the forearm. The
-    // lower the ball, the flatter the palm. A ball on his glove side is met
-    // with the fingers out and the thumb on top.
+    // The hand rolls over about his forearm: palm to the pitcher, then thumb
+    // up as in a handshake, then palm up with the fingers down along the
+    // forearm. The lower the ball, the flatter the palm. A ball on his glove
+    // side is met with the fingers out and the thumb on top.
     const tilt = lerp(1, 0.5, ease(read.point.z, 0.13, 0.33))
     const palm = front.clone().multiplyScalar(Math.cos(tilt)).setZ(Math.sin(tilt))
     const aside = 0.8 * ease(out * wide, 0.05, 0.4)
     const down = across(heading).multiplyScalar(out * aside).setZ(-0.6).addScaledVector(forearm, 1)
-    const shake = palmFrame(across(heading).multiplyScalar(throwing), front.clone().setZ(-0.2))
-    frame = turnOver(frame, shake, palmFrame(palm, down), over)
+    frame = rollOver(frame, palmFrame(palm, down), forearm, throwing, over,
+      ease(over, 0, 0.3) * (1 - ease(gather, 0, 0.1)), ease(gather, 0, 0.5))
   }
 
   // Eyes on the ball with a level, quiet head.

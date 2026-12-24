@@ -34,6 +34,14 @@ function handleReference(track, mirror, grip, t) {
   return radial.clone().applyQuaternion(new Quaternion().setFromUnitVectors(shaft, grip))
 }
 
+// The same direction when he turns away from a pitch and takes the bat with
+// him: `yaw` is how far he has turned from the recorded path.
+function turnedReference(track, mirror, grip, t, yaw = 0) {
+  if (!yaw) return handleReference(track, mirror, grip, t)
+  const before = grip.clone().applyAxisAngle(up, yaw)
+  return handleReference(track, mirror, before, t).applyAxisAngle(up, -yaw)
+}
+
 // Seconds from contact. For each arm, angle around the handle,
 // forearm roll, wrist flex and deviation, then elbow bend (degrees).
 const cues = [
@@ -343,12 +351,12 @@ function plan(keys, i, stature) {
 // The idle waggle needs only 15 samples/s. The transition through
 // impact uses 60. Evaluate the original bat at the exact display time.
 const plans = new WeakMap()
-export function battingArms(track, mirror, timing, t, arms, stature, pose) {
+export function battingArms(track, mirror, timing, t, arms, stature, pose, batYaw = 0) {
   if (!plans.has(track)) {
     const keys = []
     function sample(t) {
       const s = pose(t)
-      const radial = handleReference(track, mirror, s.arms[0].grip, t)
+      const radial = turnedReference(track, mirror, s.arms[0].grip, t, s.batYaw)
       for (const arm of s.arms) {
         arm.radial = radial
         arm.dt = t - timing.contact
@@ -366,7 +374,7 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose) {
     )
   }
   const angles = curve(t, plans.get(track))
-  const radial = handleReference(track, mirror, arms[0].grip, t)
+  const radial = turnedReference(track, mirror, arms[0].grip, t, batYaw)
   for (const [i, arm] of arms.entries()) {
     arm.radial = radial
     arm.cue = angles.slice(6 * i, 6 * (i + 1))

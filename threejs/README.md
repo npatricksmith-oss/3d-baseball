@@ -1207,8 +1207,9 @@ A new `*.test.js` file is included without a change to the workflow.
   the arm at the tag and clear of it in each of the 12 ms before.
 - `upper-body.test.js` does the same for shoulders, elbows, wrists, hands and
   trunk (#228). It measures every man 60 times a second in the default reel,
-  and 30 times a second in games 2 and 3 for each ball in play and one other
-  pitch in twelve. It looks for arms and backs that stretch, joints bent
+  and 30 times a second in games 2 and 3. On a pitch that is not hit it
+  measures only the batter, the pitcher, the catcher and the men who move. It
+  looks for arms and backs that stretch, joints bent
   farther than a man can, and hands or arms inside the shirt, a leg or the
   head. Each measure has a normal range, a small share of the time that may be
   outside it, and a range that nothing may leave. It also checks that the top
