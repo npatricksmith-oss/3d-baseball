@@ -21,11 +21,15 @@ export function managerMoment(play, seen) {
 }
 
 // One live game. `ask` posts an action to the launcher. Every order names the
-// number of plays seen, so a repeated one can never land on another pitch.
+// number of plays seen, so a repeated one can never land on another pitch. An answer can get
+// lost on the way back (a call to a game on another laptop, say). `ask` then fails without a
+// `status`, and the simulator may have done what it was asked or not.
 export function liveGame(ask, token, before, first) {
   // states[i] is what the manager knows before play i, so the last one is about a play to come.
   const states = [before, first]
   const latest = () => states.at(-1)
+  // The answer to the last call for a pitch was lost, so that pitch may be waiting there, unseen.
+  let pitchLost = false
   let ended = false
   // The stops he has had already, by key.
   const seen = new Set()
@@ -47,6 +51,9 @@ export function liveGame(ask, token, before, first) {
     early: false,
     // An order took that pitch back. The next one replaces it.
     takenBack: false,
+    // The answer to an order was lost, so nobody here knows whether it counts. Until `settle` has
+    // asked, the newest pitch may have been taken back.
+    unsure: false,
     get over() {
       return latest().over
     },
@@ -65,8 +72,25 @@ export function liveGame(ask, token, before, first) {
     },
     // What he knew before play i began, so that nothing gives the play away.
     before: (i) => states[Math.min(i, states.length - 1)],
+    // See what the simulator made of an order whose answer was lost.
+    async settle() {
+      if (!game.unsure) return
+      const { state } = await send('look', { at: latest().at })
+      if (state.at === latest().at - 1) {
+        states.pop()
+        game.takenBack = true
+      }
+      // One pitch ahead is a pitch whose answer was lost. `next` still gets it.
+      if (state.at === latest().at) states[states.length - 1] = state
+      game.unsure = false
+    },
     async next() {
-      const { play, state } = await send('next', { at: latest().at })
+      await game.settle()
+      const { play, state } = await send('next', { at: latest().at }).catch((error) => {
+        pitchLost = !error.status
+        throw error
+      })
+      pitchLost = false
       game.takenBack = false
       states.push(state)
       return play
@@ -74,9 +98,21 @@ export function liveGame(ask, token, before, first) {
     // An order: 'pitcher', 'hitter', 'runner', 'fielder', 'switch', 'walk', 'sign', 'tactic', 'throw',
     // 'warm', 'sit', 'visit' or 'auto'. A refused one changes nothing.
     async order(action, fields) {
-      const takeBack = game.early && !game.takenBack
-      const { state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) })
-      if (takeBack) {
+      let state, early
+      try {
+        await game.settle()
+        early = game.early && !game.takenBack
+        const takeBack = early || pitchLost
+        ;({ state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) }))
+      } catch (error) {
+        if (error.status) throw error
+        game.unsure = true
+        await game.settle().catch(() => {})
+        throw new Error(game.unsure ? 'No answer from the game. Try again.'
+          : 'The answer to your order was lost. This menu shows the game as it is now.')
+      }
+      pitchLost = false
+      if (early) {
         states.pop()
         game.takenBack = true
       }

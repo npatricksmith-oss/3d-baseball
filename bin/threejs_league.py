@@ -282,7 +282,7 @@ def execute(root, env, args, jobs):
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
           "walk": ("batter",), "sign": ("sign",), "tactic": ("about", "tell"), "throw": ("base",), "warm": ("player",),
           "sit": ("player",), "visit": (), "fielder": ("player", "position"),
-          "switch": ("player", "position"), "auto": ("until",), "end": ()}
+          "switch": ("player", "position"), "auto": ("until",), "look": (), "end": ()}
 # The orders that carry a word in place of a number.
 WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning", "end"),
          "about": ("pitching", "batting", "infield", "outfield", "running"),
