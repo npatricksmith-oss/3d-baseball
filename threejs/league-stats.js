@@ -257,9 +257,12 @@ export function overviewRows(rows) {
 
 // ---- One player ----
 
+const homeland = (country) => (['United States', 'Dominican Republic'].includes(country) ? 'the ' : '') + country
+
 export function playerFacts(page) {
   const facts = [page.club ? page.club + (page.farm ? ' (farm)' : '') : page.retired ? null : 'Free agent', page.position]
   if (page.bats) facts.push('Bats ' + page.bats, 'Throws ' + page.throws)
+  if (page.country) facts.push('From ' + homeland(page.country))
   if (page.retired) facts.push('Retired after season ' + page.retired)
   if (page.age != null) facts.push((page.retired ? 'Now ' : 'Age ') + page.age)
   return facts.filter(Boolean)

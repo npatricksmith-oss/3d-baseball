@@ -173,6 +173,7 @@ pub fn screen(league: &League, club: TeamId, homes: &BTreeMap<PlayerId, (TeamId,
                 Hand::Left => "L",
                 Hand::Right => "R",
             });
+            row["country"] = json!(league.nationality(&class[&id].player).name());
             row["measured"] = measured(&class[&id]);
             row
         })

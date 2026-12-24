@@ -56,6 +56,13 @@ fn league_body(person: &Person) -> Value {
     body::physique(person, body::Athlete::default())
 }
 
+/// Everyone's figure for the viewer, by player id.
+fn league_figures(league: &League) -> BTreeMap<u32, body::Figure> {
+    body::figures(&league.people, league_body, |p| {
+        league.nationality(&p.player)
+    })
+}
+
 fn order(league: &League, club: TeamId, facing: Hand) -> Vec<Value> {
     let lineup = &league.lineups[club as usize];
     lineup
@@ -830,7 +837,7 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
         park.as_object_mut().unwrap().remove("weather");
     }
     let mut plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
-    body::dress(&mut plays, &body::bodies(&league.people, league_body));
+    body::dress(&mut plays, &league_figures(league));
     // The season totals already hold this game, unless it is a playoff game.
     let log = game.log_through(u32::MAX);
     let played = bb_stats::box_score(&log).map_err(|e| format!("{e:?}"))?;
@@ -1035,8 +1042,8 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
 /// A practice game that waits for its manager. It only read the save, so nothing in it counts.
 struct Practice {
     game: Game,
-    /// Everyone's body for the viewer, by player id.
-    bodies: BTreeMap<u32, Value>,
+    /// How the viewer draws everyone, by player id.
+    figures: BTreeMap<u32, body::Figure>,
     side: usize,
     /// Actions played so far. Each request names the count it saw, so a repeated or late one
     /// never plays a second pitch or lands on the wrong pitch.
@@ -1226,7 +1233,7 @@ impl Practice {
             let mut play = export::inning::next(&mut self.game)
                 .map_err(|e| e.to_string())?
                 .ok_or("The game is over.")?;
-            body::dress(std::slice::from_mut(&mut play), &self.bodies);
+            body::dress(std::slice::from_mut(&mut play), &self.figures);
             self.before = Some(before);
             self.played += 1;
             self.end_auto();
@@ -1329,7 +1336,7 @@ fn practice(
     let batting = season_batting(&league, &game, None);
     let mut live = Practice {
         game,
-        bodies: body::bodies(&league.people, league_body),
+        figures: league_figures(&league),
         side,
         played: 0,
         last: Value::Null,
@@ -1750,6 +1757,8 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         let number = actor["number"].as_u64().unwrap();
         // He is drawn to his own height and weight, and nothing his scouts judge is sent.
         assert_eq!(actor["physique"], league_body(&loaded.people[&player]));
+        let country = loaded.nationality(&loaded.people[&player].player);
+        assert_eq!(actor["country"], country.code());
         assert_eq!(*numbers.entry(player).or_insert(number), number);
     }
     assert!(!numbers.is_empty());
@@ -2491,6 +2500,8 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
             for actor in actors {
                 let id = actor["playerId"].as_u64().unwrap() as u32;
                 assert_eq!(actor["physique"], league_body(&league.people[&id]));
+                let country = league.nationality(&league.people[&id].player);
+                assert_eq!(actor["country"], country.code());
             }
         };
         dressed(&last);
