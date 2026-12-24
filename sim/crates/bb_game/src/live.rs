@@ -199,6 +199,29 @@ fn typical_pickup_s(at: Vec3) -> f64 {
 const RUNNER_READ_SIGMA0: f64 = 2.0;
 /// Time scale for a runner's ball read to sharpen, s [E].
 const RUNNER_READ_TAU_S: f64 = 0.6;
+/// How well a runner tells the distance of a loose ball from that of a fielder near it, as a
+/// share of the distance: `.1` for a ball within `.0` rad of him (seen from the runner).
+/// McCann, Hayhoe & Geisler 2018 (*J. Vision* 18(4):12, outdoor scenes): under 1% for two
+/// points 2° apart, under 4% at 10°.
+const BESIDE_NEAR: (f64, f64) = (2.0 * core::f64::consts::PI / 180.0, 0.01);
+const BESIDE_FAR: (f64, f64) = (10.0 * core::f64::consts::PI / 180.0, 0.04);
+
+/// The share of the distance at `gap` rad between ball and fielder: a straight line through
+/// `BESIDE_NEAR` and `BESIDE_FAR`, no better than the first.
+fn beside_fraction(gap: f64) -> f64 {
+    let ((g0, f0), (g1, f1)) = (BESIDE_NEAR, BESIDE_FAR);
+    f0 + (f1 - f0) * ((gap - g0) / (g1 - g0)).max(0.0)
+}
+
+/// The σ left when two independent reads of one length, σ `a` and `b`, are weighed together.
+fn both_reads(a: f64, b: f64) -> f64 {
+    if b.is_finite() {
+        a * b / m::hypot(a, b)
+    } else {
+        a
+    }
+}
+
 /// Typical contact point used by a runner as the plate cue, m [E].
 const RUNNER_PLATE_PRIOR: Vec3 = Vec3::new(0.0, 0.5, 0.9);
 /// Agents' internal flight step, s.
@@ -2946,6 +2969,12 @@ struct Runner {
     /// `SEEN_MOVING_MPS`), from the previous tick's motion; `None` while he is. What a
     /// runner behind him can see (agent-models §6.4).
     still_since: Option<f64>,
+    /// His signed speed on the last tick, m/s, and since when he has been slowing down without
+    /// a break (losing speed at more than half of `BRAKE`; stopped, until he goes forward
+    /// again): what a runner behind him can see of a stop before it is made (`stopping_past`).
+    /// A man who slowed for the turn at a bag and runs through it at one speed is not stopping.
+    last_fwd: f64,
+    slowing_since: Option<f64>,
     /// The base he turned back from because the runner ahead was seen holding it, while he
     /// is on his way back; he resumes if that base visibly clears.
     turned_back: Option<u8>,
@@ -3837,6 +3866,10 @@ const SEEN_MOVING_MPS: f64 = 0.5;
 /// the base ahead is held, s [E, unsourced: a visual reaction time]. A runner who has just
 /// decided to go is still under `SEEN_MOVING_MPS` for about three ticks.
 const HOLD_READ_S: f64 = 0.2;
+/// How far short of the next base a slowing runner must be seen stopping before the runner
+/// behind takes it that he is not going there, m [E: a stop or a slide at the base itself ends
+/// within a step of it].
+const STOP_SHORT_M: f64 = 2.0;
 /// Height at which a runner takes a throw in the air to come down, m [E]: chest height at the
 /// receiver, where throws are aimed (`THROW_CATCH_Z`). His read of where it is going is the
 /// ballistic projection of its position and velocity to this height (agent-models §6.4).
@@ -6034,6 +6067,23 @@ impl<'a> Sim<'a> {
         ContactLook { range_err, ..self.ball_look_from(self.runner_pos(&self.r[k]), errors).with_seen(seen) }
     }
 
+    /// How well a man at `from` places the ball at `ball` against the fielder nearest it, along
+    /// his line of sight, σ in m (agent-models §6.3, "The ball beside a fielder"): infinite when
+    /// the ball is over the fielders' heads.
+    fn beside_fielder_sigma(&self, ball: Vec3, from: Vec3) -> f64 {
+        if ball.z > CATCH_MAX_Z {
+            return f64::INFINITY;
+        }
+        let flat = |a: Vec3, b: Vec3| m::hypot(a.x - b.x, a.y - b.y);
+        let range = flat(ball, from).max(1.0);
+        let gap = self
+            .f
+            .iter()
+            .map(|f| flat(f.pos, ball))
+            .fold(f64::INFINITY, f64::min);
+        range * beside_fraction(gap / range)
+    }
+
     fn ball_look_from(&self, from: Vec3, errors: [f64; 4]) -> ContactLook {
         let mut look = ContactLook {
             motion: self.ball_at(self.t),
@@ -6048,7 +6098,17 @@ impl<'a> Sim<'a> {
             range_err: 0.0,
         };
         let (los, sp, sv) = look.scales(look.motion);
-        look.motion = noisy_ball_motion(look.motion, los, sp, sv, errors);
+        // A ball that has been down, near a fielder: he sees the two side by side.
+        let beside = if look.contact_since.is_none() {
+            self.beside_fielder_sigma(look.motion.0, from)
+        } else {
+            f64::INFINITY
+        };
+        let (sp, sd) = (
+            both_reads(sp, beside / DEPTH_STRETCH),
+            both_reads(sp * DEPTH_STRETCH, beside),
+        );
+        look.motion = noisy_ball_motion_depth(look.motion, los, sp, sd, sv, errors);
         look.err = errors;
         look
     }
@@ -11054,8 +11114,21 @@ impl<'a> Sim<'a> {
                 && o.start > r.start
                 && ((o.s <= b as f64 * BASE_L + 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9))
                     // Visibly coming back to it from beyond: it is his.
-                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b))
+                    || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b)
+                    || self.stopping_past(o, b))
         })
+    }
+
+    /// Whether runner `o`, off base `b` on his way to the next with the ball down, is seen
+    /// pulling up short of the next: slowing for `HOLD_READ_S`, and at `BRAKE` stopped more than
+    /// `STOP_SHORT_M` before it. Then `b` is his to come back to (agent-models §6.4).
+    fn stopping_past(&self, o: &Runner, b: u8) -> bool {
+        let fwd = (o.direction * o.v).max(0.0);
+        self.no_catch_at.is_some()
+            && o.s > b as f64 * BASE_L + 0.5
+            && o.s + fwd * fwd / (2.0 * BRAKE) < (b + 1) as f64 * BASE_L - STOP_SHORT_M
+            && o.slowing_since
+                .is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
     }
 
     /// How far past base `b` runner `k`, crossing the bag at `t_bag` at `v` m/s forward, takes
@@ -11453,7 +11526,8 @@ impl<'a> Sim<'a> {
     }
 
     /// The trailing runner giving way: a lead runner visibly coming back to the base he is
-    /// heading for, and a base of his own to go back to (the guard `settle_guard` is the
+    /// heading for, or pulling up past it (`stopping_past`), and a base of his own to go back
+    /// to (the guard `settle_guard` is the
     /// last word at the base).
     fn runner_yields(&mut self, k: usize) {
         let r = &self.r[k];
@@ -11465,7 +11539,13 @@ impl<'a> Sim<'a> {
         let Some(g) = (r.goal as f64 * BASE_L > r.s + 1e-6).then_some(r.goal) else { return };
         let (id, start, s) = (r.id, r.start, r.s);
         let coming_back = self.r.iter().any(|o| {
-            o.id != id && !self.runner_sees_out(k, o) && !o.scored && o.start > start && o.direction * o.v < -SEEN_MOVING_MPS && o.s > s && ((o.s / BASE_L).floor() as u8) == g
+            o.id != id
+                && !self.runner_sees_out(k, o)
+                && !o.scored
+                && o.start > start
+                && o.s > s
+                && ((o.s / BASE_L).floor() as u8) == g
+                && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
         });
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
@@ -11514,9 +11594,15 @@ impl<'a> Sim<'a> {
         if behind_own || r.tag_up || r.retouch || r.waiting || r.hold_s.is_some() || r.turned_back.is_some() || r.overrun != OverrunPhase::None || r.set_start.is_some() {
             return false;
         }
-        // In a rundown he must see a throw go before he turns on it (agent-models §6.4, "The
-        // rundown"): `RUNNER_CONTACT_REACT_S` after the release.
-        if r.rundown.is_some() && matches!(self.ball, Ball::Thrown { .. }) && self.out.released.last().is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S) {
+        // He must see a throw go before he turns on it (agent-models §6.4, "The rundown" and
+        // "Looking again"): `RUNNER_CONTACT_REACT_S` after the release.
+        if matches!(self.ball, Ball::Thrown { .. })
+            && self
+                .out
+                .released
+                .last()
+                .is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S)
+        {
             return false;
         }
         let (start, s_now) = (r.start, r.s);
@@ -11783,6 +11869,13 @@ impl<'a> Sim<'a> {
             } else if r.still_since.is_none() {
                 r.still_since = Some(self.t);
             }
+            let fwd = r.direction * r.v;
+            if fwd < r.last_fwd - 0.5 * BRAKE * DT {
+                r.slowing_since.get_or_insert(self.t);
+            } else if fwd > SEEN_MOVING_MPS || fwd > r.last_fwd + 1e-6 {
+                r.slowing_since = None;
+            }
+            r.last_fwd = fwd;
             // The rules judge the catch immediately. A runner reacts to the public
             // call after carrying his old movement through the reaction window.
             let at_start = (self.r[k].s - self.r[k].start as f64 * BASE_L).abs() < 1e-6;
@@ -14232,6 +14325,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             tag_up: false,
             set_start: None,
             still_since: None,
+            last_fwd: 0.0,
+            slowing_since: None,
             turned_back: None,
             moving_since: 0.0,
             last_base: x.base,
@@ -14729,6 +14824,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod beside_fielder_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod fielding_tests;
@@ -24737,6 +24833,10 @@ mod tests {
         let flight = solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, from.norm(), 38.0).unwrap().t_flight;
         let home = run_time_from(14.0, 7.5, sim.r[1].vmax, sim.r[1].tau);
         assert!((flight + sim.f[1].a.tag_apply_s - home).abs() < 0.5, "a close play: ball and tag in {:.2} s, his run {home:.2} s", flight + sim.f[1].a.tag_apply_s);
+        // He looks when he has seen the throw go (#128), a stride farther on.
+        assert!(!sim.runner_relook(1), "the throw is not yet seen");
+        sim.t += RUNNER_CONTACT_REACT_S;
+        sim.r[1].s += 7.5 * RUNNER_CONTACT_REACT_S;
         assert!(sim.runner_relook(1));
         assert_eq!(sim.r[1].goal, 4, "he goes on home");
         assert_eq!(sim.r[1].turns, 0, "no turn");

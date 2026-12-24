@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [the runner sees the ball beside the fielder, and the runner ahead stopping](calibration/2026-12-24-ball-beside-fielder.md) (#128, PR #766).** Runs per team-game 3.88 → 3.92 [3.97 → 3.92], K 19.7% [19.3%], BB 12.0% [11.9%], HR/PA 2.34% [2.40%], reached on BIP 28.6% [28.0%], GB hit .263 [.251] (MLB .242). First to third on a single 30.9% → 28.7% over both sets (MLB 31.7%), put out on it 4.6% → 3.4% (MLB 1.1%). Both versions have PR #761. No rules warnings. See §3.
+
 **2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.88 [3.81 → 3.97], K 19.8% [19.2%], BB 11.8% [11.8%], HR/PA 2.35% [2.47%], reached on BIP 28.6% [28.4%], GB hit .262 [.256] (MLB .242). Double plays 10.0% → 10.8% of opportunities (MLB 9.8%). No rules warnings. See §3.
 
 **2026-12-24, [runners can misjudge an outfielder's range](calibration/2026-12-24-fly-misjudged.md) (#122, PR #744).** Runs per team-game 3.72 → 3.70 [3.75 → 3.81], K 19.6% [19.3%], BB 11.8% [12.0%], HR/PA 2.41% [2.39%], reached on BIP 28.3% [28.5%], GB hit .248 [.248] (MLB .242). Doubled off on balls an outfielder catches 0.38% → 0.48% (MLB 0.53%); flies 0.01% → 0.19% (MLB 0.33%). Both versions have PR #728. No rules warnings. See §3.
@@ -339,6 +341,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (the runner sees the ball beside the fielder, and the runner ahead stopping, #128, PR #766)
+
+A runner places a loose ball by the fielder beside it, acts on a throw 0.25 s after it is let go, and sees the runner ahead pull up past a base ([note](calibration/2026-12-24-ball-beside-fielder.md)). Before: PR #761 (`602b5938`). 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.88 → 3.92 | 3.97 → 3.92 |
+| K% | 19.8 → 19.7 | 19.2 → 19.3 |
+| BB% | 11.8 → 12.0 | 11.8 → 11.9 |
+| HR/PA % | 2.35 → 2.34 | 2.47 → 2.40 |
+| Reached on BIP % | 28.6 → 28.6 | 28.4 → 28.0 |
+| GB hit rate | .262 → .263 | .256 → .251 |
+| GB fielder's choice | .031 → .032 | .036 → .034 |
+| LD hit rate | .625 → .625 | .627 → .624 |
+| FB hit rate | .075 → .077 | .072 → .072 |
+| PU hit rate | .000 → .001 | .004 → .003 |
+| GB with 2+ outs | .056 → .057 | .060 → .063 |
+| PA/team-game | 38.1 → 38.2 | 38.2 → 38.2 |
+| Pitches/game | 282 → 283 | 280 → 281 |
+| SB / CS | 351 / 100 → 362 / 105 | 367 / 74 → 355 / 74 |
+
+Runners, main `ed1c512c` against the same main with this work: first to third on a single 30.9% → 27.8% [31.0% → 29.8%], put out on it 44 → 35 [47 → 33]; runners from first who turned back at speed more than 3 m past second 28 → 2 over both sets. First to third falls because runners no longer go on a ball they wrongly read as past the outfielder. **Open:** the outs on it are still three times MLB's rate.
 
 ### 2026-12-24 (fielders throw as hard as tracked major leaguers do, #125, #126, PR #761)
 
