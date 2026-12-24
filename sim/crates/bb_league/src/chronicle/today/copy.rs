@@ -95,7 +95,7 @@ pub(super) fn copy(kind: Kind) -> Copy {
                 "{A.n} Beat {B.n} in Game {gno}",
                 "Game {gno} Belongs to {A.c}",
                 "{a.l} and {A.n} Take Game {gno}",
-                "Autumn Suits the {A.n}",
+                "{A.n} Like It Loud",
             ],
             decks: &["{sname} Now Stands {stand}", "{a.l} Leads the Way, {s}"],
             leads: &[
