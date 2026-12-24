@@ -1123,7 +1123,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const from = field(form, 'Go back to', node('select'))
     for (const [i, point] of points.entries()) {
       const mine = point.name === view?.name && !points.slice(0, i).some((p) => p.name === point.name)
-      from.add(new Option(point.name + ' · ' + pointText(point), i, false, mine))
+      // The season first: a long line is cut at its end.
+      from.add(new Option('Season ' + point.season + (point.end ? ' end · ' : ' start · ') + point.name, i, false, mine))
     }
     const to = field(form, 'Name of the new league', node('input'))
     to.maxLength = 40
