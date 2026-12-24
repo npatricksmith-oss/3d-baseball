@@ -3,7 +3,7 @@ import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
-import { stealSlide } from './field-slide.js'
+import { divesBack, stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
@@ -60,7 +60,7 @@ function sweep(play, event, t, pose, base, contact, events) {
     const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
     const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
     // Lift the glove again before the diving runner pushes himself up.
-    const diving = play.dive?.runner === tag.runner
+    const diving = divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
     const runner = play.actors.find((a) => a.id === tag.runner)
     const slide = end === Infinity && stealSlide(play, runner)
     const upright = !slide && !diving

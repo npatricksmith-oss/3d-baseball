@@ -54,6 +54,26 @@ pub(super) fn pick<'a>(options: impl Iterator<Item = (usize, &'a HolderOption)> 
     pick.map(|(i, _)| i)
 }
 
+/// A holder's two-out choice between the routine out at first and the force at second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum TwoOut {
+    /// He has not had to choose yet: he weighs it afresh.
+    Open,
+    /// The moment came. The base he chose, or none if he did not have both plays then.
+    Settled(Option<u8>),
+}
+
+impl TwoOut {
+    /// Settles the choice if it is still open. Whether it did.
+    pub(super) fn settle(&mut self, base: Option<u8>) -> bool {
+        let open = *self == TwoOut::Open;
+        if open {
+            *self = TwoOut::Settled(base);
+        }
+        open
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ThrowRace {
     pub direct: f64,
@@ -299,6 +319,43 @@ impl Sim<'_> {
         };
         let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer_quick), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
         t_bag + su.set_s
+    }
+
+    /// With two out, an infielder with both the batter at first and the force at second to play:
+    /// the base he takes (agent-models §5.6). Either out ends the inning, and with time in hand
+    /// at both their chances are the same to him. The one at first is the routine throw, so
+    /// while it is sure he takes the force only when that is sure too and clearly the easier
+    /// out (`two_out_force_sooner_s`), carried or thrown. The choice is
+    /// made once ([`TwoOut`]): his times change as he gets set, his mind does not, unless the
+    /// out he chose is no longer a play. `None`: no such choice, the value rule decides.
+    pub(super) fn two_out_base(
+        &self,
+        by: usize,
+        options: &[HolderOption],
+        playable: impl Fn(&HolderOption) -> bool,
+    ) -> Option<u8> {
+        if self.st.outs < 2 || by >= 6 {
+            return None;
+        }
+        let at = |b: u8| options.iter().filter(move |o| o.force && o.base == b);
+        if !at(1).any(&playable) || !at(2).any(&playable) {
+            return None;
+        }
+        match self.f[by].two_out {
+            TwoOut::Settled(chosen) => chosen,
+            TwoOut::Open => {
+                let soonest_sure = |b| {
+                    at(b)
+                        .filter(|o| o.runner_at - o.ball_at >= SAFE_MARGIN_S)
+                        .map(|o| o.ball_at)
+                        .min_by(f64::total_cmp)
+                };
+                let first = soonest_sure(1)?;
+                let sooner = self.f[by].a.throw_choice.two_out_force_sooner_s;
+                let easier = soonest_sure(2).is_some_and(|second| second + sooner <= first);
+                Some(if easier { 2 } else { 1 })
+            }
+        }
     }
 
     pub(super) fn holder_options(&self, by: usize) -> Vec<HolderOption> {

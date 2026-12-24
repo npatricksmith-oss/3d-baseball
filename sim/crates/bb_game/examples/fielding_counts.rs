@@ -33,7 +33,11 @@ fn main() {
                 covers += 1;
                 ground_breaks += usize::from(ground);
             }
-            for c in choices.iter().filter(|c| c.action != "carry") {
+            // "decide" is his two-out choice; the throw or carry has its own record.
+            for c in choices
+                .iter()
+                .filter(|c| !matches!(c.action, "carry" | "decide"))
+            {
                 let next = v.secured.iter().find(|s| s.0 > c.t);
                 if c.base == 1
                     && !c.through

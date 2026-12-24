@@ -255,11 +255,18 @@ def order(data, jobs):
     return game.ask({"do": data["action"], **fields})
 
 
+def player_ids(ids, count):
+    """Is this a list of `count` different player numbers?"""
+    return (type(ids) is list and len(ids) == count and all(type(i) is int and 0 <= i < 2**32 for i in ids)
+            and len(set(ids)) == count)
+
+
 def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "season", "club", "lineup", "watch", "replay", "box", "copy", "practice"):
+            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic",
+            "watch", "replay", "box", "copy", "practice"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -298,10 +305,23 @@ def request(saves, root, env, data, jobs):
             elif action == "lineup":
                 card = [data.get(key) for key in ("defense", "vsRight", "vsLeft")]
                 for ids in card:
-                    if (type(ids) is not list or len(ids) != 9 or len(set(map(str, ids))) != 9
-                            or not all(type(i) is int and 0 <= i < 2**32 for i in ids)):
+                    if not player_ids(ids, 9):
                         raise LeagueError("Choose nine different hitters for the lineup.")
                 args.append(json.dumps(card, separators=(",", ":")))
+            elif action == "pitching":
+                rotation, pen = data.get("rotation"), data.get("bullpen")
+                if (not player_ids(rotation, 5) or type(pen) is not list or len(pen) > 26
+                        or not all(type(job) is list and len(job) == 2 and player_ids(job[:1], 1)
+                                   and job[1] in ("Closer", "Setup", "Middle", "Long") for job in pen)):
+                    raise LeagueError("Choose five starters and a role for each other pitcher.")
+                args.append(json.dumps([rotation, pen], separators=(",", ":")))
+            elif action == "move":
+                card = [data.get("up"), data.get("down")]
+                if not player_ids(card, 2):
+                    raise LeagueError("Choose a player to call up and a player to send down.")
+                args.append(json.dumps(card, separators=(",", ":")))
+            elif action == "automatic":
+                pass  # It needs nothing but the league.
             elif action == "practice":
                 club = data.get("opponent")
                 if type(club) is not int or club not in range(30) or data.get("place") not in ("home", "away"):

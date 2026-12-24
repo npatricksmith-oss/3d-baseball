@@ -194,10 +194,11 @@ the ball. As they turn to face the ball, they shorten the arm swing and
 settle the belt before the glove reaches across the knees. The pickup,
 catch and throw still use their own foot placements and timing.
 
-One thing in these clips the viewer cannot yet show. Hitters carry the
-bat in the bottom hand for a step or two and drop it behind them. The
-viewer's bat disappears when the recorded swing ends (see the bat-drop
-item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
+Hitters in these clips carry the bat in the bottom hand for a step or two
+and drop it behind them. The viewer does the same (`bat-carry.js`, #204).
+The top hand lets go as the recorded swing ends, and the bottom hand opens
+0.42 s later, about 0.75 s after contact. Trout lets go about 0.95 s after
+contact. The 0.42 s is an estimate that fits the first two steps.
 
 In the recording the hitter's body starts for first 0.2 s after contact,
 and the bat finishes its follow-through 0.14 s after that. The bat used
@@ -344,9 +345,8 @@ used. The recording sends him at a jog that builds from standing and
 stops on the bag (see [data-formats.md](../docs/data-formats.md),
 Awarded bases).
 
-The bat still disappears when its recorded track ends, a moment after the
-pitch is caught, so on a walk his hands let go of a bat that is no longer
-drawn (the bat-drop item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
+He keeps the bat in both hands until he leaves the box, then tosses it
+toward his dugout (`bat-drop.js`).
 
 ## A swing he starts and holds up
 

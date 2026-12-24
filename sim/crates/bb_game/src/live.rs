@@ -165,7 +165,23 @@ const TYPICAL_SPEED: f64 = 8.0;
 /// League-typical runner top speed a fielder assumes, m/s [E].
 const TYPICAL_RUNNER_SPEED: f64 = 8.2;
 const TYPICAL_ARM: f64 = 37.0;
+/// How long a runner expects a fielder to take from catch to release, s: about the soonest a
+/// league-average outfielder lets go of a ball he has caught (`RUSH_MIN_FRAC` of his 0.85 s),
+/// and halfway between an infielder's quickest throw and his unhurried one (0.57 and 0.93 s,
+/// timed from MLB video at 0.57 and 0.95 s; docs/calibration/2026-12-07-runner-race.md §9).
 const TYPICAL_TRANSFER: f64 = 0.75;
+/// The same for an outfielder picking the ball up off the grass: hurried throws to third timed
+/// from MLB video take 1.01 ± 0.11 s (docs/calibration/2026-12-02-of-throw-video.md §1).
+const TYPICAL_OUTFIELD_PICKUP_S: f64 = 1.0;
+
+/// How long a runner expects the throw to take to leave the man who fields a loose ball `at`.
+fn typical_pickup_s(at: Vec3) -> f64 {
+    if m::hypot(at.x, at.y) < INFIELD_R {
+        TYPICAL_TRANSFER
+    } else {
+        TYPICAL_OUTFIELD_PICKUP_S
+    }
+}
 /// A runner's read of a batted ball, m at 30 m [E].
 const RUNNER_READ_SIGMA0: f64 = 2.0;
 /// Time scale for a runner's ball read to sharpen, s [E].
@@ -2837,6 +2853,11 @@ struct Fielder {
     /// (review 2026-12-06 P1-1): his own memory, held while he keeps the ball and the runner
     /// stays caught, so that his own step off a base does not take the play's worth away.
     rundown_value: Option<(usize, f64)>,
+    /// With two out, the base he chose between the routine out at first and the force at second,
+    /// from the first moment he could let the ball go or as he set off carrying it. He keeps it
+    /// while he gets set, as long as it stays a play ([`holder::TwoOut`]). Cleared when he takes
+    /// the ball.
+    two_out: holder::TwoOut,
 }
 
 #[derive(Clone, Debug)]
@@ -9781,6 +9802,7 @@ impl<'a> Sim<'a> {
                 fd.set_quick = fd.a.transfer_quick;
                 fd.catch_vel = fd.vel;
                 fd.catch_seen_vel = fd.vel;
+                fd.two_out = holder::TwoOut::Open;
                 fd.catch_heading = Some(toward(fd.vel).or(toward(-bv)).unwrap_or(Vec3::new(-fd.pos.x, -fd.pos.y, 0.0)));
                 fd.catch_received_throw = receiver.is_some();
                 fd.catch_shown_relay = receiver.is_some() && shown_relay;
@@ -10702,7 +10724,11 @@ impl<'a> Sim<'a> {
         });
         self.with_expected_play(k, b, my_at, at, &|base| {
             let target = base_pos(base);
-            tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
+            tf + typical_pickup_s(at)
+                + typical_throw_time(
+                    m::hypot(target.x - at.x, target.y - at.y),
+                    self.cut_seen(None, at, base),
+                )
         })
     }
 
@@ -12613,7 +12639,18 @@ impl<'a> Sim<'a> {
         let r2_on = self.r.iter().any(|r| r.start == 2);
         let careful = |o: &holder::HolderOption| by == 0 && self.st.outs < 2 && !r2_on && o.force && o.base == 2 && !o.carry && o.runner_at - o.ball_at < P_FORCE_SECOND_SURE_S;
         let other_play = options.iter().any(|o| o.p_out > gate(o) && !careful(o));
-        let best = holder::pick(options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o) && !(other_play && careful(o))));
+        let playable = |o: &holder::HolderOption| o.p_out > gate(o) && !(other_play && careful(o));
+        // With two out, the routine out at first or the force at second (`two_out_base`).
+        let pair = self.two_out_base(by, &options, playable);
+        let set_aside = |o: &holder::HolderOption| {
+            pair.is_some_and(|b| o.force && o.base != b && (o.base == 1 || o.base == 2))
+        };
+        let best = holder::pick(
+            options
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| playable(o) && !set_aside(o)),
+        );
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
@@ -12628,6 +12665,7 @@ impl<'a> Sim<'a> {
                 // Running with the ball needs no transfer, only his feet (a diver's get-up).
                 let ready = if fd.dove { fd.ready_at } else { fd.up_at };
                 if self.t >= ready {
+                    self.f[by].two_out.settle(pair);
                     self.trace_choice(by, "carry", o.base, false, Some(i), &options);
                     self.f[by].target = base_pos(o.base);
                     self.f[by].carry_to = Some(o.base);
@@ -12738,6 +12776,10 @@ impl<'a> Sim<'a> {
         let since = self.t - fd.up_at;
         if since < su.earliest_s || self.t < self.carry_touch_ready(by, leg) {
             return;
+        }
+        // He can let the ball go: his two-out choice is made. (The record is for the probes.)
+        if self.f[by].two_out.settle(pair) && pair.is_some() {
+            self.trace_choice(by, "decide", b, through, best, &options);
         }
         if since < su.set_s {
             // A force with a second out behind it that he would try (a force continuation): the
@@ -13871,6 +13913,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 step_in: None,
                 chase_runner: false,
                 rundown_value: None,
+                two_out: holder::TwoOut::Open,
             }
         })
         .collect();
@@ -20763,6 +20806,16 @@ mod tests {
         v.push(("stays".into(), Box::new(move |f: &mut Fielder| f.stays.set(if f.stays.get() == gen1 { 0 } else { gen1 }))));
         v.push(("cut".into(), Box::new(move |f: &mut Fielder| f.cut.set(if f.cut.get().0 == gen1 { (0, 0, 0.0) } else { (gen1, 2, f64::NEG_INFINITY) }))));
         v.push(("jump".into(), Box::new(|f: &mut Fielder| f.jump = f.jump + Vec3::new(3.0, -3.0, 0.0))));
+        v.push((
+            "two_out".into(),
+            Box::new(|f: &mut Fielder| {
+                f.two_out = if f.two_out == holder::TwoOut::Open {
+                    holder::TwoOut::Settled(Some(1))
+                } else {
+                    holder::TwoOut::Open
+                }
+            }),
+        ));
         v.push(("carry_to".into(), Box::new(|f: &mut Fielder| f.carry_to = if f.carry_to.is_some() { None } else { Some(4) })));
         v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
@@ -26831,6 +26884,110 @@ mod tests {
         assert!(first.p_out > 0.999 && step.p_out > 0.999, "fixture: both sure ({} and {})", first.p_out, step.p_out);
         sim.holder_act();
         assert!(matches!(sim.ball, Ball::Held { by: SS }) && sim.f[SS].carry_to == Some(2), "he steps on second: {:?} carry {:?}", sim.ball, sim.f[SS].carry_to);
+    }
+
+    /// Two out, the shortstop at a deep spot 12 m from second with the ball, just able to let it
+    /// go. The batter is 2.6 s from first and the runner from first `lead` s from second. Tick
+    /// by tick, both running, until he throws. `forget`: he weighs the two outs afresh every
+    /// tick. `jump`: metres the runner from first gains right after the first tick. The base he
+    /// throws to, and his margins at first and at second and how much sooner the ball gets to
+    /// second, as he believed them at the start.
+    fn two_out_throw(lead: f64, forget: bool, jump: f64) -> (u8, [f64; 3]) {
+        const SS: usize = 5;
+        let fx = fixture(&[(5, 1)]);
+        let tau_s = bb_agents::running::LEAGUE_TAU_S;
+        let runners = [(fx.st.batter, 0), (5, 1)].map(|(id, base)| RunnerIn {
+            id,
+            base,
+            speed: 8.2,
+            tau_s,
+        });
+        let inp = input(&fx, runners.to_vec());
+        let mut st = fx.st.clone();
+        st.outs = 2;
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 3.0;
+        held_at(&mut sim, SS, base_pos(2) + Vec3::new(-10.0, 6.0, 0.0));
+        sim.f[2].pos = base_pos(1);
+        sim.f[3].pos = base_pos(2);
+        let to_first = (base_pos(1) - sim.f[SS].pos).normalized();
+        let fd = &mut sim.f[SS];
+        (fd.set_base, fd.set_quick) = (fd.a.transfer, fd.a.transfer_quick);
+        (fd.face, fd.catch_vel) = (Some(to_first), Vec3::ZERO);
+        let earliest = [1, 2].map(|b| sim.set_up_for(SS, base_pos(b)).earliest_s);
+        sim.f[SS].up_at = sim.t - earliest[0].max(earliest[1]);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 2.6, 8.2, 1);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (2.0 * BASE_L - 8.2 * lead, 8.2, 2);
+        let opts = sim.holder_options(SS);
+        let [first, second] = [1, 2].map(|b| {
+            *opts
+                .iter()
+                .find(|o| !o.carry && o.base == b)
+                .expect("a throw")
+        });
+        let margin = |o: &holder::HolderOption| o.runner_at - o.ball_at;
+        let read = [
+            margin(&first),
+            margin(&second),
+            first.ball_at - second.ball_at,
+        ];
+        for tick in 0..120 {
+            if forget {
+                sim.f[SS].two_out = holder::TwoOut::Open;
+            }
+            sim.holder_act();
+            if let Ball::Thrown { to_base, .. } = sim.ball {
+                return (to_base, read);
+            }
+            if tick == 0 {
+                sim.r[1].s += jump;
+            }
+            sim.t += DT;
+            for r in sim.r.iter_mut() {
+                r.s += r.v * DT;
+            }
+        }
+        panic!("no throw in 2 s");
+    }
+
+    /// With two out and both outs sure, he takes the force at second only when it is clearly
+    /// the easier out (agent-models §5.6; #123).
+    #[test]
+    fn with_two_out_the_force_at_second_is_taken_only_when_clearly_easier() {
+        let (base, [first, second, sooner]) = two_out_throw(1.2, false, 0.0);
+        assert!(
+            first > second && second > SAFE_MARGIN_S && sooner >= 0.5,
+            "fixture: {first:.2} {second:.2} {sooner:.2}"
+        );
+        assert_eq!(base, 2, "the clearly easier force");
+        let (base, [first, second, _]) = two_out_throw(0.6, false, 0.0);
+        assert!(
+            first > 1.0 && second > 0.0 && second < SAFE_MARGIN_S,
+            "fixture: {first:.2} {second:.2}"
+        );
+        assert_eq!(base, 1, "the routine out");
+    }
+
+    /// The two-out choice holds while he gets set, though his margins shrink, and is given up
+    /// when the out he chose is no longer a play.
+    #[test]
+    fn the_two_out_choice_holds_while_he_gets_set() {
+        let (base, [_, second, _]) = two_out_throw(0.8, false, 0.0);
+        assert!(
+            (SAFE_MARGIN_S..0.5).contains(&second),
+            "fixture: {second:.2}"
+        );
+        assert_eq!(base, 2, "he keeps the force");
+        assert_eq!(
+            two_out_throw(0.8, true, 0.0).0,
+            1,
+            "fixture: weighed afresh, he would change his mind"
+        );
+        assert_eq!(
+            two_out_throw(0.8, false, 6.0).0,
+            1,
+            "a force that is gone is given up"
+        );
     }
 
     /// Gemini A4 review P2-3: the cutoff lines up for the base the lead runner threatens now.

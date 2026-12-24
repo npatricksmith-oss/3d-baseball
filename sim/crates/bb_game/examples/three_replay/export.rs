@@ -169,6 +169,24 @@ pub fn slides(step: &PitchStep) -> Value {
         .collect()
 }
 
+/// Runners' dives back to their base on a live play: when each left his feet, when his hand
+/// stopped and when he was up again, and where his hand left from and ended. A dive cut
+/// short by an out or the end of the play has no touch.
+pub fn dives_back(step: &PitchStep) -> Vec<Value> {
+    step.viz
+        .runner_dives
+        .iter()
+        .filter(|d| d.t_up.is_finite())
+        .map(|d| {
+            json!({"runner": d.agent, "base": d.base, "leave": d.t_leave as f32,
+                "end": d.t_end as f32, "up": d.t_up as f32,
+                "touch": d.touched.then_some(d.t_end as f32),
+                "from": [d.hand_leave.x, d.hand_leave.y, d.hand_leave.z],
+                "to": [d.hand_end.x, d.hand_end.y, d.hand_end.z]})
+        })
+        .collect()
+}
+
 pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
     // The timeline's possession markers come from these same lists. Join
     // base touches and tags before rounding the simulation clock to timeline seconds.

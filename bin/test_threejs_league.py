@@ -214,6 +214,28 @@ for line in sys.stdin:
         action, _, card = self.execute.call_args.args[2]
         self.assertEqual((action, json.loads(card)), ("lineup", [nine, nine[::-1], nine]))
 
+    def test_pitching_staff_and_roster_moves_need_player_numbers_and_the_current_save(self):
+        name = "Staff"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        pen = [[6, "Closer"], [7, "Setup"], [2**32 - 1, "Long"]]
+        staff = dict(action="pitching", name=name, revision=view["revision"], rotation=[1, 2, 3, 4, 5], bullpen=pen)
+        for bad in (None, [1, 2, 3, 4], [1, 2, 3, 4, 4], [1, 2, 3, 4, True], [1, 2, 3, 4, "5"], [1, 2, 3, 4, 2**32], [1, 2, 3, 4, []]):
+            self.post(dict(staff, rotation=bad), 409)
+        for bad in (None, {}, [6], [[6]], [[6, "Spare"]], [[6, None]], [[6, ["Closer"]]], [["6", "Closer"]], [[-1, "Closer"]], pen * 9):
+            self.post(dict(staff, bullpen=bad), 409)
+        move = dict(action="move", name=name, revision=view["revision"], up=8, down=9)
+        for bad in (None, "8", True, -1, 2**32, 9, [8]):
+            self.post(dict(move, up=bad), 409)
+        self.execute.assert_called_once()
+        path = str(self.saves / (name + ".bbl"))
+        for request, args in ((staff, ["pitching", path, json.dumps([[1, 2, 3, 4, 5], pen], separators=(",", ":"))]),
+                              (move, ["move", path, "[8,9]"]), (dict(move, action="automatic"), ["automatic", path])):
+            saved = self.post(dict(request, revision=view["revision"]))
+            self.assertEqual(self.execute.call_args.args[2], args)
+            self.assertNotEqual(saved["revision"], view["revision"])
+            self.post(dict(request, revision=view["revision"]), 409)
+            view = saved
+
     def test_scheduled_game_and_replay_require_current_revision_and_exact_target(self):
         name = "Home"
         view = self.post(dict(action="create", name=name, seed="1"))

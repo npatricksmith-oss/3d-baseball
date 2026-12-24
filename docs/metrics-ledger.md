@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.33 → 3.35 [3.25 → 3.29], K 19.6% [19.1%], BB 11.7% [12.1%], HR/PA 2.34% [2.37%], reached on BIP 26.1% [25.6%], GB hit .212 [.200] (MLB about .24). Batters put out at second through a cutoff man 18 → 7 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
+**2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -352,6 +354,27 @@ A runner places a throw by the hand it left and how fast it goes, and expects th
 | SB / CS | 390 / 94 → 395 / 101 | 359 / 78 → 341 / 84 |
 
 No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 18 → 7 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
+
+### 2026-12-24 (two-out forces at second; runners' read of a pickup, #123, PR #714)
+
+With two out an infielder takes the force at second when it is clearly the easier out, and runners expect an outfielder's pickup and throw to take 1.0 s ([note](calibration/2026-12-24-two-out-force.md)). Main `5e0fbdda` against this change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.23 → 3.25 | 3.26 → 3.24 |
+| K% | 19.4 → 19.4 | 19.3 → 19.3 |
+| BB% | 11.5 → 11.5 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.33 | 2.41 → 2.36 |
+| Reached on BIP % | 26.2 → 26.2 | 25.6 → 25.6 |
+| GB hit rate | .210 → .211 | .200 → .200 |
+| LD hit rate | .611 → .608 | .600 → .599 |
+| FB hit rate | .064 → .064 | .068 → .067 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| GB with 2+ outs | .065 → .066 | .069 → .068 |
+| PA/team-game | 37.3 → 37.6 | 37.5 → 37.6 |
+| Pitches/game | 275 → 277 | 276 → 276 |
+
+No change in scoring. With the new leads (#695) in both versions, runs are 3.33 → 3.36 [3.25 → 3.19], K 19.6 → 19.4% [19.2 → 19.3%] and BB 11.6 → 11.6% [12.0 → 12.0%], no rules warnings.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 
