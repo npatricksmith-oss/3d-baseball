@@ -7093,6 +7093,7 @@ impl<'a> Sim<'a> {
         if tier >= 1 {
             return match heard {
                 Some(h) if self.call_outranks(h, (i, tier)) => Decision::Yield,
+                Some(h) if self.f[i].role != Role::Chase && self.call_level_with(h, (i, tier)) => Decision::Yield,
                 _ => Decision::Go,
             };
         }
@@ -7485,6 +7486,15 @@ impl<'a> Sim<'a> {
     /// Whether sure call `a` = (fielder, tier) outranks call `b` (`call_cmp`).
     fn call_outranks(&self, a: (usize, u8), b: (usize, u8)) -> bool {
         self.call_cmp(a, b) == std::cmp::Ordering::Greater
+    }
+
+    /// Whether sure calls `a` and `b` of one tier are level: `b` is ahead by no more than one
+    /// movement step (`DT`), a lead nobody on the field can see. A man not going for the ball
+    /// does not take it off the one who called it for that (2026-12-23: two outfielders under
+    /// one fly traded it every 0.3 s over 3–5 ms). The pitcher never holds an infielder off so.
+    fn call_level_with(&self, a: (usize, u8), b: (usize, u8)) -> bool {
+        let s = |j: usize| self.public_call_eta(j) - CALL_PRIORITY_BONUS_S[j];
+        a.1 >= 2 && a.1 == b.1 && (a.0 != 0 || b.0 == 0) && s(a.0) <= s(b.0) + DT
     }
 
     /// The best sure call fielder `i` has heard from a teammate: (who, tier).
