@@ -545,7 +545,11 @@ impl Save {
 
     /// The same log as it is stored, compressed. It is an error if the save has no such game.
     pub(crate) fn stored_log(&self, season: i32, game_id: u32) -> Result<Vec<u8>, SaveError> {
-        Ok(self.conn().query_row("SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2", params![season, game_id], |r| r.get(0))?)
+        Ok(self.conn().query_row(
+            "SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2",
+            params![season, game_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// The games of a season in id order (`club`: only that club's).

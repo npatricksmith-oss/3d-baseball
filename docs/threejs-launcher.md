@@ -98,9 +98,8 @@ League games don't show ratings.
   how much he played. A player of 25 or younger grows less when he sits.
 - **Schedule** is the calendar of the whole season. See
   [The calendar and older box scores](#the-calendar-and-older-box-scores). **Lineups** compares the
-  orders against left- and right-handed starters. **Stats** shows regular
-  season batting totals for players in those orders. Playoff games count
-  separately. **Box score** includes both teams and substitutes from the
+  orders against left- and right-handed starters. **Stats** has the leaders and
+  every table. See [Statistics and player cards](#statistics-and-player-cards). **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
   or club. **History** lists this season's transactions alongside champions,
   awards, records, current leaders, and the Hall of Fame.
@@ -133,7 +132,8 @@ You can also pick a later day in **Schedule** and press **Play through day**.
   the rest will take. A full day of 30 clubs took about a minute on a 4-core computer, so a whole season takes hours.
 - Press **Stop after this day** to stop. Every finished day is saved. If the page or the launcher
   closes, the league stays at its last saved day.
-- You can read the standings, schedule, news and statistics while the days play. Changes to your
+- You can read the standings, schedule and news while the days play, and the statistics tables that
+  you opened before the run. New statistics, changes to your
   club, box scores and other leagues wait until the run ends. You can go back to the game and
   the days keep playing.
 - Your front office and the computer's lineup choices work as they do for a single day. Only the last day can be replayed in 3D.
@@ -146,6 +146,24 @@ A league day uses all processor cores of the computer except one. The results do
 April 1. Choose any club, and press **◀** or **▶** to change the month. Press a day to list all of
 its games. **Box score** opens any finished game of this season. Playoff games join the
 calendar when their round is known.
+
+### Statistics and player cards
+
+**Stats** opens with the leaders. The buttons at the top choose a table: batting, pitching, fielding,
+clubs, pitch movement, streaks, measurements (sprint speed, arm strength, bat speed and size), or
+the league beside recent MLB.
+
+- Pick the season, then the regular season, the playoffs or the farm league. You can also pick one
+  club or position. The batting and pitching tables show players with enough playing time.
+  Choose **Everyone** to see all of them.
+- Press a heading to sort by it. Hold the pointer on a heading to see what it stands for.
+- Press **Export CSV** to save the table for a spreadsheet, in the order shown.
+- Press a player's name to open his card: every season and his career, splits, streaks, each
+  game, and a pitcher's pitches. **Splits and games from** picks another season. A retired
+  player keeps his card, with his age now.
+- The first look late in a season can take several seconds, because the game reads the whole
+  league. Pitch movement and streaks read the record of every game.
+- The fielding table has no putouts, assists or errors, because the game does not record all of them yet.
 
 ### Alerts
 

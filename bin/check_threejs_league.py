@@ -41,6 +41,51 @@ def check_day(before, after):
     return result
 
 
+def statistics(page, capture, click, screenshot, after):
+    """Look at every table of the Stats screen, sort and export one, and open a player's card."""
+    content = page.locator("#hub-content")
+
+    def choose(name):
+        content.get_by_role("button", name=name, exact=True).click()
+
+    click("Stats")
+    expect(content.locator(".leader-boards table").first).to_be_visible()
+    screenshot("stats-leaders")
+    choose("Pitch movement")  # Reads the log of every game.
+    for table in ("Pitch movement", "Streaks", "Advanced pitching", "Pitching", "Advanced batting",
+                  "Fielding", "Measurements", "League", "Clubs"):
+        choose(table)
+        expect(content.get_by_role("button", name=table, exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(content.locator("table").first).to_be_visible()
+    expect(content.locator("tbody tr")).to_have_count(len(after["clubs"]))
+    choose("Batting")
+    content.get_by_label("Players").select_option(label="Everyone")
+    headings = content.locator("thead th")
+    hits = headings.all_inner_texts().index("H")
+    headings.nth(hits).get_by_role("button").click()
+    counts = [int(text) for text in content.locator(f"tbody td:nth-child({hits + 1})").all_inner_texts()]
+    assert counts and counts == sorted(counts, reverse=True)
+    screenshot("stats-batting")
+    with page.expect_download() as download:
+        click("Export CSV")
+    lines = Path(download.value.path()).read_text(encoding="utf-8-sig").splitlines()
+    assert len(lines) == len(counts) + 1
+    leader = content.locator("tbody tr").first.get_by_role("button")
+    name = leader.inner_text()
+    with capture("player") as answer:
+        leader.click()
+    player = answer.value.json()
+    assert player["name"] == name
+    line, = player["detail"]["log"]  # One day has been played.
+    assert line["batting"]["h"] == counts[0] and line["day"] == after["day"]
+    card = page.locator("[data-player-card]")
+    expect(card).to_contain_text("Batting, game by game")
+    screenshot("player-card")
+    card.get_by_role("button", name="Close", exact=True).click()
+    expect(card).to_have_count(0)
+    print("Read every statistics table, exported one and opened a player card.")
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
@@ -291,6 +336,7 @@ def walkthrough(page, session, saves):
         page.locator("#hub-tabs").get_by_text(screen, exact=True).click()
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")
+    statistics(page, capture, click, screenshot, after)
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():

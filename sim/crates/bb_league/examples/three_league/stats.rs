@@ -52,9 +52,11 @@ fn batting(b: &BatLine, fielding: &[(u8, FldLine)], c: &Constants) -> Value {
         row[name] = json!(n);
     }
     let any = |n: u32, key: &str| {
-        (n > 0)
-            .then(|| number(bat_value(key, b, fielding, c)))
-            .unwrap_or_default()
+        if n > 0 {
+            number(bat_value(key, b, fielding, c))
+        } else {
+            Value::Null
+        }
     };
     for (name, key) in [
         ("iso", "iso"),
@@ -93,9 +95,11 @@ fn pitching(p: &PitLine, c: &Constants) -> Value {
         row[name] = json!(n);
     }
     let any = |n: u32, key: &str| {
-        (n > 0)
-            .then(|| number(pit_value(key, p, c)))
-            .unwrap_or_default()
+        if n > 0 {
+            number(pit_value(key, p, c))
+        } else {
+            Value::Null
+        }
     };
     for (name, key) in [
         ("fip", "fip"),

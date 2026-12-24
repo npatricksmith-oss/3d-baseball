@@ -71,20 +71,74 @@ mod tests {
 
     #[test]
     fn a_walk_keeps_a_hitting_streak_and_a_sacrifice_fly_ends_it() {
-        let hit = BatLine { pa: 4, ab: 4, h: 1, ..Default::default() };
-        let walks = BatLine { pa: 3, bb: 3, ..Default::default() };
-        let bunt = BatLine { pa: 1, sh: 1, ..Default::default() };
-        let fly = BatLine { pa: 2, bb: 1, sf: 1, ..Default::default() };
-        let run = BatLine { r: 1, g: 1, ..Default::default() };
-        assert_eq!([hit, walks, bunt, fly, run].map(|b| hitting(&b)), [Mark::Extends, Mark::Skips, Mark::Skips, Mark::Ends, Mark::Skips]);
-        assert_eq!([hit, walks, bunt, fly, run].map(|b| on_base(&b)), [Mark::Extends, Mark::Extends, Mark::Ends, Mark::Extends, Mark::Skips]);
-        assert_eq!([0, 1].map(|r| scoreless(&PitLine { r, ..Default::default() })), [Mark::Extends, Mark::Ends]);
+        let hit = BatLine {
+            pa: 4,
+            ab: 4,
+            h: 1,
+            ..Default::default()
+        };
+        let walks = BatLine {
+            pa: 3,
+            bb: 3,
+            ..Default::default()
+        };
+        let bunt = BatLine {
+            pa: 1,
+            sh: 1,
+            ..Default::default()
+        };
+        let fly = BatLine {
+            pa: 2,
+            bb: 1,
+            sf: 1,
+            ..Default::default()
+        };
+        let run = BatLine {
+            r: 1,
+            g: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            [hit, walks, bunt, fly, run].map(|b| hitting(&b)),
+            [
+                Mark::Extends,
+                Mark::Skips,
+                Mark::Skips,
+                Mark::Ends,
+                Mark::Skips
+            ]
+        );
+        assert_eq!(
+            [hit, walks, bunt, fly, run].map(|b| on_base(&b)),
+            [
+                Mark::Extends,
+                Mark::Extends,
+                Mark::Ends,
+                Mark::Extends,
+                Mark::Skips
+            ]
+        );
+        assert_eq!(
+            [0, 1].map(|r| scoreless(&PitLine {
+                r,
+                ..Default::default()
+            })),
+            [Mark::Extends, Mark::Ends]
+        );
     }
 
     #[test]
     fn the_first_of_two_equal_runs_is_the_best_and_the_last_one_is_going() {
         let mut s = Streak::default();
-        for (day, mark) in [(1, Mark::Ends), (2, Mark::Extends), (3, Mark::Skips), (5, Mark::Extends), (6, Mark::Ends), (7, Mark::Extends), (9, Mark::Extends)] {
+        for (day, mark) in [
+            (1, Mark::Ends),
+            (2, Mark::Extends),
+            (3, Mark::Skips),
+            (5, Mark::Extends),
+            (6, Mark::Ends),
+            (7, Mark::Extends),
+            (9, Mark::Extends),
+        ] {
             s.game(day, mark);
         }
         assert_eq!((s.now, s.best, s.from, s.to), (2, 2, 2, 5));

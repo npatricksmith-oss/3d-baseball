@@ -55,23 +55,42 @@ pub type PitchBook = BTreeMap<(u32, u8), PitchSum>;
 
 /// The short name of a pitch type, as Baseball Savant writes it.
 pub fn pitch_code(ty: u8) -> &'static str {
-    ["", "FF", "SI", "FC", "SL", "ST", "SV", "CU", "KC", "CH", "FS"].get(ty as usize).copied().unwrap_or("")
+    [
+        "", "FF", "SI", "FC", "SL", "ST", "SV", "CU", "KC", "CH", "FS",
+    ]
+    .get(ty as usize)
+    .copied()
+    .unwrap_or("")
 }
 
 /// Where a release passes the front of the plate, if it gets there.
 fn crossing(env: &FlightEnv, r: Vec3, v: Vec3, w: Vec3) -> Option<Vec3> {
-    let path = fly(env, BallState { r, v, w }, 0.0, STEP_S, &[Crossing::YBelow(Y_JUDGE)], 2.0);
+    let path = fly(
+        env,
+        BallState { r, v, w },
+        0.0,
+        STEP_S,
+        &[Crossing::YBelow(Y_JUDGE)],
+        2.0,
+    );
     path.stop.map(|_| path.last().s.r)
 }
 
 /// The air of the game: its density and mean wind. (The gust of each pitch is not in the log.)
 fn air(header: ev::LogHeader<'_>) -> FlightEnv {
-    let Some(park) = header.config().and_then(|c| c.park()).filter(|p| p.air_density_kgm3() > 0.0) else {
+    let Some(park) = header
+        .config()
+        .and_then(|c| c.park())
+        .filter(|p| p.air_density_kgm3() > 0.0)
+    else {
         return FlightEnv::default_env();
     };
     let toward = f64::from(park.wind_toward_deg()) * DEG;
     let wind = Vec3::new(m::sin(toward), m::cos(toward), 0.0) * (f64::from(park.wind_mph()) * MPH);
-    FlightEnv { wind, ..FlightEnv::new(park.air_density_kgm3()) }
+    FlightEnv {
+        wind,
+        ..FlightEnv::new(park.air_density_kgm3())
+    }
 }
 
 /// Every pitch of a game, summed by pitcher and type.
@@ -93,15 +112,21 @@ pub fn pitches(bytes: &[u8]) -> Result<PitchBook, LogError> {
     }
     let mut book = PitchBook::new();
     for play in &view.plays {
-        let Some(events) = play.events() else { continue };
+        let Some(events) = play.events() else {
+            continue;
+        };
         // A change comes before the pitch of its record.
         for s in events.iter().filter_map(|e| e.body_as_substitution()) {
             if s.position().0 == 1 {
                 mound[(s.in_agent() >> 8) as usize & 1] = s.in_player();
             }
         }
-        let Some(release) = events.iter().find_map(|e| e.body_as_pitch_released()) else { continue };
-        let (Some(r), Some(v), Some(w)) = (release.r(), release.v(), release.w()) else { continue };
+        let Some(release) = events.iter().find_map(|e| e.body_as_pitch_released()) else {
+            continue;
+        };
+        let (Some(r), Some(v), Some(w)) = (release.r(), release.v(), release.w()) else {
+            continue;
+        };
         let [r, v, w] = [r, v, w].map(|a| Vec3::new(a.x(), a.y(), a.z()));
         let pitcher = mound[(release.pitcher() >> 8) as usize & 1];
         let sum = book.entry((pitcher, release.pitch_type().0)).or_default();
@@ -110,15 +135,28 @@ pub fn pitches(bytes: &[u8]) -> Result<PitchBook, LogError> {
         sum.spin_rpm += radps_to_rpm(w.norm()).round() as i64;
         for e in events.iter() {
             match e.body_type() {
-                EventBody::SwingRecorded => sum.swings += u32::from(e.body_as_swing_recorded().unwrap().swung()),
-                EventBody::PitchResult => sum.whiffs += u32::from(e.body_as_pitch_result().unwrap().outcome() == ev::PitchOutcome::SwingingStrike),
+                EventBody::SwingRecorded => {
+                    sum.swings += u32::from(e.body_as_swing_recorded().unwrap().swung())
+                }
+                EventBody::PitchResult => {
+                    sum.whiffs += u32::from(
+                        e.body_as_pitch_result().unwrap().outcome()
+                            == ev::PitchOutcome::SwingingStrike,
+                    )
+                }
                 _ => {}
             }
         }
-        if let (Some(spun), Some(still)) = (crossing(&env, r, v, w), crossing(&env, r, v, Vec3::ZERO)) {
+        if let (Some(spun), Some(still)) =
+            (crossing(&env, r, v, w), crossing(&env, r, v, Vec3::ZERO))
+        {
             let moved = spun - still;
             // +X is the pitcher's left.
-            let arm_side = if lefty.get(&pitcher).copied().unwrap_or(false) { 1.0 } else { -1.0 };
+            let arm_side = if lefty.get(&pitcher).copied().unwrap_or(false) {
+                1.0
+            } else {
+                -1.0
+            };
             sum.tracked += 1;
             sum.rise_um += (moved.z * 1e6).round() as i64;
             sum.run_um += (moved.x * arm_side * 1e6).round() as i64;
@@ -136,9 +174,21 @@ mod tests {
     fn releases() -> [(Vec3, Vec3, Vec3); 3] {
         let r = Vec3::new(-0.6, 16.6, 1.8);
         [
-            (r, Vec3::new(1.2, -42.0, -1.6), Vec3::new(-220.0, 10.0, 90.0)),
-            (r, Vec3::new(1.6, -37.0, 0.2), Vec3::new(40.0, 120.0, -230.0)),
-            (r, Vec3::new(1.0, -34.0, 1.2), Vec3::new(260.0, 40.0, -120.0)),
+            (
+                r,
+                Vec3::new(1.2, -42.0, -1.6),
+                Vec3::new(-220.0, 10.0, 90.0),
+            ),
+            (
+                r,
+                Vec3::new(1.6, -37.0, 0.2),
+                Vec3::new(40.0, 120.0, -230.0),
+            ),
+            (
+                r,
+                Vec3::new(1.0, -34.0, 1.2),
+                Vec3::new(260.0, 40.0, -120.0),
+            ),
         ]
     }
 
@@ -147,16 +197,28 @@ mod tests {
         let env = FlightEnv::default_env();
         for (r, v, w) in releases() {
             let start = BallState { r, v, w };
-            let game = fly(&env, start, 0.0, DT_PITCH, &[Crossing::YBelow(Y_JUDGE)], 2.0);
+            let game = fly(
+                &env,
+                start,
+                0.0,
+                DT_PITCH,
+                &[Crossing::YBelow(Y_JUDGE)],
+                2.0,
+            );
             let here = crossing(&env, r, v, w).unwrap();
-            assert!((here - game.last().s.r).norm() < 1e-3, "{here:?} {:?}", game.last().s.r);
+            assert!(
+                (here - game.last().s.r).norm() < 1e-3,
+                "{here:?} {:?}",
+                game.last().s.r
+            );
         }
     }
 
     #[test]
     fn backspin_lifts_and_a_mirrored_pitch_moves_the_other_way() {
         let env = FlightEnv::default_env();
-        let moved = |r, v, w| crossing(&env, r, v, w).unwrap() - crossing(&env, r, v, Vec3::ZERO).unwrap();
+        let moved =
+            |r, v, w| crossing(&env, r, v, w).unwrap() - crossing(&env, r, v, Vec3::ZERO).unwrap();
         let [(r, v, w), _, (_, slow, over)] = releases();
         assert!(moved(r, v, w).z > 0.2);
         assert!(moved(r, slow, over).z < -0.1);
@@ -169,6 +231,14 @@ mod tests {
     #[test]
     fn a_pitch_that_never_gets_there_has_no_crossing() {
         let (r, ..) = releases()[0];
-        assert_eq!(crossing(&FlightEnv::default_env(), r, Vec3::new(0.0, 30.0, 0.0), Vec3::ZERO), None);
+        assert_eq!(
+            crossing(
+                &FlightEnv::default_env(),
+                r,
+                Vec3::new(0.0, 30.0, 0.0),
+                Vec3::ZERO
+            ),
+            None
+        );
     }
 }
