@@ -20,7 +20,7 @@ use bb_league::{
     runner::all_threads,
     save::Save,
     schedule::{PLAYOFF_N, ScheduledGame, game_id},
-    season::{GameRecord, League},
+    season::{GameRecord, League, PlayoffSeries},
     statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
@@ -395,8 +395,97 @@ fn roster_moves(league: &League, moves: &[(TeamId, u32)]) -> Vec<Value> {
         .collect()
 }
 
+/// The champion of the finished season and the deciding series, before the offseason archives it.
+fn finished_championship(league: &League) -> Option<(TeamId, Option<&PlayoffSeries>)> {
+    let playoffs = league.playoffs.as_ref()?;
+    let winner = playoffs.champion?;
+    let series = playoffs
+        .series
+        .iter()
+        .rev()
+        .find(|s| s.winner() == Some(winner));
+    Some((winner, series))
+}
+
+/// Public summary of the just-finished season's champion and deciding series.
+fn season_champion(league: &League) -> Value {
+    let Some((winner, series)) = finished_championship(league) else {
+        return Value::Null;
+    };
+    let final_series = series.map(|s| {
+        let (runner_up, wins, losses) = if s.high == winner {
+            (s.low, s.wins[0], s.wins[1])
+        } else {
+            (s.high, s.wins[1], s.wins[0])
+        };
+        let clincher = s
+            .games
+            .last()
+            .and_then(|id| league.games.iter().rev().find(|g| g.game_id == *id))
+            .map(final_score);
+        json!({
+            "name": s.name,
+            "runnerUpId": runner_up,
+            "runnerUp": club_name(league, runner_up),
+            "wins": wins,
+            "losses": losses,
+            "bestOf": s.best_of,
+            "game": clincher
+        })
+    });
+    let record = league.records.get(winner as usize);
+    let games = league.records.iter().map(|r| r.w + r.l).sum::<u32>() / 2;
+    json!({
+        "season": league.season,
+        "clubId": winner,
+        "club": club_name(league, winner),
+        "w": record.map(|r| r.w),
+        "l": record.map(|r| r.l),
+        "games": games,
+        "series": final_series
+    })
+}
+
 fn news_items(league: &League) -> Vec<Value> {
     let mut items = Vec::new();
+    if let Some((winner, series)) = finished_championship(league) {
+        let (text, scope_clubs) = if let Some(s) = series {
+            let (runner_up, wins, losses) = if s.high == winner {
+                (s.low, s.wins[0], s.wins[1])
+            } else {
+                (s.high, s.wins[1], s.wins[0])
+            };
+            (
+                format!(
+                    "Season {}: the {} won the {} ({wins}\u{2013}{losses} over the {}).",
+                    league.season,
+                    club_name(league, winner),
+                    s.name,
+                    club_name(league, runner_up)
+                ),
+                vec![winner, runner_up],
+            )
+        } else {
+            (
+                format!(
+                    "Season {}: the {} are the champions.",
+                    league.season,
+                    club_name(league, winner)
+                ),
+                vec![winner],
+            )
+        };
+        let (club_ids, divisions, leagues) = news_scope(league, &scope_clubs);
+        items.push(json!({
+            "kind": "champion",
+            "season": league.season,
+            "day": league.day,
+            "text": text,
+            "clubIds": club_ids,
+            "divisions": divisions,
+            "leagues": leagues
+        }));
+    }
     for r in league.trades.iter().rev() {
         let names = |ids: &[u32]| {
             ids.iter()
@@ -551,22 +640,32 @@ fn season_leaders(league: &League) -> Vec<Value> {
 }
 
 fn history_view(league: &League) -> Value {
-    let champions: Vec<_> = league
-        .history
-        .iter()
-        .rev()
-        .map(|h| {
-            let record = h.champion.and_then(|c| h.records.get(c as usize));
-            json!({
-                "season": h.season,
-                "clubId": h.champion,
-                "club": h.champion.map(|c| club_name(league, c)),
-                "games": h.games,
-                "w": record.map(|r| r.w),
-                "l": record.map(|r| r.l)
-            })
+    let mut champions: Vec<_> = Vec::new();
+    if let Some((winner, _)) = finished_championship(league)
+        && league.history.iter().all(|h| h.season != league.season)
+    {
+        let record = league.records.get(winner as usize);
+        let games = league.records.iter().map(|r| r.w + r.l).sum::<u32>() / 2;
+        champions.push(json!({
+            "season": league.season,
+            "clubId": winner,
+            "club": club_name(league, winner),
+            "games": games,
+            "w": record.map(|r| r.w),
+            "l": record.map(|r| r.l)
+        }));
+    }
+    champions.extend(league.history.iter().rev().map(|h| {
+        let record = h.champion.and_then(|c| h.records.get(c as usize));
+        json!({
+            "season": h.season,
+            "clubId": h.champion,
+            "club": h.champion.map(|c| club_name(league, c)),
+            "games": h.games,
+            "w": record.map(|r| r.w),
+            "l": record.map(|r| r.l)
         })
-        .collect();
+    }));
     let mut sorted_awards: Vec<_> = league.awards.iter().collect();
     sorted_awards.sort_by(|a, b| {
         b.season
@@ -749,7 +848,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
     let my_club = my_club.filter(|id| ids.contains(id));
     json!({
         "season": league.season, "day": league.day, "nextDay": next,
-        "complete": league.season_over(), "myClub": my_club,
+        "complete": league.season_over(), "champion": season_champion(league), "myClub": my_club,
         "clubs": clubs, "standings": standings,
         "games": games, "nextGames": next.map(|day| upcoming(league, day)).unwrap_or_default(),
         "schedule": calendar(league),
@@ -1857,12 +1956,82 @@ fn older_days_and_a_copy(file: &Path, view: &Value, finals: &[Value]) {
 
     let (save, league) = Save::open_read_only(file).unwrap();
     save.close().unwrap();
-    let champion = league.playoffs.as_ref().unwrap().champion.unwrap();
+    let playoffs = league.playoffs.as_ref().unwrap();
+    let champion = playoffs.champion.unwrap();
+    let final_series = playoffs
+        .series
+        .iter()
+        .rev()
+        .find(|s| s.winner() == Some(champion))
+        .unwrap();
+    let (runner_up, wins, losses) = if final_series.high == champion {
+        (final_series.low, final_series.wins[0], final_series.wins[1])
+    } else {
+        (
+            final_series.high,
+            final_series.wins[1],
+            final_series.wins[0],
+        )
+    };
+    let champ_record = league.records[champion as usize];
+    let champ_games = league.records.iter().map(|r| r.w + r.l).sum::<u32>() / 2;
+    let clincher_id = *final_series.games.last().unwrap();
+    // Before offseason runs, league.history is still empty, yet the Hub view announces
+    // the finished season's champion, series, clinching game, History > Champions, and News
+    // regardless of which club My club follows.
+    assert!(league.history.is_empty());
+    let expected_champion = &view["champion"];
+    assert_eq!(expected_champion["season"], league.season);
+    assert_eq!(expected_champion["clubId"], champion);
+    assert_eq!(expected_champion["club"], club_name(&league, champion));
+    assert_eq!(expected_champion["w"], champ_record.w);
+    assert_eq!(expected_champion["l"], champ_record.l);
+    assert_eq!(expected_champion["games"], champ_games);
+    assert_eq!(expected_champion["series"]["name"], final_series.name);
+    assert_eq!(expected_champion["series"]["runnerUpId"], runner_up);
+    assert_eq!(
+        expected_champion["series"]["runnerUp"],
+        club_name(&league, runner_up)
+    );
+    assert_eq!(expected_champion["series"]["wins"], wins);
+    assert_eq!(expected_champion["series"]["losses"], losses);
+    assert_eq!(expected_champion["series"]["bestOf"], final_series.best_of);
+    assert_eq!(expected_champion["series"]["game"]["id"], clincher_id);
+    assert_eq!(expected_champion["series"]["game"]["day"], league.day);
+    let pre_offseason_champions = view["history"]["champions"].as_array().unwrap();
+    assert_eq!(pre_offseason_champions.len(), 1);
+    assert_eq!(
+        pre_offseason_champions[0],
+        json!({
+            "season": league.season,
+            "clubId": champion,
+            "club": club_name(&league, champion),
+            "games": champ_games,
+            "w": champ_record.w,
+            "l": champ_record.l
+        })
+    );
+    let champ_news = &view["news"][0];
+    assert_eq!(champ_news["kind"], "champion");
+    assert_eq!(champ_news["season"], league.season);
+    assert_eq!(champ_news["day"], league.day);
+    let news_text = champ_news["text"].as_str().unwrap();
+    assert!(news_text.contains(&club_name(&league, champion)));
+    assert!(news_text.contains(&club_name(&league, runner_up)));
+    assert_eq!(champ_news["clubIds"], json!([champion, runner_up]));
+
     let field = league.playoff_field().concat();
     for team in &league.teams {
         let told = alerts(&league, team.id).pop().unwrap();
         assert_eq!(told.contains("won the championship"), team.id == champion);
         assert_eq!(told.contains("did not reach"), !field.contains(&team.id));
+        let club_view = self::view(&league, Some(team.id));
+        assert_eq!(&club_view["champion"], expected_champion);
+        assert_eq!(
+            &club_view["history"]["champions"],
+            &view["history"]["champions"]
+        );
+        assert_eq!(&club_view["news"][0], champ_news);
     }
 
     let copy = file.with_file_name("a copy.bbl");
@@ -1928,6 +2097,7 @@ fn the_next_season_starts_once_with_a_development_report() {
         .unwrap();
     let mut view = run("club", &file, Some("0")).unwrap();
     assert_eq!(view["development"], json!([]));
+    assert!(view["champion"].is_null());
     // My club wants the last of the prospects on its scouts' list.
     let look = json!({ "do": "scouting", "season": 1, "level": 0 }).to_string();
     let class = stats::Browser::open(&file).unwrap().answer(&look).unwrap();
@@ -1944,6 +2114,7 @@ fn the_next_season_starts_once_with_a_development_report() {
     let fixtures = view["schedule"].as_array().unwrap().clone();
     let mut finals = Vec::new();
     while view["complete"] == false {
+        assert!(view["champion"].is_null());
         view = run("day", &file, Some(&view["nextDay"].to_string())).unwrap();
         finals.extend(view["games"].as_array().unwrap().iter().cloned());
         // The calendar holds every final so far, then the games still to come.
@@ -1970,6 +2141,20 @@ fn the_next_season_starts_once_with_a_development_report() {
         (&next["season"], &next["day"], &next["complete"]),
         (&json!(2), &json!(0), &json!(false))
     );
+    assert!(next["champion"].is_null());
+    // After the offseason archives Season 1, History > Champions keeps the same single entry
+    // and News does not duplicate Season 1's champion item.
+    assert_eq!(
+        next["history"]["champions"], view["history"]["champions"],
+        "season 1 champion matches before and after offseason without duplicating"
+    );
+    let season_one_champ_news = next["news"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "champion" && item["season"] == 1)
+        .count();
+    assert_eq!(season_one_champ_news, 1);
     let report = next["development"].as_array().unwrap();
     let (save, league) = Save::open_read_only(&file).unwrap();
     let mut grew = 0;
