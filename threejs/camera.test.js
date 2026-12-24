@@ -617,6 +617,36 @@ test('Broadcast keeps the lead runner in the inset only during the pitch', (t) =
   t.diagnostic(`${frames} frames, ${multiple} multiple runners, ${reels} highlights, ${cuts} cuts, ${empty} empty`)
 })
 
+test('the runner inset keeps clear of the boxes that lie over the picture', () => {
+  const [width, height, score] = [1280, 485, 185]
+  const box = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h })
+  const note = box(72, 215, 346, 100), tallNote = box(72, 215, 346, 165), side = box(1004, 12, 264, 460)
+  const seen = new Set()
+  for (const { plays, park } of sample)
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const shot = shotAt('broadcast', 0, timing, events, play)
+      const at = (...panels) => runnerInset(play, 0, shot, park.base, width, height, score, panels)
+      const usual = at()
+      if (!usual) continue
+      seen.add(usual.start)
+      const left = usual.start === 1
+      const covers = ({ x, y, w, h }, p) => p.left < x + w && p.right > x && p.top < height - y && p.bottom > height - y - h
+      for (const panels of [[note], [tallNote], [side], [note, side]]) {
+        const inset = at(...panels)
+        assert.ok(!panels.some((p) => covers(inset, p)), `${usual.start}: covered`)
+        assert.ok(inset.x >= 0 && inset.x + inset.w <= width && inset.y >= 0 && inset.y + inset.h <= height)
+        assert.deepEqual([inset.w, inset.h, inset.start], [usual.w, usual.h, usual.start])
+        if (!panels.some((p) => covers(usual, p))) assert.deepEqual(inset, usual, 'it moves only when it must')
+      }
+      // The note is short enough to leave room on the side of first base.
+      if (left) assert.ok(at(note).x < width / 2 && at(note).y < usual.y)
+      // With no free corner it stays where it belongs.
+      assert.deepEqual(at(box(0, 0, width, height)), usual)
+    }
+  assert.deepEqual(seen, new Set([1, 2, 3]))
+})
+
 test('the first baseman does not screen the runner taking his lead', (t) => {
   let checked = 0
   for (const { plays, park } of sample) {

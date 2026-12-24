@@ -71,6 +71,14 @@ function createScene(renderer, canvas, data, athlete) {
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
   const scoreboard = document.getElementById('scoreboard')
+  const panels = ['saved-note', 'ratings', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
+  // Where they are in the picture. A hidden one has no size.
+  const panelBoxes = () => {
+    const view = renderer.domElement.getBoundingClientRect()
+    return panels.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({
+      left: r.left - view.left, right: r.right - view.left, top: r.top - view.top, bottom: r.bottom - view.top,
+    }))
+  }
   const scene = new T.Scene()
   scene.fog = new T.Fog(0x79b2da, 68, 262)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
@@ -290,7 +298,8 @@ function createScene(renderer, canvas, data, athlete) {
     const scoreBottom = scoreboard && !scoreboard.hidden
       ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
       : 0
-    const inset = changing ? null : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom)
+    const inset = changing ? null
+      : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
     const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
     const wideView =
       shot.mode === 'birds-eye' ||

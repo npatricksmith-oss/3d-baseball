@@ -56,7 +56,8 @@ const runnerCameras = [null, [-4, 35, 6], [3, 14, 7], [3, 10, 6]]
 
 // Keep one subject through the pitch, even while he breaks for the next
 // base. Short highlight reels have tracks but no pre-pitch scorecard.
-export function runnerInset(play, t, shot, base, width, height, scoreBottom = 0) {
+// `panels` are the boxes that lie over the picture ({ left, right, top, bottom }, down from its top).
+export function runnerInset(play, t, shot, base, width, height, scoreBottom = 0, panels = []) {
   if (shot.mode !== 'broadcast-pitch') return null
   const bases = play.pitch?.before?.bases
   const id = bases?.findLast((id) => id != null)
@@ -82,10 +83,17 @@ export function runnerInset(play, t, shot, base, width, height, scoreBottom = 0)
   const w = Math.floor(Math.min(340, width * (portrait ? 0.4 : 0.27), height * 0.52))
   const h = Math.round(w / 1.9)
   if (h < 32) return null
+  const top = (left) => {
+    const gap = left ? (scoreBottom > 0 ? Math.ceil(scoreBottom) + 12 : 160) : 12
+    return width < 560 ? 12 : Math.max(12, Math.round(height - h - gap))
+  }
+  const place = (left, y) => ({ x: left ? 12 : width - w - 12, y })
   const onLeft = start === 1
-  const x = onLeft ? 12 : width - w - 12
-  const topGap = onLeft ? (scoreBottom > 0 ? Math.ceil(scoreBottom) + 12 : 160) : 12
-  const y = width < 560 ? 12 : Math.max(12, Math.round(height - h - topGap))
+  const usual = place(onLeft, top(onLeft))
+  // A note or a panel can lie there (#214). Then take the next corner that is free.
+  const free = ({ x, y }) => !panels.some((p) =>
+    p.left < x + w && p.right > x && p.top < height - y && p.bottom > height - y - h)
+  const { x, y } = [usual, place(onLeft, 12), place(!onLeft, top(!onLeft)), place(!onLeft, 12)].find(free) ?? usual
   return { position, target, fov, start, x, y, w, h }
 }
 
