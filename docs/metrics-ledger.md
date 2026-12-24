@@ -361,7 +361,7 @@ Infielders throw at a share of their arm set by the length of the throw, outfiel
 | Pitches/game | 286 → 282 | 282 → 281 |
 | SB / CS | 352 / 96 → 342 / 94 | 363 / 72 → 363 / 78 |
 
-The extra runs come from soft feeds (fewer forces at second, fewer fielder's choices) and soft throws from the outfield. Runners, 300 games: first to third on a single 28.7% → 29.9%, second to home 57.5% → 59.7%, first to home on a double 39.9% → 43.0%, triples 10 → 38 (MLB rate: about 88). Outfielders' throws at 80 mph and more, 5.5 → 1.3 a team-game (MLB 1.45). Double plays 10.0% → 10.3% of opportunities (120 games, MLB 9.8%); with the old 0.80 s turn they fell to 6.4%. **Open:** infield hits .104 of grounders (.092 before, MLB .074); the spread of arms between players is wider than MLB's.
+The extra runs come from soft feeds (fewer forces at second, fewer fielder's choices) and soft throws from the outfield. Runners, 300 games: first to third on a single 28.7% → 29.9%, second to home 57.5% → 59.7%, first to home on a double 39.9% → 43.0%, triples 10 → 38 (MLB rate: about 88). Outfielders' throws at 80 mph and more, 5.5 → 1.3 a team-game (MLB 1.45). Double plays 10.0% → 10.3% of opportunities (120 games, MLB 9.8%); with the old 0.80 s turn they fell to 6.4%. **Open:** the runner from first is forced out at second less often with 0–1 out, 48.5% → 41.8% (150 games, MLB 66%); infield hits .104 of grounders (.092 before, MLB .074); the spread of arms between players is wider than MLB's.
 
 ### 2026-12-24 (runners can misjudge an outfielder's range, #122, PR #744)
 
