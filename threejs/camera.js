@@ -918,7 +918,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
   if (mode === 'broadcast-pitch') {
     position.set(PITCH_CAM.x, PITCH_CAM.y, PITCH_CAM.z)
     target.set(PITCH_AIM.x, PITCH_AIM.y, PITCH_AIM.z)
-    fov = PITCH_FOV * fit
+    // A taller phone view must not look below the grass at the near plane.
+    fov = Math.min(PITCH_FOV * fit, 3)
     return { position, target, fov, near: PITCH_NEAR }
   }
 

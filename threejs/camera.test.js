@@ -401,7 +401,7 @@ test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mo
         const shot = shotAt('broadcast', time, timing, events, play)
         assert.equal(shot.mode, 'broadcast-pitch')
         const pp = playerPose(play, pitcher, time, contact, events, park.base)
-        for (const aspect of [16 / 9, 4 / 3, 1.28]) {
+        for (const aspect of [16 / 9, 4 / 3, 1.28, 0.6, 0.5]) {
           const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
           const lens = makeCamera(frame, aspect)
           const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
@@ -419,6 +419,11 @@ test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mo
           // Nothing between the camera and the mound is drawn, and the mound is.
           const nearest = frame.position.distanceTo(moundBack)
           assert.ok(frame.near > 90 && frame.near < nearest - 5, 'mound cut off by the near limit')
+          // A phone in portrait must still see grass at the bottom edge.
+          lens.near = frame.near
+          lens.updateProjectionMatrix()
+          const bottom = new Vector3(0, -1, -1).unproject(lens)
+          assert.ok(bottom.z > 0, `near plane cuts through the field at aspect ${aspect}`)
           if (aspect === 16 / 9) heights.push(height)
 
           // Both cleats on the dirt and the full front-to-back mound circle stay

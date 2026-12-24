@@ -30,6 +30,11 @@ npm run dev
 Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
+- On phones and short windows, the scoreboard sits above the field. Tap
+  **More** to pause and show the extra controls, including pitch and batter
+  jumps, sound and camera options. **Less** keeps the game paused. **Play**
+  returns to the compact view and resumes. Turn the phone sideways to see
+  the pitch list alongside the camera while watching a whole game.
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).

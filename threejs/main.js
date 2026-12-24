@@ -309,7 +309,19 @@ async function start(initial = null) {
   function schedule() {
     if (pending == null) pending = requestAnimationFrame(frame)
   }
+  const more = byId('hud-more')
+  function showTools(open) {
+    more.setAttribute('aria-expanded', String(open))
+    more.textContent = open ? 'Less' : 'More'
+    schedule() // Resizing the field needs a fresh frame even while paused.
+  }
+  more.onclick = () => {
+    const opening = more.getAttribute('aria-expanded') === 'false'
+    if (opening) run(false)
+    showTools(opening)
+  }
   function run(on) {
+    if (on && more.getAttribute('aria-expanded') === 'true') showTools(false)
     running = on
     if (on) sound.enable()
     else sound.update(false, 0, 0, elapsed)
