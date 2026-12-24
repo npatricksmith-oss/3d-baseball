@@ -751,7 +751,7 @@ def tool_env():
 
 
 def respond_json(handler, answer, limit):
-    """POST /flag, /save-play, /reports, /highlights and /saved-plays from the viewer. JSON in, JSON out; only this page's own origin."""
+    """POST /flag, /reports, /highlights and /saved-plays from the viewer. JSON in, JSON out; only this page's own origin."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -768,7 +768,7 @@ def respond_json(handler, answer, limit):
     except (ValueError, RecursionError):
         result, status = {"error": "The request is not in the expected form."}, 400
     except (LaunchError, OSError) as error:
-        result, status = {"error": f"Could not keep the play. {error}"}, 500
+        result, status = {"error": f"Could not keep the play report. {error}"}, 500
     payload = json.dumps(result).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
@@ -782,9 +782,6 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         session = getattr(self.server, "session", None)
         if self.path == "/flag" and session:
             respond_json(self, session.flag, threejs_reports.MAX_REQUEST)
-            return
-        if self.path == "/save-play" and session:
-            respond_json(self, session.save_play, threejs_reports.MAX_REQUEST)
             return
         if self.path == "/reports" and session:
             respond_json(self, lambda data: threejs_reports.respond(data, root=ROOT, env=tool_env()),
@@ -1194,24 +1191,6 @@ class Session:
             result["play_archive"] = play_archive
         return result
 
-    def save_play(self, report):
-        """Keep only the play on screen, with a comment. Nothing is sent to GitHub (#210)."""
-        raw_report = report
-        report = threejs_flags.clean(raw_report)
-        if not self.meta:
-            raise LaunchError("There is no game to save a play from yet.")
-        archive = threejs_flags.clean_play_archive(raw_report, report, self.meta, commit=self.commit)
-        if archive is None:
-            raise threejs_flags.FlagError("The recording of the play is missing.")
-        with self.save_lock:
-            play_archive = save_play_archive(archive, self.viewer).name
-        # A record without the text of an issue: --send-reports leaves it alone.
-        record = dict(archive["meta"], mode=self.meta.get("mode"), inning=self.meta.get("inning"),
-                      half=self.meta.get("half"), saved_game=None, play_archive=play_archive,
-                      viewer_link=threejs_flags.hash_link(report), flagged_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
-        path = threejs_flags.write_record(SAVED / PLAY_REPORTS_DIR, record)
-        return {"record": str(path), "play_archive": play_archive}
-
     def start_work(self):
         self.workspace = Workspace(STATE / "threejs-sessions")
         self.work = self.workspace.path
@@ -1580,7 +1559,7 @@ def _run_gui():
                 return
             plays_group = Adw.PreferencesGroup(title="Saved plays")
             saved_scroll.set_child(plays_group)
-            status.set_text("" if plays else "No saved plays yet. Press Save play while watching to keep one.")
+            status.set_text("" if plays else "No saved plays yet. Press Flag play while watching to save a moment.")
             for play in plays:
                 row = Adw.ExpanderRow(title=GLib.markup_escape_text(saved_play_title(play)),
                                       subtitle=GLib.markup_escape_text(describe_saved_play(play)))

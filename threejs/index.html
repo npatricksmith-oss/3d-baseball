@@ -177,7 +177,7 @@
       <small id="saved-about"></small>
       <p id="saved-words"></p>
       <small id="saved-warning"></small>
-      <button type="button" id="saved-moment" title="Go to the moment and the camera at which the play was saved">Go to the saved moment</button>
+      <button type="button" id="saved-moment" title="Go to the moment and the camera of the flag">Go to the flagged moment</button>
     </aside>
     <aside id="ratings" hidden aria-label="Player ratings"></aside>
     <aside id="manager" hidden aria-label="Manager">
@@ -227,7 +227,6 @@
         <input type="range" id="volume" min="0" max="1" step=".01" value=".55" aria-label="Stadium volume" />
         <button id="kit" title="Choose a local sound kit folder">Sound kit</button>
         <input hidden type="file" id="kit-files" webkitdirectory multiple accept=".wav" />
-        <button id="save-play" hidden title="Keep just this play with a comment (S)">Save play</button>
         <button id="flag" hidden title="Flag this moment for the agents (F)">⚑ Flag play</button>
       </div>
     </main>
@@ -235,10 +234,10 @@
       <form method="dialog">
         <h2 id="flag-title">Flag this play</h2>
         <p id="flag-where"></p>
-        <label for="flag-note" id="flag-ask">What should the agents look at?</label>
+        <label for="flag-note">What should the agents look at?</label>
         <textarea id="flag-note" rows="5" maxlength="4000" required
           placeholder="The shortstop should have thrown to second…"></textarea>
-        <label class="flag-check" id="flag-with-picture"><input type="checkbox" id="flag-picture" checked /> Attach a picture of this moment</label>
+        <label class="flag-check"><input type="checkbox" id="flag-picture" checked /> Attach a picture of this moment</label>
         <p id="flag-status" role="status"></p>
         <div class="flag-buttons">
           <button type="button" id="flag-cancel">Cancel</button>

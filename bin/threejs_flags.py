@@ -4,7 +4,6 @@ The viewer posts the play and moment to the launcher (`POST /flag`). The launche
 keeps a copy of the game's replay (once per game), writes a small record under
 `<saved games>/Play reports/` and files a GitHub issue labelled `play-report` for
 the agents. If GitHub can't be reached the local record still stands and says so.
-With `POST /save-play` he keeps one play with a comment. That is never sent anywhere (#210).
 """
 import json
 import math

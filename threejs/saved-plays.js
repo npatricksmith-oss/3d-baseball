@@ -177,7 +177,7 @@ export function savedPlaysMenu(dialog, { open, spare, pause, resume }) {
       rows.append(item)
     }
     const words = !launcher ? 'Open the game with the launcher to see the list. You can still choose files here.'
-      : !list.plays.length ? 'None yet. Press Save play during a game to keep one here.'
+      : !list.plays.length ? 'None yet. Flag a play to keep it here.'
         : !plays.length ? 'No saved play has these words.' : ''
     body.replaceChildren(...(words ? [node('div', words, 'highlights-note')] : []), rows)
     if (list.notes) body.append(node('div', `${list.notes} older saves have only a note and no recording, so they cannot be shown.`, 'highlights-note'))

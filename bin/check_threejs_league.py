@@ -123,18 +123,18 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     print("Watched the highlights and opened them again from the launcher.")
 
 
-def save_a_play(page, comment, screenshot=lambda name: None):
-    """Save the play on screen with the S key."""
-    page.locator("#save-play").focus()
-    page.keyboard.press("s")
+def flag_a_play(page, comment, screenshot=lambda name: None):
+    """Flag the play on screen with the F key. main() keeps the report away from GitHub."""
+    page.locator("#flag").focus()
+    page.keyboard.press("f")
     page.locator("#flag-note").fill(comment)
-    screenshot("save-play")
+    screenshot("flag-play")
     page.locator("#flag-note").press("Control+Enter")
-    expect(page.locator("#flag-toast")).to_contain_text("Play saved.")
+    expect(page.locator("#flag-toast")).to_contain_text("This is only a check.")
 
 
-def save_league_plays(page, screenshot, plays, clubs):
-    """Every play that ends a half-inning is saved while the players change sides. The last one is watched
+def flag_league_plays(page, screenshot, plays, clubs):
+    """Every play that ends a half-inning is flagged while the players change sides. The last one is watched
     over the game, and in a page that has no league."""
     clock, note = page.locator("#clock"), page.locator("#saved-words")
     kept = page.input_value("#plays"), clock.inner_text()
@@ -151,14 +151,14 @@ def save_league_plays(page, screenshot, plays, clubs):
         page.keyboard.press("Shift+ArrowRight")
         expect(clock).not_to_have_text(before)
         moments[index] = clock.inner_text()
-        save_a_play(page, f"The walk back after play {index}.", screenshot)
+        flag_a_play(page, f"The walk back after play {index}.", screenshot)
         # A frame later the notice of this play must not be taken for the one of the next.
         page.locator("#flag-toast").evaluate("(toast) => (toast.hidden = true, toast.replaceChildren())")
     saved = {play["play"]: play for play in app.list_saved_plays()}
     assert sorted(saved) == ends
     for index, play in saved.items():
         opened = app.open_flagged_play(play["name"])
-        assert play["walk_back"] and "issue_body" not in play and f"{play['time']:.3f} s" == moments[index]
+        assert play["walk_back"] and play["issue_body"] and f"{play['time']:.3f} s" == moments[index]
         assert opened["recording"]["plays"] == plays[index:index + 2] and opened["recording"]["codes"] == list(clubs)
 
     title = "Saved play · " + " @ ".join(clubs)
@@ -192,7 +192,7 @@ def save_league_plays(page, screenshot, plays, clubs):
     page.select_option("#plays", kept[0])
     page.locator("#time").press("End")
     expect(clock).to_have_text(kept[1])
-    print(f"Saved the {len(ends)} plays before a change of sides, and opened one without the league.")
+    print(f"Flagged the {len(ends)} plays before a change of sides, and opened one without the league.")
 
 
 def staff_and_roster(page, capture, click, screenshot, before):
@@ -390,7 +390,7 @@ def walkthrough(page, session, saves):
     click("Back to game")
     expect(stats).to_be_hidden()
     watch_highlights(page, click, screenshot, after, result, len(plays))
-    save_league_plays(page, screenshot, plays, (away, home))
+    flag_league_plays(page, screenshot, plays, (away, home))
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -452,7 +452,7 @@ def walkthrough(page, session, saves):
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
     saves_before = len(app.list_saved_plays())
-    save_a_play(page, "From a practice game.")
+    flag_a_play(page, "From a practice game.")
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
     assert "practice" in practice[0]["league"]["teams"]
@@ -467,6 +467,8 @@ def main():
         app.SAVED = Path(tmp) / "saved-games"
         saves = app.STATE / "threejs-leagues"
         saves.mkdir()
+        # The check must not send a report to GitHub.
+        app.threejs_flags.file_issue = lambda *_, **__: (None, "This is only a check.")
         session = app.Session(open_browser=False)
         try:
             session.new_game("42")
