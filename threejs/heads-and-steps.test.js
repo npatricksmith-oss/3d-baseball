@@ -85,13 +85,14 @@ test('no head turns farther than a neck goes, or jumps', (ctx) => {
 test('the same moment shows the same head after a seek', () => {
   let checked = 0
   for (const { pose, contact, end, who } of men()) {
-    if (++checked > 60) break
+    checked++
     const t = contact + 0.6 * (end - contact)
     const first = pose(t).head
     pose(end)
     pose(contact)
     assert.equal(pose(t).head, first, who)
   }
+  assert.ok(checked > 1000)
 })
 
 // Dorn, Schache and Pandy 2012: near 3.5 m/s a man takes about 2.6 steps a
@@ -127,7 +128,7 @@ test('a man at a steady jog takes long steps, not quick ones', (ctx) => {
 test('the front shoe of a hitter who takes a pitch does not slide', (ctx) => {
   let takes = 0
   for (const { seed, park, plays } of games)
-    for (const play of plays.filter((_, i) => i % 3 === 0)) {
+    for (const play of plays) {
       const { batting } = review(play)
       if (!batting || play.pitch.swing) continue
       const hitter = play.actors.find((a) => a.id === play.batter)
