@@ -36,6 +36,8 @@ export function isFlagSubmitShortcut(event) {
 export function playRecording(data, index, codes) {
   return {
     playData: data.plays[index],
+    // How a play ends, such as the change of sides, depends on the next one.
+    nextPlay: data.plays[index + 1],
     park: data.park,
     kits: data.kits,
     seed: data.seed == null ? undefined : String(data.seed),

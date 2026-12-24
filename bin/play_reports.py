@@ -284,6 +284,10 @@ def replay(items, name, source, around):
                 continue
             for moment in result["moments"]:
                 print(f"{head} {moment['t']:.3f} s  {moment['file']}", flush=True)
+            flagged = float(re.search(r"&t=([-\d.]+)", report["link"])[1])
+            if min(abs(moment["t"] - flagged) for moment in result["moments"]) > 0.01:
+                print(f"{head} NOT HIS MOMENT. The replay does not reach {flagged:.3f} s.", flush=True)
+                problems += name == "as-seen"
             if alone or result["label"] == play_label(report):
                 continue
             if without_total(result["label"]) != without_total(play_label(report)):

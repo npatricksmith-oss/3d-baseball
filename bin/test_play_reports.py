@@ -78,7 +78,7 @@ class SourceTests(unittest.TestCase):
 
 
 class ReplayTests(unittest.TestCase):
-    def replay(self, labels, name="as-seen"):
+    def replay(self, labels, name="as-seen", end=99):
         """Replay one report per label, with a stand-in launcher and browser."""
         opened = []
 
@@ -95,7 +95,7 @@ class ReplayTests(unittest.TestCase):
                 pass
 
         def photograph(url, shots):
-            return [{"label": label, "moments": [{"file": time["file"], "t": 0.78 + time["offset"]}
+            return [{"label": label, "moments": [{"file": time["file"], "t": min(end, 0.78 + time["offset"])}
                                                  for time in shot["times"]]} for label, shot in zip(labels, shots)]
 
         items = [(app._report(issue(number)), Path("/pictures"), None) for number, _ in enumerate(labels, 1)]
@@ -118,6 +118,12 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(problems, expected)
             self.assertIn("A DIFFERENT PLAY", out)
         self.assertIn("different number of pitches", self.replay(["Inning 3 · Pitch 7/80 · Logan"], "today")[1])
+
+
+    def test_a_replay_that_ends_too_soon_is_said(self):
+        problems, out, _ = self.replay(["Inning 3 · Pitch 7/62 · Logan"], end=0.5)
+        self.assertEqual(problems, 1)
+        self.assertIn("NOT HIS MOMENT", out)
 
 
 class OldCodeTests(unittest.TestCase):

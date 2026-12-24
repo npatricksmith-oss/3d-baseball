@@ -88,8 +88,9 @@ test('a league play is flagged with its own recording (#202)', () => {
     seed: 77, day: 3, park: { base: 27.432 }, kits: [{ primary: 1 }, { primary: 2 }],
     plays: [{ index: 0 }, { index: 1, duration: 4 }],
   }
-  const sent = flagPayload({ play: 1, t: 2, ...playRecording(data, 1, ['BOS', 'NYE']) }, 'Look here')
-  assert.deepEqual(sent.playData, data.plays[1])
+  const sent = flagPayload({ play: 0, t: 2, ...playRecording(data, 0, ['BOS', 'NYE']) }, 'Look here')
+  assert.deepEqual([sent.playData, sent.nextPlay], data.plays)
+  assert.equal(playRecording(data, 1, ['BOS', 'NYE']).nextPlay, undefined)
   assert.deepEqual([sent.seed, sent.day, sent.matchup], ['77', 3, 'BOS @ NYE'])
   assert.deepEqual([sent.park, sent.kits], [data.park, data.kits])
 })
