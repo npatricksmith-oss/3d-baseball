@@ -40,7 +40,9 @@ impl History {
     /// the league knows (the public scouting view), so a player's past gives nothing away.
     pub fn cast(&self, league: &League) -> Result<Cast, HistoryError> {
         let same = league.teams.len() == CLUBS
-            && league.teams.iter().enumerate().all(|(i, t)| self.club_name(i as u8, LAST_YEAR) == (t.city.as_str(), t.nickname.as_str()));
+            && league.teams.iter().enumerate().all(|(i, t)| {
+                self.club_name(i as u8, LAST_YEAR) == (t.city.as_str(), t.nickname.as_str())
+            });
         if !same {
             return Err(HistoryError::WrongLeague);
         }
@@ -55,7 +57,18 @@ impl History {
         men.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut open: Vec<(i32, PersonId)> = (0..self.people.len() as PersonId)
             .filter(|i| self.can_be_cast(*i))
-            .map(|i| (self.people[i as usize].lines.iter().rev().take(3).map(|l| l.3 as i32).sum(), i))
+            .map(|i| {
+                (
+                    self.people[i as usize]
+                        .lines
+                        .iter()
+                        .rev()
+                        .take(3)
+                        .map(|l| l.3 as i32)
+                        .sum(),
+                    i,
+                )
+            })
             .collect();
         open.sort_by_key(|x| (std::cmp::Reverse(x.0), x.1));
         let mut out = Cast::default();
@@ -72,8 +85,12 @@ impl History {
                     let q = &league.people[id].player;
                     let born = LAST_YEAR as i32 - q.age(0);
                     // He cannot have played before his class, or as a boy.
-                    let could = Some(q.role.index() as u8) == p.role && LAST_YEAR as i32 + q.class_season <= first as i32 && first as i32 - born >= 19;
-                    let apart = (born - p.born as i32).abs() as f64 + (at as f64 * open.len() as f64 / men.len() as f64 - rank as f64).abs() / 25.0;
+                    let could = Some(q.role.index() as u8) == p.role
+                        && LAST_YEAR as i32 + q.class_season <= first as i32
+                        && first as i32 - born >= 19;
+                    let apart = (born - p.born as i32).abs() as f64
+                        + (at as f64 * open.len() as f64 / men.len() as f64 - rank as f64).abs()
+                            / 25.0;
                     could.then_some((apart, *id, born as u16))
                 })
                 .filter(|x| x.0 < 12.0)
@@ -81,12 +98,22 @@ impl History {
             let Some((_, id, born)) = best else { continue };
             used.insert(id);
             let q = &league.people[&id].player;
-            let elder = (elders < ELDERS).then(|| self.elder(q.family, q.origin as u8, born)).flatten();
+            let elder = (elders < ELDERS)
+                .then(|| self.elder(q.family, q.origin as u8, born))
+                .flatten();
             elders += usize::from(elder.is_some());
             out.parts.push(Part {
                 person: *person,
                 player: id,
-                club: (league.season <= 1).then(|| league.clubs.iter().position(|c| c.contains(&id)).map(|c| c as u8)).flatten(),
+                club: (league.season <= 1)
+                    .then(|| {
+                        league
+                            .clubs
+                            .iter()
+                            .position(|c| c.contains(&id))
+                            .map(|c| c as u8)
+                    })
+                    .flatten(),
                 given: q.given.to_string(),
                 family: q.family.to_string(),
                 born,
@@ -101,8 +128,15 @@ impl History {
     /// Still playing at the end, and nobody else's story holds his name.
     fn can_be_cast(&self, id: PersonId) -> bool {
         let p = &self.people[id as usize];
-        p.open && p.kin.is_empty() && !self.events.iter().any(|e| e.why.is_some() && e.who.contains(&id) && e.s.iter().any(|s| s.contains(&p.family)))
-            && !self.events.iter().any(|e| e.k == Kind::Curse && e.who.contains(&id))
+        p.open
+            && p.kin.is_empty()
+            && !self.events.iter().any(|e| {
+                e.why.is_some() && e.who.contains(&id) && e.s.iter().any(|s| s.contains(&p.family))
+            })
+            && !self
+                .events
+                .iter()
+                .any(|e| e.k == Kind::Curse && e.who.contains(&id))
     }
 
     fn elder(&self, family: &str, origin: u8, born: u16) -> Option<(PersonId, Kin)> {
@@ -125,7 +159,9 @@ impl History {
             let fits = self.people.get(part.person as usize).is_some_and(|p| {
                 p.open && p.living.is_none() && p.first().is_some_and(|f| part.born < f)
             }) && part.club.is_none_or(|c| (c as usize) < CLUBS)
-                && part.elder.is_none_or(|(e, _)| (e as usize) < self.people.len());
+                && part
+                    .elder
+                    .is_none_or(|(e, _)| (e as usize) < self.people.len());
             if !fits {
                 return Err(HistoryError::Unreadable);
             }
@@ -138,7 +174,11 @@ impl History {
             p.living = Some((part.player, part.club));
             if let Some((elder, kin)) = part.elder {
                 p.kin.push((elder, kin));
-                let back = if kin == Kin::Father { Kin::Son } else { Kin::Grandson };
+                let back = if kin == Kin::Father {
+                    Kin::Son
+                } else {
+                    Kin::Grandson
+                };
                 self.people[elder as usize].kin.push((part.person, back));
             }
         }
@@ -154,12 +194,29 @@ fn town(from: Nationality, id: PlayerId) -> String {
     let country = from.name();
     let canada = |t: &str| words::PROVINCES.iter().any(|p| t.ends_with(p));
     let list: Vec<String> = match from {
-        Nationality::UnitedStates => words::TOWNS.iter().filter(|t| !canada(t)).map(|t| t.to_string()).collect(),
-        Nationality::Canada => words::TOWNS.iter().filter(|t| canada(t)).map(|t| t.to_string()).collect(),
-        Nationality::Australia => words::TOWNS_AUSTRALIA.iter().map(|t| format!("{t}, {country}")).collect(),
+        Nationality::UnitedStates => words::TOWNS
+            .iter()
+            .filter(|t| !canada(t))
+            .map(|t| t.to_string())
+            .collect(),
+        Nationality::Canada => words::TOWNS
+            .iter()
+            .filter(|t| canada(t))
+            .map(|t| t.to_string())
+            .collect(),
+        Nationality::Australia => words::TOWNS_AUSTRALIA
+            .iter()
+            .map(|t| format!("{t}, {country}"))
+            .collect(),
         Nationality::Japan => words::TOWNS_JAPAN.iter().map(|t| t.to_string()).collect(),
         Nationality::SouthKorea => words::TOWNS_KOREA.iter().map(|t| t.to_string()).collect(),
-        _ => words::TOWNS_SPANISH.iter().filter(|t| t.0 == country).map(|t| format!("{}, {}", t.1, t.0)).collect(),
+        _ => words::TOWNS_SPANISH
+            .iter()
+            .filter(|t| t.0 == country)
+            .map(|t| format!("{}, {}", t.1, t.0))
+            .collect(),
     };
-    list.get(id as usize * 7 % list.len().max(1)).cloned().unwrap_or_else(|| country.to_string())
+    list.get(id as usize * 7 % list.len().max(1))
+        .cloned()
+        .unwrap_or_else(|| country.to_string())
 }

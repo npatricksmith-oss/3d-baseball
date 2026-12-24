@@ -847,6 +847,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   font-size: 13px;
   margin: 6px 0 12px;
 }
+#hub .player-card + .past-shelves {
+  margin-top: 16px;
+}
 #hub .past-shelves .news-scopes, #hub .past-shelves .hub-actions {
   margin: 0 0 12px;
 }

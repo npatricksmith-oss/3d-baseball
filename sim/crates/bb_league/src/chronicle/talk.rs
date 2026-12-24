@@ -63,7 +63,11 @@ const SCENES: Many = [
     ],
 ];
 
-const BEGIN_Q: &[&str] = &["How did you start?", "What was it like in {home}?", "When did you know that you could play?"];
+const BEGIN_Q: &[&str] = &[
+    "How did you start?",
+    "What was it like in {home}?",
+    "When did you know that you could play?",
+];
 const BEGIN_A: Many = [
     &[
         "We had a barn in {town} with a knot in one board. I threw at that knot till the board gave up.",
@@ -107,7 +111,10 @@ const BEGIN_A: Many = [
     ],
 ];
 
-const RIVAL_Q: &[&str] = &["Who gave you the most trouble?", "Who was the best you ever faced?"];
+const RIVAL_Q: &[&str] = &[
+    "Who gave you the most trouble?",
+    "Who was the best you ever faced?",
+];
 const RIVAL_A: Many = [
     &[
         "{rival}. I'd rather milk an angry cow in the dark.",
@@ -134,11 +141,7 @@ const RIVAL_A: Many = [
         "{rival}? I MADE {rival}! You're welcome!",
         "{rival}. When the two of us met, they should have charged double.",
     ],
-    &[
-        "{rival}.",
-        "{rival}. He was good.",
-        "{rival}. Easy.",
-    ],
+    &["{rival}.", "{rival}. He was good.", "{rival}. Easy."],
     &[
         "{rival}, without question, and a finer man off the field you could not meet.",
         "{rival}. He asked after my mother each time we met, and then he beat me. I could not even be angry.",
@@ -178,11 +181,7 @@ const BOSS_A: Many = [
         "He told me to calm down once. ONCE.",
         "We were like father and son. He grounded me twice.",
     ],
-    &[
-        "Good.",
-        "He was fair.",
-        "He let me play.",
-    ],
+    &["Good.", "He was fair.", "He let me play."],
     &[
         "He once drove all night to sit with a rookie whose father was ill. He never told anyone, and I hope that he will forgive me for telling you.",
         "He tipped his cap to the other side when they beat us. I have tried to live like that.",
@@ -195,7 +194,10 @@ const BOSS_A: Many = [
     ],
 ];
 
-const REGRET_Q: &[&str] = &["Would you do anything differently?", "What do you still think about at night?"];
+const REGRET_Q: &[&str] = &[
+    "Would you do anything differently?",
+    "What do you still think about at night?",
+];
 const REGRET_A: Many = [
     &[
         "I'd have written home more.",
@@ -222,11 +224,7 @@ const REGRET_A: Many = [
         "I should have bowed LONGER.",
         "I turned down a picture once. They gave the part to a horse, and the horse got wonderful notices.",
     ],
-    &[
-        "A few pitches.",
-        "No.",
-        "A ground ball. A long time ago.",
-    ],
+    &["A few pitches.", "No.", "A ground ball. A long time ago."],
     &[
         "I was short with a young autograph hunter once. I looked for him for years to say that I was sorry.",
         "I never told my first catcher how much of it was him. I am telling him now, if you will print it: Thank you, Ray.",
@@ -239,7 +237,10 @@ const REGRET_A: Many = [
     ],
 ];
 
-const NOW_Q: &[&str] = &["What would you tell a boy who wants to play?", "Any advice for the young ones?"];
+const NOW_Q: &[&str] = &[
+    "What would you tell a boy who wants to play?",
+    "Any advice for the young ones?",
+];
 const NOW_A: Many = [
     &[
         "Be nice to your mama and hit the ball where it's pitched.",
@@ -266,11 +267,7 @@ const NOW_A: Many = [
         "Smile! They can hear it on the radio!",
         "Get a nickname before they give you one.",
     ],
-    &[
-        "Play catch.",
-        "Run it out.",
-        "Listen.",
-    ],
+    &["Play catch.", "Run it out.", "Listen."],
     &[
         "Thank the clubhouse man by his name. You will be a better ballplayer for it, though I cannot say how.",
         "Lose well. You will need it more often than the other thing.",
@@ -285,16 +282,8 @@ const NOW_A: Many = [
 
 /// The last words of an answer about something real, so that the same facts sound different.
 const TAILS: Many = [
-    &[
-        "That's about the size of it.",
-        "Lord willing.",
-        "Anyhow.",
-    ],
-    &[
-        "Next.",
-        "There. Happy?",
-        "You can stop writing now.",
-    ],
+    &["That's about the size of it.", "Lord willing.", "Anyhow."],
+    &["Next.", "There. Happy?", "You can stop writing now."],
     &[
         "You can laugh. I did, about a week later.",
         "I'll be here all week. We've got a home stand.",
@@ -310,11 +299,7 @@ const TAILS: Many = [
         "And the crowd goes WILD.",
         "You're welcome.",
     ],
-    &[
-        "That's all.",
-        "So.",
-        "Yes.",
-    ],
+    &["That's all.", "So.", "Yes."],
     &[
         "I hope that answers you.",
         "Thank you for asking it kindly.",
@@ -377,7 +362,8 @@ fn one(ways: &Many, voice: u8, who: PersonId) -> &'static str {
 
 /// A quarrel, told by one of the two.
 fn ours(s: &str) -> String {
-    s.replace("the other's mother", "my mother").replace("them", "us")
+    s.replace("the other's mother", "my mother")
+        .replace("them", "us")
 }
 
 struct Asker<'h> {
@@ -399,7 +385,11 @@ impl Asker<'_> {
     /// Facts, and once in an interview the man's own way to end an answer.
     fn told(&mut self, q: impl Into<String>, a: String) {
         let voice = self.man().voice as usize % 8;
-        let a = if self.tail { a } else { format!("{a} {}", one(&TAILS, voice as u8, self.t.who / 5)) };
+        let a = if self.tail {
+            a
+        } else {
+            format!("{a} {}", one(&TAILS, voice as u8, self.t.who / 5))
+        };
         self.tail = true;
         self.ask(q, a);
     }
@@ -407,7 +397,12 @@ impl Asker<'_> {
     /// One of the eight ways, with the names put in.
     fn way(&mut self, q: &str, ways: &Many, rival: &str, skip: &str) {
         let p = self.man();
-        let put = |s: &str| s.replace("{home}", &p.home).replace("{town}", p.home.split(',').next().unwrap_or(&p.home)).replace("{rival}", rival).replace("{skip}", skip);
+        let put = |s: &str| {
+            s.replace("{home}", &p.home)
+                .replace("{town}", p.home.split(',').next().unwrap_or(&p.home))
+                .replace("{rival}", rival)
+                .replace("{skip}", skip)
+        };
         let (q, a) = (put(q), put(one(ways, p.voice, self.t.who)));
         self.ask(q, a);
     }
@@ -420,7 +415,10 @@ impl Asker<'_> {
 /// Every event before the interview that names him, newest last.
 fn past(h: &History, t: Talk) -> Vec<EventId> {
     let until = t.about.map_or(h.events.len(), |e| e as usize);
-    (0..until).filter(|i| h.events[*i].y < t.y && h.events[*i].who.contains(&t.who)).map(|i| i as EventId).collect()
+    (0..until)
+        .filter(|i| h.events[*i].y < t.y && h.events[*i].who.contains(&t.who))
+        .map(|i| i as EventId)
+        .collect()
 }
 
 /// The strongest man of the other kind in his years, from another club.
@@ -428,10 +426,18 @@ fn rival(h: &History, id: PersonId) -> Option<PersonId> {
     let p = &h.people[id as usize];
     let (from, to, home) = (p.first()?, p.last()?, p.main_club()?);
     let best = |o: &Person| {
-        o.lines.iter().filter(|l| (from..=to).contains(&l.0) && l.1 != home).map(|l| l.3 as i32).sum::<i32>()
+        o.lines
+            .iter()
+            .filter(|l| (from..=to).contains(&l.0) && l.1 != home)
+            .map(|l| l.3 as i32)
+            .sum::<i32>()
     };
     (0..h.people.len() as PersonId)
-        .filter(|o| *o != id && !h.people[*o as usize].lines.is_empty() && h.people[*o as usize].is_pitcher() != p.is_pitcher())
+        .filter(|o| {
+            *o != id
+                && !h.people[*o as usize].lines.is_empty()
+                && h.people[*o as usize].is_pitcher() != p.is_pitcher()
+        })
         .map(|o| (best(&h.people[o as usize]), o))
         .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
         .map(|x| x.1)
@@ -442,13 +448,20 @@ pub(super) fn interview(h: &History, i: usize) -> Option<Interview> {
     let p = &h.people[t.who as usize];
     let about = &h.events[t.about? as usize];
     let (city, _) = h.club_name(t.club, t.y);
-    let mut on = Asker { h, t, lines: Vec::new(), tail: false };
+    let mut on = Asker {
+        h,
+        t,
+        lines: Vec::new(),
+        tail: false,
+    };
     let title;
     if p.role.is_none() {
         title = fan_or_owner(&mut on, about);
     } else {
         title = opening(&mut on, about);
-        let skip = h.holder(Job::Manager, p.main_club()?, p.last()?).map_or("the old man".into(), |m| person(h, m));
+        let skip = h
+            .holder(Job::Manager, p.main_club()?, p.last()?)
+            .map_or("the old man".into(), |m| person(h, m));
         let rival = rival(h, t.who).map_or("Everybody".into(), |r| person(h, r));
         let k = i + t.who as usize;
         on.way(BEGIN_Q[k % BEGIN_Q.len()], &BEGIN_A, &rival, &skip);
@@ -457,16 +470,35 @@ pub(super) fn interview(h: &History, i: usize) -> Option<Interview> {
         }
         if let Some(n) = p.nick {
             let (_, why) = words::NICKNAMES[n as usize];
-            on.told(format!("Why do they call you {}?", short(p)), format!("They say {why}. {}", ["That's my cousin's version.", "It's true, except for the parts that aren't.", "I've stopped fighting it."][k % 3]));
+            on.told(
+                format!("Why do they call you {}?", short(p)),
+                format!(
+                    "They say {why}. {}",
+                    [
+                        "That's my cousin's version.",
+                        "It's true, except for the parts that aren't.",
+                        "I've stopped fighting it."
+                    ][k % 3]
+                ),
+            );
         }
-        let more: [(&[&str], &Many); 4] = [(RIVAL_Q, &RIVAL_A), (BOSS_Q, &BOSS_A), (REGRET_Q, &REGRET_A), (NOW_Q, &NOW_A)];
+        let more: [(&[&str], &Many); 4] = [
+            (RIVAL_Q, &RIVAL_A),
+            (BOSS_Q, &BOSS_A),
+            (REGRET_Q, &REGRET_A),
+            (NOW_Q, &NOW_A),
+        ];
         // Two of the four, and always one of the last two at the end.
         for j in [k % 2, 2 + (k / 2) % 2] {
             on.way(more[j].0[k % more[j].0.len()], more[j].1, &rival, &skip);
         }
     }
     let scene = if p.role.is_none() {
-        format!("We met in {}, in {}, an hour before the first pitch.", h.park(t.club, t.y).name, city)
+        format!(
+            "We met in {}, in {}, an hour before the first pitch.",
+            h.park(t.club, t.y).name,
+            city
+        )
     } else {
         one(&SCENES, p.voice, t.who / 2).replace("{home}", &p.home)
     };
@@ -476,32 +508,80 @@ pub(super) fn interview(h: &History, i: usize) -> Option<Interview> {
         let cut: Vec<_> = on.lines.drain(4..n - 4).collect();
         drop(cut);
     }
-    Some(Interview { title, from: format!("The {city} {}, {}, {}", h.paper(t.club, t.y), date(about), t.y), scene, lines: on.lines })
+    Some(Interview {
+        title,
+        from: format!(
+            "The {city} {}, {}, {}",
+            h.paper(t.club, t.y),
+            date(about),
+            t.y
+        ),
+        scene,
+        lines: on.lines,
+    })
 }
 
 fn fan_or_owner(on: &mut Asker, about: &Event) -> String {
     let p = on.man().clone();
     let city = on.h.club_name(on.t.club, on.t.y).0.to_string();
     if about.k == Kind::Fan {
-        on.ask(format!("You are the fan who {}. Why?", about.s[0]), ["Somebody ought to.", "Why not?", "The doctor told me to find a hobby.", "It began as an experiment.", "Because the people demand it!", "I like it.", "It seemed a small thing to do for them.", "They were winning when I started."][p.voice as usize % 8]);
+        on.ask(
+            format!("You are the fan who {}. Why?", about.s[0]),
+            [
+                "Somebody ought to.",
+                "Why not?",
+                "The doctor told me to find a hobby.",
+                "It began as an experiment.",
+                "Because the people demand it!",
+                "I like it.",
+                "It seemed a small thing to do for them.",
+                "They were winning when I started.",
+            ][p.voice as usize % 8],
+        );
         for (q, ways) in FAN_Q {
             on.ask(q, ways[p.voice as usize % 8]);
         }
         // The best and the worst that they have seen.
         let (c, y) = (on.t.club, on.t.y);
-        if let Some(t) = on.h.titles(c).into_iter().rfind(|t| *t <= y && *t >= p.born + 8) {
-            on.ask("What was the best day?", format!("{}. You know why. I still have the ticket.", year(t)));
+        if let Some(t) =
+            on.h.titles(c)
+                .into_iter()
+                .rfind(|t| *t <= y && *t >= p.born + 8)
+        {
+            on.ask(
+                "What was the best day?",
+                format!("{}. You know why. I still have the ticket.", year(t)),
+            );
         } else {
-            on.ask("What was the best day?", "It has not come yet. I would like to be here for it.");
+            on.ask(
+                "What was the best day?",
+                "It has not come yet. I would like to be here for it.",
+            );
         }
-        let goat = on.h.events.iter().rfind(|e| e.k == Kind::Goat && e.clubs[0] == c && e.y <= y && e.y >= p.born + 8);
+        let goat =
+            on.h.events
+                .iter()
+                .rfind(|e| e.k == Kind::Goat && e.clubs[0] == c && e.y <= y && e.y >= p.born + 8);
         if let Some(g) = goat {
-            on.ask("And the worst?", format!("{}. I do not say his name. My sister says it: {}.", year(g.y), on.name(g.who[0])));
+            on.ask(
+                "And the worst?",
+                format!(
+                    "{}. I do not say his name. My sister says it: {}.",
+                    year(g.y),
+                    on.name(g.who[0])
+                ),
+            );
         }
         return format!("The Loudest Seat in {city}: A Talk with {}", p.name());
     }
-    on.ask("What happened?", "I'll let the lawyers say it. They charge by the word.");
-    on.ask("And next year?", "We'll win. I say it every year. One year I'll be right.");
+    on.ask(
+        "What happened?",
+        "I'll let the lawyers say it. They charge by the word.",
+    );
+    on.ask(
+        "And next year?",
+        "We'll win. I say it every year. One year I'll be right.",
+    );
     format!("A Talk with {}", p.name())
 }
 
@@ -512,45 +592,120 @@ fn opening(on: &mut Asker, e: &Event) -> String {
     let p = on.man().clone();
     let v = p.voice as usize % 8;
     let mine = e.who.first() == Some(&on.t.who);
-    let other = e.who.get(1).copied().map(|o| person(h, o)).unwrap_or_default();
+    let other = e
+        .who
+        .get(1)
+        .copied()
+        .map(|o| person(h, o))
+        .unwrap_or_default();
     let team = |i: usize| e.clubs.get(i).map_or(String::new(), |c| club(h, *c, e.y));
     let n = |i: usize| e.n.get(i).copied().unwrap_or(0);
     let q = |mood| super::press::quote(mood, p.voice, on.t.who as usize);
     use super::press::Mood;
     match e.k {
         HallClass => {
-            on.ask("You are in the Hall of Fame. How does it feel?", q(Mood::Honor));
+            on.ask(
+                "You are in the Hall of Fame. How does it feel?",
+                q(Mood::Honor),
+            );
             let ballots = p.hall.map_or(1, |x| x.2);
             if ballots > 2 {
                 on.told(format!("It took {} ballots.", number(ballots as i32)), "I had a speech ready the first year. By now I've crossed out most of the names in it.".into());
             } else {
-                on.told("What will the plaque say?", format!("The numbers, I suppose. {}. It won't say how much my back hurt.", tell::capital(&tell::career_line(&p))));
+                on.told(
+                    "What will the plaque say?",
+                    format!(
+                        "The numbers, I suppose. {}. It won't say how much my back hurt.",
+                        tell::capital(&tell::career_line(&p))
+                    ),
+                );
             }
-            format!("{} on the Long Road to {}", p.name(), h.hall_town.split(',').next().unwrap_or_default())
+            format!(
+                "{} on the Long Road to {}",
+                p.name(),
+                h.hall_town.split(',').next().unwrap_or_default()
+            )
         }
         Feud => {
-            let who = if mine { other.clone() } else { person(h, e.who[0]) };
+            let who = if mine {
+                other.clone()
+            } else {
+                person(h, e.who[0])
+            };
             on.ask(format!("What is it between you and {who}?"), q(Mood::Feud));
-            on.told("But what started it?", format!(
+            on.told(
+                "But what started it?",
+                format!(
                     "It was {}. {}",
                     ours(&e.s[0]),
-                    ["People say it's a small thing. It was not a small thing.", "That was only the last straw. I could tell you about the other straws.", "You had to be there. I was there. I was right."][on.t.who as usize % 3]
-                ));
-            on.ask("Would you shake his hand?", ["If he washed it.", "No. Next.", "I'd shake a snake first. I've done it. Nice snake.", "Under what conditions? I would want them written down.", "On a stage. With a band. Yes.", "He'd have to be there.", "If he offered it, of course. He will not.", "Not on a Tuesday."][v]);
+                    [
+                        "People say it's a small thing. It was not a small thing.",
+                        "That was only the last straw. I could tell you about the other straws.",
+                        "You had to be there. I was there. I was right."
+                    ][on.t.who as usize % 3]
+                ),
+            );
+            on.ask(
+                "Would you shake his hand?",
+                [
+                    "If he washed it.",
+                    "No. Next.",
+                    "I'd shake a snake first. I've done it. Nice snake.",
+                    "Under what conditions? I would want them written down.",
+                    "On a stage. With a band. Yes.",
+                    "He'd have to be there.",
+                    "If he offered it, of course. He will not.",
+                    "Not on a Tuesday.",
+                ][v],
+            );
             format!("{} Has His Say", p.name())
         }
         MadeUp => {
-            on.ask(format!("After {} years, you shook hands with {other}. Why now?", n(0)), ["We're old. Being mad takes wind.", "He got tired. I outlasted him.", "I'd forgotten his face, and when I saw it I remembered it wasn't so bad.", "I went over the matter again and found an error. It was mine.", "The crowd was right there! You don't waste a crowd.", "It was time.", "I should have done it thirty years ago. I am ashamed that I did not.", "I dreamed that he waved."][v]);
-            on.told("What did he say to you?", "He said, 'You got old.' I said, 'You got fat.' It was the best talk we ever had.".into());
+            on.ask(
+                format!(
+                    "After {} years, you shook hands with {other}. Why now?",
+                    n(0)
+                ),
+                [
+                    "We're old. Being mad takes wind.",
+                    "He got tired. I outlasted him.",
+                    "I'd forgotten his face, and when I saw it I remembered it wasn't so bad.",
+                    "I went over the matter again and found an error. It was mine.",
+                    "The crowd was right there! You don't waste a crowd.",
+                    "It was time.",
+                    "I should have done it thirty years ago. I am ashamed that I did not.",
+                    "I dreamed that he waved.",
+                ][v],
+            );
+            on.told(
+                "What did he say to you?",
+                "He said, 'You got old.' I said, 'You got fat.' It was the best talk we ever had."
+                    .into(),
+            );
             format!("{}: 'It Was Time'", p.name())
         }
         Goat => {
             let (what, how) = match e.s[0].as_str() {
-                "grounder" => ("the ground ball", "It was a routine ground ball. I'd had ten thousand of them. It stayed down."),
-                "fly" => ("the fly ball", "I had it. Then I had the sun. Then I had neither."),
-                "throw" => ("the throw", "It felt good leaving my hand. That's what I can't get past."),
-                "base" => ("second base", "I was looking at the ball, and I was already celebrating. My foot went over the bag. Over it."),
-                "bag" => ("first base", "I stood there and watched, like someone with a ticket."),
+                "grounder" => (
+                    "the ground ball",
+                    "It was a routine ground ball. I'd had ten thousand of them. It stayed down.",
+                ),
+                "fly" => (
+                    "the fly ball",
+                    "I had it. Then I had the sun. Then I had neither.",
+                ),
+                "throw" => (
+                    "the throw",
+                    "It felt good leaving my hand. That's what I can't get past.",
+                ),
+                "base" => (
+                    "second base",
+                    "I was looking at the ball, and I was already celebrating. My foot went over the bag. Over it.",
+                ),
+                "bag" => (
+                    "first base",
+                    "I stood there and watched, like someone with a ticket.",
+                ),
                 _ => ("the last pitch", "I wanted it low. It wanted to be famous."),
             };
             on.ask(format!("We have to ask about {what}."), q(Mood::Trouble));
@@ -578,34 +733,68 @@ fn opening(on: &mut Asker, e: &Event) -> String {
         }
         Record => {
             let what = world::MARKS[n(0) as usize].3;
-            on.ask(format!("{} {what}. Nobody has ever had more in a season.", n(1)), q(Mood::Feat));
+            on.ask(
+                format!("{} {what}. Nobody has ever had more in a season.", n(1)),
+                q(Mood::Feat),
+            );
             on.told(format!("You broke the record of {other}."), format!("I grew up on that number. {}. I used to write it on my schoolbooks. I almost felt bad. Almost.", n(2)));
-            format!("The Man Who Hit {}", n(1)).replace("Hit", if p.is_pitcher() || what == "stolen bases" { "Reached" } else { "Hit" })
+            format!("The Man Who Hit {}", n(1)).replace(
+                "Hit",
+                if p.is_pitcher() || what == "stolen bases" {
+                    "Reached"
+                } else {
+                    "Hit"
+                },
+            )
         }
         NoHitter => {
             on.ask(format!("No hits for the {}. When did you know?", team(1)), ["When my catcher quit talking to me. He never quits.", "When it was over. Not before.", "In the sixth I looked up at the board and thought it was broken.", "In the seventh the odds were still five to one against me.", "Before breakfast.", "Ninth.", "When all the fellows moved to the other end of the bench. I thought that I had offended someone.", "When I counted the pigeons on the roof. Nine."][v]);
-            on.told("What did you throw them?", format!(
+            on.told(
+                "What did you throw them?",
+                format!(
                     "{} I struck out {} and walked {}, and {}",
-                    ["Everything.", "The same as always. That's what bothers me.", "Fastballs, mostly. My catcher got brave."][on.t.who as usize % 3],
+                    [
+                        "Everything.",
+                        "The same as always. That's what bothers me.",
+                        "Fastballs, mostly. My catcher got brave."
+                    ][on.t.who as usize % 3],
                     number(n(0)),
                     number(n(1)),
-                    ["the other ones all hit it at somebody. You need good friends.", "the center fielder did the rest. I owe him a car.", "I still don't know how that last one stayed in the park."][on.t.who as usize / 3 % 3]
-                ));
+                    [
+                        "the other ones all hit it at somebody. You need good friends.",
+                        "the center fielder did the rest. I owe him a car.",
+                        "I still don't know how that last one stayed in the park."
+                    ][on.t.who as usize / 3 % 3]
+                ),
+            );
             format!("Nine Innings with {}", p.name())
         }
         Hit400 => {
             on.ask(format!("You hit .{}. How?", n(0)), q(Mood::Feat));
-            on.told("Your manager offered you the last day off.", "I thought about it. Then I thought about explaining it to my grandchildren.".into());
+            on.told(
+                "Your manager offered you the last day off.",
+                "I thought about it. Then I thought about explaining it to my grandchildren."
+                    .into(),
+            );
             format!("{} and the Magic Number", p.name())
         }
         CurseBroken => {
             on.ask(format!("{} is dead. Did you ever believe in it?", tell::capital(&e.s[0])), ["My aunt did, and she's no fool.", "No. And I never said its name in the clubhouse. That's not the same as believing.", "Believe in it? I'd been paying rent to it.", "Of course not. I did keep a list of the incidents.", "Curses need a hero. Here I am.", "A little.", "Not I. But I saw what it did to the older people here, and I am glad for them.", "Believe? I could smell it. It smelled like a wet dog."][v]);
-            on.told("What happens in the city tonight?", format!("I hope they sleep. They've waited {} years.", number(n(0))));
+            on.told(
+                "What happens in the city tonight?",
+                format!("I hope they sleep. They've waited {} years.", number(n(0))),
+            );
             format!("The Man Who Buried {}", e.s[0])
         }
         Title => {
-            on.ask(format!("You beat the {}, and you were the hero.", team(1)), q(Mood::Win));
-            on.told("What will you do with the winner's share?", "Pay for the windows. I live over a shop, and my friends came home with me.".into());
+            on.ask(
+                format!("You beat the {}, and you were the hero.", team(1)),
+                q(Mood::Win),
+            );
+            on.told(
+                "What will you do with the winner's share?",
+                "Pay for the windows. I live over a shop, and my friends came home with me.".into(),
+            );
             format!("The Morning After with {}", p.name())
         }
         Retirement => {
@@ -630,7 +819,13 @@ fn teammate(h: &History, id: PersonId, y: u16) -> Option<PersonId> {
     let c = h.people[id as usize].club_in(y)?;
     (0..h.people.len() as PersonId)
         .filter(|o| *o != id)
-        .filter_map(|o| h.people[o as usize].lines.iter().find(|l| l.0 == y && l.1 == c).map(|l| (l.3, o)))
+        .filter_map(|o| {
+            h.people[o as usize]
+                .lines
+                .iter()
+                .find(|l| l.0 == y && l.1 == c)
+                .map(|l| (l.3, o))
+        })
         .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
         .map(|x| x.1)
 }
@@ -690,5 +885,10 @@ fn follow_up(on: &mut Asker, id: EventId, news: Kind) {
 
 /// The interviews that somebody gave.
 pub(super) fn talked(h: &History, id: PersonId) -> Vec<usize> {
-    h.talks.iter().enumerate().filter(|(_, t)| t.who == id).map(|(i, _)| i).collect()
+    h.talks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.who == id)
+        .map(|(i, _)| i)
+        .collect()
 }

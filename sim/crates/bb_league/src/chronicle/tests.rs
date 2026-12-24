@@ -16,35 +16,49 @@ fn texts(v: &serde_json::Value, field: &str, see: &mut impl FnMut(&str, &str)) {
 }
 
 fn links(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.match_indices("[[").map(|(i, _)| text[i + 2..].split('|').next().unwrap().to_string())
+    text.match_indices("[[")
+        .map(|(i, _)| text[i + 2..].split('|').next().unwrap().to_string())
 }
 
 /// Every page that a reader can reach: by a search for a person, or by a link from the front.
 fn walk(h: &History) -> Vec<Page> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
-    let mut next: Vec<String> = ["home", "talks", "hall", "seasons", "clubs", "people", "records", "legends"].map(String::from).into();
+    let mut next: Vec<String> = [
+        "home", "talks", "hall", "seasons", "clubs", "people", "records", "legends",
+    ]
+    .map(String::from)
+    .into();
     next.extend((FIRST_YEAR..=LAST_YEAR).map(|y| format!("papers{y}")));
     next.extend((0..h.people.len()).map(|i| format!("p{i}")));
     while let Some(key) = next.pop() {
         if !seen.insert(key.clone()) {
             continue;
         }
-        let page = h.page(&key).unwrap_or_else(|| panic!("a link leads to {key}, and there is no such page"));
+        let page = h
+            .page(&key)
+            .unwrap_or_else(|| panic!("a link leads to {key}, and there is no such page"));
         for b in &page.blocks {
             if let Block::Row { items } = b {
                 next.extend(items.iter().map(|i| i.0.clone()));
             }
         }
-        texts(&serde_json::to_value(&page).unwrap(), "", &mut |field, s| {
-            if field == "open" {
-                next.push(s.to_string());
-                return;
-            }
-            next.extend(links(s));
-            let plain = tell::plain(s);
-            assert!(!press::is_unfinished(&plain) && !plain.contains("[[") && !plain.contains("]]"), "{key}: {plain}");
-        });
+        texts(
+            &serde_json::to_value(&page).unwrap(),
+            "",
+            &mut |field, s| {
+                if field == "open" {
+                    next.push(s.to_string());
+                    return;
+                }
+                next.extend(links(s));
+                let plain = tell::plain(s);
+                assert!(
+                    !press::is_unfinished(&plain) && !plain.contains("[[") && !plain.contains("]]"),
+                    "{key}: {plain}"
+                );
+            },
+        );
         out.push(page);
     }
     out
@@ -74,7 +88,10 @@ fn a_damaged_or_newer_file_is_refused() {
     };
     let nobody = h.people.len() as PersonId;
     let last = h.events.len() - 1;
-    assert_eq!(changed(&|h| h.version = VERSION + 1), Err(HistoryError::Newer(VERSION + 1)));
+    assert_eq!(
+        changed(&|h| h.version = VERSION + 1),
+        Err(HistoryError::Newer(VERSION + 1))
+    );
     let wrong: [&dyn Fn(&mut History); 9] = [
         &|h| h.events[last].who.push(nobody),
         &|h| h.events[last].clubs.push(CLUBS as u8),
@@ -109,14 +126,23 @@ fn the_books_balance() {
     for seed in SEEDS {
         let h = History::generate(seed);
         for s in &h.seasons {
-            let sum = |f: fn(&(u8, u16, u16, u16, u16, u8)) -> u16| s.table.iter().map(|r| f(r) as u32).sum::<u32>();
-            assert_eq!(sum(|r| r.1), sum(|r| r.2), "seed {seed}: wins and losses of {}", s.y);
+            let sum = |f: fn(&Row) -> u16| s.table.iter().map(|r| f(r) as u32).sum::<u32>();
+            assert_eq!(
+                sum(|r| r.1),
+                sum(|r| r.2),
+                "seed {seed}: wins and losses of {}",
+                s.y
+            );
             assert_eq!(sum(|r| r.3), sum(|r| r.4), "seed {seed}: runs of {}", s.y);
             let clubs: std::collections::BTreeSet<u8> = s.table.iter().map(|r| r.0).collect();
             assert_eq!(clubs.len(), s.table.len());
             for x in &s.series {
                 let (w, l) = x.wins();
-                assert!(w > l && x.games.iter().all(|g| g.0 != g.1 && g.2 >= 9), "seed {seed}: a series of {}", s.y);
+                assert!(
+                    w > l && x.games.iter().all(|g| g.0 != g.1 && g.2 >= 9),
+                    "seed {seed}: a series of {}",
+                    s.y
+                );
                 assert!(clubs.contains(&x.winner) && clubs.contains(&x.loser));
             }
             let last = s.series.iter().find(|x| x.round == 2).map(|x| x.winner);
@@ -124,8 +150,16 @@ fn the_books_balance() {
         }
         for p in &h.people {
             for l in p.lines.iter() {
-                assert!(p.died.is_none_or(|d| l.0 <= d), "seed {seed}: {} played after his death", p.name());
-                assert!(h.season(l.0).table.iter().any(|r| r.0 == l.1), "seed {seed}: {} played for a club that did not", p.name());
+                assert!(
+                    p.died.is_none_or(|d| l.0 <= d),
+                    "seed {seed}: {} played after his death",
+                    p.name()
+                );
+                assert!(
+                    h.season(l.0).table.iter().any(|r| r.0 == l.1),
+                    "seed {seed}: {} played for a club that did not",
+                    p.name()
+                );
                 let n = l.2;
                 if p.is_pitcher() {
                     assert!(n[1] + n[2] <= n[0] && n[7] <= n[6]);
@@ -134,7 +168,11 @@ fn the_books_balance() {
                 }
             }
             if let Some((y, ..)) = p.hall {
-                assert!(p.lines.last().is_some_and(|l| l.0 < y), "seed {seed}: {} was still playing", p.name());
+                assert!(
+                    p.lines.last().is_some_and(|l| l.0 < y),
+                    "seed {seed}: {} was still playing",
+                    p.name()
+                );
             }
         }
     }
@@ -153,13 +191,37 @@ fn a_cause_comes_before_its_effect() {
                 caused += 1;
             }
         }
-        assert!(caused > 100, "seed {seed}: only {caused} events have a cause");
-        for k in [Kind::Curse, Kind::Feud, Kind::RelicMade, Kind::Trade, Kind::Goat, Kind::HallClass, Kind::OddGame, Kind::Fan] {
+        assert!(
+            caused > 100,
+            "seed {seed}: only {caused} events have a cause"
+        );
+        for k in [
+            Kind::Curse,
+            Kind::Feud,
+            Kind::RelicMade,
+            Kind::Trade,
+            Kind::Goat,
+            Kind::HallClass,
+            Kind::OddGame,
+            Kind::Fan,
+        ] {
             assert!(h.events.iter().any(|e| e.k == k), "seed {seed}: no {k:?}");
         }
         // One star has at most one curse, so a name stands for one story.
-        let names: Vec<&String> = h.events.iter().filter(|e| e.k == Kind::Curse).map(|e| &e.s[0]).collect();
-        assert_eq!(names.len(), names.iter().collect::<std::collections::BTreeSet<_>>().len(), "{names:?}");
+        let names: Vec<&String> = h
+            .events
+            .iter()
+            .filter(|e| e.k == Kind::Curse)
+            .map(|e| &e.s[0])
+            .collect();
+        assert_eq!(
+            names.len(),
+            names
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            "{names:?}"
+        );
     }
 }
 
@@ -170,20 +232,54 @@ fn every_page_is_finished_and_every_link_leads_somewhere() {
             s.spawn(move || {
                 let h = History::generate(seed);
                 let pages = walk(&h);
-                let of = |f: fn(&Block) -> bool| pages.iter().filter(|p| p.blocks.iter().any(f)).count();
-                assert!(of(|b| matches!(b, Block::Paper { .. })) > 500 && of(|b| matches!(b, Block::Interview { .. })) > 50);
-                let open = |start: &str| pages.iter().filter(|p| p.key.strip_prefix(start).is_some_and(|n| n.parse::<u32>().is_ok())).count();
-                assert_eq!((open("p"), open("y"), open("c")), (h.people.len(), h.seasons.len(), CLUBS), "seed {seed}");
+                let of =
+                    |f: fn(&Block) -> bool| pages.iter().filter(|p| p.blocks.iter().any(f)).count();
+                assert!(
+                    of(|b| matches!(b, Block::Paper { .. })) > 500
+                        && of(|b| matches!(b, Block::Interview { .. })) > 50
+                );
+                let open = |start: &str| {
+                    pages
+                        .iter()
+                        .filter(|p| {
+                            p.key
+                                .strip_prefix(start)
+                                .is_some_and(|n| n.parse::<u32>().is_ok())
+                        })
+                        .count()
+                };
+                assert_eq!(
+                    (open("p"), open("y"), open("c")),
+                    (h.people.len(), h.seasons.len(), CLUBS),
+                    "seed {seed}"
+                );
                 assert_eq!(pages::years_in_short(&h).len(), h.seasons.len());
             });
         }
     });
     let h = History::generate(1);
-    for key in ["", "p", "p99999999", "y1900", "c30", "talk9999", "papers", "papere999999", "a0x", "r999", "nothing", "é"] {
+    for key in [
+        "",
+        "p",
+        "p99999999",
+        "y1900",
+        "c30",
+        "talk9999",
+        "papers",
+        "papere999999",
+        "a0x",
+        "r999",
+        "nothing",
+        "é",
+    ] {
         assert!(h.page(key).is_none(), "{key}");
     }
     let name = h.people[0].name();
-    let found = serde_json::to_string(&h.page(&format!("find:{}", h.people[0].family.to_lowercase())).unwrap()).unwrap();
+    let found = serde_json::to_string(
+        &h.page(&format!("find:{}", h.people[0].family.to_lowercase()))
+            .unwrap(),
+    )
+    .unwrap();
     assert!(found.contains("[[p0|"), "{name}");
 }
 
@@ -200,21 +296,36 @@ fn a_league_puts_its_own_players_in_the_last_places() {
         let ids: std::collections::BTreeSet<_> = cast.parts.iter().map(|p| p.player).collect();
         assert_eq!(ids.len(), cast.parts.len(), "one player has two pasts");
         for part in &cast.parts {
-            let (was, is) = (&h.people[part.person as usize], &league.people[&part.player].player);
+            let (was, is) = (
+                &h.people[part.person as usize],
+                &league.people[&part.player].player,
+            );
             assert_eq!(was.role, Some(is.role.index() as u8));
             assert_eq!(part.born as i32, LAST_YEAR as i32 - is.age(0));
             assert!(was.first().unwrap() >= part.born + 19);
             // A free agent has no club yet.
-            assert!(part.club.is_none_or(|c| league.clubs[c as usize].contains(&part.player)));
+            assert!(
+                part.club
+                    .is_none_or(|c| league.clubs[c as usize].contains(&part.player))
+            );
         }
         let joined = h.clone().with(&cast).unwrap();
-        assert_eq!(joined.people.iter().filter(|p| p.open).count(), cast.parts.len());
-        assert_eq!(walk(&joined).iter().filter(|p| p.player.is_some()).count(), cast.parts.len());
+        assert_eq!(
+            joined.people.iter().filter(|p| p.open).count(),
+            cast.parts.len()
+        );
+        assert_eq!(
+            walk(&joined).iter().filter(|p| p.player.is_some()).count(),
+            cast.parts.len()
+        );
         casts.push(cast);
     }
     assert_ne!(casts[0], casts[1]);
     let mut wrong = casts.pop().unwrap();
     wrong.parts[0].person = h.people.iter().position(|p| !p.open).unwrap() as PersonId;
     assert_eq!(h.clone().with(&wrong), Err(HistoryError::Unreadable));
-    assert_eq!(h.cast(&League::new(5, 4, 6).unwrap()), Err(HistoryError::WrongLeague));
+    assert_eq!(
+        h.cast(&League::new(5, 4, 6).unwrap()),
+        Err(HistoryError::WrongLeague)
+    );
 }

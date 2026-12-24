@@ -70,7 +70,8 @@ League games don't show ratings.
 1. Open **3D Baseball (Three.js)** and choose **Watch a new game**. The short
    reel is enough. Click **League** in the browser to pause the exhibition.
 2. Open a saved league or enter a name and seed and click **Create league**.
-   Each new league has 30 clubs and 162 games per club. Try seed `2026`
+   Each new league has 30 clubs and 162 games per club, and starts with
+   [a hundred years of history](#the-hundred-years-before-season-1). Try seed `2026`
    and the Boston Lanterns for a quick way to find the game-day controls.
 3. Click **Choose My club**, pick your club, then **Save club** and confirm.
    The Hub shows your record, cap room and next opponent. You can also start
@@ -101,8 +102,8 @@ League games don't show ratings.
   orders against left- and right-handed starters. **Stats** has the leaders and
   every table. See [Statistics and player cards](#statistics-and-player-cards). **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
-  or club. **History** lists this season's transactions alongside champions,
-  awards, records, current leaders, and the Hall of Fame.
+  or club. **History** opens the hundred years before Season 1. **Since Season 1** there lists
+  this season's transactions alongside champions, awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay is
   available for the latest completed league day. Box scores stay available all season. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
@@ -176,6 +177,30 @@ deadline when it is seven days away or less, and your place in the playoffs.
 Open **Leagues**. Under **Copy a league**, choose a league, enter a name and press **Save a copy**.
 The copy starts from the last saved day, and the two leagues then go their own ways. A copy never
 replaces a league that exists.
+
+### The hundred years before Season 1
+
+Under **Start a season**, choose the **History before Season 1**: a new one, one that you saved, or none.
+The years go by on the screen while clubs move, stars fall out and curses begin. Press **Skip** to go
+to the end. Then read the history under **History**:
+
+- **The story** tells the century in short, with stories to start with. Every name, year and club with a line under it
+  opens a page.
+- **Newspapers** has the front pages of each year. **Surprise me** opens one at random.
+- **Interviews**, **Hall of Fame**, **Tall tales** (curses, feuds, lucky bats), **Seasons**, **Clubs**, **People** and
+  **Records** do what they say. **People** can also find a person by name.
+- **Since Season 1** has your league's own champions, awards and records.
+
+Some of your league's players have a past in these pages. The history is made up: it does not change a player, a result or
+a statistic.
+
+**Use a history again.** At the end of **The story**, enter a name and press **Save this history**. You can then
+choose it when you start another league. The past is the same there, and the players of the new league take the last places in it.
+A saved history is a file `NAME.history` in the same folder as the leagues.
+
+**A league without a history** can still get one: open **History** and press **Make the history**. Nothing else in the league changes.
+
+[How it works](league-history.md).
 
 ### Edit your lineups
 

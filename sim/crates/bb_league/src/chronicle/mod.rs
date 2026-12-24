@@ -243,13 +243,16 @@ impl Series {
     }
 }
 
+/// A club's year: the club, wins, losses, runs, runs allowed, and its division (0 when the
+/// league had none).
+pub type Row = (u8, u16, u16, u16, u16, u8);
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Season {
     pub y: u16,
     pub games: u16,
-    /// Every club's year: the club, wins, losses, runs, runs allowed, and its division (0 when
-    /// the league had none).
-    pub table: Vec<(u8, u16, u16, u16, u16, u8)>,
+    /// The best club first.
+    pub table: Vec<Row>,
     pub series: Vec<Series>,
     pub champion: Option<u8>,
     /// Award (0 most valuable player, 1 pitcher, 2 rookie), league, person.
@@ -306,9 +309,17 @@ pub enum HistoryError {
 impl std::fmt::Display for HistoryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HistoryError::Unreadable => write!(f, "This is not a league history, or it is damaged."),
-            HistoryError::Newer(v) => write!(f, "A newer version of the game made this history (format {v})."),
-            HistoryError::WrongLeague => write!(f, "Only a league of all thirty clubs can have this history."),
+            HistoryError::Unreadable => {
+                write!(f, "This is not a league history, or it is damaged.")
+            }
+            HistoryError::Newer(v) => write!(
+                f,
+                "A newer version of the game made this history (format {v})."
+            ),
+            HistoryError::WrongLeague => write!(
+                f,
+                "Only a league of all thirty clubs can have this history."
+            ),
         }
     }
 }
@@ -345,7 +356,11 @@ impl History {
             return Err(HistoryError::Newer(stamp.version));
         }
         let h: History = serde_json::from_slice(&text).map_err(|_| HistoryError::Unreadable)?;
-        if h.is_sound() { Ok(h) } else { Err(HistoryError::Unreadable) }
+        if h.is_sound() {
+            Ok(h)
+        } else {
+            Err(HistoryError::Unreadable)
+        }
     }
 
     fn is_sound(&self) -> bool {
@@ -354,8 +369,12 @@ impl History {
         let year = |y: u16| (FIRST_YEAR..=LAST_YEAR).contains(&y);
         self.clubs.len() == CLUBS
             && self.clubs.iter().all(|c| {
-                !c.names.is_empty() && !c.parks.is_empty() && !c.papers.is_empty()
-                    && c.parks.iter().all(|p| (p.note as usize) < words::PARK_NOTES.len())
+                !c.names.is_empty()
+                    && !c.parks.is_empty()
+                    && !c.papers.is_empty()
+                    && c.parks
+                        .iter()
+                        .all(|p| (p.note as usize) < words::PARK_NOTES.len())
             })
             && !self.eras.is_empty()
             && self.seasons.len() == (LAST_YEAR - FIRST_YEAR + 1) as usize
@@ -369,7 +388,8 @@ impl History {
             && self.people.iter().all(|p| {
                 p.living.is_none()
                     && p.nick.is_none_or(|n| (n as usize) < words::NICKNAMES.len())
-                    && p.role.is_none_or(|r| (r as usize) < crate::role::ROLE_COUNT)
+                    && p.role
+                        .is_none_or(|r| (r as usize) < crate::role::ROLE_COUNT)
                     && p.lines.iter().all(|l| year(l.0) && club(&l.1))
                     && p.lines.windows(2).all(|w| w[0].0 < w[1].0)
                     && p.first().is_none_or(|y| p.born < y)
@@ -387,7 +407,10 @@ impl History {
                     && tell::fits(self, e)
             })
             && self.talks.iter().all(|t| {
-                person(&t.who) && club(&t.club) && year(t.y) && t.about.is_none_or(|e| (e as usize) < self.events.len())
+                person(&t.who)
+                    && club(&t.club)
+                    && year(t.y)
+                    && t.about.is_none_or(|e| (e as usize) < self.events.len())
             })
     }
 
@@ -404,29 +427,52 @@ impl History {
 
     pub fn paper(&self, club: u8, y: u16) -> &str {
         let papers = &self.clubs[club as usize].papers;
-        &papers.iter().rev().find(|p| p.0 <= y).unwrap_or(&papers[0]).1
+        &papers
+            .iter()
+            .rev()
+            .find(|p| p.0 <= y)
+            .unwrap_or(&papers[0])
+            .1
     }
 
     pub fn park(&self, club: u8, y: u16) -> &Park {
         let parks = &self.clubs[club as usize].parks;
-        parks.iter().rev().find(|p| p.from <= y).unwrap_or(&parks[0])
+        parks
+            .iter()
+            .rev()
+            .find(|p| p.from <= y)
+            .unwrap_or(&parks[0])
     }
 
     /// Who had a job at a club in a year.
     pub fn holder(&self, job: Job, club: u8, y: u16) -> Option<PersonId> {
         self.people
             .iter()
-            .position(|p| p.stints.iter().any(|s| s.0 == job && s.1 == club && (s.2..=s.3).contains(&y)))
+            .position(|p| {
+                p.stints
+                    .iter()
+                    .any(|s| s.0 == job && s.1 == club && (s.2..=s.3).contains(&y))
+            })
             .map(|i| i as PersonId)
     }
 
     pub fn era(&self, y: u16) -> &str {
-        &self.eras.iter().rev().find(|e| e.0 <= y).unwrap_or(&self.eras[0]).1
+        &self
+            .eras
+            .iter()
+            .rev()
+            .find(|e| e.0 <= y)
+            .unwrap_or(&self.eras[0])
+            .1
     }
 
     /// The titles of a club, in years.
     pub fn titles(&self, club: u8) -> Vec<u16> {
-        self.seasons.iter().filter(|s| s.champion == Some(club)).map(|s| s.y).collect()
+        self.seasons
+            .iter()
+            .filter(|s| s.champion == Some(club))
+            .map(|s| s.y)
+            .collect()
     }
 }
 
@@ -442,7 +488,12 @@ impl Person {
     /// Name with the nickname in it: Walt "Moose" Kowalczyk.
     pub fn full(&self) -> String {
         match self.nick {
-            Some(n) => format!("{} “{}” {}", self.given, words::NICKNAMES[n as usize].0, self.family),
+            Some(n) => format!(
+                "{} “{}” {}",
+                self.given,
+                words::NICKNAMES[n as usize].0,
+                self.family
+            ),
             None => self.name(),
         }
     }
@@ -461,7 +512,10 @@ impl Person {
         let mut count = [0u8; CLUBS];
         self.lines.iter().for_each(|l| count[l.1 as usize] += 1);
         let most = *count.iter().max()?;
-        self.lines.iter().map(|l| l.1).find(|c| count[*c as usize] == most)
+        self.lines
+            .iter()
+            .map(|l| l.1)
+            .find(|c| count[*c as usize] == most)
     }
 
     pub fn first(&self) -> Option<u16> {

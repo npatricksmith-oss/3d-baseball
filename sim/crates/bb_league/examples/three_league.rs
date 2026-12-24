@@ -1270,9 +1270,7 @@ fn past_from(from: &str, seed: u64) -> Result<Option<History>, String> {
         "new" => Ok(Some(History::generate(seed))),
         file => {
             let bytes = std::fs::read(file).map_err(|_| "The saved history could not be read.")?;
-            History::decode(&bytes)
-                .map(Some)
-                .map_err(|e| e.to_string())
+            History::decode(&bytes).map(Some).map_err(|e| e.to_string())
         }
     }
 }
@@ -1760,7 +1758,10 @@ fn a_history_is_made_with_the_league_and_can_start_another() {
         let ask = json!({ "do": "past", "page": page }).to_string();
         stats::Browser::open(file).unwrap().answer(&ask)
     };
-    assert_eq!(past(&file, "y1940").unwrap(), past(&third, "y1940").unwrap());
+    assert_eq!(
+        past(&file, "y1940").unwrap(),
+        past(&third, "y1940").unwrap()
+    );
     assert!(past(&file, "nothing").unwrap_err().ends_with('.'));
     std::fs::remove_dir_all(dir).unwrap();
 }
