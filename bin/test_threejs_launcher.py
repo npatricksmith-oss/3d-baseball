@@ -1819,6 +1819,16 @@ class StandalonePlayArchive(unittest.TestCase):
         with self.assertRaisesRegex(app.LaunchError, "League Hub"):
             app.Session(open_browser=False).open_saved_play(play, resimulate=True, folder=self.saves)
 
+    def test_the_next_play_is_kept_so_the_change_of_sides_can_be_shown(self):
+        raw = self.single_play_report()
+        raw["nextPlay"] = dict(raw["playData"], index=16)
+        cleaned = app.threejs_flags.clean(raw)
+        archive = app.threejs_flags.clean_play_archive(raw, cleaned, {"seed": "9001"})
+        self.assertEqual([play["index"] for play in archive["replay"]["plays"]], [15, 16])
+        raw["nextPlay"] = dict(raw["nextPlay"], actors=[])
+        with self.assertRaisesRegex(app.threejs_flags.FlagError, "no player tracks"):
+            app.threejs_flags.clean_play_archive(raw, cleaned, {"seed": "9001"})
+
     def test_clean_play_archive_rejects_bad_schema_and_oversized_payload(self):
         meta = {"seed": "42", "mode": "reel"}
         bad_cases = [

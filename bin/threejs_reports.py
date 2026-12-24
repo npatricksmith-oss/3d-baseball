@@ -75,7 +75,7 @@ def details_of(body):
 
 
 def link_of(body):
-    match = re.search(r"`(#play=\d+&t=[\d.]+(?:&view=\w+)?)`", body or "")
+    match = re.search(r"`(#play=\d+&t=-?[\d.]+(?:&view=[\w-]+)?)`", body or "")
     return match.group(1) if match else ""
 
 

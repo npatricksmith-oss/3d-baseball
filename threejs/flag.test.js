@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink } from './flag.js'
+import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording } from './flag.js'
 
 test('a flag link opens the same play, moment and camera', () => {
   const link = flagLink({ play: 40, t: 2.3456, camera: 'game' })
@@ -81,4 +81,16 @@ test('flagPayload keeps legacy callers compatible and forwards optional single-p
   )
   assert.equal(prePitch.time, -0.75)
   assert.equal('walkBack' in prePitch, false)
+})
+
+test('a league play is flagged with its own recording (#202)', () => {
+  const data = {
+    seed: 77, day: 3, park: { base: 27.432 }, kits: [{ primary: 1 }, { primary: 2 }],
+    plays: [{ index: 0 }, { index: 1, duration: 4 }],
+  }
+  const sent = flagPayload({ play: 0, t: 2, ...playRecording(data, 0, ['BOS', 'NYE']) }, 'Look here')
+  assert.deepEqual([sent.playData, sent.nextPlay], data.plays)
+  assert.equal(playRecording(data, 1, ['BOS', 'NYE']).nextPlay, undefined)
+  assert.deepEqual([sent.seed, sent.day, sent.matchup], ['77', 3, 'BOS @ NYE'])
+  assert.deepEqual([sent.park, sent.kits], [data.park, data.kits])
 })

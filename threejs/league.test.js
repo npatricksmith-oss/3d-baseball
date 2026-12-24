@@ -9,6 +9,7 @@ import {
   championRows,
   clubDivision,
   clubGame,
+  developmentRows,
   discoverLeagues,
   divisions,
   filterNews,
@@ -33,6 +34,7 @@ import {
   standingsRows,
   toCsv,
   transactionRows,
+  savedUniforms,
   uniformsFor,
 } from './league.js'
 import { cardRows } from './linescore.js'
@@ -156,6 +158,13 @@ test('league players keep their numbers and appearance across fielding and batti
   // The score box needs CSS colors, also for a color that starts with a zero.
   for (const color of [away.primary, home.numeral]) assert.match(clubText(color), /^#(111111|ffffff)$/)
   assert.equal(uniformsFor([{ primary: 0x007570, accent: 1, home: 2 }, host])[0].primary, '#007570')
+})
+
+test('a saved league play keeps its uniforms and an exhibition uses the usual ones', () => {
+  const kits = [{ primary: 1, accent: 2, home: 3 }, { primary: 4, accent: 5, home: 6 }]
+  assert.deepEqual(savedUniforms(kits), uniformsFor(kits))
+  for (const other of [undefined, null, [], [kits[0]], [{ cap: '#112233' }, kits[1]]])
+    assert.equal(savedUniforms(other), undefined)
 })
 
 test('a league game labels its line score with the nicknames the league sends', () => {
@@ -364,6 +373,19 @@ test('standingsRows computes Win% and run differential cleanly', () => {
   assert.equal(rows[1].sortValues[3], null)
   assert.equal(rows[2].values[6], '-15')
   assert.equal(rows[2].exportValues[6], -15)
+})
+
+test('the winter report names skills plainly and shows the biggest changes first', () => {
+  const changes = ['BatSpeed', 'BaserunningIQ', 'Command', 'Speed', 'Vision', 'Hands'].map((skill, i) => ({ skill, points: i === 3 ? -2 : 6 - i }))
+  const [row, idle] = developmentRows([
+    { id: 7, name: 'Ann Ode', position: 'SS', age: 22, playing: 0.625, changes },
+    { id: 8, name: 'Bo Li', position: 'RP', age: 27, playing: 0, changes: [] },
+  ])
+  assert.deepEqual(row.values, ['Ann Ode', 'SS', 22, '63%', 'Bat speed +6, Baserunning IQ +5, Command +4, Speed −2, Vision +2'])
+  assert.equal(row.sortValues[4], 16)
+  assert.ok(row.exportValues[4].endsWith('Hands +1'))
+  assert.deepEqual(idle.values.slice(3), ['0%', 'No change'])
+  assert.deepEqual(developmentRows(undefined), [])
 })
 
 test('playerCardData merges public batting, awards, records, leaders, Hall of Fame, and trades', () => {
