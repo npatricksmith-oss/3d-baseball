@@ -68,6 +68,10 @@ function walkWeight(speed, track, at, box, base) {
 // the first hard push and the braking steps.
 const runningStride = (speed, drive) =>
   ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
+// The lean of a trot is complete a little sooner: the long steps of a steady
+// jog swing the hips farther over the feet, forward and back.
+const trotStride = (speed, drive) =>
+  ease(speed, 3.4, 4.5) * (1 - ease(Math.abs(drive), 0.25, 0.85))
 
 // Seconds from one landing to the next at a steady run, by speed in m/s:
 // 1.27, 1.31 and 1.47 strides a second at 2.06, 3.48 and 5.03 m/s, two
@@ -739,7 +743,7 @@ export function gait(
     // past that fixed print. A sprinter already uses all the rear reach.
     const accelAt = driveAt(at)
     const driveThrough = hit
-      ? runningStride(speed, accelAt) * (1 - ease(speed, 5, 6.6)) * openGround * (1 - pivot) * real
+      ? trotStride(speed, accelAt) * (1 - ease(speed, 5, 6.6)) * openGround * (1 - pivot) * real
       : 0
     const leavingBox = base && leadUntil == null && at < first + 1.5
     // The batter's first step carries him until the front leg has
