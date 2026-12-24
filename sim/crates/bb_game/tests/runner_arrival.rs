@@ -18,6 +18,8 @@ const RUN_MPS: f64 = 5.0;
 /// Track samples are 0.1 s apart: a sliding runner whose take-off falls between two samples
 /// shows up to this much before his recorded start.
 const SAMPLE_S: f64 = 0.1;
+/// One tick of the live play (`DT` in `live.rs`), s.
+const TICK_S: f64 = 1.0 / 60.0;
 /// The farthest past the bag that still counts as a turn, m: the turn's 3 m and a step.
 const TURN_FAR_M: f64 = 4.0;
 
@@ -172,10 +174,11 @@ fn check_slide(label: &str, s: &PitchStep, sl: &RunnerSlide) {
             "{label}: no BaseTouched fact for the slide's touch ({sl:?})"
         );
         // Sliding, he is slower than running: the slide takes longer than a run at his
-        // take-off speed over the same ground, but not by a step.
+        // take-off speed over the same ground, but not by a step. (Times are whole ticks, and he
+        // moves in the tick he leaves his feet: dropping in at the bag, his foot is on it then.)
         let run_s = (dist(from, bag) - SLIDE_REACH_M) / 12.0;
         assert!(
-            sl.t_touch - sl.t_leave > run_s,
+            sl.t_touch - sl.t_leave + TICK_S > run_s,
             "{label}: slide touched too soon ({sl:?})"
         );
         assert!(
