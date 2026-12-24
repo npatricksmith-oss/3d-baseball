@@ -5,6 +5,7 @@ import { playerPose } from './defense.js'
 import { course, forward, watchBall } from './motion.js'
 import { review } from './review.js'
 import { angle } from './axes.js'
+import { poppedCatches } from './events.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -61,6 +62,48 @@ test('a fielder waiting under a high fly faces the ball and stays facing it', (c
   }
   ctx.diagnostic(`${waits} waits`)
   assert.ok(waits > 5)
+})
+
+// Once in several games a fly pops off the edge of the glove and is caught again.
+// Do that to every other fly a man waits under: up off his glove, then down into it.
+test('a fly that pops off the glove meets it twice, with his body to the flight', (ctx) => {
+  let pops = 0
+  for (const { play, actor, own } of fielders()) {
+    if (!own?.caughtInAir || own.bag || own.diving || own.throwAt != null || own.at < 3 || own.at - own.form.arrive < 0.8 ||
+      poppedCatches(play).length) continue
+    const off = own.at
+    const again = off + 0.6
+    const { x, y, z } = own.point
+    const up = Array.from({ length: 19 }, (_, i) => {
+      const t = i / 30
+      return [off + t, [x + 0.3 * t, y - 0.5 * t, z + 3 * t - 4.9 * t * t], [0.3, -0.5, 3 - 9.8 * t]]
+    })
+    const popped = structuredClone(play)
+    popped.ball = [...play.ball.filter(([t]) => t < off - 1e-6), ...up]
+    popped.duration = popped.ball.at(-1)[0]
+    popped.catches = popped.catches.filter((c) => c.at <= own.at).map((c) => (c.at === own.at ? { ...c, at: again } : c))
+    const man = popped.actors.find((a) => a.id === actor.id)
+    man.track = man.track.filter(([t]) => t < off)
+    man.track.push([off, poseAt(actor.track, off).position.toArray(), 0], [again, poseAt(actor.track, off).position.toArray(), 0])
+    assert.deepEqual(poppedCatches(popped).map((e) => e.at), [off])
+    const { timing, events } = review(popped)
+    const pose = (t) => playerPose(popped, man, t, timing.contact, events, 27.432)
+    const flight = forward(own.form.from)
+    for (const t of [off, again]) {
+      const { arms, gloveArm, hips } = pose(t)
+      assert.ok(arms[gloveArm].hand.distanceTo(ballAt(popped.ball, t)) < 0.05, `play ${play.index}, glove at ${t}`)
+      assert.ok(forward(hips).angleTo(flight) * deg < 60, `play ${play.index}, body at ${t}`)
+    }
+    let last = pose(off - 0.3)
+    for (let t = off - 0.3; t <= again; t += 1 / 120) {
+      const now = pose(t)
+      assert.ok(now.arms[now.gloveArm].hand.distanceTo(last.arms[last.gloveArm].hand) < 0.12, `play ${play.index}, glove jumps at ${t}`)
+      last = now
+    }
+    pops++
+  }
+  ctx.diagnostic(`${pops} flies popped up`)
+  assert.ok(pops > 5)
 })
 
 test('a run out, a step back and a step in add up to no spin', () => {

@@ -1,7 +1,7 @@
 import {
   arrival, firstToHome, firstWith, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
 } from './movement-fixtures.js'
-import { exportReplay, reel } from './pool-games.js'
+import { reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 } from 'three'
@@ -19,8 +19,7 @@ import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
 const { park, plays } = reel()
-const doubles = matching(exportReplay(1, 2).plays, 'a double to center', (p) =>
-  /\bdouble to center\b/i.test(p.summary))
+const doubles = firstWith('a double to center', (p) => /\bdouble to center\b/i.test(p.summary))
 const d = park.base / Math.SQRT2
 const second = new Vector3(0, 2 * d)
 const fromFirst = savedRunningPlays.flatMap((play) => play.actors
@@ -112,7 +111,8 @@ test('both boxes cross first on a held cleat without redirecting the replay', ()
         .clone()
         .sub(p.pelvis)
         .dot(across(run(at).heading))
-      assert.ok(lean > 0.07)
+      // Left, toward second: the pose of a man from the other box is mirrored.
+      assert.ok(-p.mirror * lean > 0.07)
     }
   }
   assert.equal(boxes.size, 2)
@@ -651,29 +651,46 @@ test('the shortstop carries the running rhythm through the last step into a grou
 })
 
 test('the first step opens toward the play without spinning on a tiny read step', () => {
-  for (const play of doubles) {
-    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 4)
+  const secondBaseman = (play) => play.actors.find((a) => a.fielding && (a.id & 127) === 4)
+  // He is off at once, and not straight ahead.
+  const goes = firstWith('a double to center that sends the second baseman off', (play) => {
+    if (!/\bdouble to center\b/i.test(play.summary)) return false
+    const { track } = secondBaseman(play)
+    const { timing: { contact }, events } = review(play)
+    const { hips } = playerPose(play, secondBaseman(play), contact, contact, events, park.base)
+    return poseAt(track, contact + 0.71).position.distanceTo(poseAt(track, contact).position) > 0.7 &&
+      Math.abs(course(track, contact).first - hips) > 0.4
+  }, 1, 3)
+  for (const play of goes) {
+    const actor = secondBaseman(play)
     const { timing, events } = review(play)
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
     // Compare the turn with the route after the initial read step.
     // A short cut across the infield needs less turn than a run into the outfield.
     const ready = pose(timing.contact)
-    const direction = course(actor.track, timing.contact).first
-    const opening = forward(ready.hips).angleTo(forward(direction))
+    const way = (t) => course(actor.track, t)
+    const side = Math.sign(way(timing.contact).first - ready.hips)
+    const opening = forward(ready.hips).angleTo(forward(way(timing.contact).first))
     let turn = 0
+    let bend = 0
+    let most = 0
     let previous = ready
     const lifted = new Set()
     for (let t = timing.contact; t < timing.contact + 0.71; t += 1 / 120) {
       const p = pose(t)
       turn += Math.abs(p.hips - previous.hips)
+      bend += Math.abs(way(t + 1 / 120).heading - way(t).heading)
+      most = Math.max(most, side * (p.hips - ready.hips))
       for (const [i, leg] of p.legs.entries()) {
         if (leg.ankle.z - soleHeight(leg.heel) > 0.028) lifted.add(i)
       }
       previous = p
     }
-    assert.deepEqual([...lifted], [1, 0])
-    assert.ok(previous.hips - ready.hips > 0.39)
-    assert.ok(turn < opening + 0.31, `turned ${turn} for ${opening} rad`)
+    // The foot on the side of the play goes first.
+    assert.deepEqual([...lifted], side > 0 ? [1, 0] : [0, 1])
+    assert.ok(most > 0.8 * opening, `turned ${most} of ${opening} rad`)
+    // Only a bend in the route itself takes more turning than that.
+    assert.ok(turn < opening + bend + 0.31, `turned ${turn} for ${opening} rad and a bend of ${bend}`)
   }
 })
 

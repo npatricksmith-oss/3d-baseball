@@ -52,6 +52,9 @@ export function coveringStance(play, track, base) {
 const stretches = new WeakMap()
 // When each foot swings to its place for a man still running in, in s from the catch.
 const RUSH = { glove: [-0.27, -0.02], bag: [-0.32, -0.08] }
+// The quickest turn at second base with room for his two steps. The game lets
+// him throw 0.45 s after the catch, up to 0.12 s sooner if the feed was slow.
+const PIVOT_MIN_S = 0.3
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -61,7 +64,7 @@ export function receivingStance(event) {
   const relay =
     event.throwAt != null &&
     event.target &&
-    event.throwAt - at >= 0.5 &&
+    event.throwAt - at >= PIVOT_MIN_S &&
     center(at).distanceTo(bag) < 0.12 &&
     center(event.throwAt + 0.32).distanceTo(bag) < 0.12
   // A toss directly over the bag keeps the ordinary square plant.
@@ -208,16 +211,20 @@ function doublePlay(event, incoming, dt, side, glove, depth) {
   const mid = lerp(incoming, aim, 0.49)
   const u = dt / pivot
   const release = dt - pivot
+  // Three steps do not fit between the catch and a quick throw. He then takes
+  // the first one as the ball comes, with his other foot on the bag.
+  const quick = 1 - ease(pivot, 0.35, 0.5)
+  const step = ([from, to], [soon, by]) => ease(u, lerp(from, soon, quick), lerp(to, by, quick))
   if (glove) {
-    const gather = ease(u, 0.043, 0.327)
-    const drive = ease(u, 0.613, 0.86)
+    const gather = step([0.043, 0.327], [-0.3, 0.1])
+    const drive = step([0.613, 0.86], [0.47, 0.79])
     const ankle = f(incoming, 0.435, 0.047)
       .lerp(f(mid, 0.276, -0.035), gather)
       .lerp(f(aim, 0.21, 0.322 - depth), drive)
     ankle.z += 0.152 * Math.sin(Math.PI * (gather - drive))
     return { ankle, toe: lerp(lerp(incoming, mid, gather), aim, drive) + side * 0.13 }
   }
-  const turnStep = ease(u, 0.329, 0.607)
+  const turnStep = step([0.329, 0.607], [0.1, 0.46])
   const kick = ease(release, -0.034, 0.167)
   const land = ease(release, 0.167, 0.408)
   const ankle = f(incoming, 0.063, 0)

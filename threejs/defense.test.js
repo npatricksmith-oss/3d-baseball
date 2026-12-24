@@ -393,10 +393,20 @@ test('the relay changes support feet over second, then steps toward first', () =
     const back = catchPose.legs[1 - g]
     fitToBase(back, park.base)
     assert.ok(Math.abs(back.ankle.z - 0.182) < 1e-6)
-    assert.ok(pose(0.19).legs[g].ankle.z > 0.2)
-    assert.ok(pose(0.46).legs[1 - g].ankle.z > 0.2)
-    assert.ok(pose(0.73).legs[g].ankle.z > 0.2)
-    assert.ok(pose(1.25).legs[1 - g].ankle.z > 0.3)
+    // Glove foot, bag foot, glove foot at the target. The back foot then swings
+    // through after the ball. On a quick turn the first step comes before the catch.
+    const at = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+    const lifts = []
+    for (let t = e.at - 0.25; t <= e.throwAt + 0.25; t += 1 / 240)
+      for (const [i, { ankle }] of at(t).legs.entries()) {
+        const last = lifts.findLast((l) => l.i === i)
+        if (ankle.z < 0.15) { if (last) last.down = true }
+        else if (!last || last.down) lifts.push({ i, from: t, peak: ankle.z })
+        else last.peak = Math.max(last.peak, ankle.z)
+      }
+    assert.deepEqual(lifts.map(({ i }) => i), [g, 1 - g, g, 1 - g])
+    assert.ok(lifts.every(({ peak }) => peak > 0.2))
+    assert.ok(lifts[3].from > e.throwAt && lifts[3].peak > 0.3)
     let prev = pose(0)
     for (let i = 1; i <= 160; i++) {
       const s = pose(i / 120)
@@ -405,6 +415,8 @@ test('the relay changes support feet over second, then steps toward first', () =
       assert.ok(Math.min(a.ankle.z, b.ankle.z) < 0.093)
       for (const [j, leg] of s.legs.entries()) {
         const last = prev.legs[j]
+        // He steps, however quick the throw. A shoe never jumps to its next place.
+        assert.ok(leg.ankle.distanceTo(last.ankle) * 120 < 9)
         if (leg.ankle.z < 0.09200001 && last.ankle.z < 0.09200001)
           assert.ok(leg.ankle.distanceTo(last.ankle) < 1e-6)
       }

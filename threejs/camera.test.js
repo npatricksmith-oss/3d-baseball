@@ -1243,6 +1243,8 @@ test('moving cameras turn to the lead runner on a hit to the outfield and show e
       for (const man of men) {
         const at = plate(man)
         if (at == null) continue
+        // With two out he runs on contact. The catch ends that run, and he does not score.
+        if (pickup.caughtInAir && poseAt(route(man), pickup.at).position.length() < park.base / 2) continue
         // A tag or an out at another base has the picture first.
         if (shotAt(view, at, timing, events, play).mode === 'broadcast-base') continue
         scored++

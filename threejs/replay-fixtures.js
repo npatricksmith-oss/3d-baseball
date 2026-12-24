@@ -63,3 +63,7 @@ export const fieldPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures
 // slide that ends the play (inning 1 of game 223), from `c63d705d`. About ten
 // whole games in a row can go by without one.
 export const rareFielding = JSON.parse(brotliDecompressSync(readFileSync('fixtures/rare-fielding-c63d705d.json.br')))
+
+// A runner diving back to first who is tagged before he gets there, from whole
+// game 44 at `284a710d`. More than eighty games in a row can go by without one.
+export const pickedOff = JSON.parse(brotliDecompressSync(readFileSync('fixtures/picked-off-284a710d.json.br')))
