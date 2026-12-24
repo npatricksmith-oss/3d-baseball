@@ -29,6 +29,7 @@ import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.j
 import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
+import { offTheWall } from './wall-room.js'
 import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 import { createPitchMarker, markAt } from './pitch-marker.js'
 
@@ -238,7 +239,7 @@ function createScene(renderer, canvas, data, athlete) {
     // So does the man with the last tag, until he has shown the glove.
     const tagged = taggedLast(sequence)
     const fielding = changing ? null
-      : fieldingAt(play, sequence, received || tagged.size ? mittTime : playTime, contact, data.park.base)
+      : fieldingAt(play, sequence, received || tagged.size ? mittTime : playTime, contact, data.park.base, data.park)
     const dirtBall = changing || sequence.length ? null : dirtBallAt(play, null, contact, mittTime)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
@@ -392,7 +393,7 @@ function createScene(renderer, canvas, data, athlete) {
           // A man who has scored walks on while the others wait for the next pitch.
           const clock = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration ? t
             : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
-          pose = playerPose(play, actor, clock, contact, sequence, data.park.base)
+          pose = offTheWall(playerPose(play, actor, clock, contact, sequence, data.park.base), actor, clock, data.park, sequence)
         }
         drawActor(actor, pose)
       }

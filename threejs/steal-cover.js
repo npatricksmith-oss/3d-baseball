@@ -158,7 +158,7 @@ export function straddle(pose, plan, t, style) {
     ankle.z += (first ? 0.1 : 0.19) * hop(plant, gap) + 0.11 * (hop(away, far.length()) +
       hop(again, far.length() + room)) + 0.09 * Math.sin(Math.PI * off)
     const hip = leg.hip.clone().lerp(point(hips, face, side * style.build * 0.109, 0, 0), settle)
-    withinReach(hip, ankle, leg.length, 1 - settle)
+    withinReach(hip, ankle, leg.length)
     pose.legs[i] = legTarget(hip, ankle, turn(leg.toe, face + side * 0.34, plant),
       leg.pitch * (1 - plant), pose.hips, leg.length, leg.opening)
     // A step across can land on the edge of the bag. Fit the studs to it.

@@ -5,6 +5,7 @@ import { bodyTag, tagGlove } from './body-tag.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
+import { offTheWall } from './wall-room.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
@@ -13,7 +14,7 @@ import { wristFor } from './wrist.js'
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
 // In between, the same pose drives both the player and the ball.
-export function fieldingAt(play, events, t, contact, base = 27.432) {
+export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const gather = 0.12
   const event = events.find((e) => !e.reachOnly && t >= e.at - gather && t < (e.throwAt ?? Infinity))
   if (!event) return null
@@ -26,6 +27,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
     const point = poseAt(actor.track, t).position.sub(poseAt(actor.track, at).position).add(event.point)
     reach(pose, actor, point, catchWeight)
   }
+  offTheWall(pose, actor, t, park, events)
   if (t < at) return { actor, pose }
 
   sweep(play, event, t, pose, base, contact, events)

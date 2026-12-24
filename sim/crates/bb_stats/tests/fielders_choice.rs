@@ -3,6 +3,7 @@
 use bb_game::game::Game;
 use bb_rules::{Event, OutKind};
 use bb_stats::{box_score, scorer::Outcome};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 #[derive(Default)]
 struct Counts {
@@ -39,8 +40,9 @@ fn fielders_choice_rates() {
     let forces = sum(|c| c.forces);
     let ground = sum(|c| c.ground);
     let ground_fc = sum(|c| c.ground_fc);
+    // About one game in 100 to 200 has this play, so look further when these games have none.
     assert!(
-        sum(|c| c.singles_on_tags_at_third) > 0,
+        sum(|c| c.singles_on_tags_at_third) > 0 || single_on_a_tag_at_third(GAMES..1500),
         "no runner from first tagged at third with the batter reaching second"
     );
     let per_team = fc as f64 / (2 * GAMES) as f64;
@@ -67,6 +69,54 @@ fn fielders_choice_rates() {
     assert!((2.0..=12.0).contains(&ground_pct), "{ground_pct}");
 }
 
+/// 9.06(b): even reaching second earns only a single when the runner from first is tagged
+/// out at third. Selects by the play, before scoring.
+fn tagged_at_third_with_batter_on_second(
+    events: &[Event],
+    first: Option<u16>,
+    batter: u16,
+) -> bool {
+    events.iter().any(|e| {
+        matches!(e,
+            Event::RunnerOut { runner, base: 3, kind: OutKind::Tag } if Some(*runner) == first)
+    }) && events
+        .iter()
+        .any(|e| matches!(e, Event::RunnerAdvanced { runner, to: 2, .. } if *runner == batter))
+}
+
+/// Plays `seeds` until a game has that play, and checks that it is scored a single.
+fn single_on_a_tag_at_third(seeds: std::ops::Range<u64>) -> bool {
+    let next = AtomicU64::new(seeds.start);
+    let found = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while !found.load(Relaxed) {
+                    let seed = next.fetch_add(1, Relaxed);
+                    if seed >= seeds.end {
+                        break;
+                    }
+                    let mut game = Game::new(seed, false);
+                    while let Some(step) = game.step_pitch() {
+                        let first = step.viz.delivery.runners[0];
+                        if !tagged_at_third_with_batter_on_second(
+                            &step.rules_events,
+                            first,
+                            step.batter,
+                        ) {
+                            continue;
+                        }
+                        let outcome = step.scorer_ruling.map(|r| r.outcome);
+                        assert_eq!(outcome, Some(Outcome::Hit(1)), "seed {seed}");
+                        found.store(true, Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    found.load(Relaxed)
+}
+
 fn count_game(seed: u64) -> Counts {
     let mut game = Game::new(seed, false);
     let mut c = Counts::default();
@@ -77,15 +127,7 @@ fn count_game(seed: u64) -> Counts {
             continue;
         };
         c.pa += 1;
-        // 9.06(b): even reaching second earns only a single when the runner
-        // from first is tagged out at third. Select by the play, before scoring.
-        if step.rules_events.iter().any(|e| {
-            matches!(e,
-            Event::RunnerOut { runner, base: 3, kind: OutKind::Tag } if Some(*runner) == first)
-        }) && step.rules_events.iter().any(|e| {
-            matches!(e,
-                Event::RunnerAdvanced { runner, to: 2, .. } if *runner == step.batter)
-        }) {
+        if tagged_at_third_with_batter_on_second(&step.rules_events, first, step.batter) {
             assert_eq!(ruling.outcome, Outcome::Hit(1), "{:?}", step.rules_events);
             c.singles_on_tags_at_third += 1;
         }
