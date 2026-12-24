@@ -48,6 +48,9 @@ pub struct StatRow {
     pub share: f64,
     /// The variance of `played` from the size of his sample alone.
     pub noise: f64,
+    /// The variance of what his results can truly differ from his grades' promise when the
+    /// grades are known exactly (0: the formula is taken as right).
+    pub model_var: f64,
 }
 
 /// The statistics' part of a Value model.
@@ -55,9 +58,6 @@ pub struct StatRow {
 pub struct Evidence {
     /// For each player with big-league playing time.
     pub rows: std::collections::BTreeMap<crate::player::PlayerId, StatRow>,
-    /// The variance of what a player's results can truly differ from his grades' promise
-    /// when the grades are known exactly [E] (0: the formula is taken as right).
-    pub model_var: f64,
     /// At most this much is added to or taken from a Value.
     pub cap: f64,
 }
@@ -95,8 +95,12 @@ impl ValueModel {
     }
 
     /// The same weights, with the statistics' evidence.
-    pub fn with_evidence(mut self, rows: std::collections::BTreeMap<crate::player::PlayerId, StatRow>, model_var: f64, cap: f64) -> Self {
-        self.evidence = Some(std::sync::Arc::new(Evidence { rows, model_var, cap }));
+    pub fn with_evidence(
+        mut self,
+        rows: std::collections::BTreeMap<crate::player::PlayerId, StatRow>,
+        cap: f64,
+    ) -> Self {
+        self.evidence = Some(std::sync::Arc::new(Evidence { rows, cap }));
         self
     }
 
@@ -114,14 +118,14 @@ impl ValueModel {
     /// sample's variance (`noise`). Reduces to `unknown / (unknown + noise)` when `share`
     /// is 1; nothing unknown (or `share` 0), no weight on results.
     pub fn stat_weight(&self, v: &crate::scout::View) -> f64 {
-        let Some((e, row)) = self
+        let Some(row) = self
             .evidence
             .as_ref()
-            .and_then(|e| Some((e, *e.rows.get(&v.player.id)?)))
+            .and_then(|e| e.rows.get(&v.player.id))
         else {
             return 0.0;
         };
-        let unknown = self.scout_variance(v) + e.model_var;
+        let unknown = self.scout_variance(v) + row.model_var;
         let denom = row.share * row.share * unknown + row.noise;
         if unknown > 0.0 && denom > 0.0 {
             row.share * unknown / denom
@@ -145,7 +149,7 @@ impl ValueModel {
     /// (stats-engine-spec §8.2): its weight on his results times what the results say that
     /// its own reading does not, within the cap. When `share` is 1, the club moves from its
     /// reading toward the results and never past them. A club that knows the truth gets
-    /// nothing from results (while `model_var` is 0).
+    /// nothing from results only while the row's `model_var` is 0.
     pub fn stat_adjust(&self, v: &crate::scout::View) -> f64 {
         let (Some(e), Some(difference)) = (self.evidence.as_ref(), self.stat_difference(v)) else { return 0.0 };
         (self.stat_weight(v) * difference).clamp(-e.cap, e.cap)
@@ -242,10 +246,10 @@ mod tests {
                         level: 0.0,
                         share,
                         noise,
+                        model_var,
                     },
                 )]
                 .into(),
-                model_var,
                 6.0,
             )
         };

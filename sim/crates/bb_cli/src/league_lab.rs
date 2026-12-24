@@ -263,7 +263,7 @@ fn history_text(l: &bb_league::season::League, team: Option<u16>) -> String {
     for h in &l.history {
         let _ = writeln!(out, "  season {:>3}: {}", h.season, h.champion.map_or("none".to_string(), club));
     }
-    let _ = writeln!(out, "\nAwards (the number is runs above a replacement player; for a Gold Glove, fielding runs above the average of the position)");
+    let _ = writeln!(out, "\nAwards (the number is runs above a replacement player, the WAR of the stats tables in runs; for a Gold Glove, range runs above the average of the position)");
     for a in &l.awards {
         let _ = writeln!(out, "  season {:>3}, league {}: {:<22} {:<24} {:<24} {:>6}", a.season, a.league + 1, a.title(), l.name_of(a.player), club(a.team), runs(a.score));
     }

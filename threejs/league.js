@@ -2461,7 +2461,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }))
     if (awards.length) {
       content.append(
-        caption('Runs above a replacement player (for Gold Gloves, fielding runs above position average).'),
+        caption('Runs above a replacement player: the WAR of the Stats screen, counted in runs. For Gold Gloves, range runs.'),
         sortableTable({
           key: 'history:awards',
           headers: ['Season', 'League', 'Award', 'Player', 'Club', 'Runs'],
