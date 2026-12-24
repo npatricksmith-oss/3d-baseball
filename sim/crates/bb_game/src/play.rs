@@ -117,7 +117,7 @@ pub const ARM_UNSOURCED_MPS: f64 = 36.0;
 
 /// The grade-50 `ArmStrength` of position `pos` (zero-based), m/s: the mean speed of an average
 /// player's full throws, [`ARM_MEAN_MPH`] times [`FULL_THROW_SHARE`]. His hardest throws come out
-/// of their scatter (`ThrowNoise::FIELDER_SPEED_REL`).
+/// of their scatter (`ThrowNoise::FIELDER_PACE_REL`).
 pub fn arm_strength_50_mps(pos: usize) -> f64 {
     ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, |mph| bb_math::units::mph_to_mps(mph) * FULL_THROW_SHARE[pos])
 }

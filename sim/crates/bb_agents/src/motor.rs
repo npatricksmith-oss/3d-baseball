@@ -131,16 +131,14 @@ pub struct ThrowNoise {
 
 impl ThrowNoise {
     pub const SPEED_REL: f64 = 0.03;
-    /// Relative release-speed σ of an infielder's or outfielder's throw [S]: a man's throws of
-    /// one length to first spread 5.5–6.6% about their mean, outfielders' throws for an out 5–8%
-    /// (Statcast 2024; docs/calibration/2026-12-24-throw-speeds.md).
-    pub const FIELDER_SPEED_REL: f64 = 0.06;
+    /// How much the speed an infielder or outfielder means to throw at varies from throw to
+    /// throw, relative σ [S]. A man's throws of one length to first spread 5.5–6.6% about their
+    /// mean and outfielders' throws for an out 5–8% (Statcast 2024;
+    /// docs/calibration/2026-12-24-throw-speeds.md): with `SPEED_REL` on top this makes 6%. He
+    /// aims for the speed he means, so a softer throw goes higher and not short.
+    pub const FIELDER_PACE_REL: f64 = 0.052;
     pub fn new(direction: f64) -> Self {
         Self { direction, speed_rel: Self::SPEED_REL }
-    }
-    /// The throw of an infielder or outfielder ([`Self::FIELDER_SPEED_REL`]).
-    pub fn fielder(direction: f64) -> Self {
-        Self { direction, speed_rel: Self::FIELDER_SPEED_REL }
     }
 }
 
