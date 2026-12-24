@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #750 · League Hub now announces the season champion, final series result, and clinching game as soon as the season completes, before starting the next season.
 - 2026-12-24 · #777 · Runners now see that a charging outfielder will throw from closer in and harder, so they judge a throw home about as well as a throw by a man standing still.
 - 2026-12-24 · #779 · The BASE 05 pitcher was compared with the browser game's own pitcher, and the game keeps its own.
 - 2026-12-24 · #751 · Fixed the practice-game Manager panel layout so the Stop at important moments and Bench coach checkboxes and bullpen list no longer clip behind Play ball on laptop screens.
