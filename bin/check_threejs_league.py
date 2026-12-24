@@ -449,12 +449,15 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
 
 def go_back(page, capture, click, screenshot, start):
     """The league kept a copy of itself before its first day. Going back to it makes another league."""
+    with capture("open"):
+        click("Back to Hub")
     click("Leagues")
     choice = page.get_by_label("Go back to")
     options = choice.locator("option").all_inner_texts()
     assert "Ballpark · the start of season 1" in options, options
     choice.select_option(label="Ballpark · the start of season 1")
     expect(page.get_by_label("Name of the new league")).to_have_value("Ballpark season 1")
+    page.get_by_role("button", name="Go back", exact=True).scroll_into_view_if_needed()
     screenshot("go-back")
     with capture("restore") as restored, capture("open") as opened:
         click("Go back")
