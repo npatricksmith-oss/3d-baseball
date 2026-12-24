@@ -151,6 +151,25 @@ has loaded.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
+  - **Straight down, with routes** is the second Birds-eye view (`overhead.js`). The camera looks straight
+    down with center field at the top. It shows the infield for the pitch and opens once after contact, just
+    enough for the ball, the runners and the men who get the ball. Then it holds still. A line shows where
+    each man has been since the release: yellow for fielders, blue for the batter and runners, white for the
+    ball. The lines never show what comes next. A ring marks where each man is now. The long lens is hundreds
+    of metres up, so a man or a ball in the air stands almost over his true spot. In a wide window the field
+    is to the right of the score box.
+- **Close play again** (or the **A** key) shows the last close play at a base again at ¼ speed, from the angle
+  that shows it best and then from a second side (`close-play.js`). It goes back to the moment, the camera and
+  the speed you were at. **Other angle** changes the angle, and **Back to the game** or **A** ends it. Pause and
+  the slider work, so you can look at one moment from the best angle.
+  - **Which plays.** A tag, or a ball and a runner that get to a base within half a second of each other. There
+    are about 6 to 12 in a game. The button waits until the play has been on screen, so it gives nothing away.
+    It looks back at most 40 pitches. In the highlights and in a saved play it only uses the play on screen.
+  - **Which angle.** It tries 180 places around the base, 9 m away. It keeps the one with the clearest view of
+    the ball, the glove, the runner's foot, the fielder's foot and the bag, from 0.3 s before the play to just
+    after it. It prefers a view from the side of the runner and the throw, a low lens, and no umpire in the
+    front of the picture. The weights are our choice. The place is on the field, away from walls and runners.
+  - A flagged moment keeps the angle (`#view=close-1` or `close-2`).
 - **Fielder** (or the **C** key) turns a close-up of one fielder on and off, to check how he
   moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
   the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
@@ -168,7 +187,7 @@ foot rises. Park and base dimensions still come from the replay.
 
 The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
 smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
-(3 in Birds-eye) so it does not disappear. The glint fades out as the ball
+(3 in the Birds-eye views) so it does not disappear. The glint fades out as the ball
 grows and is never wider than a ball of 2 pixels or more. In flight the
 ball leaves a short white trail: ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera

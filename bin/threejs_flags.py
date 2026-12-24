@@ -21,6 +21,9 @@ CAMERAS = {
     "stands-home": "Stands · Behind home",
     "stands-rf": "Stands · Right field side",
     "birds-eye": "Birds-eye view",
+    "overhead": "Birds-eye · Straight down",
+    "close-1": "Close play again · Best angle",
+    "close-2": "Close play again · Second angle",
     "fielder": "Fielder close-up",
     **{f"fielder-{number}": f"Fielder close-up · {name}" for number, name in enumerate(
         ("Pitcher", "Catcher", "First baseman", "Second baseman", "Third baseman",
