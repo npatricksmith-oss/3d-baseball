@@ -220,8 +220,13 @@ export function diveBack(pose, dive, tag, t, style) {
     const step = i ? ease(phase, 0.05, 1) : gather
     // The foot that steps onto the bag is set down on top of it. Aimed at
     // the dirt underneath, it came in below the top and through the side.
-    // It goes where he then stands, so that it stays there as he gets up.
-    const plant = !i && touch === end ? leg.print.clone().setZ(0.092 + BAG_TOP) : leg.print
+    // It goes where he then stands, if that is on the bag, so that it stays
+    // there as he gets up.
+    let plant = leg.print
+    if (!i && touch === end) {
+      const onBag = Math.hypot(plant.x - to.x, plant.y - to.y) < 0.2
+      plant = (onBag ? plant.clone() : point(to, heading, -0.16, -0.025, 0)).setZ(0.092 + BAG_TOP)
+    }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
     if (phase > 0) {

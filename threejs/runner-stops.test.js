@@ -92,6 +92,11 @@ test('a runner who dives back on a ball in play is laid out, with his hand on th
             `${label} ${key} jumps ${(t - dive.leave).toFixed(2)} s after he leaves his feet`)
         before = pose
       }
+      // The foot he sets on the bag stays there as he comes up over it.
+      if (dive.up + 0.01 < play.duration) {
+        const [set, stood] = [at(dive.up - 0.001), at(dive.up + 0.001)].map((pose) => pose.legs[0].ankle)
+        assert.ok(Math.hypot(set.x - stood.x, set.y - stood.y) < 0.002, label + ' snaps his foot as he gets up')
+      }
       if (dive.up + 0.3 > play.duration) continue
       assert.ok(at(dive.up + 0.25).pelvis.z > 0.7, label + ' never gets up')
     }
