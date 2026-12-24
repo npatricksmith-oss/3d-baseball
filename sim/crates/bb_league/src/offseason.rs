@@ -77,7 +77,15 @@ pub struct OffConfig {
 
 impl Default for OffConfig {
     fn default() -> Self {
-        Self { retire_age: 35, draft_rounds: 5, class_per_club: 9, club_size: 46, min_kind: 21, now_weight: 0.5, project_to_age: 27 }
+        Self {
+            retire_age: 35,
+            draft_rounds: 5,
+            class_per_club: 9,
+            club_size: 46,
+            min_kind: 21,
+            now_weight: 0.5,
+            project_to_age: 27,
+        }
     }
 }
 
@@ -733,7 +741,8 @@ impl League {
                         }
                         let started = starts.get(id).copied().unwrap_or(0);
                         let pitched = stats.pit.get(id).map_or(0, |p| p.g);
-                        started as f64 / (g / 7.0) + pitched.saturating_sub(started) as f64 / (g / 4.0)
+                        started as f64 / (g / 7.0)
+                            + pitched.saturating_sub(started) as f64 / (g / 4.0)
                     })
                     .sum();
                 out.insert(*id, real.clamp(0.0, 1.0));
@@ -1126,11 +1135,28 @@ mod tests {
             assert!(partial, "expected a bench hitter with limited playing time on club {c}");
             // In six games one start is a full share, one relief appearance two thirds of one.
             let (mut full, mut some, mut none) = (0, 0, 0);
-            for id in club.iter().filter(|id| l.people[*id].player.role.is_pitcher()) {
-                let started = l.games.iter().chain(&l.farm.games).filter(|g| !g.playoff && g.starters.contains(id)).count();
-                let pitched = [&l.stats, &l.farm.stats].iter().filter_map(|s| s.pit.get(id)).map(|p| p.g as usize).sum::<usize>();
-                let want = (started as f64 / (6.0 / 7.0) + (pitched - started) as f64 / 1.5).min(1.0);
-                assert!((shares[id] - want).abs() < 1e-9, "pitcher {id}, {started} starts in {pitched} games: {} vs {want}", shares[id]);
+            for id in club
+                .iter()
+                .filter(|id| l.people[*id].player.role.is_pitcher())
+            {
+                let started = l
+                    .games
+                    .iter()
+                    .chain(&l.farm.games)
+                    .filter(|g| !g.playoff && g.starters.contains(id))
+                    .count();
+                let pitched = [&l.stats, &l.farm.stats]
+                    .iter()
+                    .filter_map(|s| s.pit.get(id))
+                    .map(|p| p.g as usize)
+                    .sum::<usize>();
+                let want =
+                    (started as f64 / (6.0 / 7.0) + (pitched - started) as f64 / 1.5).min(1.0);
+                assert!(
+                    (shares[id] - want).abs() < 1e-9,
+                    "pitcher {id}, {started} starts in {pitched} games: {} vs {want}",
+                    shares[id]
+                );
                 full += (want == 1.0) as u32;
                 some += (want > 0.0 && want < 1.0) as u32;
                 none += (want == 0.0) as u32;
@@ -1139,7 +1165,10 @@ mod tests {
             kinds[0] += some;
             kinds[1] += none;
         }
-        assert!(kinds.iter().all(|n| *n > 0), "no pitcher with part of a share, or none with no work: {kinds:?}");
+        assert!(
+            kinds.iter().all(|n| *n > 0),
+            "no pitcher with part of a share, or none with no work: {kinds:?}"
+        );
         // Money: a rookie who was on an active 26 on a game day has a running clock; one who
         // stayed on the farm has not.
         for (c, club) in l.clubs.iter().enumerate() {
@@ -1160,9 +1189,18 @@ mod tests {
         let rep = l.offseason(&OffConfig::default()).unwrap();
         assert_eq!((l.season, l.day, l.games.len(), l.history.len()), (2, 0, 0, 1));
         // The winter's report: every player who stayed, with the work it counted.
-        let drafted: BTreeSet<PlayerId> = rep.drafted.iter().chain(&rep.undrafted).map(|x| x.1).collect();
+        let drafted: BTreeSet<PlayerId> = rep
+            .drafted
+            .iter()
+            .chain(&rep.undrafted)
+            .map(|x| x.1)
+            .collect();
         assert_eq!(l.development, rep.development);
-        assert!(l.people.keys().all(|id| l.development.contains_key(id) != drafted.contains(id)));
+        assert!(
+            l.people
+                .keys()
+                .all(|id| l.development.contains_key(id) != drafted.contains(id))
+        );
         for (id, g) in &l.development {
             assert_eq!(g.share, (shares[id] * 1000.0).round() as u16);
         }

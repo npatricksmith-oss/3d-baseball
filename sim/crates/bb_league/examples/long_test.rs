@@ -70,7 +70,8 @@ fn main() {
         for id in club {
             let group = if !l.people[id].player.role.is_pitcher() {
                 "hitters"
-            } else if l.lineups[t].rotation.contains(id) || l.farm.lineups[t].rotation.contains(id) {
+            } else if l.lineups[t].rotation.contains(id) || l.farm.lineups[t].rotation.contains(id)
+            {
                 "rotation pitchers"
             } else if l.active[t].contains(id) {
                 "bullpen pitchers"

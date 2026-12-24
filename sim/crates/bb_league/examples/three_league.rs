@@ -450,30 +450,39 @@ fn history_view(league: &League) -> Value {
 /// ones who played for the club: another club's winter is its own business. Whole grade points,
 /// and never the grades themselves or the potential.
 fn development(league: &League, club: TeamId) -> Vec<Value> {
-    let total = |id: &u32| -> i32 {
-        let changes = &league.development[id].changes;
-        changes.iter().map(|(_, points)| i32::from(*points)).sum()
+    let noted = |id: &u32| {
+        let role = league.people[id].player.role;
+        let changes = league.development[id].changes.iter();
+        changes.filter(move |(attr, _)| attr.of_note(role)).copied()
     };
+    let total = |id: &u32| -> i32 { noted(id).map(|(_, points)| i32::from(points)).sum() };
     let mut ids: Vec<u32> = league.clubs[club as usize]
         .iter()
         .copied()
-        .filter(|id| league.development.get(id).is_some_and(|g| g.team == Some(club)))
+        .filter(|id| {
+            league
+                .development
+                .get(id)
+                .is_some_and(|g| g.team == Some(club))
+        })
         .collect();
     ids.sort_by_key(|id| (std::cmp::Reverse(total(id)), *id));
     ids.iter()
         .map(|id| {
             let (growth, player) = (&league.development[id], &league.people[id].player);
-            let mut changes: Vec<(&str, i32)> = growth
-                .changes
+            // Biggest first, as they were before the rounding.
+            let mut changes: Vec<_> = noted(id).collect();
+            changes.sort_by_key(|(attr, points)| (std::cmp::Reverse(points.abs()), *attr));
+            let changes: Vec<_> = changes
                 .iter()
                 .map(|(attr, points)| (attr.name(), (f64::from(*points) / 100.0).round() as i32))
                 .filter(|(_, points)| *points != 0)
+                .map(|(skill, points)| json!({ "skill": skill, "points": points }))
                 .collect();
-            changes.sort_by_key(|(name, points)| (std::cmp::Reverse(points.abs()), *name));
             json!({
                 "id": id, "name": player.full_name(), "position": player.role.code(),
                 "age": player.age(league.season), "playing": growth.share as f64 / 1000.0,
-                "changes": changes.iter().map(|(skill, points)| json!({ "skill": skill, "points": points })).collect::<Vec<_>>()
+                "changes": changes
             })
         })
         .collect()
@@ -1390,12 +1399,9 @@ fn the_next_season_starts_once_with_a_development_report() {
         assert!(league.clubs[0].contains(&id));
         assert_eq!(league.development[&id].team, Some(0));
         assert!((0.0..=1.0).contains(&row["playing"].as_f64().unwrap()));
-        assert!(
-            row.as_object().unwrap().keys().all(|k| [
-                "id", "name", "position", "age", "playing", "changes"
-            ]
-            .contains(&k.as_str()))
-        );
+        assert!(row.as_object().unwrap().keys().all(|k| {
+            ["id", "name", "position", "age", "playing", "changes"].contains(&k.as_str())
+        }));
         for change in row["changes"].as_array().unwrap() {
             assert_ne!(change["points"].as_i64().unwrap(), 0);
             grew += u32::from(change["points"].as_i64() > Some(0));
