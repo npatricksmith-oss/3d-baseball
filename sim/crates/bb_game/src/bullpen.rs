@@ -57,6 +57,8 @@ pub(crate) struct Bullpen {
     visits_left: u8,
     /// The pitcher visited last, and the inning.
     visited: Option<(PlayerId, u8)>,
+    /// Time since the computer took over, s.
+    away_s: u32,
 }
 
 impl Default for Bullpen {
@@ -65,6 +67,7 @@ impl Default for Bullpen {
             arms: Vec::new(),
             visits_left: VISITS,
             visited: None,
+            away_s: 0,
         }
     }
 }
@@ -102,6 +105,7 @@ impl Bullpen {
     /// The computer takes over: it has its relievers ready in its own way.
     pub(crate) fn empty(&mut self) {
         self.arms.clear();
+        self.away_s = 0;
     }
 
     fn arm(&self, player: PlayerId) -> Option<&WarmArm> {
@@ -109,6 +113,7 @@ impl Bullpen {
     }
 
     fn pass(&mut self, seconds: u32) {
+        self.away_s += seconds;
         self.arms.iter_mut().for_each(|a| a.pass(seconds));
     }
 
@@ -175,6 +180,22 @@ impl Game {
             }
         }
         crate::manager::choose_reliever(&later, side)
+    }
+
+    /// The computer gives `side` back to the person. If a reliever will be needed soon, the
+    /// computer has had him throw while it managed.
+    pub(crate) fn take_over_pen(&mut self, side: usize) {
+        let Some(player) = self.time_to_warm_up(side) else {
+            return;
+        };
+        let warm_s = self.pens[side].away_s.min(READY_S);
+        self.pens[side].arms.push(WarmArm {
+            player,
+            throwing: warm_s < READY_S,
+            warm_s,
+            total_s: warm_s,
+            idle_s: 0,
+        });
     }
 
     /// Have a reliever start to throw in the bullpen, or, with `false`, stop.
@@ -412,6 +433,41 @@ mod tests {
             changes += g.staff(0).work.len() + g.staff(1).work.len() - 2;
         }
         assert!(changes > 0);
+    }
+
+    #[test]
+    fn the_computer_gives_the_club_back_with_a_man_ready_when_he_is_needed() {
+        let (mut ready, mut calm) = (0, 0);
+        for seed in 0..4 {
+            let mut g = Game::new(seed, false);
+            let mut steps = 0;
+            while g.step_action().is_some() && !g.finished() {
+                steps += 1;
+                let mut mine = g.clone();
+                mine.computer_manages(1);
+                mine.person_manages(1);
+                assert!(
+                    mine.pen_view(1).iter().all(|p| p.warmth.wait > 0),
+                    "no time went by"
+                );
+                let wanted = g.time_to_warm_up(1);
+                g.person_manages(1);
+                let warm = g
+                    .pen_view(1)
+                    .iter()
+                    .find(|p| p.warmth.wait == 0)
+                    .map(|p| p.id);
+                if steps > 30 {
+                    assert_eq!(warm, wanted);
+                    ready += u32::from(warm.is_some());
+                    calm += u32::from(warm.is_none());
+                }
+                // Back to the computer, as if nothing had been asked.
+                g.person[1] = false;
+                g.pens[1].arms.clear();
+            }
+        }
+        assert!(ready > 0 && calm > 0);
     }
 
     #[test]

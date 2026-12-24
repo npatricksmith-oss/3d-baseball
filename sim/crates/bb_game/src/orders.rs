@@ -157,7 +157,9 @@ fn refusal(r: SubReject) -> &'static str {
 impl Game {
     /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
-        self.person[side] = true;
+        if !std::mem::replace(&mut self.person[side], true) {
+            self.take_over_pen(side);
+        }
     }
 
     /// The computer manages this side from now on. A person can take over again.
