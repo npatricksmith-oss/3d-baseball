@@ -30,6 +30,8 @@ const WALK_MPS = 1.6
 // Two men who pass keep this far apart, in metres.
 export const PASS_M = 1.1
 const GATE_S = 0.8
+// The new pitcher comes through the gate this long after the old one has turned to go.
+const CALL_S = 6.2
 const DT = 0.2
 
 const HOME = new V()
@@ -180,7 +182,7 @@ export function pitchingChangePlan(prev, next, park) {
     const door = actor === relief ? gateOf(park, team(actor)) : null
     const mover = door
       ? send(WAITS.flatMap((wait) => BENDS.map((bend) => () =>
-        man(kind, actor, door.inside, to, RELIEVER_JOG_MPS, 1 + wait, { bend, finalFacing }))))
+        man(kind, actor, door.inside, to, RELIEVER_JOG_MPS, CALL_S + wait, { bend, finalFacing }))))
       : send(WAITS.flatMap((wait) => DOORS.map((spread) => () =>
         man(kind, actor, doorwayPoint(dugout, to, spread), to, SIDE_CHANGE_JOG_MPS, 1 + wait, { dugout, finalFacing }))))
     if (door) gate = { side: door.side, at: mover.depart }
@@ -206,7 +208,7 @@ export function pitchingChangePlan(prev, next, park) {
     base,
     movers,
     gate,
-    pitchers: { old, relief },
+    pitchers: { old: movers.find((m) => same(m.actor, old)), relief: movers.find((m) => same(m.actor, relief)) },
   }
 }
 

@@ -290,6 +290,7 @@ function createScene(renderer, canvas, data, athlete) {
       shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
+      shot.mode === 'broadcast-pitcher' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     // Straight down, the camera is hundreds of metres up: no haze at all.

@@ -79,11 +79,11 @@ export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch, battin
 
 // A new pitcher in the middle of an inning (#224): who comes in, for whom, and for which club.
 export function pitcherBanner(prev, next, { old, relief }, codes = ['Away', 'Home']) {
-  const named = (name, { number }) => `${number == null ? '' : `#${number} `}${name ?? ''}`.trim()
+  const named = (name, { actor: { number } }) => `${number == null ? '' : `#${number} `}${name ?? ''}`.trim()
   return {
     title: 'New pitcher',
-    side: (relief.id >> 8) & 1,
-    code: codes[(relief.id >> 8) & 1],
+    side: relief.team,
+    code: codes[relief.team],
     comesIn: named(next.pitch.pitcher, relief),
     goesOut: named(prev.pitch.pitcher, old),
   }

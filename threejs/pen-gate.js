@@ -70,18 +70,18 @@ export function drawPenGates(parent, park) {
       return part
     }
     const h = gate.height
-    const dark = box(group, [GATE_WIDTH, 0.01, h], [0, -0.03, h / 2], '#0b0f0e')
+    const dark = box(group, [GATE_WIDTH, 0.01, h], [0, -0.05, h / 2], '#0b0f0e')
     dark.name = 'opening'
     dark.visible = false
     const wall = new T.Color(park.wallColor ?? '#163d43')
     const leaf = new T.Group()
     leaf.name = 'leaf'
-    leaf.position.set(-side * GATE_WIDTH / 2, -0.06, 0)
+    leaf.position.set(-side * GATE_WIDTH / 2, -0.16, 0)
     const middle = side * GATE_WIDTH / 2
     box(leaf, [GATE_WIDTH, 0.03, h], [middle, 0, h / 2], wall.clone().multiplyScalar(0.8))
     const rail = '#8b979a'
-    for (const z of [0.05, h - 0.035]) box(leaf, [GATE_WIDTH, 0.05, 0.07], [middle, 0, z], rail)
-    for (const x of [0.035, GATE_WIDTH - 0.035]) box(leaf, [0.07, 0.05, h], [side * x, 0, h / 2], rail)
+    for (const z of [0.05, h - 0.035]) box(leaf, [GATE_WIDTH, 0.12, 0.07], [middle, 0, z], rail)
+    for (const x of [0.035, GATE_WIDTH - 0.035]) box(leaf, [0.07, 0.12, h], [side * x, 0, h / 2], rail)
     group.add(leaf)
     parent.add(group)
     gates.set(side, { dark, leaf, side })
