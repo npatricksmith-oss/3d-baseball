@@ -531,7 +531,7 @@ async function start(initial = null) {
     manager.open(moment === 'before')
     return true
   }
-  // Work with the live game, one task at a time. A task ends early when the game on screen changes.
+  // Work with the live game, one task at a time. A task ends early when another game is on screen.
   async function withGame(task) {
     const game = live
     if (game.busy || fetching === game) return
@@ -540,6 +540,7 @@ async function start(initial = null) {
       await task(game)
     } catch (error) {
       if (live !== game) return
+      gameGrew()
       run(false)
       showError('The practice game stopped.', [error.message], { canDismiss: true })
     } finally {
@@ -583,6 +584,11 @@ async function start(initial = null) {
   // Play on to the next pitch to show, and show it. The manager's own stops still hold.
   function nextLivePitch() {
     return withGame(async (game) => {
+      if (game.unsure) {
+        await game.settle()
+        // The order did not count: the newest pitch stands and can be shown.
+        if (!game.takenBack) return
+      }
       const from = list.selectedIndex
       const again = game.takenBack
       let halfStarts, watched
@@ -639,6 +645,8 @@ async function start(initial = null) {
     skip.replaceChildren(new Option('Skip to…', ''), ...choices.map(({ text }, i) => new Option(text, i)))
   }
   let skipping = false
+  // The skip he asked for while the simulator was at work. It starts when that is done.
+  let skipAsked = null
   skip.onchange = () => {
     const { to, text } = choices[skip.value]
     skip.value = ''
@@ -649,10 +657,18 @@ async function start(initial = null) {
       manager.resume()
       jump(at)
       run(true)
-    } else if (live) skipLive(to, text)
-    else jump(data.plays.length - 1)
+    } else if (live) {
+      skipAsked = { game: live, to, text }
+      schedule()
+    } else jump(data.plays.length - 1)
   }
   // Play a live game on without showing it, while the computer manages. Then the club is his again.
+  function startSkip() {
+    const { game, to, text } = skipAsked
+    if (live === game && (fetching === game || game.busy)) return schedule()
+    skipAsked = null
+    if (live === game) skipLive(to, text)
+  }
   function skipLive(to, text) {
     return withGame(async (game) => {
       let stopped = false
@@ -667,6 +683,7 @@ async function start(initial = null) {
       progress()
       try {
         // He may have given the club to the computer for the whole game already.
+        await game.settle()
         const mine = game.state.auto !== 'end'
         if (mine) await game.order('auto', { until: 'end' })
         // A pitch that was taken back has to be played again before he can stop.
@@ -675,9 +692,9 @@ async function start(initial = null) {
           progress()
         }
         if (live !== game) return
+        gameGrew()
         if (mine && !game.over) await game.order('auto', { until: 'off' })
         if (live !== game) return
-        gameGrew()
         if (mine && !game.over) return stopAtNewest()
         list.selectedIndex = data.plays.length - 1
         select()
@@ -699,7 +716,7 @@ async function start(initial = null) {
     card.hide()
     cardDone = -1
     // A pitch that was taken back is never shown.
-    const end = live?.takenBack && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
+    const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
     t = Math.max(startTime, Math.min(end, at))
     elapsed = t
     run(false)
@@ -752,7 +769,7 @@ async function start(initial = null) {
     // A change of sides shows its banner instead and never stops the replay.
     if (card.visible) {
       if (card.tick(dt, running)) endCard()
-    } else if (running && live?.takenBack) {
+    } else if (running && (live?.takenBack || live?.unsure)) {
       nextLivePitch()
     } else if (running) {
       elapsed += (dt * rate) / 1000
@@ -871,6 +888,7 @@ async function start(initial = null) {
       ended = true
       highlights.keep()
     }
+    if (skipAsked) startSkip()
     if (live?.timeCalled) openManager()
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
     drawSkip()
