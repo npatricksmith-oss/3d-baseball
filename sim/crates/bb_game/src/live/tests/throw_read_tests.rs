@@ -89,7 +89,7 @@ fn ball_at_second(at_man: f64) -> (f64, f64, Vec3) {
 fn the_cutoff_man_can_take_a_low_throw_and_turn_on_him() {
     let (at_second, passes, man) = ball_at_second(CUT_HEIGHT_M);
     // The man's exchange and a throw from him to second, by the league's own figures.
-    let on = throwing::RELAY_S_50 + typical_throw_time((base_pos(2) - man).norm(), Cut::No);
+    let on = throwing::RELAY_S_50 + typical_throw_on_time((base_pos(2) - man).norm(), 2);
     assert!(
         (at_second - passes - on).abs() < 0.1,
         "second {:.2} s after the ball passes the man, his throw there {on:.2} s",

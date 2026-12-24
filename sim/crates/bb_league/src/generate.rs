@@ -114,9 +114,35 @@ impl Default for GenConfig {
     }
 }
 
+/// The mean `ArmStrength` the league draws for a role, m/s: its anchor, from the table of the
+/// arm-strength leaderboard's "League Average" (2026), an outfielder's over 1.024. The game has
+/// measured its own average arms better since (`bb_game::play::arm_strength_50_mps`, issue
+/// #125). A player keeps his distance from this anchor and the game's average is the base
+/// ([`crate::game_spec::fielder`]), so the arms, the grades and the values of a saved league
+/// stay as they are, and old and new players throw on one scale.
+pub fn arm_anchor_mps(role: Role) -> f64 {
+    let mph = match role {
+        Role::SP | Role::RP => return bb_game::play::ARM_UNSOURCED_MPS,
+        Role::C => 79.7,
+        Role::B1 => 79.3,
+        Role::B2 => 79.1,
+        Role::B3 => 84.9,
+        Role::SS => 86.1,
+        Role::LF => 87.4,
+        Role::CF => 89.6,
+        Role::RF => 90.7,
+    };
+    let v = bb_math::units::mph_to_mps(mph);
+    if role.position() >= 7 {
+        v / (1.0 + 0.797_884_560_802_865_4 * 0.03)
+    } else {
+        v
+    }
+}
+
 /// Mean shift of a role in an attribute, grade points [E] (calibration-targets §11.2). The
 /// `ArmStrength` rows of that table are not used: the generator takes each position's
-/// measured mean instead (agent-models §10, "Arm strength by position").
+/// own mean instead ([`arm_anchor_mps`]).
 pub fn role_shift(role: Role, attr: Attr) -> f64 {
     use Attr::*;
     match (role, attr) {
@@ -321,9 +347,9 @@ pub fn generate(stream: u64, id: PlayerId, class_season: i32, cfg: &GenConfig, t
         };
         let grade = 50.0 + 10.0 * z + role_shift(role, attr) + if leans.contains(&attr) { cfg.archetype_nudge } else { 0.0 };
         let value = if attr == Attr::ArmStrength {
-            // His position's measured mean, with the generic spread.
+            // His position's own mean, with the generic spread.
             let Scale::Linear { sigma, .. } = scale(attr, role) else { unreachable!() };
-            bb_game::play::arm_strength_50_mps(role.position() as usize - 1) + sigma * (grade - 50.0) / 10.0
+            arm_anchor_mps(role) + sigma * (grade - 50.0) / 10.0
         } else {
             value_of(attr, role, grade)
         };
@@ -484,10 +510,14 @@ mod tests {
                 assert!((mean - want).abs() < 4.5 * se + 0.05, "{} {}: mean {mean:.2}, want {want:.2}", role.code(), attr.name());
                 assert!((9.4..10.6).contains(&sd), "{} {}: sd {sd:.2}", role.code(), attr.name());
             }
-            // The arm: his position's measured mean (agent-models §10), generic spread.
+            // The arm: his position's own mean, generic spread.
             let arm: Vec<f64> = of_role.iter().map(|x| x.blueprint.peak.get(Attr::ArmStrength)).collect();
             let (mean, sd) = mean_sd(&arm);
-            assert!((mean - bb_game::play::arm_strength_50_mps(role.position() as usize - 1)).abs() < 0.15, "{} arm {mean:.2}", role.code());
+            assert!(
+                (mean - arm_anchor_mps(role)).abs() < 0.15,
+                "{} arm {mean:.2}",
+                role.code()
+            );
             assert!((sd - 2.2).abs() < 0.15);
             // The body.
             let h: Vec<f64> = of_role.iter().map(|x| x.blueprint.peak.get(Attr::Height)).collect();

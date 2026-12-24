@@ -190,6 +190,7 @@ fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
         ],
     );
     inp.fattrs[CF].arm_sigma = 0.0;
+    true_throws(&mut inp, &[CF]);
     for (live, trailer) in [(true, false), (false, false), (false, true)] {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);

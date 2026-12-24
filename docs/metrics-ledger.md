@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.88 [3.81 → 3.97], K 19.8% [19.2%], BB 11.8% [11.8%], HR/PA 2.35% [2.47%], reached on BIP 28.6% [28.4%], GB hit .262 [.256] (MLB .242). Double plays 10.0% → 10.8% of opportunities (MLB 9.8%). No rules warnings. See §3.
+
 **2026-12-24, [runners can misjudge an outfielder's range](calibration/2026-12-24-fly-misjudged.md) (#122, PR #744).** Runs per team-game 3.72 → 3.70 [3.75 → 3.81], K 19.6% [19.3%], BB 11.8% [12.0%], HR/PA 2.41% [2.39%], reached on BIP 28.3% [28.5%], GB hit .248 [.248] (MLB .242). Doubled off on balls an outfielder catches 0.38% → 0.48% (MLB 0.53%); flies 0.01% → 0.19% (MLB 0.33%). Both versions have PR #728. No rules warnings. See §3.
 
 **2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.36 → 3.37 [3.19 → 3.26], K 19.5% [19.2%], BB 11.6% [12.1%], HR/PA 2.39% [2.35%], reached on BIP 25.9% [25.6%], GB hit .210 [.201] (MLB about .24). Batters put out at second through a cutoff man 17 → 6 in 600 games. With PR #680 in both versions: runs 3.81 → 3.72 [3.76 → 3.75], GB hit .247 → .246 [.246 → .244], the same outs 22 → 9. No rules warnings. Without PR #680 both sets are below the B3.1 floor, as on main. See §3.
@@ -337,6 +339,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (fielders throw as hard as tracked major leaguers do, #125, #126, PR #761)
+
+Infielders throw at a share of their arm set by the length of the throw, outfielders lob the ball in when nobody can advance, and the man who turns a double play lets go in 0.45 s, not 0.80 s ([note](calibration/2026-12-24-throw-speeds.md)). Before: `29ea8649`, main with PR #728 and PR #744. 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.70 → 3.88 | 3.81 → 3.97 |
+| K% | 19.6 → 19.8 | 19.3 → 19.2 |
+| BB% | 11.8 → 11.8 | 12.0 → 11.8 |
+| HR/PA % | 2.41 → 2.35 | 2.39 → 2.47 |
+| Reached on BIP % | 28.3 → 28.6 | 28.5 → 28.4 |
+| GB hit rate | .248 → .262 | .248 → .256 |
+| GB fielder's choice | .045 → .031 | .041 → .036 |
+| LD hit rate | .623 → .625 | .617 → .627 |
+| FB hit rate | .072 → .075 | .072 → .072 |
+| PU hit rate | .000 → .000 | .002 → .004 |
+| GB with 2+ outs | .047 → .056 | .056 → .060 |
+| PA/team-game | 38.6 → 38.1 | 38.2 → 38.2 |
+| Pitches/game | 286 → 282 | 282 → 280 |
+| SB / CS | 352 / 96 → 351 / 100 | 363 / 72 → 367 / 74 |
+
+With 0–1 out a fielder now goes for the lead runner from an 83% (nobody out) or 86% (one out) chance, by run expectancy; before, from 95% (note §6). The extra runs come from soft throws from the outfield and soft feeds. Runners, 300 games: first to third on a single 28.7% → 29.2%, second to home 57.5% → 59.5%, first to home on a double 39.9% → 42.0%, triples 10 → 40 (MLB rate: about 88). Outfielders' throws at 80 mph and more, 5.5 → 1.3 a team-game (MLB 1.45). Double plays 10.0% → 10.8% of opportunities (120 games, ±0.7, MLB 9.8%); with the old 0.80 s turn they fell to 6.4%. **Open:** the runner from first is still forced out at second too seldom with 0–1 out, 48.5% → 47.9% (150 games, MLB 66%, #769); infield hits .104 of grounders (.092 before, MLB .074); the spread of arms between players is wider than MLB's.
 
 ### 2026-12-24 (runners can misjudge an outfielder's range, #122, PR #744)
 
