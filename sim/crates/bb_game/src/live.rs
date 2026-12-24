@@ -195,6 +195,25 @@ fn typical_pickup_s(at: Vec3) -> f64 {
 const RUNNER_READ_SIGMA0: f64 = 2.0;
 /// Time scale for a runner's ball read to sharpen, s [E].
 const RUNNER_READ_TAU_S: f64 = 0.6;
+/// How well a runner tells the distance of a loose ball from that of a fielder near it, as a
+/// share of the distance: `.1` for a ball within `.0` rad of him (seen from the runner).
+/// McCann, Hayhoe & Geisler 2018 (*J. Vision* 18(4):12, outdoor scenes): under 1% for two
+/// points 2° apart, under 4% at 10°.
+const BESIDE_NEAR: (f64, f64) = (2.0 * core::f64::consts::PI / 180.0, 0.01);
+const BESIDE_FAR: (f64, f64) = (10.0 * core::f64::consts::PI / 180.0, 0.04);
+
+/// The share of the distance at `gap` rad between ball and fielder: a straight line through
+/// `BESIDE_NEAR` and `BESIDE_FAR`, no better than the first.
+fn beside_fraction(gap: f64) -> f64 {
+    let ((g0, f0), (g1, f1)) = (BESIDE_NEAR, BESIDE_FAR);
+    f0 + (f1 - f0) * ((gap - g0) / (g1 - g0)).max(0.0)
+}
+
+/// The σ left when two independent reads of one length, σ `a` and `b`, are weighed together.
+fn both_reads(a: f64, b: f64) -> f64 {
+    if b.is_finite() { a * b / m::hypot(a, b) } else { a }
+}
+
 /// Typical contact point used by a runner as the plate cue, m [E].
 const RUNNER_PLATE_PRIOR: Vec3 = Vec3::new(0.0, 0.5, 0.9);
 /// Agents' internal flight step, s.
@@ -6008,6 +6027,19 @@ impl<'a> Sim<'a> {
         ContactLook { range_err, ..self.ball_look_from(self.runner_pos(&self.r[k]), errors).with_seen(seen) }
     }
 
+    /// How well a man at `from` places the ball at `ball` against the fielder nearest it, along
+    /// his line of sight, σ in m (agent-models §6.3, "The ball beside a fielder"): infinite when
+    /// the ball is over the fielders' heads.
+    fn beside_fielder_sigma(&self, ball: Vec3, from: Vec3) -> f64 {
+        if ball.z > CATCH_MAX_Z {
+            return f64::INFINITY;
+        }
+        let flat = |a: Vec3, b: Vec3| m::hypot(a.x - b.x, a.y - b.y);
+        let range = flat(ball, from).max(1.0);
+        let gap = self.f.iter().map(|f| flat(f.pos, ball)).fold(f64::INFINITY, f64::min);
+        range * beside_fraction(gap / range)
+    }
+
     fn ball_look_from(&self, from: Vec3, errors: [f64; 4]) -> ContactLook {
         let mut look = ContactLook {
             motion: self.ball_at(self.t),
@@ -6022,7 +6054,10 @@ impl<'a> Sim<'a> {
             range_err: 0.0,
         };
         let (los, sp, sv) = look.scales(look.motion);
-        look.motion = noisy_ball_motion(look.motion, los, sp, sv, errors);
+        // A ball that has been down, near a fielder: he sees the two side by side.
+        let beside = if look.contact_since.is_none() { self.beside_fielder_sigma(look.motion.0, from) } else { f64::INFINITY };
+        let (sp, sd) = (both_reads(sp, beside / DEPTH_STRETCH), both_reads(sp * DEPTH_STRETCH, beside));
+        look.motion = noisy_ball_motion_depth(look.motion, los, sp, sd, sv, errors);
         look.err = errors;
         look
     }
@@ -11485,9 +11520,9 @@ impl<'a> Sim<'a> {
         if behind_own || r.tag_up || r.retouch || r.waiting || r.hold_s.is_some() || r.turned_back.is_some() || r.overrun != OverrunPhase::None || r.set_start.is_some() {
             return false;
         }
-        // In a rundown he must see a throw go before he turns on it (agent-models §6.4, "The
-        // rundown"): `RUNNER_CONTACT_REACT_S` after the release.
-        if r.rundown.is_some() && matches!(self.ball, Ball::Thrown { .. }) && self.out.released.last().is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S) {
+        // He must see a throw go before he turns on it (agent-models §6.4, "The rundown" and
+        // "Looking again"): `RUNNER_CONTACT_REACT_S` after the release.
+        if matches!(self.ball, Ball::Thrown { .. }) && self.out.released.last().is_some_and(|&(t0, _)| self.t + 1e-9 < t0 + RUNNER_CONTACT_REACT_S) {
             return false;
         }
         let (start, s_now) = (r.start, r.s);
@@ -14621,6 +14656,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod beside_fielder_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod fielding_tests;
