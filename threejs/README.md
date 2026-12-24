@@ -457,7 +457,8 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
   target. At third he turns toward the mound, which keeps his feet out of the
   runner's path there.
 - leaves the straddle only for a throw he cannot reach from it, then comes
-  back to the bag.
+  back to the bag. He goes in shuffle steps, two with each foot if it is more
+  than about a yard, and starts once he can see where the throw is going.
 - puts the glove down at the front edge with its back to the runner. A runner
   who is out slides his shoe into it. If the runner is on the bag before the
   tag, the glove comes down on his shin. Then he lifts it away.

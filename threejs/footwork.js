@@ -50,6 +50,8 @@ export function coveringStance(play, track, base) {
 // cleat on the bag, then stride out with the glove. A moving relay
 // or a carry onto the bag has different steps after the catch.
 const stretches = new WeakMap()
+// When each foot swings to its place for a man still running in, in s from the catch.
+const RUSH = { glove: [-0.27, -0.02], bag: [-0.32, -0.08] }
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -68,7 +70,10 @@ export function receivingStance(event) {
   // At any base, not only first.
   const stepThrough = event.stretchDistance > 0.25 && event.throwAt == null && !event.tags?.length &&
     !event.diving && center(at).distanceTo(bag) < 0.45 && center(at + 0.6).distanceTo(bag) < 0.9
-  if (!relay && !stepThrough && (event.throwAt != null || !(event.stretchDistance > 1.1))) {
+  // A man who runs in and on past the bag touches it in stride.
+  const inward = center(at - 0.36).distanceTo(bag)
+  const through = inward > 1.2 && center(at + 0.6).distanceTo(bag) > 0.9
+  if (!relay && !stepThrough && (through || event.throwAt != null || !(event.stretchDistance > 1.1))) {
     stretches.set(event, null)
     return null
   }
@@ -77,6 +82,9 @@ export function receivingStance(event) {
   // Players still running into position take the last two steps later.
   const late = ease(center(at - 0.56).distanceTo(bag), 0.27, 0.79)
   const delay = 0.105 * late
+  // Still two or three strides away as the ball comes, he has no time to set
+  // up first. He runs until each foot can reach the place where it is to stand.
+  const rush = ease(inward, 1, 1.6)
   const ready = center(at - 0.467 + delay)
     .sub(bag)
     .addScaledVector(forward(incoming), 0.206 * late)
@@ -166,10 +174,12 @@ export function receivingStance(event) {
       return ankle
     },
     plant(dt, glove) {
-      return glove ? ease(dt - delay, -0.83, -0.569) : ease(dt - delay, -0.565, -0.365)
+      const [from, to] = glove ? [-0.83, -0.569] : [-0.565, -0.365]
+      const [start, land] = glove ? RUSH.glove : RUSH.bag
+      return ease(dt, lerp(from + delay, start, rush), lerp(to + delay, land, rush))
     },
     stride(dt, side) {
-      const out = ease(dt, -0.365 + 0.085 * late, -0.046)
+      const out = ease(dt, lerp(-0.365 + 0.085 * late, -0.6, rush), lerp(-0.046, -0.4, rush))
       const back = event.terminal || stepThrough ? 0 : ease(dt, 0.049, 0.311)
       const stride = out - back
       const settle = stepThrough ? 0 : carry * ease(dt, 0.547, 0.758)
