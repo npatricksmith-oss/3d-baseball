@@ -6,7 +6,12 @@ use bb_schema::tl;
 fn third_coach_round_trip_and_recording_parity() {
     let mut signs = [0; 2];
     let mut overrides = 0;
-    for seed in 0..3 {
+    // A runner overrules the coach about once in three or four games. Play three games, and
+    // more until one has.
+    for seed in 0..60 {
+        if seed >= 3 && overrides > 0 && signs.iter().all(|&n| n > 0) {
+            break;
+        }
         let mut game = Game::new(seed, true);
         let mut plain = Game::new(seed, false);
         loop {
