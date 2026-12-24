@@ -351,7 +351,7 @@ With two out an infielder takes the force at second when it is clearly the easie
 | PA/team-game | 37.3 → 37.6 | 37.5 → 37.6 |
 | Pitches/game | 275 → 277 | 276 → 276 |
 
-No change in scoring.
+No change in scoring. With the new leads (#695) in both versions, runs are 3.33 → 3.36 [3.25 → 3.19], K 19.6 → 19.4% [19.2 → 19.3%] and BB 11.6 → 11.6% [12.0 → 12.0%], no rules warnings.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 

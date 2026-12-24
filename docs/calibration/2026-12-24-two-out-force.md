@@ -64,6 +64,8 @@ Extra bases on hits, 600 games (before → now):
 
 Main `5e0fbdda` against this change, 300 games a set: runs 3.23 → 3.25 [3.26 → 3.24]. The full table is in the [ledger](../metrics-ledger.md) §3.
 
+**With the new leads (PR #695), which reached main later.** Main then gave 3.33 [3.25] runs; with this change it gives 3.36 [3.19], and no rules warnings. Two-out share to second (400 games): pitcher 0%, first baseman 13% (8 of 62), second baseman 11%, third baseman 24% (31 of 130), shortstop 62%. The third baseman is lower than in the table of section 2; 130 plays give about ±4 points. With 0.25 s in hand, the best fit on these games is still 0.50 s sooner (0.30 s in hand fits a little better, not clearly). Runners (600 games): first to third 30.0% (out 3.5%), second to home 56.8%, first to home on a double 31.0%.
+
 ## 5. Open
 
 - The first baseman takes second too often (7 of 66; MLB 3 of 323).
