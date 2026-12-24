@@ -408,7 +408,8 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
       // Let a reversing runner finish his pivot before checking his facing.
       const returning = motion.dot(forward(line)) < 0
       const direction = returning ? line + Math.PI : line
-      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.96)
+      // Running, his chest turns up to about 23 degrees with his arms.
+      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.9)
       const stop = pose(play.duration)
       // A slide carries his hips off the recorded place until he is up.
       const slide = play.slides?.find((s) => s.runner === a.id)

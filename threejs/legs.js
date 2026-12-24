@@ -1,3 +1,4 @@
+import { Vector3 } from 'three'
 import { across, clamp, ease, forward, turn } from './axes.js'
 
 // Radians in replay space. At a full squat the knee approaches 145°.
@@ -70,6 +71,35 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
   if (over > 0) ankle.addScaledVector(span.normalize(), -over)
   return Math.max(0, over)
 }
+
+// A planted foot cannot come to the hips, so the hips have to go to it.
+// Returns how far they must move over their feet, down and along the
+// ground, for each leg to reach its own shoe. `lift` is how much higher
+// than its print a shoe on a bag is drawn, and `grip` how firmly he still
+// stands on it. A shoe in the air asks for nothing: it is brought in by
+// `withinReach` instead. In between it asks for only part of the way.
+const LET_GO = 0.12
+export function overFeet(legs) {
+  const shift = new Vector3()
+  for (let i = 0; i < 8; i++) {
+    let far = 0
+    for (const { hip, print, pitch, length, lift = 0, grip = 1 } of legs) {
+      const held = grip * (1 - airborne(print, pitch))
+      if (!held) continue
+      const span = print.clone().sub(hip).sub(shift)
+      span.z += lift
+      const over = span.length() - 2.015 * length - LET_GO * (1 - held)
+      if (over <= 0) continue
+      far = Math.max(far, over)
+      shift.addScaledVector(span.normalize(), over)
+    }
+    if (far < 1e-4) break
+  }
+  return shift
+}
+
+// How far a shoe has left the ground: 0 on it, 1 once it is swinging.
+export const airborne = (ankle, heel) => ease(ankle.z - soleHeight(heel), 0.02, 0.06)
 
 export function solveLeg(leg, ground = 0) {
   const { hip, ankle, toe, length, opening } = leg

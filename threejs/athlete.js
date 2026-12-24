@@ -130,7 +130,8 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     }),
     Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24, vertexColors: true }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
-    Shirt: surface(kit.primary),
+    // Only the shoulders of this piece show, between the shirt and the sleeves.
+    Shirt: surface(kit.sleeve ?? kit.primary),
     Leggings: surface(kit.pants),
   }
   for (const [i, side] of ['l', 'r'].entries()) {

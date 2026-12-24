@@ -582,7 +582,7 @@ impl Game {
         let bases_before = st.bases;
         let (shuffle, leads, going, steal_go) = (plan.shuffle, plan.leads, plan.going, plan.starts);
         let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
-        let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle };
+        let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle.off(base) };
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.plays_for_first(), st.bases[1].is_some(), st.outs);

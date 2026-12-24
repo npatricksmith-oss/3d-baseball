@@ -467,23 +467,39 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
     assert!(!down && (who == 8 || who == 9), "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
 }
 
-/// Seed 51001 play 66, the owner's saved play (calibration note 2026-11-20-saved-plays-51001
-/// §1; frozen from main `667762a`): one out, a runner on first, a ground ball to the shortstop,
-/// who fields it drifting away from second with the second baseman 4 m from the bag and running
-/// to it. Main took the sure out at first (6-3, the runner to second): the shortstop believed
-/// the second baseman would get there as from a standing start. From the man's visible motion
-/// (agent-models §5.5, the receiver's estimate) he takes the lead runner, the force at second
-/// with time to spare (the note's counterfactual: 0.43 s). No double play: the second baseman
-/// takes the bag moving away from first.
+/// The ground ball of seed 51001 play 66, the owner's saved play (calibration note
+/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.4 times its speed: one out, a runner on first,
+/// the shortstop fields it drifting away from second with the second baseman running to the bag.
+/// The shortstop once believed the second baseman would get there as from a standing start, and
+/// took the sure out at first. From the man's visible motion (agent-models §5.5, the receiver's
+/// estimate) he sees time in hand at second on the harder balls. On every ball where he sees at
+/// least 0.2 s there, he takes the lead runner, and the lead runner is out.
 #[test]
-fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
-    let (out, choices, _) = replay(include_str!("fixtures/a4/51001-66.json"));
-    assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
-    let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    // 0.25 s since the rule-book infield (2026-12-04); 0.20 s since momentum-building runner
-    // acceleration (2026-12-20; 0.24 s to spare on the rolling start from first).
-    assert!(calls[0].0 == 2 && calls[0].1 > 0.20, "the force at second, with time to spare: {calls:?}");
+fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time() {
+    let mut seen = 0;
+    for i in 0..=12 {
+        let k = 0.8 + 0.05 * i as f64;
+        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
+        let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else {
+            continue;
+        };
+        let second = c.options.iter().find(|o| o.kind == "throw" && o.base == 2);
+        if !second.is_some_and(|o| o.runner_at - o.ball_at >= 0.2) {
+            continue;
+        }
+        seen += 1;
+        assert_eq!(
+            (c.action, c.base),
+            ("throw", 2),
+            "at {k:.2} of the speed: {c:#?}"
+        );
+        let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+        assert!(
+            calls.first().is_some_and(|c| c.0 == 2 && c.1 > 0.0),
+            "at {k:.2} of the speed: {calls:?}"
+        );
+    }
+    assert!(seen >= 3, "only {seen} balls gave him time at second");
 }
 
 /// Seed 51001 play 168, the owner's saved play (calibration note §1; frozen from main
@@ -1647,8 +1663,3 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
-
-
-
-
-

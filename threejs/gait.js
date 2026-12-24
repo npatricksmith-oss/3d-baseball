@@ -196,9 +196,20 @@ const LEAD_TOE = 0.17
 // STANCE_SPEED metres for each m/s. A side step lands no nearer than
 // FEET_APART metres to where the other shoe is planted, so the faster he
 // goes the quicker his feet are, down to one step every QUICK_STEP s.
-const STANCE_SPEED = 0.02
+const STANCE_SPEED = 0.045
 const FEET_APART = 0.32
-const QUICK_STEP = 0.19
+const QUICK_STEP = 0.165
+// He shuffles in a gallop, not a march: the foot nearer the way he is
+// going reaches out, and the other one closes up behind it this much of
+// a step early. Both feet then travel nearly together and his legs never
+// have to split. HOP is the shortest time either shoe is in the air.
+const CLOSE_UP = 0.4
+const HOP = 0.16
+// He takes his first steps off the bag slower and evenly, to lift each
+// shoe clear of its edge: BAG_STEP seconds each, within BAG_ROOM metres.
+const BAG_STEP = 0.24
+const BAG_ROOM = 1.2
+const atBag = (track, t, base) => bagDistance(poseAt(track, t).position, base) < BAG_ROOM
 // Half the gap between the shoes of a runner who has stopped between the
 // bags to watch the ball, and how far he sits and leans while he waits.
 const WATCH_STANCE = 0.27
@@ -327,6 +338,20 @@ export const BOX_APART = 0.34
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
 
+// Bring the trailing foot of each fast side step toward the next base in
+// early. The wide landing as the pitch arrives is held: nothing closes up
+// behind it. On the way back to his base he steps evenly.
+function closeUp(steps, track, plan, rightFirst, until, landing = -1) {
+  const even = steps.slice()
+  const stop = Math.min(until, plan.backAt ?? Infinity)
+  for (let j = 1; j < steps.length && even[j] < stop; j++) {
+    const right = (j + Number(rightFirst)) % 2 === 1
+    if (!right && j !== landing + 1 && !atBag(track, even[j], plan.base))
+      steps[j] -= CLOSE_UP * ease(speedAt(track, even[j]), 0.6, 1.8) * (even[j] - even[j - 1])
+  }
+  return steps
+}
+
 // The last step of the move toward the next base lands as the pitch
 // reaches the plate, with the foot nearer that base, so the runner is
 // wide and set to go either way when the ball can be hit. LAND_EARLY is
@@ -361,10 +386,11 @@ function landWide(track, steps, leadUntil, rightFirst) {
 // every later bag, turn and slide is stepped as before. Between the last
 // timed step of the lead and the first step taken from the run, he takes
 // as many even steps as fit, landing on the foot the run expects next.
+// Returns null when none fit.
 function joinRun(side, run, anchor, breakAt) {
   let a = anchor
   if (a < 0 || side[a] > breakAt) a = side.findLastIndex((at) => at <= breakAt - 0.25)
-  if (a < 1) return run
+  if (a < 1) return null
   let best = null
   const from = run.findIndex((at) => at >= Math.max(breakAt - 0.05, side[a] + 0.16))
   if (from < 0) return side
@@ -378,7 +404,7 @@ function joinRun(side, run, anchor, breakAt) {
       if (!best || cost < best.cost) best = { r, n, beat, cost }
     }
   }
-  if (!best) return run
+  if (!best) return null
   const steps = side.slice(0, a + 1)
   for (let i = 1; i < best.n; i++) steps.push(side[a] + best.beat * i)
   return steps.concat(run.slice(best.r))
@@ -408,7 +434,8 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     while (crossAt < end && poseAt(track, crossAt).position.distanceTo(origin) < 0.32)
       crossAt = Math.min(end, crossAt + 0.005)
   }
-  function timed(sideSteps) {
+  // `sideUntil` is when the side steps of a lead end.
+  function timed(sideUntil) {
     const steps = [crossAt]
     // Drive out of the box (or out of a steal break) with powerful, slightly
     // longer push steps, then settle into full stride cadence as speed builds.
@@ -427,9 +454,10 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       let beat =
         lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
       // A side step may not land past the other shoe. The faster he
-      // shuffles, the quicker his feet have to be.
-      if (sideSteps)
-        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), QUICK_STEP, 0.4))
+      // shuffles, the quicker his feet have to be. A runner who steals
+      // shuffles out to his lead in the same way.
+      if (t < sideUntil)
+        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), atBag(track, t, base) ? BAG_STEP : QUICK_STEP, 0.4))
       // A man jogging to a base he was given starts at his own pace.
       const launch = easy
         ? 1
@@ -441,12 +469,23 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     }
     return steps
   }
-  let steps = timed(false)
   const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil) : null
-  if (plan && !plan.stealing) {
-    const side = timed(true)
-    const landing = landWide(track, side, leadUntil, rightFirst)
-    steps = Number.isFinite(plan.breakAt) ? joinRun(side, steps, landing, plan.breakAt) : side
+  let steps
+  if (!plan) steps = timed(-Infinity)
+  else {
+    const stop = (plan.stealing ? stealStart : plan.breakAt) - 0.25
+    const shuffled = () => closeUp(timed(stop), track, plan, rightFirst, stop)
+    if (plan.stealing) steps = shuffled()
+    else {
+      const side = timed(Infinity)
+      const landing = landWide(track, side, leadUntil, rightFirst)
+      closeUp(side, track, plan, rightFirst, stop, landing)
+      steps = Number.isFinite(plan.breakAt)
+        ? joinRun(side, timed(-Infinity), landing, plan.breakAt) ??
+          joinRun(side, timed(-Infinity), -1, plan.breakAt) ??
+          shuffled()
+        : side
+    }
   }
   if (box)
     BOX_LATE.forEach((late, k) => {
@@ -525,6 +564,7 @@ export function gait(
         ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
         : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4))
   const shuffle = sideways(t, speed)
+  const gallop = (at) => plan != null && at < (plan.backAt ?? Infinity) && !atBag(track, at, base)
   // After an unhit pitch, rise out of the brake and settle back into
   // the primary lead. Vary the timing and posture by runner and pitch,
   // so a replay seek gives the same step even in a bases-loaded inning.
@@ -713,12 +753,13 @@ export function gait(
         ? 0.137
         : Math.max(
             box && base && bagDistance(landingSpot, base) < 0.65 ? (landing < 7 ? 0.152 : 0.118) : 0.082,
-            (steps[j + 2] ?? at + 1) - at - 0.243,
+            (steps[j + 2] ?? at + 1) - at - lerp(0.243, HOP, gallop(at) ? sideways(at, speed) : 0),
           ),
     )
     // Let the trailing foot leave early in the shuffle so there's
     // room for the lead foot to open into the first running stride.
-    let hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // Going back to his base he always has one foot down.
+    let hold = lerp(support, Math.min(support, gallop(at) ? (side < 0 ? 0.15 : 0.2) : side < 0 ? 0.205 : 0.29), sideways(at, speed))
     // Returning from an overrun, let the trailing shoe share the load
     // through the next heel strike. Leave room to swing through and
     // shorten the overlap before reaching the bag or breaking into a jog.
@@ -986,7 +1027,13 @@ export function gait(
       // of the supporting ankle. Split the correction between the feet.
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
-      offset = Math.max(offset, 0.5 * (0.18 - gap.dot(out)) * close * parallel)
+      // In a fast shuffle the hips can carry a shoe past the planted one.
+      // It never crosses: it lands beside it, however far that is.
+      const shuffling = print.lead * other.lead
+      offset = Math.max(
+        offset,
+        0.5 * (lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
+      )
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
@@ -1205,7 +1252,8 @@ export function gait(
       const around =
         Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
       if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
-      short.z += 0.087 * lift ** 2 * liftStep
+      // A shuffling foot skims the ground.
+      short.z += (0.087 - 0.032 * Math.max(from.lead, to.lead)) * lift ** 2 * liftStep
       if (shortStep === 1) {
         ankle.copy(short)
         tilt = 0.258 * recovery * liftStep

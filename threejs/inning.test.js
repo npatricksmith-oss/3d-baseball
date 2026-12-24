@@ -60,7 +60,7 @@ let recordings
 function matching(description, predicate) {
   recordings ??= [
     ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
-    [49, 7], [55, 6], [71, 1], [48, 2],
+    [49, 7], [55, 6], [71, 1], [48, 2], [17, 4],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
@@ -93,7 +93,8 @@ for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
       const { timing, batting, events, cues, ballEnd } = review(play)
       assert.equal(timing, null)
       assert.ok(batting.finish <= play.duration)
-      assert.ok(cues.some((c) => c.name === (call === 'SwingingStrike' ? 'Swing' : 'Take')))
+      // A checked swing that is called a ball still has a swing to hear.
+      assert.ok(cues.some((c) => c.name === (play.pitch.swing ? 'Swing' : 'Take')))
       assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
       assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
       if (call === 'HitByPitch') {

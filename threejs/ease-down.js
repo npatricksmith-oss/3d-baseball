@@ -33,7 +33,7 @@ function nearest([ax, ay], [bx, by], x, y) {
   return Math.hypot(x - ax - u * dx, y - ay - u * dy)
 }
 
-function walls(park) {
+export function walls(park) {
   const { fence = [], foulWalls = [] } = park ?? {}
   return [
     ...fence.slice(1).map((to, i) => ({ from: fence[i], to, height: park.heights?.[i] ?? park.height ?? 2.4 })),
