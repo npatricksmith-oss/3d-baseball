@@ -73,6 +73,10 @@ pub struct Decision {
     pub read_off_m: f64,
     /// Seconds since the throw was released (NaN unless thrown).
     pub thrown_for: f64,
+    /// On a held ball: when he expects a throw straight to that base to be let go (game clock)
+    /// and how long he expects it to fly, s (NaN unless held).
+    pub read_release: f64,
+    pub read_flight: f64,
 }
 
 /// A catch look at a ball in the air (diagnostic, 2026-12-13 catch-read probe): his catch
