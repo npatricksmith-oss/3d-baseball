@@ -21,12 +21,16 @@ CAMERAS = {
     "stands-home": "Stands · Behind home",
     "stands-rf": "Stands · Right field side",
     "birds-eye": "Birds-eye view",
+    "overhead": "Birds-eye · Straight down",
+    "close-1": "Close play again · Best angle",
+    "close-2": "Close play again · Second angle",
     "fielder": "Fielder close-up",
     **{f"fielder-{number}": f"Fielder close-up · {name}" for number, name in enumerate(
         ("Pitcher", "Catcher", "First baseman", "Second baseman", "Third baseman",
          "Shortstop", "Left fielder", "Center fielder", "Right fielder"), 1)},
 }
-SPEEDS = (".0625", ".25", ".5", "1", "2")
+# The viewer's menu, and every quarter that the minus and equals keys can reach.
+SPEEDS = (".0625", ".25", ".5", *(f"{n / 4:g}" for n in range(3, 41)))
 MAX_BODY = 8192
 MAX_PLAY_ARCHIVE_BYTES = 2 * 1024 * 1024
 
@@ -165,6 +169,13 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     if substitutions is not None and not isinstance(substitutions, list):
         raise FlagError("The saved play substitutions are not in the expected form.")
 
+    names = raw_report.get("names")
+    if names is not None and not (isinstance(names, list) and len(names) == 2 and all(isinstance(n, str) for n in names)):
+        raise FlagError("The saved play club names are not in the expected form.")
+    batting = raw_report.get("batting")
+    if batting is not None and not isinstance(batting, dict):
+        raise FlagError("The saved play batting figures are not in the expected form.")
+
     walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
     archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
 
@@ -181,6 +192,19 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         replay["substitutions"] = substitutions
     if game_commit:
         replay["game_commit"] = game_commit
+    if names is not None:
+        replay["names"] = names
+    if batting is not None:
+        replay["batting"] = batting
+    if raw_report.get("inSeason") is True:
+        replay["inSeason"] = True
+    codes = [code.split(" ")[0] for code in matchup.split(" @ ")]  # A practice game adds words after the clubs.
+    if len(codes) == 2 and all(codes):
+        replay["codes"] = codes
+    # The recording says by itself which play it is, so it needs no other file.
+    game = matchup + (f", day {day_raw}" if day_raw is not None else "") if matchup else f"Seed {seed}"
+    replay["saved"] = {"about": " · ".join(filter(None, [game, report["play_label"]])), "note": report["note"],
+                       "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": game_commit}
     try:
         raw_bytes = (json.dumps(replay, allow_nan=False) + "\n").encode("utf-8")
     except (TypeError, ValueError) as error:

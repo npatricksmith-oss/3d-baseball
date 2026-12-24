@@ -2,6 +2,35 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #685 · The PR guide and template now ask authors to write the change-log sentence when they open a PR, even a draft.
+- 2026-12-24 · #684 · Draft pull requests can leave the changelog sentence blank until they are ready for review.
+- 2026-12-24 · #774 · Player cards show each player's country, and players' faces, hair and skin tones now vary the way they do in the countries they come from.
+- 2026-12-24 · #761 · Fielders now throw as hard as tracked major leaguers do: infielders by the length of the throw, outfielders with a soft throw when no runner can advance, and with a quicker turn on the double play. With fewer than two out, they also go for the lead runner more often.
+- 2026-12-24 · #775 · You now see a new pitcher come in also when you watch only balls in play and big moments.
+- 2026-12-24 · #768 · In a practice game you can now give your players tactics, warm up relievers and visit the mound.
+- 2026-12-24 · #772 · When a new pitcher comes in during an inning, you now see the old pitcher walk to the dugout and the new one take the mound.
+- 2026-12-24 · #770 · You can now watch only balls in play and big moments, or skip ahead while the computer manages your club.
+- 2026-12-24 · #771 · Look straight down at the field with every man's route drawn, and watch the last close play again from the angles that show it best.
+- 2026-12-24 · #767 · A practice game no longer gets stuck when the connection drops while you give an order, and tests now prove that a game you watch is the same as one run without graphics.
+- 2026-12-24 · #760 · The League Hub has a Front office screen: see contracts and cap room, trade with other clubs, sign free agents, and run your own off-season.
+- 2026-12-24 · #758 · A new league can start with 100 years of made-up history, with a Hall of Fame, old newspapers and interviews.
+- 2026-12-24 · #765 · When an outfielder throws the ball in, the camera now pulls back to show the ball, the batter and the runners, and it follows a throw that gets away.
+- 2026-12-24 · #744 · Runners sometimes misjudge how far an outfielder can run, so they can be caught off base when an outfielder catches a fly.
+- 2026-12-24 · #764 · On a hit to the outfield with runners on, the camera now turns quickly to the lead runner and the throw, and shows him cross home plate.
+- 2026-12-24 · #763 · A new test makes sure that the viewer shows the ball and the players of each saved play within 1 cm of where the game has them, also after a rewind.
+- 2026-12-24 · #759 · None: tests and their workflow only.
+- 2026-12-24 · #728 · Runners now watch the cutoff man before they take a base on a throw, so fewer batters are thrown out at second.
+- 2026-12-24 · #756 · Players in league, practice and exhibition games are drawn at their own height and weight, and the plate umpire is now a man of usual size.
+- 2026-12-24 · #762 · Saved plays no longer hide the small picture of the runner on first behind their note, and the Fielder camera no longer goes behind a wall.
+- 2026-12-24 · #757 · The League menu now shows your scouts' ratings of every player and draft prospect, and you can set your draft board, the scouting difficulty and your assistant's jobs.
+- 2026-12-24 · #680 · Infielders get up to speed at a real fielder's rate, so more hard ground balls go through for hits.
+- 2026-12-24 · #743 · The League Hub's Stats screen now has leaders, sortable batting, pitching, fielding, club, pitch-movement and streak tables with CSV export, and full player cards with careers, splits and game logs.
+- 2026-12-24 · #755 · Added speed keys to the viewer: 1 to 5 set 1×, 2×, 4×, 6× and 10×, and minus and equals change the speed by a quarter.
+- 2026-12-24 · #753 · The Save play button is gone again, because Flag play already keeps a play with your comment; plays that you saved with it still open.
+- 2026-12-24 · #752 · Hitters no longer stop dead on first base when their fly is caught or their foul lands just as they get there.
+- 2026-12-24 · #747 · You can now save just the play on screen with a comment, at any moment and in any kind of game, and watch it again later without the league file.
+- 2026-12-24 · #748 · A saved play that you open from a file now stops at its own end, and Back to your game keeps the fielder you were watching.
+- 2026-12-24 · #726 · Fielders keep legs of the right length when they stretch at first, and take real steps to a wide throw on a steal.
 - 2026-12-24 · #745 · You can now pick one saved play in the viewer, with its own park, teams, score and note, and then go back to your game.
 - 2026-12-24 · #740 · Tags allow for a runner's build, and shoes clear the edge of a bag more smoothly.
 - 2026-12-24 · #742 · After a game you can watch its highlights, and the launcher keeps the recordings of the newest 30 games so that you can watch them again.

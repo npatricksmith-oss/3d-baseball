@@ -18,9 +18,10 @@ blake3.workspace = true
 bb_schema.workspace = true
 rusqlite.workspace = true
 zstd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 bb_physics.workspace = true
 bb_rules.workspace = true
 flatbuffers.workspace = true
-serde_json.workspace = true

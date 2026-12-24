@@ -29,7 +29,9 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [x] B9 [read-only Unreal front office](media/league-screens/README.md), including scouting and physical leaders.
 - [x] B9 [Unreal management](media/league-screens/README.md) for 3D playback, sim, roster and lineup moves, trades, draft priorities, settings and saving.
 - [x] B9 [advanced batting, pitching and club tables, player seasons and splits](media/league-screens/README.md#what-the-stats-screens-show) through `bb_ffi`.
-- [ ] [#327](https://github.com/npatricksmith-oss/3d-baseball/issues/327) League: B9 left: manual renewals and free-agent signings, remaining assistant GM switches… (`league`, `sim`)
+- [x] B9 [scouting reports, draft board, scouting difficulty and assistant](threejs-launcher.md#scouting-reports-and-the-draft) in the Three.js League Hub (#291).
+- [x] B9 [contracts, cap room, general managers, trades, free agents and your own off-season](threejs-launcher.md#contracts-trades-and-free-agents) in the Three.js League Hub (#292).
+- [ ] [#327](https://github.com/npatricksmith-oss/3d-baseball/issues/327) League: B9 left: remaining assistant GM switches, division news and the §7.6 long tests (manual renewals and signings came with #292) (`league`, `sim`)
 
 ## Statistics engine (owner's ask, 2026-12-14)
 

@@ -149,11 +149,13 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
                 continue;
             }
             let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
-            // He has set out for first before the pickup. (How far he has got depends on how
-            // soon the first baseman has the ball.)
+            // He is on his way to first before the pickup. (How far he has got depends on how
+            // soon the first baseman has the ball and how fast a man gets up to speed.)
+            let last = track.iter().rev().find(|k| k.0 < before.0).unwrap();
+            let toward = (dist(last.1) - dist(before.1)) / (before.0 - last.0);
             assert!(
-                dist(before.1) < dist(track[0].1) - 0.5,
-                "seed {seed} play {}",
+                toward > 1.0,
+                "seed {seed} play {}: {toward:.2} m/s toward first at the pickup",
                 step.play
             );
             assert!(
@@ -188,6 +190,7 @@ fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
         ],
     );
     inp.fattrs[CF].arm_sigma = 0.0;
+    true_throws(&mut inp, &[CF]);
     for (live, trailer) in [(true, false), (false, false), (false, true)] {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);

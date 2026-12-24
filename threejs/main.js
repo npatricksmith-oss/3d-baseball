@@ -1,20 +1,19 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
-import { stopOnBases } from './base-stop.js'
-import { finishRunners } from './runner-finish.js'
-import { easeDown } from './ease-down.js'
-import { returnThrow } from './return-throw.js'
-import { finishScorers, scorersDone } from './scorer-finish.js'
+import { stagedPlay } from './moment.js'
+import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
-import { closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
+import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
+import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
-import { FIRST_PITCH_MIN, bannerFor, changeBanner } from './change-banner.js'
+import { FIRST_PITCH_MIN, bannerFor, changeBanner, pitcherBanner } from './change-banner.js'
 import { homeRunCard, homeRunFor } from './home-run-card.js'
 import { managerMoment, managerPanel, nextWait } from './manager.js'
+import { halfAfter, landing, nextShown, reached, skipChoices, worthWatching } from './pacing.js'
 import { catcherDone } from './catcher.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
@@ -23,16 +22,18 @@ import { resolveView } from './camera.js'
 import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
 import { createViewer } from './scene.js'
 import { statsScreen } from './stats.js'
-import { HIGHLIGHT_GAP_S, highlightRecording, highlightsMenu, inningText, pickHighlights } from './highlights.js'
+import { HIGHLIGHT_GAP_S, highlightRecording, highlightsMenu, inningText, pickHighlights, wholeGame } from './highlights.js'
 import { computeBoxScore } from './box-score.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
-import { isSideChange, sideChangePlan } from './side-change.js'
+import { isSideChange } from './side-change.js'
+import { breakPlan, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { setupStart } from './swing.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
+import { showSpeed, speedForKey } from './playback-speed.js'
 import { dateText, readPlayFiles, savedPlaysMenu } from './saved-plays.js'
 
 const byId = (id) => document.getElementById(id)
@@ -41,6 +42,8 @@ const list = byId('plays'),
   toggle = byId('toggle')
 const speed = byId('speed'),
   view = byId('view'),
+  show = byId('show'),
+  skip = byId('skip'),
   zoneToggle = byId('zone-toggle'),
   fielderToggle = byId('fielder-toggle'),
   fielderPick = byId('fielder-pick'),
@@ -214,10 +217,12 @@ async function start(initial = null) {
       season: data.seasonStats,
       colors: clubColors,
       over: ended && !reel && picks.length > 0,
+      inLeague: !!pausedExhibition && !visiting,
     }),
     pause: hold,
     resume: () => run(true),
     highlights: () => startReel(0),
+    hub: () => byId('league').click(),
   })
   byId('stats').onclick = () => stats.open()
   // The key plays of the game on screen (`picks`), whether its last play has been seen (`ended`)
@@ -267,7 +272,9 @@ async function start(initial = null) {
   // The fielder close-up takes over from the Camera menu while it is on.
   let fielderOn = false
   let orbit = START_ORBIT
-  const camera = () => (fielderOn ? fielderPick.value : view.value)
+  // A close play shown again: the angle on screen, how many there are and the moment to go back to.
+  let again = null
+  const camera = () => (again ? `close-${again.angle}` : fielderOn ? fielderPick.value : view.value)
   function setFielder(on) {
     fielderOn = on
     fielderToggle.setAttribute('aria-pressed', String(on))
@@ -355,6 +362,7 @@ async function start(initial = null) {
         list.add(new Option(data.saved ? savedTitle(p) : playTitle(p, pitches, total), i))
       })
     } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + (p.summary || 'Play'), i)))
+    if (data.saved) showOnly(0)
     const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
     if (!inning && example >= 0) list.selectedIndex = example
   }
@@ -404,38 +412,45 @@ async function start(initial = null) {
   async function visit(recording, at = 0) {
     if (live) return 'Leave the practice game first.'
     const check = await validateReplay(recording)
-    if (!check.ok) return `${recording.saved ? 'This play' : 'These highlights'} cannot be played. ${check.errors[0]}`
+    if (!check.ok) return `${recording.highlights ? 'These highlights' : recording.saved ? 'This play' : 'This recording'} cannot be played. ${check.errors[0]}`
     const from = visiting ?? {
       data, gameCodes, uniforms, gameNames, ended, back: reel?.back ?? { index: list.selectedIndex, t },
-      view: { camera: view.value, fielder: fielderOn, orbit, speed: speed.value },
+      view: { camera: view.value, fielder: fielderOn, pick: fielderPick.value, orbit, speed: speed.value },
     }
     loadGame(recording, recording.codes, undefined, recording.names, check.warnings)
     visiting = from
     savedPlays.left()
-    if (!recording.saved)
+    if (recording.highlights)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
     byId('flag').disabled = true
     list.selectedIndex = at
     select()
     return null
   }
+  // The recording that this page was opened with. The launcher can open it with one saved play.
+  function loadOwn(recording, warnings) {
+    loadGame(recording, recording.codes, undefined, recording.names, warnings)
+  }
   // A saved play starts with the usual cameras and speed. `moment` is where Nathan flagged it.
   async function visitSaved(recording, at, moment) {
     const problem = await visit(recording, at)
     if (problem) return problem
     setView({ camera: 'broadcast', fielder: false, orbit: START_ORBIT, speed: '1' })
-    // The other plays are there only for the way this one ends.
-    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+    if (recording.saved) showOnly(at)
     const button = byId('saved-moment')
     button.hidden = !moment
     button.onclick = () => goTo({ ...moment, play: at })
     return null
   }
+  // The other plays of a saved play are there only for the way it ends.
+  function showOnly(at) {
+    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+  }
   function setView(to) {
     view.value = to.camera
     orbit = to.orbit
-    speed.value = to.speed
-    rate = Number(speed.value)
+    setSpeed(to.speed)
+    if (to.pick) fielderPick.value = to.pick
     setFielder(to.fielder)
   }
   function leaveVisit() {
@@ -449,13 +464,96 @@ async function start(initial = null) {
     select()
     seek(from.back.t)
   }
+  // The close play that was on screen last, as far as the replay has shown it. In the highlights and
+  // in a saved play only the play on screen counts.
+  const LOOK_BACK = 40
+  const closeBefore = new WeakMap()
+  function wasClose(index) {
+    const raw = data.plays[index]
+    if (!raw.pitch || !raw.catches?.length) return false
+    if (!closeBefore.has(raw)) {
+      const staged = stagedPlay(raw, data.park, data.plays[index + 1])
+      closeBefore.set(raw, !!closePlay(staged, review(staged).events, data.park.base))
+    }
+    return closeBefore.get(raw)
+  }
+  let earlierClose = null
+  function findEarlierClose() {
+    earlierClose = null
+    if (!inning || reel || data.saved) return
+    const from = list.selectedIndex
+    for (let i = from - 1; i >= Math.max(0, from - LOOK_BACK) && earlierClose == null; i--) if (wasClose(i)) earlierClose = i
+  }
+  function lastClose() {
+    if (!inning) return null
+    const here = closePlay(play, info.events, data.park.base)
+    return here && t >= here.at + AFTER_S / 2 ? list.selectedIndex : earlierClose
+  }
+  // Show it slowly from the best angle, then from the second one, and go back.
+  function showAgain() {
+    const index = lastClose()
+    if (index == null || fetching || again) return
+    startAgain(index, 1, { index: list.selectedIndex, t, running })
+    if (again) run(true)
+  }
+  function startAgain(index, angle, back = null) {
+    const { index: from, t: moment } = { index: list.selectedIndex, t }
+    if (index !== list.selectedIndex) {
+      list.selectedIndex = index
+      select()
+    }
+    const angles = closeAngles(play, info, data.park).length
+    if (!angles) {
+      list.selectedIndex = from
+      select()
+      seek(moment)
+      return
+    }
+    const { at, title } = closePlay(play, info.events, data.park.base)
+    again = { angle: Math.min(angle, angles), angles, title, from: Math.max(startTime, at - BEFORE_S), to: Math.min(maxTime, at + AFTER_S), back }
+    seek(again.from)
+    drawAgain()
+  }
+  function showAngle(angle) {
+    const on = running
+    again.angle = angle
+    seek(again.from)
+    drawAgain()
+    if (on) run(true)
+  }
+  function endAgain() {
+    const { back } = again
+    again = null
+    if (back) {
+      if (back.index !== list.selectedIndex) {
+        list.selectedIndex = back.index
+        select()
+      }
+      seek(back.t)
+    }
+    drawAgain()
+    run(!!back?.running)
+  }
+  function drawAgain() {
+    byId('again').hidden = !again
+    drawReel()
+    if (!again) return
+    const pitch = play.pitch
+    byId('again-where').textContent =
+      `${again.title} · Inning ${pitch.before?.inning ?? '?'} · ${pitch.batter || 'Batter'}` +
+      (again.angles > 1 ? ` · Angle ${again.angle} of ${again.angles}` : '')
+    byId('again-angle').hidden = again.angles < 2
+  }
+  byId('close-play').onclick = showAgain
+  byId('again-angle').onclick = () => showAngle(again.angle === 1 ? 2 : 1)
+  byId('again-end').onclick = endAgain
   function drawReel() {
-    byId('reel').hidden = !reel && !visiting
-    byId('steps').hidden = !inning || !!reel || !!data.saved
+    byId('reel').hidden = !!again || (!reel && !visiting)
+    byId('steps').hidden = !!again || !inning || !!reel || !!data.saved
     byId('reel-end').textContent = visiting ? 'Back to your game' : 'Leave highlights'
     byId('reel-previous').hidden = byId('reel-next').hidden = !reel
     if (!reel) {
-      byId('reel-where').textContent = data.saved ? 'Saved play' : 'Earlier game'
+      byId('reel-where').textContent = data.saved ? 'Saved play' : data.highlights ? 'Earlier game' : 'Recording'
       return
     }
     const pick = picks[reel.at]
@@ -494,12 +592,13 @@ async function start(initial = null) {
     return t >= Math.min(info.ballEnd, play.duration)
   }
   function atEnd() {
-    return t >= maxTime && (!inning || !!data.saved || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
+    return !again && t >= maxTime && (!inning || !!data.saved || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
   }
   // The newest pitch of a live game that goes on: what comes next is not decided yet.
   function atLiveEnd() {
     return !!live && !live.over && list.selectedIndex === data.plays.length - 1
   }
+  const everyPitch = () => show.value === 'every'
   // Open the Manager menu now if the ball is not in play. Returns false if it is, or 'soon'
   // while the simulator still works on the next pitch.
   function openManager() {
@@ -519,41 +618,95 @@ async function start(initial = null) {
     manager.open(moment === 'before')
     return true
   }
-  // Ask the simulator for one more pitch and show it. After an order that took the newest
-  // pitch back, the new pitch replaces it.
-  function nextLivePitch() {
+  // Work with the live game, one task at a time. A task ends early when another game is on screen.
+  async function withGame(task) {
     const game = live
     if (game.busy || fetching === game) return
-    const again = game.takenBack
     fetching = game
-    game.next().then(async (next) => {
-      // The play is checked like any recording before it is shown.
-      const check = await validateReplay({ ...data, plays: [next] })
+    try {
+      await task(game)
+    } catch (error) {
       if (live !== game) return
-      if (!check.ok) throw new Error('This pitch cannot be shown.')
-      seen = -Infinity
-      const viewed = list.selectedIndex
-      if (again) {
-        data.plays = [...data.plays.slice(0, -1), next]
-        list.options[data.plays.length - 1].textContent = playTitle(next, pitchTotal())
-      } else {
-        skyStarts.push(skyStarts.at(-1) + data.plays.at(-1).duration)
-        data.plays = [...data.plays, next]
-        list.add(new Option(playTitle(next, pitchTotal()), data.plays.length - 1))
+      gameGrew()
+      run(false)
+      showError('The practice game stopped.', [error.message], { canDismiss: true })
+    } finally {
+      if (fetching === game) fetching = null
+    }
+  }
+  // Ask the simulator for one more pitch. After an order that took the newest pitch back, the new
+  // one replaces it. Returns false when another game is on screen by now.
+  async function addPitch(game) {
+    const replaces = game.takenBack
+    const next = await game.next()
+    // The play is checked like any recording before it is shown.
+    const check = await validateReplay({ ...data, plays: [next] })
+    if (live !== game) return false
+    if (!check.ok) throw new Error('This pitch cannot be shown.')
+    seen = -Infinity
+    if (replaces) {
+      data.plays = [...data.plays.slice(0, -1), next]
+      list.options[data.plays.length - 1].textContent = playTitle(next, pitchTotal())
+    } else {
+      skyStarts.push(skyStarts.at(-1) + data.plays.at(-1).duration)
+      data.plays = [...data.plays, next]
+      list.add(new Option(playTitle(next, pitchTotal()), data.plays.length - 1))
+    }
+    return true
+  }
+  // The live game has new plays.
+  function gameGrew() {
+    setBoard()
+    findHighlights()
+    manager.arrived(data.plays)
+    controls(list.selectedIndex)
+  }
+  // Show the end of the newest pitch and open the Manager menu there.
+  function stopAtNewest() {
+    list.selectedIndex = data.plays.length - 1
+    select()
+    elapsed = t = seen = play.duration
+    live.timeCalled = true
+  }
+  // Play on to the next pitch to show, and show it. The manager's own stops still hold.
+  function nextLivePitch() {
+    return withGame(async (game) => {
+      if (game.unsure) {
+        await game.settle()
+        // The order did not count: the newest pitch stands and can be shown.
+        if (!game.takenBack) return
       }
+      const from = list.selectedIndex
+      // The pitch that an order took back. The next one replaces it.
+      const replaced = game.takenBack ? data.plays.at(-1) : null
+      // Is it the one on screen? If not, the pitch before it is, perhaps with a new pitcher on his way.
+      const onScreen = replaced && from === data.plays.length - 1
+      let halfStarts, relieved, watched
+      do {
+        if (!await addPitch(game)) return
+        const [before, after] = data.plays.slice(-2)
+        halfStarts = isSideChange(before, after)
+        // A new pitcher comes in. If the pitch taken back had him too, he has come in already.
+        relieved = isPitchingChange(before, after) &&
+          !(onScreen && data.plays.length - 1 === from && !isPitchingChange(replaced, after))
+        watched = everyPitch() || worthWatching(after)
+      } while (!halfStarts && !relieved && !watched && !manager.stops())
+      gameGrew()
+      // He looks at another pitch by now.
+      if (list.selectedIndex !== from) return
       const newest = data.plays.length - 1
-      setBoard()
-      findHighlights()
-      manager.arrived(data.plays)
-      controls(viewed)
-      if (viewed === newest) {
+      if (!halfStarts && !relieved && !watched) return stopAtNewest()
+      // Go back to the pitch before the new pitcher to see him come in. After an order that took a
+      // pitch back, that one has been seen, so only its end is shown.
+      if (relieved && (onScreen || from !== newest - 1)) {
         const on = running
+        list.selectedIndex = newest - 1
         select()
+        if (from === newest) elapsed = t = play.duration
         if (on) run(true)
         return
       }
-      if (viewed !== newest - 1) return
-      sideChange = isSideChange(play, next) ? sideChangePlan(play, next, data.park) : null
+      sideChange = from === newest - 1 ? breakPlan(play, data.plays[newest], data.park) : null
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
@@ -561,19 +714,101 @@ async function start(initial = null) {
         if (on) run(true)
         return
       }
-      // The half is over: the players change sides behind the banner.
+      // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-      if (!again) elapsed = t = play.duration
+      // An order during the break does not start it again, unless it brought in another pitcher.
+      if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
       last = performance.now()
       schedule()
-    }).catch((error) => {
-      if (live !== game) return
+    })
+  }
+  // Go on from play `index` to the next one to show.
+  function goOn(index) {
+    const next = nextShown(data.plays, index, everyPitch())
+    if (next != null) jump(next)
+    else if (!live) jump(data.plays.length - 1)
+    else if (manager.stops()) stopAtNewest()
+    else nextLivePitch()
+  }
+  // The half-inning on screen. After the last out of a live half it is the one to come.
+  function halfNow() {
+    if (live?.takenBack || !atLiveEnd() || t < play.duration) return data.plays[list.selectedIndex].pitch.before
+    return halfAfter(play)
+  }
+  // The list of what to skip to. It changes only with the half-inning, so an open list stays open.
+  let skipFrom = null, choices = []
+  function drawSkip() {
+    skip.hidden = !inning || !(live || wholeGame(data.plays))
+    if (skip.hidden) return
+    const now = halfNow()
+    skip.disabled = skipping || (!live || live.over) && t >= play.duration && list.selectedIndex === data.plays.length - 1
+    if (inningText(now) === skipFrom) return
+    skipFrom = inningText(now)
+    choices = skipChoices(now)
+    skip.replaceChildren(new Option('Skip to…', ''), ...choices.map(({ text }, i) => new Option(text, i)))
+  }
+  let skipping = false
+  // The skip he asked for while the simulator was at work. It starts when that is done.
+  let skipAsked = null
+  skip.onchange = () => {
+    const { to, text } = choices[skip.value]
+    skip.value = ''
+    // The focus goes back to the page, so that the keys work again.
+    skip.blur()
+    const at = landing(data.plays, list.selectedIndex, to)
+    if (at >= 0) {
+      manager.resume()
+      jump(at)
+      run(true)
+    } else if (live) {
+      skipAsked = { game: live, to, text }
+      schedule()
+    } else jump(data.plays.length - 1)
+  }
+  // Play a live game on without showing it, while the computer manages. Then the club is his again.
+  function startSkip() {
+    const { game, to, text } = skipAsked
+    if (live === game && (fetching === game || game.busy)) return schedule()
+    skipAsked = null
+    if (live === game) skipLive(to, text)
+  }
+  function skipLive(to, text) {
+    return withGame(async (game) => {
+      let stopped = false
+      const half = () => game.takenBack ? data.plays.at(-1).pitch.before : halfAfter(data.plays.at(-1))
+      const progress = () => {
+        const { score } = data.plays.at(-1).pitch.after
+        manager.skipping(`Skipping to: ${text} · Now ${inningText(half())}, ${score.join('–')}`, () => { stopped = true })
+      }
+      manager.resume()
       run(false)
-      showError('The practice game stopped.', [error.message], { canDismiss: true })
-    }).finally(() => {
-      if (fetching === game) fetching = null
+      skipping = true
+      progress()
+      try {
+        // He may have given the club to the computer for the whole game already.
+        await game.settle()
+        const mine = game.state.auto !== 'end'
+        if (mine) await game.order('auto', { until: 'end' })
+        // A pitch that was taken back has to be played again before he can stop.
+        while (live === game && !game.over && (game.takenBack || !stopped && !reached(half(), to))) {
+          if (!await addPitch(game)) return
+          progress()
+        }
+        if (live !== game) return
+        gameGrew()
+        if (mine && !game.over) await game.order('auto', { until: 'off' })
+        if (live !== game) return
+        if (mine && !game.over) return stopAtNewest()
+        list.selectedIndex = data.plays.length - 1
+        select()
+        run(true)
+      } finally {
+        skipping = false
+        if (live === game) manager.skipping(null)
+        schedule()
+      }
     })
   }
   function jump(index) {
@@ -586,26 +821,29 @@ async function start(initial = null) {
     card.hide()
     cardDone = -1
     // A pitch that was taken back is never shown.
-    const end = live?.takenBack && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
+    const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
     t = Math.max(startTime, Math.min(end, at))
     elapsed = t
     run(false)
   }
   function readBanner() {
-    breakBanner = sideChange &&
-      bannerFor(data.plays, Number(list.value), gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
+    const at = Number(list.value)
+    breakBanner = sideChange?.pitchers
+      ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
+      : sideChange && bannerFor(data.plays, at, gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
   }
   function select() {
     card.hide()
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
     if (reel && picks[reel.at].at !== list.selectedIndex) reel = null
-    drawReel()
+    again = null
+    drawAgain()
+    findEarlierClose()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
-    const recorded = finishRunners(stopOnBases(data.plays[list.value], data.park.base), data.park.base)
-    play = returnThrow(finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay), nextPlay)
-    // The next highlight follows at once, so nobody changes sides in between.
-    sideChange = nextPlay && !reel && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
+    play = stagedPlay(data.plays[list.value], data.park, nextPlay)
+    // The next highlight follows at once, so nobody changes sides or walks off in between.
+    sideChange = nextPlay && !reel ? breakPlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
@@ -619,7 +857,7 @@ async function start(initial = null) {
     time.max = maxTime
     byId('mph').textContent = ''
     const cueItems = sideChange
-      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
       : info.cues
     byId('cues').replaceChildren(
       ...cueItems.map(({ name, t }) => {
@@ -638,9 +876,18 @@ async function start(initial = null) {
     last = now
     // The line score holds the replay still for five real seconds, whatever the speed.
     // A change of sides shows its banner instead and never stops the replay.
-    if (card.visible) {
+    if (again) {
+      if (running) {
+        elapsed += (dt * Math.min(rate, REPLAY_RATE)) / 1000
+        t = Math.min(again.to, elapsed)
+        if (elapsed >= again.to) {
+          if (again.angle < again.angles) showAngle(again.angle + 1)
+          else endAgain()
+        }
+      }
+    } else if (card.visible) {
       if (card.tick(dt, running)) endCard()
-    } else if (running && live?.takenBack) {
+    } else if (running && (live?.takenBack || live?.unsure)) {
       nextLivePitch()
     } else if (running) {
       elapsed += (dt * rate) / 1000
@@ -662,7 +909,7 @@ async function start(initial = null) {
           seen = Math.max(seen, t)
           if (elapsed >= Math.max(play.duration, (play.recordedEnd ?? play.duration) + nextWait(play)) && !(manager.stops() && openManager())) nextLivePitch()
         } else if (sideChange) {
-          if (elapsed >= maxTime) jump(index + 1)
+          if (elapsed >= maxTime) goOn(index)
         } else {
           let action = advancePitch(data.plays, index, elapsed)
           // Let a man who won the game walk away from the plate before the replay stops.
@@ -675,7 +922,7 @@ async function start(initial = null) {
           }
           // The card has taken the place of the usual pause before the next batter.
           if (action === 'hold' && cardDone === index) action = 'next'
-          if (action === 'next') jump(index + 1)
+          if (action === 'next') goOn(index)
           if (action === 'stop') run(false)
         }
       } else if (atEnd()) run(false)
@@ -691,7 +938,7 @@ async function start(initial = null) {
     last = performance.now()
     const next = enter && inning ? nextAfterCard(data.plays, index) : null
     if (next != null) {
-      jump(next)
+      goOn(index)
       run(true)
     } else schedule()
     // The full box score follows the final line score.
@@ -700,7 +947,7 @@ async function start(initial = null) {
   function highlightCue() {
     const list = byId('cues')
     const cueItems = sideChange
-      ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
       : info.cues
     const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
@@ -731,9 +978,9 @@ async function start(initial = null) {
     const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
     banner.show(changing ? breakBanner : null, clubs)
     homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
-    if (inning) byId('scoreboard').hidden = changing && !!breakBanner
+    if (inning) byId('scoreboard').hidden = changing && !!breakBanner && !sideChange.pitchers
     byId('phase').textContent = changing
-      ? data.saved ? 'Changing sides' : 'Changing sides · Enter to skip'
+      ? (sideChange.pitchers ? 'New pitcher' : 'Changing sides') + (data.saved ? '' : ' · Enter to skip')
       : sign
         ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
         : call
@@ -749,6 +996,7 @@ async function start(initial = null) {
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
+    byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
       seen = Math.max(seen, t)
       // Someone moved on to the pitch itself: it is too late to manage it.
@@ -759,8 +1007,10 @@ async function start(initial = null) {
       ended = true
       highlights.keep()
     }
+    if (skipAsked) startSkip()
     if (live?.timeCalled) openManager()
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
+    drawSkip()
     ratings.follow(play, fielderOn ? fielderPick.value : null)
     render(play, t, camera(), info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
@@ -780,16 +1030,33 @@ async function start(initial = null) {
     }
     run(!running)
   }
-  speed.onchange = () => {
+  function setSpeed(to) {
+    rate = Number(to)
+    showSpeed(speed, rate)
+  }
+  function changeSpeed(to) {
+    // The time that has passed was at the old speed.
     advance(performance.now())
-    rate = Number(speed.value)
+    setSpeed(to)
     schedule()
   }
+  speed.onchange = () => changeSpeed(speed.value)
   time.onpointerdown = () => run(false)
   // The slider rounds its value, so its right end can fall just short of the end of the play.
   time.oninput = () => seek(time.valueAsNumber > maxTime - 1e-6 ? maxTime : time.valueAsNumber)
-  view.onchange = () => setFielder(false)
-  fielderToggle.onclick = () => setFielder(!fielderOn)
+  // Another camera, chosen by hand, stays on the moment on screen.
+  const leaveAngle = () => {
+    again = null
+    drawAgain()
+  }
+  view.onchange = () => {
+    leaveAngle()
+    setFielder(false)
+  }
+  fielderToggle.onclick = () => {
+    leaveAngle()
+    setFielder(!fielderOn)
+  }
   fielderPick.onchange = schedule
   orbitControls(document.querySelector('canvas'), () => fielderOn, (change) => {
     orbit = change ? orbitBy(orbit, change) : START_ORBIT
@@ -816,11 +1083,10 @@ async function start(initial = null) {
   }
   function backToExhibition() {
     if (!pausedExhibition) return
-    loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+    loadOwn(exhibition, exhibitionWarnings)
     list.selectedIndex = pausedExhibition.index
     view.value = pausedExhibition.camera
-    speed.value = pausedExhibition.speed
-    rate = Number(speed.value)
+    setSpeed(pausedExhibition.speed)
     select()
     seek(pausedExhibition.t)
     pausedExhibition = null
@@ -828,7 +1094,7 @@ async function start(initial = null) {
   onPickedRecording = (recording, warnings) => {
     run(false)
     pausedExhibition = null
-    loadGame(recording, undefined, undefined, undefined, warnings)
+    loadOwn(recording, warnings)
     select()
   }
   window.addEventListener('keydown', (event) => {
@@ -838,10 +1104,10 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
-    // Enter skips the change of sides, unless it is pressing a focused button.
+    // Enter skips the change of sides or of pitchers, unless it is pressing a focused button.
     const pressing = event.target.closest?.('button, select, input, a, textarea')
     if (sideChange && !data.saved && t > play.duration && event.key === 'Enter' && !pressing) {
-      jump(list.selectedIndex + 1)
+      goOn(list.selectedIndex)
       run(true)
       event.preventDefault()
       return
@@ -855,9 +1121,24 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
+    if (closePlayShows(event) && event.target.tagName !== 'SELECT') {
+      if (!event.repeat) {
+        if (again) endAgain()
+        else showAgain()
+      }
+      event.preventDefault()
+      return
+    }
     // Space plays and pauses even when a button or the camera list has focus (#432).
     if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
+      event.preventDefault()
+      return
+    }
+    // A speed key works on a focused list too: there it would only jump to an entry with that number.
+    const to = speedForKey(event, rate)
+    if (to != null) {
+      if (to !== rate) changeSpeed(to)
       event.preventDefault()
       return
     }
@@ -905,7 +1186,7 @@ async function start(initial = null) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
-  loadGame(exhibition, undefined, undefined, undefined, exhibitionWarnings)
+  loadOwn(exhibition, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
   // With `label`, only when that play in this game has the same name.
@@ -916,6 +1197,8 @@ async function start(initial = null) {
     list.selectedIndex = link.play
     select()
     const targetView = link.camera && resolveView(link.camera)
+    const angle = CLOSE_VIEW.exec(targetView ?? '')
+    if (angle) startAgain(link.play, Number(angle[1]))
     const closeup = !!targetView && FIELDER_VIEW.test(targetView)
     if (targetView) setFielder(closeup)
     if (closeup) fielderPick.value = targetView
@@ -955,7 +1238,7 @@ async function start(initial = null) {
         ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
         : undefined,
       // The launcher saves an exhibition whole. A league or practice game sends the play itself.
-      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes) : {}),
+      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
     }),
     () => run(false),
     snapshot,

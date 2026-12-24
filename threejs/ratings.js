@@ -1,8 +1,9 @@
 // The players' ratings in an exhibition game, shown or hidden with the Ratings button.
 // The simulator sends every man's true abilities on the 20 to 80 scouting scale, where 50 is
-// an average big leaguer. League recordings have none: a club only knows what its scouts say.
+// an average big leaguer. League recordings have none: a club only knows what its scouts say
+// (scouting.js), and its cards use the same names for the skills.
 
-const GROUPS = [
+export const GROUPS = [
   ['pitching', 'Pitching', {
     ArmSpeed: 'Velocity', Command: 'Control', SpinCapacity: 'Spin', Extension: 'Reach toward home',
     DeliveryTime: 'Quick to the plate', Stamina: 'Stamina',
@@ -92,7 +93,7 @@ function node(tag, text = '', className = '') {
 function manCard({ job, player, only }) {
   const section = node('section')
   const facts = [player.position, '#' + player.number, bodyLine(player), player.age && 'age ' + player.age]
-  section.append(node('small', job), node('h3', player.name), node('small', facts.filter(Boolean).join(' · ')))
+  section.append(node('small', [job, player.country].filter(Boolean).join(' · ')), node('h3', player.name), node('small', facts.filter(Boolean).join(' · ')))
   if (player.pitches?.length && (!only || only.includes('pitching')))
     section.append(node('small', player.pitches.map((code) => PITCHES[code] ?? code).join(', ')))
   for (const { title, rows } of ratingGroups(player, only)) {

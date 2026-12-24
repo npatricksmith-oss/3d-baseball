@@ -5,6 +5,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { canGather } from './exchange.js'
 import { playerPose } from './defense.js'
 import { wholeGame } from './pool-games.js'
+import { BUILD, STATURE } from './profiles.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -134,7 +135,7 @@ test('the fingers close inside the pocket before the ball leaves the glove', ctx
 
 test('the pocket faces the receiving wrist across frame sizes and throwing sides', ctx => {
   const { park, plays } = wholeGame(3)
-  const frames = [0.92, 1.13].flatMap(build => [0.96, 1.06].map(stature => ({ build, stature })))
+  const frames = BUILD.flatMap(build => STATURE.map(stature => ({ build, stature })))
   let count = 0
   for (const play of plays) {
     const { events, timing } = review(play)

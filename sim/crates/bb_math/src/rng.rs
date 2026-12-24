@@ -78,6 +78,9 @@ pub enum Purpose {
     CpuTieBreak = 265,
     /// A CPU general manager's personality, drawn once at league creation (§7.3, L28).
     GmPersonality = 266,
+    /// The made-up hundred years before Season 1 (docs/league-history.md): subject = the year
+    /// (0 for the set-up), facet = the part of the work.
+    Chronicle = 267,
 }
 
 /// The tag in the counter of [`derive`]: "DERI".

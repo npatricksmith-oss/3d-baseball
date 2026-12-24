@@ -576,7 +576,9 @@ export function dueUp(plays, index, count = 3, done = false) {
 // (kept highlights do), so that its pitches and at-bats can be counted.
 export function startsGame(plays) {
   const opening = plays[0]?.pitch?.before
-  if (plays.some((play, i) => i && play.index - plays[i - 1].index > 1)) return false
+  // A throw to a base has no number of its own.
+  const numbers = plays.map((play) => play.index).filter((index) => index != null)
+  if (numbers.some((index, i) => i && index - numbers[i - 1] > 1)) return false
   return !!opening?.top && opening.inning === 1 && !opening.outs && !opening.balls && !opening.strikes &&
     !opening.score.some(Boolean) && !opening.bases?.some((id) => id != null)
 }

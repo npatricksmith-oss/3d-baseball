@@ -33,13 +33,17 @@ export function isFlagSubmitShortcut(event) {
 
 // The recording of one play with what the viewer needs to show it alone. The
 // launcher keeps it with the note, so it still plays after the game code changes.
-export function playRecording(data, index, codes) {
+export function playRecording(data, index, codes, names) {
   return {
     playData: data.plays[index],
     // How a play ends, such as the change of sides, depends on the next one.
     nextPlay: data.plays[index + 1],
     park: data.park,
     kits: data.kits,
+    names,
+    // The season figures that the viewer showed.
+    batting: data.batting,
+    inSeason: data.inSeason,
     seed: data.seed == null ? undefined : String(data.seed),
     matchup: codes.join(' @ '),
     day: Number.isInteger(data.day) && data.day >= 0 ? data.day : undefined,

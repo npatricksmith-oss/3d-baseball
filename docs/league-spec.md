@@ -222,7 +222,7 @@ The key is `(game_seed u64, play_index u32, agent_id u16, purpose u16, sub_index
 1. `game_seed` = `derive(league_seed, 0x4C454147)`, a stream seed that cannot equal a game seed. `season_seed = derive(league_seed, season)` and `game_seed = derive(season_seed, game_id)` (PLAN §4.2).
 2. `play_index` is the subject (a `PlayerId`, `TeamId`, season or virtual year). `agent_id` is a facet (an attribute index, a `TeamId`, 0xFFFF for the public view, or a round). `sub_index` is the draw number.
 3. **`ScoutError` key:** `play_index` = `PlayerId`, `agent_id` = `TeamId` (0xFFFF is the public view), `sub_index` = attribute index. `derive(parent, child)` is the existing `bb_math` function that PLAN §4.2 uses for seeds; the league adds only the child values shown here.
-4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId).
+4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId); `Chronicle` 267 ([league-history](league-history.md)).
 
 There is no stream for development, retirement, injury or morale (D1). **No RNG state is ever saved**; the generator is counter-based.
 
@@ -588,7 +588,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Part | Module | State |
 | :--- | :--- | :--- |
 | Attributes, fixed grade scale | `attr` | 36 attributes in physical units; anchors of agent-models §10 |
-| Random streams | `stream`, `bb_math::rng` | purposes 256 to 266; `derive(parent, child)` |
+| Random streams | `stream`, `bb_math::rng` | purposes 256 to 267; `derive(parent, child)` |
 | Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
 | Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
@@ -596,6 +596,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
+| The hundred years before Season 1 | `chronicle` | optional and made up; it changes no player, result or statistic. See [league-history](league-history.md) |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
 
 **B1, built in part.**
@@ -695,7 +696,7 @@ B5 results (2026-12-14):
 
 **B5 open (owner):** the rostered players are now about 1.5 years younger than at startup (26.4 to 27.1 against 28.3; it was one year before money). The cause is the same as in B3: the startup history keeps players by Value now, the general managers keep them by worth, which counts the future.
 
-Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
 **B6, built in part.**
 
@@ -829,6 +830,22 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 - The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The snapshot includes advanced player and club lines for the regular season, farm and playoffs. A separate request loads player seasons, career totals and current big-league splits. A spectator reads checked past seasons or rebuilds them in memory.
 - Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
 - Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
+
+**B9, scouting in the Three.js League Hub (2026-12-24, #291).**
+
+- The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
+- *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. Potential is the same mean at the player's peak. It is left out when no skill can still grow.
+- Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
+- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office, unless Nathan makes the winter's choices himself (next item).
+
+**B9, the front office in the Three.js League Hub (2026-12-24, #292).** Module `bb_league::signing`, `WinterPlan` and `League::winter` in `offseason`, the screens in `threejs/front-office.js`.
+
+- The Front office screen has every club's contracts, cap room for five seasons, general manager's personality and mode, the three trade aids of 7.4 (shop a player, what would it take, the reason of a refusal), and the pool of free agents. The other general managers answer through the same code as for each other.
+- **Nathan's own O3 and O5 (3.4 jobs 3 and 5).** The winter is a function of the finished season and its seed, so it is not stored half done. `League::winter` runs it from the start as far as Nathan's `WinterPlan` goes, and stops at his next choice: the contracts that ended, then each round of free agency. A choice that was made keeps its result, because the rerun draws the same numbers. The plan is in the sealed `league_config` table and goes away with the winter. Once it has begun, the draft board and the assistant's switches are locked. A step that Nathan leaves out goes to his general manager.
+- *Build rules, for the owner to confirm:* he re-signs a player at the ask and chooses only the seasons; he must be able to pay for all the offers of a round; he keeps the same $1.5M cushion as the general managers, so the cut-down can always fill the club; the cut-down (O6) stays with the general manager and spares the players Nathan signed this winter while it can.
+- **Signing in the season (6.6 item 4)** is built for Nathan's club: a free agent signs at his last ask for the rest of the season, and one player is cut in his place. CPU clubs do not sign in the season yet (#317).
+- A trade now keeps the lineups that played the last day (`Save::keep_played`), so the replay of that day is right after it.
+- Not built: Nathan's own choice of the last cuts, the CPU clubs' weekly offer to him (#320), the winter trade window (7.4 item 2), and the parts left in #327.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 

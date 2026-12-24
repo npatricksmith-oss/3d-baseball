@@ -94,3 +94,12 @@ test('a league play is flagged with its own recording (#202)', () => {
   assert.deepEqual([sent.seed, sent.day, sent.matchup], ['77', 3, 'BOS @ NYE'])
   assert.deepEqual([sent.park, sent.kits], [data.park, data.kits])
 })
+
+test('a flagged league play keeps the club names and the season figures (#210)', () => {
+  const play = { index: 5, duration: 4 }
+  const league = { seed: 77, day: 3, park: {}, kits: [{}, {}], batting: { 8: { avg: [3, 9] } }, inSeason: true, plays: [play] }
+  const sent = playRecording(league, 0, ['BOS', 'NYE'], ['Harbors', 'Empires'])
+  assert.deepEqual([sent.names, sent.batting, sent.inSeason], [['Harbors', 'Empires'], league.batting, true])
+  // The walk back after the play belongs to the play that has just ended.
+  assert.equal(flagPayload({ play: 0, t: 5, ...sent }, 'On the way back').walkBack, true)
+})

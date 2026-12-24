@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera } from 'three'
 import { framing, resolveView, shotAt } from './camera.js'
+import { walls } from './ease-down.js'
 import { missedDives } from './events.js'
 import { START_ORBIT, orbitBy } from './fielder-camera.js'
 import { exportReplay, reel } from './pool-games.js'
@@ -118,4 +119,36 @@ test('dragging and scrolling stay within useful limits', () => {
       checked++
     }
   assert.ok(checked, 'need fielders')
+})
+
+// A man near a wall used to be hidden by it, because the lens was in the stands (#214).
+test('the wall never comes between the close-up and the fielder', () => {
+  const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+  const between = (a, b, { from, to }) =>
+    side(a, b, from) * side(a, b, to) < 0 && side(from, to, a) * side(from, to, b) < 0
+  let turned = 0, usual = 0
+  for (const { play, park, timing, events } of all) {
+    const sides = walls(park).filter((w) => w.height > 0)
+    const open = { ...park, fence: [], foulWalls: [] }
+    for (const actor of play.actors.filter((a) => a.fielding)) {
+      const shots = []
+      for (let t = 0; t <= play.duration; t += 0.2) shots.push(shotAt('fielder-' + role(actor), t, timing, events, play))
+      const look = (inPark) => {
+        const frames = shots.map((shot) => framing(play, 0, shot, 1.6, events, { base: park.base, park: inPark }))
+        return {
+          ways: new Set(frames.map(({ position: p, target: at }) => Math.atan2(p.y - at.y, p.x - at.x).toFixed(6))),
+          hidden: frames.filter(({ position: p, target: at }) =>
+            sides.some((w) => between([at.x, at.y], [p.x, p.y], w))).length,
+        }
+      }
+      const { ways, hidden } = look(park), before = look(open)
+      assert.equal(hidden, 0, `${play.index}: a wall hides fielder ${role(actor)}`)
+      assert.equal(ways.size, 1, 'the lens keeps one direction for the whole play')
+      if (before.hidden) {
+        turned++
+        assert.notDeepEqual(ways, before.ways)
+      } else if ([...ways][0] === [...before.ways][0]) usual++
+    }
+  }
+  assert.ok(turned && usual > turned, `need a fielder near a wall, and most in the open (${turned}, ${usual})`)
 })

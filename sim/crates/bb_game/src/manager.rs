@@ -155,7 +155,7 @@ pub(crate) fn advice(g: &Game, side: usize) -> Vec<Sub> {
 }
 
 /// The lead of `side`, in runs.
-fn lead(g: &Game, side: usize) -> i32 {
+pub(crate) fn lead(g: &Game, side: usize) -> i32 {
     let s = g.st.score();
     s[side] as i32 - s[1 - side] as i32
 }

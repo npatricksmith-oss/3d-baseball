@@ -1,5 +1,5 @@
 import {
-  arrival, firstToHome, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
+  arrival, firstToHome, firstWith, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
 } from './movement-fixtures.js'
 import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
@@ -357,7 +357,8 @@ test('turning back to first takes several steps with room between the shoes', ()
 
 test('acceleration, braking and settling remain repeatable after a backward seek', () => {
   // The hitters who stop on second. One who turns past it is still moving.
-  const stops = matching(doubles, 'a double on which the hitter stops on second', (play) => {
+  const stops = firstWith('a double to center on which the hitter stops on second', (play) => {
+    if (!/\bdouble to center\b/i.test(play.summary)) return false
     const { track } = runner(play).actor
     const at = arrival({ track }, second)
     return [0.5, 1, 2].every((dt) => poseAt(track, at + dt).position.distanceTo(second) < 0.3)

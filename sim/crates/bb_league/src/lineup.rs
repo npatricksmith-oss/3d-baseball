@@ -455,7 +455,7 @@ impl Lineup {
     /// was. What `down` leaves with no one to fill comes from `auto`, the automatic orders
     /// of the new active roster: the nine, the rotation with the roles, or the roles alone when
     /// the closer has gone.
-    fn after_call_up(
+    pub(crate) fn after_call_up(
         mut self,
         people: &BTreeMap<PlayerId, Person>,
         up: PlayerId,

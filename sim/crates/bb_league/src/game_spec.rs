@@ -20,13 +20,14 @@
 
 use crate::attr::{Attr, Attrs, Scale, scale};
 use crate::bootstrap::Person;
+use crate::generate::arm_anchor_mps;
 use crate::role::Role;
 use bb_agents::batter::{DISCIPLINE_B50, DISCIPLINE_C50, Discipline, Perception};
 use bb_agents::pitcher::{PitchDef, PitcherAttrs};
 use bb_agents::running::{LEAGUE_TAU_S, LEAGUE_TOP_SPEED_MPS};
 use bb_agents::swing::BatterAttrs;
 use bb_game::pa::ArsenalPitch;
-use bb_game::play::FielderAttrs;
+use bb_game::play::{FielderAttrs, arm_strength_50_mps};
 use bb_game::roster::Player as GamePlayer;
 use bb_game::spec::PlayerSpec;
 
@@ -115,8 +116,10 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
         a_lat: on_base(a, Attr::Agility, role, base.a_lat),
         reaction: on_base(a, Attr::Reaction, role, base.reaction),
         hands: on_base(a, Attr::Hands, role, base.hands),
-        // His arm is his own at any position: the position means are in the generator.
-        arm: a.get(Attr::ArmStrength),
+        // His arm is his own at any position: his distance from the mean of the position he
+        // was made for, on the game's average arm there.
+        arm: arm_strength_50_mps(role.position() as usize - 1) + a.get(Attr::ArmStrength)
+            - arm_anchor_mps(role),
         arm_sigma: a.get(Attr::ArmAccuracy),
         transfer: on_base(a, Attr::Transfer, role, base.transfer),
         transfer_quick: on_base(a, Attr::Transfer, role, base.transfer_quick),
@@ -205,7 +208,7 @@ mod tests {
             let mut p = at_50(someone(role));
             let pos = role.position() as usize - 1;
             let base = FielderAttrs::average(pos);
-            p.attrs.set(Attr::ArmStrength, base.arm);
+            p.attrs.set(Attr::ArmStrength, arm_anchor_mps(role));
             let s = player_spec(&p, role.position(), 1, 7);
             let f = s.fielder;
             for (x, y, what) in [

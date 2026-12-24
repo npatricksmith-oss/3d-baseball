@@ -6,9 +6,13 @@
 // gives the same picture.
 export const PATH_STEP = 1 / 30
 
-export function planPath(from, to, goal) {
+export function planSteps(from, to) {
   const count = Math.max(1, Math.ceil((to - from) / PATH_STEP))
-  return { from, values: Array.from({ length: count + 1 }, (_, i) => goal(from + i * PATH_STEP)) }
+  return Array.from({ length: count + 1 }, (_, i) => from + i * PATH_STEP)
+}
+
+export function planPath(from, to, goal) {
+  return { from, values: planSteps(from, to).map(goal) }
 }
 
 // Average the goals within `reach` seconds of t. The weight and its first two

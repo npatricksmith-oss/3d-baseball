@@ -468,11 +468,9 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const hidden = leg.ankle.clone().addScaledVector(front, -behind).addScaledVector(across(heading), throwing * beside)
   hidden.z += 0.17 * stature
   let fist = hidden.clone()
-  if (blocks) {
-    const cover = mitt.clone().addScaledVector(front, -0.13)
-    cover.z += 0.06
-    fist = around(fist, cover, blocks)
-  }
+  const cover = mitt.clone().addScaledVector(front, -0.13)
+  cover.z += 0.06
+  if (blocks) fist = around(fist, cover, blocks)
   // How far the hand has come from there to the mitt, and where it meets it:
   // beside the pocket for a held ball, behind the mitt for one to throw.
   const bring = read.thrown ? ease(caught, ...CATCHER.stealReach) : gather
@@ -498,20 +496,22 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
       hand = shoulder.clone().add(span)
     }
     // Elbow out and under. Behind the leg the bare elbow points back.
-    const elbowFor = (hand, behind) => {
+    const elbowFor = (hand, behind, block = blocks) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
       // Palm up, the elbow comes in behind the mitt.
       if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over)
-      if (blocks) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), blocks)
+      if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)
       const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build, !glove && !behind)
       return joint(shoulder, hand, clear, 0.343 * stature)
     }
-    if (glove || !bring) return { shoulder, hand, elbow: elbowFor(hand, glove ? 0 : 1) }
+    const moved = bring || blocks
+    if (glove || !moved) return { shoulder, hand, elbow: elbowFor(hand, glove ? 0 : 1) }
     // Bringing the hand out from behind his leg, the elbow goes from its one
     // place to the other by way of a spot out behind him.
-    const wish = mix(elbowFor(hidden, 1), elbowFor(meets, 0), bring)
-      .add(point(new V(), heading, side * 0.3, -0.3, 0.3).multiplyScalar(Math.sin(Math.PI * bring)))
+    const there = bring ? elbowFor(meets, 0) : elbowFor(cover, 1, 1)
+    const wish = mix(elbowFor(hidden, 1, 0), there, moved)
+      .add(point(new V(), heading, side * 0.3, -0.3, 0.3).multiplyScalar(Math.sin(Math.PI * moved)))
     return { shoulder, hand, elbow: joint(shoulder, hand, wish.sub(shoulder.clone().lerp(hand, 0.5)), 0.343 * stature) }
   }
   const gloveIndex = pose.gloveArm
