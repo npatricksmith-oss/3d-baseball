@@ -6,7 +6,7 @@ import { CATCH, catchForm } from './catch-form.js'
 import { playerPose } from './defense.js'
 import { angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { profile } from './profiles.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 

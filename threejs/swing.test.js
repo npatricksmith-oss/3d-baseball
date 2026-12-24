@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { reel } from './pool-games.js'
 import { Vector3 } from 'three'
 import { batAt, poseAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
 import { forward } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 // How many hitters ran a ball out and had their first steps checked.
 let ranOut = 0
 for (const play of plays) {

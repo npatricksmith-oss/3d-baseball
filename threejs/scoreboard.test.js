@@ -20,7 +20,7 @@ import {
   scoreboard,
   worldToDiamond,
 } from './scoreboard.js'
-import { exportReplay, wholeGame } from './replay-fixtures.js'
+import { exportReplay, wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { finishRunners } from './runner-finish.js'
 import { poseAt } from './tracks.js'
