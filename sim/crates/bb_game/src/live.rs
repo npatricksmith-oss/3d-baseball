@@ -11111,6 +11111,10 @@ impl<'a> Sim<'a> {
         if self.runner_outs(k) >= 2 || self.caught() || self.r[k].start == 0 {
             return None;
         }
+        // The ball is busy with a runner ahead caught in a rundown.
+        if self.r.iter().any(|o| self.as_good_as_out(k, o)) {
+            return None;
+        }
         let batter = self.r.iter().position(|o| {
             o.start == 0
                 && !self.runner_sees_out(k, o)
