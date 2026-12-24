@@ -56,7 +56,8 @@ impl Sim<'_> {
                 let (at, pos) = self
                     .believed_field_intercept(&pred)
                     .unwrap_or_else(|| (pred.t_end() + 1.0, pred.at(pred.t_end()).0));
-                at + TYPICAL_TRANSFER + typical_throw_time(m::hypot(pos.x, pos.y), self.cut_seen(None, pos, 4))
+                at + typical_pickup_s(pos)
+                    + typical_throw_time(m::hypot(pos.x, pos.y), self.cut_seen(None, pos, 4))
             }
             Ball::Held { by } => {
                 let look = self.observe_holder(*by);

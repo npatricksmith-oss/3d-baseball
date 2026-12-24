@@ -165,7 +165,8 @@ fn main() {
                 "every release must have evidence: seed {seed} play {}",
                 step.play
             );
-            for c in &choices {
+            // "decide" records his two-out choice before he acts: the throw or carry follows.
+            for c in choices.iter().filter(|c| c.action != "decide") {
                 commitments += 1;
                 *actions.entry(c.action).or_default() += 1;
                 via += c.through as u64;

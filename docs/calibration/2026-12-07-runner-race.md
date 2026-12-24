@@ -137,3 +137,5 @@ The first baseman's throw out at third is mostly gone: he held the ball for 0.65
 **What the GB hit rise is** (review P2-3): mostly fewer fielder's choices, not more batters on base. Reached on BIP moves only 32.7 → 32.6% [32.0 → 32.7%]; GB FC falls .069 → .057 [.061]. Fewer lead runners are forced out at second (0–1 out 66.7 → 64.4%), so more of those plays are scored hits. Also moved: the scorer's reference fielder for hit or fielder's choice (rules-spec §10.2) now takes 0.93 s, closer to "ordinary effort"; a play with the ball held in the infield and every runner standing ends about 0.28 s later.
 
 **Labels** (review P2-2, P2-4): 0.93 s is partly sourced and likely low (Statcast's 1.2 s mixes in the quicker pivots); pitchers, catchers and first basemen use it unmeasured. The runners' belief of a catch-to-throw (0.75 s) now sits between an infielder's hurried (0.57 s) and set (0.93 s) release; unsourced, in TASKS.
+
+*Closed 2026-12-24 (#123):* the two-out choice and the runners' 0.75 s are settled in the [two-out force note](2026-12-24-two-out-force.md).
