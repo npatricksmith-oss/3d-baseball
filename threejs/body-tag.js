@@ -1,7 +1,7 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { across, ease, forward } from './motion.js'
-import { profile } from './profiles.js'
+import { physique, profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 
 // A tag on a runner who is up, or who slides on a ball in play (#663). The
@@ -32,14 +32,18 @@ const STEP = 1 / 120
 const HAND_MPS = 12
 const SWING_STEPS = 8
 
-function solids(pose, { build }) {
+// `bulk` holds how thick each part of him is for his frame (profiles.js).
+// The radii above fit a slim man, so they only grow.
+function solids(pose, { build, bulk }) {
   const right = pose.arms[1].shoulder.clone().sub(pose.arms[0].shoulder).setLength(TRUNK.side * build)
+  const trunk = TRUNK.radius * build * Math.max(1, bulk.depth)
   const list = [-1, 1].map((side) => [
-    pose.pelvis.clone().addScaledVector(right, side), pose.neck.clone().addScaledVector(right, side), TRUNK.radius * build])
+    pose.pelvis.clone().addScaledVector(right, side), pose.neck.clone().addScaledVector(right, side), trunk])
+  const size = (part, by) => LIMBS[part] * Math.max(1, by)
   for (const { shoulder, elbow, hand } of pose.arms)
-    list.push([shoulder, elbow, LIMBS.upper], [elbow, hand, LIMBS.lower])
+    list.push([shoulder, elbow, size('upper', bulk.arm)], [elbow, hand, size('lower', bulk.arm)])
   for (const { hip, knee, ankle } of pose.legs)
-    list.push([hip, knee, LIMBS.thigh], [knee, ankle, LIMBS.shin])
+    list.push([hip, knee, size('thigh', bulk.thigh)], [knee, ankle, size('shin', bulk.calf)])
   return list
 }
 
@@ -121,7 +125,7 @@ export function bodyTag(tag, event, runner, end, poses) {
   let plan = null
   if (met.length() <= TAG_REACH_M) {
     const { body, fielder } = poses(tag.at)
-    const style = profile(runner)
+    const style = { ...profile(runner), bulk: physique(runner) }
     const from = fielder.arms[fielder.gloveArm].shoulder
     const aim = aimAt(body, from)
     const toward = aim.clone().sub(from).normalize()
