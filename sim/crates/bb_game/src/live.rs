@@ -26736,10 +26736,10 @@ mod tests {
     #[test]
     fn with_two_out_the_force_at_second_is_taken_only_when_clearly_easier() {
         let (base, [first, second, sooner]) = two_out_throw(1.2, false, 0.0);
-        assert!(first > second && second >= 0.5 && sooner >= 0.3, "fixture: {first:.2} {second:.2} {sooner:.2}");
+        assert!(first > second && second > SAFE_MARGIN_S && sooner >= 0.5, "fixture: {first:.2} {second:.2} {sooner:.2}");
         assert_eq!(base, 2, "the clearly easier force");
-        let (base, [first, second, _]) = two_out_throw(0.8, false, 0.0);
-        assert!(first > 1.0 && second > SAFE_MARGIN_S && second < 0.5, "fixture: {first:.2} {second:.2}");
+        let (base, [first, second, _]) = two_out_throw(0.6, false, 0.0);
+        assert!(first > 1.0 && second > 0.0 && second < SAFE_MARGIN_S, "fixture: {first:.2} {second:.2}");
         assert_eq!(base, 1, "the routine out");
     }
 
@@ -26747,11 +26747,11 @@ mod tests {
     /// when the out he chose is no longer a play.
     #[test]
     fn the_two_out_choice_holds_while_he_gets_set() {
-        let (base, [_, second, _]) = two_out_throw(1.05, false, 0.0);
-        assert!((0.5..0.8).contains(&second), "fixture: {second:.2}");
+        let (base, [_, second, _]) = two_out_throw(0.8, false, 0.0);
+        assert!((SAFE_MARGIN_S..0.5).contains(&second), "fixture: {second:.2}");
         assert_eq!(base, 2, "he keeps the force");
-        assert_eq!(two_out_throw(1.05, true, 0.0).0, 1, "fixture: weighed afresh, he would change his mind");
-        assert_eq!(two_out_throw(1.05, false, 6.0).0, 1, "a force that is gone is given up");
+        assert_eq!(two_out_throw(0.8, true, 0.0).0, 1, "fixture: weighed afresh, he would change his mind");
+        assert_eq!(two_out_throw(0.8, false, 6.0).0, 1, "a force that is gone is given up");
     }
 
     /// Gemini A4 review P2-3: the cutoff lines up for the base the lead runner threatens now.

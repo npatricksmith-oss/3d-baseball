@@ -320,8 +320,8 @@ impl Sim<'_> {
     /// With two out, an infielder with both the batter at first and the force at second to play:
     /// the base he takes (agent-models §5.6). Either out ends the inning, and with time in hand
     /// at both their chances are the same to him. The one at first is the routine throw, so
-    /// while it is sure he takes the force only when it is clearly the easier out
-    /// (`two_out_force_sure_s`, `two_out_force_sooner_s`), carried or thrown. The choice is
+    /// while it is sure he takes the force only when that is sure too and clearly the easier
+    /// out (`two_out_force_sooner_s`), carried or thrown. The choice is
     /// made once ([`TwoOut`]): his times change as he gets set, his mind does not, unless the
     /// out he chose is no longer a play. `None`: no such choice, the value rule decides.
     pub(super) fn two_out_base(&self, by: usize, options: &[HolderOption], playable: impl Fn(&HolderOption) -> bool) -> Option<u8> {
@@ -335,13 +335,10 @@ impl Sim<'_> {
         match self.f[by].two_out {
             TwoOut::Settled(chosen) => chosen,
             TwoOut::Open => {
-                let margin = |o: &HolderOption| o.runner_at - o.ball_at;
-                let sure_first = at(1).filter(|o| margin(o) >= SAFE_MARGIN_S).map(|o| o.ball_at).fold(f64::INFINITY, f64::min);
-                if !sure_first.is_finite() {
-                    return None;
-                }
-                let params = self.f[by].a.throw_choice;
-                let easier = at(2).any(|o| margin(o) >= params.two_out_force_sure_s && o.ball_at + params.two_out_force_sooner_s <= sure_first);
+                let soonest_sure = |b| at(b).filter(|o| o.runner_at - o.ball_at >= SAFE_MARGIN_S).map(|o| o.ball_at).min_by(f64::total_cmp);
+                let first = soonest_sure(1)?;
+                let sooner = self.f[by].a.throw_choice.two_out_force_sooner_s;
+                let easier = soonest_sure(2).is_some_and(|second| second + sooner <= first);
                 Some(if easier { 2 } else { 1 })
             }
         }
