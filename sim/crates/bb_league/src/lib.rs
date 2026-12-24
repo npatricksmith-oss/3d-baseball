@@ -4,6 +4,7 @@
 //! numbers only at creation, for a scout's fixed error and for exact ties.
 
 pub mod attr;
+pub mod chronicle;
 pub mod develop;
 pub mod exhibition;
 pub mod farm;

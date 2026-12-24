@@ -90,6 +90,7 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `Bootstrap` | 264 | The startup history and the startup draft order |
 | `CpuTieBreak` | 265 | Exact ties in a CPU GM's choices |
 | `GmPersonality` | 266 | Each CPU club's GM personality (league-spec L28) |
+| `Chronicle` | 267 | The made-up hundred years before Season 1 ([league-history](league-history.md)). The subject is the year |
 
 **`derive(parent, child) → u64`** (`bb_math::rng::derive`): one Philox block with key `parent` and counter `[child low 32 bits, child high 32 bits, 0x44455249, 0]`; the result is output word 1 in the high half and word 0 in the low half. `stream_seed = derive(league_seed, 0x4C454147)`, `season_seed = derive(league_seed, season)`, `game_seed = derive(season_seed, game_id)`.
 
