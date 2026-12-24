@@ -284,6 +284,9 @@ count, is not saved, and never changes the league.
   club. The game does not stop during that time. Open the menu and press **Take over** to manage
   again. After **This inning**, the game always stops and gives the club back to you.
 - You can go back to an earlier pitch at any time. The game waits at the newest one.
+- If the connection to the game drops for a moment, no pitch is lost or played twice. Close the
+  message and press **Play**. If the answer to an order was lost, the menu says so and shows the
+  game as it is now.
 - **Back to Hub** ends the game. A page reload ends it too.
 
 ## Saving and reopening
@@ -492,6 +495,11 @@ node --test threejs/league.test.js threejs/manager.test.js
 (cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
 python3 bin/check_threejs_league.py
 ```
+
+The Rust tests also play whole practice games as the viewer does, with repeated requests and pitches
+taken back. Every pitch, every box score and the final log must equal the same game played straight
+through without graphics. `manager.test.js` loses calls and answers in every order around a pitching
+change, and the pitches shown must stay the ones the simulator has.
 
 The endpoint tests include stopping a delayed child before it commits a
 SQLite transaction and a normal retry. The last command is an opt-in end-to-end
