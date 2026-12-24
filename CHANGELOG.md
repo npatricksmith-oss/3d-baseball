@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #763 · A new test makes sure that the viewer shows the ball and the players of each saved play within 1 cm of where the game has them, also after a rewind.
 - 2026-12-24 · #759 · None: tests and their workflow only.
 - 2026-12-24 · #728 · Runners now watch the cutoff man before they take a base on a throw, so fewer batters are thrown out at second.
 - 2026-12-24 · #756 · Players in league, practice and exhibition games are drawn at their own height and weight, and the plate umpire is now a man of usual size.
