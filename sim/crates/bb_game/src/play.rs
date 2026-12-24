@@ -153,6 +153,15 @@ pub const BATTERY_REACTION_S: f64 = 0.25;
 /// ([`FielderAttrs::back_slow`]; docs/calibration/2026-12-13-too-few-doubles.md).
 pub const BACK_SLOW_OF_MPS: f64 = 0.3048;
 
+/// An average fielder's acceleration time constant, s [E, sourced], infield and outfield alike:
+/// v = v_max(1 − e^(−t/τ)). Fourteen college baseball fielders starting sideways for a steal at
+/// full effort, on force plates (Miyanishi & Endo, ISBS, Table 1): 2.4–2.5 m/s 0.56 s after the
+/// signal and 3.4–3.5 m/s 0.80 s after it. Less a 0.2 s reaction, that is τ = 0.94–1.07 s at an
+/// infielder's 7.9 m/s. Infielders had 0.7 s, unsourced, until 2026-12-23, and got to hard
+/// grounders 2–3 m farther off than Statcast's do.
+/// docs/calibration/2026-12-23-ground-ball-hits.md.
+pub const FIELDER_TAU_S: f64 = 1.0;
+
 impl FielderAttrs {
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
@@ -160,8 +169,7 @@ impl FielderAttrs {
         Self {
             // Outfielders chase a fly while tracking it, a little under sprint speed [E].
             speed: if outfield { 8.2 } else { 7.9 },
-            // Infielders start from an athletic ready position: a quicker first step [E].
-            tau_a: if outfield { 1.0 } else { 0.7 },
+            tau_a: FIELDER_TAU_S,
             a_lat: 7.0,
             // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
             // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the

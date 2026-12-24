@@ -956,7 +956,9 @@ export function gait(
     // A foot that lands under or behind the hips never puts its heel
     // down: the heel is already as high as the leg's reach needs.
     const off = travel - landing0 + pushBack
-    const heelStart = 0.08 * stature
+    // On a print that landed well ahead of him the heel has less room to
+    // rise in, so it starts sooner rather than snapping up.
+    const heelStart = Math.min(0.08 * stature, off - 0.26)
     const landed = rise * ease(pushBack - landing0, heelStart, off)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
@@ -1071,6 +1073,16 @@ export function gait(
       }
     }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
+    // A long side step to meet the pitch reaches hardly any farther, as long
+    // as the other foot still has room to land beside it.
+    if (print.lead && j > 0) {
+      const before = footprint(j - 1, -side)
+      const span = print.ankle.clone().sub(before.ankle)
+      const over = span.length() - 1.03 * FEET_WIDEST * stature
+      const room = steps[j + 1] == null ? over : footprint(j + 1, -side).ankle.distanceTo(print.ankle) - 0.2 * stature
+      const back = clamp(over, 0, Math.max(0, room))
+      print.ankle.addScaledVector(span.normalize(), -back * print.lead * before.lead)
+    }
     // A flat shoe can stand clear of the bag and still tip its toe into the
     // edge as the heel comes up to leave. The edge then lifts it in one step.
     // Stand it far enough off to roll.
@@ -1369,7 +1381,11 @@ export function gait(
       // the wall before the foot settles on the dirt beside the bag.
       const settling = next <= duration && bagDistance(to.ankle, base) > 0.23 + 0.13
       if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling || spin)) {
-        const end = Math.min(u, 1 - u)
+        // A quick short step has little time to clear the edge. Give the
+        // shoe up to 0.04 s to come up, and hold it from the wall until it
+        // has, but keep most of the step for the swing itself.
+        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
+        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
@@ -1384,7 +1400,9 @@ export function gait(
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
         // At a trot he leaves the bag more gently than he comes down beside
         // it, or the shoe jumps as it catches up with its path off the top.
-        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.105, 0.13, trot) : 0.105) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
+        // And he comes down late enough to be over the edge before the shoe is
+        // lower than the bag.
+        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.115, 0.13, trot) : 0.095) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
         overEdge = 0.1 * clearance

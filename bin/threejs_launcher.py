@@ -18,6 +18,7 @@ Without arguments it opens the GTK window. For terminals and tests:
 import base64
 import hashlib
 import http.server
+import io
 import json
 import math
 import os
@@ -35,8 +36,10 @@ import time
 
 from threejs_files import Workspace, create, directory, publish, read_file
 import threejs_flags
+import threejs_highlights
 import threejs_league
 import threejs_reports
+import threejs_saved_plays
 import launcher as base  # Reuse the Unreal launcher's safe update check.
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -654,6 +657,55 @@ def check_saved_play(play, folder=None):
     return dict(record, name=name, path=folder / PLAY_REPORTS_DIR / name)
 
 
+def _kept_recording(record, folder):
+    """The recording kept with a flagged play: (the file's bytes, the play's place in it)."""
+    name = record.get("play_archive")
+    if name:
+        kept, at = _load_play_archive(folder, name), 0
+    elif record.get("league") is None and record.get("saved_game"):
+        kept, at = _load_saved_game(folder, record["saved_game"]), record["play"]
+    else:
+        raise LaunchError("No recording was kept for this play.")
+    output = io.BytesIO()
+    check_saved(kept, output)
+    return output.getvalue(), at
+
+
+def list_flagged_plays(folder=None):
+    """The flagged plays that kept a recording, for the viewer. The recordings are checked when one is opened."""
+    folder = Path(folder or SAVED)
+    plays = []
+    for path in sorted((folder / PLAY_REPORTS_DIR).glob("*.json")):
+        try:
+            record = check_saved_play({"name": path.name}, folder)
+        except LaunchError:
+            continue
+        archive, game = record.get("play_archive"), record.get("saved_game")
+        kept = (folder / PLAY_ARCHIVES_DIR / archive if archive
+                else folder / game if game and record.get("league") is None else None)
+        if kept and (kept / "replay.json").is_file():
+            plays.append({"name": path.name, "note": record["note"], "when": record["flagged_at"],
+                          "about": describe_saved_play(record)})
+    return plays
+
+
+def open_flagged_play(name, folder=None):
+    """One flagged play as it was recorded, with the plays beside it, and the moment of the flag."""
+    folder = Path(folder or SAVED)
+    record = check_saved_play({"name": name}, folder)
+    raw, at = _kept_recording(record, folder)
+    try:
+        recording = json.loads(raw)
+        plays = recording["plays"]
+        plays[at]
+    except (ValueError, KeyError, IndexError, TypeError, RecursionError) as error:
+        raise LaunchError("The recording of this play is damaged.") from error
+    # How a play ends depends on the next one. A whole game is too much to send for one play.
+    first = max(0, at - 1)
+    return {"recording": dict(recording, plays=plays[first:at + 2]), "at": at - first,
+            "commit": record.get("game_commit") or "", "moment": {"t": record["time"], "camera": record.get("camera") or None}}
+
+
 def saved_play_title(play):
     """Date and first line of the note, as shown in the saved-plays list."""
     try:
@@ -699,7 +751,7 @@ def tool_env():
 
 
 def respond_json(handler, answer, limit):
-    """POST /flag and /reports from the viewer. JSON in, JSON out; only this page's own origin."""
+    """POST /flag, /reports, /highlights and /saved-plays from the viewer. JSON in, JSON out; only this page's own origin."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -734,6 +786,15 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         if self.path == "/reports" and session:
             respond_json(self, lambda data: threejs_reports.respond(data, root=ROOT, env=tool_env()),
                          threejs_reports.MAX_REQUEST)
+            return
+        if self.path == "/highlights" and session:
+            respond_json(self, lambda data: threejs_highlights.respond(data, folder=SAVED, commit=session.commit),
+                         threejs_highlights.MAX_REQUEST)
+            return
+        if self.path == "/saved-plays" and session:
+            respond_json(self, lambda data: threejs_saved_plays.respond(
+                data, folder=ROOT / "saved-plays", flagged=list_flagged_plays, open_flagged=open_flagged_play),
+                threejs_saved_plays.MAX_REQUEST)
             return
         # A saved replay can include its own scripts. Never grant that
         # archived page access to the current league files.

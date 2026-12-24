@@ -666,7 +666,7 @@ mod tests {
         ready: impl Fn(&Game) -> bool,
         act: impl FnMut(&mut Game),
     ) -> Vec<(crate::game::GameResult, u32)> {
-        at_every_in(3, side, ready, act)
+        at_every_in(6, side, ready, act)
     }
 
     /// [`at_every`] over the first `seeds` games, for a rarer moment.

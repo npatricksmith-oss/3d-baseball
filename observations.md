@@ -51,7 +51,7 @@ Fielding and throwing:
 - [x] A. Limits of play area (I saw a foul ball go back out of play and continued on). After the ball goes out of the stadium, cut back to field of play. *Since 2026-11-16, after a foul into the seats the game goes straight to the next pitch.*
 - [x] A. Runners are leading off before the pitcher gets set on the mound. In the real world the pitcher would pick them off. *2026-12-17. The runner stays on the bag through the stop. A long lead or a lean can draw a throw.* → [`threejs` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Athreejs)
 - [x] A. Post game box score. *Done 2026-11-16: the box score comes up at the end of the game and on Tab during one, in the same look as the score bug, with a line score, both clubs' batting lines and the pitchers' pitch counts. A line score also shows between innings.*
-- [ ] [#207](https://github.com/npatricksmith-oss/3d-baseball/issues/207) C3. Offer post-game highlights. Choose the key plays and keep the actual recordings on… (`priority-C`, `threejs`)
+- [x] [#207](https://github.com/npatricksmith-oss/3d-baseball/issues/207) C3. Offer post-game highlights. Choose the key plays and keep the actual recordings on… (`priority-C`, `threejs`) *Done 2026-12-24: the Highlights button and the box score offer the key plays, and the launcher keeps them.*
 
 # Handedness
 - [x] A. Implement player handedness for fielding, throwing, and batting.

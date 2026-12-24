@@ -572,9 +572,11 @@ export function dueUp(plays, index, count = 3, done = false) {
   return { side, hitters, text }
 }
 
-// Whether the recording begins with the first pitch of the game.
+// Whether the recording begins with the first pitch of the game and leaves no play out
+// (kept highlights do), so that its pitches and at-bats can be counted.
 export function startsGame(plays) {
   const opening = plays[0]?.pitch?.before
+  if (plays.some((play, i) => i && play.index - plays[i - 1].index > 1)) return false
   return !!opening?.top && opening.inning === 1 && !opening.outs && !opening.balls && !opening.strikes &&
     !opening.score.some(Boolean) && !opening.bases?.some((id) => id != null)
 }

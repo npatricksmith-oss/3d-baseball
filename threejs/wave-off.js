@@ -26,8 +26,8 @@ export function waveOff(play, actor, event) {
     event.throwAt == null ? Infinity : event.throwAt - 0.6,
   )
   const down = Math.min(call.at + DOWN, next)
-  // With no time for a hand he only calls.
-  if (down - call.at < 0.55) return null
+  // With no time to get a hand all the way up and down he only calls.
+  if (down - call.at < RISE[1] + LOWER) return null
   return { from: call.at + RISE[0], up: call.at + RISE[1], lower: down - LOWER, down }
 }
 
@@ -47,7 +47,11 @@ export function drawWaveOff(pose, play, actor, event, t, { stature }) {
   // His arm goes toward the pitcher as far as the shoulder lets it, less
   // across his chest than out to its own side.
   const off = turn(0, way - pose.chest, 1)
-  const reach = pose.chest + clamp(off, side > 0 ? -1.5 : -0.1, side > 0 ? 0.1 : 1.5)
+  // With the pitcher right behind him the short way round changes sides.
+  // The hand and the eyes come back to the middle before that, not across.
+  const outward = -side * off
+  const reach = pose.chest - side *
+    (outward > 0 ? Math.min(outward, 1.5) : lerp(Math.max(outward, -0.1), 1.5, ease(-outward, 1.9, Math.PI)))
   const out = across(pose.chest).multiplyScalar(side)
   const target = arm.shoulder.clone()
     .addScaledVector(forward(reach), 0.2 * stature)
@@ -72,7 +76,7 @@ export function drawWaveOff(pose, play, actor, event, t, { stature }) {
   const wrist = { roll: arm.roll ?? 0, hinge: arm.hinge ?? 0, deviation: arm.deviation ?? 0 }
   Object.assign(arm, wristFor(pose, arm, side, stature, frame, wrist, 0, weight))
   // He looks at the man he is talking to.
-  const eyes = pose.chest + clamp(off, -1.2, 1.2)
+  const eyes = pose.chest + clamp(off, -1.2, 1.2) * (1 - ease(Math.abs(off), 1.9, Math.PI))
   pose.head = lerp(pose.head, turn(pose.head, eyes, 1), 0.85 * weight)
   pose.look = lerp(pose.look ?? 0, 0, 0.85 * weight)
 }

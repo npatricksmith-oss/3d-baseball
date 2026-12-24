@@ -1,7 +1,7 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { across, ease, forward } from './motion.js'
-import { profile } from './profiles.js'
+import { physique, profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 
 // A tag on a runner who is up, or who slides on a ball in play (#663). The
@@ -11,10 +11,11 @@ import { poseAt } from './tracks.js'
 // show the umpire the ball.
 
 // The closed mitt as a capsule: from the pocket toward the fingertips.
-const MITT = { reach: 0.13, radius: 0.06 }
+const MITT = { reach: 0.13, radius: 0.06, halfWidth: 0.13 }
 // The runner's trunk is wider than it is deep, so it is two capsules side
 // by side. All radii are to the outside of the uniform, in metres.
 const TRUNK = { side: 0.075, radius: 0.085 }
+const HEAD = 0.12 // with his helmet on
 const LIMBS = { upper: 0.055, lower: 0.045, thigh: 0.065, shin: 0.06 }
 // Farther than this the recording has no tag he could reach with his glove.
 export const TAG_REACH_M = 2.4
@@ -32,14 +33,20 @@ const STEP = 1 / 120
 const HAND_MPS = 12
 const SWING_STEPS = 8
 
-function solids(pose, { build }) {
+// `bulk` holds how thick each part of him is for his frame (profiles.js).
+// The radii above fit a slim man, so they only grow.
+function solids(pose, { build, bulk }) {
   const right = pose.arms[1].shoulder.clone().sub(pose.arms[0].shoulder).setLength(TRUNK.side * build)
+  const trunk = TRUNK.radius * build * Math.max(1, bulk.depth)
   const list = [-1, 1].map((side) => [
-    pose.pelvis.clone().addScaledVector(right, side), pose.neck.clone().addScaledVector(right, side), TRUNK.radius * build])
+    pose.pelvis.clone().addScaledVector(right, side), pose.neck.clone().addScaledVector(right, side), trunk])
+  const size = (part, by) => LIMBS[part] * Math.max(1, by)
   for (const { shoulder, elbow, hand } of pose.arms)
-    list.push([shoulder, elbow, LIMBS.upper], [elbow, hand, LIMBS.lower])
+    list.push([shoulder, elbow, size('upper', bulk.arm)], [elbow, hand, size('lower', bulk.arm)])
   for (const { hip, knee, ankle } of pose.legs)
-    list.push([hip, knee, LIMBS.thigh], [knee, ankle, LIMBS.shin])
+    list.push([hip, knee, size('thigh', bulk.thigh)], [knee, ankle, size('shin', bulk.calf)])
+  const spine = pose.neck.clone().sub(pose.pelvis).normalize()
+  list.push([pose.neck.clone().addScaledVector(spine, 0.1), pose.neck.clone().addScaledVector(spine, 0.24), HEAD])
   return list
 }
 
@@ -121,7 +128,7 @@ export function bodyTag(tag, event, runner, end, poses) {
   let plan = null
   if (met.length() <= TAG_REACH_M) {
     const { body, fielder } = poses(tag.at)
-    const style = profile(runner)
+    const style = { ...profile(runner), bulk: physique(runner) }
     const from = fielder.arms[fielder.gloveArm].shoulder
     const aim = aimAt(body, from)
     const toward = aim.clone().sub(from).normalize()
@@ -151,11 +158,17 @@ export function bodyTag(tag, event, runner, end, poses) {
       },
       clear(point, t, now) {
         const { fingers } = hold(facing(toward, now.fielder, raised(t, lift)))
-        clear(solids(now.body, style), point, fingers, ROOM_M * ease(Math.abs(t - tag.at), 0, 0.06))
+        // Up beside his shoulder the mitt is open to its full width.
+        const margin = ROOM_M * ease(Math.abs(t - tag.at), 0, 0.06) + (MITT.halfWidth - MITT.radius) * raised(t, lift)
+        clear(solids(now.body, style), point, fingers, margin)
       },
       poses,
     })
-    plan = { offset, toward, lift, path, shown, lower }
+    // A runner who stops beside him can be where he would show the glove.
+    // He then keeps it as far to the side as the way up had to take it.
+    const done = quick ? null : lift + LIFT_S + SETTLE_S
+    const aside = quick ? null : path.points.at(-1).clone().sub(showing(poses(done).fielder).sub(root(done)))
+    plan = { aside, offset, toward, lift, path, shown, lower }
   }
   made.push({ tag, track: runner.track, plan })
   return plan
@@ -204,14 +217,14 @@ function follow({ from, at, until, root, wanted, clear, poses }) {
 
 // The glove at time t: how much of the tag is on, where the pocket is from
 // the fielder's own position, and how the mitt is turned.
-export function tagGlove({ toward, lift, path, shown, lower }, t, pose, root) {
+export function tagGlove({ aside, toward, lift, path, shown, lower }, t, pose, root) {
   const { from, points } = path
   const last = points.length - 1
   const step = Math.max(0, Math.min((t - from) / STEP, last))
   const i = Math.min(Math.floor(step), last - 1)
   const point = points[i].clone().lerp(points[i + 1], step - i)
   // Once it is up it stays with his shoulder.
-  if (lift < Infinity) point.lerp(showing(pose).sub(root), ease(step, last - SETTLE_S / STEP, last))
+  if (lift < Infinity) point.lerp(showing(pose).add(aside).sub(root), ease(step, last - SETTLE_S / STEP, last))
   const up = raised(t, lift)
   return {
     // He steps back from a long tag as he lifts the glove.

@@ -2,6 +2,17 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #680 · Infielders get up to speed at a real fielder's rate, so more hard ground balls go through for hits.
+- 2026-12-24 · #743 · The League Hub's Stats screen now has leaders, sortable batting, pitching, fielding, club, pitch-movement and streak tables with CSV export, and full player cards with careers, splits and game logs.
+- 2026-12-24 · #755 · Added speed keys to the viewer: 1 to 5 set 1×, 2×, 4×, 6× and 10×, and minus and equals change the speed by a quarter.
+- 2026-12-24 · #753 · The Save play button is gone again, because Flag play already keeps a play with your comment; plays that you saved with it still open.
+- 2026-12-24 · #752 · Hitters no longer stop dead on first base when their fly is caught or their foul lands just as they get there.
+- 2026-12-24 · #747 · You can now save just the play on screen with a comment, at any moment and in any kind of game, and watch it again later without the league file.
+- 2026-12-24 · #748 · A saved play that you open from a file now stops at its own end, and Back to your game keeps the fielder you were watching.
+- 2026-12-24 · #726 · Fielders keep legs of the right length when they stretch at first, and take real steps to a wide throw on a steal.
+- 2026-12-24 · #745 · You can now pick one saved play in the viewer, with its own park, teams, score and note, and then go back to your game.
+- 2026-12-24 · #740 · Tags allow for a runner's build, and shoes clear the edge of a bag more smoothly.
+- 2026-12-24 · #742 · After a game you can watch its highlights, and the launcher keeps the recordings of the newest 30 games so that you can watch them again.
 - 2026-12-24 · #714 · With two out, infielders take the force at second when it is the easier out, and more runners go from first to third.
 - 2026-12-24 · #741 · You can set your club's pitching rotation and bullpen roles, and call up or send down players, in the League Hub.
 - 2026-12-24 · #721 · Hitters now carry the bat for a step or two and drop it behind them, runners slow down onto a base, and dives back to a base on a ball in play are drawn.

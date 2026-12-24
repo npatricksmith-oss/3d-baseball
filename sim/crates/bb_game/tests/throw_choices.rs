@@ -62,12 +62,22 @@ fn old_of_spots() -> [Vec3; 3] {
 /// new games, with the three of [`OLD_OF_REACTION_S`].
 const OLD_IF_REACTION_S: f64 = 0.25;
 
+/// The time constant of the infielders', pitcher's and catcher's start before 2026-12-23 (now
+/// `bb_game::play::FIELDER_TAU_S`, 1.0 s; docs/calibration/2026-12-23-ground-ball-hits.md). With
+/// the slower start two more plays lose what they were frozen for: a second baseman takes the
+/// ball too late for the feed and the turn (seed 3 play 140), and one takes a grounder at 2.02 s,
+/// not 1.65 s (seed 136 play 13). They replay with the old value alone ([`old_if_tau`]). The
+/// plays of [`old_if_start`] are from the same old games, so they get both.
+const OLD_IF_TAU_S: f64 = 0.7;
+
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    static OLD_IF_TAU: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
-/// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`]).
+/// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`],
+/// [`OLD_IF_TAU_S`]).
 struct OldIfStart;
 fn old_if_start() -> OldIfStart {
     OLD_IF_START.with(|c| c.set(true));
@@ -76,6 +86,18 @@ fn old_if_start() -> OldIfStart {
 impl Drop for OldIfStart {
     fn drop(&mut self) {
         OLD_IF_START.with(|c| c.set(false));
+    }
+}
+
+/// Replays in this scope give the infield, pitcher and catcher the old [`OLD_IF_TAU_S`] alone.
+struct OldIfTau;
+fn old_if_tau() -> OldIfTau {
+    OLD_IF_TAU.with(|c| c.set(true));
+    OldIfTau
+}
+impl Drop for OldIfTau {
+    fn drop(&mut self) {
+        OLD_IF_TAU.with(|c| c.set(false));
     }
 }
 
@@ -127,6 +149,11 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     if OLD_IF_START.with(|c| c.get()) {
         for a in &mut fattrs[2..6] {
             a.reaction = OLD_IF_REACTION_S;
+        }
+    }
+    if OLD_IF_TAU.with(|c| c.get()) || OLD_IF_START.with(|c| c.get()) {
+        for a in &mut fattrs[..6] {
+            a.tau_a = OLD_IF_TAU_S;
         }
     }
     let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
@@ -226,6 +253,7 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
 
 #[test]
 fn seed_3_play_140_keeps_the_force_double_play_against_a_single_home_tag() {
+    let _old_if = old_if_tau();
     // §5.6: tied sixth, runners first and third, one out: two likely outs (second
     // then first) beat a single home attempt; the throw is weighed with its likely
     // second out. (Since a tag takes 0.25 s and runners start with τ 0.68 s, §6.4,
@@ -409,6 +437,7 @@ fn seed_1048_play_193_the_pitcher_takes_the_comebacker_in_front_of_him() {
 
 #[test]
 fn seed_136_play_13_the_second_baseman_does_not_let_the_grounder_by() {
+    let _old_if = old_if_tau();
     // Agent-models §5.2, the approach (Opus approach review P2-3): a grounder to the second
     // baseman, nobody on, one out. On `af5825d`, paced to meet it exactly at a later hop, he let
     // it pass 1.1 m from him and picked it up 4.1 s after contact. With the plan timed as the
@@ -441,7 +470,8 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 }
 
 /// The ground ball of seed 51001 play 66, the owner's saved play (calibration note
-/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.4 times its speed: one out, a runner on first,
+/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.6 times its speed (to 1.4 until 2026-12-24, when
+/// the second baseman came to start at a measured fielder's rate and needed a harder ball): one out, a runner on first,
 /// the shortstop fields it drifting away from second with the second baseman running to the bag.
 /// The shortstop once believed the second baseman would get there as from a standing start, and
 /// took the sure out at first. From the man's visible motion (agent-models §5.5, the receiver's
@@ -450,7 +480,7 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 #[test]
 fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time() {
     let mut seen = 0;
-    for i in 0..=12 {
+    for i in 0..=16 {
         let k = 0.8 + 0.05 * i as f64;
         let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
         let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else {
@@ -491,24 +521,55 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 }
 
 /// Seed 12 play 105 (Opus dp-cover review P1-1; frozen from the branch at `37bec49`): one out,
-/// a runner on first, a comebacker to the pitcher (re-pinned 2026-12-06 at 0.7 of the ball's
-/// speed, 76 → 53 mph, when the pitcher's glove came to start at his chest). Until 2026-12-08
-/// he fed second to the second baseman coming across from the first-base side; that feed's
-/// timing (held until it reaches the bag `RECEIVE_MARGIN_S` after the man can take it there)
-/// is tested in `live.rs`, `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since
-/// the pitcher's caution at second (owner 2026-12-08, agent-models §5.6, double-plays note
-/// §12: with 0–1 out he goes to second only with 0.7 s in hand), he sees about 0.66 s in hand
-/// there and takes the batter at first, as MLB pitchers did on about half such balls.
+/// a runner on first, a comebacker to the pitcher. Until 2026-12-08 he fed second to the second
+/// baseman coming across from the first-base side; that feed's timing (held until it reaches
+/// the bag `RECEIVE_MARGIN_S` after the man can take it there) is tested in `live.rs`,
+/// `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since the pitcher's caution at
+/// second (owner 2026-12-08, agent-models §5.6, double-plays note §12) he goes to second with
+/// 0–1 out only with 0.7 s in hand, and takes the batter at first with less, as MLB pitchers
+/// did on about half such balls. Checked over the ball at 0.5 to 1 times its speed, so that it
+/// does not depend on how much time one ball leaves him.
 #[test]
 fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
-    let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), 0.7));
-    let first = choices.iter().find(|c| c.holder & 0x7f == 1 && c.action == "throw").expect("the pitcher throws");
-    let second = first.options.iter().find(|o| o.base == 2 && o.kind == "throw").expect("a throw to second weighed");
-    let m = second.runner_at - second.ball_at;
-    assert!(m > 0.25 && m < 0.7, "the force at second was in hand by {m:.2} s");
-    assert_eq!(first.base, 1, "{first:#?}");
-    let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
-    assert!(calls.first().is_some_and(|c| c.0 == 1 && c.1 > 0.0), "the batter out at first: {calls:?}");
+    let (mut short, mut enough) = (0, 0);
+    for i in 0..=25 {
+        let k = 0.5 + 0.02 * i as f64;
+        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), k));
+        let Some(first) = choices
+            .iter()
+            .find(|c| c.holder & 0x7f == 1 && c.action == "throw")
+        else {
+            continue;
+        };
+        let Some(second) = first
+            .options
+            .iter()
+            .find(|o| o.base == 2 && o.kind == "throw")
+        else {
+            continue;
+        };
+        let m = second.runner_at - second.ball_at;
+        let base = if m > 0.25 && m < 0.7 {
+            short += 1;
+            1
+        } else if m > 0.75 {
+            enough += 1;
+            2
+        } else {
+            continue;
+        };
+        assert_eq!(
+            first.base, base,
+            "at {k:.2} of the speed, {m:.2} s in hand: {first:#?}"
+        );
+        let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+        assert!(
+            calls.first().is_some_and(|c| c.0 == base && c.1 > 0.0),
+            "at {k:.2} of the speed: {calls:?}"
+        );
+    }
+    assert!(short >= 1, "no ball left him 0.25 to 0.7 s at second");
+    assert!(enough >= 1, "no ball left him 0.75 s at second");
 }
 
 /// The fixture mirrored across the line from home through second (x → −x): the ball, its spin
@@ -620,7 +681,6 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
 /// infielder going for it and an outfielder fielding it in front of him.
 #[test]
 fn clean_grounders_through_the_right_side_send_the_second_baseman_out() {
-    let _old_if = old_if_start();
     const SECOND_M: f64 = 38.795;
     let mut clean = 0;
     for pace in [1.05, 1.10, 1.15] {
