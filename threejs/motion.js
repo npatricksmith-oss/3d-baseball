@@ -125,7 +125,8 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // `relay` is for a man who goes out for an outfielder's throw: from `relay.from`
 // to `relay.stop`, over his last steps, he turns to the thrower. After that he
 // keeps facing the ball through small steps, until he has to run for it.
-export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null) {
+// `idle.until` is how long a man standing still has something to watch.
+export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null, idle = { until }) {
   if (watched.has(track)) return
   const steps = travel(track)
   // Keep the break from the ready stance. After it, a man who only
@@ -146,6 +147,7 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
       if (after && move.some(({ speed }) => speed > 4)) continue
       for (const step of move) if (step.start >= relay.from && step.start < until) step.heading = relay.sight(step.start)
     }
+  standing(steps, facing, sight, contact, taking, relay, idle)
   const settling = (step) => taking && step.start >= taking.from && step.start < until
   const choices = steps.filter((step) => !settling(step))
   if (taking) {
@@ -187,6 +189,37 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
     // The way he faces to take the ball, on the same turn as the route.
     receive: (at, incoming) => (taking && at === until ? turn(chosen.get(taking), incoming, 1) : null),
   })
+}
+
+// A man who stops while the play goes on turns to face it, and turns again
+// when the ball has gone well round him: his neck alone reaches 77 degrees.
+// He needs time for it before he runs again or takes the ball. OFF is how far
+// round the ball has to be before he moves his feet, in radians, LATE how long
+// he takes to see it, and STAND the shortest stop worth turning for, in s.
+const OFF = 0.7
+const LATE = 0.2
+const STAND = 1
+function standing(steps, facing, sight, contact, taking, relay, { pitcher, until }) {
+  // A pitcher who has not moved off yet is still finishing his delivery.
+  if (!Number.isFinite(contact) || (pitcher && !steps.length)) return
+  const last = taking ? taking.from : until
+  if (!Number.isFinite(last)) return
+  const stops = [...steps.keys(), steps.length].map((i) => ({
+    from: Math.max(contact + LATE, i ? steps[i - 1].end - 0.1 : -Infinity),
+    to: Math.min(last, steps[i]?.start ?? Infinity),
+    heading: i ? steps[i - 1].heading : facing,
+  }))
+  for (const { from, to, heading } of stops) {
+    if (!(to - from >= STAND) || (pitcher && from < contact + 1) || (relay && to > relay.from)) continue
+    let at = heading
+    for (let t = from; t < to - 0.8; t += 0.1) {
+      const toward = sight(t)
+      if (Math.abs(turn(at, toward, 1) - at) < OFF) continue
+      steps.push({ start: t + 0.2, end: t + 0.6, speed: 0, heading: at = toward })
+      t += 0.5
+    }
+  }
+  steps.sort((a, b) => a.start - b.start)
 }
 
 function courseAngle(keys, t, turnWindow) {

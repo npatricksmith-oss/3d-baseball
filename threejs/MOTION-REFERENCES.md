@@ -502,3 +502,20 @@ hands. He brings them down in front of his chest once the ball is on its way.
 Coaches also want him side-on, with the throwing arm to the outfielder. The
 viewer keeps him square until the catch, and he turns with his throw. When he
 raises and lowers his hands is our estimate, with no source.
+
+## Heads, idle fielders and a steady jog (#227)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Dorn, Schache and Pandy 2012](https://journals.biologists.com/jeb/article/215/11/1944/10883/) and [Schache et al. 2014](https://paulogentil.com/pdf/Lower-Limb%20Muscular%20Strategies%20for%20Increasing%20Running%20Speed.pdf), figure 1 | Trained runners take about 1.27, 1.31 and 1.47 strides a second at 2.06, 3.48 and 5.03 m/s. A stride is two steps. Up to about 7 m/s they go faster mostly with longer steps. | A steady jog follows these rates. Before, a man at 4 to 5 m/s took a step every 0.25 s. Now it is 0.35 s. |
+| [Ferrario et al. 2002](https://read.qxmd.com/read/11853078/) | Healthy young men turn the head 155° from one side to the other. | 77° to each side of the chest. |
+| [Head turn speed](https://pubmed.ncbi.nlm.nih.gov/20875135/) | A fast head turn averages about 348° a second. | At most 300° a second on the neck, on top of the turn of the body. |
+| [Horton, Baserunning](https://jugssports.com/content/Horton/Baserunning_Horton.pdf) | The hitter finds the ball with a quick look on his third step. | He looks 0.62 s after contact, for 0.45 s. |
+| [Swenson, Baserunning Manual](https://cdn3.sportngin.com/attachments/document/4794-3330692/Baserunning_Manual.pdf) | With the ball behind him, a runner picks up the third-base coach two-thirds of the way to second. | The same. |
+
+Not from a source: how long a glance is (0.5 s) and how long he looks ahead
+between two (0.8 s), how far the shoulders help, and when a man who stands
+moves his feet (the ball is 40° or more round, and he has at least a second).
+
+The two stride rates below 5 m/s come from summaries of the first paper and
+from figure 1 of the second, not from its full table.
