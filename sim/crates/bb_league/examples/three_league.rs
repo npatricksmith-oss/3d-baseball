@@ -1073,6 +1073,13 @@ impl Practice {
                 format!("{} is tired.", mound.name),
             );
         }
+        // Once for a starter. A reliever nearly always leaves after his inning.
+        if g.staff(self.side).on_mound().starter && g.time_to_warm_up(self.side).is_some() {
+            stop(
+                format!("soon:{}", mound.id),
+                format!("{} may be done soon, and nobody is warm.", mound.name),
+            );
+        }
         let on_base = g.st.bases.iter().any(Option::is_some);
         if inning >= LATE_INNING && on_base && g.lead(self.side).abs() <= CLOSE_RUNS {
             let up = g.batter_view().map_or(0, |b| b.id);
@@ -1128,7 +1135,8 @@ impl Practice {
             .map(|p| {
                 json!({
                     "id": p.id, "name": p.name, "throws": p.throws, "role": p.role,
-                    "condition": p.condition, "yesterday": p.pitches_yesterday
+                    "condition": p.condition, "yesterday": p.pitches_yesterday,
+                    "throwing": p.warmth.throwing, "wait": p.warmth.wait
                 })
             })
             .collect();
@@ -1140,6 +1148,7 @@ impl Practice {
                 "batters": mound.batters, "runs": mound.runs, "condition": mound.condition
             },
             "stays": g.pitcher_must_stay(self.side), "pen": pen,
+            "visits": g.visits_left(self.side), "noVisit": g.cannot_visit(self.side),
             "batter": g.batter_view().map(|b| person(&b)),
             "runners": g.runners_view().iter().map(|(base, r)| {
                 let mut runner = person(r);
@@ -1263,6 +1272,9 @@ impl Practice {
                 };
                 self.game.order_sign(self.side, sign)?;
             }
+            Some("warm") => self.game.order_warm_up(self.side, id("player")?, true)?,
+            Some("sit") => self.game.order_warm_up(self.side, id("player")?, false)?,
+            Some("visit") => self.game.order_visit(self.side)?,
             Some("tactic") => {
                 let asked = (order["about"].as_str(), order["tell"].as_str());
                 let &(.., tactic) = TACTICS
@@ -2660,6 +2672,51 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         state = order(json!({"do": "next"})).unwrap()["state"].clone();
     }
     assert!(walked && hit && signed);
+
+    // A reliever warms up, a coach visits the mound, and the ready man comes in.
+    let (mut live, opening) = practice(&file, &other, "home", "8").unwrap();
+    let mut state = opening["state"].clone();
+    let man = state["pen"][0]["id"].clone();
+    let (mut visited, mut entered) = (false, false);
+    let mut told = false;
+    while state["over"] == false && !(visited && entered) {
+        let at = state["at"].clone();
+        let mut order = |fields: Value| {
+            let mut order = json!({"at": at});
+            order
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            live.answer(&order.to_string())
+        };
+        if !told {
+            let warm = json!({"do": "warm", "player": man});
+            let after = order(warm.clone()).unwrap()["state"].clone();
+            assert_eq!(after["pen"][0]["throwing"], true);
+            let after = order(json!({"do": "sit", "player": man})).unwrap()["state"].clone();
+            assert_eq!(after["pen"][0]["throwing"], false);
+            order(warm).unwrap();
+            told = true;
+        }
+        if !visited {
+            let visit = order(json!({"do": "visit"}));
+            if state["noVisit"].is_null() {
+                let after = visit.unwrap()["state"].clone();
+                assert_eq!(after["visits"].as_u64().unwrap() + 1, state["visits"]);
+                assert!(!after["noVisit"].is_null());
+                visited = true;
+            } else {
+                assert_eq!(visit.unwrap_err(), state["noVisit"].as_str().unwrap());
+            }
+        }
+        if state["pen"][0]["wait"] == 0 && state["fielding"] == true && state["stays"].is_null() {
+            let after = order(json!({"do": "pitcher", "player": man})).unwrap()["state"].clone();
+            assert_eq!(after["pitcher"]["condition"], state["pen"][0]["condition"]);
+            entered = true;
+        }
+        state = order(json!({"do": "next"})).unwrap()["state"].clone();
+    }
+    assert!(visited && entered);
 
     // Every word he can tell his players comes back as what they do now, and each is refused
     // for the side it is not for. So is each throw to a base that cannot be made.

@@ -1,7 +1,7 @@
 //! What each of a manager's instructions does (`bb_game::tactics`): the same games, stopped at
 //! the same moments, go on with the instruction and without it.
 //!
-//! `cargo run --release -p bb_game --example tactics_probe -- [games] [first seed]`
+//! `cargo run --release -p bb_game --example tactics_probe -- [games] [first seed] [part of a row's name]`
 //! Note: docs/calibration/2026-12-24-manager-tactics.md.
 
 use bb_game::game::Game;
@@ -9,6 +9,7 @@ use bb_game::orders::StealSign;
 use bb_game::running::Action;
 use bb_game::tactics::*;
 use bb_observe::Hand;
+use bb_rules::subs::Sub;
 use bb_rules::{Event, PaResult};
 use bb_stats::scorer::Outcome;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +20,10 @@ enum Order {
     Give(Tactic),
     HitAndRun,
     Throw,
+    /// A new pitcher: ready, or straight from his seat (`bb_game::bullpen`).
+    Reliever {
+        cold: bool,
+    },
 }
 
 #[derive(Default, Clone, Copy)]
@@ -83,6 +88,16 @@ fn follow(g: &Game, order: Order, one: bool) -> Tally {
         }
         Order::Throw if first => {
             let _ = g.order_throw(1 - batting, Some(1));
+        }
+        Order::Reliever { cold } if first => {
+            let side = 1 - batting;
+            let player = g.pen_view(side)[0].id;
+            if cold {
+                g.order_pitcher(side, player).unwrap();
+            } else {
+                g.substitute(side, &[Sub::PitchingChange { player }])
+                    .unwrap();
+            }
         }
         _ => {}
     };
@@ -186,11 +201,18 @@ fn main() {
     let right: When = |g| !lefty(g) && !on(g, 1);
     let runner: When = |g| on(g, 1) || on(g, 2);
     let first_only: When = |g| on(g, 1) && !on(g, 2) && !on(g, 3) && g.st.outs < 2;
+    let change: When = |g| {
+        let side = 1 - g.st.half.batting();
+        g.st.inning >= 5
+            && g.pitcher_must_stay(side).is_none()
+            && !g.pen_view(side).is_empty()
+            && bb_rules::subs::ready(&g.st).is_ok()
+    };
     use Order::*;
     let infield = |i| Give(Tactic::Infield(i));
     let outfield = |o| Give(Tactic::Outfield(o));
     // The rows that keep the pitch the same: only balls in play are followed.
-    let table: Vec<(&str, When, Order, bool)> = vec![
+    let mut table: Vec<(&str, When, Order, bool)> = vec![
         ("any: none", any, None, false),
         (
             "any: attack",
@@ -219,6 +241,13 @@ fn main() {
         ("first, <2 out: none", first_only, None, false),
         ("first, <2 out: hit-and-run", first_only, HitAndRun, false),
         ("first, <2 out: throw over", first_only, Throw, false),
+        (
+            "new pitcher: ready",
+            change,
+            Reliever { cold: false },
+            false,
+        ),
+        ("new pitcher: cold", change, Reliever { cold: true }, false),
         ("any: none", any, None, true),
         ("any: guard the lines", any, infield(Infield::Lines), true),
         ("any: outfield deep", any, outfield(Outfield::Deep), true),
@@ -265,6 +294,8 @@ fn main() {
             true,
         ),
     ];
+    let only = std::env::args().nth(3).unwrap_or_default();
+    table.retain(|(name, ..)| name.contains(&only));
     let next = AtomicU64::new(first);
     let rows = std::thread::scope(|s| {
         let work = || {

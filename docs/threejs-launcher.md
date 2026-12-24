@@ -291,6 +291,14 @@ count, is not saved, and never changes the league.
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
   put the batter on first without a pitch. You cannot do this with the bases full.
+- **Warm up your relievers.** A pitcher in the bullpen needs about 18 pitches of the game to get
+  ready, fewer when an inning ends in that time. Press **Pitchers**, then **Warm up** beside his
+  name. You can do this while your club bats too. Two can throw at a time. A ready man stays ready
+  for about two half-innings, and then he is cold again. A second warm-up tires him.
+- **You can bring in a man who is not ready.** He is wild until he has thrown enough: he walks his
+  first batter about twice as often. The menu shows **Not loose yet** beside him until then.
+- **Mound visit** gives your bullpen half a minute more. It does not help the pitcher. You have four
+  in a game, one for each pitcher in an inning.
 - **Fielders:** press **Fielders**, then **Change** beside a position. **Bring in** sends a bench
   player there, and the man who leaves cannot return. **Swap** lets two of your fielders change
   places. The list says how much ground each man covers and where he usually plays.
@@ -312,10 +320,11 @@ count, is not saved, and never changes the league.
     so the shift often does not help.
   - **Outfield:** **Shallow** or **Deep**. Positions go back to normal when the half-inning ends.
 - **Automatic stops:** the game also stops by itself, before the next batter, when a half-inning
-  starts, when your pitcher is tired and may leave, and when a runner is on base from the seventh
+  starts, when your starter may be done soon and nobody is warm, when your pitcher is tired and may leave, and when a runner is on base from the seventh
   inning on with the clubs two runs apart or closer. Clear **Stop at important moments** to turn
   this off.
-- **Bench coach:** he says what the computer would do now, if it would make a change. You can turn
+- **Bench coach:** he says what the computer would do now, if it would make a change, and when a
+  reliever should start to warm up. You can turn
   him off.
 - **Computer manages:** press **This inning** or **To the end** to let the computer manage your
   club. The game does not stop during that time. Open the menu and press **Take over** to manage

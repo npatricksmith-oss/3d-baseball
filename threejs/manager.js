@@ -71,8 +71,8 @@ export function liveGame(ask, token, before, first) {
       states.push(state)
       return play
     },
-    // An order: 'pitcher', 'hitter', 'runner', 'fielder', 'switch', 'walk', 'sign', 'tactic', 'throw' or
-    // 'auto'. A refused one changes nothing.
+    // An order: 'pitcher', 'hitter', 'runner', 'fielder', 'switch', 'walk', 'sign', 'tactic', 'throw',
+    // 'warm', 'sit', 'visit' or 'auto'. A refused one changes nothing.
     async order(action, fields) {
       const takeBack = game.early && !game.takenBack
       const { state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) })
@@ -104,8 +104,20 @@ export function pitcherLine({ name, pitches, condition }) {
   return name + ' · ' + count(pitches, 'pitch') + ' · ' + condition
 }
 
-export function penLine({ role, throws, condition, yesterday }) {
-  return [role, throws === 'L' ? 'Left-handed' : 'Right-handed', condition]
+// How a reliever's warm-up stands. `wait` is the pitches of the game until he is ready.
+export function warmLine({ throwing, wait }) {
+  return throwing ? 'Ready in about ' + count(wait, 'pitch') : wait ? 'Not warm' : 'Ready'
+}
+
+// Who is ready or warming up, for the line on the field.
+export function warmNames(pen) {
+  const names = (found) => pen.filter(found).map(({ name }) => name).join(' and ')
+  const ready = names((p) => !p.wait), throwing = names((p) => p.throwing)
+  return (ready && ' · Ready: ' + ready) + (throwing && ' · Warming up: ' + throwing)
+}
+
+export function penLine({ role, throws, condition, yesterday, ...warmth }) {
+  return [warmLine(warmth), role, throws === 'L' ? 'Left-handed' : 'Right-handed', condition]
     .concat(yesterday ? 'threw ' + count(yesterday, 'pitch') + ' yesterday' : []).join(' · ')
 }
 
@@ -130,6 +142,7 @@ export function managerPanel(root, { open, play }) {
   // The open list: tactics, and pitchers or fielders in the field, or the bench at bat. Then
   // the position that gets a new fielder.
   let tab = null, changing = null
+  const NO_PEN = 'No pitchers are left in the bullpen.'
   const wants = { stops: true, coach: true }
 
   function node(tag, text, className) {
@@ -291,27 +304,41 @@ export function managerPanel(root, { open, play }) {
     return both
   }
   function fieldingOrders(state) {
-    const { pitcher, pen, stays, batter, noWalk } = state
+    const { pitcher, pen, stays, batter, noWalk, visits, noVisit } = state
     const rows = pen.map((p) => {
       const bring = named('Bring in', 'Bring in ' + p.name, () =>
-        send('pitcher', { player: p.id }, p.name + ' is the new pitcher.'))
+        send('pitcher', { player: p.id }, p.name + ' is the new pitcher.' +
+          (p.wait ? ' He is not fully warm, so he may be wild at first.' : '')))
       bring.disabled = !!stays
-      return row(p.name, penLine(p), bring)
+      return row(p.name, penLine(p), ...warmUp(p), bring)
     })
+    const visit = named('Mound visit', 'Visit the mound, ' + count(visits, 'visit') + ' left', () =>
+      send('visit', {}, 'Your coach visits the mound. The bullpen gets half a minute more. ' +
+        count(visits - 1, 'visit') + ' left.'))
+    visit.disabled = !!noVisit
+    visit.title = noVisit ?? 'Gives your bullpen half a minute more. ' + count(visits, 'visit') + ' left'
     const walk = named('Walk him', 'Walk ' + batter.name + ' on purpose', () =>
       send('walk', { batter: batter.id }, batter.name + ' goes to first on an intentional walk.'))
     walk.disabled = !!noWalk
     walk.title = noWalk ?? 'Give him first base without a pitch'
     return [
-      node('div', 'Pitching now: ' + pitcherLine(pitcher)),
-      tab === 'tactics' ? '' : node('small', count(pitcher.batters, 'batter') + ' faced · ' + count(pitcher.runs, 'run') + ' while he pitched'),
+      tab === 'tactics' ? node('div', 'Pitching now: ' + pitcherLine(pitcher))
+        : row('Pitching now: ' + pitcher.name, [count(pitcher.pitches, 'pitch'), pitcher.condition,
+          count(pitcher.batters, 'batter') + ' faced', count(pitcher.runs, 'run')].join(' · '), visit),
+      '',
       row('At bat: ' + batter.name, playerLine(batter), walk),
       choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')],
         ['tactics', 'Tactics', show('tactics')]], tab),
-      tab === 'fielders' ? fielders(state) : tab === 'tactics' ? fieldTactics(state) : list(rows, 'No pitchers are left in the bullpen.'),
+      tab === 'fielders' ? fielders(state) : tab === 'tactics' ? fieldTactics(state) : list(rows, NO_PEN),
     ]
   }
-  function battingOrders({ batter, runners, bench, sign, noSteal, tactics }) {
+  function warmUp(p) {
+    if (p.throwing) return [named('Stop', 'Stop the warm-up of ' + p.name, () =>
+      send('sit', { player: p.id }, p.name + ' sits down.'))]
+    return p.wait ? [named('Warm up', 'Warm up ' + p.name, () =>
+      send('warm', { player: p.id }, p.name + ' starts to throw. He is ready in about ' + count(p.wait, 'pitch') + '.'))] : []
+  }
+  function battingOrders({ batter, runners, bench, sign, noSteal, tactics, pen }) {
     const give = (value, text, done, off) => [value, text, () => send('sign', { sign: value }, done), off]
     const signs = ask('Steal', [
       give('free', 'Normal', 'Your runners decide when to steal.'),
@@ -327,8 +354,10 @@ export function managerPanel(root, { open, play }) {
     return [
       node('div', 'At bat: ' + batter.name),
       node('small', playerLine(batter)),
-      choices('List', [['tactics', 'Tactics', show('tactics')], ['bench', 'Bench', show('bench')]], tab),
+      choices('List', [['tactics', 'Tactics', show('tactics')], ['bench', 'Bench', show('bench')],
+        ['pitchers', 'Pitchers', show('pitchers')]], tab),
       tab === 'bench' ? list(rows, 'No players are left on your bench.')
+        : tab === 'pitchers' ? list(pen.map((p) => row(p.name, penLine(p), ...warmUp(p))), NO_PEN)
         : stack(signs, tell('batting', tactics), tell('running', tactics)),
     ]
   }
@@ -361,7 +390,7 @@ export function managerPanel(root, { open, play }) {
   }
   function draw(message) {
     const { state } = live
-    if (!(state.fielding ? ['pitchers', 'fielders', 'tactics'] : ['tactics', 'bench']).includes(tab)) {
+    if (!(state.fielding ? ['pitchers', 'fielders', 'tactics'] : ['tactics', 'bench', 'pitchers']).includes(tab)) {
       tab = state.fielding ? 'pitchers' : 'tactics'
     }
     const status = node('p', message ?? (state.fielding && tab === 'pitchers' ? state.stays : null) ?? '', 'manager-status')
@@ -434,7 +463,7 @@ export function managerPanel(root, { open, play }) {
       button.hidden = !panel.hidden || (live.over && done)
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
         : (live.before(index).auto === 'off' ? '' : 'The computer manages · ') +
-          'Your pitcher: ' + pitcherLine(live.before(index).pitcher)
+          'Your pitcher: ' + pitcherLine(live.before(index).pitcher) + warmNames(live.before(index).pen)
       if (text !== shown) line.textContent = shown = text
     },
   }

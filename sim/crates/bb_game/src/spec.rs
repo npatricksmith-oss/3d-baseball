@@ -262,6 +262,7 @@ impl Game {
             person: [false; 2],
             signs: Default::default(),
             board: Default::default(),
+            pens: Default::default(),
             walks: Vec::new(),
         };
         g.staffs[1].work[0].halves = 1;

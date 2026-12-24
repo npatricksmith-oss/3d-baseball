@@ -2113,6 +2113,10 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   min-height: 60px;
   scrollbar-width: thin;
 }
+/* Three pitchers or so stay in view. The panel scrolls for the rest. */
+#manager .pen:has(.pen-row + .pen-row) {
+  min-height: 150px;
+}
 #manager .pen-row {
   display: flex;
   align-items: center;

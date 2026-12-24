@@ -356,6 +356,8 @@ pub struct Game {
     pub(crate) signs: [crate::orders::StealSign; 2],
     /// What each side's players were told to do (`crate::tactics`).
     pub(crate) board: crate::tactics::Board,
+    /// Each side's bullpen (`crate::bullpen`).
+    pub(crate) pens: [crate::bullpen::Bullpen; 2],
     /// The pitch each intentional walk came before. A walk is a log record of its own.
     pub(crate) walks: Vec<u32>,
 }
@@ -478,6 +480,7 @@ impl Game {
             person: [false; 2],
             signs: Default::default(),
             board: Default::default(),
+            pens: Default::default(),
             walks: Vec::new(),
         };
         g.staffs[1].work[0].halves = 1;
@@ -536,6 +539,13 @@ impl Game {
 
     /// One record, including a throw over that may itself end the game.
     pub fn step_action(&mut self) -> Option<crate::running::Action> {
+        let before = (self.st.inning, self.st.half);
+        let action = self.act()?;
+        self.pass_time(before);
+        Some(action)
+    }
+
+    fn act(&mut self) -> Option<crate::running::Action> {
         if self.st.status != Status::InProgress {
             return None;
         }

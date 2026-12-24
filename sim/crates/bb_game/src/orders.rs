@@ -37,6 +37,7 @@ pub struct PenView {
     pub role: &'static str,
     pub condition: &'static str,
     pub pitches_yesterday: u16,
+    pub warmth: crate::bullpen::Warmth,
 }
 
 /// The sign a manager gives his runners.
@@ -165,6 +166,7 @@ impl Game {
         self.signs[side] = StealSign::Free;
         self.board.sides[side] = Default::default();
         self.board.throw_to = None;
+        self.pens[side].empty();
     }
 
     /// Nothing has happened yet in this half-inning.
@@ -181,9 +183,30 @@ impl Game {
     /// What the bench coach would do now for `side`, in words.
     pub fn advice(&self, side: usize) -> Option<String> {
         let name = |id| self.player(side, id).map(|p| p.who.full_name());
-        crate::manager::advice(self, side).iter().find_map(|sub| {
+        let wait = |id| self.warmth(side, id).wait;
+        let change = crate::manager::advice(self, side).iter().find_map(|sub| {
             Some(match *sub {
-                Sub::PitchingChange { player } => format!("Bring in {}.", name(player)?),
+                Sub::PitchingChange { player } => {
+                    // The computer picks as if every reliever were ready.
+                    let pen = self.pen_view(side);
+                    let ready = pen.iter().find(|p| p.warmth.wait == 0).map(|p| p.id);
+                    let throwing = pen.iter().find(|p| p.warmth.throwing).map(|p| p.id);
+                    let best = if wait(player) == 0 {
+                        Some(player)
+                    } else {
+                        ready
+                    };
+                    match (best, throwing) {
+                        (Some(id), _) => format!("Bring in {}.", name(id)?),
+                        (None, Some(id)) => format!("Bring in {} when he is ready.", name(id)?),
+                        (None, None) => {
+                            format!(
+                                "Your pitcher should come out. Have {} warm up.",
+                                name(player)?
+                            )
+                        }
+                    }
+                }
                 Sub::PinchHitter { player } => {
                     format!(
                         "Let {} bat for {}.",
@@ -205,6 +228,10 @@ impl Game {
                 ),
                 Sub::Switch { .. } => return None,
             })
+        });
+        change.or_else(|| {
+            let id = self.time_to_warm_up(side)?;
+            Some(format!("Have {} start to warm up.", name(id)?))
         })
     }
 
@@ -217,7 +244,11 @@ impl Game {
             pitches: work.pitches,
             batters: work.batters,
             runs: work.runs,
-            condition: condition(staff.arm.fatigue()),
+            condition: if staff.arm.cold > 0.0 {
+                "Not loose yet"
+            } else {
+                condition(staff.arm.fatigue())
+            },
         }
     }
 
@@ -255,6 +286,7 @@ impl Game {
                 },
                 condition: condition(carried(p)),
                 pitches_yesterday: p.load.pitches[0],
+                warmth: self.warmth(side, p.who.player_id),
             })
             .collect()
     }
@@ -297,7 +329,9 @@ impl Game {
         if !self.mound_open(side) {
             batch.push(Sub::PitchingChange { player });
         }
-        self.substitute(side, &batch).map_err(refusal)
+        self.substitute(side, &batch).map_err(refusal)?;
+        self.enter_from_pen(side, player);
+        Ok(())
     }
 
     /// The defense `side` takes the field with: open places as the computer would fill them.
