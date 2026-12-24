@@ -363,7 +363,7 @@ A runner places a loose ball by the fielder beside it, acts on a throw 0.25 s af
 | Pitches/game | 282 → 283 | 280 → 281 |
 | SB / CS | 351 / 100 → 362 / 105 | 367 / 74 → 355 / 74 |
 
-Runners, main `284a710c` against the same main with this work: first to third on a single 30.9% → 27.8% [31.0% → 29.8%], put out on it 44 → 35 [47 → 33]; runners from first who turned back at speed more than 3 m past second 28 → 2 over both sets. First to third falls because runners no longer go on a ball they wrongly read as past the outfielder. **Open:** the outs on it are still three times MLB's rate.
+Runners, main `ed1c512c` against the same main with this work: first to third on a single 30.9% → 27.8% [31.0% → 29.8%], put out on it 44 → 35 [47 → 33]; runners from first who turned back at speed more than 3 m past second 28 → 2 over both sets. First to third falls because runners no longer go on a ball they wrongly read as past the outfielder. **Open:** the outs on it are still three times MLB's rate.
 
 ### 2026-12-24 (fielders throw as hard as tracked major leaguers do, #125, #126, PR #761)
 
