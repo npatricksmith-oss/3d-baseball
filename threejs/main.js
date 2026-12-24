@@ -2,6 +2,7 @@ import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { finishRunners } from './runner-finish.js'
 import { easeDown } from './ease-down.js'
+import { returnThrow } from './return-throw.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink } from './flag.js'
@@ -428,7 +429,7 @@ async function start(initial = null) {
     cardDone = -1
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     const recorded = finishRunners(data.plays[list.value], data.park.base)
-    play = finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay)
+    play = returnThrow(finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay), nextPlay)
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()
     info = review(play)
@@ -481,6 +482,8 @@ async function start(initial = null) {
           let action = advancePitch(data.plays, index, elapsed)
           // Let a man who won the game walk away from the plate before the replay stops.
           if (action === 'stop' && t < maxTime) action = 'play'
+          // The next pitch waits until the pitcher has the ball back.
+          if (action !== 'play' && elapsed < play.returnThrow?.end) action = 'play'
           if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
             card.show(play, gameNames, running)
             return dt
