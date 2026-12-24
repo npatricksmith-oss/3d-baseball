@@ -6,6 +6,7 @@ use bb_game::orders::{PlayerView, StealSign, morning_condition};
 use bb_game::spec::PenRole;
 use bb_league::{
     attr::Attr,
+    bootstrap::Person,
     chronicle::{History, pages::years_in_short},
     develop::Growth,
     farm::MoveError,
@@ -29,18 +30,27 @@ use bb_stats::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     env,
     io::{BufRead, Write},
     path::Path,
     process::ExitCode,
 };
 
+#[path = "../../bb_game/examples/three_replay/body.rs"]
+mod body;
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
 #[path = "three_league/scouting.rs"]
 mod scouting;
 #[path = "three_league/stats.rs"]
 mod stats;
+
+/// A player's body in a league game. Everyone can see how tall and heavy a man is, but only his
+/// scouts judge his strength and speed, so those stay out of the recording.
+fn league_body(person: &Person) -> Value {
+    body::physique(person, body::Athlete::default())
+}
 
 fn order(league: &League, club: TeamId, facing: Hand) -> Vec<Value> {
     let lineup = &league.lineups[club as usize];
@@ -815,7 +825,8 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     if g.weather.is_none() {
         park.as_object_mut().unwrap().remove("weather");
     }
-    let plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
+    let mut plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
+    body::dress(&mut plays, &body::bodies(&league.people, league_body));
     // The season totals already hold this game, unless it is a playoff game.
     let log = game.log_through(u32::MAX);
     let played = bb_stats::box_score(&log).map_err(|e| format!("{e:?}"))?;
@@ -998,6 +1009,8 @@ enum Auto {
 /// A practice game that waits for its manager. It only read the save, so nothing in it counts.
 struct Practice {
     game: Game,
+    /// Everyone's body for the viewer, by player id.
+    bodies: BTreeMap<u32, Value>,
     side: usize,
     /// Actions played so far. Each request names the count it saw, so a repeated or late one
     /// never plays a second pitch or lands on the wrong pitch.
@@ -1146,9 +1159,10 @@ impl Practice {
         }
         if order["do"] == "next" {
             let before = (self.game.clone(), self.auto);
-            let play = export::inning::next(&mut self.game)
+            let mut play = export::inning::next(&mut self.game)
                 .map_err(|e| e.to_string())?
                 .ok_or("The game is over.")?;
+            body::dress(std::slice::from_mut(&mut play), &self.bodies);
             self.before = Some(before);
             self.played += 1;
             self.end_auto();
@@ -1234,6 +1248,7 @@ fn practice(
     let batting = season_batting(&league, &game, None);
     let mut live = Practice {
         game,
+        bodies: body::bodies(&league.people, league_body),
         side,
         played: 0,
         last: Value::Null,
@@ -1631,7 +1646,8 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     for actor in actions.iter().flat_map(|a| a["actors"].as_array().unwrap()) {
         let player = actor["playerId"].as_u64().unwrap() as u32;
         let number = actor["number"].as_u64().unwrap();
-        assert!(loaded.people.contains_key(&player));
+        // He is drawn to his own height and weight, and nothing his scouts judge is sent.
+        assert_eq!(actor["physique"], league_body(&loaded.people[&player]));
         assert_eq!(*numbers.entry(player).or_insert(number), number);
     }
     assert!(!numbers.is_empty());
@@ -2355,6 +2371,17 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
         );
         let mut state = opening["state"].clone();
         let mut last = opening["recording"]["plays"][0].clone();
+        let league = Save::open_read_only(&file).unwrap().1;
+        // Everyone is drawn to his own height and weight, a new pitcher too.
+        let dressed = |play: &Value| {
+            let actors = play["actors"].as_array().unwrap();
+            assert!(!actors.is_empty());
+            for actor in actors {
+                let id = actor["playerId"].as_u64().unwrap() as u32;
+                assert_eq!(actor["physique"], league_body(&league.people[&id]));
+            }
+        };
+        dressed(&last);
         let (mut changes, mut refused) = (Vec::new(), 0);
         while state["over"] == false {
             let at = state["at"].as_u64().unwrap();
@@ -2374,6 +2401,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
                         assert_eq!(step["play"]["pitch"]["pitcher"], *changes.last().unwrap());
                         assert!(live.answer(&order).is_err(), "a late order");
                         (last, state) = (step["play"].clone(), step["state"].clone());
+                        dressed(&last);
                         continue;
                     }
                     Err(_) => refused += 1,
@@ -2384,6 +2412,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
                 .unwrap();
             assert_eq!(step["state"]["at"], at + 1);
             (last, state) = (step["play"].clone(), step["state"].clone());
+            dressed(&last);
         }
         assert_eq!(changes.len(), 2);
         assert!(refused > 0, "the rules refused an early change");

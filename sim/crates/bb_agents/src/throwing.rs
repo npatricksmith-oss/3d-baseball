@@ -329,6 +329,19 @@ pub fn relay_s(transfer_s: f64) -> f64 {
     RELAY_S_50 * transfer_s / INFIELD_TRANSFER_50_S
 }
 
+/// The catch-to-release of a man who takes a throw at a base and throws on to another one, at a
+/// `Transfer` grade of 50, s (agent-models §5.5): the average catcher's exchange on steals,
+/// 0.73 s (Statcast 2017, MLB.com; 0.74 s in 2016), the nearest measured catch of a throw and
+/// throw to another base. Its elite, 0.64 s, is what [`RUSH_MIN_FRAC`] gives for his quickest.
+/// It was 0.7 of his transfer, 0.455 s [E, unsourced]: quicker than any measured catcher
+/// (issue #124, #154).
+pub const BASE_THROW_S_50: f64 = 0.73;
+
+/// A base receiver's own catch-to-release before turn and footwork, from his `Transfer` (s).
+pub fn base_throw_s(transfer_s: f64) -> f64 {
+    BASE_THROW_S_50 * transfer_s / INFIELD_TRANSFER_50_S
+}
+
 /// The set-up for one throw, in seconds after the fielder has the ball and is on his feet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SetUp {
