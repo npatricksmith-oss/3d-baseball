@@ -116,9 +116,15 @@ has loaded.
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; only an uncaught foul ball is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, turning quickly to the lead runner on a hit to the outfield with men on base, settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; only an uncaught foul ball is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     Each change of sides uses the next of four cameras: high behind home, the third-base side,
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
+    On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
+    runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
+    ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
+    to the next man still running. A man who tags up on a caught fly and a man who scores on a ball in
+    the infield are shown too. A cut to a base where nobody is put out waits until a scoring runner
+    has crossed the plate. In a very narrow window the runner stays in the picture before the ball does.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
@@ -1049,6 +1055,14 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.
+- `recorded-positions.test.js` compares every saved play with the game's own reading of the same
+  file: ten times a second, and just before and after each key moment. The ball in the air and
+  each man's path must agree within 1 cm, and the men, the call, the outs and the score must be the
+  same. It also plays each kind of play at two speeds and rewinds it, and must get the same moment.
+  Only four things on the screen leave the recording on purpose: a runner who brakes onto a base, a
+  man who has scored, the pivot man's step away from the slide, and everyone after his own
+  recording ends. `timeline-reading.c` reads the files through `bb_ffi.h`, so the check needs a C
+  compiler (`CC`, or `cc`). Both the check and the page get the ball and the players from `moment.js`.
 - `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
   Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
   rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,
