@@ -383,7 +383,11 @@ export function pickupSteps(event, t, sample, split, base) {
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
       )
       if (!b || t <= a.off) {
-        const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off) +
+        // In a quick shuffle he stays on the ball of his foot. The shoe
+        // starts to roll as soon as it is down.
+        const quick = 1 - ease(a.off - a.land, 0.2, 0.3)
+        const roll = lerp(Math.max(a.land, a.off - 0.137), a.land, quick)
+        const heel = push * ease(t, roll, a.off) +
           heelStrike(a) * (1 - ease(t, a.land, a.land + 0.089))
         if (!heel) return { ankle: a.ankle, toe: a.toe, heel: 0 }
         const ankle = a.ankle.clone().addScaledVector(forward(a.toe), studShift(heel))

@@ -1073,6 +1073,16 @@ export function gait(
       }
     }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
+    // A long side step to meet the pitch reaches hardly any farther, as long
+    // as the other foot still has room to land beside it.
+    if (print.lead && j > 0) {
+      const before = footprint(j - 1, -side)
+      const span = print.ankle.clone().sub(before.ankle)
+      const over = span.length() - 1.03 * FEET_WIDEST * stature
+      const room = steps[j + 1] == null ? over : footprint(j + 1, -side).ankle.distanceTo(print.ankle) - 0.2 * stature
+      const back = clamp(over, 0, Math.max(0, room))
+      print.ankle.addScaledVector(span.normalize(), -back * print.lead * before.lead)
+    }
     // A flat shoe can stand clear of the bag and still tip its toe into the
     // edge as the heel comes up to leave. The edge then lifts it in one step.
     // Stand it far enough off to roll.
