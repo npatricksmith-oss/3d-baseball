@@ -108,8 +108,13 @@ impl Sim<'_> {
         let cut = self.cut_seen(Some(by), fd.pos, base);
         let release = |target: Vec3, at: f64| {
             let su = self.set_up_for(by, target);
-            let t = at.max(fd.up_at + su.earliest_s).max(self.carry_touch_ready(by, target));
-            (t, self.throw_speed(by, target, su.hurry(t - fd.up_at)) * su.speed_mult(su.hurry(t - fd.up_at)))
+            let t = at
+                .max(fd.up_at + su.earliest_s)
+                .max(self.carry_touch_ready(by, target));
+            (
+                t,
+                self.release_speed(by, target, &su, su.hurry(t - fd.up_at)),
+            )
         };
         // With a cutoff man in the throw it must pass him low enough to be cut (agent-models
         // §5.5): the cuttable throw, by the throw and bounce physics.
@@ -129,7 +134,12 @@ impl Sim<'_> {
             let (t, v) = release(rp, at);
             t + self.leg_time(fd.pos, rp, v, Cut::No)
                 + throwing::relay_s(self.f[i].a.transfer_quick)
-                + self.leg_time(rp, base_pos(base), THROW_EFFORT * self.f[i].a.arm, Cut::No)
+                + self.leg_time(
+                    rp,
+                    base_pos(base),
+                    THROW_EFFORT * self.f[i].a.arm * infield_share(i, rp, base),
+                    Cut::No,
+                )
         };
         let d = direct(self.t);
         let v = via(self.t);
@@ -253,7 +263,11 @@ impl Sim<'_> {
             };
             let post_touch = carry_touch_extra_s(vel_at_bag, fd.face, to, fd.a.throws);
             let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
-            (by, release_at, self.throw_speed(by, base_pos(1), su.hurry(release_at - fd.up_at)) * su.speed_mult(su.hurry(release_at - fd.up_at)))
+            (
+                by,
+                release_at,
+                self.release_speed(by, base_pos(1), &su, su.hurry(release_at - fd.up_at)),
+            )
         } else if option.base == 2 {
             // A double-play pivot at second (a thrown feed, or a feed receiver stepping onto
             // second to start his pivot), by the same model as the world's (agent-models §5.5).
@@ -282,14 +296,16 @@ impl Sim<'_> {
             (
                 pivot,
                 self.pivot_release(pivot, fd.pos, t_bag, arriving) + delay,
-                THROW_EFFORT * pf.a.arm,
+                THROW_EFFORT * pf.a.arm * throwing::PIVOT_SHARE,
             )
         } else {
             let next = &self.f[option.receiver];
             (
                 option.receiver,
                 option.ball_at + throwing::base_throw_s(next.a.transfer_quick),
-                THROW_EFFORT * next.a.arm,
+                THROW_EFFORT
+                    * next.a.arm
+                    * infield_share(option.receiver, base_pos(option.base), 1),
             )
         };
         let receiver = self.receiver_for(next_holder, 1);
