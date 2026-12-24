@@ -42,6 +42,7 @@ import {
   placePlayer,
   playerCardData,
   recordRows,
+  seasonCompleteSummary,
   sortRows,
   standingsRows,
   timeLeft,
@@ -549,4 +550,76 @@ test('the time left follows the games still to play', () => {
   assert.equal(timeLeft(view, 2, 15, minute), 'about 1 minute left')
   assert.equal(timeLeft(view, 3, 15, minute), 'about 2 minutes left')
   for (const until of ['season', 'playoffs']) assert.equal(timeLeft(view, until, 15, minute), 'about 3 hours left')
+})
+
+test('seasonCompleteSummary announces the champion, series, and clinching game before offseason', () => {
+  const clincher = { id: 10025, day: 205, away: 5, home: 24, runs: [7, 4], playoff: true }
+  const full = seasonCompleteSummary({
+    season: 1,
+    day: 205,
+    complete: true,
+    myClub: 0,
+    games: [clincher],
+    champion: {
+      season: 1,
+      clubId: 5,
+      club: 'Cleveland Ironmen',
+      w: 96,
+      l: 66,
+      games: 2430,
+      series: {
+        name: 'Championship',
+        runnerUpId: 24,
+        runnerUp: 'Seattle Rainiers',
+        wins: 4,
+        losses: 2,
+        bestOf: 7,
+        game: clincher,
+      },
+    },
+  })
+  assert.deepEqual(full, {
+    kicker: 'Season 1 complete',
+    heading: 'Cleveland Ironmen win the Season 1 championship',
+    detail: 'Defeated Seattle Rainiers 4–2 in the Championship. Regular season: 96–66.',
+    clincher,
+    clincherTitle: 'Championship · Day 205',
+  })
+
+  // A 1-league test season uses its series name and falls back to the sole game on the final day.
+  const singleLeague = seasonCompleteSummary({
+    season: 2,
+    day: 19,
+    complete: true,
+    games: [{ id: 10009, day: 19, away: 1, home: 2, runs: [5, 2], playoff: true }],
+    champion: {
+      season: 2,
+      clubId: 1,
+      club: 'Club B',
+      w: 5,
+      l: 1,
+      series: {
+        name: 'League Championship Series',
+        runnerUpId: 2,
+        runnerUp: 'Club C',
+        wins: 4,
+        losses: 1,
+        bestOf: 7,
+        game: null,
+      },
+    },
+  })
+  assert.equal(singleLeague.heading, 'Club B win the Season 2 championship')
+  assert.equal(singleLeague.detail, 'Defeated Club C 4–1 in the League Championship Series. Regular season: 5–1.')
+  assert.equal(singleLeague.clincherTitle, 'League Championship Series · Day 19')
+  assert.equal(singleLeague.clincher.id, 10009)
+
+  // Missing champion data falls back cleanly to the generic next-season prompt.
+  assert.deepEqual(seasonCompleteSummary({ season: 1, complete: true, champion: null }), {
+    kicker: 'Season complete',
+    heading: 'On to season 2',
+    detail: null,
+    clincher: null,
+    clincherTitle: null,
+  })
 })
