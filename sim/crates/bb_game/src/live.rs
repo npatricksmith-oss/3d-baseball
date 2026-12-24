@@ -5019,7 +5019,16 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             let pace = if out > DT { dw / out } else { fd.a.speed };
             (w, pace, m::sqrt(v_turn * v_turn + 2.0 * BRAKE * (dw - r_turn).max(0.0)))
         };
-        return step_within(fd.pos, fd.vel, q, &fd.a, false, 0.0, f64::INFINITY, pace.min(cap));
+        return step_within(
+            fd.pos,
+            fd.vel,
+            q,
+            &fd.a,
+            false,
+            0.0,
+            f64::INFINITY,
+            pace.min(cap),
+        );
     }
     if fd.chase_runner {
         // Running a trapped runner down with the ball (agent-models §6.4, "The rundown"): flat
@@ -5166,7 +5175,16 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
 
 /// [`step_toward`], at most `pace` m/s now: a limit on his speed, not on how hard he starts.
 #[allow(clippy::too_many_arguments)]
-fn step_within(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool, margin: f64, arrive: f64, pace: f64) -> (Vec3, Vec3) {
+fn step_within(
+    pos: Vec3,
+    vel: Vec3,
+    target: Vec3,
+    a: &FielderAttrs,
+    early: bool,
+    margin: f64,
+    arrive: f64,
+    pace: f64,
+) -> (Vec3, Vec3) {
     let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
     let d = to.norm();
     // Within a few centimetres and nearly stopped, he is on his spot. Moving faster, he
@@ -5219,7 +5237,11 @@ fn step_within(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
         let dpar = delta.dot(vh);
         let dperp = delta - vh * dpar;
         let push = (dir * top - vel).dot(vh);
-        let par = if dpar >= 0.0 { (push / a.tau_a).min(dpar / DT) } else { -(BRAKE.min(-dpar / DT)) };
+        let par = if dpar >= 0.0 {
+            (push / a.tau_a).min(dpar / DT)
+        } else {
+            -(BRAKE.min(-dpar / DT))
+        };
         let np = dperp.norm();
         let perp = if np < 1e-12 { Vec3::ZERO } else { dperp * (a.a_lat.min(np / DT) / np) };
         vh * par + perp
@@ -7093,7 +7115,11 @@ impl<'a> Sim<'a> {
         if tier >= 1 {
             return match heard {
                 Some(h) if self.call_outranks(h, (i, tier)) => Decision::Yield,
-                Some(h) if self.f[i].role != Role::Chase && self.call_level_with(h, (i, tier)) => Decision::Yield,
+                Some(h)
+                    if self.f[i].role != Role::Chase && self.call_level_with(h, (i, tier)) =>
+                {
+                    Decision::Yield
+                }
                 _ => Decision::Go,
             };
         }

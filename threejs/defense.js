@@ -1058,7 +1058,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const load = split.stride(0, -throwingSide).lerp(split.anchor(throwingSide, 0), 0.47)
     // On a high extension, get underneath the reaching shoulder.
     load.lerp(neck, high * ease(event.stretchDistance, 0.55, 1))
-    load.z = (0.87 + 0.10 * high) * style.stature
+    // Sit for a throw in the dirt, or his head goes below his belt.
+    load.z = (0.87 + 0.10 * high - 0.39 * low) * style.stature
     pelvis.lerp(load, short)
     // Never sit out in front of the shoulders.
     pelvis.addScaledVector(front, -short * Math.max(0, pelvis.clone().sub(neck).dot(front)))
@@ -1142,10 +1143,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       phase: run.phase,
     }
   const feet = [-1, 1].map(run.foot)
-  // Where his back shoe stood as he took the throw he steps through.
-  const planted = split?.stepThrough && dt > 0 && dt < 0.2
-    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm)
-      .legs[throwingSide > 0 ? 1 : 0].print
+  // Where his shoes stood as he took the throw he steps through.
+  const planted = split?.stepThrough && dt > 0
+    ? poseFor(play, actor, event.at, contact, event, base, steps, rhythm).legs.map((leg) => leg.print)
     : null
   // A stationary pivot can have the release over the bag or a full
   // stride ahead. Set both prints once in the outgoing direction.
@@ -1375,12 +1375,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       throwMove,
     )
     withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
-    // His back shoe stays where it was at the catch until it steps
-    // off. At full stretch the shifting hips would drag it along.
-    if (planted && !glove) {
-      const pinned = 1 - ease(dt, 0.08, 0.2)
-      ankle.x += (planted.x - ankle.x) * pinned
-      ankle.y += (planted.y - ankle.y) * pinned
+    // Getting up from a dive the hips can leave the trailing foot behind,
+    // but never farther than a straight leg.
+    if (stop) withinReach(hip, ankle, 0.443 * style.stature, stop.weight, 1)
+    // His shoes stay where they were at the catch, the back one until it
+    // steps off. At full stretch the shifting hips would drag them along.
+    if (planted) {
+      const from = planted[side > 0 ? 1 : 0]
+      const pinned = glove ? 1 : 1 - ease(dt, 0.08, 0.2)
+      ankle.x += (from.x - ankle.x) * pinned
+      ankle.y += (from.y - ankle.y) * pinned
     }
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.

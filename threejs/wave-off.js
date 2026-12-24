@@ -26,8 +26,8 @@ export function waveOff(play, actor, event) {
     event.throwAt == null ? Infinity : event.throwAt - 0.6,
   )
   const down = Math.min(call.at + DOWN, next)
-  // With no time for a hand he only calls.
-  if (down - call.at < 0.55) return null
+  // With no time to get a hand all the way up and down he only calls.
+  if (down - call.at < RISE[1] + LOWER) return null
   return { from: call.at + RISE[0], up: call.at + RISE[1], lower: down - LOWER, down }
 }
 
