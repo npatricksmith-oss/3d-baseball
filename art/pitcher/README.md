@@ -101,3 +101,22 @@ client/run.sh 7 -BbBasePitcher -BbStagingLog -RenderOffscreen -ForceRes -unatten
 Unreal compares the projected bounds diameter with the screen size. A 0.025 margin on the return to finer detail prevents rapid switching. BASE chooses independently of the hidden mannequin. The component scales its bounds by 1.2. The importer extends just the stride axis (local Y) by 60 cm behind and 90 cm ahead because the bind pose is only 38 cm deep.
 
 Look for `BB_BASE05 lod=` and `screen=` in `client/Saved/Logs/BaseballClient.log` after the first few frames. `client/check-base-pitcher.sh` checks the triangle counts and forces LOD0 for both grip strips, then tests automatic LOD2 selection in a separate TV run. See [P1-3](../../docs/reviews/2026-12-14-opus-base05-pitcher-graphics-review.md#p1-3-the-mesh-cannot-go-on-all-players-as-it-is) for the GPU measurements and the reason the shared material stays two-sided.
+
+## In the browser, for comparison
+
+`browser/` puts BASE 05 on the mound of the Three.js viewer beside the game's own pitcher. The game does not use it. [The comparison of 2026-12-24](../../docs/reviews/2026-12-24-base05-browser-comparison.md) keeps the game's model. From the repository root:
+
+```bash
+pip install numpy scipy pillow meshoptimizer
+bash art/pitcher/check.sh                      # the skin and the sampled delivery
+python3 art/pitcher/browser/gltf.py            # four .glb files in out/pitcher/browser
+(cd threejs && npm ci && npm run export)
+node art/pitcher/browser/check.mjs             # the browser's pose code against the client's
+node art/pitcher/browser/serve.mjs             # the viewer, with BASE 05 pitching
+node art/pitcher/browser/compare.mjs pictures  # side-by-side pictures (needs Playwright)
+node art/pitcher/browser/compare.mjs measure   # grip, stretch and drawing times
+```
+
+In the browser's console, `base05.on = false` shows the game's own pitcher and `base05.level = 8` picks a level of detail. The change shows at the next picture.
+
+`serve.mjs` swaps two of the viewer's files for the stand-ins `rig.js` and `camera.js` while it runs. `base-rig.js` holds the pose code. A change to `BbBaseRetarget.inl` needs the same change there, and `check.mjs` fails until they agree.
