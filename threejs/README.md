@@ -1070,6 +1070,13 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 
 ## Reproduce the checks
 
+The [Viewer workflow](../.github/workflows/viewer.yml) runs `node --test` on
+each pull request to main that changes the viewer, the simulator or the saved
+plays, because a game change can break a viewer test. It splits the test files
+into four parts that run side by side. **Viewer tests** passes only when all
+four do. Other pull requests pass it in under a minute without running them.
+A new `*.test.js` file is included without a change to the workflow.
+
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
   seek tests. Other fixtures use the launcher's standard output export
   so the default reel stays in place. The tests follow the
@@ -1138,7 +1145,7 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   long anywhere else, and it checks the lean and the front-to-back split
   of the legs of every batter who reaches a sprint. `defense.test.js` finds every throw made from a set position and
   checks that the hips travel toward the target and rise onto the front
-  leg. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  leg. In `runner-games/`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–35.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
@@ -1223,8 +1230,12 @@ into a temporary directory under `node_modules`. From `threejs/`, after
 
 ```sh
 git fetch origin main:refs/remotes/origin/main
-node --test runner-clearance.test.js
+node --test runner-clearance.test.js 'runner-games/*.test.js'
 ```
+
+`runner-sweep.js` holds the check. `runner-clearance.test.js` runs it on saved
+plays, and the files in `runner-games/` run it on full games 1–35, three to a
+file, so that Node can play them side by side. A game takes about a minute.
 
 For a shallow checkout or source archive without that ref, set
 `RUNNER_BASELINE` to a copy of the `threejs/` directory from main with
