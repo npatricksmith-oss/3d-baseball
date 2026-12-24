@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #709 · Base coaches now watch the ball and clap for hits and runs, and coaches, bench players and base umpires no longer jump from one pose to another.
 - 2026-12-23 · #712 · In a home run trot, the runner's shoe now lifts smoothly off the bag.
 - 2026-12-23 · #705 · A Stats button now opens the box score during any game, and both clubs' season statistics in league games.
 - 2026-12-23 · #708 · Relay men now put their hands up and face the outfielder before he throws the ball in.
