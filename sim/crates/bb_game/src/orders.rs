@@ -959,7 +959,9 @@ mod tests {
             let mut g = Game::new(seed, false);
             g.person_manages(1);
             while !g.finished() {
-                if let Some(advice) = g.advice(1) {
+                // A call to warm up comes before the computer does anything (`crate::bullpen`).
+                let advice = g.advice(1).filter(|a| !a.contains("start to warm up"));
+                if let Some(advice) = advice {
                     heard += 1;
                     let mut other = g.clone();
                     other.computer_manages(1);

@@ -60,6 +60,21 @@ the infield in and 63% with it back
 ([2019](https://www.sportsinfosolutions.com/2019/05/03/the-effectiveness-of-infield-in-defense/)).
 The direction agrees. 34 ground balls are too few to compare the size.
 
+## Bullpen warm-ups
+
+A reliever a person brings in must have warmed up (agent-models §2.5). At 430 moments of 100 games
+from seed 100, from the fifth inning on, the same new pitcher came in ready and cold
+(`tactics_probe -- 100 100 "new pitcher"`).
+
+| First batter he faces | Pitches in the zone | Walks | Strikeouts | Hits on balls in play | Runs for each 100 batters |
+|:---|:---|:---|:---|:---|:---|
+| Ready | 51% | 11.0% | 16.8% | 23% | 11 |
+| Cold | 43% | 20.8% | 13.6% | 30% | 16 |
+
+After twelve pitches to batters he is himself. The size is [E]: no source measures relievers who
+did not warm up. The 20 pitches, six minutes, 15 minutes and 0.4 of a pitch's effort are the
+spec's [E] values.
+
 ## What is open
 
 - **The shift does not help.** The simulator's batters pull too few ground balls (32%, MLB 52%:
