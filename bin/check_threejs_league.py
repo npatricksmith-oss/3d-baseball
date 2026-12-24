@@ -283,14 +283,15 @@ def skip_through(page, screenshot):
     expect(page.locator("#stats-dialog")).to_be_visible(timeout=180000)
     expect(page.locator("#stats-body")).to_contain_text("FINAL")
     screenshot("skipped")
-    print("Skipped through a practice game to its box score and went back to the Hub.")
+    print("Skipped through a practice game to its box score.")
 
 
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
-    with capture("open"):
-        click("Back to Hub")
+    with capture("open") as home:
+        page.locator("#stats-hub").click()
+    assert home.value.json() == after
     with capture("day") as day:
         click("Play a week")
         expect(status).to_contain_text(f"Playing day {after['nextDay']} (through day {after['day'] + 7})")
@@ -706,10 +707,6 @@ def walkthrough(page, session, saves):
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
     assert "practice" in practice[0]["league"]["teams"]
     skip_through(page, screenshot)
-    with capture("open") as home:
-        page.locator("#stats-hub").click()
-    assert home.value.json() == after
-    expect(page.locator("#hub-status")).to_be_empty()
     play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")

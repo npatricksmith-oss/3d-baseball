@@ -637,14 +637,14 @@ async function start(initial = null) {
   // Ask the simulator for one more pitch. After an order that took the newest pitch back, the new
   // one replaces it. Returns false when another game is on screen by now.
   async function addPitch(game) {
-    const again = game.takenBack
+    const replaces = game.takenBack
     const next = await game.next()
     // The play is checked like any recording before it is shown.
     const check = await validateReplay({ ...data, plays: [next] })
     if (live !== game) return false
     if (!check.ok) throw new Error('This pitch cannot be shown.')
     seen = -Infinity
-    if (again) {
+    if (replaces) {
       data.plays = [...data.plays.slice(0, -1), next]
       list.options[data.plays.length - 1].textContent = playTitle(next, pitchTotal())
     } else {
@@ -677,8 +677,12 @@ async function start(initial = null) {
         if (!game.takenBack) return
       }
       const from = list.selectedIndex
+<<<<<<< HEAD
       const again = game.takenBack
       const takenBack = again && data.plays.at(-1)
+=======
+      const replaces = game.takenBack
+>>>>>>> origin/main
       let halfStarts, watched
       do {
         if (!await addPitch(game)) return
@@ -713,7 +717,11 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
+<<<<<<< HEAD
       if (!again || relieved) elapsed = t = play.duration
+=======
+      if (!replaces) elapsed = t = play.duration
+>>>>>>> origin/main
       last = performance.now()
       schedule()
     })
