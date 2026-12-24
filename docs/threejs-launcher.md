@@ -334,23 +334,45 @@ count, is not saved, and never changes the league.
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
   put the batter on first without a pitch. You cannot do this with the bases full.
+- **Warm up your relievers.** A pitcher in the bullpen needs about 18 pitches of the game to get
+  ready, fewer when an inning ends in that time. Press **Pitchers**, then **Warm up** beside his
+  name. You can do this while your club bats too. Two can throw at a time. A ready man stays ready
+  for about two half-innings, and then he is cold again. A second warm-up tires him.
+- **You can bring in a man who is not ready.** He is wild until he has thrown enough: he walks his
+  first batter about twice as often. The menu shows **Not loose yet** beside him until then.
+- **Mound visit** gives your bullpen half a minute more. It does not help the pitcher. You have four
+  in a game, one for each pitcher in an inning.
 - **Fielders:** press **Fielders**, then **Change** beside a position. **Bring in** sends a bench
   player there, and the man who leaves cannot return. **Swap** lets two of your fielders change
   places. The list says how much ground each man covers and where he usually plays.
-- **At bat:** press **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
+- **At bat:** press **Bench**, then **Bat** beside a bench player to send him up, or **Run 1st**, **Run 2nd** or
   **Run 3rd** to send him in as a runner. A player who leaves cannot return.
-- **Steal sign:** **Steal** sends your runners on first and second with the next pitch. **Hold**
-  stops them until you change it. **Runners decide** is the usual state. You cannot give the steal
-  sign with a runner on third.
+- **Steal:** **Steal** sends your runners on first and second with the next pitch. **Hold**
+  stops them until you change it. With **Hit and run** they go, and the batter swings at the next
+  pitch whatever it is. With **Normal** they decide. You cannot send them with a runner on third.
+- **Tactics at bat:** tell the batter to **Take** the next pitch, to **Be patient**, or to
+  **Protect** (swing at close pitches too) until his at-bat ends. **On a hit** says how boldly your
+  runners try for an extra base, until you change it.
+- **Tactics in the field:** press **Tactics**.
+  - **Pitching:** **Throw strikes** or **Pitch around** the batter, until his at-bat ends.
+  - **Throw:** with a runner on, your pitcher throws to that base first. He has two such throws in
+    an at-bat, so a button is off when he has none left.
+  - **Infield:** **In** cuts off a run at home, but more ground balls get through. **Corners** moves
+    only the first and third basemen in. **Lines** guards against a double. **Shift** puts three men
+    on the side where the batter pulls the ball. Batters in this game pull few ground balls so far,
+    so the shift often does not help.
+  - **Outfield:** **Shallow** or **Deep**. Positions go back to normal when the half-inning ends.
 - **Automatic stops:** the game also stops by itself, before the next batter, when a half-inning
-  starts, when your pitcher is tired and may leave, and when a runner is on base from the seventh
+  starts, when your starter may be done soon and nobody is warm, when your pitcher is tired and may leave, and when a runner is on base from the seventh
   inning on with the clubs two runs apart or closer. Clear **Stop at important moments** to turn
   this off.
-- **Bench coach:** he says what the computer would do now, if it would make a change. You can turn
+- **Bench coach:** he says what the computer would do now, if it would make a change, and when a
+  reliever should start to warm up. You can turn
   him off.
 - **Computer manages:** press **This inning** or **To the end** to let the computer manage your
   club. The game does not stop during that time. Open the menu and press **Take over** to manage
   again. After **This inning**, the game always stops and gives the club back to you.
+  Your tactics are then back at **Normal**, and a reliever is ready if you will need one soon.
 - **What to show** (the first list under the picture): **Every pitch**, or **Balls in play and big
   moments**. See [below](#watch-less-or-skip-ahead). You still manage your club: the automatic stops
   come as usual, also after a pitch that is not shown.

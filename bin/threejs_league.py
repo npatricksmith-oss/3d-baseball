@@ -280,10 +280,14 @@ def execute(root, env, args, jobs):
 
 # What each order to a practice game carries, besides the pitch it was made for.
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
-          "walk": ("batter",), "sign": ("sign",), "fielder": ("player", "position"),
+          "walk": ("batter",), "sign": ("sign",), "tactic": ("about", "tell"), "throw": ("base",), "warm": ("player",),
+          "sit": ("player",), "visit": (), "fielder": ("player", "position"),
           "switch": ("player", "position"), "auto": ("until",), "look": (), "end": ()}
 # The orders that carry a word in place of a number.
-WORDS = {"sign": ("free", "steal", "hold"), "until": ("off", "inning", "end")}
+WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning", "end"),
+         "about": ("pitching", "batting", "infield", "outfield", "running"),
+         "tell": ("normal", "attack", "around", "take", "patient", "protect", "in", "corners", "lines", "shift",
+                  "shallow", "deep", "careful", "bold")}
 
 
 def order(data, jobs):
