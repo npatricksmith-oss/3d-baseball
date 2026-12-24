@@ -860,8 +860,16 @@ Both benches turn their heads to follow the live ball and react smoothly once a
 play's outcome unfolds (without spoiling it early): leaning forward during balls
 in play, sitting up or standing to cheer and clap on hits, home runs, runs
 scored, strikeouts and big defensive outs, and slumping when a play goes against
-them. Both the first-base and third-base coaches stand in their boxes on the
-batting side.
+them. Each man reacts a little sooner or later than the next.
+
+Both base coaches stand in their boxes on the batting side, square to the mound.
+They put their hands on their knees for the pitch, then watch the ball. They clap
+when their club gets a hit or a run and a runner has reached their base, and on a
+walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
+base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
+does not spin them around. That time, the bench's reaction spread and the
+length of the clapping are estimates.
 
 Between half-innings (`side-change.js`), players and both base coaches walk or
 jog off and onto the field on the replay clock (inspectable with the **Change
@@ -975,6 +983,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
+  the bench never jump between poses, that the coaches watch the ball, and that
+  they clap only after a good play has reached their base.
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.
