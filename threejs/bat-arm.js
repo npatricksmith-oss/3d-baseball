@@ -190,6 +190,9 @@ const accel = [0.139, 0.122, 0.131, 0.106, 0.138, 0.164]
 const margin = [0, 0.065, 0.062, 0.054, 0.046, 0.069]
 const w = (v) => 1 / (v * v)
 
+// How far below that line his top elbow hangs at the end of a swing, in metres.
+const HANG = 0.05
+
 function plan(keys, i, stature) {
   const side = i ? 1 : -1
   const rows = keys.map(([t, s]) => {
@@ -223,6 +226,7 @@ function plan(keys, i, stature) {
       x: cue.slice(),
       keep,
       guide,
+      hang: i ? 0 : ease(dt, 0.1, 0.2),
       neck: s.neck,
       out: across(s.chest).multiplyScalar(side),
       ribs: s.neck.clone().lerp(s.pelvis, 0.39),
@@ -287,6 +291,15 @@ function plan(keys, i, stature) {
           if (vel.length() > 0.5)
             fit.change(at, d[key], last.d[key], vel.clone().setLength(vel.length() - 0.5), w(0.086))
         }
+      }
+      // As the bat comes round, his top arm lies across his chest with the elbow
+      // hanging below the line from the shoulder to the hand. With the elbow
+      // up over that line the shoulder would be rolled in by half a turn.
+      if (row.hang) {
+        const line = p.wrist.clone().sub(p.cap).normalize()
+        const down = new V(0, 0, -1).addScaledVector(line, line.z).normalize()
+        const drop = p.elbow.clone().sub(p.cap).dot(down)
+        if (drop < HANG) fit.plane(at, d.joint, down, HANG - drop, row.hang * w(0.03))
       }
       fit.point(at, d.joint, arm.elbow.clone().sub(p.elbow), w(0.197) + row.guide)
     }

@@ -744,6 +744,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     brace,
   )
   const ball = t <= 0 ? new V(...play.ball[0][1]) : ballAt(play.ball, t)
+  // The man who keeps it can slow down past the end of the recording
+  // (ease-down.js). The ball goes with him. Left where the recording stopped,
+  // it would draw both his arms out behind him.
+  const lastBall = play.ball.at(-1)[0]
+  if (event && !event.reachOnly && event.throwAt == null && t > Math.max(lastBall, event.at))
+    ball.add(root).sub(poseAt(actor.track, Math.max(lastBall, event.at)).position)
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
