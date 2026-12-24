@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-23, [infielders start as fast as measured fielders do](calibration/2026-12-23-ground-ball-hits.md) (PR #680).** Runs per team-game 3.23 → 3.72 [3.26 → 3.69], K 19.2% [19.4%], BB 11.9% [12.1%], HR/PA 2.40% [2.28%], reached on BIP 29.2% [28.8%], GB hit .245 [.246] (MLB .242). With the new leads (#695) in both versions: runs 3.33 → 3.81 [3.25 → 3.76], GB hit .209 → .248 [.199 → .248]. No rules warnings. See §3.
 
+**2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -352,6 +354,27 @@ Infielders, the pitcher and the catcher get up to speed with the same time const
 | Pitches/game | 275 → 285 | 276 → 286 |
 
 The missing ground-ball hits were balls through the infield: .123 → .160 of grounders, MLB .169 (300 games, `gb_hit_probe`). On the major-league mix of balls the hit rate goes .173 → .224, MLB .242. With #695 in both versions (`56f72060`): runs 3.33 → 3.81 [3.25 → 3.76], K 19.4% [19.3%], BB 11.8% [12.1%], HR/PA 2.46% [2.34%], GB hit .209 → .248 [.199 → .248], LD .635 [.615], FB .078 [.072], PU .001 [.003], GB with 2+ outs .050 [.057]. Runners doubled off on liners (1,620 games) 22% → 18%, MLB 17%. Open: too many of our grounders go up the middle; infield hits .091 against .074; infielders still reach 1.5–3 m too far on the hardest balls; double plays about 1 point low.
+
+### 2026-12-24 (two-out forces at second; runners' read of a pickup, #123, PR #714)
+
+With two out an infielder takes the force at second when it is clearly the easier out, and runners expect an outfielder's pickup and throw to take 1.0 s ([note](calibration/2026-12-24-two-out-force.md)). Main `5e0fbdda` against this change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.23 → 3.25 | 3.26 → 3.24 |
+| K% | 19.4 → 19.4 | 19.3 → 19.3 |
+| BB% | 11.5 → 11.5 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.33 | 2.41 → 2.36 |
+| Reached on BIP % | 26.2 → 26.2 | 25.6 → 25.6 |
+| GB hit rate | .210 → .211 | .200 → .200 |
+| LD hit rate | .611 → .608 | .600 → .599 |
+| FB hit rate | .064 → .064 | .068 → .067 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| GB with 2+ outs | .065 → .066 | .069 → .068 |
+| PA/team-game | 37.3 → 37.6 | 37.5 → 37.6 |
+| Pitches/game | 275 → 277 | 276 → 276 |
+
+No change in scoring. With the new leads (#695) in both versions, runs are 3.33 → 3.36 [3.25 → 3.19], K 19.6 → 19.4% [19.2 → 19.3%] and BB 11.6 → 11.6% [12.0 → 12.0%], no rules warnings.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 
