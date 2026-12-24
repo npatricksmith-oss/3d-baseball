@@ -1,3 +1,4 @@
+import { rareFielding } from './replay-fixtures.js'
 import { exportReplay, savedPlays, wholeGame } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,7 +23,7 @@ function recordedPlays() {
   samples = reels.flatMap(({ plays, park }) =>
     plays.filter((p) => !p.pitch || p.pitch.call === 'InPlay').map((p) => analyze(p, park)),
   )
-  for (const p of savedPlays.feeds) samples.push(analyze(p, inning.park))
+  for (const p of [...savedPlays.feeds, ...rareFielding.divingCatches]) samples.push(analyze(p, inning.park))
   return samples
 }
 
