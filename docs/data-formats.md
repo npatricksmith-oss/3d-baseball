@@ -462,6 +462,8 @@ A runner's dive back to a bag (emitted since 2026-11-23, owner's Q39 (a); agent-
 - `BaseTouch`: his hand touches the bag; `p` is the bag's point on his path. Only if it gets there: a runner put out in the air (a tag on his laid-out body, or an appeal), or still gliding when the play ends, has no `BaseTouch` (review P2-2, 2026-11-23). `BaseTouch` is emitted for nothing else.
 - `DiveUp`: he is up, `DIVE_BACK_UP_S` (1.0 s) after his glide ended; `p` is where his hand was at that end (the bag's point if he touched).
 
+A runner's dive back to his base on a ball in play is in the Three.js replay JSON as an entry of the play's `divesBack` list, which is left out when nobody dived (issue #204): `runner`, `base`, `leave` (he leaves his feet), `end` (his body stops), `up`, `touch` (his hand on the bag; `null` if he was put out first), and `from` and `to` (the path of his reaching hand). A dive back on a pickoff stays in the play's `dive`.
+
 A runner's slide into second or third on a ball in play (emitted since 2026-12-21, issue #119; agent-models §6.2, "Coming into a base") has a `SlideStart` marker: the runner as `agent`, the bag as `base` (2 or 3), `t` when he leaves his feet and `p` where his body is then. Until then `SlideStart` marked only a steal's slide. The full record (touch, end and when he is up) is `PlayViz::runner_slides`. The Three.js replay JSON gives each as an entry of the play's `slides` list: `runner`, `base`, `start`, `at` (the touch; `null` if he was put out or the play ended first), `end` (his body stopped) and `up`.
 
 A play that ends while he is down lasts until he is up, and his track holds there. The FFI reports the dive in `BbFrame.dives` like a fielder's, with `base` set (0 for a fielder) and:

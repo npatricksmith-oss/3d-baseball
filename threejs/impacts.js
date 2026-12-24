@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
 import { flyCallAt } from './events.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
-import { stealSlide } from './field-slide.js'
+import { divesBack, stealSlide } from './field-slide.js'
 import { moundHeight } from './mound.js'
 import { pitchLocation } from './pitch-marker.js'
 import { STRIKE_ZONE } from './strike-zone.js'
@@ -72,7 +72,7 @@ export function impacts(play, info, park, nextPlay) {
   const slides = [...(play.slides ?? []), play.pivotSlide, ...(play.actors ?? []).map(a => stealSlide(play, a))]
   for (const slide of slides)
     if (slide) add('slide', slide.start ?? slide.end - .42, slide.speed ?? 8)
-  if (play.dive) add('slide', play.dive.touch - .25, 7)
+  for (const dive of divesBack(play)) add('slide', (dive.touch ?? dive.end) - .25, 7)
 
   // Recorded arrays are authoritative independently, including an empty array.
   for (const e of play.groundContacts ?? []) {

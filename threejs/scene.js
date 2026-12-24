@@ -26,7 +26,7 @@ import { playerPose } from './defense.js'
 import { dirtBallAt } from './catcher.js'
 import { batDrop, batPose, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
-import { swingPose, swingBat } from './swing.js'
+import { carriedBat, swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
 import { offTheWall } from './wall-room.js'
@@ -261,7 +261,7 @@ function createScene(renderer, canvas, data, athlete) {
     const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
       ? play.returnThrow && playTime > batting.finish ? hitterReset(batting, playTime) : Math.min(playTime, batting.finish)
       : playTime
-    const drop = !changing && batting && batDrop(play, hitter, batting)
+    const drop = !changing && batting && batDrop(play, hitter, batting, data.park.base)
     const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = !changing && batting && hbpInfo(play, hitter, batting)
     const mirror = Math.sign(hitter.track[0][1][0]) || 1
@@ -269,7 +269,9 @@ function createScene(renderer, canvas, data, athlete) {
       ? null
       : drop && playTime > drop.at
         ? batPose(drop, playTime)
-        : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
+        : drop?.kind === 'swing' && playTime > batting.finish
+          ? carriedBat(play, hitter, playTime, batting, data.park.base)
+          : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     bat.visible = !!drawnBat
     if (drawnBat) {
       bat.position.copy(drawnBat.position)
