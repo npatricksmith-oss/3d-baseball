@@ -292,6 +292,41 @@ fn draft_class(people: &BTreeMap<PlayerId, Person>, next_player_id: &mut PlayerI
     class
 }
 
+/// Each club's own draft board, best first: its scouts' reading of each prospect in `lens`
+/// (§7.3 item 3, §8), for a league of `teams` clubs. A role's level in the class is public:
+/// the worth of the last player of that role who would be taken if the picks followed the
+/// club shape.
+fn draft_boards(
+    lens: &Lens,
+    clubs: &[TeamId],
+    cfg: &OffConfig,
+    generator: &GenConfig,
+    model: &ValueModel,
+    teams: usize,
+) -> Vec<Vec<PlayerId>> {
+    let seen = |t: TeamId, id: PlayerId| {
+        worth_of(&lens.view(t, id), lens.season(), cfg, generator, model)
+    };
+    let quota = role_quota(cfg.draft_rounds * teams as u32);
+    let mut level = [0.0; ROLE_COUNT];
+    for r in 0..ROLE_COUNT {
+        let role = lens.players().filter(|p| p.role.index() == r);
+        let mut v: Vec<f64> = role.map(|p| seen(PUBLIC, p.id)).collect();
+        v.sort_by(|a, b| b.total_cmp(a));
+        let last = v.get((quota[r] as usize).saturating_sub(1)).or(v.last());
+        level[r] = last.copied().unwrap_or(0.0);
+    }
+    let board = |t: &TeamId| {
+        let mut board: Vec<(PlayerId, f64)> = lens
+            .players()
+            .map(|p| (p.id, seen(*t, p.id) - level[p.role.index()]))
+            .collect();
+        board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        board.into_iter().map(|x| x.0).collect()
+    };
+    clubs.iter().map(board).collect()
+}
+
 /// The league's players move from `season` (just played) to the next: O1, O2, O4 and O6
 /// (module header). `share` is each player's playing-time share of `season`; `draft_order`
 /// is the order of every draft round. The same inputs give the same league.
@@ -422,30 +457,20 @@ pub fn turn_over(
 
     // O4: the draft. The class is made for the season about to be played.
     let mut class = draft_class(people, next_player_id, seeds, next, generator, cfg.class_per_club * teams as u32);
-    // Each club has its own board: its scouts' reading of each prospect (§7.3 item 3, §8).
-    // A role's level in the class is public: the worth of the last player of that role who
-    // would be taken if the picks followed the club shape.
     let picks: Vec<(TeamId, PlayerId)> = {
         let class_lens = Lens::new(&class, &[], BTreeMap::new(), seeds.stream(), front.fog, next);
-        let seen = |t: TeamId, id: PlayerId| worth_of(&class_lens.view(t, id), next, cfg, generator, model);
-        let quota = role_quota(cfg.draft_rounds * teams as u32);
-        let mut class_level = [0.0; ROLE_COUNT];
-        for r in 0..ROLE_COUNT {
-            let mut v: Vec<f64> = class.values().filter(|p| p.player.role.index() == r).map(|p| seen(PUBLIC, p.player.id)).collect();
-            v.sort_by(|a, b| b.total_cmp(a));
-            class_level[r] = v.get((quota[r] as usize).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
+        let everyone: Vec<TeamId> = (0..teams as TeamId).collect();
+        let mut boards = draft_boards(&class_lens, &everyone, cfg, generator, model, teams);
+        for (t, board) in boards.iter_mut().enumerate() {
+            // Stable sort keeps the scout order for every unranked prospect.
+            let office = front.offices.get(&(t as TeamId));
+            if let Some(office) = office.filter(|o| !o.auto_draft) {
+                board.sort_by_key(|id| {
+                    let place = office.priority.iter().position(|x| x == id);
+                    place.unwrap_or(usize::MAX)
+                });
+            }
         }
-        let boards: Vec<Vec<PlayerId>> = (0..teams as TeamId)
-            .map(|t| {
-                let mut board: Vec<(PlayerId, f64)> = class.values().map(|p| (p.player.id, seen(t, p.player.id) - class_level[p.player.role.index()])).collect();
-                board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                // Stable sort keeps the scout order for every unranked prospect.
-                if let Some(office) = front.offices.get(&t).filter(|o| !o.auto_draft) {
-                    board.sort_by_key(|(id, _)| office.priority.iter().position(|x| x == id).unwrap_or(usize::MAX));
-                }
-                board.into_iter().map(|x| x.0).collect()
-            })
-            .collect();
         let mut taken: BTreeSet<PlayerId> = BTreeSet::new();
         let mut picks = Vec::new();
         'draft: for _ in 0..cfg.draft_rounds {
@@ -701,6 +726,20 @@ impl League {
     pub fn prospects(&self) -> BTreeMap<PlayerId, Person> {
         let mut first = self.next_player_id;
         draft_class(&self.people, &mut first, &self.seeds, self.season + 1, &GenConfig::default(), OffConfig::default().class_per_club * self.teams.len() as u32)
+    }
+
+    /// The next draft class ([`League::prospects`]) as the clubs' scouts see it.
+    pub fn class_lens<'a>(&self, class: &'a BTreeMap<PlayerId, Person>) -> Lens<'a> {
+        let (seed, next) = (self.seeds.stream(), self.season + 1);
+        Lens::new(class, &[], BTreeMap::new(), seed, self.fog, next)
+    }
+
+    /// The order in which a club's scouts would draft the class, before its own priorities.
+    /// It is the order O4 uses: a prospect has no results for the winter's model to read.
+    pub fn draft_board(&self, class: &Lens, club: TeamId) -> Vec<PlayerId> {
+        let (cfg, generator) = (OffConfig::default(), GenConfig::default());
+        let (model, teams) = (ValueModel::first(), self.teams.len());
+        draft_boards(class, &[club], &cfg, &generator, &model, teams).remove(0)
     }
 
     /// The season and the playoffs are over.
@@ -1199,7 +1238,19 @@ mod tests {
         assert_eq!(sorted, vec![0, 1, 2, 3]);
         assert_eq!(*order.last().unwrap(), champion);
         let before = l.next_player_id;
+        // The board a club is shown is the one its scouts draft from.
+        let class = l.prospects();
+        let boards = [0, 1, 2, 3].map(|t| l.draft_board(&l.class_lens(&class), t));
+        let mut gone = BTreeSet::new();
+        let expected: Vec<_> = (0..OffConfig::default().draft_rounds)
+            .flat_map(|_| order.clone())
+            .map(|t| {
+                let mut board = boards[t as usize].iter();
+                (t, *board.find(|id| gone.insert(**id)).unwrap())
+            })
+            .collect();
         let rep = l.offseason(&OffConfig::default()).unwrap();
+        assert_eq!(rep.drafted, expected);
         assert_eq!((l.season, l.day, l.games.len(), l.history.len()), (2, 0, 0, 1));
         // The winter's report: every player who stayed, with the work it counted.
         let drafted: BTreeSet<PlayerId> = rep
