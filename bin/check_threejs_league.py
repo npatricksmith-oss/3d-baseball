@@ -254,11 +254,44 @@ def front_office(page, capture, click, screenshot, before):
     return after
 
 
+def skip_through(page, screenshot):
+    """Skip through a practice game while the computer manages, and watch only the big moments of a part."""
+    menu, skip, plays = page.locator("#manager-panel"), page.locator("#skip"), page.locator("#plays option")
+
+    def skip_to(name):
+        count = plays.count()
+        skip.select_option(label=name)
+        expect(page.locator("#manager-open")).to_have_text("Stop here")
+        return count
+
+    before = skip_to("Inning 2")
+    expect(menu).to_be_visible(timeout=60000)
+    expect(menu).to_contain_text("Inning 2: your club is")
+    expect(menu).to_contain_text("Computer manages")  # The club is his again.
+    assert plays.count() > before
+    expect(skip.locator("option").nth(1)).to_have_text("Bottom 2")
+    before = skip_to("Inning 9")
+    page.locator("#manager-open").click()  # Stop here.
+    expect(menu).to_be_visible(timeout=60000)
+    assert plays.count() >= before
+    page.locator("#show").select_option("big")
+    page.locator("#speed").select_option("10")
+    menu.get_by_role("button", name="Play ball", exact=True).click()
+    page.wait_for_function("n => document.querySelector('#plays').selectedIndex > n + 1", arg=plays.count(), timeout=120000)
+    skip_to("End of the game")
+    screenshot("skipping")
+    expect(page.locator("#stats-dialog")).to_be_visible(timeout=180000)
+    expect(page.locator("#stats-body")).to_contain_text("FINAL")
+    screenshot("skipped")
+    print("Skipped through a practice game to its box score.")
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
-    with capture("open"):
-        click("Back to Hub")
+    with capture("open") as home:
+        page.locator("#stats-hub").click()
+    assert home.value.json() == after
     with capture("day") as day:
         click("Play a week")
         expect(status).to_contain_text(f"Playing day {after['nextDay']} (through day {after['day'] + 7})")
@@ -673,6 +706,7 @@ def walkthrough(page, session, saves):
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
     assert "practice" in practice[0]["league"]["teams"]
+    skip_through(page, screenshot)
     play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")

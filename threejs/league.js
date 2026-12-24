@@ -711,6 +711,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const launch = el('league')
   let view, club, teams, saves, histories = [], pending = false
   let watching = false
+  let practiced = null // The practice game on screen.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
   let openPlayer = null
@@ -762,7 +763,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   launch.onclick = () => {
     pause()
-    if (watching === 'practice' && !confirm('Leave the practice game? It is not saved.')) return
+    if (watching === 'practice' && !practiced.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       watching = false
       backToExhibition()
@@ -957,9 +958,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, before, state))
+      const game = liveGame(request, token, before, state)
+      const started = await watch(recording, codes, uniformsFor(recording.kits), names, game)
       if (!started) return
       watching = 'practice'
+      practiced = game
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {

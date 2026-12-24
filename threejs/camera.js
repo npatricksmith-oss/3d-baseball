@@ -1,8 +1,10 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { crest, glide, planPath, planSteps } from './camera-path.js'
+import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
 import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
 import { clamp, ease, lerp } from './motion.js'
+import { overheadFrame } from './overhead.js'
 import { plateTimes, runnerWatch, watchRows } from './runner-watch.js'
 import { standOutline } from './stands.js'
 import { coachBox } from './third-coach.js'
@@ -24,6 +26,7 @@ const LEGACY_VIEWS = {
   'stands-home': 'stands-home',
   'stands-rf': 'stands-rf',
   'birds-eye': 'birds-eye',
+  overhead: 'overhead',
   field: 'birds-eye',
   duel: 'broadcast',
   side: 'broadcast',
@@ -34,7 +37,7 @@ const LEGACY_VIEWS = {
 }
 
 export function resolveView(name) {
-  return FIELDER_VIEW.test(name) ? name : LEGACY_VIEWS[name] ?? null
+  return FIELDER_VIEW.test(name) || CLOSE_VIEW.test(name) ? name : LEGACY_VIEWS[name] ?? null
 }
 
 // A man who has scored leaves the shot at the plate: follow him only as far
@@ -491,7 +494,7 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
     const shot = fielderShot(resolved, play, t, events, sideChange, cutAt)
     if (shot) return shot
   }
-  if (resolved === 'birds-eye') return { mode: 'birds-eye', index: 0 }
+  if (resolved === 'birds-eye' || resolved === 'overhead') return { mode: resolved, index: 0 }
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
@@ -1073,6 +1076,7 @@ function planAction(play, events, aspect, base, metrics) {
 export function framing(play, t, shot, aspect, events, { base = 27.432, park, orbit } = {}) {
   const { mode, index } = shot
   if (mode === 'fielder') return fielderFrame(shot, aspect, park, orbit)
+  if (mode === 'close') return closeFrame(shot.angle, t, aspect)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const side = Math.sign(hitter.track[0][1][0]) || 1
   const fit = Math.max(1, boxAspect / aspect)
@@ -1254,7 +1258,11 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     return { position, target, fov }
   }
 
-  // --- 4. Birds-eye view: static zoomed-out whole-field overview ---
+  // --- 4A. Straight down on the field, to check routes ---
+  if (mode === 'overhead')
+    return overheadFrame(play, t, events, analyzePlay(play, events).contact, aspect, { base, park })
+
+  // --- 4B. Birds-eye view: static zoomed-out whole-field overview ---
   // Lower POV and slightly raised tilt vs the old high overhead so the entire field
   // (catcher through outfield wall + partial centerfield bleachers) fills the frame cleanly.
   const extentScale = Math.max(metrics.cf / 121.92, metrics.maxWidth / 71.1)
