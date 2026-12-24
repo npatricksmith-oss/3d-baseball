@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #756 · Players in league, practice and exhibition games are drawn at their own height and weight, and the plate umpire is now a man of usual size.
 - 2026-12-24 · #762 · Saved plays no longer hide the small picture of the runner on first behind their note, and the Fielder camera no longer goes behind a wall.
 - 2026-12-24 · #757 · The League menu now shows your scouts' ratings of every player and draft prospect, and you can set your draft board, the scouting difficulty and your assistant's jobs.
 - 2026-12-24 · #680 · Infielders get up to speed at a real fielder's rate, so more hard ground balls go through for hits.
