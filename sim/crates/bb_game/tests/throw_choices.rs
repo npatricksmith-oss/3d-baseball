@@ -63,17 +63,13 @@ fn old_of_spots() -> [Vec3; 3] {
 const OLD_IF_REACTION_S: f64 = 0.25;
 
 /// The time constant of the infielders', pitcher's and catcher's start before 2026-12-23 (now
-/// `bb_game::play::FIELDER_TAU_S`, 1.0 s; docs/calibration/2026-12-23-ground-ball-hits.md). With
-/// the slower start two more plays lose what they were frozen for: a second baseman takes the
-/// ball too late for the feed and the turn (seed 3 play 140), and one takes a grounder at 2.02 s,
-/// not 1.65 s (seed 136 play 13). They replay with the old value alone ([`old_if_tau`]). The
+/// `bb_game::play::FIELDER_TAU_S`, 1.0 s; docs/calibration/2026-12-23-ground-ball-hits.md). The
 /// plays of [`old_if_start`] are from the same old games, so they get both.
 const OLD_IF_TAU_S: f64 = 0.7;
 
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-    static OLD_IF_TAU: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
 /// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`],
@@ -86,18 +82,6 @@ fn old_if_start() -> OldIfStart {
 impl Drop for OldIfStart {
     fn drop(&mut self) {
         OLD_IF_START.with(|c| c.set(false));
-    }
-}
-
-/// Replays in this scope give the infield, pitcher and catcher the old [`OLD_IF_TAU_S`] alone.
-struct OldIfTau;
-fn old_if_tau() -> OldIfTau {
-    OLD_IF_TAU.with(|c| c.set(true));
-    OldIfTau
-}
-impl Drop for OldIfTau {
-    fn drop(&mut self) {
-        OLD_IF_TAU.with(|c| c.set(false));
     }
 }
 
@@ -151,7 +135,7 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
             a.reaction = OLD_IF_REACTION_S;
         }
     }
-    if OLD_IF_TAU.with(|c| c.get()) || OLD_IF_START.with(|c| c.get()) {
+    if OLD_IF_START.with(|c| c.get()) {
         for a in &mut fattrs[..6] {
             a.tau_a = OLD_IF_TAU_S;
         }
@@ -251,23 +235,45 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
     assert!(home > 0, "no feed home");
 }
 
+/// §5.6: tied sixth, runners first and third, one out, a grounder to the second baseman. Two
+/// likely outs, second then first, end the inning before the runner from third counts, so he
+/// starts the double play instead of going for a lone tag at home. One contact, struck at
+/// several angles and speeds in several games: on every ball that he gives a better than even
+/// chance of the second out, he throws to second.
 #[test]
-fn seed_3_play_140_keeps_the_force_double_play_against_a_single_home_tag() {
-    let _old_if = old_if_tau();
-    // §5.6: tied sixth, runners first and third, one out: two likely outs (second
-    // then first) beat a single home attempt; the throw is weighed with its likely
-    // second out. (Since a tag takes 0.25 s and runners start with τ 0.68 s, §6.4,
-    // home is no longer the single-out favourite either, so that counterfactual is gone.)
-    // (Replaces frozen 9fdeec1 fixture `70-157`, whose 102 mph +11.0° LHB grounder
-    // now shoots cleanly between Savant LHB DP SS -5.7° and 2B +19.0° into CF.)
-    // (Struck 25° down, was 40°, since the measured ground bounce: the steep chopper's first
-    // hop now costs it enough pace that the second baseman fields it at 2.20 s and the
-    // double play is a 0.33 chance; physics-spec §9.2, 2026-12-02.)
-    let (out, choices, _) = replay(&steered(include_str!("fixtures/a4/3-140.json"), -25.0));
-    assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
-    assert_eq!(out.calls.iter().map(|c| c.base).collect::<Vec<_>>(), vec![2, 1]);
-    let chosen = &choices[0].options[choices[0].selected_option.unwrap()];
-    assert!(chosen.second_out_p.is_some_and(|p| p > 0.5), "{chosen:#?}");
+fn a_likely_double_play_beats_a_lone_tag_at_home() {
+    let (mut seen, mut turned_two) = (0, 0);
+    for seed in 1..=4 {
+        for down in [15.0, 20.0, 25.0, 30.0] {
+            let text = steered(include_str!("fixtures/a4/3-140.json"), -down);
+            let text = in_game(&text, seed);
+            for i in 0..=6 {
+                let k = 0.7 + 0.1 * i as f64;
+                let (out, choices, _) = replay(&harder(&text, k));
+                let Some(c) = choices.first() else {
+                    continue;
+                };
+                let likely = c.options.iter().any(|o| {
+                    o.base == 2 && o.kind == "throw" && o.second_out_p.is_some_and(|p| p > 0.5)
+                });
+                if !likely {
+                    continue;
+                }
+                seen += 1;
+                assert_eq!(
+                    (c.action, c.base),
+                    ("throw", 2),
+                    "game {seed}, {down} degrees down at {k:.1} of the speed: {c:#?}"
+                );
+                turned_two += usize::from(out.calls.iter().map(|c| c.base).eq([2, 1]));
+            }
+        }
+    }
+    assert!(seen >= 10, "only {seen} balls gave him a likely double play");
+    assert!(
+        2 * turned_two > seen,
+        "likely double plays: {turned_two} of {seen} turned"
+    );
 }
 
 #[test]
@@ -435,15 +441,48 @@ fn seed_1048_play_193_the_pitcher_takes_the_comebacker_in_front_of_him() {
     assert!(who == 1 && t < 1.0, "fielder {who} first took it {t:.2} s after contact");
 }
 
+/// Agent-models §5.2, the approach (Opus approach review P2-3): on `af5825d` a second baseman,
+/// paced to meet a grounder exactly at a later hop, let it pass 1.1 m from him and picked it up
+/// 4.1 s after contact. One grounder with nobody on, struck at several speeds and turned over the
+/// ground to his left, in several games: every one that passes within 5 m of where he stands
+/// meets a glove on its way through, his or the pitcher's in front of him.
 #[test]
-fn seed_136_play_13_the_second_baseman_does_not_let_the_grounder_by() {
-    let _old_if = old_if_tau();
-    // Agent-models §5.2, the approach (Opus approach review P2-3): a grounder to the second
-    // baseman, nobody on, one out. On `af5825d`, paced to meet it exactly at a later hop, he let
-    // it pass 1.1 m from him and picked it up 4.1 s after contact. With the plan timed as the
-    // movement runs it, he fields it 1.65 s after contact.
-    let (t, who, _) = first_taken(include_str!("fixtures/a4/136-13.json"));
-    assert!(who == 4 && t < 2.0, "fielder {who} first took it {t:.2} s after contact");
+fn no_grounder_near_the_second_baseman_gets_by_him() {
+    let (mut near, mut his) = (0, 0);
+    for seed in 1..=4 {
+        for i in 0..=6 {
+            let k = 0.7 + 0.2 * i as f64;
+            let struck = harder(include_str!("fixtures/a4/136-13.json"), k);
+            let struck = in_game(&struck, seed);
+            for turn in [-10.0, -8.0, -6.0, -4.0, -2.0] {
+                let text = turned(&struck, turn, None);
+                let v: Value = serde_json::from_str(&text).unwrap();
+                let (from, way) = (vec3(&v["ball_r"]), vec3(&v["ball_v"]));
+                let (out, ticks) = replay_jobs(&text);
+                let to_him = ticks[0].pos[3] - from;
+                let aside = (to_him.x * way.y - to_him.y * way.x) / way.x.hypot(way.y);
+                if aside.abs() > 5.0 {
+                    continue;
+                }
+                near += 1;
+                let met = out.facts.iter().find_map(|f| match f {
+                    Input::GloveSecured { t, .. } => Some(*t),
+                    Input::BallTouched {
+                        t,
+                        what: bb_rules::Touch::Fielder { .. },
+                    } => Some(*t),
+                    _ => None,
+                });
+                let t = met.expect("somebody fields it") - v["t_contact"].as_f64().unwrap();
+                assert!(
+                    t < 2.6,
+                    "game {seed}: passing {aside:.1} m from him at {k:.1} of the speed, first in a glove {t:.2} s after contact"
+                );
+                his += usize::from(first_secured(&out).1 & 0x7F == 4);
+            }
+        }
+    }
+    assert!(near >= 20 && his >= 20, "{near} balls near him, {his} his");
 }
 
 #[test]
@@ -626,6 +665,14 @@ fn harder(text: &str, k: f64) -> String {
     let mut v: Value = serde_json::from_str(text).unwrap();
     let b = vec3(&v["ball_v"]) * k;
     v["ball_v"] = serde_json::json!([b.x, b.y, b.z]);
+    v.to_string()
+}
+
+/// The fixture's contact and situation in another game: other players' hands, reading errors
+/// and bobbles.
+fn in_game(text: &str, seed: u64) -> String {
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    v["seed"] = seed.into();
     v.to_string()
 }
 
