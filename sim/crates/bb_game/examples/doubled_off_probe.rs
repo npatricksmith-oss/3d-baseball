@@ -5,9 +5,69 @@
 //! `-- [games] [set]` as `caught_probe`. With a third argument (`why`), each line goes on with
 //! what the runner did: ` off_at_contact mps_at_contact first_look_score off_at_catch
 //! mps_at_catch back_s went_s` (m, m/s and s; `back_s`: from the catch until he is on his base
-//! again, NaN if he never was; `went_s`: from contact until he first moved back, NaN likewise).
+//! again, NaN if he never was; `went_s`: from contact until he first moved back, NaN likewise),
+//! then the play on him: ` bases x y throw_s by to got_s cover ball_s runner_s looks` (the bases
+//! occupied; where the ball was caught, m; the first throw after the catch, from the catch, its
+//! thrower and the next man to have the ball and when; the first fielder on his base with the
+//! ball and when; when the runner touched it again; his catch looks, seconds after contact and
+//! score). Positions are 1-9, times are s from the catch, 0 and NaN mean it did not happen.
 use bb_game::live::runner_trace::{capture, take_catch_looks};
 use bb_rules::{Event, Input, OutKind};
+
+/// The play on the runner who started on `base` after the catch at `ts` (see the file's head).
+fn play_on_him(facts: &[Input], occupied: [bool; 3], base: u8, id: u16, ts: f64) -> String {
+    let pos = |f: u16| (f & 0x7f) as u8;
+    let at = facts
+        .iter()
+        .find_map(|f| {
+            if let Input::GloveSecured { x, y, .. } = f {
+                Some((*x, *y))
+            } else {
+                None
+            }
+        })
+        .unwrap_or((f64::NAN, f64::NAN));
+    let throw = facts.iter().find_map(|f| match f {
+        Input::BallReleasedFromGlove { t, fielder, .. } if *t >= ts => Some((*t, pos(*fielder))),
+        _ => None,
+    });
+    let got = throw.and_then(|(t0, _)| {
+        facts.iter().find_map(|f| match f {
+            Input::GloveSecured { t, fielder, .. } if *t > t0 => Some((*t, pos(*fielder))),
+            _ => None,
+        })
+    });
+    let touch = |hers: &dyn Fn(u16, bool) -> bool| {
+        facts.iter().find_map(|f| match f {
+            Input::BaseTouched {
+                t,
+                agent,
+                base: b,
+                holding_ball,
+            } if *t >= ts && *b == base && hers(*agent, *holding_ball) => Some((*t, pos(*agent))),
+            _ => None,
+        })
+    };
+    let (cover, him) = (touch(&|a, ball| a != id && ball), touch(&|a, _| a == id));
+    let on: String = (1..=3)
+        .filter(|b| occupied[b - 1])
+        .map(|b| b.to_string())
+        .collect();
+    let since = |e: Option<(f64, u8)>| e.map_or(f64::NAN, |e| e.0 - ts);
+    let who = |e: Option<(f64, u8)>| e.map_or(0, |e| e.1);
+    format!(
+        " {on} {:.1} {:.1} {:.2} {} {} {:.2} {} {:.2} {:.2}",
+        at.0,
+        at.1,
+        since(throw),
+        who(throw),
+        who(got),
+        since(got),
+        who(cover),
+        since(cover),
+        since(him)
+    )
+}
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -60,6 +120,9 @@ fn main() {
                                 let went = his.iter().find(|x| x.signed_mps < 0.0).map_or(f64::NAN, |x| x.t - t0);
                                 let (c, k) = (at(t0), at(ts));
                                 line += &format!(" {:.2} {:.2} {score:.2} {:.2} {:.2} {back:.2} {went:.2}", c.0, c.1, k.0, k.1);
+                                line += &play_on_him(&step.facts, bases.map(|b| b.is_some()), s, id, ts);
+                                let his_looks: Vec<_> = looks.iter().filter(|x| x.runner == id).map(|x| format!("{:.2}:{:.2}", x.t - t0, x.score)).collect();
+                                line += &format!(" {}", if his_looks.is_empty() { "-".into() } else { his_looks.join(",") });
                             }
                             lines.push(line);
                         }
