@@ -162,13 +162,31 @@ fn main() {
             all.longest = t.longest;
         }
     }
-    println!("games {games} set {set}: balls in play {}, runs/team-game {:.3}", all.plays, all.runs as f64 / (2.0 * games as f64));
-    println!("rundown plays {} (tag outs {}), a trailing runner took an extra base on {}", all.rundown_plays, all.rundown_outs, all.trailing_adv);
+    println!(
+        "games {games} set {set}: balls in play {}, runs/team-game {:.3}",
+        all.plays,
+        all.runs as f64 / (2.0 * games as f64)
+    );
+    println!(
+        "rundown plays {} (tag outs {}), a trailing runner took an extra base on {}",
+        all.rundown_plays, all.rundown_outs, all.trailing_adv
+    );
     println!("throws on rundown plays: {:?}", all.throws);
     println!("rundown tag outs by (start, base): {:?}", all.by_start_base);
     for ((two_out, from, base, s, e), n) in &all.trailing {
-        println!("  {} caught from {from} at {base}, trailing from {s} ends {}: {n}", if *two_out { "two out" } else { "0-1 out" }, if *e == 9 { "out".into() } else { format!("on {e}") });
+        println!(
+            "  {} caught from {from} at {base}, trailing from {s} ends {}: {n}",
+            if *two_out { "two out" } else { "0-1 out" },
+            if *e == 9 {
+                "out".into()
+            } else {
+                format!("on {e}")
+            }
+        );
     }
     println!("all tag outs at or behind the start base: {}", all.tag_back);
-    println!("time limit reached: {}; longest play {:.1} s (seed {} play {})", all.timeouts, all.longest.0, all.longest.1, all.longest.2);
+    println!(
+        "time limit reached: {}; longest play {:.1} s (seed {} play {})",
+        all.timeouts, all.longest.0, all.longest.1, all.longest.2
+    );
 }

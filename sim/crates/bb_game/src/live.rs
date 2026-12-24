@@ -3869,7 +3869,11 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
 /// closer to `base` than its receiver stands in front of it, nothing out on the base path. The
 /// longer tag at home (owner Q86) is a catcher's sweep at a runner sliding in at the plate.
 fn rundown_tag_extra(base: u8, from_base_m: f64) -> f64 {
-    if from_base_m < RUNDOWN_FRONT_M { tag_extra_at(base) } else { 0.0 }
+    if from_base_m < RUNDOWN_FRONT_M {
+        tag_extra_at(base)
+    } else {
+        0.0
+    }
 }
 
 /// The rundown chase (agent-models §6.4, "The rundown"), along the base line, as the man with
@@ -11195,7 +11199,15 @@ impl<'a> Sim<'a> {
     /// toward `b`: a runner on his turn there gives the base back to him.
     fn runner_ahead_returning_to(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        self.r.iter().any(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && !self.as_good_as_out(k, o) && o.s < (b + 1) as f64 * BASE_L && o.direction * o.v < -SEEN_MOVING_MPS)
+        self.r.iter().any(|o| {
+            o.id != r.id
+                && !self.runner_sees_out(k, o)
+                && !o.scored
+                && o.start > r.start
+                && !self.as_good_as_out(k, o)
+                && o.s < (b + 1) as f64 * BASE_L
+                && o.direction * o.v < -SEEN_MOVING_MPS
+        })
     }
 
     /// Whether a runner ahead of runner `k` is seen standing on base `b` itself (within 0.5 m,
@@ -11258,12 +11270,25 @@ impl<'a> Sim<'a> {
         let next = from + 1;
         // With fewer than two out, a runner ahead caught in a rundown is one more out whatever
         // this runner does: the ball comes to him only after that (`after_rundown`).
-        let gone = if self.runner_outs(k) < 2 { self.r.iter().find(|o| o.id != me.id && self.as_good_as_out(k, o)).map(|o| o.id) } else { None };
+        let gone = if self.runner_outs(k) < 2 {
+            self.r
+                .iter()
+                .find(|o| o.id != me.id && self.as_good_as_out(k, o))
+                .map(|o| o.id)
+        } else {
+            None
+        };
         // The others' bases with this runner at `mine` (0: he is out), and the runs of any
         // runner ahead whom his advance sends home.
         let state = |mine: u8| -> (u8, f64) {
             let (mut bits, mut runs) = (0u8, 0.0);
-            for o in self.r.iter().filter(|o| o.id != me.id && !self.runner_sees_out(k, o) && !o.scored && !(caught && o.start == 0) && gone != Some(o.id)) {
+            for o in self.r.iter().filter(|o| {
+                o.id != me.id
+                    && !self.runner_sees_out(k, o)
+                    && !o.scored
+                    && !(caught && o.start == 0)
+                    && gone != Some(o.id)
+            }) {
                 let at = o.s / BASE_L;
                 let fwd = o.direction * o.v;
                 let seen = if fwd > SEEN_MOVING_MPS {
@@ -11302,9 +11327,22 @@ impl<'a> Sim<'a> {
             run_expectancy(bits, outs) + runs
         };
         let with_him = outs + u8::from(gone.is_some());
-        let v = AdvanceValues { hold: value(from, with_him), safe: value(next, with_him) + if next == 4 { 1.0 } else { 0.0 }, out: value(0, with_him + 1) };
-        let bat = if self.st.half == bb_rules::Half::Top { 0 } else { 1 };
-        let runs = |side: usize| self.st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
+        let v = AdvanceValues {
+            hold: value(from, with_him),
+            safe: value(next, with_him) + if next == 4 { 1.0 } else { 0.0 },
+            out: value(0, with_him + 1),
+        };
+        let bat = if self.st.half == bb_rules::Half::Top {
+            0
+        } else {
+            1
+        };
+        let runs = |side: usize| {
+            self.st.runs_by_inning[side]
+                .iter()
+                .map(|&x| x as i32)
+                .sum::<i32>()
+        };
         v.weighted(run_weight(self.st.inning, runs(bat) - runs(1 - bat)))
     }
 
@@ -13024,7 +13062,11 @@ impl<'a> Sim<'a> {
             let held = self.f[by].rundown_value.filter(|&(k0, _)| k0 == *k).map_or(0.0, |(_, v)| v);
             // A runner he can run down himself is a sure out: he does not leave him for a throw at
             // a runner behind, on his way to the next base (2026-12-24, #134).
-            *value = options.iter().filter(|o| o.runner == *k).map(|o| o.value).fold(held.max(*sure), f64::max);
+            *value = options
+                .iter()
+                .filter(|o| o.runner == *k)
+                .map(|o| o.value)
+                .fold(held.max(*sure), f64::max);
             let k = *k;
             options.retain(|o| o.runner != k);
         }
@@ -13349,7 +13391,16 @@ impl<'a> Sim<'a> {
                 let r = &self.r[k];
                 eprintln!("RD {} seed {} play {} runner {} start {} t {:.2} s {:.2} out {} scored {} throws {}", if was.is_none() { "begin" } else { "end" }, self.inp.seed, self.inp.play, r.id, r.start, self.t - self.inp.t_contact, r.s / BASE_L, r.out, r.scored, self.out.released.len());
                 for o in self.r.iter().filter(|o| o.start < r.start && !o.out) {
-                    eprintln!("RD   behind him: start {} s {:.2} v {:.1} goal {} waiting {} turned_back {:?} overrun {:?}", o.start, o.s / BASE_L, o.direction * o.v, o.goal, o.waiting, o.turned_back, o.overrun);
+                    eprintln!(
+                        "RD   behind him: start {} s {:.2} v {:.1} goal {} waiting {} turned_back {:?} overrun {:?}",
+                        o.start,
+                        o.s / BASE_L,
+                        o.direction * o.v,
+                        o.goal,
+                        o.waiting,
+                        o.turned_back,
+                        o.overrun
+                    );
                 }
             }
         }
@@ -13417,7 +13468,20 @@ impl<'a> Sim<'a> {
                 // catches him before the base beyond him. (On a ground ball he has just fielded
                 // the out at first stays his first choice.)
                 let far = if toward > 0.0 { lo + 1 } else { lo };
-                let sure = r.rundown.is_some() && fd.catch_received_throw && rundown_chase_catches((r.s - s_hold).abs(), toward * v_fwd, v_hold, (far as f64 * BASE_L - r.s).abs(), (ready - self.t).max(self.secured_at + fd.a.tag_apply_s - self.t).max(0.0), fd.a.throw_choice.tag_reach_m, (fd.a.speed, fd.a.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU));
+                let sure = r.rundown.is_some()
+                    && fd.catch_received_throw
+                    && rundown_chase_catches(
+                        (r.s - s_hold).abs(),
+                        toward * v_fwd,
+                        v_hold,
+                        (far as f64 * BASE_L - r.s).abs(),
+                        (ready - self.t)
+                            .max(self.secured_at + fd.a.tag_apply_s - self.t)
+                            .max(0.0),
+                        fd.a.throw_choice.tag_reach_m,
+                        (fd.a.speed, fd.a.tau_a),
+                        (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+                    );
                 best = Some((k, lo, value, if sure { weight } else { 0.0 }));
             }
         }
@@ -13463,8 +13527,19 @@ impl<'a> Sim<'a> {
         let toward_runner = if s_hold <= r.s { 1.0 } else { -1.0 };
         let v_hold = toward_runner * ((fd.vel.x * (b.x - a.x) + fd.vel.y * (b.y - a.y)) / BASE_L);
         let to_base = (far as f64 * BASE_L - r.s).abs();
-        let tag_ready = (self.secured_at + fd.a.tag_apply_s + rundown_tag_extra(far, to_base) - self.t).max(0.0);
-        if rundown_chase_catches((r.s - s_hold).abs(), v_toward, v_hold, to_base, tag_ready, fd.a.throw_choice.tag_reach_m, (fd.a.speed, fd.a.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU)) {
+        let tag_ready = (self.secured_at + fd.a.tag_apply_s + rundown_tag_extra(far, to_base)
+            - self.t)
+            .max(0.0);
+        if rundown_chase_catches(
+            (r.s - s_hold).abs(),
+            v_toward,
+            v_hold,
+            to_base,
+            tag_ready,
+            fd.a.throw_choice.tag_reach_m,
+            (fd.a.speed, fd.a.tau_a),
+            (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+        ) {
             return;
         }
         let su = self.set_up_for(by, rp);
@@ -13477,7 +13552,17 @@ impl<'a> Sim<'a> {
         let catch_s = throw_time(THROW_EFFORT * fd.a.arm, (rp - fd.pos).norm());
         let ra = self.f[rec].a;
         let see = RUNNER_CONTACT_REACT_S - RACE_SIGMA_S;
-        if !rundown_throw_outs(gap, v_toward, front, catch_s, ra.tag_apply_s + rundown_tag_extra(far, front + ra.throw_choice.tag_reach_m), ra.throw_choice.tag_reach_m, see, (ra.speed, ra.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU)) {
+        if !rundown_throw_outs(
+            gap,
+            v_toward,
+            front,
+            catch_s,
+            ra.tag_apply_s + rundown_tag_extra(far, front + ra.throw_choice.tag_reach_m),
+            ra.throw_choice.tag_reach_m,
+            see,
+            (ra.speed, ra.tau_a),
+            (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+        ) {
             return;
         }
         let options = self.holder_options(by);
