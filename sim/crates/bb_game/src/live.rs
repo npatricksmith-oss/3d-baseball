@@ -11003,17 +11003,41 @@ impl<'a> Sim<'a> {
     /// Runner `k`'s idea of an out on runner `j` at `base`, the ball there at `ball_at`: its
     /// chance, and its worth to the fielders by their own rule (§5.6; 0 for a play they would
     /// not try).
-    fn expected_out(&self, k: usize, j: usize, base: u8, runner_at: f64, ball_at: f64) -> (f64, f64) {
+    fn expected_out(
+        &self,
+        k: usize,
+        j: usize,
+        base: u8,
+        runner_at: f64,
+        ball_at: f64,
+    ) -> (f64, f64) {
         let r = &self.r[j];
         let force = self.runner_forced(k, j) && base == r.start + 1 && r.s < base as f64 * BASE_L;
-        let tag = if force { 0.0 } else { self.inp.tag_up.typical_tag_s + tag_extra_at(base) };
+        let tag = if force {
+            0.0
+        } else {
+            self.inp.tag_up.typical_tag_s + tag_extra_at(base)
+        };
         let p = phi((runner_at - ball_at - tag) / RACE_SIGMA_S);
-        (p, if p > RACE_MIN_P { p * p * out_weight_at(base, self.runner_outs(k), force) } else { 0.0 })
+        (
+            p,
+            if p > RACE_MIN_P {
+                p * p * out_weight_at(base, self.runner_outs(k), force)
+            } else {
+                0.0
+            },
+        )
     }
 
     /// The best play runner `k` sees for the defense on another runner at a base other than
     /// `b`, if it is worth more than `floor` to them.
-    fn expected_other_play(&self, k: usize, b: u8, floor: f64, direct: &dyn Fn(u8) -> f64) -> Option<ExpectedPlay> {
+    fn expected_other_play(
+        &self,
+        k: usize,
+        b: u8,
+        floor: f64,
+        direct: &dyn Fn(u8) -> f64,
+    ) -> Option<ExpectedPlay> {
         let params = throwing::ChoiceParams::default();
         let mut best: Option<ExpectedPlay> = None;
         for (j, o) in self.r.iter().enumerate() {
@@ -11024,9 +11048,20 @@ impl<'a> Sim<'a> {
             if base == b {
                 continue;
             }
-            let (p_out, value) = self.expected_out(k, j, base, self.t + runner_eta_to(o.s, base, o.v), direct(base));
+            let (p_out, value) = self.expected_out(
+                k,
+                j,
+                base,
+                self.t + runner_eta_to(o.s, base, o.v),
+                direct(base),
+            );
             if value > floor && best.is_none_or(|x| value > x.value) {
-                best = Some(ExpectedPlay { runner: j, base, p_out, value });
+                best = Some(ExpectedPlay {
+                    runner: j,
+                    base,
+                    p_out,
+                    value,
+                });
             }
         }
         best
@@ -11036,18 +11071,35 @@ impl<'a> Sim<'a> {
     /// on his way there (agent-models §6.3, "What staying is worth"): `None` with two out, after
     /// a catch, or when the defense's best play apart from him is not the batter at first.
     /// `my_at` is when he would reach `b`; `contact` is his read of the ball at contact.
-    fn expected_out_at_first(&self, k: usize, b: u8, read_sub: u32, my_at: f64, contact: Option<&BallPath>) -> Option<OutAtFirst> {
+    fn expected_out_at_first(
+        &self,
+        k: usize,
+        b: u8,
+        read_sub: u32,
+        my_at: f64,
+        contact: Option<&BallPath>,
+    ) -> Option<OutAtFirst> {
         if self.runner_outs(k) >= 2 || self.caught() || self.r[k].start == 0 {
             return None;
         }
-        let batter = self.r.iter().position(|o| o.start == 0 && !self.runner_sees_out(k, o) && o.overrun == OverrunPhase::None && o.s < BASE_L)?;
+        let batter = self.r.iter().position(|o| {
+            o.start == 0
+                && !self.runner_sees_out(k, o)
+                && o.overrun == OverrunPhase::None
+                && o.s < BASE_L
+        })?;
         let weigh = |at: Vec3, direct: &dyn Fn(u8) -> f64| {
             if m::hypot(at.x, at.y) >= INFIELD_R {
                 return None;
             }
-            let play = self.expected_other_play(k, b, 0.0, direct).filter(|p| p.runner == batter && p.base == 1)?;
+            let play = self
+                .expected_other_play(k, b, 0.0, direct)
+                .filter(|p| p.runner == batter && p.base == 1)?;
             let mine = self.expected_out(k, k, b, my_at, direct(b)).1;
-            Some(OutAtFirst { p: play.p_out, if_he_goes: !self.waits_for_the_throw(k, b, at) && play.value > mine })
+            Some(OutAtFirst {
+                p: play.p_out,
+                if_he_goes: !self.waits_for_the_throw(k, b, at) && play.value > mine,
+            })
         };
         match &self.ball {
             Ball::Held { by } => {
@@ -11070,7 +11122,10 @@ impl<'a> Sim<'a> {
             Ball::Thrown { .. } => {
                 let read = self.thrown_read(k, read_sub);
                 let o = &self.r[batter];
-                (read.dest == 1).then(|| OutAtFirst { p: phi((self.t + runner_eta_to(o.s, 1, o.v) - read.t_arrive) / RACE_SIGMA_S), if_he_goes: true })
+                (read.dest == 1).then(|| OutAtFirst {
+                    p: phi((self.t + runner_eta_to(o.s, 1, o.v) - read.t_arrive) / RACE_SIGMA_S),
+                    if_he_goes: true,
+                })
             }
         }
     }
@@ -11306,14 +11361,24 @@ impl<'a> Sim<'a> {
     /// [`Sim::advance_values`] on a ground ball with the out at first still to be made
     /// (agent-models §6.3, "What staying is worth"): where the throw goes there, the batter is
     /// out by the chance he sees, not on first.
-    fn advance_values_with(&self, k: usize, from: u8, out_at: f64, first: Option<OutAtFirst>) -> bb_agents::running::AdvanceValues {
+    fn advance_values_with(
+        &self,
+        k: usize,
+        from: u8,
+        out_at: f64,
+        first: Option<OutAtFirst>,
+    ) -> bb_agents::running::AdvanceValues {
         let v = self.advance_values(k, from, out_at);
         let Some(first) = first else { return v };
         let retired = self.advance_values_after(k, from, out_at, true);
         let mix = |safe: f64, out: f64| safe + first.p * (out - safe);
         let hold = mix(v.hold, retired.hold);
         if first.if_he_goes {
-            bb_agents::running::AdvanceValues { hold, safe: mix(v.safe, retired.safe), out: mix(v.out, retired.out) }
+            bb_agents::running::AdvanceValues {
+                hold,
+                safe: mix(v.safe, retired.safe),
+                out: mix(v.out, retired.out),
+            }
         } else {
             bb_agents::running::AdvanceValues { hold, ..v }
         }
@@ -11475,7 +11540,11 @@ impl<'a> Sim<'a> {
         // and so has a runner from first going to third (`first_to_third_z`).
         let adv = self.inp.advance.for_decision(self.r[k].start, next, self.runner_outs(k));
         let margin = t_ball - (self.t + t_run) + noise;
-        let first = if must { None } else { self.expected_out_at_first(k, next, 2 * n + 1, self.t + t_run, contact) };
+        let first = if must {
+            None
+        } else {
+            self.expected_out_at_first(k, next, 2 * n + 1, self.t + t_run, contact)
+        };
         let values = self.advance_values_with(k, at_base, self.t + t_run, first);
         let own_go = !blocked && (must || adv.goes(margin, &values));
         // A discretionary look approaching or holding third. Leave contact reads,
