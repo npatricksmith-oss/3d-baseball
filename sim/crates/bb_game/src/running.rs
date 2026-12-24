@@ -193,7 +193,7 @@ impl Game {
                 delay = indifferent
                     || (going[k] == OnThePitch::Shuffle
                         && adv.goes(
-                            cover_time + f.reaction + sp.tag_s - sp.run_s(lead + sh.at(sh.hop_s).0, speed, tau),
+                            cover_time + f.reaction + sp.tag_s - sp.run_s(lead + sh.off(1).at(sh.delayed_go_s).0, speed, tau),
                             &values,
                         ));
             }
@@ -201,7 +201,7 @@ impl Game {
         self.obey_sign(mask, &mut going, &mut delay);
         if delay {
             going[1] = OnThePitch::Go;
-            starts[1] = sh.hop_s;
+            starts[1] = sh.delayed_go_s;
         }
         // A trailing runner goes only with the lead runner, when he can
         // also survive a throw to second.
@@ -285,7 +285,7 @@ pub enum Action {
 fn exposure(base: u8, lead: f64, velocity: f64, early: bool) -> f64 {
     let alert = match base {
         1 => 4.34,
-        2 => 5.55,
+        2 => 5.30,
         _ => 3.48,
     };
     lead + velocity.max(0.0) * 0.55 + if early { 1.4 } else { 0.0 } - alert
@@ -1072,7 +1072,7 @@ mod tests {
         }
         let p = g.plan();
         assert_eq!(p.going[1], OnThePitch::Go);
-        assert_eq!(p.starts[1], p.shuffle.hop_s);
+        assert_eq!(p.starts[1], p.shuffle.delayed_go_s);
         assert!(!p.indifferent);
     }
 
