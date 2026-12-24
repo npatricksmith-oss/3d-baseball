@@ -42,10 +42,12 @@ const metAtHome = (play, { id }, at) => play.catches?.some((c) =>
 export function scorers(play) {
   const { before, after } = play.pitch ?? {}
   if (!before || !after) return []
-  const home = play.actors.filter((a) => !a.fielding && a.track.length > 1 &&
-    !after.bases.includes(a.id) && reachedHome(a))
   const side = before.top ? 0 : 1
   const runs = after.score[side] - before.score[side]
+  const there = play.actors.filter((a) => !a.fielding && a.track.length > 1 && reachedHome(a))
+  // The run that ends a game leaves the bases as they were before the play.
+  const off = there.filter((a) => !after.bases.includes(a.id))
+  const home = off.length < runs ? there : off
   // Everyone who got there scored, unless there are fewer runs than men.
   return home.length <= runs ? home : home.filter((a) => !metAtHome(play, a, arrival(a.track)[0]))
 }

@@ -378,6 +378,17 @@ takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many re
 taken pitch end before that, so the viewer lets the catcher finish while
 everyone else waits.
 
+**Throw back.** After a taken pitch or a swing and a miss he stands up and
+throws the ball back to the pitcher, then goes down into his stance for the
+next pitch (`return-throw.js`, #191, #234). The pitcher steps back, takes the
+ball and gets into his own setup. The hitter brings the bat back to his stance.
+It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
+about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
+at the top of the file. With nobody on, the next pitch waits for the throw,
+about 1.5 s longer than before. With men on, it fits in the time the runners
+take to go back. There is no throw back after a third out, a steal, a ball in
+the dirt or a hit batter. The recording is unchanged.
+
 **Blocking.** Both knees go down, the mitt closes the gap between them with
 the bare hand behind it, the shoulders round and the chin tucks. The sim
 stops a pitch where it lands. The viewer adds the hop into the catcher and
@@ -880,6 +891,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   a foot at the catch if he touched the bag then. If he carries the ball to
   a base, **Touch** jumps to that later step. Try seed 1, play 31 to see
   the pickup at 1.683 s and the touch at first at 3.783 s.
+- When the first baseman keeps a grounder and waves the pitcher off, the
+  exporter records who called and when (`firstBaseCall`). `wave-off.js`
+  keeps the ball in his glove and raises his free hand, open palm to the
+  pitcher, then brings it down before he steps on the bag. The game already
+  has the pitcher pull up 0.3 s after the call. Expect about two a game: try
+  whole game 1, pitch 32. The times of the raise are estimates by eye.
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at

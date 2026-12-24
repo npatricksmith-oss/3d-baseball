@@ -357,7 +357,13 @@ test('turning back to first takes several steps with room between the shoes', ()
 })
 
 test('acceleration, braking and settling remain repeatable after a backward seek', () => {
-  for (const play of doubles) {
+  // The hitters who stop on second. One who turns past it is still moving.
+  const stops = matching(doubles, 'a double on which the hitter stops on second', (play) => {
+    const { track } = runner(play).actor
+    const at = arrival({ track }, second)
+    return [0.5, 1, 2].every((dt) => poseAt(track, at + dt).position.distanceTo(second) < 0.3)
+  })
+  for (const play of stops) {
     const { pose, run, actor, first } = runner(play)
     const lean = (t) => {
       const p = pose(t)
