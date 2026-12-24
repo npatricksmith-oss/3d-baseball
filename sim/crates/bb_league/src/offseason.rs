@@ -2034,7 +2034,7 @@ mod tests {
             keep: Some(BTreeMap::new()),
             offers: vec![],
         };
-        assert_eq!(refused(&mut l, none.clone()), []);
+        assert!(refused(&mut l, none.clone()).is_empty());
         let pool = l.winter(0, &cfg).unwrap().1.awaiting.unwrap();
         let &(id, ask, years) = pool.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
         let step = crate::money::STEP;
