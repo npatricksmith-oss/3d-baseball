@@ -426,7 +426,7 @@ pub struct EvidenceConfig {
     /// the grades are known exactly, in Value runs a season (a standard deviation) [E]. 0:
     /// the Value formula is taken as right, results only help to see through the fog, and
     /// with the fog off they add nothing. For hitters, starters and relievers, measured from
-    /// two seasons' games (docs/calibration/2026-12-24-results-and-pay.md).
+    /// two seasons' games and rounded down to a half (docs/calibration/2026-12-24-results-and-pay.md).
     pub model_sd: [f64; 3],
     /// At most this much is added to or taken from one player's Value [E].
     pub cap: f64,
@@ -440,7 +440,7 @@ impl Default for EvidenceConfig {
             full_pa: 650.0,
             full_outs: 600.0,
             slope_bounds: (0.5, 4.0),
-            model_sd: [8.0, 5.0, 2.0],
+            model_sd: [8.5, 6.5, 2.5],
             cap: 6.0,
         }
     }
