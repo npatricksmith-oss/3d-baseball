@@ -21,6 +21,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod come_in;
+mod expected_throw;
 mod holder;
 mod keep_after;
 mod pivot_slide;
@@ -720,8 +721,14 @@ const RANGE_READ_SUB: u32 = ARM_READ_SUB + 16;
 /// distance `d` by throwing: a league-typical arm, relayed through a man halfway (the league's
 /// relay exchange, `throwing::RELAY_S_50`) when that is quicker or the throw cannot carry.
 fn typical_throw_time(d: f64, cut: Cut) -> f64 {
+    typical_throw_time_with(0.0, d, cut)
+}
+
+/// The same with `gain` m/s added by the thrower's run toward the target
+/// (`throwing::momentum_gain_mps`).
+fn typical_throw_time_with(gain: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * TYPICAL_ARM;
-    direct_time(v, d, cut).min(2.0 * throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
+    direct_time(v + gain, d, cut).min(throw_time(v + gain, 0.5 * d) + throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
 }
 
 /// A runner's look at a loose ball (his first look and every relook): noisy motion,
@@ -10853,23 +10860,10 @@ impl<'a> Sim<'a> {
     fn ball_time_to(&self, k: usize, b: u8, read_sub: u32, my_at: f64) -> f64 {
         match &self.ball {
             Ball::Held { by } => {
-                // The runner sees where the ball is, when it was caught, and who has it: his
-                // read of that fielder is the position's grade-50 transfer and the fielder's
-                // own arm (scouting knows an arm), off by his own read error (agent-models
-                // §6.4; Gemini tag-up review P2-1; one draw per runner, fielder and play).
-                let look = self.observe_holder(*by);
-                let mean = FielderAttrs::average(*by);
-                let err = rng(self.inp.seed, self.inp.play, self.r[k].id, Purpose::RunnerPerception, ARM_READ_SUB + *by as u32).truncated_normal(4.0);
-                let fd = &self.f[*by];
-                let own_arm = fd.a.arm + ARM_READ_SIGMA_MPS * err;
+                let (look, arm) = (self.observe_holder(*by), self.arm_read(k, *by));
                 let direct = |base: u8| {
-                    let to = base_pos(base) - look.pos;
-                    let arm = own_arm * infield_share(*by, look.pos, base);
-                    // He sees the fielder come through the catch toward that base (agent-models
-                    // §5.5): his arm and that momentum; and whether a cutoff man stands in the throw.
-                    let gain = if look.lunge_at.is_some() { 0.0 } else { throwing::momentum_gain_mps(look.motion, to) };
-                    look.release_time(self.t, base, mean, fd.a.throws)
-                        + read_throw_time(arm + gain / THROW_EFFORT, m::hypot(to.x, to.y), self.cut_seen(None, look.pos, base))
+                    let (release, flight) = self.held_throw_read(*by, look, base, arm);
+                    release + flight
                 };
                 self.with_expected_play(k, b, my_at, look.pos, &direct)
             }
@@ -10915,18 +10909,10 @@ impl<'a> Sim<'a> {
     }
 
     fn pickup_time_to(&self, k: usize, b: u8, my_at: f64, pred: &BallPath) -> f64 {
-        let end = pred.t_end();
-        let (tf, at) = self.believed_field_intercept(pred).unwrap_or_else(|| {
-            let (rest, _) = pred.at(end);
-            (end + 1.0, rest)
-        });
-        self.with_expected_play(k, b, my_at, at, &|base| {
-            let target = base_pos(base);
-            tf + typical_pickup_s(at)
-                + typical_throw_time(
-                    m::hypot(target.x - at.x, target.y - at.y),
-                    self.cut_seen(None, at, base),
-                )
+        let up = self.believed_pickup(pred);
+        self.with_expected_play(k, b, my_at, up.at, &|base| {
+            let (release, flight) = self.loose_throw_read(up, base);
+            release + flight
         })
     }
 
@@ -11188,7 +11174,7 @@ impl<'a> Sim<'a> {
             let fwd = o.direction * o.v;
             let through = match b {
                 4 => o.s > 3.0 * BASE_L + 0.5,
-                2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_at.is_some() && o.s + fwd * HOLD_READ_S + fwd * fwd / (2.0 * BRAKE) > 2.0 * BASE_L + 0.5,
+                2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_read() && o.s + fwd * HOLD_READ_S + fwd * fwd / (2.0 * BRAKE) > 2.0 * BASE_L + 0.5,
                 _ => false,
             };
             let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta_to(o.s, b, o.v) + FOLLOW_GAP_S <= mine;
@@ -11768,7 +11754,17 @@ impl<'a> Sim<'a> {
         } else {
             (f64::NAN, f64::NAN)
         };
+        let (read_release, read_flight) = match self.ball {
+            Ball::Held { by } => self.held_throw_read(by, self.observe_holder(by), next, self.arm_read(k, by)),
+            Ball::Free { .. } => {
+                let pred = self.runner_predict(k, 2 * self.r[k].decisions + 1);
+                self.loose_throw_read(self.believed_pickup(&pred), next)
+            }
+            Ball::Thrown { .. } => (f64::NAN, f64::NAN),
+        };
         runner_trace::Decision {
+            read_release,
+            read_flight,
             runner: self.r[k].id,
             t: self.t,
             next,
@@ -14791,6 +14787,7 @@ mod tests {
     mod beside_fielder_tests;
     mod come_in_tests;
     mod doubled_off_tests;
+    mod expected_throw_tests;
     mod fielding_tests;
     mod keep_after_tests;
     mod liner_freeze_tests;

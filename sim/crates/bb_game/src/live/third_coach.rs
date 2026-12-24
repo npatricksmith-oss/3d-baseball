@@ -53,17 +53,13 @@ impl Sim<'_> {
             }
             Ball::Free { .. } => {
                 let pred = self.ball_look_from(from, errors).project(self.inp.field, [0.0; 4]);
-                let (at, pos) = self
-                    .believed_field_intercept(&pred)
-                    .unwrap_or_else(|| (pred.t_end() + 1.0, pred.at(pred.t_end()).0));
-                at + typical_pickup_s(pos)
-                    + typical_throw_time(m::hypot(pos.x, pos.y), self.cut_seen(None, pos, 4))
+                let (release, flight) = self.loose_throw_read(self.believed_pickup(&pred), 4);
+                release + flight
             }
             Ball::Held { by } => {
-                let look = self.observe_holder(*by);
-                let mean = FielderAttrs::average(*by);
-                let release = look.release_time(self.t, 4, mean, self.f[*by].a.throws);
-                release + read_throw_time(mean.arm, m::hypot(look.pos.x, look.pos.y), self.cut_seen(None, look.pos, 4))
+                let (look, arm) = (self.observe_holder(*by), FielderAttrs::average(*by).arm);
+                let (release, flight) = self.held_throw_read(*by, look, 4, arm);
+                release + flight
             }
         };
         let margin_s = ball + self.inp.tag_up.typical_tag_s + tag_extra_at(4) - home + RUNNER_TIMING_SIGMA_S * g.truncated_normal(4.0);
