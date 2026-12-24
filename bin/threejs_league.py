@@ -17,6 +17,10 @@ class LeagueError(Exception):
     pass
 
 
+class Stopped(LeagueError):
+    """The simulator that should answer has gone."""
+
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
 
 
@@ -35,6 +39,9 @@ def revision(folder, filename):
             stamp = str(info.st_mtime_ns)
         elif stamp is None:
             raise LeagueError("There are leftover files for that name. Choose another name.")
+        elif suffix == "-wal" and info.st_size:
+            # While another window reads the save, new days can stay in here for a time.
+            stamp += "-%d" % info.st_mtime_ns
     return stamp
 
 
@@ -45,11 +52,12 @@ def _kill_group(pid):
         pass
 
 
-class Practice:
-    """A live game that waits for orders, one JSON line each way."""
+class Live:
+    """A simulator that stays open and answers, one JSON line each way."""
 
-    def __init__(self, process):
+    def __init__(self, process, gone):
         self.process = process
+        self.gone = gone  # What to say when it has stopped.
         self.token = secrets.token_hex(8)
         self.lock = Lock()
 
@@ -66,7 +74,7 @@ class Practice:
             except (OSError, ValueError):
                 answer = None
         if answer is None:
-            raise LeagueError("The practice game has stopped. Start a new one from the Hub.")
+            raise Stopped(self.gone)
         if "error" in answer:
             raise LeagueError(answer["error"])
         return answer
@@ -90,7 +98,9 @@ class Jobs:
         self._closed = False
         self._active = 0
         self._groups = set()
-        self.practice = None
+        self.practice = None  # The live practice game.
+        self.reader = None    # A league held open for its statistics, and the save it read.
+        self.reading = None
 
     def cancel(self):
         with self._condition:
@@ -101,11 +111,12 @@ class Jobs:
     def wait(self):
         with self._condition:
             self._condition.wait_for(lambda: not self._active)
-        self.end_practice()
+        self.end("practice")
+        self.end("reader")
 
-    def start_practice(self, command, root, env):
-        """Start a live game and keep it. Only one runs at a time."""
-        self.end_practice()
+    def start(self, kind, gone, command, root, env):
+        """Start a simulator that stays open and keep it. Only one of each kind runs at a time."""
+        self.end(kind)
         with self._condition:
             if self._closed:
                 raise OSError("Launcher closed")
@@ -113,22 +124,29 @@ class Jobs:
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.DEVNULL)
             self._groups.add(process.pid)
-            game = self.practice = Practice(process)
-        opening = game.read()
-        if opening is None:
-            self.end_practice()
+            live = Live(process, gone)
+            setattr(self, kind, live)
+        live.opening = live.read()
+        if live.opening is None:
+            self.end(kind)
             return None
-        return {**opening, "token": game.token}
+        return live
 
-    def end_practice(self):
+    def start_practice(self, command, root, env):
+        game = self.start("practice", "The practice game has stopped. Start a new one from the Hub.",
+                          command, root, env)
+        return game and {**game.opening, "token": game.token}
+
+    def end(self, kind):
         with self._condition:
-            game, self.practice = self.practice, None
-            if not game:
+            live = getattr(self, kind)
+            if not live:
                 return
+            setattr(self, kind, None)
             # The process is reaped only below, so its number is still its own.
-            _kill_group(game.process.pid)
-            self._groups.discard(game.process.pid)
-        game.close()
+            _kill_group(live.process.pid)
+            self._groups.discard(live.process.pid)
+        live.close()
 
     def request(self, saves, root, env, data):
         # Count only the work inside the server. A slow client reading a
@@ -241,7 +259,7 @@ def order(data, jobs):
     if not game or data.get("token") != game.token:
         raise LeagueError("This practice game has ended. Start a new one from the Hub.")
     if data["action"] == "end":
-        jobs.end_practice()
+        jobs.end("practice")
         return {}
     fields = {key: data.get(key) for key in ("at", *ORDERS[data["action"]])}
     for key, value in fields.items():
@@ -255,6 +273,31 @@ def order(data, jobs):
     return game.ask({"do": data["action"], **fields})
 
 
+# What each question about the statistics carries, besides the season and the level (0 the regular
+# season, 1 the playoffs, 2 the farm league).
+QUESTIONS = {"stats": (), "logs": (), "player": ("player",)}
+
+
+def ask(saves, filename, stamp, root, env, data, jobs):
+    """Answer a question about a league's statistics. The first one opens the save, which takes a
+    while late in a season, and the simulator then holds it open until the save changes."""
+    fields = {key: data.get(key) for key in ("season", "level", *QUESTIONS[data["action"]])}
+    if any(type(value) is not int or not 0 <= value < 2**31 for value in fields.values()):
+        raise LeagueError("Choose a season and a player of this league.")
+    reader = jobs.reader
+    if not reader or jobs.reading != (filename, stamp):
+        gone = "Could not read the statistics. Try again, or reopen the league."
+        reader = jobs.start("reader", gone, simulator(root, ["browse", str(saves / filename)]), root, env)
+        if not reader:
+            raise LeagueError(gone)
+        jobs.reading = (filename, stamp)
+    try:
+        return reader.ask({"do": data["action"], **fields})
+    except Stopped:
+        jobs.end("reader")
+        raise
+
+
 def player_ids(ids, count):
     """Is this a list of `count` different player numbers?"""
     return (type(ids) is list and len(ids) == count and all(type(i) is int and 0 <= i < 2**32 for i in ids)
@@ -266,7 +309,7 @@ def request(saves, root, env, data, jobs):
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic",
-            "watch", "replay", "box", "copy", "practice"):
+            "watch", "replay", "box", "copy", "practice", *QUESTIONS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -297,6 +340,10 @@ def request(saves, root, env, data, jobs):
         elif action != "open":
             if data.get("revision") != stamp:
                 raise LeagueError("This league has changed. Open it again before saving.")
+            if action in QUESTIONS:
+                return ask(saves, filename, stamp, root, env, data, jobs)
+            if action not in ("replay", "box", "practice"):
+                jobs.end("reader")  # Nothing reads a save while it is written.
             if action == "club":
                 club = data.get("club")
                 if type(club) is not int or club not in range(30):

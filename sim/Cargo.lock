@@ -595,6 +595,8 @@ name = "bb_stats"
 version = "0.1.0"
 dependencies = [
  "bb_game",
+ "bb_math",
+ "bb_physics",
  "bb_rules",
  "bb_schema",
  "flatbuffers",

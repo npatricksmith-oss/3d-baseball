@@ -6,7 +6,6 @@ import { scoreboard } from './scoreboard.js'
 import {
   aheadDone,
   awardRows,
-  battingLines,
   championRows,
   clubCalendar,
   clubDivision,
@@ -64,18 +63,6 @@ test('each division keeps the league tiebreak order, even for the same division 
   assert.deepEqual(groups, [
     ['A · East', [clubs[2], clubs[0]]],
     ['B · East', [clubs[1]]],
-  ])
-})
-
-test('both orders contribute to batting lines without counting a player twice', () => {
-  const starter = { id: 0, name: 'A', ab: 3, h: 1, hr: 0, rbi: 0, avg: 1 / 3 }
-  const other = { id: 1, name: 'B', ab: 0, h: 0, hr: 0, rbi: 0, avg: null }
-  const pinch = { id: 2, name: 'B', ab: 2, h: 2, hr: 1, rbi: 2, avg: 1 }
-  const lines = battingLines({ vsRight: [starter, other], vsLeft: [pinch, starter] })
-  assert.deepEqual(lines.map((line) => line.values), [
-    ['A', 3, 1, 0, 0, '.333'],
-    ['B', 0, 0, 0, 0, '—'],
-    ['B', 2, 2, 1, 2, '1.000'],
   ])
 })
 

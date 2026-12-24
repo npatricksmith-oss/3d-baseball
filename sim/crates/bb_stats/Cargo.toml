@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bb_math.workspace = true
+bb_physics.workspace = true
 bb_schema.workspace = true
 
 [dev-dependencies]
