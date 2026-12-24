@@ -257,7 +257,7 @@ the swing.
 Watch the first steps out of the box from behind the plate, from the
 first-base side and from above before calling them right. From the open
 side a leg passing through the other looks like a leg passing behind it.
-Then run the 35-game check of the shoes (`runner-clearance.test.js`):
+Then run the 35-game check of the shoes (`runner-games/`):
 the shins can be clear while a toe still clips the other heel.
 
 With the slower start in #443, the left-handed hitter's back foot

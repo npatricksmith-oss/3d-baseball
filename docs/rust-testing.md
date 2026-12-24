@@ -52,6 +52,10 @@ passes only when both do. On other pull requests it checks
 the proposed merge against the base. On pushes it compares with the first parent.
 Use **Actions → Rust → Run workflow** to rerun on a selected branch.
 
+The [Viewer workflow](../.github/workflows/viewer.yml) also plays games of the
+changed simulator through the viewer and runs its tests. See the
+[viewer's checks](../threejs/README.md#reproduce-the-checks).
+
 In the PR, give the tested revision, totals for each suite including ignored tests,
 the quality result and reasons for any skipped checks. For a reported play, test
 every matching event and fail if none were found, as described in
