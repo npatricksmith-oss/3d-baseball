@@ -1,7 +1,7 @@
 import { cuts } from './uniform.js'
 import { liveGame } from './manager.js'
 import * as stats from './league-stats.js'
-import { anyPaper, drawPage, drawShelves, makingHistory } from './chronicle.js'
+import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
 
@@ -758,7 +758,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let books = {} // The statistics read from the league so far, by season and level.
   let picked = {} // What the Stats screen shows: the table, the season, the level and the filters.
   let page = null // The open player's page, read from the league.
-  let past = { trail: [] } // The open page of the history before Season 1, and the pages before it.
+  let past = { trail: [] } // The open page of the history or of the newspapers, and the pages before it.
   let reports = null // What My club's scouts say of everyone, and the revision it was read from.
   let search = {} // What the Scouting screen shows: the list and its filters.
   const front = frontOffice({
@@ -842,6 +842,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       past = { trail: [] }
       search = {}
     }
+    if (isNews(past.key)) past.old = true // Another day can add to it.
     if (previous?.name !== view.name || previous.myClub !== view.myClub) front.reset()
     // New orders for the front office change no player and no result, so what was read still holds.
     // Another level of scouting changes every report.
@@ -933,7 +934,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract'].includes(action) ? 'Saving your club…'
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract', 'manager'].includes(action) ? 'Saving your club…'
       : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
@@ -971,7 +972,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
-      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose', 'manager'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
@@ -1328,6 +1329,15 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function newsScreen() {
     content.append(node('h2', 'News'))
+    if (!ahead) {
+      const papers = node('div')
+      papers.className = 'hub-actions'
+      papers.append(button('Read the newspapers', () => {
+        past = { key: 'news', old: true, trail: past.key ? [...past.trail, past.key] : [] }
+        show('History')
+      }))
+      content.append(papers)
+    }
     const options = newsOptions(view)
     const bar = node('div')
     bar.className = 'news-filters'
@@ -2243,14 +2253,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
   }
 
-  // Open a page of the history before Season 1. `surprise` goes on to one of its front pages.
-  async function openPast(key, surprise = false, back = false) {
+  // Open a page of the history or of the newspapers. `surprise` goes on to one of its front pages.
+  async function openPast(key, { surprise = false, back = false, words } = {}) {
+    const player = /^card(\d+)$/.exec(key)
+    if (player) return showPlayer({ id: Number(player[1]), name: words })
     openPlayer = null
     if (key === 'since') {
       past = { ...past, since: true }
       return show('History')
     }
-    if (past.since && past.key === key && !surprise) {
+    if (past.since && past.key === key && !surprise && !past.old) {
       past = { ...past, since: false }
       return show('History')
     }
@@ -2264,17 +2276,17 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function pastScreen() {
-    if (!past.key) {
+    if (!past.key || past.old) {
       content.append(caption('Opening the history…'))
-      openPast('home')
+      openPast(past.key ?? 'home')
       return
     }
     const back = past.trail.length && (() => {
       const key = past.trail.at(-1)
       past = { ...past, trail: past.trail.slice(0, -1) }
-      openPast(key, false, true)
+      openPast(key, { back: true })
     })
-    content.append(drawShelves(past.key, openPast, back, past.page))
+    content.append(drawShelves(past.key, openPast, back, past.page, view.past))
     const card = renderPlayerCard()
     if (card) content.append(card)
     content.append(drawPage(past.page, openPast, showPlayer))
@@ -2310,8 +2322,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function historyScreen() {
-    if (view.past && !past.since && !ahead) return pastScreen()
-    if (view.past && !ahead) content.append(drawShelves('since', openPast))
+    if ((view.past || past.key) && !past.since && !ahead) return pastScreen()
+    if (!ahead) content.append(drawShelves('since', openPast, null, null, view.past))
     const history = view.history ?? {}
     const prefix = safeFilePart(view.name) + '-s' + view.season
     const card = renderPlayerCard()

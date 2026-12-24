@@ -348,6 +348,10 @@ pub struct Game {
     pub(crate) record: bool,
     /// Each side's players and its pitcher's arm (`crate::bench`).
     pub(crate) staffs: [crate::bench::Staff; 2],
+    /// How each side's computer manager does things (`crate::style`).
+    pub(crate) habits: [crate::style::Habits; 2],
+    /// The managers have made their calls for the next pitch.
+    pub(crate) called: bool,
     /// The AI managers make the common calls for both sides (`crate::manager`).
     pub(crate) manage: bool,
     /// Sides a person manages (`crate::orders`).
@@ -476,6 +480,8 @@ impl Game {
             mus,
             mu_ix,
             staffs,
+            habits: [crate::style::Habits::COMMON; 2],
+            called: false,
             manage: true,
             person: [false; 2],
             signs: Default::default(),
@@ -526,6 +532,17 @@ impl Game {
         self
     }
 
+    /// How sure of a race the runners at bat want to be: their manager's own style, unless a
+    /// person manages them.
+    pub(crate) fn bold_or_careful(&self) -> bb_agents::running::AdvanceParams {
+        let side = self.st.half.batting();
+        if self.person[side] {
+            self.advance
+        } else {
+            self.habits[side].advance(self.advance)
+        }
+    }
+
     pub fn finished(&self) -> bool {
         self.st.status != Status::InProgress || self.st.inning > MAX_INNINGS
     }
@@ -540,9 +557,22 @@ impl Game {
     /// One record, including a throw over that may itself end the game.
     pub fn step_action(&mut self) -> Option<crate::running::Action> {
         let before = (self.st.inning, self.st.half);
-        let action = self.act()?;
+        let action = self.act();
+        self.called = false;
+        let action = action?;
         self.pass_time(before);
         Some(action)
+    }
+
+    /// The decision point before the next pitch: the managers' calls (rules-spec §4.2). They
+    /// are made once. [`Game::step_action`] makes them too, so only a viewer that shows the game
+    /// as it stands before the pitch needs this: an intentional walk brings up the next batter.
+    /// Returns the batter who was walked.
+    pub fn managers_call(&mut self) -> Option<crate::orders::PlayerView> {
+        if !self.manage || std::mem::replace(&mut self.called, true) {
+            return None;
+        }
+        crate::manager::manage(self)
     }
 
     fn act(&mut self) -> Option<crate::running::Action> {
@@ -554,10 +584,7 @@ impl Game {
             self.res.complete = false;
             return None;
         }
-        // The decision point before the pitch: the managers' calls (rules-spec §4.2).
-        if self.manage {
-            crate::manager::manage(self);
-        }
+        self.managers_call();
         if bb_rules::subs::ready(&self.st).is_err() {
             self.res.warnings.push("lineup_incomplete");
         }
@@ -571,7 +598,7 @@ impl Game {
         let (call, field_call) = (self.pitch_call(), self.field_call());
         let advance = self.board.sides[self.st.half.batting()]
             .running
-            .advance(self.advance);
+            .advance(self.bold_or_careful());
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
         let slot = st.next_up[side];

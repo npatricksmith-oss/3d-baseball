@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #786 · Catchers and first basemen now wear their own kinds of mitt, hitters wear a shin guard and gloves in their club's colour, and helmets and masks look right from close up.
+- 2026-12-24 · #783 · Your league's played seasons now have front pages, weekly interviews and a winter awards edition, written from the real results.
+- 2026-12-24 · #773 · Each club in your league now has a manager with his own style, and you can choose your own club's under Front office, Managers.
+- 2026-12-24 · #778 · Runners going back to their base after a caught fly now watch the ball and dive only when a throw could beat them, instead of diving nearly every time.
 - 2026-12-24 · #707 · The phone viewer puts the score above the field and tucks extra controls under More so you can see the players.
 - 2026-12-24 · #784 · GitHub now runs all the viewer tests on each pull request that changes the viewer or the game, so a game change can no longer break the viewer unseen.
 - 2026-12-24 · #782 · Fielders in the viewer step, turn and catch correctly again on the plays that the harder throws changed, such as quick double plays and flies that pop off the glove.

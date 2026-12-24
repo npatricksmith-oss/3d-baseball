@@ -19,6 +19,7 @@ use crate::scout::{Lens, PUBLIC, View};
 use crate::role::{CLUB_SHAPE, Role};
 use crate::stream::{index, rng};
 use crate::value::ValueModel;
+use bb_game::style::Style;
 use bb_math::Purpose;
 
 /// §7.3 item 1. **Append-only** (saved by number).
@@ -106,6 +107,15 @@ impl Default for GmConfig {
     fn default() -> Self {
         Self { now_weight: [0.70, 0.50, 0.25], project_to_age: 27, mode_share: 1.0 / 3.0, age_shift: 0.15, young_discount: 0.15, young_age: 25, lean: 0.15, top_grade: 60.0, overpay: 0.10, cheap_cap: 0.80, hole_bonus: 0.15, redundant_cut: 0.40, years_floor: 0.8, cushion: 150 }
     }
+}
+
+/// Each club's field manager, drawn once at league creation (stream `ManagerStyle`, subject: the
+/// club), each style with the same chance.
+pub fn managers(stream_seed: u64, teams: u16) -> Vec<Style> {
+    let draw = |t| rng(stream_seed, Purpose::ManagerStyle, t, 0, 0);
+    (0..u32::from(teams))
+        .map(|t| Style::ALL[index(&mut draw(t), Style::ALL.len())])
+        .collect()
 }
 
 /// Each club's personality, drawn once at league creation (stream `GmPersonality`, subject:

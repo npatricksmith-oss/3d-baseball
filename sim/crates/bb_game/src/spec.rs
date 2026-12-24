@@ -83,6 +83,8 @@ pub struct TeamSpec {
     pub bench: Vec<PlayerSpec>,
     /// The relievers who may pitch today, each with his role.
     pub bullpen: Vec<(PlayerSpec, PenRole)>,
+    /// Its manager's style. `None`: he makes the common calls only.
+    pub manager: Option<crate::style::Style>,
 }
 
 impl TeamSpec {
@@ -258,6 +260,12 @@ impl Game {
             mus,
             mu_ix,
             staffs,
+            habits: core::array::from_fn(|side| {
+                spec.teams[side]
+                    .manager
+                    .map_or(crate::style::Habits::COMMON, |m| m.habits())
+            }),
+            called: false,
             manage: true,
             person: [false; 2],
             signs: Default::default(),
@@ -307,6 +315,7 @@ pub fn average_spec(seed: u64) -> GameSpec {
             dh: None,
             bench: Vec::new(),
             bullpen: Vec::new(),
+            manager: None,
         };
         // The bench and the bullpen of the seed-only game (`crate::bench`), at grade 50.
         let (bench, bullpen) = crate::bench::seed_extras(&rosters, side, |_| BatterAttrs::average_rhb());

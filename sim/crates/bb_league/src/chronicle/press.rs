@@ -1371,7 +1371,7 @@ pub(super) fn quote(mood: Mood, voice: u8, k: usize) -> &'static str {
                 "A club is a business. I had simply hoped to be a better investment.",
                 "I've read the contract twice. The commas are against me.",
                 "I looked up the city. It has a library.",
-                "They valued me at one outfielder and a sum of money. I'd have asked for two outfielders.",
+                "They put a price on me. I have asked to see the arithmetic.",
             ],
             &[
                 "Tell them I'm bringing my own spotlight!",
@@ -2180,7 +2180,7 @@ fn price(y: u16) -> &'static str {
     }
 }
 
-fn weather(m: u8, k: usize) -> &'static str {
+pub(super) fn weather(m: u8, k: usize) -> &'static str {
     let from: &[&str] = match m {
         12 | 1 | 2 => &[
             "Snow. Stay in.",

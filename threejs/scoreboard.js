@@ -109,7 +109,13 @@ function closeOuts(play, signals, baseDist = 27.432) {
 // Flag a contradictory runner result without announcing it as a valid steal.
 // Enrich over-the-fence home runs (hitter, distance, exit speed) and close outs
 // without duplicating details already present in the summary.
-export function caption(play, { signals = null, baseDist = 27.432 } = {}) {
+export function caption(play, options) {
+  const text = captionOf(play, options)
+  // No pitch shows an intentional walk, so the next one tells of it.
+  return play?.pitch?.walked ? text + ' · Before this, an intentional walk to ' + play.pitch.walked : text
+}
+
+function captionOf(play, { signals = null, baseDist = 27.432 } = {}) {
   if (!play) return '—'
   const { hitBatter, call, batter } = play.pitch ?? {}
   if ((hitBatter || call === 'HitByPitch') && play.catches?.[0]?.throwAt != null) {

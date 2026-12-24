@@ -385,7 +385,7 @@ fn lower(s: &str) -> String {
 }
 
 /// How much people still talk about an event.
-fn weight(h: &History, i: EventId) -> u32 {
+pub(super) fn weight(h: &History, i: EventId) -> u32 {
     use Kind::*;
     let e = &h.events[i as usize];
     match e.k {

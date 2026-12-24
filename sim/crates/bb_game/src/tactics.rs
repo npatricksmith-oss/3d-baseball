@@ -221,12 +221,17 @@ impl Running {
             Running::Careful => BOLD_Z,
             Running::Bold => -BOLD_Z,
         };
-        AdvanceParams {
-            caution_z: p.caution_z + z,
-            send_two_out_z: p.send_two_out_z + z,
-            first_to_third_z: p.first_to_third_z + z,
-            ..p
-        }
+        more_careful(p, z)
+    }
+}
+
+/// `p` with `z` more spreads of cushion wanted in every race.
+pub(crate) fn more_careful(p: AdvanceParams, z: f64) -> AdvanceParams {
+    AdvanceParams {
+        caution_z: p.caution_z + z,
+        send_two_out_z: p.send_two_out_z + z,
+        first_to_third_z: p.first_to_third_z + z,
+        ..p
     }
 }
 

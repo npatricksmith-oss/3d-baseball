@@ -17,6 +17,16 @@ export const STYLES = {
   'Speed first': 'Pays more for fast hitters.',
   'Power first': 'Pays more for hitters with a fast bat.',
 }
+// The managers, who run the games (#198).
+export const MANAGERS = {
+  Balanced: 'Does what most managers do.',
+  'Quick hook': 'Takes his starter out early and gives the bullpen more work.',
+  'Trusts his starters': 'Leaves his starter in longer, also when he gives up runs.',
+  'Uses his bench': 'Sends up many more pinch hitters late in a close game.',
+  'Bold on the bases': 'His runners take more chances, on hits and on steals.',
+  'By the numbers': 'Goes to the bullpen before his starter tires. Never walks a batter on purpose.',
+  'Old school': 'Leaves his starter and his regulars in, walks dangerous hitters and brings the infield in early.',
+}
 export const MODES = { Contender: 'Wants to win now', Balanced: 'Now and later alike', Rebuilder: 'Builds for later' }
 
 // "$12.3M", or "$0.25M" for half of an uneven salary.
@@ -79,6 +89,14 @@ export function clubTable(market, clubs, myClub) {
   ], market.clubs.map((c) => ({ ...c, name: clubs.get(c.id).name })))
   table.rows.forEach((row, i) => { row.mine = market.clubs[i].id === myClub })
   return { ...table, start: 5 }
+}
+
+export function managerTable(market, clubs, myClub) {
+  const table = playerTable([
+    ['Club', (c) => text(c.name), true], ['Manager', (c) => text(c.manager), true], ['What he does', (c) => text(MANAGERS[c.manager] ?? ''), true],
+  ], market.clubs.map((c) => ({ ...c, name: clubs.get(c.id).name })))
+  table.rows.forEach((row, i) => { row.mine = market.clubs[i].id === myClub })
+  return { ...table, start: 0 }
 }
 
 // What a club may still spend, season by season.
@@ -233,8 +251,8 @@ export function frontOffice(hub) {
       winter = null
       picks = new Map()
     }
-    const lists = view.complete ? ['Off-season', 'Contracts', 'General managers']
-      : ['Contracts', 'General managers', 'Trades', 'Free agents']
+    const lists = view.complete ? ['Off-season', 'Contracts', 'General managers', 'Managers']
+      : ['Contracts', 'General managers', 'Managers', 'Trades', 'Free agents']
     if (!lists.includes(list)) list = lists[0]
     const kinds = el('div', 'news-scopes', ...lists.map((name) => {
       const kind = marked(button(name, () => open(name)), name)
@@ -262,7 +280,8 @@ export function frontOffice(hub) {
     }
     hub.openCard()
     if (list === 'Contracts') contracts()
-    else if (list === 'General managers') managers()
+    else if (list === 'General managers') generalManagers()
+    else if (list === 'Managers') managers()
     else if (list === 'Trades') trades()
     else if (list === 'Free agents') freeAgents()
     else offSeason()
@@ -306,7 +325,7 @@ export function frontOffice(hub) {
       caption('Contracts are guaranteed. A salary counts in full for the club that holds the player. When a club releases a player, half of what he is still owed stays on its cap.'))
   }
 
-  function managers() {
+  function generalManagers() {
     const view = hub.view()
     const clubs = new Map(view.clubs.map((c) => [c.id, c]))
     const made = clubTable(market, clubs, view.myClub)
@@ -324,6 +343,19 @@ export function frontOffice(hub) {
       return item
     }))
     hub.content.append(tableOf('managers', made, 'general-managers'), node('h2', 'What the styles mean'), styles)
+  }
+
+  function managers() {
+    const view = hub.view()
+    const clubs = new Map(view.clubs.map((c) => [c.id, c]))
+    const mine = market.clubs.find((c) => c.id === view.myClub).manager
+    const made = managerTable(market, clubs, view.myClub)
+    made.rows.forEach((row) => { delete row.playerKey })
+    hub.content.append(
+      el('div', 'news-filters', choose('Your manager', 'manager', Object.keys(MANAGERS).map((name) => [name, name]), mine, (style) =>
+        commit('manager', { style }, 'Your club has a new manager: ' + style + '.'))),
+      caption(MANAGERS[mine] + ' He runs your games when you do not, and he is your bench coach when you do.'),
+      node('h2', 'All managers'), tableOf('field-managers', made, 'managers'))
   }
 
   // ---- Trades ----

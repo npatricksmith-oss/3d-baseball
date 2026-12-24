@@ -21,6 +21,7 @@ pub mod pages;
 mod press;
 mod talk;
 mod tell;
+pub mod today;
 mod words;
 mod world;
 
