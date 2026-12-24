@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
 import { angle, turn } from './motion.js'
-import { wholeGames } from './replay-fixtures.js'
+import { wholeGames } from './pool-games.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 

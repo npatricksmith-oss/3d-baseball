@@ -6,7 +6,7 @@ import { returnThrow } from './return-throw.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
-import { closeupToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
+import { closeupToggles, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -27,6 +27,7 @@ import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
 import { review } from './review.js'
+import { ratingsPanel } from './ratings.js'
 import { setupStart } from './swing.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
@@ -202,6 +203,7 @@ async function start(initial = null) {
     open: openManager,
     play: () => run(true),
   })
+  const ratings = ratingsPanel(byId('ratings'), byId('ratings-toggle'))
   // The box score as far as the replay has shown it, and in a league game the season before it.
   const stats = statsScreen(byId('stats-dialog'), {
     read: () => ({
@@ -270,6 +272,8 @@ async function start(initial = null) {
     live = game
     seen = -Infinity
     manager.show(live)
+    // Only an exhibition carries ratings. A league's true ratings stay with its scouts.
+    ratings.load(recording.players)
     card.hide()
     uniforms = kits ?? savedUniforms(recording.kits)
     gameCodes = codes
@@ -588,6 +592,7 @@ async function start(initial = null) {
     }
     if (live?.timeCalled) openManager()
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
+    ratings.follow(play, fielderOn ? fielderPick.value : null)
     render(play, t, camera(), info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
@@ -691,6 +696,11 @@ async function start(initial = null) {
     }
     if (zoneToggles(event)) {
       if (!event.repeat) setZone(!zoneOn)
+      event.preventDefault()
+      return
+    }
+    if (event.target.tagName !== 'SELECT' && ratings.available && ratingsToggles(event)) {
+      if (!event.repeat) ratings.toggle()
       event.preventDefault()
       return
     }
