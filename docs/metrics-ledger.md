@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [two-out forces at second; runners' read of an outfielder's pickup](calibration/2026-12-24-two-out-force.md) (#123, PR #714).** Runs per team-game 3.23 → 3.25 [3.26 → 3.24], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.33% [2.36%], reached on BIP 26.2% [25.6%], GB hit .211 [.200] (MLB about .24). First to third on a single 24.7% → 28.6% over both sets. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners round the bases at speed](calibration/2026-12-23-round-the-bases-at-speed.md) (#651, PR #668).** Runs per team-game 3.20 → 3.19 [3.43 → 3.38], K 19.3% [19.4%], BB 11.7% [11.9%], HR/PA 2.26% [2.32%], reached on BIP 26.3% [26.3%], GB hit .213 [.209] (MLB about .24). Doubles 1.41 → 1.54 a team-game [1.51 → 1.55] (MLB about 1.6). First to third on a single 28.8% → 24.8% [25.8% → 21.9%]. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
@@ -327,6 +329,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (two-out forces at second; runners' read of a pickup, #123, PR #714)
+
+With two out an infielder takes the force at second when it is clearly the easier out, and runners expect an outfielder's pickup and throw to take 1.0 s ([note](calibration/2026-12-24-two-out-force.md)). Main `5e0fbdda` against this change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.23 → 3.25 | 3.26 → 3.24 |
+| K% | 19.4 → 19.4 | 19.3 → 19.3 |
+| BB% | 11.5 → 11.5 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.33 | 2.41 → 2.36 |
+| Reached on BIP % | 26.2 → 26.2 | 25.6 → 25.6 |
+| GB hit rate | .210 → .211 | .200 → .200 |
+| LD hit rate | .611 → .608 | .600 → .599 |
+| FB hit rate | .064 → .064 | .068 → .067 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| GB with 2+ outs | .065 → .066 | .069 → .068 |
+| PA/team-game | 37.3 → 37.6 | 37.5 → 37.6 |
+| Pitches/game | 275 → 277 | 276 → 276 |
+
+No change in scoring.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 
