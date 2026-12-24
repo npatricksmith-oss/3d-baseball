@@ -140,8 +140,22 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
             a.tau_a = OLD_IF_TAU_S;
         }
     }
-    let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
-    runners.extend(st.bases.iter().enumerate().filter_map(|(i, id)| id.map(|id| RunnerIn { id, base: i as u8 + 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S })));
+    // Average runners, unless the test asks for others.
+    let speed = v["runner_speed"].as_f64().unwrap_or(8.2);
+    let mut runners = vec![RunnerIn {
+        id: st.batter,
+        base: 0,
+        speed,
+        tau_s: bb_agents::running::LEAGUE_TAU_S,
+    }];
+    runners.extend(st.bases.iter().enumerate().filter_map(|(i, id)| {
+        id.map(|id| RunnerIn {
+            id,
+            base: i as u8 + 1,
+            speed,
+            tau_s: bb_agents::running::LEAGUE_TAU_S,
+        })
+    }));
     let env = FlightEnv::default_env();
     let field = Field::default();
     let inp = LiveInput {
@@ -219,13 +233,16 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
                 );
                 if chosen.base == 4 {
                     home += 1;
-                    // A force at first is behind the feed home, so it goes at full effort however
+                    // A force at first is behind the feed home, so he does not ease it however
                     // unlikely he reads that second out (Opus infield-fixes review P2-1: easing
-                    // it to 0.85 cost the catcher 0.18 s and the double play).
-                    assert_eq!(
-                        out.effort.first(),
-                        Some(&1.0),
-                        "speed {speed}, turn {turn}: the feed home"
+                    // it to 0.85 cost the catcher 0.18 s and the double play). It goes as hard as
+                    // an infielder throws over that length (issue #125).
+                    let length = first.from.x.hypot(first.from.y);
+                    let all = bb_agents::throwing::infield_share(length, 4);
+                    let effort = *out.effort.first().unwrap();
+                    assert!(
+                        effort >= all - 0.02,
+                        "speed {speed}, turn {turn}: the feed home at {effort:.3}, not {all:.3}"
                     );
                 }
             }
@@ -509,8 +526,9 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 }
 
 /// The ground ball of seed 51001 play 66, the owner's saved play (calibration note
-/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.6 times its speed (to 1.4 until 2026-12-24, when
-/// the second baseman came to start at a measured fielder's rate and needed a harder ball): one out, a runner on first,
+/// 2026-11-20-saved-plays-51001 §1), at 0.8 to 1.6 times its speed, with runners a little slower than
+/// average (7.8 m/s: a feed at a measured speed, issue #125, seldom beats average ones by enough):
+/// one out, a runner on first,
 /// the shortstop fields it drifting away from second with the second baseman running to the bag.
 /// The shortstop once believed the second baseman would get there as from a standing start, and
 /// took the sure out at first. From the man's visible motion (agent-models §5.5, the receiver's
@@ -521,7 +539,10 @@ fn the_shortstop_takes_the_lead_runner_when_the_moving_second_baseman_has_time()
     let mut seen = 0;
     for i in 0..=16 {
         let k = 0.8 + 0.05 * i as f64;
-        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/51001-66.json"), k));
+        let ball = harder(include_str!("fixtures/a4/51001-66.json"), k);
+        let mut v: Value = serde_json::from_str(&ball).unwrap();
+        v["runner_speed"] = 7.8.into();
+        let (out, choices, _) = replay(&v.to_string());
         let Some(c) = choices.first().filter(|c| c.holder & 0x7f == 6) else {
             continue;
         };
