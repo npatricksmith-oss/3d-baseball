@@ -2,7 +2,8 @@
 
 **In short.** Runners off first and second now take the leads that major-league runners take, and
 they move as far as those runners do before the pitcher lets go. Runners take the extra base on a
-single about 1 point more often, which is inside the noise. Runs do not change.
+single about 1 point more often, which is inside the noise. Runs do not change. The cost: infielders
+double off more of them on line drives, 19% to 22% (major leagues 17%).
 
 ## What was wrong
 
@@ -37,16 +38,33 @@ The major-league figures hardly change from year to year (first 10.19-10.37 ft, 
 
 ## Results
 
-`runner_rates -- 600 0`, 600 games. First, both versions with the slower turn at the bases (PR #668),
-which is what main now plays:
+`runner_rates -- 600 0`, 600 games. First, on main `5e0fbdda`, with the slower turn at the bases (PR #668)
+and the freeze on caught liners (PR #681) in both versions:
 
 | Extra base | MLB 2024 | Before | After |
 |---|---|---|---|
-| First to third on a single | 31.7% | 25.1% of 1,688 | 25.7% of 1,675 |
-| Second to home on a single | 61.7% | 56.7% of 1,029 | 58.1% of 1,018 |
-| First to home on a double | 38.1% | 31.5% of 511 | 31.4% of 506 |
+| First to third on a single | 31.7% | 24.6% of 1,690 | 25.3% of 1,682 |
+| Second to home on a single | 61.7% | 56.2% of 1,025 | 57.0% of 1,021 |
+| First to home on a double | 38.1% | 30.9% of 511 | 30.9% of 512 |
 
-The same comparison on main `2f198d4`, without #668:
+Runners doubled off on liners below 25 degrees that an infielder catches, 0-1 out, on the same two
+versions (`doubled_off_probe`, sets 5 to 8, 1,620 games). This count has the few runners who went on
+the pitch in it; the major-league count does not.
+
+| Caught by | Runner on | MLB 2022-24 | Before | After |
+|---|---|---|---|---|
+| First baseman | First | 53% | 48 of 91 (53%) | 64 of 97 (66%) |
+| Second baseman | First | 17% | 19 of 105 (18%) | 31 of 102 (30%) |
+| Third baseman | First | 7% | 13 of 102 (13%) | 16 of 108 (15%) |
+| Second baseman | Second | 22% | 10 of 62 (16%) | 9 of 64 (14%) |
+| Shortstop | Second | 23% | 26 of 71 (37%) | 28 of 69 (41%) |
+| All infielders | All | 17% | 145 of 769 (19%) | 173 of 769 (22%) |
+
+The step for all infielders could still be chance (p = .09), but runners who are farther off should be
+doubled off more often, so take it as real. The lead itself is measured. The fielder's side is not
+finished: PR #680 slows the infielders' start, and the note of #681 says that it lowers these shares.
+
+The first comparison, on main `2f198d4`, without #668 and #681:
 
 | Extra base | MLB 2024 | Before | After |
 |---|---|---|---|
@@ -57,7 +75,7 @@ The same comparison on main `2f198d4`, without #668:
 Each step is inside the noise (about 1.5, 2 and 3 points). The turn at the bases (#668) takes away
 more extra bases than the leads give back, so the gap to the major leagues is still open.
 
-The tables below are from the comparison without #668.
+The table below is from the comparison without #668 and #681.
 
 Runners doubled off on liners below 25 degrees that an infielder catches, 0-1 out, not more than 8 m
 off at contact (`doubled_off_probe`, sets 7 and 8, 800 games):
@@ -93,6 +111,7 @@ Nothing public gives a runner's speed at contact. #487 stays open.
 ## Open
 
 - Runners on third: no tracked lead, and the old slower move.
-- Runners doubled off second by the shortstop: about twice the major-league rate, before and after.
+- Runners doubled off second by the shortstop: nearly twice the major-league rate, before and after.
+- Runners doubled off first by the second baseman: 30%, major leagues 17%. Measure again after #680.
 - Doubled off on outfield flies: 1 of 2,390 here (before 2 of 2,414), MLB 0.29%, so about 7.
 - In the viewer, a man who scores passes a pitcher who runs to back up home within 0.7 m on about 3 in 100 runs. Runners now reach home a little sooner, so the two meet more often.

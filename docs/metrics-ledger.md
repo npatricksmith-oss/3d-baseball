@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.24 → 3.32 [3.32 → 3.32], K 19.3% [19.4%], BB 11.6% [12.0%], HR/PA 2.40% [2.36%], reached on BIP 26.1% [25.8%], GB hit .212 [.200] (MLB about .24). Second to home on a single 58.8% → 61.1% (MLB 61.7%), first to third 28.9% → 30.0% (31.7%), first to home on a double 34.1% → 38.3% (38.1%), 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+**2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [nobody breaks on a liner an infielder may catch; the first baseman turns back faster](calibration/2026-12-23-liner-double-offs.md) (#490, PR #681).** Runs per team-game 3.21 → 3.23 [3.26 → 3.26], K 19.4% [19.3%], BB 11.5% [12.0%], HR/PA 2.32% [2.41%], reached on BIP 26.2% [25.6%], GB hit .210 [.200] (MLB about .24). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -420,16 +420,18 @@ The lead off second is 0.25 m shorter, and runners off first and second push off
 | Steal attempts/game | 1.63 → 1.62 | 1.54 → 1.52 |
 | Throws over (300 games) | 43 → 43 | 41 → 42 |
 
-With the slower turn at the bases (PR #668) in both versions, 300 games per set, no rules warnings:
+On main `5e0fbdda`, with the slower turn at the bases (#668) and the freeze on caught liners (#681) in both versions, 300 games per set, no rules warnings:
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.21 → 3.33 | 3.26 → 3.26 |
-| K% | 19.4 → 19.5 | 19.2 → 19.2 |
-| BB% | 11.5 → 11.5 | 12.0 → 12.0 |
-| HR/PA % | 2.29 → 2.39 | 2.39 → 2.38 |
-| Reached on BIP % | 26.2 → 26.0 | 25.6 → 25.4 |
-| Steal attempts/game | 1.60 → 1.60 | 1.54 → 1.47 |
+| Runs/team-game | 3.23 → 3.33 | 3.26 → 3.25 |
+| K% | 19.4 → 19.6 | 19.3 → 19.2 |
+| BB% | 11.5 → 11.6 | 12.0 → 12.0 |
+| HR/PA % | 2.32 → 2.40 | 2.41 → 2.38 |
+| Reached on BIP % | 26.2 → 25.9 | 25.6 → 25.4 |
+| Steal attempts/game | 1.59 → 1.61 | 1.54 → 1.46 |
+
+Infielders double off 145 of 769 → 173 of 769 runners on liners (19% → 22%, MLB 17%; 1,620 games).
 
 No clear change in scoring.
 
