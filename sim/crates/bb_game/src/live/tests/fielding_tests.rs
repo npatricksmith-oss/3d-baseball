@@ -249,10 +249,14 @@ fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
 
 #[test]
 fn first_base_call_survives_timeline_encoding() {
-    let mut game = crate::game::Game::new(0, true);
-    let step = std::iter::from_fn(|| game.step_pitch())
-        .find(|s| s.viz.first_base_call.is_some())
-        .unwrap();
+    let (game, step) = (0..40)
+        .find_map(|seed| {
+            let mut game = crate::game::Game::new(seed, true);
+            let step = std::iter::from_fn(|| game.step_pitch())
+                .find(|s| s.viz.first_base_call.is_some())?;
+            Some((game, step))
+        })
+        .expect("a first baseman's call in 40 games");
     let (at, id, pos) = step.viz.first_base_call.unwrap();
     let raw = crate::timeline::encode(&step, &game.st, &game.rosters);
     let play = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&raw).unwrap();

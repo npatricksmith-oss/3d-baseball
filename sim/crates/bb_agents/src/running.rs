@@ -550,11 +550,17 @@ pub const LATE_INNING: u8 = 8;
 pub const SLOW_RUNNER_MPS: f64 = 0.6;
 /// A pickoff move believed this many spreads better than the league's holds him close [E].
 pub const STRONG_HOLD: f64 = 1.0;
-/// Normal primary leads, base-path distance from the bag, m [E]; index = base (owner Q80 (b),
-/// agent-models §6.1). First: the 2015 Statcast average primary lead off first, 10.20 ft (3.11 m),
-/// so the shuffle has him 3.7 m off at the release, inside the tracked 11.4–13.5 ft (3.5–4.1 m).
-/// Second and third: no tracking figure found; the same 1.7 m cut from the old Q27-fit leads.
-pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 4.1, 2.1];
+/// Normal primary leads, base-path distance from the bag, m; index = base (agent-models §6.1).
+/// First and second [SOURCED]: with the runner's own choices around them (`choose_lead`) the
+/// average is Statcast's for runners who stay, 2023–2026: 10.28 and 13.21 ft
+/// (`analysis/statcast/runner_leads.py`; note 2026-12-23-runner-leads). Third [E]: no tracking
+/// figure found; the 1.7 m cut of owner Q80 (b) from the old Q27-fit lead.
+pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 3.85, 2.1];
+/// How hard the runner on each base pushes off into his shuffle, m/s²; index = base. First and
+/// second [fitted]: Statcast's average gain from the primary lead to the release for runners who
+/// stay, 3.22 ft off first and 3.89 ft off second (source as above). Third [E]: to the shuffle's
+/// speed as a typical pitch reaches the plate; no tracking figure found.
+pub const SHUFFLE_ACCEL_MPS2: [f64; 4] = [0.0, 5.0, 6.2, 2.9];
 /// How much farther a big lead is than a normal one, m [E].
 pub const BIG_LEAD_EXTRA_M: f64 = 0.6;
 /// How much shorter a close lead is than a normal one, m [E].
@@ -620,9 +626,12 @@ pub struct ShuffleParams {
     pub commit_s: f64,
     /// From the commit to the runner's first shuffle step, s [E].
     pub jump_s: f64,
-    /// The shuffle reaches its speed this long after the release, s [E]: as a typical pitch
-    /// reaches the plate.
-    pub hop_s: f64,
+    /// How hard he pushes off into the shuffle, m/s²: his base's (`SHUFFLE_ACCEL_MPS2`, set by
+    /// `off`).
+    pub accel_mps2: f64,
+    /// A delayed steal breaks out of the shuffle this long after the release, s [E]: as a
+    /// typical pitch reaches the plate.
+    pub delayed_go_s: f64,
     /// The shuffle's speed from then on, m/s [E] (the Q27 contact speed).
     pub speed_mps: f64,
     /// From the pitch reaching the plate untouched to his braking, s [E].
@@ -652,7 +661,8 @@ impl Default for ShuffleParams {
         Self {
             commit_s: 0.84,
             jump_s: 0.20,
-            hop_s: 0.40,
+            accel_mps2: SHUFFLE_ACCEL_MPS2[1],
+            delayed_go_s: 0.40,
             speed_mps: 3.0,
             take_react_s: 0.20,
             return_mps: 2.0,
@@ -663,25 +673,29 @@ impl Default for ShuffleParams {
 }
 
 impl ShuffleParams {
+    /// The shuffle of a runner on `base` (`SHUFFLE_ACCEL_MPS2`).
+    pub fn off(self, base: u8) -> Self {
+        Self { accel_mps2: SHUFFLE_ACCEL_MPS2[(base as usize).min(3)], ..self }
+    }
+
     /// When his first shuffle step comes, s from the release (negative: before it).
     pub fn t_go(&self) -> f64 {
         -self.commit_s + self.jump_s
     }
 
     /// Ground gained past the primary lead and speed, `t` s after the release: at rest before
-    /// his first step, constant acceleration to `speed_mps` at `hop_s`, then on at that speed.
+    /// his first step, `accel_mps2` up to `speed_mps`, then on at that speed.
     pub fn at(&self, t: f64) -> (f64, f64) {
         let t0 = self.t_go();
         if t <= t0 {
             return (0.0, 0.0);
         }
-        let ramp = (self.hop_s - t0).max(1e-6);
-        let a = self.speed_mps / ramp;
-        if t <= self.hop_s {
-            let u = t - t0;
+        let (a, u) = (self.accel_mps2, t - t0);
+        let ramp = self.speed_mps / a;
+        if u <= ramp {
             (0.5 * a * u * u, a * u)
         } else {
-            (0.5 * self.speed_mps * ramp + self.speed_mps * (t - self.hop_s), self.speed_mps)
+            (self.speed_mps * (u - 0.5 * ramp), self.speed_mps)
         }
     }
 
@@ -867,7 +881,12 @@ mod lead_tests {
     // (1–2.5 m) along by the time a typical pitch reaches the plate.
     #[test]
     fn the_shuffle_is_a_shuffle() {
-        let sh = ShuffleParams::default();
+        for base in 1..=3 {
+            is_a_shuffle(ShuffleParams::default().off(base));
+        }
+    }
+
+    fn is_a_shuffle(sh: ShuffleParams) {
         assert!(sh.speed_mps < LEAGUE_TOP_SPEED_MPS / 2.5);
         assert_eq!(sh.at(-sh.commit_s), (0.0, 0.0));
         assert_eq!(sh.at(-sh.commit_s + 0.1), (0.0, 0.0));
@@ -881,7 +900,7 @@ mod lead_tests {
             assert!((v - v0).abs() < 0.01, "speed jumps at {t}");
             (s0, v0) = (s, v);
         }
-        let (gain, _) = sh.at(sh.hop_s);
+        let (gain, _) = sh.at(sh.delayed_go_s);
         assert!(gain > 1.0 && gain < 2.5, "{gain} m by the plate");
     }
 
@@ -1030,15 +1049,17 @@ mod lead_tests {
         assert!(primary_lead_m(1, LeadSize::Normal) < primary_lead_m(1, LeadSize::Big));
     }
 
-    // Owner Q80 (b): the lead off first is the tracked one. 2015 Statcast (Grantland, Lindbergh
-    // 2015-09-22): average primary lead 10.20 ft; average lead at the release 11.44 ft against
-    // left-handers and 13.48 ft against right-handers, with no pickoff attempt.
+    // Statcast's leads for runners who stay, 2023-2026 (`analysis/statcast/runner_leads.py`):
+    // 10.28 ft off first and 13.21 ft off second, and 3.22 and 3.89 ft more at the release. The
+    // average runner's choices add about nothing off first and 0.2-0.3 ft off second.
     #[test]
-    fn the_lead_off_first_is_the_tracked_one() {
+    fn the_leads_off_first_and_second_are_the_tracked_ones() {
         let ft = 0.3048;
-        let primary = primary_lead_m(1, LeadSize::Normal);
-        assert!((primary - 10.20 * ft).abs() < 0.05, "primary {primary:.2} m");
-        let at_release = primary + ShuffleParams::default().at(0.0).0;
-        assert!(at_release > 11.44 * ft && at_release < 13.48 * ft, "at the release {at_release:.2} m");
+        for (base, primary, gain) in [(1, 10.28, 3.22), (2, 13.21, 3.89)] {
+            let p = primary_lead_m(base, LeadSize::Normal) / ft;
+            assert!((p - primary).abs() < 0.7, "base {base}: primary {p:.2} ft");
+            let g = ShuffleParams::default().off(base).at(0.0).0 / ft;
+            assert!((g - gain).abs() < 0.35, "base {base}: {g:.2} ft gained by the release");
+        }
     }
 }
