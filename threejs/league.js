@@ -1031,7 +1031,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       actions.append(button('Replay in 3D', () => load('replay', { ...saved(), game: result.id })),
-        button('Box score', () => { sheet = null; show('Box score') }))
+        button('Box score', () => show('Box score')))
       content.append(actions)
     } else if (!club && view.day) fixtures('Results · Day ' + view.day, view.games)
   }
@@ -1595,6 +1595,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function show(next, keepStatus = false) {
     screen = next
+    // An older box score lasts until another screen opens. Its tab goes with it.
+    if (screen !== 'Box score') sheet = null
     if (!keepStatus && !ahead) status.textContent = ''
     // While days play, these screens can start something that has to wait.
     content.inert = pending && !(ahead && ['Standings', 'Schedule', 'Stats', 'News', 'History', 'Box score'].includes(screen))
@@ -1611,7 +1613,6 @@ export function leagueMenu(pause, watch, backToExhibition) {
         const tab = button(title, () => {
           if (title !== screen && !mayLeave()) return
           if (title === 'Leagues') return load('list', {}, title)
-          if (title !== screen) sheet = null
           show(title)
         })
         tab.disabled = title === 'Leagues' && Boolean(ahead)

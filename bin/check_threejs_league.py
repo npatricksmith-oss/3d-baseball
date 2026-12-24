@@ -61,7 +61,10 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     assert opened.value.json() == {"id": result["id"], "teams": after["box"]}
     expect(content.locator("table").nth(1).locator("tbody tr")).to_have_count(len(after["box"][0]["batters"]))
     screenshot("older-box")
+    # The tab goes back to My club's last game.
     click("Back to the schedule")
+    page.locator("#hub-tabs").get_by_text("Box score", exact=True).click()
+    expect(content.locator("h2").first).to_have_text(f"Box score · Day {later['day']}")
     click("Leagues")
     page.get_by_label("Name of the copy").fill("Second try")
     with capture("copy") as copied:
