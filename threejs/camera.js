@@ -449,7 +449,8 @@ function playSubject(play, t, events, pull, start, base) {
     const leave = events[i - 1].throwAt ?? events[i - 1].at
     point.lerp(man, ease(t, leave, Math.max(event.at, leave + 0.6)))
   }
-  return point
+  const loose = looseThrow(events, t)
+  return loose > 0 ? point.lerp(ballAt(play.ball, t), loose) : point
 }
 
 // True when any runner is close to the receiving bag or actively closing on it
@@ -609,6 +610,23 @@ const PAN_KNEE = (12 * Math.PI) / 180
 // A foul ball is followed into the side seats (Nathan 2026-12-23).
 export const FOUL_PAN_LIMIT = (65 * Math.PI) / 180
 
+// The limit for a window shape. A narrow window (a phone held upright) sees
+// less to each side, so it turns farther to show the same corner of the field.
+export function cornerLimit(aspect) {
+  const reach = (shape) => {
+    const fov = Math.min(HIGH_FOV.max, 20 * Math.max(1, boxAspect / shape))
+    return Math.atan(Math.tan((fov * Math.PI) / 360) * shape)
+  }
+  return PAN_LIMIT + Math.max(0, reach(16 / 9) - reach(aspect))
+}
+
+// When a throw gets away from everyone, and how far the shot has gone over to
+// the loose ball (0 to 1).
+function looseThrow(events, t) {
+  const at = events.at(-1)?.throwAt
+  return at == null ? 0 : ease(t, at, at + 1)
+}
+
 // Smooth, monotonic limit on the pan bearing: unchanged inside the knee,
 // easing into the limit and never past it.
 export function panLimit(bearing, limit = PAN_LIMIT) {
@@ -664,40 +682,49 @@ const LENS_LEAD = 0.45
 const WATCH_REACH = 0.6
 // Never so close that the base he runs to is out of the picture.
 const WATCH_MIN_FOV = 19
+// The widest lens, for a narrow window such as a phone held upright.
+const WATCH_MAX_FOV = 70
+// The same for the wide shot as the ball comes in.
+const STILL_MAX_FOV = 56
 
 // The shot from the press box that holds the lead runner and the ball (#216):
 // weight, bearing, tilt and lens, or null when no runner is on his way.
-function watchHigh(play, events, analysis, aspect, base, mount) {
+function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   const watch = runnerWatch(play, events, analysis, base)
   if (!watch) return null
   const from = analysis.contact
   // Half the lens that puts an angle `off` the axis at `edge` of the frame.
   const half = (off, edge, shape = 1) => Math.atan(Math.tan(Math.min(1.2, off)) / edge / shape)
   // A narrow window needs a taller lens for the same width of field.
-  const most = (Math.min(60, HIGH_FOV.max * Math.max(1, 1.6 / aspect)) * Math.PI) / 360
-  const values = watchRows(watch, planSteps(from, play.duration), ({ runner, points }) => {
-    const bearing = (p) => Math.atan2(p.x - mount.x, p.y - mount.y)
-    const tilt = (p) => Math.atan2(p.z - mount.z, Math.hypot(p.x - mount.x, p.y - mount.y))
-    const middle = (of) => {
-      const all = points.map(of)
-      return (Math.min(...all) + Math.max(...all)) / 2
-    }
+  const most = (Math.min(WATCH_MAX_FOV, HIGH_FOV.max * Math.max(1, 1.6 / aspect)) * Math.PI) / 360
+  const bearing = (p) => Math.atan2(p.x - mount.x, p.y - mount.y)
+  const tilt = (p) => Math.atan2(p.z - mount.z, Math.hypot(p.x - mount.x, p.y - mount.y))
+  const fit = (points, limit) => {
+    const middle = (of) => (Math.min(...points.map(of)) + Math.max(...points.map(of))) / 2
     const reach = (of, at) => Math.max(...points.map((p) => Math.abs(of(p) - at)))
-    let pan = panLimit(middle(bearing))
-    let nod = middle(tilt)
+    const pan = panLimit(middle(bearing), limit)
+    const nod = middle(tilt)
     const lens = Math.max(half(reach(bearing, pan), 0.84, aspect), half(reach(tilt, nod), 0.8),
       (WATCH_MIN_FOV * Math.PI) / 360)
+    return { pan, nod, lens }
+  }
+  // As an outfielder throws, pull back to one still shot of all the men on
+  // their way, the batter too, and the ball (#218), unless they are too far apart.
+  const degrees = (lens) => (lens * 360) / Math.PI
+  const wide = watch.wide && fit(watch.wide.points, limitAt(play.duration))
+  const still = wide && degrees(wide.lens) <= Math.min(STILL_MAX_FOV, degrees(most))
+    ? [wide.pan, wide.nod, degrees(wide.lens)] : null
+  const values = watchRows(watch, planSteps(from, play.duration), ({ runner, points }, t) => {
+    let { pan, nod, lens } = fit(points, limitAt(t))
     if (lens > most) {
       // Too far apart for the widest lens, as on a phone held upright. Keep the runner.
-      const wide = 0.84 * Math.atan(Math.tan(most) * aspect)
-      const man = bearing(runner)
-      pan = clamp(pan, man - wide, man + wide)
+      const side = 0.84 * Math.atan(Math.tan(most) * aspect)
+      pan = clamp(pan, bearing(runner) - side, bearing(runner) + side)
       const high = 0.7 * most
-      const body = tilt(runner)
-      nod = clamp(nod, body - high, body + high)
+      nod = clamp(nod, tilt(runner) - high, tilt(runner) + high)
     }
-    return [pan, nod, (Math.min(lens, most) * 360) / Math.PI]
-  })
+    return [pan, nod, degrees(Math.min(lens, most))]
+  }, still)
   if (!values) return null
   const path = { from, values }
   const lens = crest({ from, values: values.map((v) => [v[3]]) }, 0.3)
@@ -736,6 +763,9 @@ function planHigh(play, events, aspect, base, metrics) {
 
   const pullAt = (t) => Math.max(fielderPull(first, analysis, t), callerPull(first, analysis, t))
 
+  const corner = cornerLimit(aspect)
+  const limitAt = (t) => analysis.isFoul ? FOUL_PAN_LIMIT : lerp(corner, FOUL_PAN_LIMIT, looseThrow(events, t))
+
   // 1. Where to aim along the ground, and what else is going on.
   const aims = planPath(contact, play.duration, (t) => {
     const { smooth } = balls(t)
@@ -761,8 +791,8 @@ function planHigh(play, events, aspect, base, metrics) {
     // Stop the pan at a fixed bearing toward each corner (Nathan 2026-12-21).
     // Past that point the ball and fielder move across the frame instead of the
     // camera turning to keep them centered, so it never swings into the side stands.
-    // Only a foul ball is followed there.
-    const bearing = panLimit(bearingOf(aim), analysis.isFoul ? FOUL_PAN_LIMIT : PAN_LIMIT)
+    // Only a foul ball or a throw that gets away is followed there.
+    const bearing = panLimit(bearingOf(aim), limitAt(t))
     return { ground, range: rangeOf(ground), distance: rangeOf(aim), bearing, elsewhere }
   }
   // Vertical angles from the mount to the turf, the men and the ball.
@@ -832,7 +862,7 @@ function planHigh(play, events, aspect, base, metrics) {
     return [clamp(lerp(Math.max(field, elevation - half * 0.76), man, popup), -0.95, 1.25)]
   })
 
-  const watching = watchHigh(play, events, analysis, aspect, base, mount)
+  const watching = watchHigh(play, events, analysis, aspect, base, mount, limitAt)
   return (t) => {
     let { bearing, distance } = aimAt(t)
     const [tilt] = glide(tilts, t, TILT_REACH)
@@ -874,7 +904,7 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
   const from = analysis.contact
   const up = Math.tan((WATCH_FOV * Math.PI) / 360) * 0.8
   const across = Math.tan((WATCH_FOV * Math.PI) / 360) * Math.min(1.6, aspect) * 0.84
-  const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => {
+  const frame = (points) => {
     const middle = points.reduce((sum, p) => sum.add(p), new V()).divideScalar(points.length)
     const flat = new V(middle.x * 0.6, Math.max(12, middle.y + 30), 0).normalize()
     const look = flat.clone().multiplyScalar(Math.cos(WATCH_DIP)).setZ(-Math.sin(WATCH_DIP))
@@ -895,7 +925,10 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
     place.z = clamp(place.z, 7, 34)
     const aim = right.clone().multiplyScalar(h.at).addScaledVector(top, v.at).addScaledVector(look, middle.dot(look))
     return [...place.toArray(), ...aim.toArray(), WATCH_FOV * Math.max(1, boxAspect / aspect)]
-  })
+  }
+  // Behind a lead runner this camera follows him, not the batter.
+  const still = watch.wide?.trailing ? frame(watch.wide.points) : null
+  const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => frame(points), still)
   return values && ((t) => glide({ from, values }, t, ACTION_REACH))
 }
 

@@ -6,6 +6,9 @@ import { ballAt, poseAt } from './tracks.js'
 // from the moment the ball is down until he stops or has crossed the plate.
 // After a caught fly it is a man who tags up. On any other batted ball it is
 // only a man about to score (#718).
+// When an outfielder throws the ball in, the men behind the lead runner count
+// too: the batter on his way, or a man who goes back to his base (#218). The
+// same applies when any throw gets away from everyone.
 
 // Stay on a man for this long after he crosses the plate or reaches his base.
 const HOLD_SCORE_S = 0.9
@@ -16,6 +19,8 @@ const HOLD_TURN_S = 2
 const SCORE_LEAD_S = 1.2
 const CHASE_HOLD_S = 0.3
 const REACH_M = 1.5
+// A man this close to his base as the throw leaves needs no wider view.
+const RETURN_MIN_S = 0.5
 const OUTFIELD_M = 40
 
 const isOutfielder = (id) => (id & 127) >= 7
@@ -63,6 +68,13 @@ export function plateTimes(play, from) {
   return crossings.get(play)
 }
 
+// When a man who went off with a caught fly is back at his base.
+function returnedAt(play, actor, start, from, spots) {
+  for (let t = from; t <= play.duration; t += 0.05)
+    if (poseAt(route(actor), t).position.setZ(0).distanceTo(spots[start]) < REACH_M) return t
+  return play.duration
+}
+
 // When he has stopped after he reached his last base.
 function stoppedAt(actor, at) {
   const place = (t) => poseAt(route(actor), t).position
@@ -94,17 +106,47 @@ function converging(play, first, contact) {
   })
 }
 
+// Do not leave a man in the middle of a throw, or the camera swings back.
+function untilCaught(events, from, until) {
+  let hold = until
+  for (const [i, { throwAt }] of events.entries())
+    if (throwAt >= from && throwAt <= hold && events[i + 1]) hold = Math.max(hold, events[i + 1].at)
+  return hold
+}
+
+// Everything that one still shot must hold from the throw to the end
+// of the play: the way of each man and of the ball (#218). A shot that goes
+// from one to the next would swing out to the batter and back again.
+const THROW_CLEAR_S = 0.3
+function wideShot(play, men, release) {
+  if (men.every((m) => m.hold <= release)) return null
+  const points = []
+  for (let t = release; t <= play.duration; t += 0.1) {
+    if (t > release + THROW_CLEAR_S) points.push(ballAt(play.ball, t))
+    for (const { actor, from, until: end } of men) {
+      if (t < from || t > end) continue
+      const feet = poseAt(route(actor), t).position.setZ(0)
+      points.push(feet, feet.clone().setZ(2.1))
+    }
+  }
+  return { from: release, points, trailing: men.every((m) => m.trailing) }
+}
+
 export function runnerWatch(play, events, { contact, isFoul, isHomeRun }, base) {
   const first = events[0]
   if (!first || contact == null || isFoul || isHomeRun) return null
   const spots = bags(base)
   const outfield = isOutfielder(first.actor.id)
-  const open = first.caughtInAir ? first.at : outfield ? downAt(play, first, contact) : Infinity
+  const looseAt = events.at(-1).throwAt
+  const follow = outfield || looseAt != null
+  const open = first.caughtInAir ? first.at : outfield ? downAt(play, first, contact) : looseAt ?? Infinity
   const caughtAt = first.caughtInAir ? first.at : null
+  const release = outfield ? first.throwAt : looseAt
   const after = play.pitch?.after?.bases
   const men = []
+  const batter = play.actors.find((a) => a.id === play.batter)
   for (const actor of play.actors) {
-    if (actor.fielding || actor.id === play.batter) continue
+    if (actor.fielding || actor === batter) continue
     const start = startBase(play, actor, spots)
     const reached = basesReached(play, actor, start, { contact, caughtAt }, spots)
     const last = reached.at(-1)
@@ -115,22 +157,35 @@ export function runnerWatch(play, events, { contact, isFoul, isHomeRun }, base) 
     const out = after && !scored && !after.includes(actor.id)
     if (out && !first.caughtInAir) until = Math.max(until, route(actor).at(-1)[0])
     if (scored) from = Math.min(from, last.at - SCORE_LEAD_S)
-    if (!outfield && !scored) continue
+    if (!follow && !scored) continue
+    // He goes back to his base as the throw comes in.
+    const trailing = first.caughtInAir && !last && release != null
+    if (trailing) {
+      from = release
+      until = returnedAt(play, actor, start, release, spots)
+      if (until - from < RETURN_MIN_S) continue
+    }
     if (until <= from) continue
-    // Do not leave him in the middle of a throw, or the camera swings back.
-    let hold = until
-    for (const [i, { throwAt }] of events.entries())
-      if (throwAt >= from && throwAt <= hold && events[i + 1]) hold = Math.max(hold, events[i + 1].at)
-    men.push({ actor, from, until, hold, start })
+    men.push({ actor, from, until, hold: untilCaught(events, from, until), start, trailing })
+  }
+  // The batter comes last. Before the throw the shot closes in on the pickup.
+  if (batter && follow && !first.caughtInAir && release != null) {
+    const last = basesReached(play, batter, 0, { contact, caughtAt: null }, spots).at(-1)
+    let until = !last ? -Infinity : last.base === 4 ? last.at + HOLD_SCORE_S : stoppedAt(batter, last.at) + HOLD_BASE_S
+    if (after && last?.base !== 4 && !after.includes(batter.id)) until = Math.max(until, route(batter).at(-1)[0])
+    if (until > release) men.push({ actor: batter, from: release, until, hold: untilCaught(events, release, until), start: 0, trailing: true })
   }
   if (!men.length) return null
   const chase = outfield ? converging(play, first, contact) : []
   men.sort((a, b) => b.start - a.start)
+  const leads = men.filter((m) => !m.trailing)
   return {
-    // The lead man at time t, and the points that belong in the picture.
+    wide: follow && release != null ? wideShot(play, men, release) : null,
+    // The lead man at time t, and the points that belong in the picture. The
+    // men behind the lead runners count only in the wide shot.
     at(t) {
-      const man = men.find(({ from, until }) => t >= from && t <= until) ??
-        men.find(({ from, hold }) => t >= from && t <= hold)
+      const man = leads.find(({ from, until }) => t >= from && t <= until) ??
+        leads.find(({ from, hold }) => t >= from && t <= hold)
       if (!man) return null
       const runner = poseAt(route(man.actor), t).position.setZ(0)
       const ball = ballAt(play.ball, t)
@@ -147,8 +202,10 @@ export function runnerWatch(play, events, { contact, isFoul, isHomeRun }, base) 
 
 // Rows without a value take the nearest one, so that a camera that turns to
 // the runners (weight 0 to 1) never averages in an empty shot.
-export function watchRows(watch, times, row) {
+// `still` is the row of the wide shot, if the camera has one.
+export function watchRows(watch, times, row, still = null) {
   const rows = times.map((t) => {
+    if (still && t >= watch.wide.from) return [1, ...still]
     const seen = watch.at(t)
     return seen && [1, ...row(seen, t)]
   })
