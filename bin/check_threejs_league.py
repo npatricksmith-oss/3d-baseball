@@ -322,6 +322,86 @@ def skip_through(page, screenshot):
     print("Skipped through a practice game to its box score.")
 
 
+def manage_league_game(page, capture, click, screenshot, view):
+    """Manage My club's next league game, stop, go on with it, let the computer finish it and find it in the books."""
+    content, status, plays = page.locator("#hub-content"), page.locator("#hub-status"), page.locator("#plays option")
+    menu, mine = page.locator("#manager-panel"), view["myClub"]
+    playing = lambda v: next((g for g in v["nextGames"] if mine in (g["away"], g["home"])), None)
+    while not playing(view):
+        with capture("day") as played:
+            click(f"Play day {view['nextDay']}")
+        view = played.value.json()
+    game, day = playing(view), view["nextDay"]
+    codes = {c["id"]: c["code"] for c in view["clubs"]}
+    screenshot("manage-hub")
+    with capture("manage"):
+        click("Manage this game")
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    expect(page.locator("#seed")).to_have_text(f"Day {day} · {codes[game['away']]} @ {codes[game['home']]}")
+    page.locator("#manager-open").click()
+    expect(menu).to_be_visible()
+    screenshot("manage-menu")
+    page.locator("#skip").select_option(label="Inning 3")
+    expect(page.locator("#manager-open")).to_have_text("Stop here")
+    expect(menu).to_contain_text("Inning 3: your club is", timeout=120000)
+    seen, score = plays.count(), page.locator("#scoreboard").inner_text()
+    with capture("open") as opened:
+        click("Back to Hub")
+    waiting = opened.value.json()
+    assert waiting["live"] | {"score": 0} == {"game": game["id"], "inning": 3, "top": True, "score": 0,
+                                              "over": False, "changed": False}
+    expect(content).to_contain_text("Your game in progress")
+    screenshot("manage-in-progress")
+    # Everything else waits for the game, a new page too.
+    click("Schedule")
+    expect(content.get_by_role("button", name="Play through day")).to_have_count(0)
+    with capture("open"):
+        page.reload()
+    with capture("manage"):
+        click("Go on in 3D")
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    expect(plays).to_have_count(seen)
+    assert page.locator("#plays").evaluate("list => list.selectedIndex") == seen - 1
+    page.locator("#time").press("End")
+    expect(page.locator("#scoreboard")).to_have_text(score, use_inner_text=True)
+    screenshot("manage-again")
+    page.locator("#skip").select_option(label="End of the game")
+    expect(page.locator("#stats-body")).to_contain_text("FINAL", timeout=180000)
+    screenshot("manage-final")
+    with capture("finish") as finished:
+        page.locator("#stats-hub").click()
+    done = finished.value.json()
+    result = next(g for g in done["games"] if g["id"] == game["id"])
+    assert "live" not in done and done["day"] == day
+    expect(status).to_have_text(f"Saved day {day} with your game.")
+    screenshot("manage-saved")
+    with capture("replay"):
+        click("Replay in 3D")
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    total = plays.count()
+    assert total > seen
+    with capture("open"):
+        click("Back to Hub")
+    # The computer finishes the next one, and one that he forgets leaves the day as it was.
+    view = done
+    while not playing(view):
+        with capture("day") as played:
+            click(f"Play day {view['nextDay']}")
+        view = played.value.json()
+    for leave in ("Start over", "Let the computer finish it"):
+        with capture("manage"):
+            click("Manage this game")
+        expect(page.locator("#league")).to_have_text("Back to Hub")
+        with capture("open"):
+            click("Back to Hub")
+        with capture("abandon" if leave == "Start over" else "finish") as answer:
+            click(leave)
+        after = answer.value.json()
+        assert "live" not in after and after["day"] == view["day"] + (leave != "Start over")
+        expect(status).to_be_empty()
+    print(f"Managed a league game, stopped, went on and found its {result['runs']} in the books.")
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
@@ -364,6 +444,7 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
         {k: v for k, v in later.items() if k not in different}
     assert not list(saves.glob(".copy*"))
     print("Played ahead, stopped after one day, opened an older box score and copied the league.")
+    return twin.value.json()
 
 
 def watch_highlights(page, click, screenshot, after, result, plays):
@@ -744,9 +825,10 @@ def walkthrough(page, session, saves):
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
     assert "practice" in practice[0]["league"]["teams"]
     skip_through(page, screenshot)
-    play_ahead(page, capture, click, screenshot, after, result, saves)
+    copied = play_ahead(page, capture, click, screenshot, after, result, saves)
+    manage_league_game(page, capture, click, screenshot, copied)
     assert not errors, errors
-    print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")
+    print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice, playing ahead and a managed league game.")
 
 
 def main():

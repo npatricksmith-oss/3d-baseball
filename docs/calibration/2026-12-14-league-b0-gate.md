@@ -4,7 +4,23 @@ Thread "Build the league from the spec". Branch `claude/project-thread-wjke6j` (
 Gate: [league-spec §4.4](../league-spec.md#44-b0-exit-gate). Commands below run
 `sim-cli` built with `--release --no-default-features` on the 4-core cloud machine.
 
-## Result
+## Measured again, 2026-12-24 (#311)
+
+The gate **passes**: all four rates are inside. The same command on main `b9e8a1f5`, with the
+fielding, throwing and running work of December in the game:
+
+| Metric | 2026-12-14 | 2026-12-24 | Envelope | Target |
+| :--- | ---: | ---: | :--- | ---: |
+| Runs a team a game | 3.37 | **4.04** | 3.5–5.5 | 4.4 |
+| K% | 23.3 | 22.4 | 15–28 | 22.5 |
+| BB% | 7.5 | 8.9 | 5–12 | 8.3 |
+| HR a team a game | 1.20 | 1.16 | 0.6–1.6 | 1.1 |
+
+Hits on balls in play .285 (.272 before). Win shares of the clubs .318–.697. 116 games went to extra
+innings, all games ended, and one game had a rules warning. Digest of the 1,000 games
+`46badd24775e1bb8`. As before, the starter pitches the whole game here.
+
+## Result, 2026-12-14
 
 | Gate item | Result |
 | :--- | :--- |

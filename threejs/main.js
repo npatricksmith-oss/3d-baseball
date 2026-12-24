@@ -296,7 +296,7 @@ async function start(initial = null) {
   const savedTitle = ({ pitch }) => `Inning ${pitch.before?.inning ?? '?'} · Saved play · ${pitch.batter || 'Batter'}`
   const pitchTotal = () => data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
   const gameTitle = () =>
-    data.title ?? (data.saved ? 'Saved play' : live ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game')
+    data.title ?? (data.saved ? 'Saved play' : data.practice ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game')
   function setBoard() {
     const [visitors, hosts] = uniforms ?? exhibitionKits
     // A home uniform is white: its club color is on the numerals.
@@ -340,7 +340,7 @@ async function start(initial = null) {
     list.replaceChildren()
     byId('seed').textContent = data.saved
       ? 'Saved play · ' + (codes ? codes.join(' @ ') : 'Seed ' + data.seed)
-      : live
+      : data.practice
       ? 'Practice · ' + codes.join(' @ ')
       : codes
       ? 'Day ' + data.day + ' · ' + codes.join(' @ ')
@@ -410,7 +410,7 @@ async function start(initial = null) {
   }
   // Show the highlights of an earlier game, or a saved play. Returns the reason if that is not possible.
   async function visit(recording, at = 0) {
-    if (live) return 'Leave the practice game first.'
+    if (live) return 'Leave your game first.'
     const check = await validateReplay(recording)
     if (!check.ok) return `${recording.highlights ? 'These highlights' : recording.saved ? 'This play' : 'This recording'} cannot be played. ${check.errors[0]}`
     const from = visiting ?? {
@@ -641,7 +641,7 @@ async function start(initial = null) {
       if (live !== game) return
       gameGrew()
       run(false)
-      showError('The practice game stopped.', [error.message], { canDismiss: true })
+      showError('The game stopped.', [error.message], { canDismiss: true })
     } finally {
       if (fetching === game) fetching = null
     }
@@ -1089,6 +1089,8 @@ async function start(initial = null) {
     if (visiting) leaveVisit()
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
     loadGame(recording, codes, kits, names, check.warnings, game)
+    // A game that goes on after a stop shows the pitch he left it at.
+    if (game) list.selectedIndex = data.plays.length - 1
     view.value = 'broadcast'
     select()
     return true
@@ -1247,7 +1249,7 @@ async function start(initial = null) {
       camera: camera(),
       speed: speed.value,
       league: gameCodes
-        ? { day: data.day, teams: gameCodes.join(' @ ') + (live ? ' practice, seed ' + data.seed : '') }
+        ? { day: data.day, teams: gameCodes.join(' @ ') + (data.practice ? ' practice, seed ' + data.seed : '') }
         : undefined,
       // The launcher saves an exhibition whole. A league or practice game sends the play itself.
       ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
