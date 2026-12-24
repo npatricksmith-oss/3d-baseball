@@ -427,11 +427,13 @@ export function handOver(from, to, k, way) {
   pose.legs = to.legs.map((b, i) => {
     const a = from.legs[i]
     const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe), hip: mix(a.hip, b.hip) }
-    const step = i === to.gloveArm ? ease(k, 0, 0.55) : ease(k, 0.45, 1)
+    const step = i === to.gloveArm ? ease(k, 0, 0.48) : ease(k, 0.45, 1)
     const gap = Math.hypot(a.ankle.x - b.ankle.x, a.ankle.y - b.ankle.y)
     leg.ankle = a.ankle.clone().lerp(b.ankle, step)
     const lift = Math.sin(Math.PI * step) * ease(gap, 0.03, 0.2)
     leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
+    // The hips can leave the trailing foot behind, but never by more than a straight leg.
+    withinReach(leg.hip, leg.ankle, leg.length, 1, 1)
     if (a.print && b.print) leg.print = a.print.clone().lerp(b.print, step)
     leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
     return leg
@@ -1375,9 +1377,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       throwMove,
     )
     withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
-    // Getting up from a dive the hips can leave the trailing foot behind,
-    // but never farther than a straight leg.
-    if (stop) withinReach(hip, ankle, 0.443 * style.stature, stop.weight, 1)
     // His shoes stay where they were at the catch, the back one until it
     // steps off. At full stretch the shifting hips would drag them along.
     if (planted) {
