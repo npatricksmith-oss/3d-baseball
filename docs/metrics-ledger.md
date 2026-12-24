@@ -340,6 +340,18 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-24 (a runner sent back by a catch watches the ball before he dives, #131, PR #778)
+
+He dived after nearly every caught fly, about three times a game, with no throw on its way. Now he dives at once only when he is not sure of the race, and otherwise watches the ball until the last moment he could brake ([note §7](calibration/2026-11-23-dive-back.md#7-the-dive-after-a-catch-2026-12-24-131)). Main `52000d5e` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.88 → 3.88 | 3.97 → 3.98 |
+| K% | 19.8 → 19.8 | 19.2 → 19.3 |
+| LD hit rate | .625 → .625 | .627 → .626 |
+
+Every other rate in the report is the same on both sets. On the probe's 600 games, dives after a catch went from about 1,940 to 83, and the same 46 runners were doubled off.
+
 ### 2026-12-24 (fielders throw as hard as tracked major leaguers do, #125, #126, PR #761)
 
 Infielders throw at a share of their arm set by the length of the throw, outfielders lob the ball in when nobody can advance, and the man who turns a double play lets go in 0.45 s, not 0.80 s ([note](calibration/2026-12-24-throw-speeds.md)). Before: `29ea8649`, main with PR #728 and PR #744. 300 games per set. No rules warnings.
