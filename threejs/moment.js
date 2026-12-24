@@ -1,0 +1,70 @@
+import { taggedLast } from './body-tag.js'
+import { dirtBallAt } from './catcher.js'
+import { playerPose } from './defense.js'
+import { deadBallAt, easeDown } from './ease-down.js'
+import { hbpBallAt, hbpBallPlan } from './hbp.js'
+import { hitterReset, returnAt, returnThrow } from './return-throw.js'
+import { finishRunners } from './runner-finish.js'
+import { finishScorers } from './scorer-finish.js'
+import { stopOnBases } from './base-stop.js'
+import { swingPose } from './swing.js'
+import { fieldingAt } from './tags.js'
+import { ballAt } from './tracks.js'
+import { offTheWall } from './wall-room.js'
+
+// Where the ball and the players are at one moment of a play, without
+// anything of the page or the graphics card. scene.js draws it, and
+// recorded-positions.test.js compares it with the game's own reading (#215).
+
+// The recording as the viewer shows it. After a man's own recording ends he
+// slows down, walks off or gets the ball back, and he comes to a stop on a
+// base over a few steps. `next` is the pitch after this one, if there is one.
+export function stagedPlay(recorded, park, next = null) {
+  const finished = finishRunners(stopOnBases(recorded, park.base), park.base)
+  return returnThrow(finishScorers(easeDown(finished, park, next), park, next), next)
+}
+
+// `info` is review(play). `changing` is true while the teams change sides.
+export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false) {
+  const playTime = Math.min(t, play.duration)
+  // The catcher holds the pitch for a moment after a short recording ends.
+  const mittTime = changing ? play.duration : t
+  const fieldTime = Math.min(playTime, fieldEnd)
+  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const received = events[0]?.receive
+  // So does the man with the last tag, until he has shown the glove.
+  const tagged = taggedLast(events)
+  const fielding = changing ? null
+    : fieldingAt(play, events, received || tagged.size ? mittTime : playTime, contact, park.base, park)
+  const dirtBall = changing || events.length ? null : dirtBallAt(play, null, contact, mittTime)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
+  const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
+  // A foul ball goes on after the recording lets go of it.
+  const dead = changing ? null : deadBallAt(play, playTime)
+  // The catcher's throw back to the pitcher after a pitch nobody hit.
+  const back = changing ? null : returnAt(play, playTime, park.base, park)
+  const ball = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
+    ? hbpBallAt(hbpBall, playTime)
+    : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
+  const ballVisible = !changing && playTime >= play.ball[0][0] && (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
+  // A runner returning to a base can outlast a stationary hitter's bat track.
+  // A hitter who held up his swing is still bringing the bat back.
+  const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
+    ? play.returnThrow && playTime > batting.finish ? hitterReset(batting, playTime) : Math.min(playTime, batting.finish)
+    : playTime
+
+  // The body of one of the play's own actors.
+  function poseOf(actor) {
+    if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
+    // A man who has scored walks on while the others wait for the next pitch.
+    const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
+    if (batting && actor === hitter)
+      return swingPose(play, actor, goesOn ? t : hitterTime, batting, park.base)
+    if (actor === fielding?.actor) return fielding.pose
+    const role = actor.fielding ? actor.id & 127 : 0
+    const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
+    return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events)
+  }
+  return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf }
+}

@@ -1049,6 +1049,14 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.
+- `recorded-positions.test.js` compares every saved play with the game's own reading of the same
+  file: ten times a second, and just before and after each key moment. The ball in the air and
+  each man's path must agree within 1 cm, and the men, the call, the outs and the score must be the
+  same. It also plays each kind of play at two speeds and rewinds it, and must get the same moment.
+  Only four things on the screen leave the recording on purpose: a runner who brakes onto a base, a
+  man who has scored, the pivot man's step away from the slide, and everyone after his own
+  recording ends. `timeline-reading.c` reads the files through `bb_ffi.h`, so the check needs a C
+  compiler (`CC`, or `cc`). Both the check and the page get the ball and the players from `moment.js`.
 - `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
   Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
   rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,
