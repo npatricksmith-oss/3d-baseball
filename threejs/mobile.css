@@ -1,0 +1,140 @@
+#hud-more {
+  display: none;
+}
+
+/* Phone screens and short windows. Give the score its own space alongside
+   the camera picker. The field and its overlays still share the middle row. */
+@media (max-width: 680px), (max-height: 540px) {
+  body {
+    grid-template-columns: auto minmax(0, 1fr);
+    -webkit-text-size-adjust: 100%;
+  }
+  body > :is(canvas, aside:not(#scoreboard), #replay-alert, main) {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  main {
+    grid-row: 3;
+    max-height: 54dvh;
+    overflow-y: auto;
+  }
+  #scoreboard {
+    grid-area: 1 / 1;
+    align-self: center;
+    margin: 0;
+    width: 19.9em;
+    font-size: clamp(9px, 2.6vmin, 12px);
+  }
+  #scoreboard .bug-panel {
+    grid-template-columns: 0 8.9em 2em 8.6em;
+  }
+  #scoreboard :is(.bug-title, .bug-logo),
+  .brand {
+    display: none;
+  }
+  header {
+    grid-area: 1 / 2;
+    justify-content: flex-end;
+    max-height: 38dvh;
+    overflow-y: auto;
+  }
+  header, main {
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  header :is(button, select), main :is(button, select) {
+    font-size: 13px;
+    padding: 6px 8px;
+    min-height: 35px;
+    white-space: nowrap;
+  }
+  #plays, #view, #fielder-pick {
+    order: 0;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+  }
+  #plays {
+    flex: 1 1 155px;
+  }
+  #view {
+    width: min(100%, 160px);
+  }
+  .row {
+    gap: 6px;
+  }
+  #toggle {
+    min-width: 76px;
+  }
+  #hud-more {
+    display: block;
+    order: 1;
+    color: var(--gold);
+  }
+  #time {
+    margin: 0;
+    min-width: 52px;
+  }
+  #speed {
+    width: 82px;
+  }
+  #game-info {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    white-space: normal;
+    text-align: center;
+  }
+  #strip-mph {
+    flex-basis: auto;
+  }
+  #strip-mph:empty {
+    display: none;
+  }
+  #steps:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+  #steps button {
+    padding-inline: 5px;
+  }
+  /* More pauses playback for the extra rows. Keep Play and Less reachable
+     when the browser's own toolbars take up most of the height. */
+  main .row:last-child {
+    position: sticky;
+    bottom: 0;
+    flex-wrap: wrap;
+    background: var(--ink);
+  }
+  body:has(#hud-more[aria-expanded='false']) {
+    #manager:has(#manager-panel[hidden]) {
+      width: auto;
+      padding: 0;
+      margin: 6px;
+    }
+    #manager-line {
+      display: none;
+    }
+    header {
+      flex-wrap: nowrap;
+    }
+    header > :not(#plays, #view),
+    #scoreboard .bug-footer,
+    #steps, #game-info, main .row:not(:last-child),
+    #volume, #kit, #flag {
+      display: none;
+    }
+    main .row:last-child {
+      flex-wrap: nowrap;
+    }
+    @media (max-width: 540px) {
+      #clock, #mute {
+        display: none;
+      }
+      &:has(#steps:not([hidden])) #plays {
+        display: none;
+      }
+    }
+  }
+}
