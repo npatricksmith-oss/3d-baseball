@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #775 · You now see a new pitcher come in also when you watch only balls in play and big moments.
 - 2026-12-24 · #768 · In a practice game you can now give your players tactics, warm up relievers and visit the mound.
 - 2026-12-24 · #772 · When a new pitcher comes in during an inning, you now see the old pitcher walk to the dugout and the new one take the mound.
 - 2026-12-24 · #770 · You can now watch only balls in play and big moments, or skip ahead while the computer manages your club.
