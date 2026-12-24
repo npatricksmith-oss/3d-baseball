@@ -88,11 +88,8 @@ def clean(report):
     return out
 
 
-def clean_play_archive(raw_report, report, meta, *, commit=""):
-    """Validate optional standalone single-play archive payload. Returns None if playData is absent."""
-    if not isinstance(raw_report, dict) or raw_report.get("playData") is None:
-        return None
-    play_data = raw_report["playData"]
+def _check_play(play_data):
+    """Refuse one play's recording unless the viewer can show it."""
     if not isinstance(play_data, dict):
         raise FlagError("The saved play data is not in the expected form.")
     index = play_data.get("index")
@@ -120,6 +117,20 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         for sample in ball:
             if not isinstance(sample, list) or len(sample) < 2 or not _is_finite(sample[0]) or not _is_vec3(sample[1]):
                 raise FlagError("The saved play has a corrupted ball position.")
+    return duration
+
+
+def clean_play_archive(raw_report, report, meta, *, commit=""):
+    """Validate optional standalone single-play archive payload. Returns None if playData is absent."""
+    if not isinstance(raw_report, dict) or raw_report.get("playData") is None:
+        return None
+    play_data = raw_report["playData"]
+    duration = _check_play(play_data)
+    plays = [play_data]
+    # The viewer needs the next play to show the end of this one, such as the change of sides.
+    if raw_report.get("nextPlay") is not None:
+        _check_play(raw_report["nextPlay"])
+        plays.append(raw_report["nextPlay"])
 
     park = raw_report.get("park")
     if not isinstance(park, dict):
@@ -157,7 +168,7 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
     archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
 
-    replay = {"seed": seed, "park": park, "plays": [play_data]}
+    replay = {"seed": seed, "park": park, "plays": plays}
     if kits is not None:
         replay["kits"] = kits
     if day_raw is not None:
