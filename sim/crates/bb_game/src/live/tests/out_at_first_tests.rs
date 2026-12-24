@@ -12,16 +12,30 @@ const FIRST: u8 = 0b001;
 /// out of his box and a runner in his lead off second.
 fn at_first_look<T>(outs: u8, to: Vec3, speed: f64, f: impl Fn(&mut Sim, &BallPath) -> T) -> T {
     let fx = fixture(&[(R, 2)]);
-    let one = |id, base| RunnerIn { id, base, speed: 8.2, tau_s: RUNNER_TAU };
+    let one = |id, base| RunnerIn {
+        id,
+        base,
+        speed: 8.2,
+        tau_s: RUNNER_TAU,
+    };
     let inp = input(&fx, vec![one(fx.st.batter, 0), one(R, 2)]);
     let mut st = fx.st.clone();
     st.outs = outs;
     let mut sim = new_sim(&inp, &mut st);
     sim.t = inp.t_contact + RUNNER_CONTACT_REACT_S;
     (sim.r[1].s, sim.r[1].v, sim.r[1].direction) = (2.0 * BASE_L + 5.7, 3.0, 1.0);
-    let ball = BallState { r: Vec3::new(0.0, 0.6, fx.env.ball.radius), v: to * (speed / to.norm()), w: Vec3::ZERO };
+    let ball = BallState {
+        r: Vec3::new(0.0, 0.6, fx.env.ball.radius),
+        v: to * (speed / to.norm()),
+        w: Vec3::ZERO,
+    };
     let path = batted_path_dt(&fx.env, &fx.field, ball, sim.t, AGENT_DT, |_, _| (0.0, 0.0));
-    sim.ball = Ball::Free { path: path.clone(), next_touch: 0, next_wall: 0, settled_sent: false };
+    sim.ball = Ball::Free {
+        path: path.clone(),
+        next_touch: 0,
+        next_wall: 0,
+        settled_sent: false,
+    };
     f(&mut sim, &path)
 }
 
@@ -49,8 +63,15 @@ fn staying_on_a_routine_grounder_costs_the_out_at_first() {
         let (first, v) = at_first_look(outs, to_short(), 28.0, |sim, path| weighed(sim, path, 2.8));
         let first = first.expect("the out at first is on");
         assert!(first.p > 0.99 && !first.if_he_goes, "{first:?}");
-        let weight = (v.safe - v.out) / (run_expectancy(FIRST | THIRD, outs) - run_expectancy(FIRST, outs + 1));
-        assert!(close(v.hold - v.out, weight * (run_expectancy(SECOND, outs + 1) - run_expectancy(FIRST, outs + 1))), "outs {outs}: {v:?}");
+        let weight = (v.safe - v.out)
+            / (run_expectancy(FIRST | THIRD, outs) - run_expectancy(FIRST, outs + 1));
+        assert!(
+            close(
+                v.hold - v.out,
+                weight * (run_expectancy(SECOND, outs + 1) - run_expectancy(FIRST, outs + 1))
+            ),
+            "outs {outs}: {v:?}"
+        );
     }
 }
 
@@ -58,11 +79,19 @@ fn staying_on_a_routine_grounder_costs_the_out_at_first() {
 // all three.
 #[test]
 fn on_a_ball_behind_him_the_batter_is_out_either_way() {
-    let (first, v) = at_first_look(0, Vec3::new(12.0, 36.0, 0.0), 28.0, |sim, path| weighed(sim, path, 2.0));
+    let (first, v) = at_first_look(0, Vec3::new(12.0, 36.0, 0.0), 28.0, |sim, path| {
+        weighed(sim, path, 2.0)
+    });
     let first = first.expect("the out at first is on");
     assert!(first.p > 0.99 && first.if_he_goes, "{first:?}");
     let weight = (v.safe - v.out) / (run_expectancy(THIRD, 1) - run_expectancy(0, 2));
-    assert!(close(v.hold - v.out, weight * (run_expectancy(SECOND, 1) - run_expectancy(0, 2))), "{v:?}");
+    assert!(
+        close(
+            v.hold - v.out,
+            weight * (run_expectancy(SECOND, 1) - run_expectancy(0, 2))
+        ),
+        "{v:?}"
+    );
 }
 
 // No out at first to count on: two out (either out ends the inning), the batter already out or
@@ -79,9 +108,15 @@ fn without_an_out_at_first_the_values_are_the_plain_ones() {
     };
     plain(2, to_short(), 28.0, &|_| {});
     plain(0, to_short(), 28.0, &|sim| sim.r[0].out = true);
-    plain(0, to_short(), 28.0, &|sim| (sim.r[0].s, sim.r[0].v) = (BASE_L, 0.0));
+    plain(0, to_short(), 28.0, &|sim| {
+        (sim.r[0].s, sim.r[0].v) = (BASE_L, 0.0)
+    });
     // The infielders are out of its way: it goes through.
-    plain(0, to_short(), 40.0, &|sim| sim.f[..6].iter_mut().for_each(|fd| fd.pos = Vec3::new(60.0, -10.0, 0.0)));
+    plain(0, to_short(), 40.0, &|sim| {
+        sim.f[..6]
+            .iter_mut()
+            .for_each(|fd| fd.pos = Vec3::new(60.0, -10.0, 0.0))
+    });
 }
 
 // He takes a close race for third that he would have turned down with the batter counted safe

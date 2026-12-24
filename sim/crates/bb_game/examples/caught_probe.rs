@@ -5,8 +5,10 @@
 //! 10°; caught in the air; other), the first fielder to secure it (infield 1–6, outfield 7–9,
 //! nobody), his start base, whether he was forced, and the outs. `-- [games] [set]` as
 //! `rundown_probe`. Each out ahead or going back is printed to stderr with its seed and play,
-//! and each runner from second (first base open, 0–1 out) on an infield ground ball as an `R2`
-//! line: his goal after his first look, where he was when the ball was secured, the result.
+//! and each runner from second or third who is not forced (0–1 out) on an infield ground ball as
+//! an `R2` or `R3` line: the bases, his goal after his first look, how hard and how steep the ball
+//! was hit, where he was when it was secured and when it was thrown, each of his looks (the time,
+//! where the ball was, his idea of its arrival less his own, and go or stay), and the result.
 use bb_rules::{Event, Input, OutKind};
 use std::collections::BTreeMap;
 
@@ -111,6 +113,9 @@ fn main() {
     }
     println!("games {games} set {set}");
     for ((typ, io, s, forced, outs, res), v) in all {
-        println!("{typ}|{io}|{s}|{}|{outs}|{res} {v}", if forced { "forced" } else { "free" });
+        println!(
+            "{typ}|{io}|{s}|{}|{outs}|{res} {v}",
+            if forced { "forced" } else { "free" }
+        );
     }
 }
