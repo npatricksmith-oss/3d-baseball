@@ -1,3 +1,4 @@
+import { isFoul } from './ease-down.js'
 import { divesBack, stealSlide } from './field-slide.js'
 
 // The simulator puts a runner at rest the moment he reaches a base he is not
@@ -36,11 +37,22 @@ function hardStop(track, bags) {
   return null
 }
 
-function brakeOnto(track, k, most) {
+// A foul ends the play just as he gets to the bag. He runs on over it, and
+// ease-down.js slows him down from there and walks him back.
+function runThrough(track, k) {
+  const [[t0, a], [t1, b, yaw]] = track.slice(k - 2, k)
+  const [end] = track.at(-1)
+  return [...track.slice(0, k), [end, b.map((v, axis) => v + ((v - a[axis]) * (end - t1)) / (t1 - t0)), yaw]]
+}
+
+function brakeOnto(track, k, most, foul) {
   const stop = track[k][0]
   let go = k
   while (go + 1 < track.length && gap(track[k], track[go + 1]) < 0.01) go++
-  const free = track[go][0] - REST_S
+  // If he does not move again before his recording ends, he has all the time he
+  // needs. After a foul he does move again: he walks back to the plate.
+  const stays = go === track.length - 1
+  const free = stays && !foul ? Infinity : track[go][0] - REST_S
   for (const brake of BRAKE) {
     // Back along his way to where his legs have the room to stop him.
     let left = 0
@@ -58,6 +70,7 @@ function brakeOnto(track, k, most) {
     if (start < most) return track
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
+    if (start + time > free && stays) return runThrough(track, k)
     if (start + time > free || start + time <= stop) return track
     const knots = []
     let j = from
@@ -101,7 +114,7 @@ export function stopOnBases(play, base) {
     const bag = bags.findIndex(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) + 1
     if (down.some(([runner, from, to]) => runner === id && at > from - 0.2 && at < to + 0.2) || raced(id, bag, at))
       return actor
-    const next = brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1)
+    const next = brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1, isFoul(play))
     if (next === track) return actor
     changed = true
     return { ...actor, track: next }

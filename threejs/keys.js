@@ -54,6 +54,11 @@ export function ratingsToggles(event) {
   return plainKey(event, 'KeyR')
 }
 
+// H opens the highlights when focus is not in a text input.
+export function highlightsOpen(event) {
+  return plainKey(event, 'KeyH')
+}
+
 // B opens the statistics screen (the box score) when focus is not in a text input.
 export function statsOpens(event) {
   return plainKey(event, 'KeyB')

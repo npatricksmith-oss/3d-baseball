@@ -84,6 +84,117 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     print("Played ahead, stopped after one day, opened an older box score and copied the league.")
 
 
+def watch_highlights(page, click, screenshot, after, result, plays):
+    """The finished game offers its highlights, and the launcher keeps them for later."""
+    names = {c["id"]: c["nickname"] for c in after["clubs"]}
+    final = "{} {}, {} {}".format(names[result["away"]], result["runs"][0], names[result["home"]], result["runs"][1])
+    window, where = page.locator("#highlights-dialog"), page.locator("#reel-where")
+    place = page.input_value("#plays"), page.locator("#clock").inner_text()
+    page.keyboard.press("b")
+    click("Watch the highlights")
+    expect(where).to_contain_text("Highlight 1 of")
+    expect(page.locator("#toggle")).to_have_text("Pause")
+    screenshot("highlights-playing")
+    page.keyboard.press("h")
+    expect(window.locator("h2")).to_have_text(final)
+    shown = window.locator("ol li").count()
+    assert 5 <= shown <= 8
+    screenshot("highlights")
+    window.locator("ol button").last.click()
+    expect(where).to_contain_text(f"Highlight {shown} of {shown}")
+    click("Leave highlights")
+    expect(page.locator("#clock")).to_have_text(place[1])
+    assert page.input_value("#plays") == place[0]
+    page.keyboard.press("h")
+    click("Earlier games")
+    game = window.locator(".highlights-game")
+    expect(game).to_have_count(1)
+    expect(game).to_contain_text(final)
+    expect(game).to_contain_text(f"Day {after['day']}")
+    screenshot("highlights-earlier")
+    click("Watch")
+    expect(page.locator("#seed")).to_contain_text("Highlights")
+    expect(where).to_contain_text(f"Highlight 1 of {shown}")
+    assert page.locator("#plays option").count() <= 3 * shown
+    click("Back to your game")
+    expect(page.locator("#plays option")).to_have_count(plays)
+    expect(page.locator("#clock")).to_have_text(place[1])
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    print("Watched the highlights and opened them again from the launcher.")
+
+
+def flag_a_play(page, comment, screenshot=lambda name: None):
+    """Flag the play on screen with the F key. main() keeps the report away from GitHub."""
+    page.locator("#flag").focus()
+    page.keyboard.press("f")
+    page.locator("#flag-note").fill(comment)
+    screenshot("flag-play")
+    page.locator("#flag-note").press("Control+Enter")
+    expect(page.locator("#flag-toast")).to_contain_text("This is only a check.")
+
+
+def flag_league_plays(page, screenshot, plays, clubs):
+    """Every play that ends a half-inning is flagged while the players change sides. The last one is watched
+    over the game, and in a page that has no league."""
+    clock, note = page.locator("#clock"), page.locator("#saved-words")
+    kept = page.input_value("#plays"), clock.inner_text()
+    ends = [i for i in range(len(plays) - 1) if plays[i]["pitch"]["before"]["top"] != plays[i + 1]["pitch"]["before"]["top"]]
+    assert ends, "The game has no change of sides."
+    moments = {}
+    for index in ends:
+        page.select_option("#plays", index=index)
+        page.locator("#cues button").last.click()
+        expect(page.locator("#phase")).to_contain_text("Changing sides")
+        # The clock on screen follows on the next frame.
+        before = clock.inner_text()
+        clock.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Shift+ArrowRight")
+        expect(clock).not_to_have_text(before)
+        moments[index] = clock.inner_text()
+        flag_a_play(page, f"The walk back after play {index}.", screenshot)
+        # A frame later the notice of this play must not be taken for the one of the next.
+        page.locator("#flag-toast").evaluate("(toast) => (toast.hidden = true, toast.replaceChildren())")
+    saved = {play["play"]: play for play in app.list_saved_plays()}
+    assert sorted(saved) == ends
+    for index, play in saved.items():
+        opened = app.open_flagged_play(play["name"])
+        assert play["walk_back"] and play["issue_body"] and f"{play['time']:.3f} s" == moments[index]
+        assert opened["recording"]["plays"] == plays[index:index + 2] and opened["recording"]["codes"] == list(clubs)
+
+    title = "Saved play · " + " @ ".join(clubs)
+    words = f"The walk back after play {ends[-1]}."
+    page.locator("#saved-plays").click()
+    rows = page.locator("#saved-plays-dialog ol button")
+    expect(rows.filter(has_text="The walk back after play")).to_have_count(len(ends))
+    rows.filter(has_text=words).click()
+    expect(page.locator("#seed")).to_have_text(title)
+    expect(note).to_have_text(words)
+    page.locator("#saved-moment").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    screenshot("saved-play")
+    page.locator("#reel-end").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    assert page.input_value("#plays") == str(ends[-1])
+    # The launcher opens it in a page of its own.
+    alone = app.Session(open_browser=False)
+    try:
+        other = page.context.browser.new_page(viewport=page.viewport_size)
+        other.goto(alone.open_saved_play(saved[ends[-1]]))
+        expect(other.locator("#toggle")).to_be_enabled()
+        expect(other.locator("#clock")).to_have_text(moments[ends[-1]])
+        expect(other.locator("#phase")).to_contain_text("Changing sides")
+        expect(other.locator("#seed")).to_have_text(title)
+        expect(other.locator("#saved-words")).to_have_text(words)
+        expect(other.locator("#league")).to_be_hidden()
+        other.close()
+    finally:
+        alone.stop()
+    page.select_option("#plays", kept[0])
+    page.locator("#time").press("End")
+    expect(clock).to_have_text(kept[1])
+    print(f"Flagged the {len(ends)} plays before a change of sides, and opened one without the league.")
+
+
 def staff_and_roster(page, capture, click, screenshot, before):
     """Give a reliever the first start and a new man the last inning, then call up a farm pitcher."""
     click("Pitching")
@@ -278,6 +389,8 @@ def walkthrough(page, session, saves):
     expect(stats).to_contain_text("has not played yet")
     click("Back to game")
     expect(stats).to_be_hidden()
+    watch_highlights(page, click, screenshot, after, result, len(plays))
+    flag_league_plays(page, screenshot, plays, (away, home))
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -338,6 +451,11 @@ def walkthrough(page, session, saves):
     screenshot("stats-season")
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
+    saves_before = len(app.list_saved_plays())
+    flag_a_play(page, "From a practice game.")
+    practice = app.list_saved_plays()
+    assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
+    assert "practice" in practice[0]["league"]["teams"]
     play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")
@@ -346,8 +464,11 @@ def walkthrough(page, session, saves):
 def main():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         app.STATE = Path(tmp)
+        app.SAVED = Path(tmp) / "saved-games"
         saves = app.STATE / "threejs-leagues"
         saves.mkdir()
+        # The check must not send a report to GitHub.
+        app.threejs_flags.file_issue = lambda *_, **__: (None, "This is only a check.")
         session = app.Session(open_browser=False)
         try:
             session.new_game("42")

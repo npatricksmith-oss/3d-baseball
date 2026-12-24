@@ -372,6 +372,31 @@ hit's individual flights through the first catch or deflection. A gap, an empty
 list or an older replay without `ballSpin` means spin is unknown. Never carry
 the previous vector into a roll, a glove or an unmeasured throw.
 
+**Kept highlights** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Highlights/` has two files for each
+game. `<date time> <first 12 of the SHA-256>.replay.json.gz` is a replay JSON as above with only some of the
+plays: each highlight, the play before it and the play after it, unchanged. The game's `index` on each play
+shows the gaps, so the viewer counts nothing from them. `highlights` lists the plays to show: `at` (place in
+`plays`), `inning`, `top`, `text`, `tag` (why it was chosen) and `score` after it. `codes`, `names` and `title`
+name the game. The `.json` file beside it is the list entry: `title`, `about`, `saved_at`, `count`, `kept`
+(held for good), `sha256` of the unpacked recording, `size` of the packed file and `game_commit`. The launcher
+keeps the newest 30 games that are not `kept` (`KEEP_GAMES` in `bin/threejs_highlights.py`).
+
+**Saved plays in the Three.js viewer** (since 2026-12-24). `threejs/saved-play.js` makes a replay JSON with one
+play from a `.toml` and its `.timeline` (the first part of this section), with the same refusals. It has two fields
+of its own. `saved` holds `about`, `note`, `when`, `commit` and, for a save without a park or players, a `warning`.
+`pitch.boards` is `board_before` and `board_after`, each with `runs` by inning and `hits` (away, home); innings before
+the first column are `null`. The timeline does not say how an out was made. The viewer works it out from the
+rules: a man is forced when everyone behind him has to run, and any other out on a base is a tag.
+
+**One play kept by the launcher** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Play archives/<name>/replay.json`
+is a replay JSON with the play and the one after it, which shows how the first one ends. **Flag play** writes one for
+a league or practice game. It keeps `seed`, `park`, `kits`, `day`, `matchup`, `codes`,
+`names`, `batting`, `inSeason`, `game_commit` and `saved` (as above), so it needs no
+other file. The substitutes are in `pitch.box` and the men on the field in `actors`. `play.json` beside it has the
+comment, the moment, the camera and the SHA-256 of the recording. The record in `Play reports/` names the folder
+(`play_archive`). For part of that day a **Save play** button wrote one too, for any game. Such a record has no
+`issue_body`, so it is never sent to GitHub. It opens like the others.
+
 ### 5.2 Structure
 
 ```fbs

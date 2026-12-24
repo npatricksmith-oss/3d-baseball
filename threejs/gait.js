@@ -1400,7 +1400,9 @@ export function gait(
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
         // At a trot he leaves the bag more gently than he comes down beside
         // it, or the shoe jumps as it catches up with its path off the top.
-        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.105, 0.13, trot) : 0.105) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
+        // And he comes down late enough to be over the edge before the shoe is
+        // lower than the bag.
+        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.115, 0.13, trot) : 0.095) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
         overEdge = 0.1 * clearance

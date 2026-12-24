@@ -103,11 +103,18 @@ function renderSeason(team, name, color) {
 
 // `read` gives the box score at the moment on screen, the season tables if the game has them
 // and the clubs' colors. The replay is held while the screen is open and then goes on.
-export function statsScreen(dialog, { read, pause, resume }) {
+// `highlights`, once the game on screen is over, plays its highlights.
+export function statsScreen(dialog, { read, pause, resume, highlights }) {
   const tabs = dialog.querySelector('#stats-tabs')
   const body = dialog.querySelector('#stats-body')
   let wasRunning = false
+  const reel = dialog.querySelector('#stats-highlights')
   dialog.querySelector('#stats-close').onclick = () => dialog.close()
+  reel.onclick = () => {
+    wasRunning = false
+    dialog.close()
+    highlights()
+  }
   dialog.onclose = () => {
     if (wasRunning) resume()
     wasRunning = false
@@ -116,7 +123,8 @@ export function statsScreen(dialog, { read, pause, resume }) {
     open() {
       if (dialog.open) return
       wasRunning = pause()
-      const { box, season, colors } = read()
+      const { box, season, colors, over } = read()
+      reel.hidden = !over
       const names = box.codes
       const screens = [['Box score', () => renderBoxScore(box, { colors })]]
       season?.teams.forEach((team, side) => {
