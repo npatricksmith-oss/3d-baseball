@@ -219,6 +219,7 @@ def front_office(page, capture, click, screenshot, before):
     roster = {p["name"]: p["id"] for level in after["roster"].values() for p in level}
     assert name in roster and out["id"] not in roster.values()
     expect(status).to_contain_text("Signed " + name)
+    expect(content.get_by_role("button", name="Sign him")).to_have_count(0)
     print("Read the contracts, made a trade and signed a free agent.")
     return after
 

@@ -528,9 +528,13 @@ pub fn turn_over(
                 rep.refused.push((t as TeamId, *id));
             }
         }
+        // The owner's players sign for what they asked when he chose, whoever else he keeps.
+        let quoted = keep.map(|_| clubs[t].clone());
         for id in expiring {
             let p = &people[&id];
-            let ask = money.club_ask(market.ask(id, money), p.player.traits, &view(people, &clubs[t], t, id, &last_club));
+            let mates = quoted.as_ref().unwrap_or(&clubs[t]);
+            let sees = view(people, mates, t, id, &last_club);
+            let ask = money.club_ask(market.ask(id, money), p.player.traits, &sees);
             let years = if let Some(keep) = keep {
                 // The owner's own choice.
                 let allowed = |y: &u8| {
@@ -1970,6 +1974,38 @@ mod tests {
             (&next.clubs, &next.books, next.digest())
         );
         assert_eq!(l.offices[&0].winter, WinterPlan::default());
+    }
+
+    /// Two players of one position who want to start: the weaker one signs for the ask that the
+    /// owner saw, also when the better one stays.
+    #[test]
+    fn each_player_signs_for_the_ask_that_was_shown() {
+        let cfg = OffConfig::default();
+        let mut l = finished();
+        let mates = |l: &League, role: Role| {
+            let club = l.clubs[0].iter().copied();
+            club.filter(|id| l.people[id].player.role == role).collect::<Vec<_>>()
+        };
+        let role = Role::ALL.into_iter().max_by_key(|r| mates(&l, *r).len()).unwrap();
+        for id in mates(&l, role) {
+            let person = l.people.get_mut(&id).unwrap();
+            person.player.traits = crate::player::Traits(crate::player::Traits::STARTER);
+            l.books.contracts.insert(id, Contract::new(l.money.min_salary, l.season, 1));
+        }
+        let mut asks = l.winter(0, &cfg).unwrap().1.awaiting.unwrap().asks;
+        asks.retain(|a| l.people[&a.0].player.role == role);
+        asks.sort_by_key(|a| (a.1, a.0));
+        asks.truncate(2);
+        assert_eq!(asks.len(), 2);
+        l.offices.entry(0).or_default().winter = WinterPlan {
+            keep: Some(asks.iter().map(|a| (a.0, 1)).collect()),
+            offers: vec![],
+        };
+        let (after, rep) = l.winter(0, &cfg).unwrap();
+        assert_eq!(rep.refused, []);
+        for (id, ask, _) in asks {
+            assert_eq!(after.books.contracts[&id].salary, ask);
+        }
     }
 
     /// Terms that the rules do not allow are left out and named, and touch nothing else.

@@ -224,7 +224,11 @@ export function frontOffice(hub) {
   function draw() {
     const view = hub.view()
     const revision = view.revision
-    if (market?.revision !== revision && !hub.busy()) market = null
+    if (market?.revision !== revision && !hub.busy()) {
+      // The league has changed, so the terms that were shown may be old.
+      market = signing = null
+      if (deal) deal = { ...deal, answer: null, offers: null }
+    }
     if (winter?.revision !== revision) {
       winter = null
       picks = new Map()
@@ -419,7 +423,6 @@ export function frontOffice(hub) {
       const names = (ids) => ids.map((id) => players.get(id).name).join(', ') || 'nobody'
       if (!confirm('Trade ' + names(give) + ' to ' + name(other) + ' for ' + names(get) + '? Your lineups and pitching staff go back to automatic.')) return
       const done = 'Trade made with ' + name(other) + '. Look at your lineups and pitching staff.'
-      deal = null
       commit('trade', { deal: [other, give, get] }, done)
     })))
     return box
