@@ -11,7 +11,7 @@ import { batDepth, batReach, batSlant } from './grips.js'
 // so that it falls behind him (#204). These times are estimates, in seconds
 // from the end of the swing: when he lets go, and when the bat is down.
 export const CARRY_S = 0.42
-const LOWER_S = 0.34
+const LOWER_S = 0.4
 // Knob to the middle of the bottom hand, in metres.
 export const BOTTOM_GRIP = 0.077
 
@@ -28,7 +28,7 @@ const HANGS = new Quaternion().setFromEuler(new Euler(1.45, 0, 0.1, 'XYZ'))
 // Which way the elbow bends then: out from his side and forward. On the way
 // down it swings out by this much more.
 const POLE = [-0.3, -1]
-const ROUND = 0.6
+const ROUND = 0.35
 
 const swing = (from, to, u) =>
   new V(1, 0, 0).applyQuaternion(new Quaternion().slerp(new Quaternion().setFromUnitVectors(from, to), u)

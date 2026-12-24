@@ -47,7 +47,7 @@ export const CATCHER = Object.freeze({
   // His elbow comes up as they do: thumb under with the elbow down would turn
   // the forearm farther than it goes.
   across: 1,
-  elbowUp: 1,
+  elbowUp: 0.6,
   // The most the wrist cocks sideways, as a sine: 27 degrees.
   wristSide: 0.45,
   // The mitt finishes its small move, then holds dead still.
