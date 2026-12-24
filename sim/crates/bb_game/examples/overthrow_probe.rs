@@ -1,6 +1,7 @@
 //! Diagnostic (issue #133): what the batter does when an infielder's throw to first gets away.
 //! A play counts when an infielder fields a ball, his throw passes within 6 m of first and the
-//! next man to have it takes it more than 3 m from the bag, with the batter safe at first.
+//! next man to have it takes it more than 3 m from the bag (and not at second), no sooner than
+//! half a second before the batter touches first.
 //! Prints each play, then where the batters ended by how far from the bag the ball was picked
 //! up. Compare with `analysis/retrosheet/overthrows_at_first.py`. `-- [games] [first seed]`.
 use bb_game::{game::Game, play::FielderAttrs};
@@ -74,7 +75,12 @@ fn game(seed: u64) -> Vec<(u64, u32, String, f64, f64, i32, bool)> {
             Input::BaseTouched { t, agent, base: 1, holding_ball: false } if agent == bat => Some(t),
             _ => None,
         });
-        let (Some(tb), true) = (touched, near <= 6.0 && (far > 3.0 || dead)) else { continue };
+        // Taken at second, or well before he got there: a throw to another base.
+        let at_second = x.hypot(y - 2.0 * FIRST.1) <= 3.0;
+        let (Some(tb), true) = (touched, near <= 6.0 && !at_second && (far > 3.0 || dead)) else { continue };
+        if t1 < tb - 0.5 {
+            continue;
+        }
         let end = st.rules_events.iter().fold(1i32, |e, x| match *x {
             Event::RunnerOut { runner, base, .. } if runner == bat => -(base as i32).max(1),
             Event::RunnerAdvanced { runner, to, .. } if runner == bat && e > 0 => e.max(to as i32),

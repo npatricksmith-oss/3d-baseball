@@ -14934,6 +14934,7 @@ mod tests {
     mod fielding_tests;
     mod keep_after_tests;
     mod liner_freeze_tests;
+    mod overthrow_tests;
     mod retouch_tests;
     mod rounding_tests;
     mod shuffle_stop_tests;
