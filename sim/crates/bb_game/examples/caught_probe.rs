@@ -30,13 +30,13 @@ fn main() {
                     loop {
                         let bases = g.st.bases;
                         let outs = g.st.outs;
-                        let (step, ticks) = bb_game::live::runner_trace::capture(|| g.step_pitch());
+                        let ((step, decisions), ticks) = bb_game::live::runner_trace::capture(|| (g.step_pitch(), bb_game::live::runner_trace::take_decisions()));
                         let Some(step) = step else { break };
                         if step.facts.iter().any(|f| matches!(f, Input::PlayTimeout { .. })) {
                             eprintln!("TIMEOUT seed {seed} play {} bases {:?} outs {outs}", step.play, bases.map(|b| b.is_some()));
                         }
                         let fair = step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
-                        let Some((_, launch, _)) = step.record.batted else { continue };
+                        let Some((exit, launch, _)) = step.record.batted else { continue };
                         if !fair {
                             continue;
                         }
@@ -77,15 +77,23 @@ fn main() {
                             if res.is_empty() {
                                 res = if dest > s { "adv" } else { "held" };
                             }
-                            if s == 2 && !forced && outs < 2 && typ == "GB" && io.starts_with("IF") {
+                            if s >= 2 && !forced && outs < 2 && typ == "GB" && io.starts_with("IF") {
                                 let t0 = step.facts.iter().find_map(|f| if let Input::BatContact { t } = f { Some(*t) } else { None }).unwrap_or(0.0);
                                 let ts = step.facts.iter().find_map(|f| if let Input::GloveSecured { t, .. } = f { Some(*t) } else { None }).unwrap_or(f64::NAN);
                                 let first_look = ticks.iter().filter(|k| k.runner == id && k.t > t0 + 0.3).find(|k| k.t >= t0 + 0.49).map(|k| k.goal).unwrap_or(0);
-                                let at_sec = ticks.iter().filter(|k| k.runner == id).min_by(|a, b| (a.t - ts).abs().total_cmp(&(b.t - ts).abs())).map(|k| (k.s - 2.0 * 27.432, k.signed_mps, k.goal)).unwrap_or((f64::NAN, 0.0, 0));
+                                let at_sec = ticks.iter().filter(|k| k.runner == id).min_by(|a, b| (a.t - ts).abs().total_cmp(&(b.t - ts).abs())).map(|k| (k.s - s as f64 * 27.432, k.signed_mps, k.goal)).unwrap_or((f64::NAN, 0.0, 0));
+                                // Where the ball was secured, the first throw, and each of his decisions:
+                                // time, ball state (0 free, 1 held, 2 thrown), what he thinks of the ball
+                                // and of himself at the next base (s after contact), go or stay.
+                                let at = step.facts.iter().find_map(|f| if let Input::GloveSecured { x, y, .. } = f { Some((*x, *y)) } else { None }).unwrap_or((f64::NAN, f64::NAN));
+                                let tr = step.facts.iter().find_map(|f| if let Input::BallReleasedFromGlove { t, .. } = f { Some(*t) } else { None }).unwrap_or(f64::NAN);
+                                let at_rel = ticks.iter().filter(|k| k.runner == id).min_by(|a, b| (a.t - tr).abs().total_cmp(&(b.t - tr).abs())).map(|k| (k.s - s as f64 * 27.432, k.signed_mps)).unwrap_or((f64::NAN, 0.0));
+                                let looks: Vec<String> = decisions.iter().filter(|d| d.runner == id).map(|d| format!("{:.2}:b{}:{:.2}/{:.2}:{}", d.t - t0, d.ball, d.t_ball - t0, d.t_self - t0, if d.go { "GO" } else { "stay" })).collect();
                                 let batter_out = step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if !bases.contains(&Some(*runner))));
                                 let hit = !batter_out && !step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { .. }));
                                 let third_empty = bases[2].is_none();
-                                eprintln!("R2 seed {seed} play {} first {first} look_goal {first_look} secured {:.2} off {:.1} v {:.1} goal_at_secure {} res {res} batter_out {batter_out} no_out {hit} third_empty {third_empty}", step.play, ts - t0, at_sec.0, at_sec.1, at_sec.2);
+                                let on: String = (0..3).map(|b| if bases[b].is_some() { ["1", "2", "3"][b] } else { "-" }).collect();
+                                eprintln!("R{s} seed {seed} play {} first {first} look_goal {first_look} secured {:.2} off {:.1} v {:.1} goal_at_secure {} res {res} batter_out {batter_out} no_out {hit} third_empty {third_empty} bases {on} outs {outs} ev {:.0} la {:.0} at {:.0},{:.0} throw {:.2} off_throw {:.1} v_throw {:.1} looks [{}]", step.play, ts - t0, at_sec.0, at_sec.1, at_sec.2, exit / 0.44704, launch.to_degrees(), at.0, at.1, tr - t0, at_rel.0, at_rel.1, looks.join(" "));
                             }
                             *t.entry((typ, io, s, forced, outs.min(2), res)).or_default() += 1;
                         }
