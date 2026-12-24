@@ -72,7 +72,7 @@ test('Broadcast, the calls and the hits fit what happened in the play', () => {
     const signals = umpireSignals(play, events, park.base)
     const camera = (t) => shotAt('broadcast', t, timing, events, play).mode
     const hits = [0, 1].map((side) => boards[1].hits[side] - boards[0].hits[side])
-    const hit = /: (single|double|triple|home run|inside-the-park)/i.test(play.summary)
+    const hit = /: (single|(double|triple)(?! play)|home run|inside-the-park)/i.test(play.summary)
     assert.deepEqual(hits, [hit && before.top ? 1 : 0, hit && !before.top ? 1 : 0], `${name}: ${play.summary}`)
     assert.equal(scoreFrame(play, false, 0, signals), before, `${name}: no result before the pitch`)
     assert.equal(scoreFrame(play, true, play.duration, signals), after, name)
