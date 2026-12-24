@@ -40,6 +40,9 @@ function stroke(angle, run, beat, freeSwing = 0) {
   }
 }
 
+// How far the heel comes up (rad) as a man standing by a bag starts his next step.
+const HEEL_ROLL = 0.14
+
 const schedules = new WeakMap()
 const prints = new WeakMap()
 
@@ -1006,6 +1009,19 @@ export function gait(
       }
     }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
+    // A flat shoe can stand clear of the bag and still tip its toe into the
+    // edge as the heel comes up to leave. The edge then lifts it in one step.
+    // Stand it far enough off to roll.
+    if (bagDistance(print.ankle, base) < 0.58) {
+      const away = bagOffset(print.ankle, base).setZ(0).normalize()
+      const rise = (heel) => {
+        const ankle = print.ankle.clone().addScaledVector(forward(print.toe), studShift(heel))
+        ankle.z = soleHeight(heel)
+        return cleatRise({ ankle, toe: print.toe, heel, bank: 0 }, bagOffset(ankle, base))
+      }
+      if (rise(0) <= 0)
+        for (let i = 0; i < 4 && rise(HEEL_ROLL) > 0; i++) print.ankle.addScaledVector(away, 0.006)
+    }
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
     const center = print.ankle.clone().addScaledVector(forward(print.toe), 0.05)
