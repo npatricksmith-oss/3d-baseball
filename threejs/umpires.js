@@ -1033,7 +1033,8 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   }
 
   // Torso height and lean: plate umpire crouches lower and stays more upright over the catcher.
-  const crouchDrop = (isPlate ? 0.22 : 0.12) * stature * setWeight
+  // He keeps his eyes over the catcher's helmet, so he goes down only as far as that allows.
+  const crouchDrop = (isPlate ? 0.18 : 0.12) * stature * setWeight
   const safeDrop = sig?.kind === 'safe' ? 0.055 * stature * sigWeight : 0
   // Off duty between halves he straightens up out of the ready bend in his knees.
   const tall = (watched?.ease ?? 0) * lerp(0.042, 0.018, moveWeight) * stature
