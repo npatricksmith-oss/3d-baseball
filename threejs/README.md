@@ -692,6 +692,13 @@ target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
 
+An infielder who goes out for an outfielder's throw turns to the outfielder as
+he stops and holds both hands up over his head. After the throw he brings them
+down in front of his chest and waits for the ball (`relay-ready.js`). If he is
+still running at the throw he gives no sign. If the ball makes him run, his arms
+go back to the run. The times are estimates. For an example, look at seed 1,
+whole game, play 55 with the Fielder close-up on the second baseman.
+
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto
