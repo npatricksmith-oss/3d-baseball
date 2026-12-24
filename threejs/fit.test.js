@@ -68,9 +68,9 @@ test('only the plate umpire fills out the chest of the polo at both distances', 
 })
 
 test('after a stretch at first the back foot steps in and the knees track over the feet', (t) => {
-  const { plays, park } = wholeGame(3)
+  const games = [2, 3, 4, 5].map(wholeGame)
   let catches = 0
-  for (const play of plays) {
+  for (const { play, park } of games.flatMap(({ plays, park }) => plays.map((play) => ({ play, park })))) {
     const { timing, events } = review(play)
     for (const event of events) {
       if (!receivingStance(event)?.stepThrough) continue
@@ -86,8 +86,7 @@ test('after a stretch at first the back foot steps in and the knees track over t
       assert.ok(Math.abs(turn(finish.hips, toe, 1) - finish.hips) < 0.4)
       for (const leg of finish.legs) {
         const offset = leg.knee.clone().sub(leg.ankle).dot(across(finish.hips))
-        // Other whole games (seeds 2, 4 and 5) reach 0.09 m on a wide stretch.
-        assert.ok(Math.abs(offset) < 0.1)
+        assert.ok(Math.abs(offset) < 0.06)
       }
       for (const fps of [30, 60, 120]) {
         let previous = catchPose

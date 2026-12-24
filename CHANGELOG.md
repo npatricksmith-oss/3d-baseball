@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-23 · #709 · Base coaches now watch the ball and clap for hits and runs, and coaches, bench players and base umpires no longer jump from one pose to another.
+- 2026-12-23 · #712 · In a home run trot, the runner's shoe now lifts smoothly off the bag.
+- 2026-12-23 · #705 · A Stats button now opens the box score during any game, and both clubs' season statistics in league games.
+- 2026-12-23 · #708 · Relay men now put their hands up and face the outfielder before he throws the ball in.
 - 2026-12-23 · #706 · After a pitch the hitter does not touch, the catcher now stands up and throws the ball back to the pitcher.
 - 2026-12-23 · #697 · When the first baseman takes a grounder to the bag himself, he now holds up his hand to tell the pitcher "I got it".
 - 2026-12-23 · #668 · Runners now round second and third on a curve without a sudden slow-down, and a batter runs hard round first when he has time to get back.

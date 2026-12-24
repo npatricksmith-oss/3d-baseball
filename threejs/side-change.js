@@ -4,7 +4,7 @@ import { changeSteps, moverMotion, stairRoute, TURN_TIME } from './change-steps.
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
-import { coachBox, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
+import { coachBox, coachFacing, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
 import { umpireBreakPlan } from './umpire-break.js'
 import { review } from './review.js'
 import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
@@ -267,7 +267,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       const depart = 0.65
       const route = stairRoute(from, to, nextBatDugout, speed, true)
       const arrive = depart + (route?.duration ?? travelTime(dist, speed))
-      const finalFacing = coachActor.coachBase === 3 ? 2.24 : angle(HOME.clone().sub(to))
+      const finalFacing = coachFacing(to)
       movers.push({
         key: `enter-c-${coachActor.id}`,
         kind: 'enter-coach',

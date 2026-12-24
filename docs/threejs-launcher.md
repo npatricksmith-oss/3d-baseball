@@ -79,7 +79,9 @@ League games don't show ratings.
    saves the whole day once, then opens your scheduled game at the first
    pitch. This can take a few minutes. Press **Play**. Use the camera, speed,
    pitch list and batter jumps just as in a whole exhibition.
-5. Click **Back to Hub** at any time. Check the final, **Box score** and
+5. Click **Stats** (or press **B**) at any time for the box score so far and each club's
+   [season statistics](../threejs/README.md) before this game. **Back to game** goes on from there.
+6. Click **Back to Hub** at any time. Check the final, **Box score** and
    **Standings**. **Replay in 3D** watches the same game from the beginning.
    **Back to game** returns to the paused exhibition and its camera.
 

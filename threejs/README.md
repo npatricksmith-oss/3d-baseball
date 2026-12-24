@@ -75,6 +75,15 @@ has loaded.
   remembers whether you left them on. League and practice games have no button, because a club knows its
   players only through its scouts ([league spec](../docs/league-spec.md) §8). Recordings saved before
   ratings existed have none either.
+- **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
+  it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
+  batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
+  shown. It opens by itself after the final line score card. In a league game or a practice game
+  each club also has a **season** page: its record, a line for each batter and pitcher with OPS+,
+  ERA+ and WAR, and the club's totals. These are the regular season before this game. Click a
+  column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
+  [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
+  counts the box score from the plays, which can miss a substitute who did not bat.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
@@ -700,6 +709,13 @@ target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
 
+An infielder who goes out for an outfielder's throw turns to the outfielder as
+he stops and holds both hands up over his head. After the throw he brings them
+down in front of his chest and waits for the ball (`relay-ready.js`). If he is
+still running at the throw he gives no sign. If the ball makes him run, his arms
+go back to the run. The times are estimates. For an example, look at seed 1,
+whole game, play 55 with the Fielder close-up on the second baseman.
+
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto
@@ -852,8 +868,16 @@ Both benches turn their heads to follow the live ball and react smoothly once a
 play's outcome unfolds (without spoiling it early): leaning forward during balls
 in play, sitting up or standing to cheer and clap on hits, home runs, runs
 scored, strikeouts and big defensive outs, and slumping when a play goes against
-them. Both the first-base and third-base coaches stand in their boxes on the
-batting side.
+them. Each man reacts a little sooner or later than the next.
+
+Both base coaches stand in their boxes on the batting side, square to the mound.
+They put their hands on their knees for the pitch, then watch the ball. They clap
+when their club gets a hit or a run and a runner has reached their base, and on a
+walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
+base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
+does not spin them around. That time, the bench's reaction spread and the
+length of the clapping are estimates.
 
 Between half-innings (`side-change.js`), players and both base coaches walk or
 jog off and onto the field on the replay clock (inspectable with the **Change
@@ -973,6 +997,9 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
+  the bench never jump between poses, that the coaches watch the ball, and that
+  they clap only after a good play has reached their base.
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.

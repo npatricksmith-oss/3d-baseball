@@ -6,7 +6,7 @@ import { returnThrow } from './return-throw.js'
 import { finishScorers, scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink } from './flag.js'
-import { closeupToggles, ratingsToggles, spaceToggles, zoneToggles } from './keys.js'
+import { closeupToggles, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -21,6 +21,8 @@ import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
 import { createViewer } from './scene.js'
+import { statsScreen } from './stats.js'
+import { computeBoxScore } from './box-score.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange, sideChangePlan } from './side-change.js'
@@ -202,6 +204,21 @@ async function start(initial = null) {
     play: () => run(true),
   })
   const ratings = ratingsPanel(byId('ratings'), byId('ratings-toggle'))
+  // The box score as far as the replay has shown it, and in a league game the season before it.
+  const stats = statsScreen(byId('stats-dialog'), {
+    read: () => ({
+      box: computeBoxScore(data.plays, list.selectedIndex, playShown(), gameNames ?? gameCodes, { live: !!live }),
+      season: data.seasonStats,
+      colors: clubColors,
+    }),
+    pause: () => {
+      const on = running
+      run(false)
+      return on
+    },
+    resume: () => run(true),
+  })
+  byId('stats').onclick = () => stats.open()
   const lighting = byId('lighting')
   lighting.onchange = () => {
     readBanner()
@@ -283,7 +300,7 @@ async function start(initial = null) {
       : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
-    byId('game-info').hidden = !inning
+    byId('game-info').hidden = byId('stats').hidden = !inning
     if (inning) {
       setBoard()
       list.setAttribute('aria-label', 'Choose a play')
@@ -322,6 +339,10 @@ async function start(initial = null) {
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
     schedule()
+  }
+  // The result of the play on screen is known.
+  function playShown() {
+    return t >= Math.min(info.ballEnd, play.duration)
   }
   function atEnd() {
     return t >= maxTime && (!inning || list.selectedIndex === data.plays.length - 1) && !atLiveEnd()
@@ -509,6 +530,8 @@ async function start(initial = null) {
       jump(next)
       run(true)
     } else schedule()
+    // The full box score follows the final line score.
+    if (cardFor(data.plays, index)?.final) stats.open()
   }
   function highlightCue() {
     const list = byId('cues')
@@ -527,7 +550,7 @@ async function start(initial = null) {
   }
   let boardFrame
   function updateBoards(boardTime) {
-    boardFrame = inning && board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), boardTime, info, signals)
+    boardFrame = inning && board(list.selectedIndex, playShown(), boardTime, info, signals)
   }
   function frame(now) {
     pending = null
@@ -678,6 +701,11 @@ async function start(initial = null) {
     }
     if (event.target.tagName !== 'SELECT' && ratings.available && ratingsToggles(event)) {
       if (!event.repeat) ratings.toggle()
+      event.preventDefault()
+      return
+    }
+    if (inning && event.target.tagName !== 'SELECT' && statsOpens(event)) {
+      if (!event.repeat) stats.open()
       event.preventDefault()
       return
     }
