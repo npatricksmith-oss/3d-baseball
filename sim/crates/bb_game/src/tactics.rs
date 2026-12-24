@@ -193,7 +193,7 @@ impl FieldCall {
             Outfield::Deep => OUTFIELD_MOVE_FT * 0.3048,
         };
         for p in &mut home[6..] {
-            *p = *p * (1.0 + back / p.norm());
+            *p *= 1.0 + back / p.norm();
         }
     }
 }

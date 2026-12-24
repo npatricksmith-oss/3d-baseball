@@ -118,7 +118,13 @@ impl Game {
         let mut going = [OnThePitch::Shuffle; 4];
         let mut lean = [0.0; 4];
         let mut margins = [f64::NEG_INFINITY; 4];
-        let home = positions_called(bats, delivery.plays_for_first(), mask & 2 != 0, st.outs, self.field_call());
+        let home = positions_called(
+            bats,
+            delivery.plays_for_first(),
+            mask & 2 != 0,
+            st.outs,
+            self.field_call(),
+        );
         let catcher = self.res.weather.fielder(self.fattrs[field][1]);
         let cover = steal::second_base_cover(bats);
         let mut delay = false;
@@ -350,8 +356,16 @@ impl Game {
         }
         let (base, id, lead, lean, move_s) = target?;
         let bag = base_pos(base);
-        let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
-        let mut home = positions_called(bats, plan.delivery.plays_for_first(), self.st.bases[1].is_some(), self.st.outs, self.field_call());
+        let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]]
+            .batter
+            .bats;
+        let mut home = positions_called(
+            bats,
+            plan.delivery.plays_for_first(),
+            self.st.bases[1].is_some(),
+            self.st.outs,
+            self.field_call(),
+        );
         if plan.delivery.hold_first {
             home[2] = hold_spot();
         }

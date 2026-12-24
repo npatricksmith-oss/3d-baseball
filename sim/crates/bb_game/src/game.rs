@@ -559,7 +559,9 @@ impl Game {
         self.checks = 0;
         let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
         let (call, field_call) = (self.pitch_call(), self.field_call());
-        let advance = self.board.sides[self.st.half.batting()].running.advance(self.advance);
+        let advance = self.board.sides[self.st.half.batting()]
+            .running
+            .advance(self.advance);
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
         let slot = st.next_up[side];
@@ -574,8 +576,22 @@ impl Game {
             self.last_v = None;
             self.last_batter = st.batter;
         }
-        let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_called(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v, tired, call);
+        let count = bb_observe::Count {
+            balls: st.balls,
+            strikes: st.strikes,
+        };
+        let rec = simulate_pitch_called(
+            mu,
+            &self.sc[side][slot],
+            count,
+            seed,
+            play,
+            &self.bs[side][slot],
+            self.prev,
+            self.last_v,
+            tired,
+            call,
+        );
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
@@ -591,8 +607,15 @@ impl Game {
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle.off(base) };
         if record {
             let fside = 1 - side as u16;
-            let home = crate::play::positions_called(mu.batter.bats, plan.delivery.plays_for_first(), st.bases[1].is_some(), st.outs, field_call);
-            viz.standing.extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
+            let home = crate::play::positions_called(
+                mu.batter.bats,
+                plan.delivery.plays_for_first(),
+                st.bases[1].is_some(),
+                st.outs,
+                field_call,
+            );
+            viz.standing
+                .extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
             // The runners at their primary leads, where each stands until his first shuffle step.
             viz.standing.extend(st.bases.iter().enumerate().filter_map(|(i, r)| {
                 let base = i as u8 + 1;
@@ -661,7 +684,13 @@ impl Game {
 
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
-            let home = crate::play::positions_called(mu.batter.bats, plan.delivery.plays_for_first(), bases_before[1].is_some(), outs_before as u8, field_call);
+            let home = crate::play::positions_called(
+                mu.batter.bats,
+                plan.delivery.plays_for_first(),
+                bases_before[1].is_some(),
+                outs_before as u8,
+                field_call,
+            );
             let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
             let mut batter_threw = false;
             if let Some(batter_id) = sp.batter_runner {
@@ -861,7 +890,38 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { covers: plan.covers, hold_first: Some(plan.delivery.hold_first), sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go), field: field_call }, tag_up: Default::default(), advance, of_home: None },
+                &crate::live::LiveInput {
+                    env: &mu.env,
+                    field: &self.field,
+                    ball,
+                    t_contact: t_c,
+                    runners,
+                    fielders,
+                    fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
+                    batter_box: {
+                        let p = mu.template.pivot(&mu.batter);
+                        bb_math::Vec3::new(p.x, p.y, 0.0)
+                    },
+                    bats: mu.batter.bats,
+                    pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)),
+                    bat_yaw,
+                    swing_lead,
+                    seed,
+                    play,
+                    record,
+                    runner_start: crate::live::RunnerStartParams {
+                        covers: plan.covers,
+                        hold_first: Some(plan.delivery.hold_first),
+                        sizes: Some(leads),
+                        shuffle,
+                        going: Some(going),
+                        steal_go: Some(steal_go),
+                        field: field_call,
+                    },
+                    tag_up: Default::default(),
+                    advance,
+                    of_home: None,
+                },
                 st,
             );
             self.res.fielder_slips += out.fielder_slips;

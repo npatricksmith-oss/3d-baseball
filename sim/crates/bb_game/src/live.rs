@@ -13942,7 +13942,13 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
     let on_first = st.bases[0].is_some();
     let plays_for_first =
         on_first && (st.bases[1].is_some() || inp.runner_start.hold_first.unwrap_or(true));
-    let mut home = crate::play::positions_called(inp.bats, plays_for_first, st.bases[1].is_some(), st.outs, inp.runner_start.field);
+    let mut home = crate::play::positions_called(
+        inp.bats,
+        plays_for_first,
+        st.bases[1].is_some(),
+        st.outs,
+        inp.runner_start.field,
+    );
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }

@@ -5,6 +5,7 @@
 //! is executed with noise, and the world resolves bat against ball. The pitch call comes
 //! from geometry only (D1).
 
+use crate::tactics::{PitchCall, Pitching, SwingCall};
 use bb_agents::batter::{self, Bank, Decision, Discipline, OwnExecution, Perception, PitcherMemory, Scouting, eye_point, type_model};
 use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_release, execute_swing};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release, plan_release_seeded};
@@ -14,7 +15,6 @@ use bb_observe::{BallObs, Count, PitchType, ReleaseObs, spin_signature};
 use bb_physics::flight::{Crossing, DT_PITCH, fly};
 use bb_physics::pitch::launch;
 use bb_physics::spin::decompose;
-use crate::tactics::{PitchCall, Pitching, SwingCall};
 use bb_physics::zone::{Y_JUDGE, Zone, ZoneRule};
 use bb_physics::{BallState, FlightEnv};
 use bb_world::pitch::{BatModel, SwingResult, pitch_flight, resolve_flight};
@@ -554,7 +554,13 @@ pub fn choose_pitch(mu: &Matchup, count: Count, seed: u64, play: u32) -> PitchIn
 }
 
 /// [`choose_pitch`] by a pitcher told how to pitch (`crate::tactics`).
-fn choose_pitch_told(mu: &Matchup, count: Count, seed: u64, play: u32, told: Pitching) -> PitchIntent {
+fn choose_pitch_told(
+    mu: &Matchup,
+    count: Count,
+    seed: u64,
+    play: u32,
+    told: Pitching,
+) -> PitchIntent {
     let mut r = rng(seed, play, PITCHER, Purpose::PitchSelection, 0);
     let g = batter::count_group(count);
     let tot: f64 = mu.arsenal.iter().map(|a| a.usage[g]).sum();
@@ -632,14 +638,46 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
 /// his arm speed and spin capacity fall and his release noise (angle and speed) grows. He
 /// chooses and aims the pitch as he always does; the batter's model of him is unchanged.
 #[allow(clippy::too_many_arguments)]
-pub fn simulate_pitch_tired(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>, tired: bb_agents::fatigue::Tired) -> PitchRecord {
-    simulate_pitch_called(mu, sc, count, seed, play, break_sigma, prev_read, last_speed, tired, PitchCall::default())
+pub fn simulate_pitch_tired(
+    mu: &Matchup,
+    sc: &Scouting,
+    count: Count,
+    seed: u64,
+    play: u32,
+    break_sigma: &[batter::BreakDoubt],
+    prev_read: Option<PitchType>,
+    last_speed: Option<f64>,
+    tired: bb_agents::fatigue::Tired,
+) -> PitchRecord {
+    simulate_pitch_called(
+        mu,
+        sc,
+        count,
+        seed,
+        play,
+        break_sigma,
+        prev_read,
+        last_speed,
+        tired,
+        PitchCall::default(),
+    )
 }
 
 /// [`simulate_pitch_tired`] with what each manager told his man to do. The batter's picture of
 /// the pitcher does not change: he is not told how he is pitched to.
 #[allow(clippy::too_many_arguments)]
-pub fn simulate_pitch_called(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>, tired: bb_agents::fatigue::Tired, call: PitchCall) -> PitchRecord {
+pub fn simulate_pitch_called(
+    mu: &Matchup,
+    sc: &Scouting,
+    count: Count,
+    seed: u64,
+    play: u32,
+    break_sigma: &[batter::BreakDoubt],
+    prev_read: Option<PitchType>,
+    last_speed: Option<f64>,
+    tired: bb_agents::fatigue::Tired,
+    call: PitchCall,
+) -> PitchRecord {
     let intent = choose_pitch_told(mu, count, seed, play, call.pitching);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let worn;
@@ -778,7 +816,17 @@ pub fn simulate_pitch_called(mu: &Matchup, sc: &Scouting, count: Count, seed: u6
     let edge = call.swing.threshold();
     let t_aim_plan = aim_of(&bank, &aim).1;
     let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
-    let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, edge, mu.env.ball.radius);
+    let dec = batter::decide(
+        &post,
+        &doubt,
+        aim,
+        count,
+        zone,
+        &mu.discipline,
+        own,
+        edge,
+        mu.env.ball.radius,
+    );
 
     // ---- Swing: planned and executed at commit, then adjusted causally (agent-models §3.6).
     let mut swing_res = SwingResult::NoSwing;
@@ -841,9 +889,22 @@ pub fn simulate_pitch_called(mu: &Matchup, sc: &Scouting, count: Count, seed: u6
                 // His bat has already moved toward his new estimate, so the limit counts from
                 // where it is now (approximately: the remaining budget from his commit plan).
                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
-                let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, edge, mu.env.ball.radius);
+                let d2 = batter::decide(
+                    &post2,
+                    &doubt2,
+                    dom,
+                    count,
+                    zone,
+                    &mu.discipline,
+                    own,
+                    edge,
+                    mu.env.ball.radius,
+                );
                 let sitting_on_it = approach == batter::Approach::Sit && d2.heart;
-                if d2.ev_swing - d2.ev_take < edge - batter::CHECK_THETA_RUNS && !sitting_on_it && call.swing != SwingCall::Always {
+                if d2.ev_swing - d2.ev_take < edge - batter::CHECK_THETA_RUNS
+                    && !sitting_on_it
+                    && call.swing != SwingCall::Always
+                {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
                     swing.t_brake = Some(t_now + pc.latency);
                     check = true;
