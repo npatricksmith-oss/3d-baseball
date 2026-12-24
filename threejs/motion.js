@@ -122,7 +122,10 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // when he starts to turn there. Steps after that do not count: his chest
 // no longer follows them. Nobody turns for a step he takes after `contact`
 // until the ball has been hit: that would give the play away (#164).
-export function watchBall(track, facing, sight, until, taking, contact = -Infinity) {
+// `relay` is for a man who goes out for an outfielder's throw: from `relay.from`
+// to `relay.stop`, over his last steps, he turns to the thrower. After that he
+// keeps facing the ball through small steps, until he has to run for it.
+export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null) {
   if (watched.has(track)) return
   const steps = travel(track)
   // Keep the break from the ready stance. After it, a man who only
@@ -135,6 +138,14 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
       for (let k = i; k <= j; k++) if (steps[k].start < until) steps[k].heading = sight(steps[k].start)
     i = j
   }
+  if (relay)
+    for (let i = 0, j; i < steps.length; i = j) {
+      const after = steps[i].start > relay.stop
+      for (j = i + 1; j < steps.length && steps[j].start > relay.stop === after && steps[j].start - steps[j - 1].end < 0.15;) j++
+      const move = steps.slice(i, j)
+      if (after && move.some(({ speed }) => speed > 4)) continue
+      for (const step of move) if (step.start >= relay.from && step.start < until) step.heading = relay.sight(step.start)
+    }
   const settling = (step) => taking && step.start >= taking.from && step.start < until
   const choices = steps.filter((step) => !settling(step))
   if (taking) {

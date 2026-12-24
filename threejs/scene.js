@@ -379,7 +379,7 @@ function createScene(renderer, canvas, data, athlete) {
       for (const actor of [...play.actors, thirdCoach(play), firstCoach(play), ...crew, ...benchCrew]) {
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
-        else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base)
+        else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
         else if (back?.poses.has(actor.id) && actor.fielding) pose = back.poses.get(actor.id)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
         else if (batting && actor === hitter) {

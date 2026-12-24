@@ -875,6 +875,117 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager {
   padding: 7px 10px;
 }
 
+#stats {
+  flex-shrink: 0;
+}
+#stats-dialog {
+  width: min(1080px, 96vw);
+  height: min(760px, 92dvh);
+  max-width: none;
+  max-height: none;
+  background: linear-gradient(135deg, #172f42, var(--ink) 52%);
+  color: #cbd8e4;
+  padding: clamp(12px, 2.4vw, 26px);
+  border: 1px solid #426076;
+  border-radius: 14px;
+  box-shadow: 0 16px 80px #02142099;
+}
+#stats-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#stats-dialog::backdrop {
+  background: #020d18b8;
+}
+.stats-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ffffff26;
+}
+#stats-close {
+  flex: none;
+}
+#stats-tabs [aria-current] {
+  background: var(--gold);
+  color: var(--ink);
+}
+#stats-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#stats-body h2 {
+  color: #fafaf7;
+  margin: 4px 0 12px;
+  font-size: 20px;
+}
+#stats-body h3 {
+  color: #fafaf7;
+  margin: 18px 0 8px;
+  font-size: 15px;
+}
+#stats-body .box-team-head {
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--club, #ffffff14);
+  color: var(--club-text, #fafaf7);
+}
+#stats-body .box-grid {
+  display: grid;
+  gap: 4px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+}
+#stats-body .box-team,
+#stats-body .stats-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+#stats-body table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-bottom: 12px;
+}
+#stats-body th,
+#stats-body td {
+  padding: 6px;
+  border-bottom: 1px solid #ffffff12;
+}
+#stats-body th {
+  color: var(--soft);
+  background: #ffffff08;
+}
+#stats-body .left {
+  text-align: left;
+}
+#stats-body th button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+#stats-body .box-total {
+  color: #fafaf7;
+  font-weight: 700;
+}
+#stats-body .box-extras,
+#stats-body .box-note,
+#stats-body .box-empty {
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
 #flag {
   flex-shrink: 0;
   color: var(--gold);
