@@ -1833,44 +1833,42 @@ fn records(h: &History) -> Page {
 }
 
 /// What to show while a new history is made: one line for each year, the biggest news of it.
+/// News of a kind that was just told gives way to other news.
 pub fn years_in_short(h: &History) -> Vec<(u16, String)> {
-    (FIRST_YEAR..=LAST_YEAR)
-        .map(|y| {
-            let of = events_where(h, |e| e.y == y);
-            let title = of
-                .iter()
-                .copied()
-                .find(|i| matches!(h.events[*i as usize].k, Kind::Title | Kind::NoTitle));
-            let big = of
-                .iter()
-                .copied()
-                .filter(|i| Some(*i) != title)
-                .max_by_key(|i| {
-                    (
-                        weight(h, *i)
-                            + u32::from(matches!(
-                                h.events[*i as usize].k,
-                                Kind::Rule
-                                    | Kind::War
-                                    | Kind::Founding
-                                    | Kind::Strike
-                                    | Kind::LastWinter
-                            )) * 90,
-                        std::cmp::Reverse(*i),
-                    )
-                })
-                .filter(|i| weight(h, *i) >= 35 || h.events[*i as usize].k <= Kind::LastWinter);
-            (
-                y,
-                tell::plain(
-                    &[big, title]
-                        .into_iter()
-                        .flatten()
-                        .map(|i| line(h, i))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-            )
-        })
-        .collect()
+    let league = [
+        Kind::Rule,
+        Kind::War,
+        Kind::Founding,
+        Kind::Strike,
+        Kind::LastWinter,
+    ];
+    let mut told: Vec<(Kind, u16)> = Vec::new();
+    let mut out = Vec::new();
+    for y in FIRST_YEAR..=LAST_YEAR {
+        let of = events_where(h, |e| e.y == y);
+        let kind = |i: EventId| h.events[i as usize].k;
+        let title = of
+            .iter()
+            .copied()
+            .find(|i| matches!(kind(*i), Kind::Title | Kind::NoTitle));
+        let news = |i: EventId| {
+            let again = told.iter().rev().find(|t| t.0 == kind(i));
+            let stale = again.map_or(0, |t| 100u32.saturating_sub(12 * u32::from(y - t.1)));
+            (weight(h, i) + u32::from(league.contains(&kind(i))) * 90).saturating_sub(stale)
+        };
+        let big = of
+            .iter()
+            .copied()
+            .filter(|i| Some(*i) != title)
+            .filter(|i| weight(h, *i) >= 35 || kind(*i) <= Kind::LastWinter)
+            .max_by_key(|i| (news(*i), std::cmp::Reverse(*i)));
+        told.extend(big.map(|i| (kind(i), y)));
+        let lines: Vec<String> = [big, title]
+            .into_iter()
+            .flatten()
+            .map(|i| line(h, i))
+            .collect();
+        out.push((y, tell::plain(&lines.join(" "))));
+    }
+    out
 }
