@@ -515,7 +515,7 @@ impl League {
             id: PlayerId,
             role: Role,
             /// Sum of weight x sample, of weight^2 x sample, of weight x runs, and of
-            /// weight^2 x sample x the variance of one plate appearance or out.
+            /// weight^2 x the variance that luck gives his runs.
             n: f64,
             n2: f64,
             runs: f64,
@@ -527,7 +527,8 @@ impl League {
             let (id, role) = (p.player.id, p.player.role);
             let mut r = Raw { id, role, n: 0.0, n2: 0.0, runs: 0.0, var: 0.0, value: 0.0 };
             for (k, (book, c)) in seasons.iter().enumerate() {
-                let (w, sample, runs, one) = if role.is_pitcher() {
+                // `luck`: the variance of his runs from the size of the sample alone.
+                let (w, sample, runs, luck) = if role.is_pitcher() {
                     let l = book.player_pit(id);
                     // Runs kept off the board against the league's rate: half by the runs he
                     // allowed, half by his FIP (walks, strikeouts and home runs alone).
@@ -535,15 +536,16 @@ impl League {
                     let by_fip = rates::fip_runs_saved(&l, c);
                     // An out's noise: a plate appearance's, for the batters an out takes.
                     let per_out = if c.pit.outs > 0 { c.pit.bf as f64 / c.pit.outs as f64 } else { 1.4 };
-                    (cfg.pitcher_weights[k] / cfg.pitcher_weights[0], l.outs as f64, 0.5 * (by_runs + by_fip), pa_variance(c) * per_out)
+                    (cfg.pitcher_weights[k] / cfg.pitcher_weights[0], l.outs as f64, 0.5 * (by_runs + by_fip), pa_variance(c) * per_out * l.outs as f64)
                 } else {
-                    let l = book.player_bat(id);
-                    (cfg.hitter_weights[k] / cfg.hitter_weights[0], l.pa as f64, rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&book.player_fld(id), c), pa_variance(c))
+                    let (l, fld) = (book.player_bat(id), book.player_fld(id));
+                    let luck_in_field: f64 = fld.iter().map(|(p, f)| rates::range_luck(f, *p, c)).sum();
+                    (cfg.hitter_weights[k] / cfg.hitter_weights[0], l.pa as f64, rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&fld, c), pa_variance(c) * l.pa as f64 + luck_in_field)
                 };
                 r.n += w * sample;
                 r.n2 += w * w * sample;
                 r.runs += w * runs;
-                r.var += w * w * sample * one;
+                r.var += w * w * luck;
             }
             if r.n > 0.0 {
                 r.value = lens.view(PUBLIC, id).value(&base);
@@ -1428,15 +1430,29 @@ mod tests {
         // MLB's run values give about 0.18; this league scores less, so its run values and
         // their spread are smaller.
         assert!(one > 0.05 && one < 0.3, "{one}");
+        let mut in_field = 0.0;
         for r in &rows {
             assert!((r.residual - (r.played - r.promised) / r.per_value_run).abs() < 1e-12 && r.noise > 0.0);
             // One season: the sample is his plate appearances or outs, and the noise is one
-            // plate appearance's (an out's: for the batters an out takes) over the sample.
+            // plate appearance's (an out's: for the batters an out takes) over the sample. A
+            // hitter's has the luck of the balls hit to him too: each is made or not made at
+            // the average fielder's rate.
             let (role, bat, pit) = (l.people[&r.player].player.role, book.player_bat(r.player), book.player_pit(r.player));
             let (n, var) = if role.is_pitcher() { (pit.outs as f64, one * c.pit.bf as f64 / c.pit.outs as f64) } else { (bat.pa as f64, one) };
-            assert!((r.sample - n).abs() < 1e-9 && (r.noise - var / n / (r.per_value_run * r.per_value_run)).abs() < 1e-9, "{r:?}");
+            let mut field = 0.0;
+            if !role.is_pitcher() {
+                for (position, f) in book.player_fld(r.player) {
+                    for (rate, seen) in c.range[position as usize].iter().zip(&f.opp) {
+                        field += rate * (1.0 - rate) * *seen as f64 * c.play_runs * c.play_runs;
+                    }
+                }
+                in_field += field;
+            }
+            let noise = (var / n + field / (n * n)) / (r.per_value_run * r.per_value_run);
+            assert!((r.sample - n).abs() < 1e-9 && (r.noise - noise).abs() < 1e-9, "{r:?}");
             assert!(r.per_value_run >= 1.0 / if role.is_pitcher() { cfg.full_outs } else { cfg.full_pa } - 1e-15);
         }
+        assert!(in_field > 0.0);
         let (base, model) = (ValueModel::first(), l.stat_model());
         let lens = l.lens();
         let best = rows.iter().filter(|r| !l.people[&r.player].player.role.is_pitcher()).max_by(|a, b| a.residual.total_cmp(&b.residual)).unwrap();

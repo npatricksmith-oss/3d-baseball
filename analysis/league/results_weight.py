@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """How far do a player's results differ from what his exact grades promise?
 
-Reads the rows of `sim/crates/bb_league/examples/results_weight.rs`: one season of one
-league played several times, the same players with the same grades and other luck.
+Reads the rows of `sim/crates/bb_league/examples/results_weight.rs`: the start of one
+season of one league played several times, the same players with the same grades and other luck.
 
 A player's difference (his results less what his grades promise) has two parts. Luck is new
 in every copy. The rest comes back in every copy. So the mean product of one player's
@@ -118,7 +118,7 @@ def main():
     rows = load(sys.argv[1:])
     copies = len({r["copy"] for r in rows})
     print(f"{copies} seasons of {len({r['league'] for r in rows})} league(s)")
-    found = [measure(rows, *g) for g in (("hitters", 200), ("starters", 200), ("relievers", 60))]
+    found = [measure(rows, *g) for g in (("hitters", 50), ("starters", 50), ("relievers", 20))]
     weight = [1 / luck**2 for _, _, luck in found]
     var = sum(w * v for w, (v, _, _) in zip(weight, found)) / sum(weight)
     error = sum((w * e) ** 2 for w, (_, e, _) in zip(weight, found)) ** 0.5 / sum(weight)

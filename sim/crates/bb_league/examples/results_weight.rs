@@ -1,25 +1,44 @@
 //! How far a player's results differ from what his exact grades promise (stats-engine-spec
 //! §8.2, `EvidenceConfig::model_sd`).
 //!
-//! `cargo run --release -p bb_league --example results_weight -- <league seed> <first copy> <last copy> <out.csv>`
+//! `cargo run --release -p bb_league --example results_weight -- <league seed> <first copy> <last copy> <days> <out.csv>`
 //!
-//! Plays the same first season of one 30-club league several times, each time with other
-//! game seeds: the same players with the same grades, other luck. What a player does again
-//! in every copy, and his grades do not promise, is the part that results can teach. Writes
-//! one row for each player and copy; `analysis/league/results_weight.py` reads them.
-//! Each copy also prints what the size of that part (`model_sd`) would do to the clubs'
-//! readings and to the asking prices of the winter after it. A copy is about 2,430 games.
+//! Plays the start of the first season of one 30-club league several times, each time with
+//! other game seeds: the same players with the same grades, other luck. What a player does
+//! again in every copy, and his grades do not promise, is the part that results can teach.
+//! Writes one row for each player and copy; `analysis/league/results_weight.py` reads them.
+//! Four copies of 47 days have the games of one season (2,430). At the end the copies are
+//! put together as one season, and the example prints what the size of that part
+//! (`model_sd`) would do to the clubs' readings and to the asking prices.
 
 use bb_league::money::{MILLION, Market, MoneyConfig};
 use bb_league::role::Role;
 use bb_league::scout::FogConfig;
 use bb_league::scout::PUBLIC;
 use bb_league::season::League;
-use bb_league::statbook::{EvidenceConfig, Level};
+use bb_league::statbook::{Book, EvidenceConfig, Level};
 use bb_league::stream::Seeds;
 use bb_league::value::ValueModel;
 use bb_stats::rates;
 use std::io::Write;
+
+/// Put a copy's games into one book.
+fn add(whole: &mut Book, copy: &Book) {
+    whole.games += copy.games;
+    whole.env.add(&copy.env);
+    for (k, n) in &copy.team_games {
+        *whole.team_games.entry(*k).or_default() += n;
+    }
+    for (k, line) in &copy.bat {
+        whole.bat.entry(*k).or_default().add(line);
+    }
+    for (k, line) in &copy.pit {
+        whole.pit.entry(*k).or_default().add(line);
+    }
+    for (k, line) in &copy.fld {
+        whole.fld.entry(*k).or_default().add(line);
+    }
+}
 
 /// For each `model_sd`: the public view's weight on a regular's season, what results add to
 /// or take from his Value, and how far asking prices move.
@@ -28,7 +47,7 @@ fn effects(l: &League) {
     let evidence = l.stat_evidence(&cfg);
     let teams = l.teams.len() as u16;
     let plain = Market::new(&lens, teams, &ValueModel::first(), &money);
-    for sd in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0] {
+    for sd in [0.0, 3.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0] {
         let rows = evidence.iter().map(|r| (r.player, r.stat_row())).collect();
         let model = ValueModel::first().with_evidence(rows, sd * sd, cfg.cap);
         let market = Market::new(&lens, teams, &model, &money);
@@ -82,21 +101,22 @@ fn main() {
     let seed: u64 = args[1].parse().expect("a league seed");
     let first: u64 = args[2].parse().expect("the first copy");
     let last: u64 = args[3].parse().expect("the last copy");
-    let mut out = std::fs::File::create(&args[4]).expect("the output file");
+    let days: u16 = args[4].parse().expect("the league days of a copy");
+    let mut out = std::fs::File::create(&args[5]).expect("the output file");
     writeln!(
         out,
-        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise"
+        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise,field_luck"
     )
     .unwrap();
     let start = League::new(seed, 30, 162).expect("a league");
     let model = ValueModel::first();
+    let mut whole = Book::default();
     for copy in first..=last {
         let mut l = start.clone();
         // Other games, no farm games (nothing here reads them).
         l.seeds = Seeds::new(seed * 1_000_003 + copy + 1);
         l.farm.schedule.games.clear();
-        while l.play_day(4).expect("a league day") {}
-        effects(&l);
+        while l.day < days && l.play_day(4).expect("a league day") {}
         // The evidence with every grade known exactly.
         l.fog = FogConfig::off();
         let lens = l.lens();
@@ -111,6 +131,7 @@ fn main() {
             .stat_book(l.season, Level::Big)
             .expect("the season's book");
         let c = book.constants();
+        add(&mut whole, book);
         for r in l.stat_evidence(&Default::default()) {
             let role = l.people[&r.player].player.role;
             let value = lens.view(PUBLIC, r.player).value(&model);
@@ -119,6 +140,11 @@ fn main() {
                 .player_fld(r.player)
                 .iter()
                 .map(|(pos, f)| rates::range_runs(f, *pos, &c))
+                .sum();
+            let field_luck: f64 = book
+                .player_fld(r.player)
+                .iter()
+                .map(|(pos, f)| rates::range_luck(f, *pos, &c))
                 .sum();
             // The variance of the runs for each plate appearance or out.
             let noise = r.noise * r.per_value_run * r.per_value_run;
@@ -135,7 +161,7 @@ fn main() {
             };
             writeln!(
                 out,
-                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise}",
+                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise},{field_luck}",
                 r.player,
                 club_of(r.player),
                 role.code(),
@@ -155,4 +181,8 @@ fn main() {
             c.bat.r as f64 / (2 * book.games) as f64
         );
     }
+    println!("all copies as one season: {} games", whole.games);
+    let mut l = start;
+    l.book.now[Level::Big as usize] = whole;
+    effects(&l);
 }
