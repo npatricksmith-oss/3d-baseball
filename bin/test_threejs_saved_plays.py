@@ -118,6 +118,59 @@ class Flagged(unittest.TestCase):
         self.assertEqual([p["index"] for p in answer["recording"]["plays"]], [15, 16])
         self.assertEqual((answer["at"], answer["recording"]["matchup"], answer["commit"]), (0, "BOS @ NYC", "feedface"))
 
+    def save(self, **report):
+        """What the viewer sends for Save play, in an exhibition unless `report` says otherwise."""
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        session.meta = {"seed": "42", "mode": "whole", "inning": None, "half": None, "whole_game": True}
+        session.commit, session.replay, session.viewer = "abc1234", self.replay, self.viewer
+        play = {"index": 15, "summary": "Ground out", "duration": 4.2, "ball": [[0, [0, 18.4, 1.8]]],
+                "actors": [{"id": 1, "track": [[0, [0, 0, 0]], [4.2, [10, 10, 0]]]}]}
+        report = {"note": "What a catch.\nAgain!", "label": "Inning 3 · Pitch 9", "play": 14, "time": 6.5,
+                  "camera": "action", "speed": "1", "seed": "42", "park": {"base": 27.4}, "players": [{"id": 1}],
+                  "walkBack": True, "playData": play, "nextPlay": dict(play, index=16), **report}
+        return session, report
+
+    def test_one_play_is_saved_with_a_comment_and_nothing_is_sent(self):
+        league = {"league": {"day": 21, "teams": "BOS @ NYC practice, seed 9001"}, "seed": "9001", "day": 21,
+                  "matchup": "BOS @ NYC", "names": ["Harbors", "Empires"], "kits": [{}, {}],
+                  "batting": {"8": {"avg": [3, 9]}}, "inSeason": True}
+        for kind, more, about in (("exhibition", {}, "Seed 42 · Inning 3 · Pitch 9"),
+                                  ("league", league, "BOS @ NYC, day 21 · Inning 3 · Pitch 9")):
+            with self.subTest(kind=kind), patch.object(app.threejs_flags, "file_issue") as sent:
+                session, report = self.save(**more)
+                name = Path(session.save_play(report)["record"]).name
+                answer = app.open_flagged_play(name, self.saves)
+                recording = answer["recording"]
+                self.assertEqual([p["index"] for p in recording["plays"]], [15, 16])
+                self.assertEqual((answer["at"], answer["moment"], answer["commit"]),
+                                 (0, {"t": 6.5, "camera": "action"}, "abc1234"))
+                self.assertEqual(recording["seed"], report["seed"])
+                self.assertEqual(recording["players"], [{"id": 1}])
+                for key in ("names", "kits", "batting", "inSeason", "day"):
+                    self.assertEqual(recording.get(key), more.get(key), key)
+                self.assertEqual(recording.get("codes"), ["BOS", "NYC"] if more else None)
+                self.assertEqual((recording["saved"]["about"], recording["saved"]["note"]), (about, report["note"]))
+                self.assertIn(name, [play["name"] for play in app.list_flagged_plays(self.saves)])
+                listed, = [play for play in app.list_saved_plays(self.saves) if play["name"] == name]
+                self.assertEqual((listed["open_source"], listed["note"]), ("archive", report["note"]))
+                self.assertIn("(walk-back)", app.describe_saved_play(listed))
+                # It is not a report, also not later with --send-reports.
+                self.assertEqual(list(app.threejs_flags.send_waiting(
+                    self.saves / app.PLAY_REPORTS_DIR, root=self.tmp, env={})), [])
+                sent.assert_not_called()
+        self.assertEqual(app.list_saved(self.saves), [], "the whole game is not saved")
+
+    def test_a_play_that_cannot_be_saved_leaves_nothing(self):
+        for more, words in (({"note": " "}, "note"), ({"playData": None}, "recording"), ({"names": ["One"]}, "club names"),
+                            ({"batting": []}, "batting"), ({"park": None}, "ballpark")):
+            with self.subTest(more=more):
+                session, report = self.save(**more)
+                with self.assertRaisesRegex(FlagError, words):
+                    session.save_play(report)
+        self.assertEqual(app.list_flagged_plays(self.saves), [])
+        self.assertFalse((self.saves / app.PLAY_ARCHIVES_DIR).exists())
+
     def test_plays_without_a_good_recording_are_not_shown(self):
         name = self.league()
         archive, = (self.saves / app.PLAY_ARCHIVES_DIR).iterdir()
@@ -142,14 +195,17 @@ class Flagged(unittest.TestCase):
         session.serve(public)
         port = session.server.server_address[1]
 
-        def post(body, **headers):
+        def post(body, path="/saved-plays", **headers):
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             self.addCleanup(connection.close)
-            connection.request("POST", "/saved-plays", json.dumps(body),
+            connection.request("POST", path, json.dumps(body),
                                {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}", **headers})
             answer = connection.getresponse()
             return answer.status, answer.read()
 
+        session.meta = {"seed": "42", "mode": "reel"}
+        self.assertEqual(post({"note": "No play"}, path="/save-play")[0], 400)
+        self.assertEqual(post({}, path="/save-play", Origin="http://example.com")[0], 403)
         status, listed = post({"action": "list"})
         self.assertEqual(status, 200)
         self.assertEqual([play["name"] for play in json.loads(listed)["flagged"]], [name])

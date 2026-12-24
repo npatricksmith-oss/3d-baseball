@@ -94,3 +94,16 @@ test('a league play is flagged with its own recording (#202)', () => {
   assert.deepEqual([sent.seed, sent.day, sent.matchup], ['77', 3, 'BOS @ NYE'])
   assert.deepEqual([sent.park, sent.kits], [data.park, data.kits])
 })
+
+test('any play can be saved alone, with the clubs, the season figures and the ratings (#210)', () => {
+  const play = { index: 5, duration: 4 }
+  const league = {
+    seed: 77, day: 3, park: {}, kits: [{}, {}], batting: { 8: { avg: [3, 9] } }, inSeason: true, plays: [play],
+  }
+  const saved = playRecording(league, 0, ['BOS', 'NYE'], ['Harbors', 'Empires'])
+  assert.deepEqual([saved.names, saved.batting, saved.inSeason], [['Harbors', 'Empires'], league.batting, true])
+  // The walk back after the play belongs to the play that has just ended.
+  assert.equal(flagPayload({ play: 0, t: 5, ...saved }, 'On the way back').walkBack, true)
+  const exhibition = JSON.parse(JSON.stringify(playRecording({ seed: '9', park: {}, players: [{ id: 1 }], plays: [play] }, 0)))
+  assert.deepEqual(exhibition, { playData: play, park: {}, players: [{ id: 1 }], seed: '9' })
+})

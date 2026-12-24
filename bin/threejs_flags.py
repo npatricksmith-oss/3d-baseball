@@ -4,6 +4,7 @@ The viewer posts the play and moment to the launcher (`POST /flag`). The launche
 keeps a copy of the game's replay (once per game), writes a small record under
 `<saved games>/Play reports/` and files a GitHub issue labelled `play-report` for
 the agents. If GitHub can't be reached the local record still stands and says so.
+With `POST /save-play` he keeps one play with a comment. That is never sent anywhere (#210).
 """
 import json
 import math
@@ -165,6 +166,13 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     if substitutions is not None and not isinstance(substitutions, list):
         raise FlagError("The saved play substitutions are not in the expected form.")
 
+    names = raw_report.get("names")
+    if names is not None and not (isinstance(names, list) and len(names) == 2 and all(isinstance(n, str) for n in names)):
+        raise FlagError("The saved play club names are not in the expected form.")
+    batting = raw_report.get("batting")
+    if batting is not None and not isinstance(batting, dict):
+        raise FlagError("The saved play batting figures are not in the expected form.")
+
     walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
     archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
 
@@ -181,6 +189,19 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         replay["substitutions"] = substitutions
     if game_commit:
         replay["game_commit"] = game_commit
+    if names is not None:
+        replay["names"] = names
+    if batting is not None:
+        replay["batting"] = batting
+    if raw_report.get("inSeason") is True:
+        replay["inSeason"] = True
+    codes = [code.split(" ")[0] for code in matchup.split(" @ ")]  # A practice game adds words after the clubs.
+    if len(codes) == 2 and all(codes):
+        replay["codes"] = codes
+    # The recording says by itself which play it is, so it needs no other file.
+    game = matchup + (f", day {day_raw}" if day_raw is not None else "") if matchup else f"Seed {seed}"
+    replay["saved"] = {"about": " · ".join(filter(None, [game, report["play_label"]])), "note": report["note"],
+                       "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": game_commit}
     try:
         raw_bytes = (json.dumps(replay, allow_nan=False) + "\n").encode("utf-8")
     except (TypeError, ValueError) as error:
