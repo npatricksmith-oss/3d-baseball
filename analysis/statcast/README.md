@@ -23,3 +23,4 @@ Attack direction's CSV sign is taken as negative = pulled (inside pitches and ou
 - `savant_square_contact_spray.py` — spray by launch angle for swings with attack direction near zero (square contact), and the offset spray minus attack direction across the attack-direction ladder. Usage: `python3 -I analysis/statcast/savant_square_contact_spray.py sim/target/data/savant [window_deg]`.
 - `ev_la_bins.py`: exit speed × launch angle table, sim against Savant, HR-deficit decomposition and direction check (`docs/calibration/2026-11-15-ev-la-bins.md`).
 - `power_mix.py`: who supplies the 105+ mph contact, real batters by bat-speed fifth against the sim's batters (needs `ev_bat` example output; `docs/calibration/2026-11-15-power-mix.md`).
+- `two_out_choice_mlb.py`, `two_out_choice_rules.py`: with two out and a runner on first, whom each infielder puts out (MLB), and the fit of the sim's rule to it (`docs/calibration/2026-12-24-two-out-force.md`).

@@ -1880,6 +1880,10 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   min-width: 0;
   margin: 0;
 }
+#hub .pitching-place b {
+  width: 45%;
+  font-weight: 500;
+}
 #hub .lineup-order {
   list-style: none;
   margin: 0;
