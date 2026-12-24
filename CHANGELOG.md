@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #744 · Runners sometimes misjudge how far an outfielder can run, so they can be caught off base when an outfielder catches a fly.
 - 2026-12-24 · #764 · On a hit to the outfield with runners on, the camera now turns quickly to the lead runner and the throw, and shows him cross home plate.
 - 2026-12-24 · #763 · A new test makes sure that the viewer shows the ball and the players of each saved play within 1 cm of where the game has them, also after a rewind.
 - 2026-12-24 · #759 · None: tests and their workflow only.
