@@ -24,7 +24,7 @@ fn main() {
             })
         })
         .collect();
-    println!("seed,play,pos,to,mph,length_m,hurry,la_deg,first,out_base,margin_s");
+    println!("seed,play,pos,to,mph,length_m,hurry,la_deg,first,out_base,margin_s,on,result,throws");
     for w in workers {
         for r in w.join().expect("a worker") {
             println!("{r}");
@@ -37,6 +37,8 @@ fn game(seed: u64, rows: &mut Vec<String>) {
     while let Some(step) = g.step_pitch() {
         let Some((_, la, _)) = step.record.batted else { continue };
         let la = la.to_degrees();
+        let on: String = step.viz.delivery.runners.iter().map(|r| if r.is_some() { '1' } else { '0' }).collect();
+        let result = step.scorer_ruling.as_ref().map_or("none".to_string(), |r| format!("{:?}", r.outcome));
         let viz = &step.viz;
         for (k, &(t, id)) in viz.released.iter().enumerate() {
             let next = viz.secured.iter().find(|s| s.0 > t);
@@ -51,7 +53,7 @@ fn game(seed: u64, rows: &mut Vec<String>) {
             let length = (viz.batted[j][1] - p[0][1]).hypot(viz.batted[j][2] - p[0][2]);
             let out = step.calls.iter().find(|c| (c.t_out - end).abs() < 0.3);
             let (base, margin) = out.map_or((0, 0.0), |c| (c.base, c.margin_s));
-            rows.push(format!("{seed},{},{},{},{:.2},{length:.1},{:.2},{la:.1},{},{base},{margin:.2}", viz.play, id & 0x7F, next.map_or(0, |s| s.1 & 0x7F), mps_to_mph(release), viz.hurry[k].0, (k == 0) as u8));
+            rows.push(format!("{seed},{},{},{},{:.2},{length:.1},{:.2},{la:.1},{},{base},{margin:.2},{on},{result},{}", viz.play, id & 0x7F, next.map_or(0, |s| s.1 & 0x7F), mps_to_mph(release), viz.hurry[k].0, (k == 0) as u8, viz.released.len()));
         }
     }
 }

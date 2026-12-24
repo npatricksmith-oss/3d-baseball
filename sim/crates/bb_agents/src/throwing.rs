@@ -61,6 +61,32 @@ pub fn effort_sigma_mult(effort: f64) -> f64 {
     let e = effort.clamp(EFFORT_MIN, 1.0);
     1.0 - (1.0 - e) / (1.0 - EFFORT_MIN) * (1.0 - EFFORT_MIN_ERROR_RATIO)
 }
+/// How hard infielders throw, by the length of the throw: (length m, share of his arm). Measured
+/// [S]: 14,000 infield throws on 600 games of 2024, each against its thrower's own hardest
+/// (Statcast; `analysis/statcast/throw_speeds.py`, docs/calibration/2026-12-24-throw-speeds.md).
+/// The second and third basemen and shortstops share one curve. A harder-hit ball (so more time)
+/// or an infield hit does not change it: an infielder throws nearly as he always does, and the
+/// man at the bag must be able to take a short one. To first, and home (no data of its own).
+const INFIELD_TO_FIRST: [(f64, f64); 9] = [(5.0, 0.76), (10.0, 0.80), (14.0, 0.83), (18.0, 0.86), (22.5, 0.90), (27.5, 0.925), (32.5, 0.957), (37.5, 0.976), (50.0, 1.0)];
+/// The same to second (and third): a feed, thrown softer from near the bag. Overhand throws
+/// only (45 mph and up); the flips are `flip_feed`'s in the game.
+const INFIELD_FEED: [(f64, f64); 7] = [(10.0, 0.675), (14.0, 0.71), (18.0, 0.76), (22.5, 0.84), (27.5, 0.87), (32.5, 0.93), (37.5, 0.976)];
+
+/// The share of his arm an infielder throws at over `length_m` to base `base` (1–4).
+pub fn infield_share(length_m: f64, base: u8) -> f64 {
+    let curve: &[(f64, f64)] = if (base == 2 || base == 3) && length_m < 37.5 { &INFIELD_FEED } else { &INFIELD_TO_FIRST };
+    let (first, last) = (curve[0], curve[curve.len() - 1]);
+    if length_m <= first.0 {
+        return first.1;
+    }
+    curve.windows(2).find(|w| length_m <= w[1].0).map_or(last.1, |w| w[0].1 + (w[1].1 - w[0].1) * (length_m - w[0].0) / (w[1].0 - w[0].0))
+}
+
+/// The share of his arm an outfielder lobs the ball in at with nobody to stop [S]: after catches
+/// on which no runner moved, 0.655 of his hardest 10%, 0.69 of his arm (Statcast 2024, 2,790
+/// throws; the same note).
+pub const LOB_EFFORT: f64 = 0.69;
+
 /// Direction σ grows by this much at full hurry (k_rush), and by this much more when he was
 /// also off balance (k_off) [E].
 pub const K_RUSH: f64 = 1.0;
@@ -717,5 +743,21 @@ mod tests {
         // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.
         let c = SetUp::new(0.7 * 0.65, 0.0, 0.0);
         assert!(close(c.set_s, 0.455) && close(c.earliest_s, 0.4004) && !c.off_balance);
+    }
+
+    // §5.5, how hard infielders throw: the measured points (by hand: 14 m to first 0.775 of his
+    // hardest / 0.93 = 0.83; to second 0.663 / 0.93 = 0.71), halfway between two of them, longer
+    // throws never softer, and a feed never harder than a throw to first of the same length.
+    #[test]
+    fn infielders_throw_by_length_as_measured() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(infield_share(14.0, 1), 0.83) && close(infield_share(14.0, 2), 0.71));
+        assert!(close(infield_share(16.0, 1), 0.845) && close(infield_share(2.0, 1), 0.76));
+        assert!(close(infield_share(60.0, 4), 1.0) && close(infield_share(60.0, 3), 1.0));
+        for base in 1..=4 {
+            let by_length: Vec<f64> = (0..=120).map(|d| infield_share(0.5 * d as f64, base)).collect();
+            assert!(by_length.windows(2).all(|w| w[1] >= w[0]), "to base {base}");
+            assert!(by_length.iter().enumerate().all(|(d, s)| *s <= infield_share(0.5 * d as f64, 1)));
+        }
     }
 }
