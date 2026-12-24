@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #780 · Awards now go by the same numbers as the Stats screen, and a player's results count for much more in what clubs pay him.
 - 2026-12-24 · #785 · Runners on second go to third more often on infield ground balls, because they now count the out at first that staying costs.
 - 2026-12-24 · #788 · You can manage your club's next league game in 3D: the result counts, and the game is saved after each pitch so you can stop and continue later.
 - 2026-12-24 · #787 · A batter who runs through first base now goes on to second when the throw gets away from the first baseman.
