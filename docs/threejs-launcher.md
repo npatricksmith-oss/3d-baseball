@@ -277,6 +277,19 @@ score, or **Highlights** (the **H** key) at any time. The [viewer guide](../thre
   ([data formats](data-formats.md)). `python3 bin/test_threejs_highlights.py` checks them.
 - A league day that you only play, and do not watch, has no highlights. Neither has a single inning or the play reel.
 
+## Saved plays
+
+Press **Saved plays** at the top of the viewer to watch one kept play and then go back to your game.
+The [viewer guide](../threejs/README.md) says what it shows.
+
+- The list has the plays that you flagged, if the launcher kept a recording of them, and the plays in
+  `saved-plays/` that the Unreal client saved with a `.timeline` file. The older saves without that file have only a note.
+- Each recording is checked when you open it. The launcher changes nothing (`bin/threejs_saved_plays.py`).
+- In a practice game, leave the practice game first.
+- `python3 bin/test_threejs_saved_plays.py` checks the launcher's side and `node --test saved-play.test.js` in
+  `threejs/` checks every saved play. `python3 bin/check_threejs_saved_plays.py` opens some in a real browser, and
+  all of them with `BB_ALL_SAVED_PLAYS=1` (about 10 minutes without a graphics card). It sends nothing to GitHub.
+
 ## Flagging a play for the agents
 
 While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
