@@ -498,7 +498,10 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
-  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: changeCamera(play) }
+  if (sideChange && play && t > play.duration) {
+    // The camera behind home sees both the bullpens and the dugouts.
+    return { mode: 'broadcast-change', index: sideChange.pitchers ? CHANGE_CAMERAS.indexOf('home') : changeCamera(play) }
+  }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
