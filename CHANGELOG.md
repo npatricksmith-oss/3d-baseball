@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #742 · After a game you can watch its highlights, and the launcher keeps the recordings of the newest 30 games so that you can watch them again.
 - 2026-12-24 · #714 · With two out, infielders take the force at second when it is the easier out, and more runners go from first to third.
 - 2026-12-24 · #741 · You can set your club's pitching rotation and bullpen roles, and call up or send down players, in the League Hub.
 - 2026-12-24 · #721 · Hitters now carry the bat for a step or two and drop it behind them, runners slow down onto a base, and dives back to a base on a ball in play are drawn.

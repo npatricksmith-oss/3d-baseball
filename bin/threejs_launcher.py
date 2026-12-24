@@ -35,6 +35,7 @@ import time
 
 from threejs_files import Workspace, create, directory, publish, read_file
 import threejs_flags
+import threejs_highlights
 import threejs_league
 import threejs_reports
 import launcher as base  # Reuse the Unreal launcher's safe update check.
@@ -699,7 +700,7 @@ def tool_env():
 
 
 def respond_json(handler, answer, limit):
-    """POST /flag and /reports from the viewer. JSON in, JSON out; only this page's own origin."""
+    """POST /flag, /reports and /highlights from the viewer. JSON in, JSON out; only this page's own origin."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -734,6 +735,10 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         if self.path == "/reports" and session:
             respond_json(self, lambda data: threejs_reports.respond(data, root=ROOT, env=tool_env()),
                          threejs_reports.MAX_REQUEST)
+            return
+        if self.path == "/highlights" and session:
+            respond_json(self, lambda data: threejs_highlights.respond(data, folder=SAVED, commit=session.commit),
+                         threejs_highlights.MAX_REQUEST)
             return
         # A saved replay can include its own scripts. Never grant that
         # archived page access to the current league files.
