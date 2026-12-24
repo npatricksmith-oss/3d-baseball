@@ -85,10 +85,11 @@ test('a hitter has a guard in front of the shin nearest the pitcher, over the tr
 })
 
 test('batting gloves carry the club colour on the back of the hand and stay white in the palm', () => {
-  const batter = plays[0].actors.find((a) => a.id === plays[0].batter)
-  for (const [team, kit] of kits.entries()) {
+  const hitters = plays.map((play) => play.actors.find((a) => a.id === play.batter)).filter(Boolean)
+  assert.ok(hitters.length, 'no hitters')
+  for (const batter of hitters) for (const [team, kit] of kits.entries()) {
     const world = new Group()
-    playerRig(world, athlete, { ...batter, id: 1 + 256 * team }, 1)
+    playerRig(world, athlete, { ...batter, id: (batter.id & 127) + 256 * team }, 1)
     const club = new Color(kit.primary)
     for (const side of ['l', 'r']) for (const level of ['', 'Low']) {
       const { color, normal, position } = world.getObjectByName('Hand_' + side + level).geometry.attributes
