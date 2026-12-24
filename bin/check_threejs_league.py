@@ -80,6 +80,45 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     print("Played ahead, stopped after one day, opened an older box score and copied the league.")
 
 
+def watch_highlights(page, click, screenshot, after, result, plays):
+    """The finished game offers its highlights, and the launcher keeps them for later."""
+    names = {c["id"]: c["nickname"] for c in after["clubs"]}
+    final = "{} {}, {} {}".format(names[result["away"]], result["runs"][0], names[result["home"]], result["runs"][1])
+    window, where = page.locator("#highlights-dialog"), page.locator("#reel-where")
+    place = page.input_value("#plays"), page.locator("#clock").inner_text()
+    page.keyboard.press("b")
+    click("Watch the highlights")
+    expect(where).to_contain_text("Highlight 1 of")
+    expect(page.locator("#toggle")).to_have_text("Pause")
+    screenshot("highlights-playing")
+    page.keyboard.press("h")
+    expect(window.locator("h2")).to_have_text(final)
+    shown = window.locator("ol li").count()
+    assert 5 <= shown <= 8
+    screenshot("highlights")
+    window.locator("ol button").last.click()
+    expect(where).to_contain_text(f"Highlight {shown} of {shown}")
+    click("Leave highlights")
+    expect(page.locator("#clock")).to_have_text(place[1])
+    assert page.input_value("#plays") == place[0]
+    page.keyboard.press("h")
+    click("Earlier games")
+    game = window.locator(".highlights-game")
+    expect(game).to_have_count(1)
+    expect(game).to_contain_text(final)
+    expect(game).to_contain_text(f"Day {after['day']}")
+    screenshot("highlights-earlier")
+    click("Watch")
+    expect(page.locator("#seed")).to_contain_text("Highlights")
+    expect(where).to_contain_text(f"Highlight 1 of {shown}")
+    assert page.locator("#plays option").count() <= 3 * shown
+    click("Back to your game")
+    expect(page.locator("#plays option")).to_have_count(plays)
+    expect(page.locator("#clock")).to_have_text(place[1])
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    print("Watched the highlights and opened them again from the launcher.")
+
+
 def walkthrough(page, session, saves):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -231,6 +270,7 @@ def walkthrough(page, session, saves):
     expect(stats).to_contain_text("has not played yet")
     click("Back to game")
     expect(stats).to_be_hidden()
+    watch_highlights(page, click, screenshot, after, result, len(plays))
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -299,6 +339,7 @@ def walkthrough(page, session, saves):
 def main():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         app.STATE = Path(tmp)
+        app.SAVED = Path(tmp) / "saved-games"
         saves = app.STATE / "threejs-leagues"
         saves.mkdir()
         session = app.Session(open_browser=False)

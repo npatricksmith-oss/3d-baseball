@@ -347,7 +347,8 @@ async function start(initial = null) {
   function findHighlights() {
     picks = !inning ? [] : data.highlights ?? pickHighlights(data.plays)
     ended = !!data.highlights
-    byId('highlights').hidden = !inning || !(picks.length || highlights.launcher)
+    // The launcher can show earlier games over any recording.
+    byId('highlights').hidden = !picks.length && !highlights.launcher
   }
   // Pause, and say whether the replay was running.
   function hold() {
