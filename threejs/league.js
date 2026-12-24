@@ -1,3 +1,4 @@
+import { cuts } from './uniform.js'
 import { liveGame } from './manager.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
@@ -49,13 +50,23 @@ export function matchesResult(recording, game) {
 }
 
 // The save holds each color as a number. The picture and the score box use CSS colors.
+// Visitors wear the city on a shirt in the club color. The home club wears its nickname on
+// a light shirt. A recording made before clubs had names and cuts here keeps its colors alone.
 export function uniformsFor(kits) {
   const css = (color) => '#' + color.toString(16).padStart(6, '0')
-  const [away, home] = kits.map((kit) => ({ primary: css(kit.primary), accent: css(kit.accent), home: css(kit.home) }))
-  return [
-    { primary: away.primary, trim: away.accent, dark: '#18202c', pants: '#dadfe2' },
-    { primary: home.home, trim: home.accent, dark: home.primary, pants: home.home, numeral: home.primary },
-  ]
+  const text = (value) => typeof value === 'string' && value.trim() ? value.trim() : undefined
+  return kits.map((kit, home) => {
+    const club = css(kit.primary), accent = css(kit.accent), light = css(kit.home)
+    const cut = cuts.includes(kit.cut) ? kit.cut : undefined
+    const primary = home ? light : club
+    return {
+      primary, trim: accent, dark: home ? club : '#18202c', pants: home ? light : '#dadfe2',
+      numeral: home ? club : light, light,
+      cap: club, bill: accent, gear: club, cut,
+      sleeve: cut === 'yoke' || cut === 'raglan' && !home ? accent : cut === 'raglan' ? club : primary,
+      word: text(home ? kit.nickname : kit.city), initial: text(kit.city)?.[0],
+    }
+  })
 }
 
 // A saved league play carries its clubs' colors. An exhibition, or a damaged list, has none.

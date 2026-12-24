@@ -8,8 +8,9 @@ import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
-import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
+import { cloth, kits, pinColor, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
+import { pinstripes } from './lettering.js'
 import { headgear } from './head.js'
 import { mitt } from './hands.js'
 
@@ -29,10 +30,11 @@ function align(mesh, from, to, angle, length, width = 1) {
 
 function legModel(rig, style, kit, side, catcher) {
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
+  const gear = kit.gear ?? kit.dark
   const shin = part(rig, ({ loft, oval }) => {
     const top = style.socks ? 0.306 : 0.115
     const calf = style.socks ? 0.069 * style.body.calf : 0.052
-    loft(kit.dark, [
+    loft(gear, [
       [-0.035, 0.043, 0.043],
       [0.048, 0.047, 0.041],
       // The Achilles narrows above the shoe. The calf fills toward
@@ -58,11 +60,11 @@ function legModel(rig, style, kit, side, catcher) {
       ])
     }
     if (catcher) {
-      oval(kit.dark, -0.06, 0, 0.228, 0.043, 0.073, 0.21)
-      oval(kit.dark, -0.057, 0, 0.437, 0.061, 0.085, 0.09)
+      oval(gear, -0.06, 0, 0.228, 0.043, 0.073, 0.21)
+      oval(gear, -0.057, 0, 0.437, 0.061, 0.085, 0.09)
       oval(kit.primary, -0.108, 0, 0.426, 0.022, 0.062, 0.065)
       for (const z of [0.113, 0.219, 0.325])
-        loft(kit.dark, [
+        loft(gear, [
           [z, 0.084, 0.074],
           [z + 0.027, 0.083, 0.073],
         ])
@@ -93,7 +95,8 @@ function legModel(rig, style, kit, side, catcher) {
 
 function armModel(rig, style, kit, side, hitter) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
-  const upper = part(rig, ({ loft }) => {
+  const fabric = kit.sleeve ?? kit.primary
+  const upper = part(rig, ({ add, loft }) => {
     if (hitter && side === 1 && style.guard) {
       // Elastic above the joint and a separate cuff below it let the
       // leading elbow fold completely on a high finish.
@@ -108,7 +111,7 @@ function armModel(rig, style, kit, side, hitter) {
     }
     // Fold the cloth back inside the cuff. The opening contracts to
     // the upper arm instead of ending in a flat disc at the stripe.
-    loft(cloth(kit.primary, 0.11, 0.22), [
+    const rows = [
       [0.14, 0.049, 0.046],
       [0.129, 0.068, 0.064],
       [0.112, 0.079, 0.078],
@@ -126,12 +129,16 @@ function armModel(rig, style, kit, side, hitter) {
       [0.382, 0.051, 0.046],
       [0.394, 0.024, 0.022],
       [0.397, 0.011, 0.01],
-    ], 24, (v, a) => {
+    ]
+    const crease = (v, a) => {
       const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
       v.x += fold * Math.cos(a)
       v.y += fold * Math.sin(a)
-    })
-    loft(kit.trim, [
+    }
+    loft(cloth(fabric, 0.11, 0.22), rows, 24, crease)
+    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.151, 0.362)
+    // A sleeve in the accent color takes its stripe from the shirt.
+    loft(fabric === kit.trim ? kit.primary : kit.trim, [
       [0.116, 0.086, 0.085],
       [0.126, 0.087, 0.086],
     ])
@@ -268,7 +275,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
 
 function equipment(rig, style, kit, hitter, catcher, mirror) {
   const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
-  const head = headgear(rig, style, kit, hitter, catcher)
+  const head = headgear(rig, style, kit, hitter, catcher, mirror)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
   waist.name = 'waist'
