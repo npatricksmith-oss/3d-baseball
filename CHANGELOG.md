@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #779 · The BASE 05 pitcher was compared with the browser game's own pitcher, and the game keeps its own.
+- 2026-12-24 · #751 · Fixed the practice-game Manager panel layout so the Stop at important moments and Bench coach checkboxes and bullpen list no longer clip behind Play ball on laptop screens.
+- 2026-12-24 · #766 · Runners no longer run far past second and then turn back on the throw: they judge a loose ball by the fielder beside it, and see when the runner ahead of them stops.
 - 2026-12-24 · #685 · The PR guide and template now ask authors to write the change-log sentence when they open a PR, even a draft.
 - 2026-12-24 · #684 · Draft pull requests can leave the changelog sentence blank until they are ready for review.
 - 2026-12-24 · #774 · Player cards show each player's country, and players' faces, hair and skin tones now vary the way they do in the countries they come from.
