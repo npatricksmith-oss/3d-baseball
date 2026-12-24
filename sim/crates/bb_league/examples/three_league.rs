@@ -41,6 +41,8 @@ use std::{
 mod body;
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
+#[path = "three_league/front.rs"]
+mod front;
 #[path = "three_league/scouting.rs"]
 mod scouting;
 #[path = "three_league/stats.rs"]
@@ -1285,7 +1287,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1421,6 +1423,16 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
         ("office", Some(card)) => {
             let (mut save, mut league, club) = open_my_club(path)?;
             scouting::order(&mut save, &mut league, club, card)?;
+            (save, league)
+        }
+        ("trade" | "contract" | "choose", Some(card)) => {
+            let (mut save, mut league, club) = open_my_club(path)?;
+            let act = match command {
+                "trade" => front::trade,
+                "contract" => front::sign,
+                _ => front::choose,
+            };
+            act(&mut save, &mut league, club, card)?;
             (save, league)
         }
         ("day" | "watch", Some(target)) => {

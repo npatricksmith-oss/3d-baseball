@@ -696,7 +696,7 @@ B5 results (2026-12-14):
 
 **B5 open (owner):** the rostered players are now about 1.5 years younger than at startup (26.4 to 27.1 against 28.3; it was one year before money). The cause is the same as in B3: the startup history keeps players by Value now, the general managers keep them by worth, which counts the future.
 
-Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
 **B6, built in part.**
 
@@ -836,7 +836,16 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 - The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
 - *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. Potential is the same mean at the player's peak. It is left out when no skill can still grow.
 - Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
-- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office (#292, #327).
+- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office, unless Nathan makes the winter's choices himself (next item).
+
+**B9, the front office in the Three.js League Hub (2026-12-24, #292).** Module `bb_league::signing`, `WinterPlan` and `League::winter` in `offseason`, the screens in `threejs/front-office.js`.
+
+- The Front office screen has every club's contracts, cap room for five seasons, general manager's personality and mode, the three trade aids of 7.4 (shop a player, what would it take, the reason of a refusal), and the pool of free agents. The other general managers answer through the same code as for each other.
+- **Nathan's own O3 and O5 (3.4 jobs 3 and 5).** The winter is a function of the finished season and its seed, so it is not stored half done. `League::winter` runs it from the start as far as Nathan's `WinterPlan` goes, and stops at his next choice: the contracts that ended, then each round of free agency. A choice that was made keeps its result, because the rerun draws the same numbers. The plan is in the sealed `league_config` table and goes away with the winter. Once it has begun, the draft board and the assistant's switches are locked. A step that Nathan leaves out goes to his general manager.
+- *Build rules, for the owner to confirm:* he re-signs a player at the ask and chooses only the seasons; he must be able to pay for all the offers of a round; he keeps the same $1.5M cushion as the general managers, so the cut-down can always fill the club; the cut-down (O6) stays with the general manager and spares the players Nathan signed this winter while it can.
+- **Signing in the season (6.6 item 4)** is built for Nathan's club: a free agent signs at his last ask for the rest of the season, and one player is cut in his place. CPU clubs do not sign in the season yet (#317).
+- A trade now keeps the lineups that played the last day (`Save::keep_played`), so the replay of that day is right after it.
+- Not built: Nathan's own choice of the last cuts, the CPU clubs' weekly offer to him (#320), the winter trade window (7.4 item 2), and the parts left in #327.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 

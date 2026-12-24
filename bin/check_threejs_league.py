@@ -183,6 +183,77 @@ def scouting(page, capture, click, screenshot, before):
     return view
 
 
+def front_office(page, capture, click, screenshot, before):
+    """Read the contracts, ask for a trade until the other club says yes, make it, then sign a free agent."""
+    content, status = page.locator("#hub-content"), page.locator("#hub-status")
+    mine = before["myClub"]
+    with capture("market") as answer:
+        page.locator("#hub-tabs").get_by_text("Front office", exact=True).click()
+    market = answer.value.json()
+    club = next(c for c in market["clubs"] if c["id"] == mine)
+    room = f"${(market['cap'] - club['payroll'][0]) / 100:.1f}M"
+    expect(content.locator(".scout-sum")).to_contain_text(room)
+    expect(content.locator(".stat-table tbody tr")).to_have_count(sum(p["club"] == mine for p in market["players"]))
+    screenshot("front-contracts")
+    click("General managers")
+    expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
+    screenshot("front-managers")
+
+    click("Trades")
+    own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])
+    for player in own:  # A cheap player always has some value to somebody.
+        with capture("shop") as answer:
+            content.locator("[data-control=shop]").select_option(str(player["id"]))
+        if offers := answer.value.json()["offers"]:
+            break
+    offer = offers[0]
+    with capture("deal") as answer:
+        content.locator(".front-box").first.locator(".hub-actions button").first.click()
+    deal = answer.value.json()
+    assert deal["answer"] == "yes"
+    expect(content.locator(".front-answer")).to_contain_text("We have a deal")
+    screenshot("front-trade")
+    content.get_by_role("button", name="Take " + player["name"] + " out of the trade", exact=True).click()
+    best = max((p for p in market["players"] if p["club"] == offer["club"] and p["id"] not in offer["get"]),
+               key=lambda p: p["overall"][0])
+    content.locator("[data-control=get]").select_option(str(best["id"]))
+    with capture("deal") as answer:
+        click("Ask their general manager")
+    assert answer.value.json()["answer"] != "yes"  # Nobody gives his best player away.
+    screenshot("front-refusal")
+    content.get_by_role("button", name="Take " + best["name"] + " out of the trade", exact=True).click()
+    content.locator("[data-control=give]").select_option(str(player["id"]))
+    with capture("deal"):
+        click("Ask their general manager")
+    with capture("trade") as answer:
+        click("Make the trade")
+    after = answer.value.json()
+    roster = {p["id"] for level in after["roster"].values() for p in level}
+    assert set(offer["get"]) <= roster and player["id"] not in roster
+    expect(status).to_contain_text("Trade made")
+
+    click("Free agents")
+    free = content.locator(".stat-table tbody tr")
+    expect(free.first).to_be_visible()
+    name = free.first.get_by_role("button").first.inner_text()
+    kind = "P" if free.first.locator("td").nth(1).inner_text() in ("SP", "RP") else "H"
+    free.first.get_by_role("button", name="Sign " + name, exact=True).click()
+    out = next(p for p in own if p["id"] in roster and p["pitcher"] == (kind == "P"))
+    with capture("signing") as answer:
+        content.locator("[data-control=cut]").select_option(str(out["id"]))
+    assert answer.value.json()["salary"] > 0
+    screenshot("front-signing")
+    with capture("contract") as answer:
+        click("Sign him")
+    after = answer.value.json()
+    roster = {p["name"]: p["id"] for level in after["roster"].values() for p in level}
+    assert name in roster and out["id"] not in roster.values()
+    expect(status).to_contain_text("Signed " + name)
+    expect(content.get_by_role("button", name="Sign him")).to_have_count(0)
+    print("Read the contracts, made a trade and signed a free agent.")
+    return after
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
@@ -481,6 +552,7 @@ def walkthrough(page, session, saves):
     print("Edited and saved both batting orders.")
     before = staff_and_roster(page, capture, click, screenshot, before)
     before = scouting(page, capture, click, screenshot, before)
+    before = front_office(page, capture, click, screenshot, before)
     click("My club")
     screenshot("matchup")
     print("Watching the scheduled game for club", club)

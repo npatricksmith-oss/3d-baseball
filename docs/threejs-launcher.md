@@ -95,7 +95,8 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
   decided, **Start season 2** (then 3, and so on) runs the off-season: players
   age and develop, veterans retire, and clubs re-sign, draft and sign players.
   Your front office does this for My club too. It drafts from your
-  [draft board](#scouting-reports-and-the-draft) first.
+  [draft board](#scouting-reports-and-the-draft) first. To choose the contracts and free
+  agents yourself, press [**Run my off-season myself**](#run-your-own-off-season).
 - **My club** then lists how each of your players changed over the winter, with
   how much he played. A player of 25 or younger grows less when he sits. It also lists
   the players you drafted.
@@ -185,9 +186,51 @@ scouts know your own players best. The game never shows the true ratings.
   prospect on your board (15 at most), move him up or down, and press **Save draft board**. In the
   off-season your club picks from your board first, then from your scouts' list.
 - **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, and the
-  lineups and pitching staff. Your front office always handles contracts, free agents and cuts.
+  lineups and pitching staff. Your front office handles contracts, free agents and cuts, unless
+  you [run your own off-season](#run-your-own-off-season).
 - **Scouting difficulty** makes the ranges narrower (Easy) or wider (Hard) for every club. It does
   not change the players.
+
+### Contracts, trades and free agents
+
+**Front office** shows the money of every club and lets you make deals.
+
+- **Contracts** lists each player's salary and the last season of his contract. Above the list
+  are the salary cap, the payroll and the cap room, and below it the same for the next seasons.
+  Choose any club at the top. When a club releases a player, half of what he is still owed
+  stays on its cap.
+- **General managers** compares the clubs: what kind of general manager each one has, if the
+  club wants to win now or builds for later, and its cap room. The list below the table says what each
+  kind likes. Your own assistant has a kind too, and uses it when he decides for you.
+- **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
+  him. Press an offer to look at it. You can also build an offer yourself, with up to three players from each
+  club, and press **Ask their general manager**. The answer is yes, close or no, with
+  the reason. For a no, it names one player of yours that would make it a yes, if there is one.
+  Nothing changes until you press **Make the trade**. A trade sets the lineups
+  and the pitching staff of your club back to automatic.
+- **Free agents** lists the players without a club. One signs at once for what he asks, for the rest of
+  the season. You hold 46 contracts, so you choose a player to release in his place. The game shows
+  the cost before you confirm.
+
+The trade window closes about three quarters of the way through the season. The screen shows the last day.
+
+### Run your own off-season
+
+When the season is complete, press **Run my off-season myself** on the Hub. The steps are:
+
+1. **Contracts that ended.** For each player choose for how many seasons he stays, or let him go. He
+   stays for the salary he asks.
+2. The draft follows, from your [draft board](#scouting-reports-and-the-draft).
+3. **Free agents, five rounds.** Choose the players you want, the seasons and the salary. All clubs
+   make their offers at the same time. A player takes the offer with the most total money, which is
+   salary times seasons. One who gets no offer asks 10% less in the next round. After each round you see who
+   signed and where.
+4. **Your club for next season** shows the result. Press **Start season**.
+
+Each step is saved, and you cannot change it later. You can stop at any step: press **Let my front
+office do the rest**, or press **Make no more offers** in a round. Your front office still makes the last
+cuts to 46 players. It releases the players you signed this winter only when nobody else can go.
+The screen keeps $1.5M of your cap free for the last places on the roster.
 
 ### Alerts
 
