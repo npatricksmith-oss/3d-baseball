@@ -1,0 +1,127 @@
+import { Vector3 } from 'three'
+import { ease, forward } from './axes.js'
+import { walls } from './ease-down.js'
+import { solveLeg } from './legs.js'
+import { joint } from './motion.js'
+import { poseAt } from './tracks.js'
+
+// The recording knows where the walls are, and keeps a fielder's place on
+// the field in front of them. His pose is worked out as if he stood in the
+// open. Against a wall his arm would go back through the padding, so bring
+// each hand, elbow and shoe to the near side of it. The hand then slides
+// along the wall and the elbow folds: a short throw, as he has no room for
+// a long one.
+
+// How near a wall his recorded place has to be for a limb to reach it.
+const NEAR_M = 1.9
+// Room for the flesh round each joint, in metres.
+const TRUNK_M = 0.17
+const HAND_M = 0.13
+const JOINT_M = 0.08
+const SHOE_M = 0.05
+const TOE_M = 0.19
+
+const sidesOf = new WeakMap()
+
+// The walls close to a point, each with the direction out through it.
+function near(park, root) {
+  let sides = sidesOf.get(park)
+  if (!sides) sidesOf.set(park, (sides = walls(park).filter((w) => w.height > 0)))
+  const found = []
+  for (const { from, to, height } of sides) {
+    const dx = to[0] - from[0]
+    const dy = to[1] - from[1]
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const along = ((root.x - from[0]) * dx + (root.y - from[1]) * dy) / length
+    const off = ((root.x - from[0]) * dy - (root.y - from[1]) * dx) / length
+    if (Math.abs(off) > NEAR_M || along < -NEAR_M || along > length + NEAR_M) continue
+    const out = off > 0 ? -1 : 1
+    found.push({ from, height, length, x: dx / length, y: dy / length, nx: (out * dy) / length, ny: (-out * dx) / length })
+  }
+  return found
+}
+
+// Move a point back in front of the walls, leaving `room`. A hand above the
+// top of the padding is free to reach over it.
+function clear(point, sides, room) {
+  let moved = 0
+  for (const w of sides) {
+    const x = point.x - w.from[0]
+    const y = point.y - w.from[1]
+    const along = x * w.x + y * w.y
+    const past = x * w.nx + y * w.ny
+    // Behind a bend in the wall a point lies past the end of both panels.
+    const ends = 0.05 + Math.max(0, past)
+    if (along < -ends || along > w.length + ends) continue
+    const over = (past + room) * (1 - ease(point.z, w.height - 0.1, w.height + 0.2))
+    if (over <= 0) continue
+    point.x -= w.nx * over
+    point.y -= w.ny * over
+    moved = Math.max(moved, over)
+  }
+  return moved
+}
+
+// Turn an elbow or a knee that is still in the wall round to the field side.
+function fold(from, bend, to, length, sides) {
+  const middle = from.clone().lerp(to, 0.5)
+  for (let i = 0; i < 6; i++) {
+    const inside = bend.clone()
+    if (clear(inside, sides, JOINT_M) < 0.005) return
+    const pole = inside.clone().addScaledVector(inside.sub(bend), 0.6).sub(middle)
+    bend.copy(joint(from, to, pole, length))
+  }
+}
+
+export function offTheWall(pose, actor, t, park, events) {
+  if (!park || !actor.fielding) return pose
+  const sides = near(park, poseAt(actor.track, t).position)
+  if (!sides.length) return pose
+  // He loads for a throw by leaning back over his rear leg. Here he has to
+  // stay up over his feet, so bring the whole trunk forward. His hands come
+  // with it, except where the ball is recorded as it meets or leaves them.
+  const shift = new Vector3()
+  const trunk = [pose.neck, pose.pelvis, ...pose.arms.map((a) => a.shoulder), ...pose.legs.map((l) => l.hip)]
+  for (let i = 0; i < 2; i++)
+    for (const joint of trunk) {
+      const at = joint.clone().add(shift)
+      const start = at.clone()
+      clear(at, sides, TRUNK_M)
+      shift.add(at.sub(start))
+    }
+  const own = events?.filter((e) => e.actor === actor) ?? []
+  const meets = Math.max(0, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite)
+    .map((at) => 1 - ease(Math.abs(t - at), 0.03, 0.25)))
+  const lengths = pose.arms.map((a) => (a.shoulder.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand)) / 2)
+  if (shift.lengthSq()) {
+    pose.neck.add(shift)
+    pose.pelvis.add(shift)
+    for (const leg of pose.legs) leg.hip.add(shift)
+    for (const arm of pose.arms) {
+      arm.shoulder.add(shift)
+      arm.elbow.add(shift)
+      arm.hand.addScaledVector(shift, 1 - meets)
+    }
+  }
+  for (const [i, arm] of pose.arms.entries()) {
+    const { shoulder, elbow, hand } = arm
+    const length = lengths[i]
+    const bend = elbow.clone().sub(shoulder.clone().lerp(hand, 0.5))
+    const moved = clear(hand, sides, HAND_M)
+    if (moved || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
+    fold(shoulder, elbow, hand, length, sides)
+  }
+  for (const leg of pose.legs) {
+    if (!leg.print) continue
+    const before = leg.print.clone()
+    clear(leg.print, sides, SHOE_M)
+    const toe = leg.print.clone().addScaledVector(forward(leg.toe), TOE_M)
+    const at = toe.clone()
+    clear(toe, sides, SHOE_M)
+    leg.print.add(toe.sub(at))
+    if (shift.lengthSq() || leg.print.distanceTo(before) > 1e-6) solveLeg(leg)
+    fold(leg.hip, leg.knee, leg.ankle, leg.length, sides)
+  }
+  return pose
+}

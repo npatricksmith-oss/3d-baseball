@@ -5,6 +5,7 @@ use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign};
 use bb_league::{
     honors::AwardKind,
+    offseason::OffConfig,
     player::TeamId,
     save::Save,
     schedule::{PLAYOFF_N, game_id},
@@ -443,6 +444,48 @@ fn history_view(league: &League) -> Value {
     })
 }
 
+/// How My club's players changed last winter (league-spec §5.2), most improved first. Only the
+/// ones who played for the club: another club's winter is its own business. Whole grade points,
+/// and never the grades themselves or the potential.
+fn development(league: &League, club: TeamId) -> Vec<Value> {
+    let noted = |id: &u32| {
+        let role = league.people[id].player.role;
+        let changes = league.development[id].changes.iter();
+        changes.filter(move |(attr, _)| attr.of_note(role)).copied()
+    };
+    let total = |id: &u32| -> i32 { noted(id).map(|(_, points)| i32::from(points)).sum() };
+    let mut ids: Vec<u32> = league.clubs[club as usize]
+        .iter()
+        .copied()
+        .filter(|id| {
+            league
+                .development
+                .get(id)
+                .is_some_and(|g| g.team == Some(club))
+        })
+        .collect();
+    ids.sort_by_key(|id| (std::cmp::Reverse(total(id)), *id));
+    ids.iter()
+        .map(|id| {
+            let (growth, player) = (&league.development[id], &league.people[id].player);
+            // Biggest first, as they were before the rounding.
+            let mut changes: Vec<_> = noted(id).collect();
+            changes.sort_by_key(|(attr, points)| (std::cmp::Reverse(points.abs()), *attr));
+            let changes: Vec<_> = changes
+                .iter()
+                .map(|(attr, points)| (attr.name(), (f64::from(*points) / 100.0).round() as i32))
+                .filter(|(_, points)| *points != 0)
+                .map(|(skill, points)| json!({ "skill": skill, "points": points }))
+                .collect();
+            json!({
+                "id": id, "name": player.full_name(), "position": player.role.code(),
+                "age": player.age(league.season), "playing": growth.share as f64 / 1000.0,
+                "changes": changes
+            })
+        })
+        .collect()
+}
+
 fn view(league: &League, my_club: Option<TeamId>) -> Value {
     let ids: Vec<_> = league.teams.iter().map(|t| t.id).collect();
     // Resolve head-to-head ties among the clubs in each division.
@@ -490,6 +533,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
             "vsLeft": order(league, id, Hand::Left), "vsRight": order(league, id, Hand::Right),
             "bench": bench(league, id)
         })),
+        "development": my_club.map(|id| development(league, id)).unwrap_or_default(),
         "news": news_items(league),
         "transactions": transactions(league),
         "history": history_view(league)
@@ -705,8 +749,12 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
 
 fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
     [away, home].map(|club| {
-        let kit = league.teams[club as usize].uniform();
-        json!({"primary": kit.primary, "accent": kit.accent, "home": kit.home})
+        let team = &league.teams[club as usize];
+        let kit = team.uniform();
+        json!({
+            "primary": kit.primary, "accent": kit.accent, "home": kit.home, "cut": kit.cut,
+            "city": team.city, "nickname": team.nickname
+        })
     })
 }
 
@@ -1005,7 +1053,7 @@ fn serve(mut live: Practice, opening: Value) -> std::io::Result<()> {
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, day <file> <day>, watch <file> <game>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, lineup <file> <card>, day <file> <day>, season <file> <season>, watch <file> <game>, replay <file> <game> or practice <file> <opponent> <home|away> <seed>.";
 
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let (save, league) = match (command, arg) {
@@ -1074,6 +1122,17 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             {
                 return Err("The schedule has changed.".into());
             }
+            (save, league)
+        }
+        ("season", Some(target)) => {
+            let target = target.parse::<i32>().map_err(|_| "Invalid season.")?;
+            let (mut save, mut league) = Save::open(path).map_err(|e| e.to_string())?;
+            // A retry finds the new season already there and never runs a second winter.
+            if league.season + 1 != target || !league.season_over() {
+                return Err("The season has changed.".into());
+            }
+            save.offseason(&mut league, &OffConfig::default())
+                .map_err(|e| e.to_string())?;
             (save, league)
         }
         ("replay", Some(id)) => {
@@ -1255,6 +1314,10 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
             recording["kits"][side]["primary"],
             loaded.teams[club as usize].uniform().primary
         );
+        assert_eq!(
+            recording["kits"][side]["nickname"],
+            loaded.teams[club as usize].nickname
+        );
         for batter in batters {
             let stats = &loaded.stats.bat[&(batter["id"].as_u64().unwrap() as u32)];
             assert_eq!(batter["h"], stats.h);
@@ -1299,6 +1362,62 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         .unwrap();
     record.digest[0] ^= 1;
     assert!(replay(&loaded, id, game.parse().unwrap()).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The Hub starts the next season once, and shows how My club's own players changed.
+#[test]
+fn the_next_season_starts_once_with_a_development_report() {
+    let dir = env::temp_dir().join(format!("three-season-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("winter.bbl");
+    Save::create(&file, &League::new(42, 4, 6).unwrap())
+        .unwrap()
+        .close()
+        .unwrap();
+    let mut view = run("club", &file, Some("0")).unwrap();
+    assert_eq!(view["development"], json!([]));
+    assert!(
+        run("season", &file, Some("2")).is_err(),
+        "season 1 is not over"
+    );
+    while view["complete"] == false {
+        view = run("day", &file, Some(&view["nextDay"].to_string())).unwrap();
+    }
+    for wrong in ["1", "3", "x"] {
+        assert!(run("season", &file, Some(wrong)).is_err());
+    }
+    let next = run("season", &file, Some("2")).unwrap();
+    assert!(
+        run("season", &file, Some("2")).is_err(),
+        "a second winter ran"
+    );
+    assert_eq!(run("open", &file, None).unwrap(), next);
+    assert_eq!(
+        (&next["season"], &next["day"], &next["complete"]),
+        (&json!(2), &json!(0), &json!(false))
+    );
+    let report = next["development"].as_array().unwrap();
+    let (save, league) = Save::open_read_only(&file).unwrap();
+    let mut grew = 0;
+    for row in report {
+        let id = row["id"].as_u64().unwrap() as u32;
+        assert!(league.clubs[0].contains(&id));
+        assert_eq!(league.development[&id].team, Some(0));
+        assert!((0.0..=1.0).contains(&row["playing"].as_f64().unwrap()));
+        assert!(row.as_object().unwrap().keys().all(|k| {
+            ["id", "name", "position", "age", "playing", "changes"].contains(&k.as_str())
+        }));
+        for change in row["changes"].as_array().unwrap() {
+            assert_ne!(change["points"].as_i64().unwrap(), 0);
+            grew += u32::from(change["points"].as_i64() > Some(0));
+        }
+    }
+    assert!(grew > 0);
+    save.close().unwrap();
+    // The new season plays.
+    let day = next["nextDay"].to_string();
+    assert_eq!(run("day", &file, Some(&day)).unwrap()["season"], 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
