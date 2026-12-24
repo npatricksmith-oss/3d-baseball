@@ -34,7 +34,8 @@ export function catchForm(event) {
   // direction of its own. Face the plate, where a batted ball came from.
   const root = poseAt(actor.track, at).position
   const rolling = flat.length() / 0.12
-  const from = angle(rolling > 0.5 ? flat : root.clone().negate())
+  // One that popped off his own glove says nothing of where the fly came from.
+  const from = event.flight ?? angle(rolling > 0.5 ? flat : root.clone().negate())
   const velocity = root.clone().sub(poseAt(actor.track, at - 0.2).position).divideScalar(0.2).setZ(0)
   const speed = velocity.length()
   const away = -velocity.dot(forward(from))

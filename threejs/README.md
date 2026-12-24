@@ -763,6 +763,15 @@ stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
 
+On a quick double-play turn (0.3 s or more from catch to release) the man at
+second still takes his steps: glove foot, foot on the bag, glove foot, then the
+back foot after the throw. If he has less than half a second, he starts the
+first step before the ball arrives. On an underhand feed he stays far enough
+behind the ball that the hand swings forward from an elbow at the ribs.
+
+When a fly pops off the glove and he catches it again, he keeps his body to the
+flight and the glove meets the ball both times (`poppedCatches` in `events.js`).
+
 An infielder with time to spare slows into a routine grounder, takes it with
 both hands and steps toward the base as he throws. On a slow roller or a close
 play he still charges it. After a dive that missed, he turns into his next play

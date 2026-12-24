@@ -943,7 +943,16 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
     place.y = y
     place.z = clamp(place.z, 7, 34)
     const aim = right.clone().multiplyScalar(h.at).addScaledVector(top, v.at).addScaledVector(look, middle.dot(look))
-    return [...place.toArray(), ...aim.toArray(), WATCH_FOV * Math.max(1, boxAspect / aspect)]
+    // Too close now for a high throw and the man at the plate: that takes a wider lens.
+    const ahead = aim.clone().sub(place).normalize()
+    const over = right.clone().cross(ahead)
+    const wide = Math.max(...points.map((p) => {
+      const to = p.clone().sub(place)
+      const deep = Math.max(1, to.dot(ahead))
+      return Math.max(Math.abs(to.dot(over)) / (0.8 * deep), Math.abs(to.dot(right)) / (0.84 * Math.min(1.6, aspect) * deep))
+    }))
+    const lens = Math.max(WATCH_FOV, Math.min(62, (Math.atan(wide) * 360) / Math.PI))
+    return [...place.toArray(), ...aim.toArray(), lens * Math.max(1, boxAspect / aspect)]
   }
   // Behind a lead runner this camera follows him, not the batter. In a narrow
   // window the still shot must at least hold the ball.

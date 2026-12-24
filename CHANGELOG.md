@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #782 · Fielders in the viewer step, turn and catch correctly again on the plays that the harder throws changed, such as quick double plays and flies that pop off the glove.
 - 2026-12-24 · #749 · Late-season league saves now open and advance days much faster in the League Hub by loading verified current-season caches instead of replaying every game log on each click.
 - 2026-12-24 · #750 · League Hub now announces the season champion, final series result, and clinching game as soon as the season completes, before starting the next season.
 - 2026-12-24 · #777 · Runners now see that a charging outfielder will throw from closer in and harder, so they judge a throw home about as well as a throw by a man standing still.
