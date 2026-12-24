@@ -1487,6 +1487,8 @@ impl Save {
         tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
         crate::statstore::write_dirty(&tx, league)?;
+        // The clubs' managers ran this day ([`Save::restore_played`]).
+        tx.execute("INSERT OR REPLACE INTO meta VALUES ('managed', '1')", [])?;
         seal(&tx, league.season)?;
         tx.commit()?;
         self.chain = chain;
@@ -1848,6 +1850,11 @@ impl Save {
     /// for the clubs that have changed them since. [`League::replay_today`] then builds the same
     /// game.
     pub fn restore_played(&self, l: &mut League) -> Result<(), SaveError> {
+        let managed = "SELECT EXISTS (SELECT 1 FROM meta WHERE key = 'managed')";
+        if !self.conn.query_row(managed, [], |r| r.get::<_, bool>(0))? {
+            // The last day is from before the clubs had managers.
+            l.managers.clear();
+        }
         for c in 0..l.clubs.len() {
             let by: Option<String> = self
                 .conn
@@ -1861,8 +1868,8 @@ impl Save {
                 let style = by.strip_prefix(&format!("{} {} ", l.season, l.day))?;
                 Style::ALL.get(style.parse::<usize>().ok()?)
             });
-            if let Some(style) = style {
-                l.managers[c] = *style;
+            if let (Some(style), Some(manager)) = (style, l.managers.get_mut(c)) {
+                *manager = *style;
             }
             let kept: Option<Vec<u8>> = self
                 .conn
@@ -3656,6 +3663,36 @@ mod tests {
         save.restore_played(&mut played).unwrap();
         assert_eq!(played.managers, l.managers);
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// A save from before the managers: its last game is built again with the common calls,
+    /// also after a change of manager, and the next day has the managers.
+    #[test]
+    fn a_day_from_before_the_managers_is_built_again_without_them() {
+        let path = temp("before_managers");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let drawn = std::mem::take(&mut league.managers);
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        save.conn
+            .execute("DELETE FROM meta WHERE key = 'managed'", [])
+            .unwrap();
+        save.close().unwrap();
+
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(l.managers, drawn);
+        let other = Style::ALL[(drawn[0] as usize + 1) % 7];
+        save.set_manager(&mut l, 0, other).unwrap();
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        let mut game = played.replay_today(0).unwrap();
+        while game.step_action().is_some() {}
+        assert_eq!(game.finish().digest, l.games[0].digest);
+
+        assert!(save.advance_day(&mut l, 4).unwrap());
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        assert_eq!(played.managers, [other, drawn[1]]);
     }
 
     /// A free agent takes the place of the player who is cut. The money follows the rules, the

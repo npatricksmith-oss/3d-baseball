@@ -200,7 +200,8 @@ mod tests {
         let second = [false, true, false];
         let mut g = danger(Style::Balanced, 8, 1, second, 0);
         let (up, next) = (g.st.lineup[0][0], g.st.lineup[0][1]);
-        assert_eq!(g.managers_call(), Some(up));
+        let batter = g.batter_view();
+        assert_eq!(g.managers_call(), batter);
         assert_eq!((g.st.batter, g.st.bases[0]), (next, Some(up)));
         assert_eq!(g.managers_call(), None, "the calls are made once");
         assert_eq!(g.play, 0, "no pitch was thrown");
@@ -236,6 +237,26 @@ mod tests {
         let mut g = danger(Style::Balanced, 8, 1, second, 0);
         g.habits[1] = Habits::COMMON;
         assert_eq!(g.managers_call(), None);
+    }
+
+    /// The other manager sends up a pinch hitter who is dangerous himself, and then a runner
+    /// for him.
+    #[test]
+    fn a_pinch_hitter_who_is_walked_is_the_one_named() {
+        let mut g = danger(Style::Balanced, 8, 1, [false, true, false], 0);
+        let sides = &g.st.lineups.as_ref().unwrap().sides[0];
+        let (out, next) = (sides.order[0], sides.order[1]);
+        let bench: Vec<_> = crate::manager::bench(&g, 0);
+        bat(&mut g, out, 25.0);
+        bat(&mut g, next, 25.0);
+        for (i, player) in bench.iter().enumerate() {
+            bat(&mut g, *player, 34.0);
+            let staff = &mut g.staffs[0];
+            let m = staff.member(*player).unwrap();
+            staff.members[m].spec.run_speed += i as f64;
+        }
+        let walked = g.managers_call().expect("a walk");
+        assert!(bench.contains(&walked.id) && walked.id != out);
     }
 
     #[test]

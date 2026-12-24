@@ -63,6 +63,7 @@
 
 use crate::bench::Job;
 use crate::game::Game;
+use crate::orders::PlayerView;
 use crate::spec::PenRole;
 use bb_rules::subs::{PlayerId, Sub};
 use bb_rules::{Event, PlayState, Status};
@@ -113,10 +114,11 @@ pub const DEF_EDGE: f64 = 0.3;
 /// game).
 pub const EARLY_WALK_MPS: f64 = 2.0;
 
-/// Make both managers' calls at this decision point.
-pub fn manage(g: &mut Game) {
+/// Make both managers' calls at this decision point. Returns the batter who was walked on
+/// purpose, who can be a pinch hitter sent up by the other manager's call.
+pub fn manage(g: &mut Game) -> Option<PlayerView> {
     if g.st.status != Status::InProgress || g.st.play != PlayState::Dead || g.st.lineups.is_none() {
-        return;
+        return None;
     }
     let batting = g.st.half.batting();
     let fielding = 1 - batting;
@@ -132,14 +134,17 @@ pub fn manage(g: &mut Game) {
         }
     }
     if g.person[fielding] {
-        return;
+        return None;
     }
     g.board.sides[fielding].field.infield = infield(g, fielding);
-    if pa_start && wants_walk(g, fielding) && g.cannot_walk(fielding).is_none() {
-        g.walk_batter(fielding);
-        // First base is taken now, so this happens once.
-        manage(g);
+    if !pa_start || !wants_walk(g, fielding) || g.cannot_walk(fielding).is_some() {
+        return None;
     }
+    let walked = g.batter_view();
+    g.walk_batter(fielding);
+    // First base is taken now, so this happens once.
+    manage(g);
+    walked
 }
 
 /// Rule 7: is this the batter to walk on purpose?
@@ -248,7 +253,7 @@ fn spec(g: &Game, side: usize, id: PlayerId) -> &crate::spec::PlayerSpec {
 }
 
 /// Bench players (not pitchers) still available.
-fn bench(g: &Game, side: usize) -> Vec<PlayerId> {
+pub(crate) fn bench(g: &Game, side: usize) -> Vec<PlayerId> {
     let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
     g.staffs[side]
         .members

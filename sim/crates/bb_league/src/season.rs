@@ -308,7 +308,8 @@ pub struct League {
     pub money: crate::money::MoneyConfig,
     /// Each club's general manager (league-spec §7.3).
     pub gms: Vec<crate::gm::Gm>,
-    /// Each club's field manager (league-spec §7.3 item 5).
+    /// Each club's field manager (league-spec §7.3 item 5). Empty when a day from before there
+    /// were any is built again: both sides then use the common calls.
     pub managers: Vec<bb_game::style::Style>,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
     /// part of the league's state.
@@ -696,7 +697,7 @@ impl League {
             } else {
                 let line = &self.lineups[club as usize];
                 bb_game::spec::TeamSpec {
-                    manager: Some(self.managers[club as usize]),
+                    manager: self.managers.get(club as usize).copied(),
                     ..line.team_spec_full(&name, &self.people, starter, facing, &players, &load)
                 }
             }

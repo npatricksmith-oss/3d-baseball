@@ -568,13 +568,11 @@ impl Game {
     /// are made once. [`Game::step_action`] makes them too, so only a viewer that shows the game
     /// as it stands before the pitch needs this: an intentional walk brings up the next batter.
     /// Returns the batter who was walked.
-    pub fn managers_call(&mut self) -> Option<bb_rules::AgentId> {
+    pub fn managers_call(&mut self) -> Option<crate::orders::PlayerView> {
         if !self.manage || std::mem::replace(&mut self.called, true) {
             return None;
         }
-        let (up, walks) = (self.st.batter, self.walks.len());
-        crate::manager::manage(self);
-        (self.walks.len() > walks).then_some(up)
+        crate::manager::manage(self)
     }
 
     fn act(&mut self) -> Option<crate::running::Action> {

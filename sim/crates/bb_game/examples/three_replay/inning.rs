@@ -1,4 +1,5 @@
 use super::*;
+use bb_game::orders::PlayerView;
 use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
@@ -42,7 +43,7 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
         };
         let Some(before) = before else { continue };
         let mut play = record(game, action, inning, side, before)?;
-        tell_walk(game, walked, &mut play);
+        tell_walk(walked, &mut play);
         plays.push(play);
     }
     if plays.is_empty() {
@@ -62,7 +63,7 @@ pub fn next(game: &mut Game) -> Result<Option<Value>, Box<dyn Error>> {
     match game.step_action() {
         Some(action) => {
             let mut play = record(game, action, inning, side, before)?;
-            tell_walk(game, walked, &mut play);
+            tell_walk(walked, &mut play);
             Ok(Some(play))
         }
         None => Ok(None),
@@ -71,9 +72,9 @@ pub fn next(game: &mut Game) -> Result<Option<Value>, Box<dyn Error>> {
 
 /// Name the batter whom a computer manager walked on purpose just before this action. No pitch
 /// shows it.
-fn tell_walk(game: &Game, walked: Option<bb_rules::AgentId>, play: &mut Value) {
-    if let Some(batter) = walked.and_then(|id| game.rosters.player(id)) {
-        play["pitch"]["walked"] = json!(batter.full_name());
+fn tell_walk(walked: Option<PlayerView>, play: &mut Value) {
+    if let Some(batter) = walked {
+        play["pitch"]["walked"] = json!(batter.name);
     }
 }
 
