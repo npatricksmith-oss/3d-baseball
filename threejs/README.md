@@ -122,6 +122,8 @@ has loaded.
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, turning quickly to the lead runner on a hit to the outfield with men on base, pulling back to one still, wide shot of the ball, the batter and every runner on his way as an outfielder throws the ball in (or as any throw gets away), settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; a narrow window, such as a phone held upright, turns 5° to 8° farther to show the same corner; only an uncaught foul ball or a throw that gets away is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     Each change of sides uses the next of four cameras: high behind home, the third-base side,
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
+    When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
+    bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
@@ -500,6 +502,19 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
 His route, the catch and the tag time are the game's. The game has him at up
 to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
 shuffle. A dive back on a pickoff keeps its own motion.
+
+When a new pitcher comes in during an inning (`pitching-change.js`), the recording
+only has the old one in one pitch and the new one in the next. The viewer adds the
+break between them, about 27 s long; **Enter** skips it. The old pitcher walks to his
+dugout with his own number, build and glove hand. The new one jogs in from the bullpen
+through a gate in the fence (`pen-gate.js`): visitors use the one in left field, the
+home club the one in right. The others go to their places for the next pitch, the new
+hitter waits on deck, and nobody walks through anybody. A banner names both pitchers.
+The walk needs player ids, so a very old recording goes straight on to the next pitch,
+and so do the highlights. The speeds (`PITCHER_WALK_MPS`, `RELIEVER_JOG_MPS`) are
+estimates. Warm-up pitches and the manager's walk to the mound are not shown. A new
+fielder or a pinch runner who comes in without a new pitcher still appears at the next
+pitch.
 
 On every other tag (`body-tag.js`), a runner caught between bases, coming home
 or sliding in on a ball in play, the glove stops where it meets the drawn

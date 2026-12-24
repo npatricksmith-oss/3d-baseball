@@ -11,6 +11,8 @@ import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { sideChangePose, sideChangeState } from './side-change.js'
 import { momentAt } from './moment.js'
+import { drawPenGates } from './pen-gate.js'
+import { gateOpen } from './pitching-change.js'
 import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
@@ -87,6 +89,7 @@ function createScene(renderer, canvas, data, athlete) {
   scene.add(world)
   const updateCrowd = park(world, data.park, attendance(data))
   const updateBoard = parkBoard(world, data.park)
+  const openGate = drawPenGates(world, data.park)
   const strikeZone = createStrikeZone(world)
   const showPitch = createPitchMarker(world)
   const drawWeather = fieldWeather(world, data.park)
@@ -242,6 +245,8 @@ function createScene(renderer, canvas, data, athlete) {
     const changing = Boolean(sideChange && t > play.duration)
     const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf } =
       momentAt(play, t, info, data.park, changing)
+    const gate = changing && sideChange.gate
+    openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     ball.position.copy(ballPos)
     const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
@@ -285,6 +290,7 @@ function createScene(renderer, canvas, data, athlete) {
       shot.mode === 'broadcast-pitch' ||
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
+      shot.mode === 'broadcast-pitcher' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     // Straight down, the camera is hundreds of metres up: no haze at all.

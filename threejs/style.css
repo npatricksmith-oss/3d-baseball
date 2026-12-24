@@ -1948,6 +1948,28 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   font-size: 0.85em;
   white-space: nowrap;
 }
+#change-banner .relief {
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  height: 3em;
+  padding-right: 1.1em;
+  white-space: nowrap;
+}
+#change-banner .relief .club {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 0.9em;
+  background: var(--club, #253748);
+  color: var(--club-text, #fff);
+}
+#change-banner .comes-in {
+  font-size: 1.35em;
+}
+#change-banner .goes-out {
+  color: var(--soft);
+}
 @media (max-width: 760px) {
   #change-banner .inning {
     display: none;

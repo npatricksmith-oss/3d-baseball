@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
+import { moverMotion } from './change-steps.js'
 import { crest, glide, planPath, planSteps } from './camera-path.js'
 import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
@@ -485,6 +486,19 @@ function changeCamera(play) {
   return before ? (2 * (before.inning - 1) + (before.top ? 0 : 1)) % CHANGE_CAMERAS.length : 0
 }
 
+// With a new pitcher Broadcast shows the old one from beside his dugout, then from behind
+// home the new one as the bullpen gate opens. It goes back to see the old one leave the field.
+const GATE_CUT_S = 0.6
+const LAST_LOOK_S = 4
+function pitcherShot({ pitchers: { old, relief }, specs }, since) {
+  const cut = relief.depart - GATE_CUT_S
+  const index = since < cut || since >= old.arrive - LAST_LOOK_S && since < old.arrive ? 0 : 1
+  return {
+    mode: 'broadcast-pitcher', index, dugout: specs[old.team],
+    at: moverMotion(index ? relief : old, since).position,
+  }
+}
+
 // Stay on a man this long after he crosses the plate before a cut to a base.
 const PLATE_HOLD_S = 0.35
 
@@ -498,7 +512,9 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
-  if (sideChange && play && t > play.duration) return { mode: 'broadcast-change', index: changeCamera(play) }
+  if (sideChange && play && t > play.duration)
+    return sideChange.pitchers ? pitcherShot(sideChange, t - play.duration)
+      : { mode: 'broadcast-change', index: changeCamera(play) }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
   // 1. Pickoff attempt: cut straight to the base camera framing pitcher, runner and bag.
@@ -1111,6 +1127,19 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     target.set(0, 14.0, 0.5)
     fov = clamp(46 * fit, 36, 62)
     return { position, target, fov }
+  }
+
+  // --- 1A''. Broadcast: the old pitcher on his way out, then the new one on his way in ---
+  if (mode === 'broadcast-pitcher') {
+    const { at, dugout } = shot
+    if (index) position.set(0, metrics.backY - 8.5, 16.5)
+    else position.copy(dugout.mid).addScaledVector(dugout.awayAlong, dugout.length / 2 + 2)
+      .addScaledVector(dugout.face, 2.5).setZ(2.4)
+    // The banner covers the bottom of the picture.
+    target.copy(at).setZ(0.75)
+    const height = index ? 5.5 : 4.2
+    const wide = 2 * Math.atan(height / 2 / position.distanceTo(target)) * 180 / Math.PI
+    return { position, target, fov: Math.min(50, wide * fit) }
   }
 
   // --- 1B. Broadcast: High Home tripod pan & zoom camera (Camera 2) ---

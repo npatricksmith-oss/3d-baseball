@@ -89,8 +89,8 @@ export function fielderShot(view, play, t, events, sideChange, leaveAt) {
     // Follow him to his dugout, then the man who takes his place.
     const since = t - play.duration
     const movers = sideChange.movers.filter((m) =>
-      /^(exit|enter)-fielder$/.test(m.kind) && position(m.actor) === position(actor))
-    const leaving = movers.find((m) => m.kind === 'exit-fielder')
+      /^(exit|enter|shift)-fielder$/.test(m.kind) && position(m.actor) === position(actor))
+    const leaving = movers.find((m) => m.kind !== 'enter-fielder')
     const coming = movers.find((m) => m.kind === 'enter-fielder')
     const mover = coming && (!leaving || since >= Math.max(leaving.arrive, coming.depart)) ? coming : leaving
     if (mover) at = moverMotion(mover, since).position
