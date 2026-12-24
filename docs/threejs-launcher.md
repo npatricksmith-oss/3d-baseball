@@ -327,6 +327,25 @@ Overall and Potential are your scouts' grades.
 - A young player's first three-year contract starts with his first big-league game day.
 - The replay of the last game keeps the players and the roles that played it.
 
+### Manage your league games
+
+On a day when your club plays, press **Manage this game** on the Hub. You manage your club in 3D with
+the same menu as in a [practice game](#manage-a-practice-game), and the result counts: the
+standings, the statistics, the playoffs and your pitchers' tired arms.
+
+- **Stop at any time.** The game is saved after each pitch and each order. Press **Back to Hub**, or
+  close the page. The Hub then shows **Your game in progress**. Press **Go on in 3D** to continue at the
+  same pitch, with all earlier pitches in the list.
+- **When the game is over,** press **Back to Hub**. The other games of the day are played then, and the
+  day is saved. **Replay in 3D** shows your game again with your orders.
+- **Let the computer finish it** hands your club to the computer from where the game stands, and plays the
+  rest of the day.
+- **Start over** forgets the game and your orders. It then starts again from the first pitch.
+- **The league waits for the game.** You cannot change your lineup or roster, trade or play another day before it is over.
+- **After an update of the simulator** the same pitches can come out in another way. A game that began
+  before the update cannot go on then. The Hub says so, and you can start it again.
+- If the same game is open in two windows, only the newest one can play on.
+
 ### Manage a practice game
 
 Choose **My club** first. On the Hub, under **Manage a practice game**, pick an opponent and

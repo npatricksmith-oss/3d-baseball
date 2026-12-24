@@ -14,13 +14,14 @@ use bb_league::{
     farm::MoveError,
     game_spec::player_spec,
     honors::AwardKind,
+    live_game::LiveGame,
     offseason::OffConfig,
     player::TeamId,
     role::Role,
     runner::all_threads,
-    save::Save,
+    save::{Save, SaveError},
     schedule::{PLAYOFF_N, ScheduledGame, game_id},
-    season::{GameRecord, League, PlayoffSeries},
+    season::{DayError, GameRecord, League, PlayoffSeries},
     statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
@@ -35,7 +36,7 @@ use std::{
     collections::BTreeMap,
     env,
     io::{BufRead, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -922,7 +923,12 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
 
 // The day is already final. Never run a second league day to get another
 // copy of a recording, even if the first response was lost.
-fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
+fn replay(
+    league: &League,
+    club: TeamId,
+    id: u32,
+    managed: Option<(TeamId, String)>,
+) -> Result<Value, String> {
     let g = todays_game(league, club)
         .filter(|g| g.game_id == id)
         .ok_or("That game is not My club’s latest day.")?;
@@ -935,8 +941,26 @@ fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
     if g.weather.is_none() {
         park.as_object_mut().unwrap().remove("weather");
     }
-    let mut plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
-    body::dress(&mut plays, &league_figures(league));
+    let figures = league_figures(league);
+    let plays = if let Some((by, orders)) = managed {
+        // A person managed this game: his orders make it the same game.
+        let mut live = Live::new(game, usize::from(g.home == by), figures);
+        let mut plays = Vec::new();
+        let mut step = |live: &mut Live| {
+            plays.push(live.next()?["play"].take());
+            Ok(())
+        };
+        live.follow(&read_orders(&orders)?, 0, &mut step)?;
+        while !live.game.finished() {
+            step(&mut live)?;
+        }
+        game = live.game;
+        plays
+    } else {
+        let mut plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
+        body::dress(&mut plays, &figures);
+        plays
+    };
     // The season totals already hold this game, unless it is a playoff game.
     let log = game.log_through(u32::MAX);
     let played = bb_stats::box_score(&log).map_err(|e| format!("{e:?}"))?;
@@ -1138,8 +1162,9 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
     ("running", "bold", Tactic::Running(Running::Bold)),
 ];
 
-/// A practice game that waits for its manager. It only read the save, so nothing in it counts.
-struct Practice {
+/// A game that waits for its manager. A practice game only read the save, so nothing in it
+/// counts. A league game (`keeper`) is kept in the save after each pitch and each order.
+struct Live {
     game: Game,
     /// How the viewer draws everyone, by player id.
     figures: BTreeMap<u32, body::Figure>,
@@ -1151,9 +1176,111 @@ struct Practice {
     /// The game before the last action, until an order takes that action back.
     before: Option<(Game, Auto)>,
     auto: Auto,
+    /// The orders that counted, each with the number of actions played before it. The same game
+    /// with the same orders is this game.
+    orders: Vec<Value>,
+    keeper: Option<Keeper>,
 }
 
-impl Practice {
+/// Where a league game is kept while it goes on (`bb_league::live_game`).
+struct Keeper {
+    path: PathBuf,
+    season: i32,
+    game_id: u32,
+    club: TeamId,
+    /// This program's name in the save, so that an older window cannot write over it.
+    writer: String,
+    /// The game has gone on since it was last kept.
+    behind: bool,
+}
+
+impl Live {
+    /// `game` with a person as the manager of one side, before its first pitch.
+    fn new(mut game: Game, side: usize, figures: BTreeMap<u32, body::Figure>) -> Live {
+        game.person_manages(side);
+        Live {
+            game,
+            figures,
+            side,
+            played: 0,
+            last: Value::Null,
+            before: None,
+            auto: Auto::Off,
+            orders: Vec::new(),
+            keeper: None,
+        }
+    }
+
+    /// Play the game with these orders until `played` actions are done and every order is given.
+    /// `step` plays one action. An order that was legal then is legal now in the same game.
+    fn follow(
+        &mut self,
+        orders: &[Value],
+        played: usize,
+        step: &mut dyn FnMut(&mut Live) -> Result<(), String>,
+    ) -> Result<(), String> {
+        for order in orders {
+            let at = order["at"].as_u64().ok_or("Unreadable order.")? as usize;
+            while self.played < at {
+                step(self)?;
+            }
+            self.give(order)?;
+        }
+        while self.played < played {
+            step(self)?;
+        }
+        Ok(())
+    }
+
+    /// Play one action without recording it.
+    fn pass(&mut self) -> Result<(), String> {
+        self.game.step_action().ok_or("The game is over.")?;
+        self.played += 1;
+        self.end_auto();
+        Ok(())
+    }
+
+    /// Play one action and answer with it.
+    fn next(&mut self) -> Result<Value, String> {
+        let before = (self.game.clone(), self.auto);
+        let mut play = export::inning::next(&mut self.game)
+            .map_err(|e| e.to_string())?
+            .ok_or("The game is over.")?;
+        body::dress(std::slice::from_mut(&mut play), &self.figures);
+        self.before = Some(before);
+        self.played += 1;
+        self.end_auto();
+        self.last = json!({"play": play, "state": self.state()});
+        Ok(self.last.clone())
+    }
+
+    /// The game as the save keeps it.
+    fn kept(&self, k: &Keeper) -> LiveGame {
+        LiveGame {
+            season: k.season,
+            game_id: k.game_id,
+            club: k.club,
+            orders: Value::from(self.orders.clone()).to_string(),
+            played: self.played as u32,
+            digest: self.game.digest(),
+            inning: self.game.st.inning,
+            top: self.game.st.half.batting() == 0,
+            runs: self.game.st.score(),
+            over: self.game.finished(),
+        }
+    }
+
+    /// Keep a league game that has gone on. Nothing more is played until that has worked.
+    fn keep(&mut self) -> Result<(), String> {
+        if let Some(k) = self.keeper.as_ref().filter(|k| k.behind) {
+            let game = self.kept(k);
+            Save::keep_game(&k.path, &game, &k.writer)
+                .map_err(|e| format!("The game could not be saved: {e}."))?;
+            self.keeper.as_mut().unwrap().behind = false;
+        }
+        Ok(())
+    }
+
     /// Reasons to stop here for the manager, each with a key. The viewer stops once for a key.
     fn stops(&self) -> Vec<Value> {
         let g = &self.game;
@@ -1293,7 +1420,19 @@ impl Practice {
         })
     }
 
+    /// The answer to one line of the launcher. A league game is saved before anyone sees it.
     fn answer(&mut self, line: &str) -> Result<Value, String> {
+        self.keep()?;
+        let stood = (self.played, self.orders.len());
+        let answer = self.act(line)?;
+        if let Some(k) = &mut self.keeper {
+            k.behind = stood != (self.played, self.orders.len());
+        }
+        self.keep()?;
+        Ok(answer)
+    }
+
+    fn act(&mut self, line: &str) -> Result<Value, String> {
         let order: Value = serde_json::from_str(line).map_err(|_| "Unreadable order.")?;
         let at = order["at"].as_u64().ok_or("Unreadable order.")? as usize;
         // The viewer lost an answer and asks how the game stands.
@@ -1328,16 +1467,7 @@ impl Practice {
             return Err("That order was for another pitch.".into());
         }
         if order["do"] == "next" {
-            let before = (self.game.clone(), self.auto);
-            let mut play = export::inning::next(&mut self.game)
-                .map_err(|e| e.to_string())?
-                .ok_or("The game is over.")?;
-            body::dress(std::slice::from_mut(&mut play), &self.figures);
-            self.before = Some(before);
-            self.played += 1;
-            self.end_auto();
-            self.last = json!({"play": play, "state": self.state()});
-            return Ok(self.last.clone());
+            return self.next();
         }
         self.give(&order)
     }
@@ -1403,17 +1533,17 @@ impl Practice {
             }
             _ => return Err("Unknown order.".into()),
         }
+        let mut kept = order.clone();
+        kept["at"] = json!(self.played);
+        // Whether it took a pitch back does not matter once that pitch is gone.
+        kept.as_object_mut().unwrap().remove("takeBack");
+        self.orders.push(kept);
         Ok(json!({"state": self.state()}))
     }
 }
 
 /// Set up My club's practice game and play its first pitch.
-fn practice(
-    path: &Path,
-    opponent: &str,
-    place: &str,
-    seed: &str,
-) -> Result<(Practice, Value), String> {
+fn practice(path: &Path, opponent: &str, place: &str, seed: &str) -> Result<(Live, Value), String> {
     let opponent = opponent.parse().map_err(|_| "Invalid club number.")?;
     let seed: u64 = seed.parse().map_err(|_| "Invalid game seed.")?;
     let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
@@ -1427,21 +1557,12 @@ fn practice(
         "away" => (club, opponent, 0),
         _ => return Err(USAGE.into()),
     };
-    let mut game = league
+    let game = league
         .practice_game(away, home, seed, true)
         .ok_or("Choose another club in this league.")?;
-    game.person_manages(side);
     let park = export::park(&game);
     let batting = season_batting(&league, &game, None);
-    let mut live = Practice {
-        game,
-        figures: league_figures(&league),
-        side,
-        played: 0,
-        last: Value::Null,
-        before: None,
-        auto: Auto::Off,
-    };
+    let mut live = Live::new(game, side, league_figures(&league));
     let before = live.state();
     let first = live.answer(r#"{"do":"next","at":0}"#)?;
     let opening = json!({
@@ -1454,6 +1575,115 @@ fn practice(
         "before": before, "state": first["state"]
     });
     Ok((live, opening))
+}
+
+/// Begin My club's next league game, or go on with it. The opening for the viewer has the plays
+/// so far, and what the manager knew before each. If this build plays the game in another way than
+/// the one it began with, there is no game, and the opening says only that (league-spec §9.7).
+fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), String> {
+    let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
+    let (save, league, club) = open_my_club(path)?;
+    let next = league
+        .next_game_of(club)
+        .map_err(|e| format!("The day could not be played: {e:?}"))?
+        .filter(|g| g.game_id == id)
+        .ok_or("The schedule has changed.")?;
+    let waiting = save.live_game().map_err(|e| e.to_string())?;
+    let (away, home, league) = (next.away, next.home, next.league);
+    let park = export::park(&next.game);
+    let batting = season_batting(&league, &next.game, None);
+    let side = usize::from(home == club);
+    let mut live = Live::new(next.game, side, league_figures(&league));
+    let (mut plays, mut states) = (Vec::new(), Vec::new());
+    let mut step = |live: &mut Live| {
+        states.push(live.state());
+        plays.push(live.next()?["play"].take());
+        Ok(())
+    };
+    if let Some(game) = waiting {
+        if (game.game_id, game.club) != (id, club) {
+            return Err("Finish the game in progress first.".into());
+        }
+        let orders = read_orders(&game.orders)?;
+        let same = live.follow(&orders, game.played as usize, &mut step);
+        if same.is_err() || live.game.digest() != game.digest {
+            return Ok((None, json!({"changed": true})));
+        }
+    }
+    // The viewer always has a pitch to show.
+    if live.played == 0 {
+        step(&mut live)?;
+    }
+    let keeper = Keeper {
+        path: path.into(),
+        season: league.season,
+        game_id: id,
+        club,
+        writer: writer.into(),
+        behind: false,
+    };
+    save.begin_game(&live.kept(&keeper), writer)
+        .map_err(|e| e.to_string())?;
+    // An open save is locked, and the Hub reads the league while the game goes on.
+    save.close().map_err(|e| e.to_string())?;
+    live.keeper = Some(keeper);
+    let before = states.pop();
+    let opening = json!({
+        "recording": {
+            "kits": kits(&league, away, home), "game": id, "day": next.day,
+            "away": away, "home": home,
+            "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park,
+            "batting": batting, "seasonStats": season_stats(&league, [away, home], None),
+            "inSeason": !next.playoff, "plays": plays
+        },
+        "earlier": states, "before": before, "state": live.state()
+    });
+    Ok((Some(live), opening))
+}
+
+fn read_orders(orders: &str) -> Result<Vec<Value>, String> {
+    serde_json::from_str(orders).map_err(|_| "Unreadable orders.".into())
+}
+
+/// Finish the league game in progress and play the rest of its day. If it is not over, the
+/// computer manages My club from where it stands. `false`: this build plays the game in another
+/// way than the one it began with, and nothing was saved.
+fn finish(save: &mut Save, league: &mut League, id: u32, threads: usize) -> Result<bool, String> {
+    let waiting = save
+        .live_game()
+        .map_err(|e| e.to_string())?
+        .filter(|g| g.game_id == id)
+        .ok_or("The schedule has changed.")?;
+    let mut orders = read_orders(&waiting.orders)?;
+    let given = orders.len();
+    if !waiting.over {
+        orders.push(json!({"do": "auto", "until": "end", "at": waiting.played}));
+    }
+    let hosts = upcoming(league, league.next_day())
+        .iter()
+        .any(|g| g["id"] == id && g["home"] == waiting.club);
+    let play = |game: &mut Game| {
+        let mut live = Live::new(game.clone(), usize::from(hosts), BTreeMap::new());
+        let same = live.follow(&orders[..given], waiting.played as usize, &mut Live::pass);
+        if same.is_err() || live.game.digest() != waiting.digest {
+            return false;
+        }
+        if orders[given..]
+            .iter()
+            .any(|order| live.give(order).is_err())
+        {
+            return false;
+        }
+        while live.pass().is_ok() {}
+        *game = live.game;
+        true
+    };
+    let kept = Value::from(orders.clone()).to_string();
+    match save.advance_managed_day(league, threads, kept, &play) {
+        Ok(played) => Ok(played),
+        Err(SaveError::Day(DayError::NotAsManaged { .. })) => Ok(false),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// One JSON order a line in, one JSON answer a line out, until the launcher hangs up.
@@ -1472,7 +1702,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1499,6 +1729,8 @@ fn past_from(from: &str, seed: u64) -> Result<Option<History>, String> {
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     // What a new history was made of, one line for each year.
     let mut years = None;
+    // This build plays the game in progress in another way than the one it began with.
+    let mut changed = false;
     let (save, league) = match (command, arg) {
         ("create", Some(card)) => {
             // The seed, then where the history comes from: "none", "new" or a saved history.
@@ -1659,6 +1891,23 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             }
             (save, league)
         }
+        ("finish", Some(id)) => {
+            let id = id.parse().map_err(|_| "Invalid game number.")?;
+            let (mut save, mut league, _) = open_my_club(path)?;
+            let threads = all_threads().saturating_sub(1).max(2);
+            changed = !finish(&mut save, &mut league, id, threads)?;
+            (save, league)
+        }
+        ("abandon", Some(id)) => {
+            let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
+            let (save, league, _) = open_my_club(path)?;
+            let waiting = save.live_game().map_err(|e| e.to_string())?;
+            waiting
+                .filter(|g| g.game_id == id)
+                .ok_or("The schedule has changed.")?;
+            save.drop_game().map_err(|e| e.to_string())?;
+            (save, league)
+        }
         ("season", Some(target)) => {
             let target = target.parse::<i32>().map_err(|_| "Invalid season.")?;
             let (mut save, mut league) = Save::open(path).map_err(|e| e.to_string())?;
@@ -1701,12 +1950,22 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
                     .map_err(|e| e.to_string())?;
                 restore_starters(&mut league, &game, &score);
             }
-            return replay(&league, club, id);
+            let managed = save
+                .orders_of(league.season, id)
+                .map_err(|e| e.to_string())?;
+            return replay(&league, club, id, managed);
         }
         _ => return Err(USAGE.into()),
     };
     let club = save.my_club().map_err(|e| e.to_string())?;
     let mut data = view(&league, club);
+    if let Some(g) = save.live_game().map_err(|e| e.to_string())? {
+        // The game that My club's manager has begun.
+        data["live"] = json!({
+            "game": g.game_id, "inning": g.inning, "top": g.top, "score": g.runs,
+            "over": g.over, "changed": changed
+        });
+    }
     if let Some(game) = club.and_then(|id| todays_game(&league, id)) {
         data["box"] = box_score(&save, game)?;
     }
@@ -1742,6 +2001,17 @@ fn main() -> ExitCode {
                     let served = serve(opening, |line| live.answer(line));
                     return served.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
                 }
+                Err(message) => Err(message),
+            }
+        }
+        [cmd, path, game, writer] if cmd == "manage" => {
+            let text = |arg: &std::ffi::OsString| arg.to_string_lossy().into_owned();
+            match manage(Path::new(path), &text(game), &text(writer)) {
+                Ok((Some(mut live), opening)) => {
+                    let served = serve(opening, |line| live.answer(line));
+                    return served.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+                }
+                Ok((None, opening)) => Ok(opening),
                 Err(message) => Err(message),
             }
         }
@@ -1931,7 +2201,7 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         .find(|g| g.game_id == scheduled["id"].as_u64().unwrap() as u32)
         .unwrap();
     record.digest[0] ^= 1;
-    assert!(replay(&loaded, id, game.parse().unwrap()).is_err());
+    assert!(replay(&loaded, id, game.parse().unwrap(), None).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3027,7 +3297,7 @@ fn a_live_game_is_the_same_game_as_one_without_graphics() {
         let (mut live, opening) = practice(&file, &other.to_string(), place, seed).unwrap();
         let mut state = opening["before"].clone();
         let mut plays = vec![opening["recording"]["plays"][0].clone()];
-        let ask = |live: &mut Practice, order: &Value| live.answer(&order.to_string());
+        let ask = |live: &mut Live, order: &Value| live.answer(&order.to_string());
         // The orders that count, with the number of plays before each.
         let mut orders: Vec<(u64, u32)> = Vec::new();
         let (mut repeats, mut taken_back) = (0, 0);
@@ -3466,4 +3736,273 @@ fn news_transactions_and_history_export_public_scoped_fields() {
         );
         assert!(row["value"].as_f64().is_some_and(f64::is_finite));
     }
+}
+
+/// A new league on the morning of My club's first game: its folder, the save, the view, the game
+/// and its day.
+#[cfg(test)]
+fn before_my_game(name: &str) -> (PathBuf, PathBuf, Value, String, String) {
+    let dir = env::temp_dir().join(format!("three-{name}-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("league.bbl");
+    let league = League::new(42, 4, 6).unwrap();
+    Save::create(&file, &league).unwrap().close().unwrap();
+    let club = league.teams[0].id;
+    let mut view = run("club", &file, Some(&club.to_string())).unwrap();
+    loop {
+        assert!(view["live"].is_null());
+        let day = view["nextDay"].to_string();
+        let games = view["nextGames"].as_array().unwrap();
+        let mine = |g: &&Value| g["home"] == club || g["away"] == club;
+        if let Some(game) = games.iter().find(mine).map(|g| g["id"].to_string()) {
+            return (dir, file, view, game, day);
+        }
+        view = run("day", &file, Some(&day)).unwrap();
+    }
+}
+
+#[cfg(test)]
+fn copy_of(file: &Path, name: &str) -> PathBuf {
+    let to = file.with_file_name(name);
+    run("copy", file, Some(to.to_str().unwrap())).unwrap();
+    to
+}
+
+/// The digests of a save without faults.
+#[cfg(test)]
+fn sound(file: &Path) -> ([u8; 32], [u8; 32]) {
+    let (save, league) = Save::open(file).unwrap();
+    assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    (save.state_digest().unwrap(), league.digest().into())
+}
+
+/// A league game that a person manages counts, and he can stop at any pitch and go on later
+/// (league-spec §9.7, §9.8 item 2).
+#[test]
+fn a_managed_league_game_goes_on_after_a_stop_and_counts() {
+    let (dir, file, start, game, day) = before_my_game("managed");
+    let [plain, whole] = ["plain.bbl", "whole.bbl"].map(|name| copy_of(&file, name));
+    let plain_view = run("day", &plain, Some(&day)).unwrap();
+
+    // Manage the game, and close the program after the actions of `stops`. Bring in three
+    // pitchers, take back a pitch now and then, and give a sign.
+    let play = |file: &Path, stops: &[u64]| {
+        let (live, mut opening) = manage(file, &game, "0").unwrap();
+        let mut live = live.unwrap();
+        let mut plays = opening["recording"]["plays"].as_array().unwrap().clone();
+        assert_eq!((plays.len(), &opening["earlier"]), (1, &json!([])));
+        let mut states = vec![opening["before"].take(), opening["state"].take()];
+        let (mut changes, mut windows, mut taken) = (Vec::new(), 0, 0);
+        while states.last().unwrap()["over"] == false {
+            let state = states.last().unwrap();
+            let at = state["at"].as_u64().unwrap();
+            if stops.contains(&at) {
+                drop(live);
+                let waiting = &run("open", file, None).unwrap()["live"];
+                assert_eq!(
+                    (&waiting["over"], &waiting["changed"]),
+                    (&json!(false), &json!(false))
+                );
+                assert_eq!(
+                    waiting["score"],
+                    plays.last().unwrap()["pitch"]["after"]["score"]
+                );
+                windows += 1;
+                let (again, opening) = manage(file, &game, &windows.to_string()).unwrap();
+                live = again.unwrap();
+                assert_eq!(
+                    opening["recording"]["plays"],
+                    json!(plays),
+                    "the same pitches"
+                );
+                let mut kept = opening["earlier"].as_array().unwrap().clone();
+                kept.extend([opening["before"].clone(), opening["state"].clone()]);
+                assert_eq!(kept, states, "he knows what he knew");
+            }
+            let state = states.last().unwrap();
+            let order =
+                if state["fielding"] == true && state["stays"].is_null() && changes.len() < 3 {
+                    changes.push(at);
+                    Some(json!({"do": "pitcher", "at": at, "player": state["pen"][0]["id"]}))
+                } else if at >= 7 + 40 * taken {
+                    taken += 1;
+                    Some(json!({"do": "sign", "at": at - 1, "sign": "hold", "takeBack": true}))
+                } else {
+                    None
+                };
+            if let Some(order) = order {
+                let answer = live.answer(&order.to_string()).unwrap();
+                if order["takeBack"] == true {
+                    states.pop();
+                    plays.pop();
+                }
+                *states.last_mut().unwrap() = answer["state"].clone();
+            }
+            let at = states.last().unwrap()["at"].clone();
+            let mut step = live
+                .answer(&json!({"do": "next", "at": at}).to_string())
+                .unwrap();
+            plays.push(step["play"].take());
+            states.push(step["state"].take());
+        }
+        assert_eq!((changes.len(), windows), (3, stops.len()));
+        assert!(taken > 0);
+        (plays, changes)
+    };
+    let (straight, changes) = play(&whole, &[]);
+    // Stop between two pitches to one batter, right after a new pitcher's first pitch, at the
+    // start of the sixth inning and before the last pitch.
+    let first = |event: &dyn Fn(&Value) -> bool| {
+        let found = straight
+            .iter()
+            .skip(1)
+            .position(|p| event(&p["pitch"]["before"]));
+        found.unwrap() as u64 + 1
+    };
+    let stops = std::collections::BTreeSet::from([
+        first(&|before| before["balls"] != 0 || before["strikes"] != 0),
+        changes[0] + 1,
+        first(&|before| before["inning"] == 6),
+        straight.len() as u64 - 1,
+    ]);
+    let (plays, _) = play(&file, &Vec::from_iter(stops));
+    assert_eq!(plays, straight);
+
+    // The game is over and waits. The league allows nothing else until its day is done.
+    let view = run("open", &file, None).unwrap();
+    assert_eq!(
+        (&view["live"]["over"], view["live"]["game"].to_string()),
+        (&json!(true), game.clone())
+    );
+    let busy = SaveError::GameInProgress.to_string();
+    let (_, league) = Save::open_read_only(&file).unwrap();
+    let club = start["myClub"].as_u64().unwrap() as usize;
+    let style = Style::ALL.into_iter().find(|s| *s != league.managers[club]);
+    let ids = |row: &Value| Vec::from_iter(row.as_array().unwrap().iter().map(|p| p["id"].clone()));
+    let mut rotation = ids(&view["pitching"]["rotation"]);
+    rotation.rotate_left(2);
+    let pen = view["pitching"]["bullpen"].as_array().unwrap().iter();
+    let pen = Vec::from_iter(pen.map(|p| json!([p["id"], p["role"]])));
+    for (command, arg) in [
+        ("day", &day),
+        ("pitching", &json!([rotation, pen]).to_string()),
+        ("manager", &style.unwrap().name().to_string()),
+        ("club", &league.teams[club + 1].id.to_string()),
+    ] {
+        let refused = run(command, &file, Some(arg)).err();
+        assert_eq!(refused.as_ref(), Some(&busy), "{command}");
+    }
+    let done = run("finish", &file, Some(&game)).unwrap();
+    assert!(done["live"].is_null());
+    assert!(
+        run("finish", &file, Some(&game)).is_err(),
+        "a repeat plays no second day"
+    );
+    let score = |view: &Value| {
+        let games = view["games"].as_array().unwrap().iter();
+        games
+            .map(|g| (g["id"].to_string(), g["runs"].clone()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let (managed, computer) = (score(&done), score(&plain_view));
+    assert_eq!(
+        managed[&game],
+        plays.last().unwrap()["pitch"]["after"]["score"]
+    );
+    assert!(managed.keys().eq(computer.keys()) && managed.len() > 1);
+    for (id, runs) in &managed {
+        assert!(
+            *id == game || *runs == computer[id],
+            "the other games are the same"
+        );
+    }
+    assert_eq!(done["box"], plays.last().unwrap()["pitch"]["box"]["teams"]);
+    run("finish", &whole, Some(&game)).unwrap();
+    assert_eq!(sound(&file), sound(&whole), "stops change nothing");
+    let replayed = run("replay", &file, Some(&game)).unwrap();
+    assert_eq!(replayed["plays"], json!(plays));
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// One window has the game, the league stays open to the Hub, and a game that cannot go on
+/// leaves the day as it was.
+#[test]
+fn a_managed_league_game_belongs_to_the_newest_window_and_can_be_forgotten() {
+    let (dir, file, _, game, day) = before_my_game("windows");
+    let plain = copy_of(&file, "plain.bbl");
+    let plain_view = run("day", &plain, Some(&day)).unwrap();
+
+    // The newest window has the game. The older one can play no more of it.
+    let (old, _) = manage(&file, &game, "old").unwrap();
+    let (new, _) = manage(&file, &game, "new").unwrap();
+    let next = r#"{"do":"next","at":1}"#;
+    let mut old = old.unwrap();
+    // The Hub reads the league while the game is open.
+    assert_eq!(
+        run("open", &file, None).unwrap()["live"]["over"],
+        json!(false)
+    );
+    assert!(old.answer(next).unwrap_err().contains("another window"));
+    assert!(old.answer(next).unwrap_err().contains("another window"));
+    new.unwrap().answer(next).unwrap();
+    drop(old);
+
+    // A build that plays another game with the same orders says so, and changes nothing.
+    let (save, _) = Save::open(&file).unwrap();
+    let kept = save.live_game().unwrap().unwrap();
+    assert_eq!(kept.played, 2);
+    let strange = LiveGame {
+        digest: [7; 32],
+        ..kept.clone()
+    };
+    save.begin_game(&strange, "strange").unwrap();
+    save.close().unwrap();
+    let (none, opening) = manage(&file, &game, "later").unwrap();
+    assert!(none.is_none() && opening == json!({"changed": true}));
+    let view = run("finish", &file, Some(&game)).unwrap();
+    assert_eq!(
+        (&view["live"]["changed"], &view["day"]),
+        (&json!(true), &json!(day.parse::<u16>().unwrap() - 1))
+    );
+
+    // The computer can finish it from where it stands.
+    let (save, _) = Save::open(&file).unwrap();
+    save.begin_game(&kept, "back").unwrap();
+    let finished = dir.join("finished.bbl");
+    save.copy_to(&finished).unwrap();
+    save.close().unwrap();
+    run("finish", &finished, Some(&game)).unwrap();
+    let replayed = run("replay", &finished, Some(&game)).unwrap();
+    assert!(replayed["plays"].as_array().unwrap().len() > 100);
+    sound(&finished);
+
+    // Without the game, the day is the one it was.
+    assert!(run("abandon", &file, Some("1")).is_err());
+    assert!(run("abandon", &file, Some(&game)).unwrap()["live"].is_null());
+    assert_eq!(
+        run("day", &file, Some(&day)).unwrap()["games"],
+        plain_view["games"]
+    );
+    assert_eq!(sound(&file), sound(&plain));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A playoff game that a person manages counts in its series.
+#[test]
+fn a_managed_playoff_game_counts_in_its_series() {
+    let (dir, file, mut view, ..) = before_my_game("playoffs");
+    while view["nextGames"][0]["playoff"] != true {
+        view = run("day", &file, Some(&view["nextDay"].to_string())).unwrap();
+    }
+    let next = &view["nextGames"][0];
+    let id = next["id"].to_string();
+    run("club", &file, Some(&next["home"].to_string())).unwrap();
+    let (live, opening) = manage(&file, &id, "playoffs").unwrap();
+    assert!(live.is_some());
+    assert_eq!(opening["recording"]["inSeason"], false);
+    run("finish", &file, Some(&id)).unwrap();
+    run("replay", &file, Some(&id)).unwrap();
+    sound(&file);
+    std::fs::remove_dir_all(dir).unwrap();
 }
