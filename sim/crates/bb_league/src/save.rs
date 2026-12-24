@@ -1447,9 +1447,16 @@ impl Save {
         Ok(rep)
     }
 
-    /// Preferences are optional keys in the sealed configuration. A new
-    /// season ignores the previous class without affecting either switch.
-    pub fn set_office(&mut self, l: &mut League, club: TeamId, plan: crate::offseason::Office, fog: bool) -> Result<(), SaveError> {
+    /// The report of the winter after season `finished` (league-spec §5.2 item 3); empty when
+    /// the save has none.
+    pub fn development(&self, finished: i32) -> Result<BTreeMap<PlayerId, Growth>, SaveError> {
+        read_development(&self.conn, finished)
+    }
+
+    /// Set how well every club's scouts see (`fog`) and what one club's front office does.
+    /// Preferences are optional keys in the sealed configuration. A new season ignores the
+    /// previous class without affecting either switch.
+    pub fn set_office(&mut self, l: &mut League, club: TeamId, plan: crate::offseason::Office, fog: crate::scout::FogConfig) -> Result<(), SaveError> {
         if club as usize >= l.clubs.len() || plan.priority.len() > 15 {
             return Err(SaveError::Damaged("Invalid draft board or club".into()));
         }
@@ -1463,11 +1470,14 @@ impl Save {
         for (i, id) in plan.priority.iter().enumerate() {
             tx.execute(sql, params![format!("{key}_{i}"), id])?;
         }
-        tx.execute(sql, params!["fog", fog])?;
+        tx.execute(sql, params!["fog", fog.on])?;
+        for (key, value) in fog.numbers() {
+            tx.execute(sql, params![key, value.to_bits() as i64])?;
+        }
         seal(&tx, l.season)?;
         tx.commit()?;
         l.offices.insert(club, plan);
-        l.fog.on = fog;
+        l.fog = fog;
         Ok(())
     }
 

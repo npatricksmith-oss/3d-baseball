@@ -308,7 +308,7 @@ def order(data, jobs):
 
 # What each question about the statistics carries, besides the season and the level (0 the regular
 # season, 1 the playoffs, 2 the farm league). A page of the league's history carries only its key.
-QUESTIONS = {"stats": (), "logs": (), "player": ("player",), "past": ()}
+QUESTIONS = {"stats": (), "logs": (), "player": ("player",), "scouting": (), "past": ()}
 
 
 def ask(saves, filename, stamp, root, env, data, jobs):
@@ -346,7 +346,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic",
+            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office",
             "watch", "replay", "box", "copy", "practice", "history", "keep", *QUESTIONS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
@@ -414,6 +414,14 @@ def request(saves, root, env, data, jobs):
                 if source == "none":
                     raise LeagueError("Choose a new history or a saved history.")
                 args.append(source)
+            elif action == "office":
+                board, scouting = data.get("board"), data.get("scouting")
+                switches = [data.get("autoDraft"), data.get("autoTrades")]
+                if (type(board) is not list or len(board) > 15 or not player_ids(board, len(board))
+                        or any(type(job) is not bool for job in switches)
+                        or scouting not in (None, "Easy", "Normal", "Hard")):
+                    raise LeagueError("Choose up to 15 prospects, and what your assistant does.")
+                args.append(json.dumps([board, *switches, scouting], separators=(",", ":")))
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":

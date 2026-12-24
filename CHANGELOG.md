@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #757 · The League menu now shows your scouts' ratings of every player and draft prospect, and you can set your draft board, the scouting difficulty and your assistant's jobs.
 - 2026-12-24 · #680 · Infielders get up to speed at a real fielder's rate, so more hard ground balls go through for hits.
 - 2026-12-24 · #743 · The League Hub's Stats screen now has leaders, sortable batting, pitching, fielding, club, pitch-movement and streak tables with CSV export, and full player cards with careers, splits and game logs.
 - 2026-12-24 · #755 · Added speed keys to the viewer: 1 to 5 set 1×, 2×, 4×, 6× and 10×, and minus and equals change the speed by a quarter.

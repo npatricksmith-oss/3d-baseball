@@ -5,12 +5,15 @@ use bb_game::game::Game;
 use bb_game::orders::{PlayerView, StealSign, morning_condition};
 use bb_game::spec::PenRole;
 use bb_league::{
+    attr::Attr,
     chronicle::{History, pages::years_in_short},
+    develop::Growth,
     farm::MoveError,
     game_spec::player_spec,
     honors::AwardKind,
     offseason::OffConfig,
     player::TeamId,
+    role::Role,
     runner::all_threads,
     save::Save,
     schedule::{PLAYOFF_N, ScheduledGame, game_id},
@@ -34,6 +37,8 @@ use std::{
 
 #[path = "../../bb_game/examples/three_replay/export.rs"]
 mod export;
+#[path = "three_league/scouting.rs"]
+mod scouting;
 #[path = "three_league/stats.rs"]
 mod stats;
 
@@ -164,16 +169,20 @@ fn pitching(league: &League, club: TeamId) -> Value {
 
 /// My club's players at one level, for call-ups. `back` is the first day a man sent down may
 /// return, while that day is still to come. `rookie` is a man whose first big-league contract has
-/// not started.
-fn level(league: &League, ids: &[u32], level: Level) -> Vec<Value> {
+/// not started, and `drafted` one who joined in last winter's draft. The grades are his scouts'.
+fn level(league: &League, club: TeamId, ids: &[u32], level: Level) -> Vec<Value> {
     let next = league.day + 1;
+    let scouts = scouting::scouts(league);
     let mut ids = ids.to_vec();
     ids.sort_by_key(|id| (league.people[id].player.role.position(), *id));
     ids.iter()
         .map(|id| {
             let player = &league.people[id].player;
             let contract = league.books.contracts.get(id);
+            let [overall, potential] = scouting::summary(&scouts, club, *id);
             json!({
+                "overall": overall, "potential": potential,
+                "drafted": league.season > 1 && player.class_season == league.season,
                 "id": id, "name": player.full_name(), "usual": player.role.code(),
                 "pitcher": player.role.is_pitcher(), "age": player.age(league.season),
                 "back": league.return_day.get(id).filter(|day| **day > next),
@@ -641,12 +650,10 @@ fn history_view(league: &League) -> Value {
 /// ones who played for the club: another club's winter is its own business. Whole grade points,
 /// and never the grades themselves or the potential.
 fn development(league: &League, club: TeamId) -> Vec<Value> {
-    let noted = |id: &u32| {
-        let role = league.people[id].player.role;
-        let changes = league.development[id].changes.iter();
-        changes.filter(move |(attr, _)| attr.of_note(role)).copied()
+    let total = |id: &u32| -> i32 {
+        let changes = noted(&league.development[id], league.people[id].player.role);
+        changes.iter().map(|(_, points)| i32::from(*points)).sum()
     };
-    let total = |id: &u32| -> i32 { noted(id).map(|(_, points)| i32::from(points)).sum() };
     let mut ids: Vec<u32> = league.clubs[club as usize]
         .iter()
         .copied()
@@ -660,23 +667,34 @@ fn development(league: &League, club: TeamId) -> Vec<Value> {
     ids.sort_by_key(|id| (std::cmp::Reverse(total(id)), *id));
     ids.iter()
         .map(|id| {
-            let (growth, player) = (&league.development[id], &league.people[id].player);
-            // Biggest first, as they were before the rounding.
-            let mut changes: Vec<_> = noted(id).collect();
-            changes.sort_by_key(|(attr, points)| (std::cmp::Reverse(points.abs()), *attr));
-            let changes: Vec<_> = changes
-                .iter()
-                .map(|(attr, points)| (attr.name(), (f64::from(*points) / 100.0).round() as i32))
-                .filter(|(_, points)| *points != 0)
-                .map(|(skill, points)| json!({ "skill": skill, "points": points }))
-                .collect();
-            json!({
-                "id": id, "name": player.full_name(), "position": player.role.code(),
-                "age": player.age(league.season), "playing": growth.share as f64 / 1000.0,
-                "changes": changes
-            })
+            let player = &league.people[id].player;
+            let mut row = growth_row(&league.development[id], player.role);
+            row["id"] = json!(id);
+            row["name"] = json!(player.full_name());
+            row["position"] = json!(player.role.code());
+            row["age"] = json!(player.age(league.season));
+            row
         })
         .collect()
+}
+
+/// The changes of one winter that matter for his role, in hundredths of a point, biggest first.
+fn noted(growth: &Growth, role: Role) -> Vec<(Attr, i16)> {
+    let changes = growth.changes.iter().copied();
+    let mut changes: Vec<_> = changes.filter(|(attr, _)| attr.of_note(role)).collect();
+    changes.sort_by_key(|(attr, points)| (std::cmp::Reverse(points.abs()), *attr));
+    changes
+}
+
+/// One player's winter: how much he had played, and each change in whole points.
+fn growth_row(growth: &Growth, role: Role) -> Value {
+    let changes: Vec<_> = noted(growth, role)
+        .iter()
+        .map(|(attr, points)| (attr.name(), (f64::from(*points) / 100.0).round() as i32))
+        .filter(|(_, points)| *points != 0)
+        .map(|(skill, points)| json!({ "skill": skill, "points": points }))
+        .collect();
+    json!({ "playing": growth.share as f64 / 1000.0, "changes": changes })
 }
 
 fn view(league: &League, my_club: Option<TeamId>) -> Value {
@@ -725,9 +743,10 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         })),
         "pitching": my_club.map(|id| pitching(league, id)),
         "roster": my_club.map(|id| json!({
-            "active": level(league, &league.active[id as usize], Level::Big),
-            "farm": level(league, &league.farm_players(id), Level::Farm)
+            "active": level(league, id, &league.active[id as usize], Level::Big),
+            "farm": level(league, id, &league.farm_players(id), Level::Farm)
         })),
+        "office": my_club.map(|id| scouting::office(league, id)),
         "development": my_club.map(|id| development(league, id)).unwrap_or_default(),
         "news": news_items(league),
         "transactions": transactions(league),
@@ -1251,7 +1270,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, day <file> <day>, season <file> <season>, watch <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1382,6 +1401,11 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             // Orders that are automatic already are no error.
             save.set_automatic(&mut league, club)
                 .map_err(|e| e.to_string())?;
+            (save, league)
+        }
+        ("office", Some(card)) => {
+            let (mut save, mut league, club) = open_my_club(path)?;
+            scouting::order(&mut save, &mut league, club, card)?;
             (save, league)
         }
         ("day" | "watch", Some(target)) => {
@@ -1777,6 +1801,15 @@ fn the_next_season_starts_once_with_a_development_report() {
         .unwrap();
     let mut view = run("club", &file, Some("0")).unwrap();
     assert_eq!(view["development"], json!([]));
+    // My club wants the last of the prospects on its scouts' list.
+    let look = json!({ "do": "scouting", "season": 1, "level": 0 }).to_string();
+    let class = stats::Browser::open(&file).unwrap().answer(&look).unwrap();
+    let wanted = class["prospects"].as_array().unwrap().last().unwrap()["id"].clone();
+    let orders = json!([[wanted], false, false, "Easy"]).to_string();
+    let ordered = run("office", &file, Some(&orders)).unwrap();
+    assert_eq!(ordered["office"]["board"], json!([wanted]));
+    assert_eq!(ordered["office"]["scouting"], "Easy");
+    assert!(run("office", &file, Some("[[1],false,true,null]")).is_err());
     assert!(
         run("season", &file, Some("2")).is_err(),
         "season 1 is not over"
@@ -1828,6 +1861,33 @@ fn the_next_season_starts_once_with_a_development_report() {
     }
     assert!(grew > 0);
     save.close().unwrap();
+    // The board was used and is empty again. The other orders stay.
+    assert_eq!(next["office"]["board"], json!([]));
+    assert_eq!(next["office"]["autoTrades"], false);
+    assert_eq!(next["office"]["scouting"], "Easy");
+    assert!(
+        league
+            .people
+            .contains_key(&(wanted.as_u64().unwrap() as u32))
+    );
+    let levels = ["active", "farm"].map(|k| next["roster"][k].as_array().unwrap());
+    let mut drafted = levels
+        .into_iter()
+        .flatten()
+        .filter(|p| p["drafted"] == true);
+    assert!(drafted.all(|p| p["age"].as_i64() <= Some(23)));
+    // A player's card tells of the same winter as the report.
+    let browser = stats::Browser::open(&file).unwrap();
+    for row in report {
+        let ask = json!({ "do": "player", "player": row["id"], "season": 1, "level": 0 });
+        let page = browser.answer(&ask.to_string()).unwrap();
+        let winters = page["winters"].as_array().unwrap();
+        assert_eq!(winters.len(), 1);
+        assert_eq!(winters[0]["season"], 2);
+        assert_eq!(winters[0]["changes"], row["changes"]);
+        assert!(page["scouting"]["skills"].as_object().unwrap().len() >= 6);
+    }
+    drop(browser);
     // The new season plays.
     let day = next["nextDay"].to_string();
     assert_eq!(run("day", &file, Some(&day)).unwrap()["season"], 2);
@@ -2016,7 +2076,17 @@ fn the_pitching_staff_and_call_ups_are_saved_and_play() {
     active.sort_unstable();
     assert_eq!(listed, active);
     let public = [
-        "id", "name", "usual", "pitcher", "age", "back", "rookie", "season",
+        "id",
+        "name",
+        "usual",
+        "pitcher",
+        "age",
+        "back",
+        "rookie",
+        "season",
+        "overall",
+        "potential",
+        "drafted",
     ];
     for man in roster["active"]
         .as_array()

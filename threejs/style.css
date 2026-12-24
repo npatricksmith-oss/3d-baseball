@@ -1082,6 +1082,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-bottom: 14px;
 }
 #hub .news-scopes [aria-pressed='true'] {
   background: var(--gold);
@@ -1147,6 +1148,21 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 #hub .player-card > h2 {
   margin-top: 18px;
   font-size: 17px;
+}
+#hub .scout-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 32px;
+  margin-bottom: 14px;
+}
+#hub .scout-sum b {
+  display: block;
+  margin-top: 3px;
+  color: #fafaf7;
+  font-size: 20px;
+}
+#hub .scout-report td:nth-child(2) {
+  color: #fafaf7;
 }
 #hub tr.total {
   font-weight: 700;

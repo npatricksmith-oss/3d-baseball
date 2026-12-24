@@ -166,6 +166,22 @@ impl ValueModel {
         self.hitter.iter().filter(|(a, _)| BAT.contains(a)).map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0).sum()
     }
 
+    /// One grade for the whole player, 20 to 80 like the others: the mean of the grades that
+    /// Value counts for his role, each with its weight. It rises with every one of them, so
+    /// the low and high ends of a club's readings give the ends of its range.
+    pub fn overall(&self, role: Role, grades: &[f64; ATTR_COUNT]) -> f64 {
+        let weights = if role.is_pitcher() {
+            &self.pitcher
+        } else {
+            &self.hitter
+        };
+        let total: f64 = weights.iter().map(|(_, k)| k).sum();
+        let counted = weights
+            .iter()
+            .map(|(a, k)| k * Self::counted(*a, grades[a.index()]));
+        counted.sum::<f64>() / total
+    }
+
     /// A player's Value from a view of his grades (truth or a scouting view), runs a season
     /// against an average regular.
     pub fn value(&self, role: Role, grades: &[f64; ATTR_COUNT], pitches: usize) -> f64 {
@@ -197,6 +213,15 @@ mod tests {
         assert_eq!(m.value(Role::RF, &with(Attr::Composure, 80.0), 0), 0.0);
         assert_eq!(m.value(Role::SP, &with(Attr::Stamina, 80.0), 2), 0.0);
         assert!(m.value(Role::SP, &with(Attr::Command, 60.0), 4) > m.value(Role::RP, &with(Attr::Command, 60.0), 4));
+        // The one grade for the whole player: average skills are an average player, a skill
+        // that Value counts moves it, and it never leaves the grades it comes from.
+        for role in [Role::RF, Role::SP] {
+            assert!((m.overall(role, &base) - 50.0).abs() < 1e-9);
+            assert!((m.overall(role, &[35.0; ATTR_COUNT]) - 35.0).abs() < 1e-9);
+        }
+        assert!(m.overall(Role::RF, &with(Attr::BatSpeed, 60.0)) > 50.0);
+        assert!(m.overall(Role::SP, &with(Attr::Command, 60.0)) > 50.0);
+        assert_eq!(m.overall(Role::SP, &with(Attr::BatSpeed, 60.0)), 50.0);
         // Position: the same bat is worth more at shortstop than at first base.
         assert!(m.value(Role::SS, &base, 0) > m.value(Role::B1, &base, 0));
     }

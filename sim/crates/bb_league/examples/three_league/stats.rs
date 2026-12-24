@@ -3,7 +3,7 @@
 //! answers a line of JSON for each request, so only the first one waits for the league to load.
 //! Every figure comes from the statistics engine. A rate that does not exist, or is infinite, is
 //! null. Players' measurements are the ones league-spec §8 shows exactly, never a hidden skill.
-use super::{bat_row, club_name, pitch_row};
+use super::{bat_row, club_name, growth_row, pitch_row, scouting};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
@@ -135,7 +135,7 @@ fn fielding(f: &FldLine, position: u8, c: &Constants) -> Value {
 
 /// The measurements league-spec §8 shows exactly, in the units of a broadcast. A pitcher has no
 /// bat speed and a hitter no fastball.
-fn measured(person: &Person) -> Value {
+pub fn measured(person: &Person) -> Value {
     let get = |attr: Attr| {
         assert!(attr.measurable());
         person.attrs.get(attr)
@@ -239,6 +239,10 @@ impl Browser {
         match ask["do"].as_str() {
             Some("stats") => Ok(self.tables(season, level, book)),
             Some("logs") => self.logs(season, level, book),
+            Some("scouting") => {
+                let club = self.my_club()?.ok_or("Choose My club.")?;
+                Ok(scouting::screen(&self.league, club, &homes(&self.league)))
+            }
             Some("player") => {
                 let id = u32::try_from(whole("player")?).map_err(|_| "Choose a player.")?;
                 self.player(id, season, level, book)
@@ -256,6 +260,28 @@ impl Browser {
         let past = self.past.get().and_then(Option::as_ref);
         let page = past.ok_or("This league has no history.")?.page(page);
         Ok(json!(page.ok_or("There is no such page.")?))
+    }
+
+    fn my_club(&self) -> Result<Option<TeamId>, String> {
+        self.save.my_club().map_err(|e| e.to_string())
+    }
+
+    /// How a player of My club changed in each winter that he spent there, the latest first. A
+    /// save from before the winter reports has none.
+    fn winters(&self, id: PlayerId, club: TeamId) -> Result<Vec<Value>, String> {
+        let mut winters = Vec::new();
+        let Some(person) = self.league.people.get(&id) else {
+            return Ok(winters);
+        };
+        for finished in (1..self.league.season).rev() {
+            let report = self.save.development(finished).map_err(|e| e.to_string())?;
+            if let Some(growth) = report.get(&id).filter(|g| g.team == Some(club)) {
+                let mut row = growth_row(growth, person.player.role);
+                row["season"] = json!(finished + 1);
+                winters.push(row);
+            }
+        }
+        Ok(winters)
     }
 
     /// The seasons and levels there are numbers for, the newest first.
@@ -454,7 +480,13 @@ impl Browser {
             Hand::Right => "R",
         });
         let age = person.map(|p| p.player.age(league.season));
+        // My club's scouts and staff report on him. Without a club nobody does.
+        let club = self.my_club()?;
+        let scouts = club.filter(|_| person.is_some());
+        let winters = club.map(|club| self.winters(id, club)).transpose()?;
         Ok(json!({
+            "scouting": scouts.map(|club| scouting::card(league, club, id)),
+            "winters": winters.unwrap_or_default(),
             "id": id, "name": league.name_of(id), "position": position(league, id),
             "bats": bats, "throws": throws,
             "club": home.map(|(club, _)| club_name(league, *club)),
