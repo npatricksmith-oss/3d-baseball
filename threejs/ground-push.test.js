@@ -110,7 +110,8 @@ test('a runner shuffles off his base with his feet near each other', (ctx) => {
       const [left, right] = pose(t).legs.map((leg) => leg.ankle)
       const apart = Math.hypot(left.x - right.x, left.y - right.y) / stature
       widest = Math.max(widest, apart)
-      assert.ok(apart < 1.36, `${label}, t=${t.toFixed(2)}: feet ${apart.toFixed(2)} statures apart`)
+      // He pushes off at up to 6.2 m/s² (runner-leads note, 2026-12-23).
+      assert.ok(apart < 1.42, `${label}, t=${t.toFixed(2)}: feet ${apart.toFixed(2)} statures apart`)
     }
   }
   assert.ok(runners, 'no runners with a lead')
