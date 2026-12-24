@@ -63,6 +63,35 @@ fn main() {
     if rs != ra || rs != bat.runs {
         problems.push(format!("runs: RS {rs} RA {ra} batters' runs {} pitchers' runs {}", bat.runs, pit.runs));
     }
+    // Playing time as the year-end growth counts it (league-spec §5.2 item 2).
+    let shares = l.shares();
+    let mut groups: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    for (t, club) in l.clubs.iter().enumerate() {
+        for id in club {
+            let group = if !l.people[id].player.role.is_pitcher() {
+                "hitters"
+            } else if l.lineups[t].rotation.contains(id) || l.farm.lineups[t].rotation.contains(id)
+            {
+                "rotation pitchers"
+            } else if l.active[t].contains(id) {
+                "bullpen pitchers"
+            } else {
+                "farm bullpen pitchers"
+            };
+            groups.entry(group).or_default().push(shares[id]);
+        }
+    }
+    for (group, mut share) in groups {
+        share.sort_by(f64::total_cmp);
+        let n = share.len();
+        println!(
+            "  growth share of {n} {group}: mean {:.2}, lowest tenth {:.2}, full {:.0}%, under half {:.0}%",
+            share.iter().sum::<f64>() / n as f64,
+            share[n / 10],
+            100.0 * share.iter().filter(|s| **s >= 1.0).count() as f64 / n as f64,
+            100.0 * share.iter().filter(|s| **s < 0.5).count() as f64 / n as f64,
+        );
+    }
     // Pythagorean fit: the spread of wins beyond runs.
     let pyth: Vec<f64> = recs.iter().map(|r| (r.1 as f64 / (r.1 + r.2) as f64) - (r.3 as f64).powf(1.83) / ((r.3 as f64).powf(1.83) + (r.4 as f64).powf(1.83))).collect();
     println!("  win pct minus Pythagorean: max {:+.3} min {:+.3}", pyth.iter().cloned().fold(-9.0, f64::max), pyth.iter().cloned().fold(9.0, f64::min));

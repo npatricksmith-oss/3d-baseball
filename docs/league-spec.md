@@ -250,9 +250,10 @@ Run **once a year at O1**, shown as a report ("ArmSpeed +2, Command +4"). Nothin
    5. Grade points convert to physical units with the attribute's anchor (agent-models §1.2: `sigma_pop / 10` per point for "more is better" values, `rho^(-points/10)` for noise and time values). A draftee's value at age `a0` is `P - G x (1 - r(a0)) - down` accumulated to `a0`, so the first stored value is exact.
 2. **Share** (0 to 1) adds the two levels, each measured against that level's club games:
    1. Hitter: plate appearances over 2 per club game (324 big league, 120 farm).
-   2. Starter: starts over one per 7 club games (23 big league, 8.6 farm).
-   3. Reliever: appearances over one per 4 club games (40 and 15).
-3. Counts come from event logs (PLAN §4.3). **Training Focus (L19, later):** one focus per young player (command, power, discipline, defense, a new pitch) shifts a fixed share of the year's `up`. No randomness.
+   2. Pitcher, starts: over one per 7 club games (23 big league, 8.6 farm).
+   3. Pitcher, relief appearances: over one per 4 club games (40 and 15). The two are added: a club holds 14 pitchers made as starters and has 10 rotation places, so four of them work in relief.
+3. **The report** (2026-12-24, #188). Each winter's report is kept in the save: the club each player played for, his share and each change in hundredths of a grade point (`League::development`; table `development`, one row for each finished season, with its own seal). The first off-season makes the table, so the save version is unchanged and an older save has no report of its past winters. The Hub shows My club's own players on the My club page, in whole points. It shows the changes, never the grades or the potential.
+4. Counts come from event logs (PLAN §4.3). **Training Focus (L19, later):** one focus per young player (command, power, discipline, defense, a new pitch) shifts a fixed share of the year's `up`. No randomness.
 
 ### 5.3 Aging families
 
@@ -635,7 +636,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). Until PLAN M6 the game had no bullpen, so a rostered pitcher's share is 1 (the interim floor, still in place; relievers pitch since 2026-12-15 and a share from their appearances can replace it). A free agent's share is 0.
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). A pitcher's share is real since 2026-12-24 (#188): his starts and relief appearances at the two levels. Before that every rostered pitcher grew with a full share. In a played season of 12 clubs and 60 games (seed 5) rotation pitchers had a mean share of 1.00, bullpen pitchers 0.96 and farm bullpen pitchers 1.00, so few pitchers lose growth. With bullpen pitchers at a share of only 0.5 the 50-offseason test still shows no trend: mean fastball 42.1 to 42.4 m/s from year 5 to year 50 (42.2 to 42.4 with every pitcher at 1). A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.
@@ -655,7 +656,7 @@ Not built in B3: the O1 refit of Value weights and the awards; the many-season t
 | Farm schedule and validator (3.2 items 2, 3) | `farm` | 20 three-game series a club from the circle rounds; home sites from an Euler tour; 20 seeds and 2 seasons pass. A short test season plays the series that fit |
 | Farm clubs and games (3.2 items 1, 4) | `farm`, `season` | a farm club is the club's players off its active 26; automatic lineup and five-man rotation; farm games run in the day's batch through the same game call; own records and stats. Game ids follow 4.5 (farm `n` 50,000 to 59,999) |
 | Short farm clubs (3.1 items 2, 4) | `lineup` | a farm club with eight hitters uses the best bat of its spare pitchers; a club with fewer than five starters fills its rotation with other pitchers |
-| Playing time (5.2 item 2) | `offseason::shares` | the two levels added; hitters real, pitchers at the interim 1 |
+| Playing time (5.2 item 2) | `offseason::shares` | the two levels added, for hitters and (since 2026-12-24) pitchers |
 | Who is active (3.4 job 2) | `lineup::auto_active` | [C] places that do not play (bench, bullpen) go to players older than 25 first, so a young player who would sit plays on the farm |
 | Call-ups and send-downs (3.1 items 1 to 3) | `farm` (`League::swap_levels`), `save` | a swap keeps 26 active; 11 to 15 of each kind active, 8 of each on the farm; a player sent down stays down 10 league days; the move is written to the save when made |
 

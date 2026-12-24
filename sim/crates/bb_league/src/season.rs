@@ -326,6 +326,9 @@ pub struct League {
     /// big-league seasons, the awards of every season, the Hall of Fame, and the players
     /// who left the league (their names stay for the history pages).
     pub career: BTreeMap<PlayerId, Vec<crate::honors::SeasonLine>>,
+    /// How each player changed in the last offseason (league-spec §5.2); empty before the
+    /// first one.
+    pub development: BTreeMap<PlayerId, crate::develop::Growth>,
     pub awards: Vec<crate::honors::Award>,
     pub hall: Vec<crate::honors::HallMember>,
     pub alumni: BTreeMap<PlayerId, crate::honors::Alumnus>,
@@ -607,6 +610,7 @@ impl League {
             games_each: games,
             history: Vec::new(),
             career: BTreeMap::new(),
+            development: BTreeMap::new(),
             awards: Vec::new(),
             hall: Vec::new(),
             alumni: BTreeMap::new(),
