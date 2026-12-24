@@ -362,6 +362,19 @@ for line in sys.stdin:
             self.post(dict(good, revision=view["revision"]), 409)
             view = saved
 
+    def test_a_new_manager_has_a_known_style(self):
+        name = "Managers"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        good = dict(action="manager", name=name, revision=view["revision"], style="Quick hook")
+        for bad in (None, 1, "quick hook", ["Quick hook"], {}, "--help"):
+            self.post(dict(good, style=bad), 409)
+        self.execute.assert_called_once()
+        saved = self.post(good)
+        path = str(self.saves / (name + ".bbl"))
+        self.assertEqual(self.execute.call_args.args[2], ["manager", path, "Quick hook"])
+        self.assertNotEqual(saved["revision"], view["revision"])
+        self.post(good, 409)
+
     def test_front_office_cards_are_checked_before_a_question_or_a_write(self):
         name = "Front"
         view = self.post(dict(action="create", name=name, seed="1"))

@@ -43,16 +43,27 @@
 //! 6. Pinch-run from the eighth for the runner on second or first who is the tying or
 //!    winning run, with a bench runner [`PR_EDGE_MPS`] faster.
 //!
+//! **A club's own manager** (`crate::style`) moves the numbers of rules 2, 4, 5 and 6 a little and
+//! makes two more calls. A game that is not between clubs has neither.
+//! 7. Walk a batter on purpose, before his first pitch, with first base open and a runner in
+//!    scoring position, when his bat is clearly faster than the next batter's: from the seventh
+//!    from three runs behind to one ahead, or with two outs earlier in the game if it is much
+//!    faster ([`EARLY_WALK_MPS`]). With none out only in the last inning of a tie.
+//! 8. With a runner on third, fewer than two outs and a score within a run, late in the game: the
+//!    infield comes in to throw him out at home. With a runner on first too, only the men at the
+//!    corners do.
+//!
 //! Constants are [E] unless marked: they are a manager's habits, set so the game's starters
 //! go about five to six innings and four or five pitchers a side pitch, as in MLB (2024:
 //! 5.2 innings and about 86 pitches a start).
 //!
-//! Not yet: double switches chosen for the batting order, the computer's own intentional walks and other tactics,
-//! platoon matchups, warm-ups in the bullpen (relievers enter ready), personalities, and win
+//! Not yet: double switches chosen for the batting order, platoon matchups, the other tactics a
+//! person has (`crate::tactics`), warm-ups in the bullpen (relievers enter ready) and win
 //! expectancy (agent-models §7–§8).
 
 use crate::bench::Job;
 use crate::game::Game;
+use crate::orders::PlayerView;
 use crate::spec::PenRole;
 use bb_rules::subs::{PlayerId, Sub};
 use bb_rules::{Event, PlayState, Status};
@@ -98,11 +109,16 @@ pub const PR_EDGE_MPS: f64 = 0.4;
 /// A defensive replacement's range score must beat the fielder's by this much [E]
 /// (`range`: top speed m/s less 10 × reaction s).
 pub const DEF_EDGE: f64 = 0.3;
+/// How much faster still a batter's bat must be for an intentional walk before the seventh,
+/// m/s [E] (2024: one in a hundred such plate appearances, against one in ten late in a close
+/// game).
+pub const EARLY_WALK_MPS: f64 = 2.0;
 
-/// Make both managers' calls at this decision point.
-pub fn manage(g: &mut Game) {
+/// Make both managers' calls at this decision point. Returns the batter who was walked on
+/// purpose, who can be a pinch hitter sent up by the other manager's call.
+pub fn manage(g: &mut Game) -> Option<PlayerView> {
     if g.st.status != Status::InProgress || g.st.play != PlayState::Dead || g.st.lineups.is_none() {
-        return;
+        return None;
     }
     let batting = g.st.half.batting();
     let fielding = 1 - batting;
@@ -116,6 +132,59 @@ pub fn manage(g: &mut Game) {
         if !batch.is_empty() && g.substitute(batting, &batch).is_err() {
             g.res.warnings.push("manager_batch_refused");
         }
+    }
+    if g.person[fielding] {
+        return None;
+    }
+    g.board.sides[fielding].field.infield = infield(g, fielding);
+    if !pa_start || !wants_walk(g, fielding) || g.cannot_walk(fielding).is_some() {
+        return None;
+    }
+    let walked = g.batter_view();
+    g.walk_batter(fielding);
+    // First base is taken now, so this happens once.
+    manage(g);
+    walked
+}
+
+/// Rule 7: is this the batter to walk on purpose?
+fn wants_walk(g: &Game, side: usize) -> bool {
+    let Some(edge) = g.habits[side].walk_edge_mps else {
+        return false;
+    };
+    let batting = 1 - side;
+    let (inning, outs, ld) = (g.st.inning, g.st.outs, lead(g, side));
+    let [first, second, third] = g.st.bases.map(|b| b.is_some());
+    if first || !(second || third) {
+        return false;
+    }
+    let needed = if inning >= 7 && (-3..=1).contains(&ld) {
+        if outs == 0 && !(inning >= 9 && side == 0 && ld == 0) {
+            return false;
+        }
+        edge
+    } else if (3..7).contains(&inning) && outs == 2 && (-3..=3).contains(&ld) {
+        edge + EARLY_WALK_MPS
+    } else {
+        return false;
+    };
+    let order = &g.st.lineups.as_ref().expect("lineups").sides[batting].order;
+    let up = g.st.next_up[batting];
+    let bat = |slot: usize| spec(g, batting, order[slot % 9]).batter.bat_speed;
+    bat(up) - bat(up + 1) >= needed
+}
+
+/// Rule 8: where the infield stands.
+fn infield(g: &Game, side: usize) -> crate::tactics::Infield {
+    use crate::tactics::Infield;
+    let from = g.habits[side].infield_in_from.unwrap_or(u8::MAX);
+    let close = (-1..=1).contains(&lead(g, side));
+    if g.st.inning < from || !close || g.st.outs >= 2 || g.st.bases[2].is_none() {
+        Infield::Auto
+    } else if g.st.bases[0].is_some() {
+        Infield::Corners
+    } else {
+        Infield::In
     }
 }
 
@@ -184,7 +253,7 @@ fn spec(g: &Game, side: usize, id: PlayerId) -> &crate::spec::PlayerSpec {
 }
 
 /// Bench players (not pitchers) still available.
-fn bench(g: &Game, side: usize) -> Vec<PlayerId> {
+pub(crate) fn bench(g: &Game, side: usize) -> Vec<PlayerId> {
     let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
     g.staffs[side]
         .members
@@ -299,10 +368,13 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
     let w = staff.on_mound();
     let f = staff.arm.fatigue();
     if w.starter {
-        w.pitches >= STARTER_PITCHES
-            || f >= PULL_FATIGUE
-            || w.runs >= STARTER_RUNS
-            || (w.batters >= STARTER_BATTERS && w.pitches >= TTO_PITCHES)
+        let habits = &g.habits[side];
+        let more = habits.starter_pitches;
+        w.pitches >= STARTER_PITCHES.saturating_add_signed(more)
+            || f >= PULL_FATIGUE * (1.0 + f64::from(more) / f64::from(STARTER_PITCHES))
+            || w.runs >= habits.starter_runs
+            || (w.batters >= STARTER_BATTERS
+                && w.pitches >= TTO_PITCHES.saturating_add_signed(more))
     } else {
         // In extras, one-inning turns would burn through the reserve rotation.
         let long = matches!(staff.members[staff.arm.member].job, Job::Pen(PenRole::Long | PenRole::Spare));
@@ -615,6 +687,7 @@ fn defense_with_reliever(
     }
     // 4. Late defense in the outfield.
     let ld = lead(g, side);
+    let bench_edge = g.habits[side].bench;
     if !g.person[side]
         && g.st.inning >= 8
         && (1..=3).contains(&ld)
@@ -635,7 +708,8 @@ fn defense_with_reliever(
                         .total_cmp(&range(&spec(g, side, b).fielder))
                         .then(b.cmp(&a))
                 });
-            if let Some(b) = best.filter(|&b| range(&spec(g, side, b).fielder) >= here + DEF_EDGE) {
+            let enough = here + DEF_EDGE * bench_edge;
+            if let Some(b) = best.filter(|&b| range(&spec(g, side, b).fielder) >= enough) {
                 batch.push(Sub::Defensive {
                     player: b,
                     position: pos,
@@ -653,6 +727,7 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
     let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
     let inning = g.st.inning;
     let ld = lead(g, side);
+    let bench_edge = g.habits[side].bench;
     let mut bench = bench(g, side);
     let mut batch = Vec::new();
     let bat = |id: PlayerId| spec(g, side, id).batter.bat_speed;
@@ -691,7 +766,8 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
                             > 1
                 })
                 .collect();
-            if let Some(b) = best_bat(&pool).filter(|&b| bat(b) >= bat(up) + PH_EDGE_MPS) {
+            let enough = bat(up) + PH_EDGE_MPS * bench_edge;
+            if let Some(b) = best_bat(&pool).filter(|&b| bat(b) >= enough) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);
             }
@@ -715,7 +791,8 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
                 .iter()
                 .copied()
                 .max_by(|&a, &b| speed(a).total_cmp(&speed(b)).then(b.cmp(&a)));
-            if let Some(b) = best.filter(|&b| speed(b) >= speed(runner) + PR_EDGE_MPS) {
+            let enough = speed(runner) + PR_EDGE_MPS * bench_edge;
+            if let Some(b) = best.filter(|&b| speed(b) >= enough) {
                 batch.push(Sub::PinchRunner { base, player: b });
                 bench.retain(|&x| x != b);
                 break;

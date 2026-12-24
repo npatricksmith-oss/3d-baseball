@@ -1,4 +1,5 @@
 use super::*;
+use bb_game::orders::PlayerView;
 use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
@@ -31,6 +32,7 @@ fn ordinary_receive(step: &PitchStep, call: PitchCall) -> Option<f32> {
 pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut plays = vec![];
     while game.st.inning <= n && !game.finished() {
+        let walked = game.managers_call();
         let side = game.st.half.batting();
         let inning = game.st.inning;
         let selected = game.st.inning == n && (half == "both" || half == ["top", "bottom"][side]);
@@ -40,7 +42,9 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
             break;
         };
         let Some(before) = before else { continue };
-        plays.push(record(game, action, inning, side, before)?);
+        let mut play = record(game, action, inning, side, before)?;
+        tell_walk(walked, &mut play);
+        plays.push(play);
     }
     if plays.is_empty() {
         return Err("that inning or half was not played".into());
@@ -54,10 +58,23 @@ pub fn next(game: &mut Game) -> Result<Option<Value>, Box<dyn Error>> {
     if game.finished() {
         return Ok(None);
     }
+    let walked = game.managers_call();
     let (inning, side, before) = (game.st.inning, game.st.half.batting(), snapshot(&game.st));
     match game.step_action() {
-        Some(action) => record(game, action, inning, side, before).map(Some),
+        Some(action) => {
+            let mut play = record(game, action, inning, side, before)?;
+            tell_walk(walked, &mut play);
+            Ok(Some(play))
+        }
         None => Ok(None),
+    }
+}
+
+/// Name the batter whom a computer manager walked on purpose just before this action. No pitch
+/// shows it.
+fn tell_walk(walked: Option<PlayerView>, play: &mut Value) {
+    if let Some(batter) = walked {
+        play["pitch"]["walked"] = json!(batter.name);
     }
 }
 

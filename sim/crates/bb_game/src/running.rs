@@ -176,7 +176,7 @@ impl Game {
                 arm_mph: bb_math::units::mps_to_mph(catcher.arm) + live::steal_arm_misread(st, self.seed, id),
             };
             let expected = sp.window_s(read, base, jump) - sp.run_s(lead, speed, tau);
-            let adv = sp.caution(self.advance, aggression);
+            let adv = sp.caution(self.bold_or_careful(), aggression);
             let full = st.balls == 3 && st.strikes == 2;
             let cost = sp.count_cost_s(bb_observe::Count { balls: st.balls, strikes: st.strikes }, mask == 1);
             let hold = run::run_expectancy(mask, st.outs);

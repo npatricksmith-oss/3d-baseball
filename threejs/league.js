@@ -933,7 +933,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract'].includes(action) ? 'Saving your club…'
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract', 'manager'].includes(action) ? 'Saving your club…'
       : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
@@ -971,7 +971,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
-      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose', 'manager'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
