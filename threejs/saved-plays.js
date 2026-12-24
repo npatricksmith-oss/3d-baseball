@@ -1,16 +1,21 @@
 // The Saved plays window (#208): pick one saved play and watch it alone, with its own park, teams,
 // board, note and motion. The launcher lists the plays (bin/threejs_saved_plays.py). Files can be
 // chosen from the disk in any build of the viewer. The replay itself stays in main.js.
-import { parseReplayText } from './validate.js'
+import { CHECKSUM_KEYS, parseReplayText } from './validate.js'
 import { parseToml, savedPlayRecording } from './saved-play.js'
 
 const result = (data, warnings = []) => ({ ok: true, data, errors: [], warnings })
 const failed = (...errors) => ({ ok: false, data: null, errors, warnings: [] })
 
-// Only the club codes: a practice game adds other words after them.
-function withCodes(recording) {
+// The recording as a saved play. Its file was checked before this, and a checksum of the file does not
+// fit the recording with these words added.
+function savedAs(recording, saved) {
+  const copy = { ...recording, saved }
+  for (const key of CHECKSUM_KEYS) delete copy[key]
+  // Only the club codes: a practice game adds other words after them.
   const teams = recording.matchup?.split(' @ ')
-  return teams?.length === 2 ? { ...recording, codes: [teams[0], teams[1].split(' ')[0]] } : recording
+  if (teams?.length === 2) copy.codes = [teams[0], teams[1].split(' ')[0]]
+  return copy
 }
 
 // The launcher keeps a flagged play as a recording of that play and the next one, which is there only
@@ -20,7 +25,7 @@ function asSavedPlay(recording) {
   if (saved || plays.length > 2) return recording
   const game = matchup ? [day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
   const about = [game, `Play ${plays[0].index}`].filter(Boolean).join(' · ')
-  return withCodes({ ...recording, saved: { about, note: '', when: '', commit: recording.game_commit ?? '' } })
+  return savedAs(recording, { about, note: '', when: '', commit: recording.game_commit ?? '' })
 }
 
 // The recording in the files that the person chose: one .json recording, or the .toml and
@@ -86,10 +91,7 @@ export function openedPlay(play, answer, options) {
     return { recording: savedPlayRecording(answer.toml, bytesOf(answer.timeline), options), at: 0, moment: null }
   const { recording, at, moment } = answer
   return {
-    recording: {
-      ...withCodes(recording),
-      saved: { about: play.about, note: play.note, when: play.when, commit: answer.commit },
-    },
+    recording: savedAs(recording, { about: play.about, note: play.note, when: play.when, commit: answer.commit }),
     at, moment,
   }
 }
