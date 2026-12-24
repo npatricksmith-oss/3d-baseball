@@ -9,6 +9,7 @@ import {
   championRows,
   clubDivision,
   clubGame,
+  developmentRows,
   discoverLeagues,
   divisions,
   filterNews,
@@ -364,6 +365,19 @@ test('standingsRows computes Win% and run differential cleanly', () => {
   assert.equal(rows[1].sortValues[3], null)
   assert.equal(rows[2].values[6], '-15')
   assert.equal(rows[2].exportValues[6], -15)
+})
+
+test('the winter report names skills plainly and shows the biggest changes first', () => {
+  const changes = ['BatSpeed', 'BaserunningIQ', 'Command', 'Speed', 'Vision', 'Hands'].map((skill, i) => ({ skill, points: i === 3 ? -2 : 6 - i }))
+  const [row, idle] = developmentRows([
+    { id: 7, name: 'Ann Ode', position: 'SS', age: 22, playing: 0.625, changes },
+    { id: 8, name: 'Bo Li', position: 'RP', age: 27, playing: 0, changes: [] },
+  ])
+  assert.deepEqual(row.values, ['Ann Ode', 'SS', 22, '63%', 'Bat speed +6, Baserunning IQ +5, Command +4, Speed −2, Vision +2'])
+  assert.equal(row.sortValues[4], 16)
+  assert.ok(row.exportValues[4].endsWith('Hands +1'))
+  assert.deepEqual(idle.values.slice(3), ['0%', 'No change'])
+  assert.deepEqual(developmentRows(undefined), [])
 })
 
 test('playerCardData merges public batting, awards, records, leaders, Hall of Fame, and trades', () => {

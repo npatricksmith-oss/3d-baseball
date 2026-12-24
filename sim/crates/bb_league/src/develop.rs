@@ -3,7 +3,7 @@
 //! decides how much of each year's climb he gets while he is young.
 
 use crate::attr::{ATTR_COUNT, AgeFamily, Attr, Attrs, grade_of, value_of};
-use crate::player::Blueprint;
+use crate::player::{Blueprint, TeamId};
 use crate::role::Role;
 
 /// The age a player's climb starts from (§4.2: the gap is measured at 18).
@@ -93,9 +93,37 @@ impl DevConfig {
     }
 }
 
+/// What one winter did to one player (§5.2), as it is kept and shown: "Command +4".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Growth {
+    /// The club he played the season for (none: a free agent).
+    pub team: Option<TeamId>,
+    /// His playing-time share of the season, in thousandths.
+    pub share: u16,
+    /// Each attribute that changed, in hundredths of a grade point.
+    pub changes: Vec<(Attr, i16)>,
+}
+
+impl Growth {
+    /// From the changes [`develop`] gives.
+    pub fn new(team: Option<TeamId>, share: f64, changes: &[(Attr, f64)]) -> Self {
+        let changes = changes
+            .iter()
+            .map(|(a, d)| (*a, (d * 100.0).round() as i16))
+            .filter(|(_, d)| *d != 0)
+            .collect();
+        Self {
+            team,
+            share: (share.clamp(0.0, 1.0) * 1000.0).round() as u16,
+            changes,
+        }
+    }
+}
+
 /// One year of development (§5.2): `age` is his age in the season just played, `share` his
 /// playing time in it (0 to 1). Changes `attrs` and returns the change of each aged attribute
-/// in grade points, for the report ("ArmSpeed +2, Command +4").
+/// in grade points, for the report ("ArmSpeed +2, Command +4"). A value held at a physical
+/// limit reports the change he really made.
 ///
 /// new (grade points) = old + up × m − down, with up = G × (r(x + 1) − r(x)) and
 /// down = d_f(x + 1 − b) × Lon. The shortfall of a benched young player is never made up.
@@ -113,9 +141,9 @@ pub fn develop(role: Role, bp: &Blueprint, attrs: &mut Attrs, age: i32, share: f
         if delta != 0.0 {
             // A grade point is the same physical step for every position (§4.3), `ArmStrength`
             // too: its position means differ, its scale does not.
-            let g = grade_of(attr, role, attrs.get(attr)) + delta;
-            attrs.set(attr, value_of(attr, role, g));
-            report.push((attr, delta));
+            let was = grade_of(attr, role, attrs.get(attr));
+            attrs.set(attr, value_of(attr, role, was + delta));
+            report.push((attr, grade_of(attr, role, attrs.get(attr)) - was));
         }
     }
     report

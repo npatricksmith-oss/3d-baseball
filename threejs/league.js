@@ -492,6 +492,26 @@ export function hallRows(hallOfFame, myClub = null) {
   }))
 }
 
+// "BatSpeed" as "Bat speed", and "BaserunningIQ" as "Baserunning IQ".
+export function skillName(name) {
+  const words = name.split(/(?<=[a-z])(?=[A-Z])/)
+  return [words[0], ...words.slice(1).map((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))].join(' ')
+}
+
+export function skillChanges(changes) {
+  return changes.map((c) => skillName(c.skill) + ' ' + (c.points > 0 ? '+' : '−') + Math.abs(c.points)).join(', ')
+}
+
+// Last winter's report for My club, as the simulator ordered it (most improved first).
+export function developmentRows(development) {
+  return (development ?? []).map((p) => ({
+    // The list is long for a young player: the five biggest here, all of them in the CSV file.
+    values: [p.name, p.position, p.age, Math.round(100 * p.playing) + '%', skillChanges(p.changes.slice(0, 5)) || 'No change'],
+    sortValues: [p.name, p.position, p.age, p.playing, p.changes.reduce((sum, c) => sum + c.points, 0)],
+    exportValues: [p.name, p.position, p.age, p.playing, skillChanges(p.changes)],
+  }))
+}
+
 export function battingLines(lineup) {
   const players = new Map([...lineup.vsRight, ...lineup.vsLeft].map((p) => [p.id, p]))
   return [...players.values()].map((p) => ({
@@ -628,6 +648,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const advancing = action === 'day' || action === 'watch'
     status.textContent = action === 'lineup' ? 'Saving your lineups…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
+      : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
       : 'Opening league… The first build can take a few minutes.'
     try {
       if (action === 'list') {
@@ -750,8 +771,22 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function gameDay() {
     const upcoming = clubGame(view.nextGames, view.myClub)
     const result = clubGame(view.games, view.myClub)
-    if (view.complete) content.append(node('h2', 'Season complete'))
-    else {
+    if (view.complete) {
+      const card = node('section')
+      card.className = 'game-day'
+      const next = view.season + 1
+      const start = button('Start season ' + next, () => {
+        if (!confirm('Run the off-season and start season ' + next + '? Your front office handles contracts, the draft and signings.')) return
+        load('season', { ...saved(), season: next })
+      })
+      start.className = 'primary'
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(start)
+      card.append(node('small', 'Season complete'), node('h2', 'On to season ' + next), actions,
+        node('div', 'Over the winter players age and develop, veterans retire, and clubs re-sign, draft and sign players.'))
+      content.append(card)
+    } else {
       const card = node('section')
       card.className = 'game-day'
       card.append(node('small', (upcoming?.playoff ? 'Playoffs' : 'Next up') + ' · Day ' + view.nextDay))
@@ -827,6 +862,22 @@ export function leagueMenu(pause, watch, backToExhibition) {
     })
     content.append(form)
     if (club) gameDay()
+    if (club) winter()
+  }
+
+  function winter() {
+    const rows = developmentRows(view.development)
+    if (!rows.length) return
+    content.append(node('h2', 'Player development · Winter before season ' + view.season),
+      caption('Changes are in scouting points (50 is an average big leaguer, 10 is a big step). Playing time is the share of a regular’s season. Through age 25, a player who sits grows less.'),
+      sortableTable({
+        key: 'club:development',
+        headers: ['Player', 'Pos', 'Age', 'Playing time', 'Biggest changes'],
+        rows,
+        leftCols: [0, 1, 4],
+        defaultDirs: ['asc', 'asc', 'asc', 'desc', 'desc'],
+        csvName: safeFilePart(view.name) + '-s' + view.season + '-development.csv',
+      }))
   }
 
   function emptyNote(text) {

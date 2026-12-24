@@ -32,10 +32,6 @@
 //!
 //! **Interim rules, until the steps that replace them are built.**
 //!
-//! - *Playing time* [C]: a hitter's share is real: his plate appearances at the two levels
-//!   (§5.2 item 2). The game has no substitutions or bullpen (PLAN M6), so a club's pitchers
-//!   outside its two rotations cannot pitch; until then a rostered pitcher's share is never
-//!   below [`OffConfig::pitcher_floor`] (1). A free agent did not play: his share is 0.
 //! - *All clubs are CPU clubs*: the owner's own turns in O3 and O5 come with the front-office
 //!   screens. The draft board is the same for every club ([`worth`]); the general managers'
 //!   modes and personalities ([`crate::gm`]) decide contracts and cuts.
@@ -45,7 +41,7 @@
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::{Person, role_quota, typical_farm_rank};
 use crate::codec::{Dec, DecodeError};
-use crate::develop::{DevConfig, develop, public_projection, scheduled};
+use crate::develop::{DevConfig, Growth, develop, public_projection, scheduled};
 use crate::farm::{Farm, farm_lineups_seen};
 use crate::generate::{GenConfig, generate};
 use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
@@ -56,7 +52,7 @@ use crate::names::NameSet;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
 use crate::schedule::{ScheduleError, full_season, small_season};
-use crate::season::{ClubRecord, League, Stats};
+use crate::season::{ClubRecord, GameRecord, League, Stats};
 use crate::stream::{Seeds, rng};
 use crate::value::ValueModel;
 use bb_math::Purpose;
@@ -64,10 +60,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OffConfig {
-    /// A rostered hitter's playing-time share is at least this (0: his real share).
-    pub hitter_floor: f64,
-    /// A rostered pitcher's share is at least this (interim; module header).
-    pub pitcher_floor: f64,
     /// From this age a player below a typical farm player of his role retires (§5.4).
     pub retire_age: i32,
     pub draft_rounds: u32,
@@ -85,7 +77,7 @@ pub struct OffConfig {
 
 impl Default for OffConfig {
     fn default() -> Self {
-        Self { hitter_floor: 0.0, pitcher_floor: 1.0, retire_age: 35, draft_rounds: 5, class_per_club: 9, club_size: 46, min_kind: 21, now_weight: 0.5, project_to_age: 27 }
+        Self { retire_age: 35, draft_rounds: 5, class_per_club: 9, club_size: 46, min_kind: 21, now_weight: 0.5, project_to_age: 27 }
     }
 }
 
@@ -135,6 +127,8 @@ pub struct OffseasonReport {
     pub fa_signed: Vec<(TeamId, PlayerId, u8)>,
     /// The dead money the cut-down made.
     pub dead_money: Money,
+    /// O1: how each player who is still in the league changed.
+    pub development: BTreeMap<PlayerId, Growth>,
 }
 
 /// The clubs' front offices in an offseason: the books, each club's general manager and
@@ -315,9 +309,17 @@ pub fn turn_over(
     let teams = clubs.len();
 
     // O1: development. Ages go up.
+    let club_of: BTreeMap<PlayerId, TeamId> = clubs
+        .iter()
+        .enumerate()
+        .flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)))
+        .collect();
     for p in people.values_mut() {
-        let age = p.player.age(season);
-        develop(p.player.role, &p.blueprint, &mut p.attrs, age, share(p.player.id), dev);
+        let (id, age) = (p.player.id, p.player.age(season));
+        let played = share(id);
+        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, dev);
+        let growth = Growth::new(club_of.get(&id).copied(), played, &changes);
+        rep.development.insert(id, growth);
     }
 
     // O2: retirement.
@@ -700,25 +702,41 @@ impl League {
 
     /// Each player's playing-time share of the season played so far (§5.2 item 2): the two
     /// levels added, each against that level's club games. A hitter's plate appearances over 2
-    /// a club game, a starter's starts over one in 7 club games, a reliever's appearances over
-    /// one in 4; at most 1, and never below the interim floor of his kind.
-    pub fn shares(&self, cfg: &OffConfig) -> BTreeMap<PlayerId, f64> {
+    /// a club game; a pitcher's starts over one in 7 club games and his relief appearances over
+    /// one in 4 (whichever role he was made with: a starter without a place in the rotation
+    /// works in relief); at most 1. A free agent did not play: his share is 0.
+    pub fn shares(&self) -> BTreeMap<PlayerId, f64> {
+        // The regular season's games: `Stats` count no playoff game either.
+        let starts = |games: &[GameRecord]| {
+            let mut out: BTreeMap<PlayerId, u32> = BTreeMap::new();
+            for id in games.iter().filter(|g| !g.playoff).flat_map(|g| g.starters) {
+                *out.entry(id).or_default() += 1;
+            }
+            out
+        };
+        let (big_starts, farm_starts) = (starts(&self.games), starts(&self.farm.games));
         let mut out = BTreeMap::new();
         for (t, club) in self.clubs.iter().enumerate() {
             let games = |r: &ClubRecord| (r.w + r.l) as f64;
-            let levels = [(&self.stats, games(&self.records[t])), (&self.farm.stats, games(&self.farm.records[t]))];
+            let levels = [
+                (&self.stats, &big_starts, games(&self.records[t])),
+                (&self.farm.stats, &farm_starts, games(&self.farm.records[t])),
+            ];
             for id in club {
                 let role = self.people[id].player.role;
                 let real: f64 = levels
                     .iter()
-                    .filter(|(_, g)| *g > 0.0)
-                    .map(|(stats, g)| match role {
-                        Role::SP => stats.pit.get(id).map_or(0.0, |p| p.g as f64) / (g / 7.0),
-                        Role::RP => stats.pit.get(id).map_or(0.0, |p| p.g as f64) / (g / 4.0),
-                        _ => stats.bat.get(id).map_or(0.0, |b| b.pa as f64) / (2.0 * g),
+                    .filter(|(_, _, g)| *g > 0.0)
+                    .map(|(stats, starts, g)| {
+                        if !role.is_pitcher() {
+                            return stats.bat.get(id).map_or(0.0, |b| b.pa as f64) / (2.0 * g);
+                        }
+                        let started = starts.get(id).copied().unwrap_or(0);
+                        let pitched = stats.pit.get(id).map_or(0, |p| p.g);
+                        started as f64 / (g / 7.0) + pitched.saturating_sub(started) as f64 / (g / 4.0)
                     })
                     .sum();
-                out.insert(*id, real.clamp(0.0, 1.0).max(if role.is_pitcher() { cfg.pitcher_floor } else { cfg.hitter_floor }));
+                out.insert(*id, real.clamp(0.0, 1.0));
             }
         }
         for id in &self.free_agents {
@@ -794,7 +812,7 @@ impl League {
         // The winter's Value model reads the season's statistics (stats-engine-spec §8.2).
         let model = self.stat_model();
         let summary = self.summary();
-        let shares = self.shares(cfg);
+        let shares = self.shares();
         let order = self.draft_order();
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
@@ -822,7 +840,9 @@ impl League {
         }
         let exposure = std::mem::take(&mut self.exposure);
         let mut front = Front { offices: &self.offices, books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
-        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &|id| self.pool_since.contains_key(&id), &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
+        let mut rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &|id| self.pool_since.contains_key(&id), &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
+        rep.development.retain(|id, _| self.people.contains_key(id));
+        self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
         // The players who left: their names stay, and the Hall of Fame takes the best.
@@ -1085,10 +1105,11 @@ mod tests {
         assert!(l.farm.records.iter().all(|r| r.w + r.l == 6));
         assert!(l.farm.games.iter().all(|g| crate::farm::is_farm(g.game_id)));
         assert!(l.farm.stats.bat.keys().all(|id| !l.stats.bat.contains_key(id)), "a player batted at both levels with no move");
-        // Playing time: regulars get a full share and pitchers the interim floor.
+        // Playing time: regulars get a full share, and a pitcher the share of his own work.
         // A substitute can get nearly full playing time (11 PA in this six-game
         // season). Check the credit for his actual appearances at either level.
-        let shares = l.shares(&OffConfig::default());
+        let shares = l.shares();
+        let mut kinds = [0; 2];
         for (c, club) in l.clubs.iter().enumerate() {
             for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
                 assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
@@ -1103,8 +1124,22 @@ mod tests {
                 partial |= shares[id] < 0.9;
             }
             assert!(partial, "expected a bench hitter with limited playing time on club {c}");
-            assert!(club.iter().filter(|id| l.people[*id].player.role.is_pitcher()).all(|id| shares[id] == 1.0));
+            // In six games one start is a full share, one relief appearance two thirds of one.
+            let (mut full, mut some, mut none) = (0, 0, 0);
+            for id in club.iter().filter(|id| l.people[*id].player.role.is_pitcher()) {
+                let started = l.games.iter().chain(&l.farm.games).filter(|g| !g.playoff && g.starters.contains(id)).count();
+                let pitched = [&l.stats, &l.farm.stats].iter().filter_map(|s| s.pit.get(id)).map(|p| p.g as usize).sum::<usize>();
+                let want = (started as f64 / (6.0 / 7.0) + (pitched - started) as f64 / 1.5).min(1.0);
+                assert!((shares[id] - want).abs() < 1e-9, "pitcher {id}, {started} starts in {pitched} games: {} vs {want}", shares[id]);
+                full += (want == 1.0) as u32;
+                some += (want > 0.0 && want < 1.0) as u32;
+                none += (want == 0.0) as u32;
+            }
+            assert!(full >= 10, "club {c}: {full} pitchers with full work");
+            kinds[0] += some;
+            kinds[1] += none;
         }
+        assert!(kinds.iter().all(|n| *n > 0), "no pitcher with part of a share, or none with no work: {kinds:?}");
         // Money: a rookie who was on an active 26 on a game day has a running clock; one who
         // stayed on the farm has not.
         for (c, club) in l.clubs.iter().enumerate() {
@@ -1124,6 +1159,13 @@ mod tests {
         let before = l.next_player_id;
         let rep = l.offseason(&OffConfig::default()).unwrap();
         assert_eq!((l.season, l.day, l.games.len(), l.history.len()), (2, 0, 0, 1));
+        // The winter's report: every player who stayed, with the work it counted.
+        let drafted: BTreeSet<PlayerId> = rep.drafted.iter().chain(&rep.undrafted).map(|x| x.1).collect();
+        assert_eq!(l.development, rep.development);
+        assert!(l.people.keys().all(|id| l.development.contains_key(id) != drafted.contains(id)));
+        for (id, g) in &l.development {
+            assert_eq!(g.share, (shares[id] * 1000.0).round() as u16);
+        }
         // B8: the awards of season 1 in each league, and a career line for each player who
         // played. A Gold Glove winner was a regular at his position.
         use crate::honors::AwardKind;

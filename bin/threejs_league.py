@@ -218,7 +218,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "club", "lineup", "watch", "replay", "practice"):
+            "list", "create", "open", "day", "season", "club", "lineup", "watch", "replay", "practice"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -284,6 +284,11 @@ def request(saves, root, env, data, jobs):
                 if type(day) is not int or not 0 < day < 2**16:
                     raise LeagueError("Choose the next day on the schedule.")
                 args.append(str(day))
+            elif action == "season":
+                season = data.get("season")
+                if type(season) is not int or not 0 < season < 2**16:
+                    raise LeagueError("Choose the next season.")
+                args.append(str(season))
             else:
                 game = data.get("game")
                 if type(game) is not int or not 0 < game < 2**32:

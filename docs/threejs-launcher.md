@@ -83,7 +83,12 @@ server. You can also dismiss the message and finish the exhibition first.
 
 - **Play day** saves the same slate without opening the viewer. When your
   club has no game, this is the way to advance. The next playoff round
-  includes its rest day. The Hub stops at the end of the season.
+  includes its rest day. When the champion is
+  decided, **Start season 2** (then 3, and so on) runs the off-season: players
+  age and develop, veterans retire, and clubs re-sign, draft and sign players.
+  Your front office does this for My club too.
+- **My club** then lists how each of your players changed over the winter, with
+  how much he played. A player of 25 or younger grows less when he sits.
 - **Schedule** shows the last day and next day. **Lineups** compares the
   orders against left- and right-handed starters. **Stats** shows regular
   season batting totals for players in those orders. Playoff games count
@@ -109,8 +114,8 @@ server. You can also dismiss the message and finish the exhibition first.
 
 League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
 `~/.local/state/3d-baseball/threejs-leagues/`. Archived pages and standalone
-Vite builds have no league access. League copying, setting the rotation, advancing
-by week and starting another season are still open work.
+Vite builds have no league access. League copying, setting the rotation and
+advancing by week are still open work.
 
 ### Edit your lineups
 
