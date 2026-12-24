@@ -572,8 +572,10 @@ route, including its look ahead through the turn. The replay data stays unchange
 The recording stops a man dead when he reaches a base he is not going past.
 In the viewer's copy, a hitter who gets to first with his fly still in the air
 slows down over his last few steps and gets there a little later
-(`base-stop.js`). He keeps to his path and to the time he next moves. A runner
-who has to beat the ball to the base is left alone.
+(`base-stop.js`). He keeps to his path and to the time he next moves. If the
+recording of him ends there, he finishes his stop on the bag. If a foul ends the
+play as he gets there, he runs over the bag, slows down and walks back. A
+runner who has to beat the ball to the base is left alone.
 
 A runner who dives back to his base on a ball in play is recorded in
 `divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
