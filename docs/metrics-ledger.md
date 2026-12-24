@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-24, [the runner sees the ball beside the fielder, and the runner ahead stopping](calibration/2026-12-24-ball-beside-fielder.md) (#128, PR #766).** Runs per team-game 3.92 → 3.96 [3.94 → 3.93], K 19.6% [19.2%], BB 12.0% [11.9%], HR/PA 2.36% [2.37%], reached on BIP 28.1% [27.6%], GB hit .263 [.252] (MLB .242). First to third on a single 30.8% → 28.2% over both sets (MLB 31.7%), put out on it 4.6% → 3.3% (MLB 1.1%). Both versions have PR #761. No rules warnings. See §3.
+**2026-12-24, [the runner sees the ball beside the fielder, and the runner ahead stopping](calibration/2026-12-24-ball-beside-fielder.md) (#128, PR #766).** Runs per team-game 3.88 → 3.92 [3.97 → 3.92], K 19.7% [19.3%], BB 12.0% [11.9%], HR/PA 2.34% [2.40%], reached on BIP 28.6% [28.0%], GB hit .263 [.251] (MLB .242). First to third on a single 30.8% → 28.2% over both sets (MLB 31.7%), put out on it 4.6% → 3.3% (MLB 1.1%). Both versions have PR #761. No rules warnings. See §3.
 
 **2026-12-24, [fielders throw as hard as tracked major leaguers do](calibration/2026-12-24-throw-speeds.md) (#125, #126, PR #761).** Runs per team-game 3.70 → 3.88 [3.81 → 3.97], K 19.8% [19.2%], BB 11.8% [11.8%], HR/PA 2.35% [2.47%], reached on BIP 28.6% [28.4%], GB hit .262 [.256] (MLB .242). Double plays 10.0% → 10.8% of opportunities (MLB 9.8%). No rules warnings. See §3.
 
@@ -344,25 +344,26 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-24 (the runner sees the ball beside the fielder, and the runner ahead stopping, #128, PR #766)
 
-A runner places a loose ball by the fielder beside it, acts on a throw 0.25 s after it is let go, and sees the runner ahead pull up past a base ([note](calibration/2026-12-24-ball-beside-fielder.md)). Before: PR #761's version (`53f5afa` merged with main). 300 games per set. No rules warnings.
+A runner places a loose ball by the fielder beside it, acts on a throw 0.25 s after it is let go, and sees the runner ahead pull up past a base ([note](calibration/2026-12-24-ball-beside-fielder.md)). Before: PR #761 (`602b5938`). 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.92 → 3.96 | 3.94 → 3.93 |
-| K% | 19.8 → 19.6 | 19.2 → 19.2 |
-| BB% | 11.8 → 12.0 | 11.9 → 11.9 |
-| HR/PA % | 2.37 → 2.36 | 2.44 → 2.37 |
-| Reached on BIP % | 28.2 → 28.1 | 27.9 → 27.6 |
-| GB hit rate | .263 → .263 | .256 → .252 |
-| LD hit rate | .622 → .620 | .626 → .624 |
-| FB hit rate | .073 → .076 | .072 → .072 |
-| PU hit rate | .000 → .001 | .003 → .002 |
-| GB with 2+ outs | .054 → .056 | .061 → .063 |
-| PA/team-game | 38.2 → 38.4 | 38.2 → 38.3 |
-| Pitches/game | 282 → 284 | 281 → 282 |
-| SB / CS | 342 / 94 → 353 / 98 | 363 / 78 → 354 / 80 |
+| Runs/team-game | 3.88 → 3.92 | 3.97 → 3.92 |
+| K% | 19.8 → 19.7 | 19.2 → 19.3 |
+| BB% | 11.8 → 12.0 | 11.8 → 11.9 |
+| HR/PA % | 2.35 → 2.34 | 2.47 → 2.40 |
+| Reached on BIP % | 28.6 → 28.6 | 28.4 → 28.0 |
+| GB hit rate | .262 → .263 | .256 → .251 |
+| GB fielder's choice | .031 → .032 | .036 → .034 |
+| LD hit rate | .625 → .625 | .627 → .624 |
+| FB hit rate | .075 → .077 | .072 → .072 |
+| PU hit rate | .000 → .001 | .004 → .003 |
+| GB with 2+ outs | .056 → .057 | .060 → .063 |
+| PA/team-game | 38.1 → 38.2 | 38.2 → 38.2 |
+| Pitches/game | 282 → 283 | 280 → 281 |
+| SB / CS | 351 / 100 → 362 / 105 | 367 / 74 → 355 / 74 |
 
-First to third on a single 31.3% → 27.3% [30.3% → 29.1%], put out on it 41 → 34 [51 → 32]. Runners from first who turned back at speed more than 3 m past second 25 → 2 over both sets. First to third falls because runners no longer go on a ball they wrongly read as past the outfielder. **Open:** the outs on it are still three times MLB's rate.
+Runners, on the version of PR #761 before its lead-runner rule (`53f5afa2`), before and after: first to third on a single 31.3% → 27.3% [30.3% → 29.1%], put out on it 41 → 34 [51 → 32]; runners from first who turned back at speed more than 3 m past second 25 → 2 over both sets. First to third falls because runners no longer go on a ball they wrongly read as past the outfielder. **Open:** the outs on it are still three times MLB's rate.
 
 ### 2026-12-24 (fielders throw as hard as tracked major leaguers do, #125, #126, PR #761)
 

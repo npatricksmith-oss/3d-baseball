@@ -44,7 +44,7 @@ The catch read of a ball on its first flight is not changed.
 
 ## 5. Results
 
-600 games, the same seeds before and after (seeds 0–299 and 1000003000–1000003299; `extra_base_rates`, `turn_back_probe`). Before is this work's base: main with PR #761.
+600 games, the same seeds before and after (seeds 0–299 and 1000003000–1000003299; `extra_base_rates`, `turn_back_probe`). Before is this work's base: main with PR #761 as of `53f5afa2`, before its rule for going for the lead runner. The standard games on the final version are in the [ledger](../metrics-ledger.md).
 
 | Measure | Before | After | MLB 2024 |
 | --- | --- | --- | --- |
