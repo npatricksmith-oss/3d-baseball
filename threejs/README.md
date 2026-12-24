@@ -90,7 +90,7 @@ has loaded.
   camera at normal speed and stops at its end. **Go to the flagged moment** shows the moment and the camera of
   the flag. **Back to your game** returns to the moment, the camera and the speed that you left.
   - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
-    `.json` recording. It also works without the launcher.
+    `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
 - **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of

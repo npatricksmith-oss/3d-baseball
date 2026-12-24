@@ -7,6 +7,22 @@ import { parseToml, savedPlayRecording } from './saved-play.js'
 const result = (data, warnings = []) => ({ ok: true, data, errors: [], warnings })
 const failed = (...errors) => ({ ok: false, data: null, errors, warnings: [] })
 
+// Only the club codes: a practice game adds other words after them.
+function withCodes(recording) {
+  const teams = recording.matchup?.split(' @ ')
+  return teams?.length === 2 ? { ...recording, codes: [teams[0], teams[1].split(' ')[0]] } : recording
+}
+
+// The launcher keeps a flagged play as a recording of that play and the next one, which is there only
+// for the way the first one ends. A longer recording is a game, and all of its plays are to be watched.
+function asSavedPlay(recording) {
+  const { plays, saved, seed, matchup, day } = recording
+  if (saved || plays.length > 2) return recording
+  const game = matchup ? [day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
+  const about = [game, `Play ${plays[0].index}`].filter(Boolean).join(' · ')
+  return withCodes({ ...recording, saved: { about, note: '', when: '', commit: recording.game_commit ?? '' } })
+}
+
 // The recording in the files that the person chose: one .json recording, or the .toml and
 // .timeline files of one saved play.
 export async function readPlayFiles(files, options) {
@@ -14,7 +30,8 @@ export async function readPlayFiles(files, options) {
   const [notes, timelines] = [named('.toml'), named('.timeline')]
   if (!notes.length && !timelines.length) {
     if (files.length !== 1) return failed('Choose one recording at a time.')
-    return parseReplayText(await files[0].text())
+    const answer = await parseReplayText(await files[0].text())
+    return answer.ok ? { ...answer, data: asSavedPlay(answer.data) } : answer
   }
   if (notes.length > 1 || timelines.length > 1) return failed('Choose one play at a time.')
   if (!notes.length) return failed('Choose the .toml file with the same name too. It has the players and the board.')
@@ -68,12 +85,9 @@ export function openedPlay(play, answer, options) {
   if (play.kind === 'pair')
     return { recording: savedPlayRecording(answer.toml, bytesOf(answer.timeline), options), at: 0, moment: null }
   const { recording, at, moment } = answer
-  const teams = recording.matchup?.split(' @ ')
   return {
     recording: {
-      ...recording,
-      // Only the club codes: a practice game adds other words after them.
-      ...(teams?.length === 2 ? { codes: [teams[0], teams[1].split(' ')[0]] } : {}),
+      ...withCodes(recording),
       saved: { about: play.about, note: play.note, when: play.when, commit: answer.commit },
     },
     at, moment,
