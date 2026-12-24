@@ -280,6 +280,10 @@ fn pitch_replay(
         // Where it would come down at field level with nothing in its way (physics-spec §12).
         p["pitch"]["projectedDistanceM"] = json!(rec.projected_distance_m);
     }
+    let back = dives_back(step);
+    if !back.is_empty() {
+        p["divesBack"] = json!(back);
+    }
     let missed = missed_dives(step);
     if !missed.is_empty() {
         p["missedDives"] = json!(missed);

@@ -1,4 +1,5 @@
 import { Vector3 as V } from 'three'
+import { divesBack } from './field-slide.js'
 import { angle, clamp, forward, turn } from './motion.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
@@ -180,7 +181,10 @@ export function easeDown(play, park, nextPlay) {
   const d = (park?.base ?? 27.432) / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
   const scored = new Set(scorers(play).map((a) => a.id))
-  const held = new Set([play.dive?.runner, play.pivotSlide?.runner])
+  const held = new Set([play.pivotSlide?.runner])
+  // One who is still down from a dive back stays on the bag.
+  for (const { runner, up } of divesBack(play))
+    if (up > play.actors.find((a) => a.id === runner)?.track.at(-1)[0] - 0.02) held.add(runner)
   let slides = play.slides
   const tracks = new Map(play.actors.map((a) => [a.id, a.track]))
   let end = foul ? until : duration

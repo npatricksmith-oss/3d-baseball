@@ -1,5 +1,6 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
+import { stopOnBases } from './base-stop.js'
 import { finishRunners } from './runner-finish.js'
 import { easeDown } from './ease-down.js'
 import { returnThrow } from './return-throw.js'
@@ -445,7 +446,7 @@ async function start(initial = null) {
     card.hide()
     cardDone = -1
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
-    const recorded = finishRunners(data.plays[list.value], data.park.base)
+    const recorded = finishRunners(stopOnBases(data.plays[list.value], data.park.base), data.park.base)
     play = returnThrow(finishScorers(easeDown(recorded, data.park, nextPlay), data.park, nextPlay), nextPlay)
     sideChange = nextPlay && isSideChange(play, nextPlay) ? sideChangePlan(play, nextPlay, data.park) : null
     readBanner()

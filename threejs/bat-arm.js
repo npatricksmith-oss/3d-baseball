@@ -91,6 +91,9 @@ function chain(arm, side, stature, x) {
   return { cap, elbow, wrist, palm, fore, upper, thumb, normal, z }
 }
 
+// The same chain for a hand still on the bat, or one that has carried it.
+export const gripChain = (arm, side, stature) => arm.carry ?? chain(arm, side, stature, arm.cue)
+
 // A change in angle moves a point along axis × radius. These six
 // derivatives per point let us correct an entire swing at load time
 // without finite differencing the model in the playback loop.
@@ -340,7 +343,7 @@ const rotation = (axis, pole) => new Quaternion().setFromRotationMatrix(basis(ax
 // would pull the arm through the body on the first stride.
 export function swingArm(p, arm, cap, side, stature) {
   const start = arm.finishGrip ?? arm
-  const a = chain(start, side, stature, start.cue)
+  const a = gripChain(start, side, stature)
   if (arm.grip) {
     cap.copy(a.cap)
     arm.elbow = a.elbow
@@ -368,9 +371,25 @@ export function swingArm(p, arm, cap, side, stature) {
       .setZ(-1),
     forwardHand.addScaledVector(out, 0.156).setZ(-0.08),
   )
+  const end = rotation(upper, fore)
+  if (start.carry) {
+    // The bat was already down at his side. The arm goes straight from
+    // there into its swing, and the hand turns thumb up on the way.
+    const frame = new Matrix4().makeRotationFromQuaternion(shoulder.slerp(end, u))
+      .multiply(new Matrix4().makeRotationZ(lerp(a.upper.angleTo(a.fore), upper.angleTo(fore), u)))
+    const before = new Matrix4().makeRotationFromQuaternion(rotation(a.upper, a.fore))
+      .multiply(new Matrix4().makeRotationZ(a.upper.angleTo(a.fore)))
+    const wrist = new Quaternion().setFromRotationMatrix(before.invert().multiply(a.palm))
+      .slerp(new Quaternion(), u)
+    arm.elbow = cap.clone().add(new V(lerp(a.elbow.distanceTo(a.cap), upper.length(), u), 0, 0)
+      .applyQuaternion(shoulder))
+    arm.wrist = arm.elbow.clone().add(new V(lerp(a.wrist.distanceTo(a.elbow), fore.length(), u), 0, 0)
+      .applyMatrix4(frame))
+    arm.palm = frame.multiply(new Matrix4().makeRotationFromQuaternion(wrist))
+    return
+  }
   // The release spring drives both arcs of a spherical quadratic
   // Bézier. Use the same parameter for the cuff and the shoulder.
-  const end = rotation(upper, fore)
   const turning = shoulder.slerp(pivot, u).slerp(pivot.slerp(end, u), u)
   const [, roll, flex, dev, bend] = start.cue
   // Fold the free hand back toward the ribs before the first arm pump.

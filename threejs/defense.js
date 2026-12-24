@@ -28,7 +28,7 @@ const WATCH_TURN = 0.8
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { stealCover, straddle } from './steal-cover.js'
-import { divingStop, diveStep, diveBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery, holdSet, setBody } from './delivery.js'
 import { setupStart } from './swing.js'
@@ -515,6 +515,22 @@ function braceShift(play, actor, t, contact, event, base, stepsAt) {
   return shift
 }
 
+// His pose as he takes off for a dive back, carried along with him.
+function leaveFeet(pose, play, actor, dive, t, contact, base) {
+  const off = poseFor(play, actor, dive.leave, contact, null, base)
+  const gone = poseAt(actor.track, t).position.sub(poseAt(actor.track, dive.leave).position)
+  for (const key of ['pelvis', 'neck']) pose[key].copy(off[key]).add(gone)
+  for (const key of ['hips', 'chest', 'head', 'look', 'hipPitch', 'stride']) if (off[key] != null) pose[key] = off[key]
+  for (const [i, arm] of off.arms.entries()) {
+    for (const key of ['shoulder', 'elbow', 'hand']) arm[key].add(gone)
+    Object.assign(pose.arms[i], arm)
+  }
+  for (const [i, leg] of off.legs.entries()) {
+    for (const key of ['hip', 'knee', 'ankle', 'print']) leg[key]?.add(gone)
+    pose.legs[i] = leg
+  }
+}
+
 // His body on one defensive play, or on none.
 function playPose(play, actor, t, contact, event, base) {
   const stepsAt = (time) => pickupSteps(
@@ -539,7 +555,15 @@ function playPose(play, actor, t, contact, event, base) {
   // A steal has no recorded slide style. Its slide is read from the track.
   const steal = stealSlide(play, actor)
   if (steal) feetFirst(pose, actor, steal, t, profile(actor))
-  if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
+  for (const dive of divesBack(play)) {
+    if (dive.runner !== actor.id) continue
+    // The recording stops his body as his hand gets to the bag. He leaves his
+    // feet from a full stride, not from the braking step before a stop.
+    if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, play, actor, dive, t, contact, base)
+    const tag = play.catches.flatMap((c) => c.tags ?? [])
+      .find((e) => e.runner === actor.id && e.at >= dive.leave && e.at <= dive.up)
+    diveBack(pose, dive, tag?.at, t, profile(actor))
+  }
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
