@@ -234,11 +234,11 @@ export function fitToBase(leg, base) {
     if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
     const rise = cleatRise(leg, bagOffset(ankle, base))
     // A replay can stop just short of landing. Settle the last millimetre
-    // onto the bag only if the studs will still clear the dirt. Fade it in,
-    // so a shoe swinging down past the edge is not pulled at it.
+    // onto the bag only if the studs will still clear the dirt. A shoe
+    // still swinging past the edge is not landing and is not pulled at it.
     if (rise < 0 && rise >= -0.001) {
       const ground = soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(leg.bank))
-      if (ankle.z + rise >= ground) liftLeg(leg, rise * (1 - ease(-rise, 0.0004, 0.001)))
+      if (ankle.z + rise >= ground) liftLeg(leg, rise * (1 - ease(leg.clear ?? 0, 0.03, 0.07)))
     }
     if (rise > 1e-7) {
       // Bending the knee can roll the shoe. Correct the remaining gap
