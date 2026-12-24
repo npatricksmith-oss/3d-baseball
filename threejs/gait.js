@@ -1172,11 +1172,13 @@ export function gait(
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
-    // Bring it in over the first part of the swing: faster, and the shoe
-    // pops off the ground and then hangs.
+    // At a trot bring it in over the first part of the swing: faster, and
+    // the shoe pops off the ground and then hangs. A sprinter needs it at
+    // once, before his heel comes up at its fastest.
+    const early = actor.fielding ? 0.34 : lerp(0.34, 0.162, ease(speed, 5, 6.2))
     ankle.z +=
       (actor.fielding ? 0.052 : 0.05 + 0.002 * ease(lift, 0.18, 0.3)) *
-      ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, 0.34)
+      ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, early)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
@@ -1298,7 +1300,7 @@ export function gait(
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
         // He leaves the bag more gently than he comes down beside it, or
         // the shoe jumps as it catches up with its path off the top.
-        const clearance = rise * ease(end, 0, u < 0.5 ? 0.16 : 0.105) * (1 - ease(end, 0.23, 0.5))
+        const clearance = rise * ease(end, 0, u < 0.5 ? 0.13 : 0.105) * (1 - ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
         overEdge = 0.1 * clearance
