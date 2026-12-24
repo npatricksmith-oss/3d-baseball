@@ -11815,7 +11815,7 @@ impl<'a> Sim<'a> {
                         r.retouch = true;
                         r.waiting = false;
                         r.goal = start;
-                        self.r[k].retouch_watch = true;
+                        self.retouch_start(k);
                     } else if at_start && self.r[k].v == 0.0 {
                         // He returned while the call was pending. The existing touch
                         // is legal and his next leg is now a decision from rest.
@@ -11903,7 +11903,7 @@ impl<'a> Sim<'a> {
                     r.tag_up = false;
                     r.retouch = true;
                     r.goal = r.start;
-                    self.r[k].retouch_watch = true;
+                    self.retouch_start(k);
                 } else if self.r[k].catch_seen {
                     // (A runner who still owes the retouch was sent back above.)
                     self.r[k].tag_up = false;
@@ -12573,27 +12573,44 @@ impl<'a> Sim<'a> {
         matches!(self.ball, Ball::Held { by } if self.f[by].jog_in)
     }
 
-    /// Runner `k`, coming back to retouch after a catch, runs hard for his base and watches the
-    /// ball. Whether he dives he settles at the last moment he could still brake onto the bag
-    /// (agent-models §6.4, "Diving back", "When"). Until then nothing commits him.
+    /// Runner `k` has just seen the catch and goes back to retouch his base (agent-models §6.4,
+    /// "Diving back", "When"). Not sure of getting there standing (his ordinary doubt about a
+    /// race), he goes for the dive at once. Either way he watches the ball on his way.
+    fn retouch_start(&mut self, k: usize) {
+        let adv = &self.inp.advance;
+        let doubt = adv.caution_z * adv.sigma_race_s;
+        self.r[k].retouch_watch = true;
+        self.retouch_choose(k, doubt);
+    }
+
+    /// Going back to retouch, he settles whether he dives at the last moment he could still
+    /// brake onto the bag, from what the ball is doing then. Until then nothing commits him.
     fn retouch_look(&mut self, k: usize) {
+        let r = &self.r[k];
+        let rem = r.s - r.start as f64 * BASE_L;
+        let (rem_next, v_next) =
+            return_run_step(rem, -(r.direction * r.v), r.vmax, r.tau, self.stop_rate(k));
+        if r.retouch
+            && rem > 0.0
+            && can_brake_to_base(rem_next, v_next, runner_brake(self.inp.field))
+        {
+            return;
+        }
+        self.r[k].retouch_watch = false;
+        self.retouch_choose(k, DIVE_CLOSE_S);
+    }
+
+    /// Going back to retouch, he means to dive if the ball could beat him standing by his read,
+    /// with `doubt` to spare, s.
+    fn retouch_choose(&mut self, k: usize, doubt: f64) {
         let r = &self.r[k];
         let b = r.start;
         let rem = r.s - b as f64 * BASE_L;
         if !r.retouch || b == 0 || rem <= 0.0 || rem >= BASE_L {
-            self.r[k].retouch_watch = false;
             return;
         }
-        let (rem_next, v_next) =
-            return_run_step(rem, -(r.direction * r.v), r.vmax, r.tau, self.stop_rate(k));
-        if can_brake_to_base(rem_next, v_next, runner_brake(self.inp.field)) {
-            return;
-        }
-        self.r[k].retouch_watch = false;
-        let dives = !self.holder_jogging_in() && self.retouch_dive_pays(k, b);
-        if dives {
-            self.r[k].dive_to = Some(b);
-        }
+        let dives = !self.holder_jogging_in() && self.retouch_dive_pays(k, b, doubt);
+        self.r[k].dive_to = dives.then_some(b);
     }
 
     /// Whether the ball, as runner `k` sees it now, could beat him to base `b` if he brakes onto
@@ -12601,7 +12618,7 @@ impl<'a> Sim<'a> {
     /// his quickest arrival is his only chance (Coordinator, 2026-11-23). While a fielder still
     /// holds the ball he is safe standing up if even a throw let go this instant is too late.
     /// The appeal is a touch of the base, so there is no tag time.
-    fn retouch_dive_pays(&mut self, k: usize, b: u8) -> bool {
+    fn retouch_dive_pays(&mut self, k: usize, b: u8, doubt: f64) -> bool {
         let mine = self.t + self.time_back(k, b);
         let bag = base_pos(b);
         let throw_from = |at: Vec3| {
@@ -12631,7 +12648,7 @@ impl<'a> Sim<'a> {
             let ball = self.ball_time_to(k, b, 2 * self.r[k].decisions + 1, mine);
             (ball, false)
         };
-        let dives = !too_late && ball - mine < DIVE_CLOSE_S;
+        let dives = !too_late && ball - mine < doubt;
         if runner_trace::enabled() {
             let r = &self.r[k];
             runner_trace::push_retouch(runner_trace::RetouchLook {
@@ -30378,7 +30395,8 @@ mod tests {
         sim.out.secured.push((2.0, sim.f[5].id));
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction) = (2.0 * BASE_L + 4.0, 0.0, 1.0);
-        (r.goal, r.hold_s, r.retouch, r.retouch_watch) = (2, None, true, true);
+        (r.goal, r.hold_s, r.retouch) = (2, None, true);
+        sim.retouch_start(1);
         let mine = run_time_to_stop(4.0, 0.0, sim.r[1].vmax, sim.r[1].tau, BRAKE);
         assert!(mine > 1.4, "his way back from rest: {mine:.2} s");
         // He runs hard, and settles it at the last moment he could still brake.

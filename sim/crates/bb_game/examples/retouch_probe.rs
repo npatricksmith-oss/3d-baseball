@@ -1,6 +1,8 @@
 //! Diagnostic (#131): runners caught off their base by a catch, what each believed about the
 //! throw racing him back, and what the ball then did. `-- [games] [set]` as `doubled_off_probe`.
-//! One line per runner: `T seed play outs base catcher x y dist_m off_m back_mps ball_s self_s
+//! `D seed play base after_catch touched`: a dive back to a base. `A seed play runner`: a runner
+//! doubled off, also one who was out before he had to choose. And one line per runner who
+//! chose: `T seed play outs base catcher x y dist_m off_m back_mps ball_s self_s
 //! dives | touch_s got_s by carried out dove`. Positions are 1-9; times are s from the catch.
 //! `ball_s` and `self_s`: when he believed the ball and he himself could be at his base;
 //! `touch_s`: when he touched it; `got_s`, `by`: when a fielder first had the ball on it, and
@@ -21,15 +23,25 @@ fn game(seed: u64, lines: &mut Vec<String>) {
             (step, take_retouch_looks())
         });
         let Some(step) = step else { break };
-        let retouching: Vec<u16> = looks.iter().map(|l| l.runner).collect();
         for d in &step.viz.runner_dives {
+            let after_catch = looks.iter().any(|l| l.runner == d.agent);
             lines.push(format!(
-                "D {seed} {} {outs} {} {} {}",
+                "D {seed} {} {} {} {}",
                 step.play,
                 d.base,
-                u8::from(retouching.contains(&d.agent)),
+                u8::from(after_catch),
                 u8::from(d.touched)
             ));
+        }
+        for e in &step.rules_events {
+            if let Event::RunnerOut {
+                runner,
+                kind: OutKind::Appeal,
+                ..
+            } = e
+            {
+                lines.push(format!("A {seed} {} {runner}", step.play));
+            }
         }
         let Some((x, y, catcher, ts)) = step.facts.iter().find_map(|f| match f {
             Input::GloveSecured { t, fielder, x, y } => Some((*x, *y, pos(*fielder), *t)),

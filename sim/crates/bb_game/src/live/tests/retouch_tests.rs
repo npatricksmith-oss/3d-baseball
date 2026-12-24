@@ -37,7 +37,8 @@ fn sent_back<'a>(
     sim.r[0].out = true;
     let r = &mut sim.r[1];
     (r.s, r.v, r.goal, r.hold_s) = (f64::from(base) * BASE_L + off, 0.0, base, None);
-    (r.retouch, r.retouch_watch) = (true, true);
+    r.retouch = true;
+    sim.retouch_start(1);
     sim
 }
 
@@ -95,6 +96,19 @@ fn he_dives_when_the_man_who_caught_it_can_throw_him_out() {
             "base {base}, {off} m off it: he braked onto the bag in a race he could lose"
         );
     }
+}
+
+#[test]
+fn he_dives_at_once_when_a_step_off_the_bag_is_too_far() {
+    // The first baseman takes a liner beside the bag, the runner a short step off it: he has
+    // no time to look twice.
+    let fx = fixture(&[(RUNNER, 1)]);
+    let inp = input(&fx, runners(fx.st.batter, 1));
+    let mut st = fx.st.clone();
+    let beside = base_pos(1) + Vec3::new(-1.0, 0.5, 0.0);
+    let mut sim = sent_back(&inp, &mut st, 1, 0.9, 2, beside);
+    assert!(goes_back(&mut sim, 1));
+    assert!(sim.t - 5.0 < 0.1, "he waited {:.2} s", sim.t - 5.0);
 }
 
 #[test]
