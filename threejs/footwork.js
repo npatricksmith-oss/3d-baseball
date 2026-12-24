@@ -33,7 +33,13 @@ export function coveringStance(play, track, base) {
       brace: (t) => ease(t, at - 0.67, at + 0.08),
       facing(t) {
         const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
-        return lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+        const set = lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+        // Set at the bag, he turns with the ball as any man standing does.
+        const settled = at + 0.2
+        const now = t > settled ? course(track, t, 0.486)?.heading : null
+        if (now == null) return set
+        const then = course(track, settled, 0.486).heading
+        return lerp(set, now + turn(end, then, 1) - then, ease(t, settled, settled + 0.5))
       },
       center(t) {
         const root = poseAt(track, t).position

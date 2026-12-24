@@ -69,6 +69,22 @@ function walkWeight(speed, track, at, box, base) {
 const runningStride = (speed, drive) =>
   ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
 
+// Seconds from one landing to the next at a steady run, by speed in m/s:
+// 1.27, 1.31 and 1.47 strides a second at 2.06, 3.48 and 5.03 m/s, two
+// steps to a stride (Dorn, Schache & Pandy 2012, J Exp Biol 215:1944;
+// Schache et al. 2014, JOSPT 44:813, figure 1). A man jogging covers the
+// ground with longer steps, not quicker ones. Someone gaining or losing
+// speed, turning or in full flight keeps his quicker feet.
+const steadyBeat = (speed) =>
+  speed < 3.48 ? lerp(0.394, 0.382, clamp((speed - 2.06) / 1.42, 0, 1)) : lerp(0.382, 0.34, Math.min(1, (speed - 3.48) / 1.55))
+function steadyRun(track, t, speed) {
+  const change = Math.max(
+    Math.abs(speedAt(track, t + 0.5) - speed),
+    Math.abs(speed - speedAt(track, t - 0.25)),
+  )
+  return ease(speed, 2.1, 3) * (1 - ease(speed, 4.9, 6.6)) * (1 - ease(change, 0.25, 0.9))
+}
+
 function speedAt(track, t) {
   const before = poseAt(track, t - 0.102).position
   return before.sub(poseAt(track, t + 0.102).position).setZ(0).length() / 0.204
@@ -459,6 +475,8 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
         forwardStep
       let beat =
         lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
+      const steady = t < sideUntil ? 0 : steadyRun(track, t, speed) * (1 - pivot) * forwardStep
+      if (steady) beat = lerp(beat, steadyBeat(speed), steady)
       // A side step may not land past the other shoe. The faster he
       // shuffles, the quicker his feet have to be. A runner who steals
       // shuffles out to his lead in the same way.
