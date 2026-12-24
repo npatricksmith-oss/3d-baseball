@@ -6,6 +6,7 @@ import { Vector3 as V } from 'three'
 // knot. Treat the bag as the inside edge of the covering stance. Only
 // use this for players without a catch, throw or recorded base touch.
 const covers = new WeakMap()
+const LANE = 2.5
 export function coveringStance(play, track, base) {
   if (covers.has(track)) return covers.get(track)
   const d = base / Math.SQRT2
@@ -29,13 +30,17 @@ export function coveringStance(play, track, base) {
     const stance = bag.addScaledVector(outward, 0.74)
     const watch = angle(outward) + Math.PI / 2 + 0.34
     const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    // Once no runner needs the lane past the bag any more, he turns with the
+    // ball as any man standing still does.
+    const settled = Math.max(at + 0.2, ...play.actors.filter((a) => !a.fielding).map((a) => {
+      const last = a.track.findLastIndex(([, p]) => bag.distanceTo(new V(...p)) < LANE)
+      return last < 0 ? -Infinity : a.track[last + 1]?.[0] + 0.3 || Infinity
+    }))
     cover = {
       brace: (t) => ease(t, at - 0.67, at + 0.08),
       facing(t) {
         const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
         const set = lerp(approach, end, ease(t, at - 0.7, at + 0.18))
-        // Set at the bag, he turns with the ball as any man standing does.
-        const settled = at + 0.2
         const now = t > settled ? course(track, t, 0.486)?.heading : null
         if (now == null) return set
         const then = course(track, settled, 0.486).heading
