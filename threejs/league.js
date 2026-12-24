@@ -1335,9 +1335,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function renderPlayerCard() {
-    if (page && page.revision !== view.revision && !ahead) openPlayer = page = null
+    // A card closes when the league it was read from has changed.
+    const prospect = openPlayer?.prospect && (ahead || reports?.revision === view.revision)
+      ? reports?.prospects.find((p) => p.id === openPlayer.id) : null
+    if (openPlayer?.prospect ? !prospect : page && page.revision !== view.revision && !ahead) openPlayer = page = null
     if (!openPlayer) return null
-    const prospect = reports?.prospects.find((p) => openPlayer.prospect && p.id === openPlayer.id)
     const data = !prospect && playerCardData(view, openPlayer) ||
       { name: page?.name ?? openPlayer.name ?? 'Player', awards: [], records: [], leaders: [], transactions: [] }
     const card = node('section')

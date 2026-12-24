@@ -128,7 +128,6 @@ def scouting(page, capture, click, screenshot, before):
     content.locator("tbody tr").first.get_by_role("button").first.click()
     expect(card).to_contain_text("Draft prospect")
     screenshot("prospect")
-    card.get_by_role("button", name="Close", exact=True).click()
 
     click("Assistant and difficulty")
     content.get_by_label("Trades").select_option(label="No trades for my club")
@@ -139,7 +138,11 @@ def scouting(page, capture, click, screenshot, before):
     view = ordered.value.json()
     office = view["office"]
     assert (office["board"], office["autoTrades"], office["scouting"]) == ([ids[9], ids[4]], False, "Hard")
-    # The scouts of a harder league are less sure, so their reports are read again.
+    # The scouts of a harder league are less sure: the prospect's card closes, and their reports are read again.
+    page.locator("#hub-tabs").get_by_text("Roster", exact=True).click()
+    expect(content).to_contain_text("Active hitters")
+    expect(card).to_have_count(0)
+    page.locator("#hub-tabs").get_by_text("Scouting", exact=True).click()
     with capture("scouting") as answer:
         click("Hitters")
     width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
