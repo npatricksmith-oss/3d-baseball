@@ -10339,20 +10339,23 @@ impl<'a> Sim<'a> {
     /// The first man showing the cutoff job for the base a throw is headed to (`b`) who stands
     /// in it, and when the ball passes him low enough to take (at most `PASS_MAX_Z`), by the
     /// runner's read `track`: he can cut it there and throw to another base (agent-models §6.4,
-    /// "A throw the cutoff man can cut"). None when it goes over him or he is not in it. A
-    /// runner cannot tell whether the man will let a low throw go on, so he counts on it only
-    /// when it clears him: letting it go when the runner saw a play behind it was tried and put
-    /// more runners out for no more bases taken (note 2026-12-24-throw-reads §3).
+    /// "A throw the cutoff man can cut"). None when it goes over him, when he is not in it
+    /// (`CUT_LINE_M` from the track too), or once the ball is past him: no point of the track is
+    /// then nearer to him than where it is now. A runner cannot tell whether the man will let a
+    /// low throw go on, so he counts on it only when it clears him: letting it go when the runner
+    /// saw a play behind it was tried and put more runners out for no more bases taken (note
+    /// 2026-12-24-throw-reads §3).
     fn cut_in_read(&self, release: Vec3, track: &[(f64, Vec3)], b: u8) -> Option<(f64, Vec3)> {
         self.men_in_throw(None, release, b)
             .into_iter()
             .filter_map(|j| {
                 let at = Vec3::new(self.f[j].pos.x, self.f[j].pos.y, 0.0);
-                let &(t, q) = track.iter().min_by(|x, y| {
-                    m::hypot(x.1.x - at.x, x.1.y - at.y)
-                        .total_cmp(&m::hypot(y.1.x - at.x, y.1.y - at.y))
-                })?;
-                (q.z <= PASS_MAX_Z).then_some((t, at))
+                let (i, off, &(t, q)) = track
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| (i, m::hypot(k.1.x - at.x, k.1.y - at.y), k))
+                    .min_by(|x, y| x.1.total_cmp(&y.1))?;
+                (i > 0 && off <= CUT_LINE_M && q.z <= PASS_MAX_Z).then_some((t, at))
             })
             .min_by(|x, y| x.0.total_cmp(&y.0))
     }

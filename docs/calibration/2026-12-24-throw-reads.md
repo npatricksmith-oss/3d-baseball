@@ -1,6 +1,6 @@
 # Runners' reads of a throw in the air (2026-12-24, #124)
 
-**In short.** Runners misplaced a throw by about 3 m, and they did not expect the cutoff man to take it. A batter who went to second on a throw to another base was often put out. Both reads are fixed. A man who takes a throw at a base now needs 0.73 s to throw on, a measured time; he needed 0.47 s. In 600 games the batters put out at second through a cutoff man fall from 18 to 6. The major-league rate gives 8. Runs do not change.
+**In short.** Runners misplaced a throw by about 3 m, and they did not expect the cutoff man to take it. A batter who went to second on a throw to another base was often put out. Both reads are fixed. A man who takes a throw at a base now needs 0.73 s to throw on, a measured time; he needed 0.47 s. In 600 games the batters put out at second through a cutoff man fall from 18 to 7. The major-league rate gives 8. Runs do not change.
 
 Issue #124 had three parts: where a runner's look puts the ball, `RELAY_READ_S` against the quick return, and held runners who start from rest. It also settles #154 (a base receiver's catch and throw had no source).
 
@@ -24,16 +24,16 @@ After the release the runner placed the ball by one direct look. Its error along
 
 A batter on first who saw a throw go home gave the ball this way to second: to the plate, then a throw from there. That is about 4.4 s from the release. But the cutoff man stood 14 m in front of the plate. He took the ball at about 2 s and had it at second at 3.3 s. The batter needed 3.5 s.
 
-The runner now looks for a man in the throw who shows the cutoff job. If he reads the ball passing that man at 3.0 m or lower, the man can take it and throw to the runner's base. If the ball goes over the man, only the longer way is left. Coaches teach this read: "find the cutoff man, determine the height of the ball, and aggressively take second base when it is available" ([Softball Tutor](https://softballtutor.com/softball-drills/softball-baserunning-drills/), read in a search excerpt; the page itself did not open). [Human Kinetics](https://us.humankinetics.com/blogs/excerpt/three-drills-to-enhance-baserunning-skills) has the runner read the cutoff man's place, then the arc of the throw out of the outfielder's hand.
+The runner now looks for a man in the throw who shows the cutoff job. If he reads the ball passing that man at 3.0 m or lower, the man can take it and throw to the runner's base. If the ball goes over the man, or is already past him, only the longer way is left. Coaches teach this read: "find the cutoff man, determine the height of the ball, and aggressively take second base when it is available" ([Softball Tutor](https://softballtutor.com/softball-drills/softball-baserunning-drills/), read in a search excerpt; the page itself did not open). [Human Kinetics](https://us.humankinetics.com/blogs/excerpt/three-drills-to-enhance-baserunning-skills) has the runner read the cutoff man's place, then the arc of the throw out of the outfielder's hand.
 
 The batter on an outfield single with men on base:
 
 | | Before, 600 games | After | MLB 2024 |
 | --- | --- | --- | --- |
-| Singles | 1,704 | 1,735 | 9,573 |
-| Out at second through another man | 18 (1.06%) | 6 (0.35%) | 46 (0.48%) |
-| Out at second, straight from the outfielder | 13 (0.76%) | 15 (0.86%) | 67 (0.70%) |
-| Took second, no error | 9 (0.5%) | 7 (0.4%) | 279 (2.9%) |
+| Singles | 1,704 | 1,727 | 9,573 |
+| Out at second through another man | 18 (1.06%) | 7 (0.41%) | 46 (0.48%) |
+| Out at second, straight from the outfielder | 13 (0.76%) | 15 (0.87%) | 67 (0.70%) |
+| Took second, no error | 9 (0.5%) | 8 (0.5%) | 279 (2.9%) |
 
 *Tried and not kept:* the runner counts on the man letting a low throw go when he sees a close play behind him. In 200 games the runners who went on a throw from a base to second or third were put out 9 times, not 8. They took the same 11 bases.
 
@@ -53,15 +53,15 @@ Since the issue was written, runners who hold take a turn past the bag (#119). T
 
 | | Before | After | MLB |
 | --- | --- | --- | --- |
-| First to third on a single | 213 of 816 (26.1%) | 225 of 830 (27.1%) | 31.7% |
-| Out on those plays | 19 (2.3%) | 26 (3.1%) | 1.1% |
-| Second to home on a single | 268 of 501 (53.5%) | 271 of 508 (53.3%) | 61.7% |
+| First to third on a single | 213 of 816 (26.1%) | 226 of 827 (27.3%) | 31.7% |
+| Out on those plays | 19 (2.3%) | 27 (3.3%) | 1.1% |
+| Second to home on a single | 268 of 501 (53.5%) | 270 of 505 (53.5%) | 61.7% |
 | First to home on a double | 72 of 234 (31%) | 83 of 233 (36%) | 38% |
 
 All four changes are inside the noise.
 
 ## 7. Open
 
-- Batters take second on a throw to another base about 7 times less often than in the major leagues (0.4% against 2.9% of singles with men on). They were as rare before. Not traced.
+- Batters take second on a throw to another base about 6 times less often than in the major leagues (0.5% against 2.9% of singles with men on). They were as rare before (0.5%). Not traced.
 - Outs from first to third are too many, as before.
 - PR #680 (infielders speed up more slowly) and PR #714 (runners' read of an outfielder's pickup) were not in either version.

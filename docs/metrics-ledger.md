@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.33 → 3.35 [3.25 → 3.29], K 19.6% [19.1%], BB 11.6% [12.1%], HR/PA 2.34% [2.37%], reached on BIP 26.1% [25.6%], GB hit .212 [.200] (MLB about .24). Batters put out at second through a cutoff man 18 → 6 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
+**2026-12-24, [runners read a throw better](calibration/2026-12-24-throw-reads.md) (#124, PR #728).** Runs per team-game 3.33 → 3.35 [3.25 → 3.29], K 19.6% [19.1%], BB 11.7% [12.1%], HR/PA 2.34% [2.37%], reached on BIP 26.1% [25.6%], GB hit .212 [.200] (MLB about .24). Batters put out at second through a cutoff man 18 → 7 in 600 games. No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
 **2026-12-23, [runners' leads from tracking data](calibration/2026-12-23-runner-leads.md) (#122, PR #695).** Runs per team-game 3.23 → 3.33 [3.26 → 3.25], K 19.6% [19.2%], BB 11.6% [12.0%], HR/PA 2.40% [2.38%], reached on BIP 25.9% [25.4%], GB hit .209 [.199] (MLB about .24). Second to home on a single 56.2% → 57.0% (MLB 61.7%), first to third 24.6% → 25.3% (31.7%), 600 games. Doubled off by infielders on liners 19% → 22% (MLB 17%). No rules warnings. Both sets are below the B3.1 floor, as on main. See §3.
 
@@ -340,18 +340,18 @@ A runner places a throw by the hand it left and how fast it goes, and expects th
 | --- | --- | --- |
 | Runs/team-game | 3.33 → 3.35 | 3.25 → 3.29 |
 | K% | 19.6 → 19.6 | 19.2 → 19.1 |
-| BB% | 11.6 → 11.6 | 12.0 → 12.1 |
+| BB% | 11.6 → 11.7 | 12.0 → 12.1 |
 | HR/PA % | 2.40 → 2.34 | 2.38 → 2.37 |
 | Reached on BIP % | 25.9 → 26.1 | 25.4 → 25.6 |
 | GB hit rate | .209 → .212 | .199 → .200 |
 | LD hit rate | .610 → .610 | .601 → .603 |
 | FB hit rate | .063 → .061 | .072 → .070 |
 | PU hit rate | .001 → .001 | .000 → .000 |
-| PA/team-game | 37.8 → 38.0 | 37.6 → 37.8 |
+| PA/team-game | 37.8 → 38.1 | 37.6 → 37.8 |
 | Pitches/game | 279 → 281 | 277 → 278 |
-| SB / CS | 390 / 94 → 393 / 101 | 359 / 78 → 341 / 84 |
+| SB / CS | 390 / 94 → 395 / 101 | 359 / 78 → 341 / 84 |
 
-No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 18 → 6 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
+No clear change in scoring. The batter put out at second through a cutoff man on an outfield single: 18 → 7 in 600 games (MLB 2024 rate: 8). **Open:** batters take second on a throw to another base far less often than in the major leagues.
 
 ### 2026-12-23 (nobody breaks on a liner an infielder may catch, #490, PR #681)
 

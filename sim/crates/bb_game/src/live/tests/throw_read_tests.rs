@@ -106,3 +106,30 @@ fn a_throw_over_the_cutoff_man_cannot_be_cut() {
         "over him the ball gets to second only by way of the plate"
     );
 }
+
+#[test]
+fn a_throw_already_past_the_cutoff_man_cannot_be_cut() {
+    let fx = fixture(&[(RUNNER, 2)]);
+    let inp = on_first(&fx);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let man = Vec3::new(0.0, CUTOFF_M, 0.0);
+    sim.f[B1].role = Role::Relay(4);
+    sim.f[B1].pos = man;
+    jobs_become_known(&mut sim);
+    let from = Vec3::new(0.0, 75.0, THROW_RELEASE_Z);
+    // A flat throw home, never higher than he can reach, on the runner's track of it.
+    let track: Vec<(f64, Vec3)> = (0..=75)
+        .map(|n| {
+            (
+                sim.t + f64::from(n) / 37.0,
+                from - Vec3::new(0.0, f64::from(n), 0.0),
+            )
+        })
+        .collect();
+    let looks = |gone: usize| sim.cut_in_read(from, &track[gone..], 4);
+    let passes = 75 - CUTOFF_M as usize;
+    assert_eq!(looks(0), Some((track[passes].0, man)), "on its way to him");
+    assert_eq!(looks(passes - 3), looks(0), "nearly at him");
+    assert_eq!(looks(passes + 3), None, "3 m past him");
+}
