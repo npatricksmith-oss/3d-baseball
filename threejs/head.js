@@ -1,17 +1,20 @@
 import { Color, Group, Vector3 } from 'three'
+import { layout, onCloth, sew } from './lettering.js'
 import { part } from './shapes.js'
 
-export function headgear(parent, style, kit, hitter, catcher) {
+export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
   const head = new Group()
   parent.add(head)
   head.scale.set(0.87, 0.81 + (style.jaw - 1) * 0.2, 0.81)
   part(
     head,
-    ({ loft, oval, bar, seam }) => {
+    ({ add, loft, oval, bar, seam }) => {
+      const gear = kit.gear ?? kit.dark
+      const bill = kit.bill ?? kit.primary
       const umpire = Boolean(style.umpire)
       const plateMask = Boolean(style.plateUmpire)
       const shell = hitter || catcher
-      const crown = shell || umpire ? kit.dark : kit.primary
+      const crown = shell || umpire ? gear : kit.cap ?? kit.primary
       const panels = [
         [0.038, 0.127, 0.112, 0.007],
         [0.048, 0.13, 0.114, 0.006],
@@ -63,7 +66,7 @@ export function headgear(parent, style, kit, hitter, catcher) {
         const billDepth = plateMask ? 0.052 : 0.07
         for (const [z, color] of [
           [0.047, kit.dark],
-          [0.052, umpire ? '#22272f' : kit.primary],
+          [0.052, umpire ? '#22272f' : bill],
         ])
           loft(
             color,
@@ -85,21 +88,30 @@ export function headgear(parent, style, kit, hitter, catcher) {
               const y = (0.096 - distance) * Math.sin(a)
               return [x, y, 0.057 - 2.35 * y * y - 0.132 * (-x - 0.13)]
             })
-            seam(new Color(kit.primary).multiplyScalar(0.58), 0.0012, stitch)
+            seam(new Color(bill).multiplyScalar(0.58), 0.0012, stitch)
           }
-          // A small original diamond mark.
-          seam(
-            '#fff6db',
-            0.003,
-            [
-              [-0.129, 0, 0.078],
-              [-0.127, 0.022, 0.1],
-              [-0.119, 0, 0.124],
-              [-0.127, -0.022, 0.1],
-            ],
-            true,
-          )
-          oval(kit.trim, -0.132, 0, 0.1, 0.004, 0.008, 0.008)
+          if (kit.initial) {
+            // The first letter of the club's city.
+            const { paths } = layout(kit.initial)
+            sew(add, paths.map((path) => path.map(([x, y]) => [0.017 * x, 0.127 - 0.0125 * y])), [
+              [0.0092, 0.0022, kit.trim],
+              [0.0062, 0.0036, kit.light],
+            ], (y, z, offset) => onCloth(panels, null, Math.PI + y / 0.112, z, offset), mirror, 0.012)
+          } else {
+            // A small original diamond mark.
+            seam(
+              '#fff6db',
+              0.003,
+              [
+                [-0.129, 0, 0.078],
+                [-0.127, 0.022, 0.1],
+                [-0.119, 0, 0.124],
+                [-0.127, -0.022, 0.1],
+              ],
+              true,
+            )
+            oval(kit.trim, -0.132, 0, 0.1, 0.004, 0.008, 0.008)
+          }
         }
       }
       if (shell) {
@@ -107,12 +119,12 @@ export function headgear(parent, style, kit, hitter, catcher) {
         for (const s of [-1, 1]) {
           oval(crown, 0, 0.109 * s, 0.007, 0.058, 0.02, 0.081)
           oval('#0b1727', -0.004, 0.128 * s, -0.01, 0.021, 0.005, 0.021)
-          oval(kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
+          oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
       if (!catcher && !plateMask) return
       // Face mask: dark chin pad, forehead pad (umpire), steel wire bars and harness.
-      oval(kit.dark, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
+      oval(gear, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
       if (plateMask) {
         oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
         // Side harness straps back behind the black cap.

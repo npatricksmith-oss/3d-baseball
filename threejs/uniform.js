@@ -1,4 +1,5 @@
-import { BufferGeometry, Color, Float32BufferAttribute, SRGBColorSpace, Vector2, Vector3 } from 'three'
+import { BufferGeometry, Color, SRGBColorSpace, Vector3 } from 'three'
+import { layout, onCloth, pinstripes, ribbon, sew } from './lettering.js'
 import { ease } from './motion.js'
 import { garment, part } from './shapes.js'
 
@@ -67,7 +68,7 @@ export function cloth(color, hem, top) {
 // fabric gathers above the cuff and on the inside of a bent knee.
 export function trousers(parent, style, kit, side) {
   const hem = style.socks ? -0.144 : -0.378
-  function cut({ loft, seam }) {
+  function cut({ add, loft, seam }) {
     const rows = [
       [hem - 0.029, 0.076, 0.07],
       [hem - 0.016, 0.082, 0.074],
@@ -138,7 +139,7 @@ export function trousers(parent, style, kit, side) {
       v.x += (x - v.x) * blend
       v.y += (side * (y - 0.102 / 0.96) - v.y) * blend
     }
-    loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, (v, theta) => {
+    const drapeLeg = (v, theta) => {
       seat(v, theta)
       const depth = Math.cos(theta)
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
@@ -150,7 +151,10 @@ export function trousers(parent, style, kit, side) {
         (0.75 + 0.25 * depth)
       v.x += depth * fold
       v.y += Math.sin(theta) * fold
-    })
+    }
+    loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, drapeLeg)
+    if (kit.cut === 'pins' && kit.pants === kit.primary)
+      pinstripes(add, rows, drapeLeg, pinColor(kit), 14, hem + 0.02, 0.48)
     seam(
       kit.umpire ? '#363b42' : kit.primary,
       0.0039,
@@ -188,74 +192,104 @@ const digits = [
 digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
 function number(add, value, mirror, kit, shirt) {
   const string = String(value)
+  const paths = []
   for (const [i, digit] of [...string].entries()) {
     const centre = (2 * i - string.length + 1) * 0.06
-    const paths = [digits[digit]]
-    if (digit === '1')
-      paths.push([
-        [-0.94, 4],
-        [0.94, 4],
-      ])
-    if (digit === '3')
-      paths.push([
-        [-0.39, 2],
-        [0.77, 2],
-      ])
-    for (const points of paths) {
-      const line = []
-      for (const [x, y] of points) {
-        const p = new Vector2(centre + 0.036 * x, 0.423 - 0.043 * y)
-        // Subdivide long strokes before projecting onto the cloth so
-        // straight edges cannot cut through a curved back.
-        const prev = line.at(-1)
-        if (prev) {
-          const n = Math.ceil(p.distanceTo(prev) / 0.034)
-          for (let k = 1; k < n; k++) line.push(prev.clone().lerp(p, k / n))
-        }
-        line.push(p)
-      }
-      const closed = line[0].equals(line.at(-1))
-      const normals = line.slice(1).map((b, j) => {
-        const a = line[j]
-        return new Vector2(b.y - a.y, a.x - b.x).normalize()
-      })
-      for (const [width, offset, color] of [
-        [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
-        [0.014, 0.0063, kit.numeral ?? ivory],
-      ]) {
-        const vertices = []
-        const indices = []
-        for (const [j, p] of line.entries()) {
-          const before = normals[j - 1] ?? (closed ? normals.at(-1) : normals[0])
-          const after = normals[j] ?? (closed ? normals[0] : before)
-          const join = before.clone().add(after).normalize()
-          for (const side of [-1, 1]) {
-            const edge = p
-              .clone()
-              .addScaledVector(join, (side * width) / Math.max(0.55, join.dot(after)))
-            const z = edge.y
-            const y = edge.x * mirror
-            const hi = shirt.findIndex(([h]) => h >= z)
-            const a = shirt[hi - 1],
-              b = shirt[hi]
-            const u = (z - a[0]) / (b[0] - a[0])
-            const shape = (k) => (1 - u) * (a[k] ?? 0) + u * (b[k] ?? 0)
-            const theta = Math.asin(y / shape(2))
-            const point = new Vector3(shape(3) + shape(1) * Math.cos(theta) + offset, y, z)
-            drape(point, theta)
-            vertices.push(...point.toArray())
-          }
-          const k = 2 * j
-          if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1)
-        }
-        const patch = new BufferGeometry()
-        patch.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-        patch.setIndex(mirror < 0 ? indices.reverse() : indices)
-        patch.computeVertexNormals()
-        add(patch, color)
-      }
-    }
+    const strokes = [digits[digit]]
+    if (digit === '1') strokes.push([[-0.94, 4], [0.94, 4]])
+    if (digit === '3') strokes.push([[-0.39, 2], [0.77, 2]])
+    for (const points of strokes)
+      paths.push(points.map(([x, y]) => [centre + 0.036 * x, 0.423 - 0.043 * y]))
   }
+  sew(add, paths, [
+    [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
+    [0.014, 0.0063, kit.numeral ?? ivory],
+  ], (y, z, offset) => {
+    const hi = shirt.findIndex(([h]) => h >= z)
+    const a = shirt[hi - 1],
+      b = shirt[hi]
+    const u = (z - a[0]) / (b[0] - a[0])
+    const shape = (k) => (1 - u) * (a[k] ?? 0) + u * (b[k] ?? 0)
+    const theta = Math.asin(y / shape(2))
+    const point = new Vector3(shape(3) + shape(1) * Math.cos(theta) + offset, y, z)
+    drape(point, theta)
+    return point
+  }, mirror)
+}
+
+// The club name runs around the chest, below the open collar. Long names get
+// narrower letters. They stop short of the sleeves.
+const WORD_Z = 0.4
+const WORD_ARC = 0.345
+// Distance around the chest from the placket, for each angle.
+const chestArc = Array.from({ length: 101 }, () => 0)
+for (let i = 1; i <= 100; i++) {
+  const a = ((i - 0.5) * Math.PI) / 200
+  chestArc[i] = chestArc[i - 1] + Math.hypot(0.157 * Math.sin(a), 0.225 * Math.cos(a)) * (Math.PI / 200)
+}
+function chestAngle(arc) {
+  const s = Math.min(Math.abs(arc), chestArc[99])
+  const i = chestArc.findIndex((length) => length > s)
+  const u = (s - chestArc[i - 1]) / (chestArc[i] - chestArc[i - 1])
+  return (Math.sign(arc) * (i - 1 + u) * Math.PI) / 200
+}
+function clubName(add, word, mirror, kit, shirt) {
+  const { width, paths } = layout(word)
+  if (!width) return
+  const across = Math.min(0.018, WORD_ARC / width)
+  const height = 0.04 + 1.6 * across
+  const stroke = 0.0014 + 0.29 * across
+  sew(add, paths.map((path) => path.map(([x, y]) => [x * across, WORD_Z + height * (0.5 - y / 4)])), [
+    [stroke + 0.0028, 0.0075, kit.trim],
+    [stroke, 0.0098, kit.numeral],
+  ], (s, z, offset) => onCloth(shirt, drape, Math.PI + chestAngle(s), z, offset), mirror, 0.02)
+}
+
+// Five shirt cuts (docs/player-visuals.md, League uniforms). The league names
+// one for each club. An older recording names none and gets the plain shirt.
+export const cuts = ['pins', 'bands', 'raglan', 'yoke', 'piping']
+const YOKE_Z = 0.452
+// The collar opens in a V at the front.
+const inCollar = (y, z) => z - 1.12 * Math.abs(y) > 0.452
+export function pinColor(kit) {
+  return new Color(kit.primary).lerp(new Color(kit.numeral), 0.42)
+}
+// Two rows close together keep a color change sharp.
+function splitAt(rows, z) {
+  const i = rows.findIndex(([h]) => h > z)
+  const a = rows[i - 1], b = rows[i]
+  const row = (at) => {
+    const u = (at - a[0]) / (b[0] - a[0])
+    return [at, ...[1, 2, 3].map((k) => (1 - u) * (a[k] ?? 0) + u * (b[k] ?? 0))]
+  }
+  return [...rows.slice(0, i), row(z + 0.0005), ...rows.slice(i)]
+}
+function shirtCut(add, kit, shirt) {
+  const width = (theta) => 0.225 * Math.sin(theta)
+  const front = (theta) => Math.cos(theta) < 0
+  if (kit.cut === 'pins') {
+    pinstripes(add, shirt, drape, pinColor(kit), 36, 0.1, 0.52,
+      (theta, z) => !front(theta) || !inCollar(width(theta), z))
+  }
+  const round = (z, half, color, keep) => {
+    let points = []
+    const close = () => {
+      if (points.length > 1) ribbon(add, shirt, drape, color, points, [0, half])
+      points = []
+    }
+    for (let i = 0; i <= 96; i++) {
+      const theta = (2 * Math.PI * i) / 96
+      if (keep(theta)) points.push([theta, z])
+      else close()
+    }
+    close()
+  }
+  if (kit.cut === 'bands') {
+    // Across the chest only, to leave the back number clear.
+    round(0.454, 0.006, kit.trim, front)
+    round(0.353, 0.006, kit.trim, front)
+  }
+  if (kit.cut === 'yoke') round(YOKE_Z, 0.004, kit.numeral, (theta) => !front(theta) || !inCollar(width(theta), YOKE_Z))
 }
 
 export function uniform(parent, style, kit, catcher, mirror) {
@@ -337,14 +371,15 @@ export function uniform(parent, style, kit, catcher, mirror) {
     // inset and the lower half of each fold under the breast and belt.
     const jerseyTint = cloth(kit.primary, 0.081, 0.37)
     const insert = new Color(undershirtColor(kit, style.pitcher))
+    const yokeTint = kit.cut === 'yoke' ? cloth(kit.trim, 0.081, 0.37) : null
     loft(({ x, y, z }) => {
-      const dye = jerseyTint({ x, y, z })
+      const dye = (yokeTint && z > YOKE_Z ? yokeTint : jerseyTint)({ x, y, z })
       const gather = Math.exp(-(((z - 0.15) / 0.061) ** 2))
       const tension = Math.sin(108 * z + 13 * y + 1.7 * Math.sin(24 * x))
       const shade = 1 - 0.23 * gather * (0.5 + 0.5 * tension) - 0.35 * ease(z, 0.487, 0.558)
       if (!kit.umpire && x < 0) dye.lerp(insert, ease(z - 1.12 * Math.abs(y), 0.461, 0.496))
       return dye.multiplyScalar(shade)
-    }, shirt, 48, drape)
+    }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, drape)
     if (kit.umpire) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
       loft(kit.dark, [
@@ -400,6 +435,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       v.x -= offset
       return v.toArray()
     }
+    shirtCut(add, kit, shirt)
     // Two stitched sides to the placket, opening into a short V.
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
@@ -410,45 +446,52 @@ export function uniform(parent, style, kit, catcher, mirror) {
       panel.push([-0.058, side * 0.088, 0.554], [0, side * 0.082, 0.561],
         [0.058, side * 0.063, 0.568], [0.084, 0, 0.57])
       seam(piping, 0.0033, panel)
-      seam(ivory, 0.0022, panel.map(([x, y, z]) => [x - 0.001, y + side * 0.002, z + 0.002]))
+      seam(kit.cut === 'piping' ? kit.trim : ivory, kit.cut === 'piping' ? 0.0042 : 0.0022, panel.map(([x, y, z]) => [x - 0.001, y + side * 0.002, z + 0.002]))
     }
     for (const row of shirt.filter(([z]) => [0.118, 0.18, 0.25, 0.317, 0.382, 0.449].includes(z))) {
+      // The club name covers the button behind it.
+      if (kit.word && row[0] === 0.382) continue
       const [x, y, z] = front(row, 0, 0.003)
       oval(piping, x, y, z - 0.001, 0.003, 0.0074, 0.0074)
       oval(ivory, x - 0.002, y, z, 0.003, 0.006, 0.006)
     }
-    // Embroidered diamond and a pair of crossed bats. Conform the
-    // badge to the left breast so a raised shoulder carries it.
-    const badge = (u, v, offset) => {
-      const y = -0.097 + u * 0.041, z = 0.389 + v * 0.049
-      const i = shirt.findIndex(row => row[0] >= z)
-      const lo = shirt[i - 1], hi = shirt[i]
-      const f = (z - lo[0]) / (hi[0] - lo[0])
-      const row = [z, ...[1, 2, 3].map(k => (lo[k] ?? 0) * (1 - f) + f * (hi[k] ?? 0))]
-      return front(row, y, offset)
+    if (kit.word) {
+      // The chest protector covers a catcher's.
+      if (!catcher) clubName(add, kit.word, mirror, kit, shirt)
+    } else {
+      // Embroidered diamond and a pair of crossed bats. Conform the
+      // badge to the left breast so a raised shoulder carries it.
+      const badge = (u, v, offset) => {
+        const y = -0.097 + u * 0.041, z = 0.389 + v * 0.049
+        const i = shirt.findIndex(row => row[0] >= z)
+        const lo = shirt[i - 1], hi = shirt[i]
+        const f = (z - lo[0]) / (hi[0] - lo[0])
+        const row = [z, ...[1, 2, 3].map(k => (lo[k] ?? 0) * (1 - f) + f * (hi[k] ?? 0))]
+        return front(row, y, offset)
+      }
+      for (const [tint, radius, height] of [[kit.dark, 0.006, 0.003], [ivory, 0.0034, 0.006]]) {
+        seam(tint, radius, [[0, -1], [0.82, 0], [0, 1], [-0.82, 0]].map(([u,v]) => badge(u,v,height)), true)
+      }
+      for (const side of [-1, 1])
+        seam(kit.trim, 0.003, [badge(side * 0.32, -0.42, 0.005), badge(0, 0, 0.006), badge(-side * 0.33, 0.43, 0.005)])
+      oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
-    for (const [tint, radius, height] of [[kit.dark, 0.006, 0.003], [ivory, 0.0034, 0.006]]) {
-      seam(tint, radius, [[0, -1], [0.82, 0], [0, 1], [-0.82, 0]].map(([u,v]) => badge(u,v,height)), true)
-    }
-    for (const side of [-1, 1])
-      seam(kit.trim, 0.003, [badge(side * 0.32, -0.42, 0.005), badge(0, 0, 0.006), badge(-side * 0.33, 0.43, 0.005)])
-    oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     if (style.number != null) number(add, style.number, mirror, kit, shirt)
     if (!catcher) return
     for (const s of [-1, 1]) {
-      seam(kit.dark, 0.032, [
+      seam((kit.gear ?? kit.dark), 0.032, [
         [0.125, s * 0.103, 0.27],
         [0.09, s * 0.141, 0.513],
         [0, s * 0.148, 0.561],
         [-0.153, s * 0.125, 0.424],
       ])
       // A flexible flap over the sleeve follows the shoulder slope.
-      oval(kit.dark, -0.077, s * 0.193, 0.485, 0.061, 0.093, 0.069, 0, -s * 0.38)
+      oval((kit.gear ?? kit.dark), -0.077, s * 0.193, 0.485, 0.061, 0.093, 0.069, 0, -s * 0.38)
     }
-    oval(kit.dark, -0.155, 0, 0.331, 0.041, 0.175, 0.223)
+    oval((kit.gear ?? kit.dark), -0.155, 0, 0.331, 0.041, 0.175, 0.223)
     for (let i = 0; i < 6; i++) {
       const z = 0.17 + i * 0.054
-      oval(i === 4 ? kit.primary : '#233343', -0.181, 0, z, 0.024, 0.121 + 0.008 * i, 0.032)
+      oval(i === 4 ? (kit.gear ? kit.trim : kit.primary) : '#233343', -0.181, 0, z, 0.024, 0.121 + 0.008 * i, 0.032)
     }
   }
   // Anchor the hem to the belt. As the arm reaches, let the panel
