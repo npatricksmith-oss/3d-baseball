@@ -36,8 +36,8 @@
 //! players it starts with.
 //!
 //! **Not here yet** (later parts of B2 and later steps): transactions, load records, belief
-//! tables and the `cache_*` tables (nothing of them exists); the live-game checkpoint (§9.7:
-//! the game's `SaveState` is PLAN M6 work); the test that kills the process in a write (a write that fails is tested).
+//! tables and the `cache_*` tables (nothing of them exists); the test that kills the process in a
+//! write (a write that fails is tested). A game that a person manages is in [`crate::live_game`].
 
 use crate::attr::Attr;
 use crate::bootstrap::Person;
@@ -46,6 +46,7 @@ use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
+use crate::live_game::LiveGame;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::{all_threads, par_map};
@@ -89,6 +90,10 @@ pub enum SaveError {
     History(HistoryError),
     /// The league has a history already, and it is written only once.
     HasHistory,
+    /// A game that a person manages has begun. The league waits for its end.
+    GameInProgress,
+    /// The game goes on in another window, or its day has been played.
+    GameMoved,
 }
 
 impl From<rusqlite::Error> for SaveError {
@@ -121,6 +126,11 @@ impl core::fmt::Display for SaveError {
             SaveError::Day(e) => write!(f, "the day could not be played and nothing was written: {e:?}"),
             SaveError::History(e) => write!(f, "{e}"),
             SaveError::HasHistory => write!(f, "this league has a history already"),
+            SaveError::GameInProgress => write!(f, "finish the game in progress first"),
+            SaveError::GameMoved => write!(
+                f,
+                "this game goes on in another window, or its day has been played"
+            ),
         }
     }
 }
@@ -872,7 +882,7 @@ fn season_part(season: i32) -> String {
     format!("season {season}")
 }
 
-fn has_table(conn: &Connection, name: &str) -> Result<bool, SaveError> {
+pub(crate) fn has_table(conn: &Connection, name: &str) -> Result<bool, SaveError> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         [name],
@@ -980,6 +990,10 @@ fn read_development(
 /// commit seals the tables as they stand, so one that did not look would bless a table
 /// changed outside the program (review finding 11).
 fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
+    // Every change of the league comes through here, and a waiting game allows none.
+    if crate::live_game::waiting(tx)?.is_some() {
+        return Err(SaveError::GameInProgress);
+    }
     let season: i32 = tx.query_row("SELECT season FROM league_state WHERE id = 1", [], |r| r.get(0))?;
     let sealed: BTreeMap<String, Vec<u8>> = tx.prepare("SELECT part, digest FROM seal")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let finished: Vec<i32> = tx.prepare("SELECT DISTINCT season FROM schedule_info UNION SELECT DISTINCT season FROM day_commit ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
@@ -1204,7 +1218,13 @@ impl Save {
         if read_only {
             conn.execute_batch("BEGIN DEFERRED")?;
         }
-        let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| SaveError::NotALeagueFile)?;
+        let app: i32 = conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .map_err(|e| match e.sqlite_error_code() {
+                // Another program has it open. That says nothing about the file.
+                Some(rusqlite::ErrorCode::DatabaseBusy) => e.into(),
+                _ => SaveError::NotALeagueFile,
+            })?;
         if app != APPLICATION_ID {
             return Err(SaveError::NotALeagueFile);
         }
@@ -1581,24 +1601,71 @@ impl Save {
     /// after the commit. An error leaves the file and `league` as they were, so the same call
     /// can be made again and gives the same day.
     pub fn advance_day(&mut self, league: &mut League, threads: usize) -> Result<bool, SaveError> {
+        // Say so before the day's games are played, not after.
+        if self.live_game()?.is_some() {
+            return Err(SaveError::GameInProgress);
+        }
+        self.advance(league, None, |next| next.advance_day(threads))
+    }
+
+    /// Finish the day of the game that waits ([`Save::live_game`]): `play` plays that game again
+    /// with its manager's `orders`, which are kept with the result, the day's other games are played, and all of it is committed
+    /// as in [`Save::advance_day`]. An error leaves the game waiting. `false`: no game waits.
+    pub fn advance_managed_day(
+        &mut self,
+        league: &mut League,
+        threads: usize,
+        orders: String,
+        play: &(dyn Fn(&mut bb_game::game::Game) -> bool + Sync),
+    ) -> Result<bool, SaveError> {
+        let Some(live) = self.live_game()? else {
+            return Ok(false);
+        };
+        let managed = crate::season::Managed {
+            game_id: live.game_id,
+            play,
+        };
+        self.advance(league, Some((&live, &orders)), |next| {
+            next.advance_managed_day(threads, managed)
+        })
+    }
+
+    fn advance(
+        &mut self,
+        league: &mut League,
+        live: Option<(&LiveGame, &str)>,
+        day: impl FnOnce(&mut League) -> Result<bool, DayError>,
+    ) -> Result<bool, SaveError> {
         let mut next = league.clone();
         let before = (next.games.len(), next.farm.games.len());
-        if !next.advance_day(threads).map_err(SaveError::Day)? {
+        if !day(&mut next).map_err(SaveError::Day)? {
             return Ok(false);
         }
-        self.commit_day(&mut next, before)?;
+        self.commit_day(&mut next, before, live)?;
         *league = next;
         Ok(true)
     }
 
     /// Write the day the league has just played: its big-league games from index `first.0`
     /// on, then its farm games from index `first.1` on (id order).
-    fn commit_day(&mut self, league: &mut League, first: (usize, usize)) -> Result<(), SaveError> {
+    /// `live` is the game among them that a person managed.
+    fn commit_day(
+        &mut self,
+        league: &mut League,
+        first: (usize, usize),
+        live: Option<(&LiveGame, &str)>,
+    ) -> Result<(), SaveError> {
         let logs = std::mem::take(&mut league.day_logs);
         let games: Vec<GameRecord> = league.games[first.0..].iter().chain(&league.farm.games[first.1..]).copied().collect();
         let games = &games[..];
         let (digest, chain) = day_digest(&self.chain, league.season, league.day, games, league.playoffs.as_ref());
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((live, _)) = live {
+            if crate::live_game::waiting(&tx)?.as_ref() != Some(live) {
+                return Err(SaveError::GameMoved);
+            }
+            crate::live_game::clear(&tx)?;
+        }
         check_seals(&tx)?;
         for g in games {
             let log = &logs.iter().find(|(id, _)| *id == g.game_id).ok_or_else(|| SaveError::Damaged(format!("game {} has no log to save", g.game_id)))?.1;
@@ -1607,6 +1674,9 @@ impl Save {
                 params![league.season, g.game_id, g.day, g.home, g.away, g.runs[0], g.runs[1], g.innings, g.starters[0], g.starters[1], g.playoff, &g.digest[..], g.log_bytes],
             )?;
             tx.execute("INSERT INTO game_log VALUES (?1, ?2, ?3)", params![league.season, g.game_id, zstd::encode_all(&log[..], LOG_ZSTD_LEVEL)?])?;
+        }
+        if let Some((live, orders)) = live {
+            crate::live_game::file_orders(&tx, live, orders)?;
         }
         if let Some(p) = &league.playoffs {
             for (ord, s) in p.series.iter().enumerate() {
@@ -2143,6 +2213,9 @@ impl Save {
     }
 
     pub fn set_my_club(&mut self, club: TeamId) -> Result<(), SaveError> {
+        if self.live_game()?.is_some_and(|g| g.club != club) {
+            return Err(SaveError::GameInProgress);
+        }
         self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('my_club', ?1)", [club.to_string()])?;
         Ok(())
     }
@@ -2181,6 +2254,15 @@ impl Save {
                 &mut e,
                 &self.conn,
                 "SELECT * FROM chronicle ORDER BY 1",
+                None,
+            )?;
+        }
+        if has_table(&self.conn, "game_orders")? {
+            e.str("game_orders");
+            hash_rows(
+                &mut e,
+                &self.conn,
+                "SELECT * FROM game_orders ORDER BY 1, 2",
                 None,
             )?;
         }

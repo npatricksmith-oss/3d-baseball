@@ -147,6 +147,60 @@ for line in sys.stdin:
         self.session.stop()
         self.assertIsNotNone(running.returncode)
 
+    def test_a_league_game_goes_on_in_a_new_window_until_it_is_finished(self):
+        name = "Managed"
+        view = self.post({"action": "create", "name": name, "seed": "1"})
+        # The simulator saves each pitch, so the save changes while the game goes on.
+        script = self.tmp / "sim.py"
+        script.write_text("""import json, os, sys
+save = sys.argv[2]
+def keep():
+    os.utime(save, ns=(1, os.stat(save).st_mtime_ns + 1000))
+if sys.argv[3] == "9":
+    print('{"changed":true}')
+    sys.exit()
+keep()
+print('{"recording":{"plays":[1.50]},"earlier":[],"writer":"%s"}' % sys.argv[4], flush=True)
+for line in sys.stdin:
+    keep()
+    print(json.dumps({"echo": json.loads(line)}), flush=True)
+""")
+        real = league.simulator
+        live = lambda root, args: ([sys.executable, "-I", str(script), *args] if args[0] == "manage"
+                                   else real(root, args))
+        start = {"action": "manage", "name": name, "revision": view["revision"], "game": 100007}
+        with patch.object(league, "simulator", side_effect=live):
+            for bad in ({"game": None}, {"game": 0}, {"game": "7"}, {"revision": "old"}):
+                self.post({**start, **bad}, 409)
+            self.assertIsNone(self.session.league_jobs.practice)
+            first = self.post(start)
+            self.assertEqual(first["recording"]["plays"], [1.5])
+            old = self.session.league_jobs.practice.process
+            order = {"action": "next", "token": first["token"], "at": 1}
+            self.assertEqual(self.post(order)["echo"], {"do": "next", "at": 1})
+            # Another window still has the league from before the game.
+            self.post(start, 409)
+            start["revision"] = self.post({"action": "open", "name": name})["revision"]
+            second = self.post(start)
+            self.assertNotEqual(first["writer"], second["writer"])
+            self.assertIsNotNone(old.returncode)
+            self.post(order, 409)
+            # Nothing plays the game any further while its day is finished or it is forgotten.
+            for action in ("finish", "abandon"):
+                start["revision"] = self.post({"action": "open", "name": name})["revision"]
+                self.post(start)
+                running = self.session.league_jobs.practice.process
+                now = self.post({"action": "open", "name": name})["revision"]
+                with patch.object(league, "execute", return_value={"day": 1}) as execute:
+                    answer = self.post({"action": action, "name": name, "revision": now, "game": 100007})
+                self.assertEqual(execute.call_args.args[2], [action, str(self.saves / "Managed.bbl"), "100007"])
+                self.assertEqual((answer["day"], answer["name"]), (1, name))
+                self.assertIsNone(self.session.league_jobs.practice)
+                self.assertIsNotNone(running.returncode)
+            start["revision"] = self.post({"action": "open", "name": name})["revision"]
+            self.assertEqual(self.post({**start, "game": 9}), {"changed": True})
+            self.assertIsNone(self.session.league_jobs.practice)
+
     def test_statistics_come_from_one_reader_until_the_save_changes(self):
         name = "Stats"
         view = self.post({"action": "create", "name": name, "seed": "1"})

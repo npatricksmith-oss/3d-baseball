@@ -9,6 +9,8 @@ import { poseAt, batAt } from './tracks.js'
 import { BOX_APART, BOX_OPEN, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
+import { between as angleTo } from './crew-look.js'
+import { eyesAt, headTurn, NECK } from './eyes.js'
 
 export { joint }
 
@@ -290,11 +292,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       : ease(at, 0, launch - 0.09)
   const strideAt = (at) => ease(at, launch - 0.13, launch - 0.012)
   // Where his front foot stands, from his spot in the box: in his stance,
-  // or out where his stride put it.
+  // or out where his stride put it. It stays down while he gathers: his weight
+  // goes back over the other leg, and the shoe does not slide in the dirt.
   const leadSpot = (at) =>
     new V(
       MathUtils.lerp(style.stance.open, 0.035, strideAt(at)),
-      MathUtils.lerp(style.stance.width - 0.065 * loadAt(at), 0.47, strideAt(at)),
+      MathUtils.lerp(style.stance.width, 0.47, strideAt(at)),
       0.092,
     )
   // His first step leaves the ground as he starts and lands a walking
@@ -691,6 +694,13 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       pose(play, actor, at, timing, base, null, null, null, true),
     )
   partKnees(...legs)
+  // Once he runs his eyes have their own plan. It is made on the field, and
+  // this pose may be its mirror image.
+  const seen = exit && !kept ? eyesAt(play, actor, now, contact, base) : null
+  const eyes = seen && (mirror === 1 ? seen
+    : { ...seen, facing: Math.PI - seen.facing, turned: -seen.turned, heading: Math.PI - seen.heading })
+  const look = heading + bank * 1.35 + (eyes ? headTurn(heading, eyes) : 0)
+  const up = eyes ? exit * eyes.ball * (eyes.up + 0.08) : 0
   return {
     mirror,
     pelvis,
@@ -707,7 +717,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
           torsoTurn + 1.426,
           1.27 - 0.81 * checkPlate + 0.037 * settle - 0.23 * turn + 0.61 * rise,
         ),
-        heading + bank * 1.35,
+        // His shoulders swing against his hips as he runs. His neck reaches
+        // no farther for it.
+        eyes ? torsoTurn + MathUtils.clamp(angleTo(torsoTurn, look), -NECK, NECK) : look,
         !kept
           ? ease(t, finish + 0.04, finish + 0.38)
           : went == null
@@ -721,6 +733,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       0.38 * ease(t, launch, contact) +
       0.46 * rise -
       0.1 * drive +
+      up +
       (hbp?.look ?? 0),
   }
 }

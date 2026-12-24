@@ -737,6 +737,10 @@ export function gameLabels(teams, result) {
   return { codes: [away.code, home.code], names: [away.nickname, home.nickname] }
 }
 
+// What changes a league. All of it waits while a game that he manages is in progress.
+const CHANGES = ['day', 'watch', 'season', 'club', 'lineup', 'pitching', 'move', 'automatic', 'office', 'manager',
+  'trade', 'contract', 'choose', 'history']
+
 export function leagueMenu(pause, watch, backToExhibition) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
@@ -746,7 +750,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const launch = el('league')
   let view, club, teams, saves, histories = [], pending = false
   let watching = false
-  let practiced = null // The practice game on screen.
+  let managed = null // The live game on screen: a practice game or My club's league game.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
   let openPlayer = null
@@ -796,10 +800,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
   })
 
-  launch.onclick = () => {
+  launch.onclick = async () => {
     pause()
-    if (watching === 'practice' && !practiced.over && !confirm('Leave the practice game? It is not saved.')) return
+    if (watching === 'practice' && !managed.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
+      // The simulator lets go of the save before the Hub reads it.
+      if (watching === 'managed') await managed.end()
       watching = false
       backToExhibition()
       launch.textContent = 'League'
@@ -931,9 +937,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   async function load(action, fields, next = 'Hub', { game = fields.game, done = '' } = {}) {
     if (pending) return
+    if (view?.live && fields.name === view.name && CHANGES.includes(action)) {
+      status.textContent = 'Your game in progress comes first. Go on with it on the Hub, or let the computer finish it.'
+      return
+    }
     pending = true
     content.inert = tabs.inert = true
-    const advancing = action === 'day' || action === 'watch'
+    const advancing = action === 'day' || action === 'watch' || action === 'finish'
     status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract', 'manager'].includes(action) ? 'Saving your club…'
       : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
@@ -949,6 +959,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
         sheet = { game: view.schedule.find((g) => g.id === fields.game), box }
       } else if (action !== 'replay') {
         accept(await request(action, fields), action === 'office')
+        // His game is over, so its day can be finished.
+        if (action === 'open' && view.live?.over) {
+          status.textContent = 'Your game is over. Playing the other games of day ' + view.nextDay + ' and saving the results…'
+          accept(await request('finish', { ...saved(), game: view.live.game }))
+          if (!view.live) done = 'Saved day ' + view.day + ' with your game.'
+        }
       }
       if (dialog.open && view) history.replaceState({ league: { name: view.name } }, '')
       const result = view && clubGame(view.games, view.myClub)
@@ -980,25 +996,34 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
   }
 
-  // A practice game reads the league and never changes it.
-  async function practice(opponent, place) {
+  // A practice game reads the league and never changes it. A league game counts, and the
+  // simulator saves it after each pitch.
+  const practice = (opponent, place) =>
+    live('practice', { opponent, place }, 'Preparing the practice game… The first build can take a few minutes.')
+  const manage = (game) => live('manage', { game }, 'Preparing your game… The first build can take a few minutes.')
+  async function live(action, fields, text) {
     if (pending) return
     pending = true
     content.inert = tabs.inert = true
-    status.textContent = 'Preparing the practice game… The first build can take a few minutes.'
+    status.textContent = text
     try {
-      const { recording, before, state, token } = await request('practice', { ...saved(), opponent, place })
+      const { recording, earlier, before, state, token, changed } = await request(action, { ...saved(), ...fields })
       status.textContent = ''
+      if (changed) {
+        view.live.changed = true
+        show('Hub')
+        return
+      }
       if (!dialog.open) {
         request('end', { token }).catch(() => {})
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const game = liveGame(request, token, before, state)
+      const game = liveGame(request, token, before, state, earlier)
       const started = await watch(recording, codes, uniformsFor(recording.kits), names, game)
       if (!started) return
-      watching = 'practice'
-      practiced = game
+      watching = action === 'practice' ? 'practice' : 'managed'
+      managed = game
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {
@@ -1134,7 +1159,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const games = [...view.schedule, ...(view.nextGames[0]?.playoff ? view.nextGames : [])].filter((g) => g.day === day)
     const { month, date } = leagueDate(day)
     content.append(bar, grid, node('h2', 'Day ' + day + ' · ' + month + ' ' + date))
-    if (!view.complete && day >= view.nextDay) {
+    if (!view.complete && !view.live && day >= view.nextDay) {
       const actions = node('div')
       actions.className = 'hub-actions'
       const play = button('Play through day ' + day, () => playAhead(day))
@@ -1163,7 +1188,33 @@ export function leagueMenu(pause, watch, backToExhibition) {
     load('season', { ...saved(), season: next })
   }
 
+  // My club's league game that he began to manage and has not finished.
+  function gameInProgress() {
+    const { game: id, inning, top, score, over, changed } = view.live
+    const { away, home } = clubGame(view.nextGames, view.myClub)
+    const names = [away, home].map((id) => teams.get(id).name)
+    const card = node('section')
+    card.className = 'game-day'
+    card.append(node('small', 'Your game in progress · Day ' + view.nextDay), node('h2', names.join(' at ')),
+      node('div', [over ? 'Final' : (top ? 'Top ' : 'Bottom ') + inning, names.map((name, i) => name + ' ' + score[i]).join(', ')].join(' · ')))
+    const actions = node('div')
+    actions.className = 'hub-actions'
+    const finish = () => load('finish', { ...saved(), game: id })
+    if (changed) card.append(node('div', 'The simulator was updated after you began this game, and it now plays it in another way. This game cannot go on. You can start it again from the first pitch.'))
+    else if (over) actions.append(button('Save the day', finish))
+    else actions.append(button('Go on in 3D', () => manage(id)), button('Let the computer finish it', () => {
+      if (confirm('Let the computer manage your club to the end of this game, and play the rest of day ' + view.nextDay + '?')) finish()
+    }))
+    if (!over || changed) actions.append(button('Start over', () => {
+      if (confirm('Forget this game and your orders? It then starts again from the first pitch.')) load('abandon', { ...saved(), game: id })
+    }))
+    actions.firstElementChild.className = 'primary'
+    card.append(actions, node('div', changed ? '' : 'The game is saved after each pitch. Your club and the league wait until it is over.'))
+    content.append(card)
+  }
+
   function gameDay() {
+    if (view.live) return gameInProgress()
     const upcoming = clubGame(view.nextGames, view.myClub)
     const result = clubGame(view.games, view.myClub)
     const complete = view.complete ? seasonCompleteSummary(view) : null
@@ -1201,7 +1252,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
         if (watch) load('watch', { ...saved(), game: upcoming.id })
         else load('day', { ...saved(), day: view.nextDay })
       }
-      if (upcoming) actions.append(button('Watch in 3D', () => advance(true)))
+      if (upcoming) actions.append(button('Manage this game', () => manage(upcoming.id)), button('Watch in 3D', () => advance(true)))
       actions.append(button('Play day ' + view.nextDay, () => advance(false)))
       actions.firstElementChild.className = 'primary'
       const further = node('div')
@@ -1209,7 +1260,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
       further.append(button('Play a week', () => playAhead(view.day + 7)))
       if (!view.nextGames.some((g) => g.playoff)) further.append(button('Play to the playoffs', () => playAhead('playoffs')))
       further.append(button('Play to the end of the season', () => playAhead('season')))
-      card.append(actions, further, node('div', 'Each day saves automatically. Replays won’t change your record.'))
+      card.append(actions, further, node('div', 'Each day saves automatically. Replays won’t change your record.' +
+        (upcoming ? ' A game that you manage counts, and you can stop and go on later.' : '')))
       content.append(card)
     }
     if (result) {
