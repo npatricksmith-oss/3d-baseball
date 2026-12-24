@@ -19,9 +19,12 @@ export function fieldKit(player, style, kit, hitter) {
     style.sleeves & 1 ? undershirt : style.skin,
     style.sleeves & 2 ? undershirt : style.skin,
     hitter ? '#f2eee2' : style.skin,
-    style.socks ? dark : pants,
-    hitter || style.umpire ? dark : primary,
+    style.socks ? kit.gear ?? dark : pants,
+    hitter || style.umpire ? kit.gear ?? dark : kit.cap ?? primary,
   ].map((shade) => new Color(shade))
+  const sleeve = new Color(kit.sleeve ?? primary)
+  const yoke = new Color(kit.trim)
+  const sock = new Color(kit.gear ?? dark)
   const boot = new Color(cleatWhite)
   const sole = new Color(0x595956)
   const original = player.geometry
@@ -42,6 +45,11 @@ export function fieldKit(player, style, kit, hitter) {
     // Panel 2 includes both socks and shoes. Keep the white upper and
     // dark sole visible when switching to the single-draw field mesh.
     let color = palette[panel]
+    // Panel 0 is the shirt with its sleeves. Colored sleeves and shoulders
+    // tell a club from across the field. Lettering is too small to draw here.
+    if (panel === 0 && x > 0.2 && y > 1.2) color = sleeve
+    else if (panel === 0 && kit.cut === 'yoke' && y > 1.41) color = yoke
+    if (panel === 2 && kit.gear && y < 0.6) color = sock
     if (panel === 2 && !style.umpire && y < 0.097) color = y < 0.003 ? sole : boot
     shade.copy(color).multiplyScalar(light).toArray(colors, i * 3)
   }

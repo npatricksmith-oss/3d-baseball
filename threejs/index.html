@@ -39,7 +39,10 @@
           <option value="stands-home">Stands · Behind home</option>
           <option value="stands-rf">Stands · Right field side</option>
         </optgroup>
-        <option value="birds-eye">Birds-eye view</option>
+        <optgroup label="Birds-eye">
+          <option value="birds-eye">Birds-eye view</option>
+          <option value="overhead">Straight down, with routes</option>
+        </optgroup>
       </select>
       <button id="fielder-toggle" type="button" aria-pressed="false" title="Zoom in on a fielder (C). Drag the picture to turn around him, scroll to zoom, double-click to reset">Fielder</button>
       <select id="fielder-pick" aria-label="Which fielder" title="Drag the picture to turn around him, scroll to zoom, double-click to reset" hidden>
@@ -59,6 +62,10 @@
         <option value="night">Night</option>
       </select>
       <button id="zone-toggle" type="button" aria-pressed="true" title="Toggle strike zone in Broadcast pitch view (Z)">Zone</button>
+      <button id="highlights" type="button" aria-haspopup="dialog" title="The key plays of the game, and of earlier games (H)" hidden>Highlights</button>
+      <button id="saved-plays" type="button" aria-haspopup="dialog" title="Watch one saved play">Saved plays</button>
+      <button id="stats" type="button" aria-haspopup="dialog" title="Box score and season statistics (B)" hidden>Stats</button>
+      <button id="ratings-toggle" type="button" aria-pressed="false" aria-controls="ratings" title="Show or hide the players' ratings (R)" hidden>Ratings</button>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
       <div class="hub-bar">
@@ -71,6 +78,34 @@
       <nav id="hub-tabs" aria-label="League screens"></nav>
       <div id="hub-status" role="status"></div>
       <div id="hub-content"></div>
+    </dialog>
+    <dialog id="stats-dialog" aria-label="Statistics">
+      <div class="stats-bar">
+        <nav id="stats-tabs" aria-label="Statistics screens"></nav>
+        <button type="button" id="stats-highlights" hidden>Watch the highlights</button>
+        <button type="button" id="stats-hub" hidden>Back to Hub</button>
+        <button type="button" id="stats-close" autofocus>Back to game</button>
+      </div>
+      <div id="stats-body"></div>
+    </dialog>
+    <dialog id="highlights-dialog" aria-label="Highlights">
+      <div class="stats-bar">
+        <nav id="highlights-tabs" aria-label="Highlights screens"></nav>
+        <button type="button" id="highlights-close" autofocus>Back to game</button>
+      </div>
+      <div id="highlights-status" role="status"></div>
+      <div id="highlights-body"></div>
+    </dialog>
+    <dialog id="saved-plays-dialog" aria-labelledby="saved-plays-title">
+      <div class="stats-bar">
+        <h2 id="saved-plays-title">Saved plays</h2>
+        <button type="button" id="saved-plays-pick" title="Choose the .toml and .timeline files of one play, or a .json recording">Choose files…</button>
+        <button type="button" id="saved-plays-close" autofocus>Back to game</button>
+      </div>
+      <input type="file" id="saved-plays-files" multiple accept=".toml,.timeline,.json,application/json" hidden />
+      <label><input type="search" id="saved-plays-find" placeholder="Find words in the notes" aria-label="Find words in the notes" /></label>
+      <div id="saved-plays-status" role="status"></div>
+      <div id="saved-plays-body"></div>
     </dialog>
     <dialog id="reports-dialog" aria-labelledby="reports-title">
       <div class="reports-bar">
@@ -142,6 +177,14 @@
         </div>
       </div>
     </aside>
+    <aside id="saved-note" hidden aria-label="Saved play">
+      <strong>Saved play</strong>
+      <small id="saved-about"></small>
+      <p id="saved-words"></p>
+      <small id="saved-warning"></small>
+      <button type="button" id="saved-moment" title="Go to the moment and the camera of the flag">Go to the flagged moment</button>
+    </aside>
+    <aside id="ratings" hidden aria-label="Player ratings"></aside>
     <aside id="manager" hidden aria-label="Manager">
       <div id="manager-line"></div>
       <button type="button" id="manager-open" title="Open the Manager menu (T). It opens at any time the ball is not in play">Manager</button>
@@ -151,11 +194,28 @@
     <aside id="change-banner" hidden aria-label="Between innings"></aside>
     <aside id="home-run" hidden aria-label="Home run"></aside>
     <main aria-label="Replay controls">
+      <div id="reel" hidden>
+        <button type="button" id="reel-previous" aria-label="Previous highlight">‹ Highlight</button>
+        <span id="reel-where" role="status"></span>
+        <button type="button" id="reel-next" aria-label="Next highlight">Highlight ›</button>
+        <button type="button" id="reel-end">Leave highlights</button>
+      </div>
+      <div id="again" hidden>
+        <span id="again-where" role="status"></span>
+        <button type="button" id="again-angle">Other angle</button>
+        <button type="button" id="again-end">Back to the game</button>
+      </div>
       <div id="steps" hidden>
+        <button type="button" id="close-play" title="See the last close play at a base again, slowly, from the angles that show it best (A)" disabled>Close play again</button>
         <button data-move="previousBatter" aria-label="Previous batter">« Batter</button>
         <button data-move="previous" aria-label="Previous play">‹ Play</button>
         <button data-move="next" aria-label="Next play">Play ›</button>
         <button data-move="nextBatter" aria-label="Next batter">Batter »</button>
+        <select id="show" aria-label="What to show" title="Which pitches to show as the game goes on. The others are still in the list of plays">
+          <option value="every">Every pitch</option>
+          <option value="big">Balls in play and big moments</option>
+        </select>
+        <select id="skip" aria-label="Skip ahead"></select>
       </div>
       <div id="game-info" class="row" hidden>
         <span class="bug-matchup"></span>
@@ -172,12 +232,15 @@
         <button id="toggle">Play</button>
         <input type="range" id="time" step="any" value="0" aria-label="Replay time" />
         <output id="clock" for="time"></output>
-        <select id="speed" aria-label="Playback speed">
+        <select id="speed" aria-label="Playback speed" title="Playback speed. Keys 1 to 5: 1×, 2×, 4×, 6×, 10×. Minus and equals: ¼ slower or faster">
           <option value=".0625">1/16× Spin</option>
           <option value=".25">¼×</option>
           <option value=".5">½×</option>
           <option value="1" selected>1×</option>
           <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="6">6×</option>
+          <option value="10">10×</option>
         </select>
         <button id="mute" aria-pressed="false">Mute</button>
         <input type="range" id="volume" min="0" max="1" step=".01" value=".55" aria-label="Stadium volume" />
@@ -210,7 +273,7 @@
       <strong id="replay-alert-title">Loading replay…</strong>
       <ul id="replay-alert-details" hidden></ul>
       <div id="replay-alert-actions" hidden>
-        <input id="replay-file" type="file" accept=".json,application/json" hidden />
+        <input id="replay-file" type="file" multiple accept=".json,.toml,.timeline,application/json" hidden />
         <button type="button" id="replay-pick">Choose recording…</button>
         <button type="button" id="replay-retry">Retry</button>
         <button type="button" id="replay-dismiss" hidden>Keep current game</button>

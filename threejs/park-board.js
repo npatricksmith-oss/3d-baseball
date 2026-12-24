@@ -5,9 +5,10 @@ import * as T from 'three'
 export function scoreHistory(plays) {
   const opening = plays[0]?.pitch?.before
   const known = opening?.top && opening.inning === 1 && !opening.score.some(Boolean)
-  const history = [{ runs: [[], []], hits: known ? [0, 0] : [null, null] }]
+  // A saved play brings the board that it was saved with, before the pitch and after the play.
+  const history = [opening && plays[0].pitch.boards?.[0] || { runs: [[], []], hits: known ? [0, 0] : [null, null] }]
   for (const play of plays) {
-    const { before, after, lineScore } = play.pitch
+    const { before, after, lineScore, boards } = play.pitch
     const { top, inning } = before
     const batting = top ? 0 : 1
     const previous = history.at(-1)
@@ -20,7 +21,7 @@ export function scoreHistory(plays) {
     const result = (play.summary ?? '').replace(/^[^:]+: /, '')
     if (hits[batting] != null && /^(Single|Double(?! play)|Triple|Ground-rule double|Home run|Inside-the-park home run)\b/i.test(result))
       hits[batting]++
-    history.push({ runs: lineScore?.runs ?? runs, hits: lineScore?.hits ?? hits })
+    history.push(boards?.[1] ?? { runs: lineScore?.runs ?? runs, hits: lineScore?.hits ?? hits })
   }
   return history
 }

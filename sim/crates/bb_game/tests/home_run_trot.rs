@@ -3,8 +3,20 @@
 //! the batter and runners must touch the bases in order on a home run), at a trot, and the clip
 //! lasts until the last of them scores. Checked against the rules and the timeline's own tracks.
 
-use bb_game::game::Game;
-use bb_rules::{Event, PaResult};
+use bb_agents::running::{LEAGUE_TAU_S, LEAGUE_TOP_SPEED_MPS};
+use bb_game::{
+    game::{Game, PitchStep},
+    live::{LiveInput, simulate_live},
+    play::{FielderAttrs, RunnerIn},
+};
+use bb_math::Vec3;
+use bb_observe::Hand;
+use bb_physics::{
+    BallState, FlightEnv,
+    flight::Crossing,
+    ground::{Field, Segment, WallKind, batted_path},
+};
+use bb_rules::{Event, Half, Input, PaResult, PlayState, Touch, step};
 
 const H: f32 = 19.397_3; // 27.432 / √2: first base is at (H, H), second (0, 2H), third (−H, H)
 
@@ -113,11 +125,12 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let r = 0.036_888;
     let (mut homers, mut clean) = (0, 0);
     let mut by_the_pole = 0;
-    // Scan games until we have checked multiple fence home runs, clean flights, and at least
-    // one home run that leaves over a wall beside a pole (no pinned seed; AGENTS.md rule 9).
-    // A beside-the-pole home run keeps its own track down into the seats with no flight on.
+    // Scan games until we have checked multiple fence home runs and clean flights (no pinned
+    // seed; AGENTS.md rule 9). A beside-the-pole home run keeps its own track down into the
+    // seats with no flight on. Games have about one in 300, so each clean home run is also
+    // struck again, turned toward each pole until it leaves there.
     for seed in 0..1000u64 {
-        if homers >= 8 && clean >= 5 && by_the_pole >= 1 {
+        if homers >= 8 && clean >= 5 {
             break;
         }
         let mut g = Game::new(seed, true);
@@ -159,6 +172,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             let touched = s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what, .. } if !matches!(what, bb_rules::Touch::OutOfPlay { .. })));
             if !touched {
                 clean += 1;
+                by_the_pole += turned_out_beside_a_pole(&s, seed, &field, r);
                 let gap = ((k0.r().x() - p_dead.x()).powi(2) + (k0.r().y() - p_dead.y()).powi(2) + (k0.r().z() - p_dead.z()).powi(2)).sqrt();
                 assert!(gap < 0.01, "{at}: it starts {gap} m from where it cleared the fence");
                 let want = s.record.projected_distance_m.unwrap();
@@ -180,7 +194,130 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             }
         }
     }
-    assert!(homers >= 5 && clean >= 5 && by_the_pole >= 1, "{homers} home runs, {clean} that touched nothing, {by_the_pole} over the wall beside a pole");
+    assert!(homers >= 5 && clean >= 5 && by_the_pole >= 5, "{homers} home runs, {clean} that touched nothing, {by_the_pole} over the wall beside a pole");
+}
+
+/// Strikes a home run's contact again, turned about home until it leaves beside each pole: over
+/// the wall next to the fence there, with part of the ball still fair. Each of those is a home
+/// run too, and must have the pitch and its own track only. Returns how many there were.
+fn turned_out_beside_a_pole(s: &PitchStep, seed: u64, field: &Field, r: f64) -> usize {
+    let env = FlightEnv::default_env();
+    let (tc, struck) = s.record.contact_state.unwrap();
+    let spray = struck.v.x.atan2(struck.v.y);
+    let side = s.batter >> 8;
+    let turned_to = |aim: f64| {
+        let (sin, cos) = (aim - spray).sin_cos();
+        let about_home = |v: Vec3| Vec3::new(v.x * cos + v.y * sin, v.y * cos - v.x * sin, v.z);
+        BallState {
+            r: struck.r,
+            v: about_home(struck.v),
+            w: about_home(struck.w),
+        }
+    };
+    let mut found = 0;
+    for pole in [-1.0, 1.0] {
+        // Between straightaway and well foul, halve the range: over the fence is not far
+        // enough round, foul is too far.
+        let (mut fair_aim, mut foul_aim) = (0.0, pole * 80f64.to_radians());
+        for _ in 0..24 {
+            let aim = 0.5 * (fair_aim + foul_aim);
+            let ball = turned_to(aim);
+            let path = batted_path(&env, field, ball, tc, |_, _| (0.0, 0.0));
+            let Some(Segment::Flight { tr, .. }) = path.segments.first() else {
+                break;
+            };
+            let Some(t) = tr.find(Crossing::Boundary { field: *field, r }) else {
+                break;
+            };
+            let at = tr.at(t).0;
+            if !Field::fair_in_air(at.x, at.y, r) {
+                foul_aim = aim;
+                continue;
+            }
+            if field.ball_clearance(at.x, at.y, r).kind == WallKind::Fence {
+                fair_aim = aim;
+                continue;
+            }
+            let g = Game::new(seed, false);
+            let mut st = g.st.clone();
+            st.half = if side == 0 { Half::Top } else { Half::Bottom };
+            st.batter = s.batter;
+            st.runs_by_inning = [vec![0], vec![0]];
+            st.play = PlayState::Dead;
+            step(&mut st, &Input::PitchDelivered { t: 0.0 });
+            step(&mut st, &Input::BatContact { t: tc });
+            let runner = RunnerIn {
+                id: s.batter,
+                base: 0,
+                speed: LEAGUE_TOP_SPEED_MPS,
+                tau_s: LEAGUE_TAU_S,
+            };
+            let input = LiveInput {
+                env: &env,
+                field,
+                ball,
+                t_contact: tc,
+                runners: vec![runner],
+                fielders: core::array::from_fn(|i| ((1 - side) << 8) | 0x80 | (i as u16 + 1)),
+                fattrs: core::array::from_fn(FielderAttrs::average),
+                batter_box: Vec3::new(0.0, 0.0, 0.0),
+                bats: Hand::Right,
+                pitch_x: None,
+                bat_yaw: None,
+                swing_lead: None,
+                seed,
+                play: s.play,
+                record: true,
+                runner_start: Default::default(),
+                tag_up: Default::default(),
+                advance: Default::default(),
+                of_home: None,
+            };
+            let out = simulate_live(&input, &mut st);
+            let left_at = out.facts.iter().find_map(|f| match f {
+                Input::BallTouched {
+                    what: Touch::OutOfPlay { x, y, .. },
+                    ..
+                } => Some((*x, *y)),
+                _ => None,
+            });
+            let homer = out.events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::PlateAppearanceEnded {
+                        result: PaResult::HomeRun,
+                        ..
+                    }
+                )
+            });
+            let Some((x, y)) = left_at.filter(|_| homer) else {
+                break;
+            };
+            assert_ne!(field.ball_clearance(x, y, r).kind, WallKind::Fence);
+            found += 1;
+            let mut turned = s.clone();
+            turned.viz.batted = out
+                .ball_track
+                .iter()
+                .map(|(t, p)| [*t, p.x, p.y, p.z])
+                .collect();
+            turned.viz.beyond = out.beyond;
+            turned.batted = Some(out.path);
+            turned.rules_events = out.events;
+            turned.facts = out.facts;
+            let bytes = bb_game::timeline::encode(&turned, &st, &g.rosters);
+            let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
+            assert_eq!(
+                tl.ball().unwrap().segments().unwrap().len(),
+                2,
+                "seed {seed} play {} turned to {:.2} degrees: over a wall beside the pole at ({x:.1}, {y:.1}), so no flight on",
+                s.play,
+                aim.to_degrees()
+            );
+            break;
+        }
+    }
+    found
 }
 
 /// The ball at time `t` as a client reads it (`bb_ffi::bb_timeline_sample`): the last segment

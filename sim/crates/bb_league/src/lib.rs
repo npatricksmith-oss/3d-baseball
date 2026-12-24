@@ -4,8 +4,11 @@
 //! numbers only at creation, for a scout's fixed error and for exact ties.
 
 pub mod attr;
+pub mod chronicle;
 pub mod develop;
+pub mod exhibition;
 pub mod farm;
+pub mod gamelog;
 pub mod generate;
 pub mod gm;
 pub mod honors;
@@ -18,9 +21,10 @@ pub mod runner;
 pub mod save;
 pub mod schedule;
 pub mod scout;
+pub mod season;
+pub mod signing;
 pub mod statbook;
 pub mod statstore;
-pub mod season;
 pub mod stream;
 pub mod teams;
 pub mod trade;

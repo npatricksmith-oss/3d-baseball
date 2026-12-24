@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { inning } from './inning-fixture.js'
+import { inning, rareFielding, reel } from './pool-games.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
@@ -17,7 +17,7 @@ const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
   '',
 )
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 const degrees = 180 / Math.PI
 const hz = 60
 const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)
@@ -45,6 +45,41 @@ const limits = {
   foot: [60, 32],
   ball: [1, 32],
 }
+
+// feetFirst extends the right leg and folds the left under the runner.
+// The seat stays low and the left knee is above the hip while tucked.
+// A missing touch time says nothing about whether he is still down.
+function thighLimit(name, slide, t, pose) {
+  if (name !== 'thigh_l' || !slide || t <= slide.start || t >= slide.up) return limits.thigh[0]
+  const { hip, knee, ankle } = pose.legs[0]
+  return pose.pelvis.z < 0.35 && knee.z > hip.z && ankle.z < hip.z ? 140 : limits.thigh[0]
+}
+
+test('only a tucked trailing thigh gets extra bend, with or without a touch', () => {
+  const d = park.base / Math.SQRT2
+  const start = 3
+  const end = 3.5
+  const runner = { id: 3, fielding: false, track: [
+    [0, [d, d, 0], 0], [start, [2.4, 2 * d - 2.4, 0], 0],
+    [end, [0, 2 * d, 0], 0], [end + 2, [0, 2 * d, 0], 0],
+  ] }
+  for (const at of [end - 0.07, null]) {
+    const slide = { runner: runner.id, base: 2, start, at, end, up: end + 0.6 }
+    const play = { actors: [runner], slides: [slide], duration: end + 2, ball: [[0, [0, 0, 0], [0, 0, 0]]] }
+    const check = (t, expected) => {
+      const pose = playerPose(play, runner, t, 0.3, [], park.base)
+      const when = `touch ${at}, time ${t}`
+      assert.equal(thighLimit('thigh_l', slide, t, pose), expected, 'trailing leg at ' + when)
+      assert.equal(thighLimit('thigh_r', slide, t, pose), 130, 'leading leg at ' + when)
+    }
+    check(start, 130)
+    check(end, 140)
+    check(end + 0.1, 140)
+    // Halfway through each recovery, still inside the old allowance.
+    check(end + (at == null ? 0.59 : 0.3), 130)
+    check(end + 1.1, 130) // Already upright, even before the old 1.18 s cutoff.
+  }
+})
 
 function checkLeg(frame, s, stature, check) {
   const thigh = frame['thigh' + s].at
@@ -121,7 +156,7 @@ test('the catcher stays in his crouch receiving a low strike', () => {
 
 test('a long tag reaches the runner without stretching the torso', () => {
   let checked = 0
-  for (const play of pitches()) {
+  for (const play of [...pitches(), ...rareFielding.longTags]) {
     const info = review(play)
     const event = info.events.at(-1)
     if (!event || event.throwAt != null) continue
@@ -178,8 +213,6 @@ for (const play of plays) {
       const flip = new Matrix4().makeScale(mirror, 1, 1)
       const { stature } = profile(actor)
       let previous
-      // A slide into second or third tucks the trailing leg under him, which
-      // turns that thigh up to about 137 degrees from rest.
       const slide = play.slides?.find((s) => s.runner === actor.id)
       for (let j = Math.round(setupStart * hz); j <= Math.ceil(play.duration * hz); j++) {
         const t = Math.min(j / hz, play.duration)
@@ -218,8 +251,7 @@ for (const play of plays) {
           if (!limit) continue
           const joint = frame[b.name]
           joint.local = frame[b.parent.name].world.clone().invert().multiply(joint.world)
-          const sliding = slide && t > slide.start && t < (slide.at == null ? slide.end + 1.18 : slide.up)
-          const most = sliding && b.name.startsWith('thigh') ? 140 : limit[0]
+          const most = b.name.startsWith('thigh') ? thighLimit(b.name, slide, t, p) : limit[0]
           check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, most)
           if (!previous) continue
           for (const space of ['local', 'world']) {

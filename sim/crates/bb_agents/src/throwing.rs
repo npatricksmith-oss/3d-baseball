@@ -61,6 +61,65 @@ pub fn effort_sigma_mult(effort: f64) -> f64 {
     let e = effort.clamp(EFFORT_MIN, 1.0);
     1.0 - (1.0 - e) / (1.0 - EFFORT_MIN) * (1.0 - EFFORT_MIN_ERROR_RATIO)
 }
+/// How hard infielders throw, by the length of the throw: (length m, share of his arm). Measured
+/// [S]: 5,000 infield throws on 600 games of 2024, each against its thrower's own hardest
+/// (Statcast; `analysis/statcast/throw_speeds.py`, docs/calibration/2026-12-24-throw-speeds.md).
+/// The second and third basemen and shortstops share one curve. A harder-hit ball (so more time)
+/// or an infield hit does not change it: an infielder throws nearly as he always does, and the
+/// man at the bag must be able to take a short one. To first, and home (no data of its own).
+const INFIELD_TO_FIRST: [(f64, f64); 9] = [
+    (5.0, 0.76),
+    (10.0, 0.80),
+    (14.0, 0.83),
+    (18.0, 0.86),
+    (22.5, 0.90),
+    (27.5, 0.925),
+    (32.5, 0.957),
+    (37.5, 0.976),
+    (50.0, 1.0),
+];
+/// The same to second (and third): a feed, thrown softer from near the bag. Overhand throws
+/// only (45 mph and up); the flips are `flip_feed`'s in the game.
+const INFIELD_FEED: [(f64, f64); 7] = [
+    (10.0, 0.675),
+    (14.0, 0.71),
+    (18.0, 0.76),
+    (22.5, 0.84),
+    (27.5, 0.87),
+    (32.5, 0.93),
+    (37.5, 0.976),
+];
+
+/// The share of his arm an infielder throws at over `length_m` to base `base` (1–4).
+pub fn infield_share(length_m: f64, base: u8) -> f64 {
+    let curve: &[(f64, f64)] = if (base == 2 || base == 3) && length_m < 37.5 {
+        &INFIELD_FEED
+    } else {
+        &INFIELD_TO_FIRST
+    };
+    let (first, last) = (curve[0], curve[curve.len() - 1]);
+    if length_m <= first.0 {
+        return first.1;
+    }
+    curve
+        .windows(2)
+        .find(|w| length_m <= w[1].0)
+        .map_or(last.1, |w| {
+            w[0].1 + (w[1].1 - w[0].1) * (length_m - w[0].0) / (w[1].0 - w[0].0)
+        })
+}
+
+/// The share of his arm an outfielder lobs the ball in at with nobody to stop [S]: after catches
+/// on which no runner moved, 0.655 of his hardest 10%, 0.69 of his arm (Statcast 2024, 2,790
+/// throws; the same note).
+pub const LOB_EFFORT: f64 = 0.69;
+
+/// The share of his arm a double play's pivot man throws to first at [S]: MLB's throw 0.905 of
+/// Statcast's figure at second base (71.1 mph, 362 throws of 2024) and 0.876 at shortstop
+/// (74.5 mph, 279), a little harder than a fielded ball's throw of that length
+/// (docs/calibration/2026-12-24-throw-speeds.md §3).
+pub const PIVOT_SHARE: f64 = 0.96;
+
 /// Direction σ grows by this much at full hurry (k_rush), and by this much more when he was
 /// also off balance (k_off) [E].
 pub const K_RUSH: f64 = 1.0;
@@ -121,11 +180,24 @@ pub struct ChoiceParams {
     pub carry_max_m: f64,
     pub tag_reach_m: f64,
     pub continuation_weight: f64,
+    /// With two out and both outs sure, the force at second is taken over the batter at first
+    /// only when the ball gets there this much sooner, s [E, fitted]: clearly the easier out.
+    /// Fitted to whom MLB infielders put out with two out and a runner on first (Statcast 2024,
+    /// docs/calibration/2026-12-24-two-out-force.md). The form is the coaching rule: "the
+    /// easiest throw", by default first, "a more routine throw" (Gelfius 2012).
+    pub two_out_force_sooner_s: f64,
 }
 
 impl Default for ChoiceParams {
     fn default() -> Self {
-        Self { moving_mps: 0.5, on_bag_m: 0.05, carry_max_m: 8.0, tag_reach_m: 1.2, continuation_weight: 1.0 }
+        Self {
+            moving_mps: 0.5,
+            on_bag_m: 0.05,
+            carry_max_m: 8.0,
+            tag_reach_m: 1.2,
+            continuation_weight: 1.0,
+            two_out_force_sooner_s: 0.5,
+        }
     }
 }
 
@@ -268,10 +340,13 @@ pub fn momentum_gain_mps(vel: Vec3, to_target: Vec3) -> f64 {
 }
 
 /// The double-play pivot's catch-to-release at a `Transfer` grade of 50, s (agent-models
-/// §5.5) [E]: the middle of the 0.7–0.9 s coaching norm (low confidence); scaled by the
-/// `Transfer` grade it is 0.69 s at grade 70, near the one measured elite pivot (J.J. Hardy,
-/// 0.67 s, FanGraphs 2014). No split by pivot man or feed type is known.
-pub const PIVOT_S_50: f64 = 0.80;
+/// §5.5) [E, partly sourced]: the middle of five pivots timed on 2024 MLB video (0.32–0.6 s; the
+/// catch is often hidden, docs/calibration/2026-12-07-runner-race.md §9); Sports Illustrated's
+/// 1961 count was three to five tenths. With MLB's own throw speeds it gives MLB's rate of
+/// double plays (docs/calibration/2026-12-24-throw-speeds.md §5). It was 0.80 s, the middle of an
+/// unmeasured coaching norm, which passed only while the feeds were far too hard. No split by
+/// pivot man or feed type is known.
+pub const PIVOT_S_50: f64 = 0.45;
 /// An infielder's quickest catch-to-release with his usual footwork at grade 50, s
 /// (`FielderAttrs::transfer_quick`): the quickest of Kita, Yamamoto & Maeda 2014 (0.640 s). The
 /// pivot, relay and flip times scale with his own quick exchange against this.
@@ -314,6 +389,19 @@ pub const RELAY_S_50: f64 = 0.75;
 /// A relay man's own catch-to-release, turn included, from his `Transfer` (s).
 pub fn relay_s(transfer_s: f64) -> f64 {
     RELAY_S_50 * transfer_s / INFIELD_TRANSFER_50_S
+}
+
+/// The catch-to-release of a man who takes a throw at a base and throws on to another one, at a
+/// `Transfer` grade of 50, s (agent-models §5.5): the average catcher's exchange on steals,
+/// 0.73 s (Statcast 2017, MLB.com; 0.74 s in 2016), the nearest measured catch of a throw and
+/// throw to another base. Its elite, 0.64 s, is what [`RUSH_MIN_FRAC`] gives for his quickest.
+/// It was 0.7 of his transfer, 0.455 s [E, unsourced]: quicker than any measured catcher
+/// (issue #124, #154).
+pub const BASE_THROW_S_50: f64 = 0.73;
+
+/// A base receiver's own catch-to-release before turn and footwork, from his `Transfer` (s).
+pub fn base_throw_s(transfer_s: f64) -> f64 {
+    BASE_THROW_S_50 * transfer_s / INFIELD_TRANSFER_50_S
 }
 
 /// The set-up for one throw, in seconds after the fielder has the ball and is on his feet.
@@ -408,13 +496,17 @@ impl SetUp {
 #[cfg(test)]
 mod tests {
 
-    /// agent-models §5.5: the pivot is 0.80 s at a grade-50 `Transfer` (0.65 s), and at grade
-    /// 70 it comes within 0.02 s of the measured elite pivot, 0.67 s (0.80 × 1.08⁻² = 0.686).
+    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
+    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65) - 0.80).abs() < 1e-12);
+        assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
         let g70 = pivot_s(0.65 * transfer_scale(70.0));
-        assert!((g70 - 0.80 / (1.08f64 * 1.08)).abs() < 1e-9 && (g70 - 0.67).abs() < 0.02, "{g70}");
+        assert!(
+            (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
+            "{g70}"
+        );
+        assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for
@@ -691,5 +783,28 @@ mod tests {
         // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.
         let c = SetUp::new(0.7 * 0.65, 0.0, 0.0);
         assert!(close(c.set_s, 0.455) && close(c.earliest_s, 0.4004) && !c.off_balance);
+    }
+
+    // §5.5, how hard infielders throw: the measured points (by hand: 14 m to first 0.775 of his
+    // hardest / 0.93 = 0.83; to second 0.663 / 0.93 = 0.71), halfway between two of them, longer
+    // throws never softer, and a feed never harder than a throw to first of the same length.
+    #[test]
+    fn infielders_throw_by_length_as_measured() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(infield_share(14.0, 1), 0.83) && close(infield_share(14.0, 2), 0.71));
+        assert!(close(infield_share(16.0, 1), 0.845) && close(infield_share(2.0, 1), 0.76));
+        assert!(close(infield_share(60.0, 4), 1.0) && close(infield_share(60.0, 3), 1.0));
+        for base in 1..=4 {
+            let by_length: Vec<f64> = (0..=120)
+                .map(|d| infield_share(0.5 * d as f64, base))
+                .collect();
+            assert!(by_length.windows(2).all(|w| w[1] >= w[0]), "to base {base}");
+            assert!(
+                by_length
+                    .iter()
+                    .enumerate()
+                    .all(|(d, s)| *s <= infield_share(0.5 * d as f64, 1))
+            );
+        }
     }
 }

@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   check:
-    name: Changelog line
+    # A draft result must not satisfy the required check on the same commit.
+    name: ${{ github.event.pull_request.draft && 'Changelog tests (draft)' || 'Changelog line' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -23,5 +24,6 @@ jobs:
           fetch-depth: 2
           sparse-checkout: bin
           persist-credentials: false
-      - run: python3 bin/changelog.py check
+      - if: ${{ !github.event.pull_request.draft }}
+        run: python3 bin/changelog.py check
       - run: python3 bin/test_changelog.py

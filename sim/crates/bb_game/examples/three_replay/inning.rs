@@ -2,7 +2,7 @@ use super::*;
 use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
-fn snapshot(st: &RulesState) -> Value {
+pub fn snapshot(st: &RulesState) -> Value {
     json!({"inning": st.inning, "top": st.half == Half::Top,
         "balls": st.balls, "strikes": st.strikes, "outs": st.outs,
         "bases": st.bases, "score": st.score()})
@@ -85,16 +85,53 @@ fn record(
     {
         play["pitch"]["homeRun"] = home_run_line(game, side, &play["batter"])?;
     }
+    let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
+        .map_err(|e| format!("box score: {e:?}"))?;
+    // Every play carries the box score as it stands after it, so the viewer counts nothing.
+    let line = line_score(game, inning, side, &box_score);
+    play["pitch"]["box"] = json!({"line": line, "teams": box_teams(&box_score)});
     // The play that ends a half, or the game, carries the line score for the card shown after it.
     if game.st.half.batting() != side || game.finished() {
-        let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
-            .map_err(|e| format!("line score: {e:?}"))?;
         if !game.finished() {
             play["pitch"]["dueUp"] = due_up(game, &box_score);
         }
-        play["pitch"]["lineScore"] = line_score(game, inning, side, box_score);
+        play["pitch"]["lineScore"] = line;
     }
     Ok(play)
+}
+
+/// Both clubs' batters, substitutes included, their pitchers, and the men left on base.
+pub fn box_teams(score: &bb_stats::BoxScore) -> Value {
+    [0, 1]
+        .map(|side: usize| {
+            let batters: Vec<_> = score.batting[side]
+                .iter()
+                .map(|b| {
+                    json!({
+                        "id": b.player_id, "name": b.name, "slot": b.batting_order,
+                        "position": b.position_code(), "ab": b.ab, "r": b.runs, "h": b.h,
+                        "doubles": b.doubles, "triples": b.triples, "hr": b.hr, "rbi": b.rbi,
+                        "bb": b.bb, "k": b.k, "sf": b.sf, "hbp": b.hbp
+                    })
+                })
+                .collect();
+            let pitchers: Vec<_> = score.pitching[side]
+                .iter()
+                .map(|p| {
+                    json!({
+                        "id": p.player_id, "name": p.name, "starter": p.starter, "outs": p.outs,
+                        "h": p.h, "r": p.r, "er": p.er, "bb": p.bb, "k": p.k, "hr": p.hr,
+                        "pitches": p.pitches
+                    })
+                })
+                .collect();
+            json!({
+                "batters": batters, "pitchers": pitchers,
+                "lob": score.teams[side].left_on_base
+            })
+        })
+        .into_iter()
+        .collect()
 }
 
 /// The hitter of a home run and his home runs and runs batted in today, this one included.
@@ -140,8 +177,8 @@ fn due_up(game: &Game, box_score: &bb_stats::BoxScore) -> Value {
 /// hits and errors. Read only; the game is not touched. The log already holds the start of the
 /// next half, so while the game goes on each side is cut to the halves played, `inning` for the
 /// side that just batted and for the home side after it, one fewer for the home side before it.
-fn line_score(game: &Game, inning: u8, side: usize, box_score: bb_stats::BoxScore) -> Value {
-    let mut runs = box_score.linescore;
+fn line_score(game: &Game, inning: u8, side: usize, box_score: &bb_stats::BoxScore) -> Value {
+    let mut runs = box_score.linescore.clone();
     if !game.finished() {
         let played = [inning as usize, inning as usize - (side == 0) as usize];
         for (side_runs, n) in runs.iter_mut().zip(played) {
@@ -242,6 +279,10 @@ fn pitch_replay(
     {
         // Where it would come down at field level with nothing in its way (physics-spec §12).
         p["pitch"]["projectedDistanceM"] = json!(rec.projected_distance_m);
+    }
+    let back = dives_back(step);
+    if !back.is_empty() {
+        p["divesBack"] = json!(back);
     }
     let missed = missed_dives(step);
     if !missed.is_empty() {

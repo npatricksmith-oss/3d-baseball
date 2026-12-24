@@ -257,6 +257,9 @@ so a camera behind the screen can see home clearly.
 The dark center-field screen rises 11 m and follows the fence. The stands
 recede behind both 7 m deep bullpens. Each has two lanes with a practice
 mound and plate 60 ft 6 in apart, grass, a padded edge and a bench.
+A gate 1.5 m wide in the fence below each bullpen, near its center-field
+end, opens for a new pitcher (`threejs/pen-gate.js`). It has no effect on
+the ball.
 These fixtures sit outside the playing boundary. The flags stand behind
 the left bullpen and follow recorded wind. Irregular tree crowns and
 distant hills darken when the stadium lights come on.

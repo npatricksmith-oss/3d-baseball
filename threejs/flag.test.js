@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink } from './flag.js'
+import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording } from './flag.js'
 
 test('a flag link opens the same play, moment and camera', () => {
   const link = flagLink({ play: 40, t: 2.3456, camera: 'game' })
@@ -81,4 +81,25 @@ test('flagPayload keeps legacy callers compatible and forwards optional single-p
   )
   assert.equal(prePitch.time, -0.75)
   assert.equal('walkBack' in prePitch, false)
+})
+
+test('a league play is flagged with its own recording (#202)', () => {
+  const data = {
+    seed: 77, day: 3, park: { base: 27.432 }, kits: [{ primary: 1 }, { primary: 2 }],
+    plays: [{ index: 0 }, { index: 1, duration: 4 }],
+  }
+  const sent = flagPayload({ play: 0, t: 2, ...playRecording(data, 0, ['BOS', 'NYE']) }, 'Look here')
+  assert.deepEqual([sent.playData, sent.nextPlay], data.plays)
+  assert.equal(playRecording(data, 1, ['BOS', 'NYE']).nextPlay, undefined)
+  assert.deepEqual([sent.seed, sent.day, sent.matchup], ['77', 3, 'BOS @ NYE'])
+  assert.deepEqual([sent.park, sent.kits], [data.park, data.kits])
+})
+
+test('a flagged league play keeps the club names and the season figures (#210)', () => {
+  const play = { index: 5, duration: 4 }
+  const league = { seed: 77, day: 3, park: {}, kits: [{}, {}], batting: { 8: { avg: [3, 9] } }, inSeason: true, plays: [play] }
+  const sent = playRecording(league, 0, ['BOS', 'NYE'], ['Harbors', 'Empires'])
+  assert.deepEqual([sent.names, sent.batting, sent.inSeason], [['Harbors', 'Empires'], league.batting, true])
+  // The walk back after the play belongs to the play that has just ended.
+  assert.equal(flagPayload({ play: 0, t: 5, ...sent }, 'On the way back').walkBack, true)
 })

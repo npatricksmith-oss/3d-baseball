@@ -39,13 +39,17 @@ has loaded.
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
   Only a text box, such as the Flag play note, takes Space as a typed space.
-- Select **1/16× Spin**, **¼×**, **½×**, **1×** or **2×**. For a close look
-  at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
+- Select a speed from **1/16× Spin** to **10×**. The keys **1** to **5** go to 1×, 2×, 4×, 6× and 10×.
+  **-** and **=** go down and up by ¼× at a time, from ¼× to 10× (`playback-speed.js`). They work while
+  the play runs or is paused. The sound is off above 2×.
+  For a close look at the seams, pause at **Release** or **Contact**, choose **1/16× Spin**
   and press **Play**. A magnified ball appears in a bottom corner during
   measured flights and follows the camera angle. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
+- **Setup**, the first of the named moments, restarts the play from any point. It pauses at the start.
+  Press **Play** or Space to watch the play again.
 - After a home run, a TV-style **graphic** (`home-run-card.js`) names the hitter one second after the
   ball comes down and stays until the play ends. It shows his home runs and runs batted in today, the
   projected distance (to field level, as if there were no seats), the greatest height above the field, and the speed off the bat. A league game also shows
@@ -72,19 +76,71 @@ has loaded.
   speed. **Pause** (or Space) holds the countdown; **Enter** closes it. Every figure is the simulator's box score,
   exported on the play that ends the half. League games name the clubs by their nicknames;
   an exhibition's clubs are called Away and Home in the simulator, so the card says so.
+- In an exhibition, the **Ratings** button or the **R** key shows or hides the players' ratings
+  (`ratings.js`). **This at-bat** follows the pitcher and the batter, and adds the fielder picked for the
+  close-up. **Away** and **Home** list each club. Click a name for everything about him, with his
+  height, weight and age. Ratings use the 20 to 80 scouting scale: 50 is an average big leaguer, and
+  each 10 points is one standard step. Only abilities the simulator uses are listed. The viewer
+  remembers whether you left them on. League and practice games have no button, because a club knows its
+  players only through its scouts ([league spec](../docs/league-spec.md) §8). Recordings saved before
+  ratings existed have none either.
+- **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
+  it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
+  batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
+  shown. It opens by itself after the final line score card. In a league game or a practice game
+  each club also has a **season** page: its record, a line for each batter and pitcher with OPS+,
+  ERA+ and WAR, and the club's totals. These are the regular season before this game. Click a
+  column to sort by it. Every figure is the simulator's (`pitch.box` and `seasonStats` in the
+  [recording](../docs/data-formats.md)). For an older recording without `pitch.box` the viewer
+  counts the box score from the plays, which can miss a substitute who did not bat.
+- **Saved plays** shows one play that was kept, over the game on screen (`saved-plays.js`). The list has the
+  plays that you flagged and the older plays in [`saved-plays/`](../saved-plays), newest first. Type words
+  to find a note. The play has its own park, teams, board, note and movements. It starts on the Broadcast
+  camera at normal speed and stops at its end. **Go to the flagged moment** shows the moment and the camera of
+  the flag. **Back to your game** returns to the moment, the camera and the speed that you left.
+  - **Choose files…** opens a play from the disk: the `.toml` and the `.timeline` file together, or one
+    `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
+  - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
+    recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
+- Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**, and use
+  **Skip to…** for the next half-inning, an inning or the end (`pacing.js`). See the
+  [launcher guide](../docs/threejs-launcher.md#watch-less-or-skip-ahead).
+- **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
+  the game the box score offers them too, with **Watch the highlights**. **Play all** shows them one after
+  the other, and a click on a play starts there. Under the picture, **‹ Highlight** and **Highlight ›** step
+  through them and **Leave highlights** goes back to the moment you were at. If you open the window before
+  you have seen the last play, it asks first, because the highlights show who wins.
+  - **Which plays.** At most eight, in the order they happened. The last play is always one of them. The
+    others are the plays that most changed the chance to win, with a little extra for home runs, triples
+    and outs on a diving catch. A quiet game gets at least five. The chance to win is an estimate from the
+    score, the inning, the outs and the runners (`homeChance`). It only ranks the plays and is never shown.
+  - **What stays on disk.** When you reach the end of a game, or ask to see its highlights, the launcher
+    keeps the recordings of those plays. **Earlier games** lists the newest 30 games. Press **Keep** to hold
+    one for good, and **Watch** to see one again. See the [launcher guide](../docs/threejs-launcher.md#highlights).
+  - An earlier game's highlights have the season average but not the hitter's day or the pitch count,
+    because those are counted from every play. **Flag play** is off there.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
-  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; only an uncaught foul ball is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, turning quickly to the lead runner on a hit to the outfield with men on base, pulling back to one still, wide shot of the ball, the batter and every runner on his way as an outfielder throws the ball in (or as any throw gets away), settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; a narrow window, such as a phone held upright, turns 5° to 8° farther to show the same corner; only an uncaught foul ball or a throw that gets away is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     Each change of sides uses the next of four cameras: high behind home, the third-base side,
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
+    When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
+    bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
+    On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
+    runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
+    ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
+    to the next man still running. A man who tags up on a caught fly and a man who scores on a ball in
+    the infield are shown too. A cut to a base where nobody is put out waits until a scoring runner
+    has crossed the plate. In a very narrow window the runner stays in the picture before the ball does.
     When a runner is on base, a live inset follows his lead during the pitch.
     With several runners on, it shows the one closest to home and labels his
     starting base. The inset moves to the lower right on narrow screens and
     disappears when Broadcast cuts away from the pitch. Pickoffs go straight
-    to the base camera.
+    to the base camera. If the note of a saved play, the ratings or the manager's
+    box lies where the inset belongs, the inset takes the next free corner.
     A faint white strike-zone border sits over the midpoint of home plate
     during the pitcher/batter confrontation in **Broadcast** only (hidden in
     all other cameras, after contact, and during the change of sides). It
@@ -102,11 +158,31 @@ has loaded.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
+  - **Straight down, with routes** is the second Birds-eye view (`overhead.js`). The camera looks straight
+    down with center field at the top. It shows the infield for the pitch and opens once after contact, just
+    enough for the ball, the runners and the men who get the ball. Then it holds still. A line shows where
+    each man has been since the release: yellow for fielders, blue for the batter and runners, white for the
+    ball. The lines never show what comes next. A ring marks where each man is now. The long lens is hundreds
+    of metres up, so a man or a ball in the air stands almost over his true spot. In a wide window the field
+    is to the right of the score box.
+- **Close play again** (or the **A** key) shows the last close play at a base again at ¼ speed, from the angle
+  that shows it best and then from a second side (`close-play.js`). It goes back to the moment, the camera and
+  the speed you were at. **Other angle** changes the angle, and **Back to the game** or **A** ends it. Pause and
+  the slider work, so you can look at one moment from the best angle.
+  - **Which plays.** A tag, or a ball and a runner that get to a base within half a second of each other. There
+    are about 6 to 12 in a game. The button waits until the play has been on screen, so it gives nothing away.
+    It looks back at most 40 pitches. In the highlights and in a saved play it only uses the play on screen.
+  - **Which angle.** It tries 180 places around the base, 9 m away. It keeps the one with the clearest view of
+    the ball, the glove, the runner's foot, the fielder's foot and the bag, from 0.3 s before the play to just
+    after it. It prefers a view from the side of the runner and the throw, a low lens, and no umpire in the
+    front of the picture. The weights are our choice. The place is on the field, away from walls and runners.
+  - A flagged moment keeps the angle (`#view=close-1` or `close-2`).
 - **Fielder** (or the **C** key) turns a close-up of one fielder on and off, to check how he
   moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
   the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
   until he is up. The list beside the button stays with one position instead. The camera keeps
-  one direction while he moves, so any turn you see is his own. Drag the picture to turn around
+  one direction while he moves, so any turn you see is his own. Near a wall it takes the nearest
+  direction that keeps the wall out of the way for the whole play. Drag the picture to turn around
   him, scroll to zoom and double-click to go back to the first angle. A flagged play keeps the
   close-up and the chosen position, but not the angle you dragged to; the picture shows that.
   Choosing from the Camera menu turns the close-up off.
@@ -118,7 +194,7 @@ foot rises. Park and base dimensions still come from the replay.
 
 The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
 smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
-(3 in Birds-eye) so it does not disappear. The glint fades out as the ball
+(3 in the Birds-eye views) so it does not disappear. The glint fades out as the ball
 grows and is never wider than a ball of 2 pixels or more. In flight the
 ball leaves a short white trail: ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
@@ -383,6 +459,17 @@ takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many re
 taken pitch end before that, so the viewer lets the catcher finish while
 everyone else waits.
 
+**Throw back.** After a taken pitch or a swing and a miss he stands up and
+throws the ball back to the pitcher, then goes down into his stance for the
+next pitch (`return-throw.js`, #191, #234). The pitcher steps back, takes the
+ball and gets into his own setup. The hitter brings the bat back to his stance.
+It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
+about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
+at the top of the file. With nobody on, the next pitch waits for the throw,
+about 1.5 s longer than before. With men on, it fits in the time the runners
+take to go back. There is no throw back after a third out, a steal, a ball in
+the dirt or a hit batter. The recording is unchanged.
+
 **Blocking.** Both knees go down, the mitt closes the gap between them with
 the bare hand behind it, the shoulders round and the chin tucks. The sim
 stops a pitch where it lands. The viewer adds the hop into the catcher and
@@ -411,7 +498,8 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
   target. At third he turns toward the mound, which keeps his feet out of the
   runner's path there.
 - leaves the straddle only for a throw he cannot reach from it, then comes
-  back to the bag.
+  back to the bag. He goes in shuffle steps, two with each foot if it is more
+  than about a yard, and starts once he can see where the throw is going.
 - puts the glove down at the front edge with its back to the runner. A runner
   who is out slides his shoe into it. If the runner is on the bag before the
   tag, the glove comes down on his shin. Then he lifts it away.
@@ -419,6 +507,19 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
 His route, the catch and the tag time are the game's. The game has him at up
 to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
 shuffle. A dive back on a pickoff keeps its own motion.
+
+When a new pitcher comes in during an inning (`pitching-change.js`), the recording
+only has the old one in one pitch and the new one in the next. The viewer adds the
+break between them, about 27 s long; **Enter** skips it. The old pitcher walks to his
+dugout with his own number, build and glove hand. The new one jogs in from the bullpen
+through a gate in the fence (`pen-gate.js`): visitors use the one in left field, the
+home club the one in right. The others go to their places for the next pitch, the new
+hitter waits on deck, and nobody walks through anybody. A banner names both pitchers.
+The walk needs player ids, so a very old recording goes straight on to the next pitch,
+and so do the highlights. The speeds (`PITCHER_WALK_MPS`, `RELIEVER_JOG_MPS`) are
+estimates. Warm-up pitches and the manager's walk to the mound are not shown. A new
+fielder or a pinch runner who comes in without a new pitcher still appears at the next
+pitch.
 
 On every other tag (`body-tag.js`), a runner caught between bases, coming home
 or sliding in on a ball in play, the glove stops where it meets the drawn
@@ -476,16 +577,18 @@ side shuffles and steps over the bag.
 ## Swing and first steps
 
 Watch the rear heel turn up as the front leg braces. The hips start to
-open before the chest. Both gloves hold the bat until its last sample
-(or until the batter leaves the box on a walk or hit-by-pitch), then the
-fingers open and the bat drops cleanly onto the dirt in foul ground (or
-is tossed gently toward the batting team's dugout on a walk or
-hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
-plate, turns his back toward the incoming ball and reacts to the height of
-the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
-on a low hit) while keeping his hands on the bat until he starts for first,
-and the ball glances off or drops onto the dirt and rolls to a stop (following
-any recorded post-impact path when present, `hbp.js`).
+open before the chest. Both gloves hold the bat until its last sample. A
+hitter who runs then lets go with his top hand only. His bottom hand brings
+the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
+estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
+both hands keep the bat until he leaves the box, and he tosses it gently
+toward the batting team's dugout. On a hit-by-pitch the batter flinches,
+pulls away from the plate, turns his back toward the incoming ball and
+reacts to the height of the hit (ducking on a high pitch, turning on a
+mid-body hit, glancing down on a low hit) while keeping his hands on the bat
+until he starts for first, and the ball glances off or drops onto the dirt
+and rolls to a stop (following any recorded post-impact path when present,
+`hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
@@ -494,8 +597,9 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
 | Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
-| Last bat sample | 0.78135 | The fingers open, the bat drops into foul ground, and the arms begin to separate. |
+| Last bat sample | 0.78135 | The top hand lets go. The bottom hand brings the bat down to his side. |
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
+| Bat dropped | 1.20135 | The bottom hand opens and the bat falls behind him. |
 | Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
 | Receive | 3.69549 | The first baseman strides toward the throw, keeping his back cleat flat on the bag. |
@@ -519,6 +623,18 @@ resumes the original rhythm. If the scoreboard credits an advance and the
 recorded route never reaches the destination, the viewer eases the last
 nine metres of the approach onto the bag. **Lead runner** follows that same
 route, including its look ahead through the turn. The replay data stays unchanged.
+
+The recording stops a man dead when he reaches a base he is not going past.
+In the viewer's copy, a hitter who gets to first with his fly still in the air
+slows down over his last few steps and gets there a little later
+(`base-stop.js`). He keeps to his path and to the time he next moves. If the
+recording of him ends there, he finishes his stop on the bag. If a foul ends the
+play as he gets there, he runs over the bag, slows down and walks back. A
+runner who has to beat the ball to the base is left alone.
+
+A runner who dives back to his base on a ball in play is recorded in
+`divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
+hand on the bag, then up over it.
 
 The recording ends when the play is over, often with men still on the run.
 `ease-down.js` adds to the viewer's copy: fielders and runners brake over a few
@@ -686,6 +802,13 @@ target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
 
+An infielder who goes out for an outfielder's throw turns to the outfielder as
+he stops and holds both hands up over his head. After the throw he brings them
+down in front of his chest and waits for the ball (`relay-ready.js`). If he is
+still running at the throw he gives no sign. If the ball makes him run, his arms
+go back to the run. The times are estimates. For an example, look at seed 1,
+whole game, play 55 with the Fielder close-up on the second baseman.
+
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto
@@ -838,8 +961,16 @@ Both benches turn their heads to follow the live ball and react smoothly once a
 play's outcome unfolds (without spoiling it early): leaning forward during balls
 in play, sitting up or standing to cheer and clap on hits, home runs, runs
 scored, strikeouts and big defensive outs, and slumping when a play goes against
-them. Both the first-base and third-base coaches stand in their boxes on the
-batting side.
+them. Each man reacts a little sooner or later than the next.
+
+Both base coaches stand in their boxes on the batting side, square to the mound.
+They put their hands on their knees for the pitch, then watch the ball. They clap
+when their club gets a hit or a run and a runner has reached their base, and on a
+walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
+base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
+does not spin them around. That time, the bench's reaction spread and the
+length of the clapping are estimates.
 
 Between half-innings (`side-change.js`), players and both base coaches walk or
 jog off and onto the field on the replay clock (inspectable with the **Change
@@ -865,6 +996,12 @@ The existing `three_replay` example in `bb_game` writes the park and six
 plays to the ignored `public/replay.json`. The simulation owns the outcome,
 actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
+An exhibition's two clubs come from its seed (`bb_league::exhibition`). They are a league of two, with
+the same player maker, draft, lineups, designated hitters and bullpens as the League Hub's, so the players differ
+as league players do. `players` in the recording holds their true ratings, height and weight.
+`--average-players` before the seed plays the older game between average men instead. Only the motion
+tests use it, through `pool-games.js`: their seeds were picked for the rare plays in those games.
+
 - **Animated setup** starts at the recorded stop or windup. Older reels
   default to −2.4 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
@@ -873,13 +1010,14 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
   ball curve, linear knob and player positions, and quaternion interpolation
   for the bat. The first duplicate ball timestamp marks contact. The grips
-  follow the handle until the batter lets go (`bat-drop.js`): at the final
-  bat sample on a swing he runs out, or as he starts for first on a walk or
-  hit-by-pitch. The fingers open during release, and the bat arcs down onto
-  the dirt, bounces once and slides to rest until the play ends. Swings drop
-  it beside the batter's own box in foul ground; walks and hit-by-pitches
-  toss it toward the batting team's dugout (third-base side in the top half,
-  first-base side in the bottom). Arms can stretch slightly to meet a grip.
+  follow the handle until the batter lets go (`bat-drop.js`): 0.42 s after the
+  final bat sample on a swing he runs out (the top hand at the sample), or as
+  he starts for first on a walk or hit-by-pitch. The fingers open during
+  release, and the bat arcs down onto the dirt, bounces once and slides to
+  rest until the play ends. After a swing it falls behind the runner on his
+  way to first; walks and hit-by-pitches toss it toward the batting team's
+  dugout (third-base side in the top half, first-base side in the bottom).
+  Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to
@@ -914,6 +1052,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   has the camera by the time he calls (`flyCallAt`, the same moment as his
   voice). The plan is then averaged over about 0.85 s either side of the
   moment shown, so the camera starts and stops gently and never jumps.
+- `runner-watch.js` says which runner belongs in the picture and when. On a
+  throw from the outfield, or one that gets away, its `wide` list holds the
+  way of the ball and of every man still moving until the play ends. Broadcast
+  frames that list once and stays still, so it never swings out to a runner
+  and back. If they do not fit (a narrow window), it follows the lead runner
+  and the ball as before. Action does this when nobody is ahead of the batter.
 - Poses and camera cuts depend on the selected time. They require no
   previous frame. The viewer uses a lighter skinned mesh at a distance
   and reduces resolution during slow rendering. Below a playback pixel
@@ -953,9 +1097,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
+  the bench never jump between poses, that the coaches watch the ball, and that
+  they clap only after a good play has reached their base.
 - `locomotion.test.js` compares poses at shared times across 30, 60 and
   120 Hz and on reverse seeks. It checks speed, planted studs and stairs
   across every change of sides in the exported reel.
+- `recorded-positions.test.js` compares every saved play with the game's own reading of the same
+  file: ten times a second, and just before and after each key moment. The ball in the air and
+  each man's path must agree within 1 cm, and the men, the call, the outs and the score must be the
+  same. It also plays each kind of play at two speeds and rewinds it, and must get the same moment.
+  Only four things on the screen leave the recording on purpose: a runner who brakes onto a base, a
+  man who has scored, the pivot man's step away from the slide, and everyone after his own
+  recording ends. `timeline-reading.c` reads the files through `bb_ffi.h`, so the check needs a C
+  compiler (`CC`, or `cc`). Both the check and the page get the ball and the players from `moment.js`.
 - `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
   Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
   rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,

@@ -179,6 +179,21 @@ impl Attr {
         matches!(self, ArmSpeed | SpinCapacity | BatSpeed | Speed | ArmStrength | Extension | Height | Mass)
     }
 
+    /// Worth a line in a report on this role: a pitcher's are the ones he pitches with, and the
+    /// others leave those out. Every player has them all.
+    pub fn of_note(self, role: Role) -> bool {
+        use Attr::*;
+        let pitching = matches!(
+            self,
+            ArmSpeed | SpinCapacity | Command | PitchCraft | DeliveryTime | Stamina | Recovery
+        );
+        if role.is_pitcher() {
+            pitching || self == Composure
+        } else {
+            !pitching && (self != Blocking || role == Role::C)
+        }
+    }
+
     /// False for an attribute this role does not have (`Stamina` is for pitchers only,
     /// league-spec §4.1): it is not drawn, aged or shown.
     pub fn applies(self, role: Role) -> bool {

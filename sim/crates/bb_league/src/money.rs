@@ -324,6 +324,30 @@ impl Books {
         Ok(())
     }
 
+    /// The most one more contract may pay in each of the five seasons from `first`, by the
+    /// rules of [`Books::can_add`]. Every other free place keeps its least salary.
+    pub fn room(
+        &self,
+        team: TeamId,
+        club: &[PlayerId],
+        first: i32,
+        reserve_first: u32,
+        cfg: &MoneyConfig,
+    ) -> [Money; 5] {
+        std::array::from_fn(|k| {
+            let season = first + k as i32;
+            let (n, _) = self.live(club, season);
+            let places = if k == 0 {
+                reserve_first
+            } else {
+                cfg.offseason_contracts
+            };
+            let fill = cfg.min_salary * places.saturating_sub(n + 1);
+            cfg.cap
+                .saturating_sub(self.payroll(team, club, season) + fill)
+        })
+    }
+
     /// Sign a player. The caller has checked [`Books::can_add`] and puts him on the club.
     pub fn sign(&mut self, id: PlayerId, c: Contract) -> Result<(), MoneyError> {
         if self.contracts.contains_key(&id) {

@@ -42,7 +42,12 @@ const faces = [
   ['#563624', -0.1, 1.16, 0.37, -0.63],
   ['#cd997c', 0.29, 0.61, -0.08, 0.74],
   ['#cd997c', 0.84, 0, 0.17, 0.18],
+  ['#c99980', 0.23, 0.44, 0.11, 0.3],
 ]
+// How far one man's features may be from those of his painted face, and the ends of the range
+// the shapes are drawn for. The order is that of the numbers above.
+const VARY = [0.38, 0.36, 0.34, 0.48]
+const RANGE = [[-0.19, 1.19], [0, 1.16], [-0.32, 1.07], [-0.63, 0.91]]
 
 // The GLB uses metres with Y up. Bake the soft shadow under the
 // bill, the eye sockets and the neck into the shared bind geometry.
@@ -105,7 +110,11 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     fieldKit(pieces.Field, style, kit, hitter)
     return { skeleton }
   }
-  const [tone, square, lean, full, bridge] = faces[style.face]
+  const [tone, ...usual] = faces[style.face]
+  const [square, lean, full, bridge] = usual.map((value, i) => {
+    const own = value + VARY[i] * (style.features?.[i] ?? 0)
+    return Math.max(RANGE[i][0], Math.min(RANGE[i][1], own))
+  })
   const { maps } = asset
   const surface = (color, map, options) =>
     new MeshStandardMaterial({ color, map: map ?? null, roughness: 0.81, ...options })
@@ -130,7 +139,8 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     }),
     Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24, vertexColors: true }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
-    Shirt: surface(kit.primary),
+    // Only the shoulders of this piece show, between the shirt and the sleeves.
+    Shirt: surface(kit.sleeve ?? kit.primary),
     Leggings: surface(kit.pants),
   }
   for (const [i, side] of ['l', 'r'].entries()) {

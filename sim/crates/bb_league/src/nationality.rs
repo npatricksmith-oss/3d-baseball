@@ -18,9 +18,10 @@
 //! South Korea .04. Taiwan, Curacao and other nationalities need new name pools, which need
 //! new `NameOrigin` values (an edit of `bb_game::roster`); until then they are not drawn.
 
-use crate::player::PlayerId;
+use crate::player::{Player, PlayerId};
+use crate::season::League;
 use crate::stream::{rng, weighted};
-use bb_game::roster::NameOrigin;
+use bb_game::roster::{NAME_POOLS, NameOrigin};
 use bb_math::Purpose;
 
 /// Where a player is from. Not stored: derive it with [`nationality`].
@@ -85,6 +86,25 @@ impl Nationality {
         }
     }
 
+    /// The two-letter code (ISO 3166-1) the recordings carry.
+    pub fn code(self) -> &'static str {
+        use Nationality::*;
+        match self {
+            UnitedStates => "US",
+            Canada => "CA",
+            Australia => "AU",
+            DominicanRepublic => "DO",
+            Venezuela => "VE",
+            Cuba => "CU",
+            PuertoRico => "PR",
+            Mexico => "MX",
+            Panama => "PA",
+            Colombia => "CO",
+            Japan => "JP",
+            SouthKorea => "KR",
+        }
+    }
+
     /// Share of all players [E]; the shares of one pool's nationalities sum to its weight.
     pub fn share(self) -> f64 {
         use Nationality::*;
@@ -116,6 +136,26 @@ pub fn nationality(stream: u64, id: PlayerId, origin: NameOrigin) -> Nationality
     let weights: Vec<f64> = options.iter().map(|n| n.share()).collect();
     let mut r = rng(stream, Purpose::PlayerIdentity, id, FACET_NATIONALITY, 0);
     options[weighted(&mut r, &weights)]
+}
+
+impl League {
+    /// Where one of this league's players or draft prospects is from.
+    pub fn nationality(&self, player: &Player) -> Nationality {
+        nationality(self.seeds.stream(), player.id, player.origin)
+    }
+
+    /// Where a retired player is from. The league keeps only his id and name, and every family
+    /// name is in one pool. `None` for a name no pool has (a save from another build).
+    pub fn alumnus_nationality(&self, id: PlayerId) -> Option<Nationality> {
+        let name = &self.alumni.get(&id)?.name;
+        let pool = NAME_POOLS.iter().find(|p| {
+            p.family.iter().any(|f| {
+                name.strip_suffix(f)
+                    .is_some_and(|given| given.ends_with(' '))
+            })
+        })?;
+        Some(nationality(self.seeds.stream(), id, pool.origin))
+    }
 }
 
 /// The origin of a stored name-origin byte (event log, save), or `None` for a value this

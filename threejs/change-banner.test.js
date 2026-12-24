@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FIRST_PITCH_MIN, HALF_GAP_S, PITCH_GAP_S, bannerFor, dueUp, elapsedGameTime, timeOfDay } from './change-banner.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { average } from './scoreboard.js'
 import { isSideChange } from './side-change.js'
 

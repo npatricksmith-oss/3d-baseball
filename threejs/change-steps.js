@@ -41,10 +41,43 @@ function sample(segments, t) {
   return { distance, speed: 0, drive: 0 }
 }
 
-export function moverMotion({ from, to, depart, arrive, finalFacing, route }, t) {
+// A way with one bend, for a man who has to go around somebody. `bend` is how
+// far, in metres, the bend pulls him to the right of the straight line.
+export function bentPath(from, to, bend) {
+  const straight = angle(to.clone().sub(from))
+  const corner = point(from.clone().lerp(to, 0.5).setZ(0), straight, bend, 0, 0)
+  const at = (u) => from.clone().multiplyScalar((1 - u) ** 2)
+    .addScaledVector(corner, 2 * u * (1 - u)).addScaledVector(to, u ** 2).setZ(0)
+  const marks = [{ distance: 0, position: at(0) }]
+  for (let i = 1; i <= 80; i++) {
+    const position = at(i / 80)
+    const last = marks[i - 1]
+    marks.push({ position, distance: last.distance + position.distanceTo(last.position) })
+  }
+  const length = marks[80].distance
+  return {
+    length,
+    at(distance) {
+      const d = clamp(distance, 0, length)
+      const i = Math.max(1, marks.findIndex((m) => m.distance >= d))
+      const [a, b] = [marks[i - 1], marks[i]]
+      const u = (d - a.distance) / (b.distance - a.distance)
+      const v = (i - 1 + u) / 80
+      const way = corner.clone().sub(from).multiplyScalar(1 - v).add(to.clone().sub(corner).multiplyScalar(v))
+      return { position: a.position.clone().lerp(b.position, u), course: turn(straight, angle(way), 1) }
+    },
+  }
+}
+
+// Where a man is, and which way he goes, this far along his way.
+function placeAt({ from, path }, course, distance) {
+  return path ? path.at(distance) : { position: point(from, course, 0, distance, 0), course }
+}
+
+export function moverMotion({ from, to, depart, arrive, finalFacing, route, path }, t) {
   const delta = to.clone().sub(from).setZ(0)
-  const length = delta.length()
-  const course = length > 0.001 ? angle(delta) : finalFacing
+  const length = path?.length ?? delta.length()
+  const straight = length > 0.001 ? angle(delta) : finalFacing
   const span = Math.max(0.001, arrive - depart)
   const ramp = Math.min(0.76, span * 0.34)
   const peak = length / (span - ramp)
@@ -53,7 +86,9 @@ export function moverMotion({ from, to, depart, arrive, finalFacing, route }, t)
   const elapsed = clamp(t - depart, 0, span)
   const state = sample(segments, reverse ? span - elapsed : elapsed)
   const distance = t <= depart ? 0 : t >= arrive ? length : reverse ? length - state.distance : state.distance
-  const position = from.clone().lerp(to, length ? distance / length : 0).setZ(0)
+  const bent = path?.at(distance)
+  const course = bent?.course ?? straight
+  const position = bent?.position ?? from.clone().lerp(to, length ? distance / length : 0).setZ(0)
   const yaw = turn(course, finalFacing, 1) - course
   const heading = course + yaw * ease(t - arrive, 0, TURN_TIME)
   const drive = reverse ? -state.drive : state.drive
@@ -88,11 +123,12 @@ const plans = new WeakMap()
 function footfalls(mover, specs, stature, course) {
   const cached = plans.get(mover)
   if (cached?.specs === specs) return cached.stations
-  const { from, to, speed } = mover
-  const length = from.distanceTo(to)
+  const { from, to, speed, path } = mover
+  const length = path?.length ?? from.distanceTo(to)
   const step = stature * lerp(0.66, 1.54, ease(speed, 1.55, 6.4))
   const anchors = [0, length]
-  for (const d of specs) {
+  // A bent way stays on the field, clear of the stairs.
+  for (const d of path ? [] : specs) {
     if (!d) continue
     const start = from.clone().sub(d.plateOrigin).dot(d.out)
     const slope = forward(course).dot(d.out)
@@ -108,7 +144,7 @@ function footfalls(mover, specs, stature, course) {
   const stations = [0]
   for (let i = 1; i < anchors.length; i++) {
     const a = anchors[i - 1], span = anchors[i] - a
-    const stair = tread(point(from, course, 0, (a + anchors[i]) / 2, 0), specs)
+    const stair = tread(placeAt(mover, course, (a + anchors[i]) / 2).position, specs)
     const n = Math.max(1, Math.round(span / (stair ? 0.45 : step)))
     for (let j = 1; j <= n; j++) stations.push(a + span * j / n)
   }
@@ -140,17 +176,16 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
     tread(point(foot, toe, 0, -0.09, 0), specs, true),
     tread(point(foot, toe, 0, 0.2, 0), specs, true),
   )
-  const mark = (j, side, toe = course) => {
+  const place = (j) => placeAt(mover, course, stations[clamp(j, 0, last)])
+  const mark = (j, side, toe = place(j).course) => {
     const width = j <= 0 || j >= last ? 0.155 : 0.083
-    const foot = point(mover.from, toe, side * width, 0, 0).addScaledVector(
-      forward(course), stations[clamp(j, 0, last)],
-    )
+    const { position: mid } = place(j)
+    const foot = point(mid, toe, side * width, 0, 0)
     // Centre the whole sole, including the longer toe box, on the
     // tread. Correct for a diagonal approach before locking the mark.
     for (const d of specs) {
       if (!d) continue
-      const mid = point(mover.from, course, 0, stations[clamp(j, 0, last)], 0)
-      const offset = mid.sub(d.plateOrigin)
+      const offset = mid.clone().sub(d.plateOrigin)
       if (offset.dot(d.awayAlong) < 0 || offset.dot(d.awayAlong) > d.length) continue
       const out = offset.dot(d.out)
       if (out <= 0 || out >= STEP_RUN * (PIT_STEPS - 1)) continue
@@ -181,20 +216,20 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
     // Lift early on ascent and clear the lip before descending.
     ankle.z = lerp(a.z, b.z, rise > 0 ? ease(u, 0, 0.54) : ease(u, 0.46, 1))
     const heel = arc * ((0.37 + 0.67 * run) * Math.cos(Math.PI * u) + 0.34 * run)
-    ankle.addScaledVector(forward(course), studShift(heel))
+    let toe = lerp(place(j).course, place(j + 2).course, swing)
+    ankle.addScaledVector(forward(toe), studShift(heel))
     const clearance = 0.082 + (0.133 * run + 0.095 * weights.sprint) * (1.84 - 1.74 * u)
     ankle.z += soleHeight(heel) - 0.092 + arc * arc * clearance
 
     // Replant the inside shoe first. Split a large reversal into two
     // steps per foot so neither knee has to swivel through half a turn.
-    let toe = course
     if (elapsed > 0 && yaw) {
       const turns = Math.abs(yaw) > 1.75 ? 2 : 1
       const beat = clamp(elapsed / TURN_TIME, 0, 1) * 2 * turns
       const offset = side === lead ? 0 : 1
       const k = Math.min(turns - 1, Math.floor(beat / 2))
       const v = clamp(beat - 2 * k - offset, 0, 1)
-      toe += yaw * (k + ease(v, 0, 1)) / turns
+      toe = course + yaw * (k + ease(v, 0, 1)) / turns
       ankle.copy(mark(last, side, toe))
       ankle.z += 0.065 * turning * Math.sin(Math.PI * v) ** 2
     }

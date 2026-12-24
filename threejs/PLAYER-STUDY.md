@@ -109,14 +109,35 @@ belt and chest turn fastest and when the hand moves fastest.
 
 ## Player builds
 
-League players can share one of eight faces without sharing height or
-shoulder width. In `profiles.js`, `profile(actor)` maps a player ID to two
-independent frame dimensions. They remain stable across roles and teams.
-Without an ID the viewer keeps the exhibition frame for the team, role
-and slot. These dimensions are illustrative. No real measurements are
-inferred from the roster.
+Players can share one of nine painted faces without sharing height or
+shoulder width. Every player in an exhibition, a scheduled league game or a
+practice game is drawn at his own height and weight. The exporters share one
+rule (`physique` in `sim/crates/bb_game/examples/three_replay/body.rs`), so a
+man of one size looks the same in all of them.
 
-The optional `physique.stature` (0.96–1.06) and `physique.build`
+- **Height is to scale.** The base model stands 1.81 m from the ground to the
+  top of his head, and grows 1.43 m for each 1.0 of `stature`. His head keeps
+  one size. A 1.76 m man is drawn 1.76 m tall next to a 1.97 m man.
+- **Width follows weight.** `build` goes with the square root of his weight
+  for each metre of height. The waist, chest depth, hips and legs follow his
+  weight for his height. How far those move the drawing is art direction.
+- **Strength and speed** also change the chest, arms and waist a little, in
+  an exhibition only. In a league those ratings belong to the scouts, so the
+  recording leaves them out.
+
+Recordings made before this carry no bodies for league players, and older
+exhibitions have a smaller spread of heights. For a player with an ID and no
+body, `profile(actor)` in `profiles.js` maps the ID to two made-up frame
+dimensions. Without an ID, the viewer keeps a preset frame for the team, role
+and slot.
+
+**Umpires** have sizes of their own (`crew` in `profiles.js`), on the same
+scale. The plate umpire is 1.84 m, a little under the average player. That is
+the mean of the 119 umpires since 2015 with a listed height in the
+[Retrosheet biographical file](https://www.retrosheet.org/BIOFILE.TXT), read
+on 2026-12-24. They average 92 kg. The base umpires are 1.88, 1.79 and 1.84 m.
+
+The optional `physique.stature` (0.90–1.17, 1.67 to 2.05 m) and `physique.build`
 (0.92–1.13) scale the joint frame used for stride, reach and clothing.
 They are ratios to the base model, not measurements in metres. Set them
 consistently on every appearance of a player. The eight surface dimensions
@@ -124,7 +145,7 @@ below adjust the silhouette independently. The viewer blends two of five
 sets of surface proportions when it creates the rig.
 
 An actor can override any subset of the surface dimensions in `physique`.
-These multipliers range from 0.88 through 1.14. For example,
+These multipliers range from 0.86 through 1.24. For example,
 `physique: { chest: 1.07, depth: 1.05, waist: 0.94 }` widens the chest,
 adds depth and narrows the waist. The other fields are `neck`, `hips`,
 `arm`, `thigh` and `calf`. Unspecified dimensions keep their generated
@@ -160,10 +181,35 @@ the shoe from the side during push-off and from behind as he rounds a bag.
 ### After the stretch at first
 
 Watch a long catch without a relay or tag. The back foot holds the bag
-through the catch. As it steps off, the hips unwind and that toe turns
-toward the throw. The glove foot stays planted. Once the back foot lands,
+through the catch. His hips stay low and open to the bag until that foot
+leaves it, so the back leg never has to be drawn longer than it is. As it
+steps off, the hips unwind and that toe turns toward the throw. The glove foot stays planted. Once the back foot lands,
 the player rises over both feet with his knees tracking over his shoes.
 The ball should travel back toward his chest with the closed glove.
+A man who is still running to the bag as the ball comes keeps running until
+each foot can reach its place.
+
+## Player looks
+
+The recordings carry the code of each player's country (`country` on an actor).
+`looks.js` draws his skin tone, painted face, hair colour, jaw and small changes
+to his features from that country and his ID. He looks the same in every game
+and in the dugout. His name plays no part, and men from one country differ
+from one another as people there do.
+
+- **Skin tone** follows the measured mean and spread for the Dominican
+  Republic, Venezuela, Mexico, Panama and Colombia: whole populations in the 2010
+  AmericasBarometer, rated on an 11-step palette
+  ([Telles and Flores 2013, Table 1](https://perla.soc.ucsb.edu/sites/default/files/docs/2013_Not%20Just%20Color-Whiteness,%20Nation%20and%20Status%20in%20Latin%20America.pdf)).
+- **The United States** follows the 2023 count of major leaguers: 6.2% Black
+  and 40.5% players of color in all
+  ([CBS Sports on the TIDES report card](https://cbssports.com/mlb/news/mlb-has-record-low-percentage-of-black-players-on-opening-day-rosters-for-second-consecutive-year)).
+  About 72% of players that year were born there ([MLB](https://mlb.com/press-release/press-release-opening-day-rosters-feature-269-internationally-born-players)).
+- **Estimates:** the tones for all other countries and groups, hair colours,
+  facial hair, and the shades that stand for the 11 steps.
+
+Ballplayers from a country may differ from its whole population. Players in
+older recordings, and umpires, keep the eight looks in `profiles.js`.
 
 ## Other movement references
 

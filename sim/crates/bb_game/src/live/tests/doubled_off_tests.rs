@@ -200,11 +200,12 @@ fn an_appeal_throw_is_timed_to_the_receivers_touch_of_the_bag() {
 }
 
 /// How hard he throws to double a runner off goes by the same timing as the choice of play: no
-/// tag, and the out made when the man taking it is on the bag (Codex PR #620 review).
+/// tag, and the out made when the man taking it is on the bag (Codex PR #620 review). The thrower
+/// is the pitcher: an infielder throws to a base as he always does (`throwing::infield_share`).
 #[test]
 fn an_appeal_is_thrown_no_harder_than_the_bag_touch_needs() {
     let (mut eased, mut full, mut full_short_of_the_bag) = (0, 0, 0);
-    for (by, base) in [(FIRST_BASEMAN, 1), (3, 2), (4, 3)] {
+    for (by, base) in [(0, 1), (0, 2), (0, 3)] {
         let fx = fixture(&[(RUNNER, base)]);
         let mut inp = input(&fx, runners(fx.st.batter, base));
         for a in inp.fattrs.iter_mut() {
@@ -358,5 +359,81 @@ fn a_catch_ends_the_doubt_about_where_the_ball_comes_down() {
         seen.2.len(),
         seen.1,
         seen.2
+    );
+}
+
+/// Drifting off the bag as he takes a liner, he plants and pushes straight back to it, and he
+/// knows how long that takes. Out of a full run he brakes as anyone does.
+#[test]
+fn a_man_with_a_runner_to_double_off_plants_to_turn_back_to_the_bag() {
+    let fx = fixture(&[(RUNNER, 1)]);
+    let inp = input(&fx, runners(fx.st.batter, 1));
+    let bag = base_pos(1);
+    for (speed, plants) in [(1.0, true), (2.0, true), (2.9, true), (4.5, false)] {
+        let mut st = fx.st.clone();
+        let mut sim = after_the_catch(&inp, &mut st, (FIRST_BASEMAN, 1), (2.5, 7.0, 0.0));
+        sim.f[FIRST_BASEMAN].vel = (sim.f[FIRST_BASEMAN].pos - bag).normalized() * speed;
+        sim.holder_act();
+        assert_eq!(sim.f[FIRST_BASEMAN].carry_to, Some(1), "at {speed} m/s");
+        // Getting there, and his estimate of it, against a man who only brakes.
+        let mut braking = sim.f[FIRST_BASEMAN].clone();
+        braking.turn_back_mps2 = BRAKE;
+        let expects = |fd: &Fielder| run_time_to(inp.field, fd, bag, 0.6);
+        let sooner = expects(&braking) - expects(&sim.f[FIRST_BASEMAN]);
+        sim.move_fielders();
+        let lost = speed - sim.f[FIRST_BASEMAN].vel.norm();
+        let hardest = if plants { sim.plant_mps2() } else { BRAKE };
+        assert!(
+            (lost - (hardest * DT).min(speed)).abs() < 1e-6,
+            "at {speed} m/s he lost {lost} in a tick"
+        );
+        let takes = |fd: &Fielder| {
+            let (mut fd, mut t) = (fd.clone(), 0.0);
+            while (fd.pos - bag).norm() > 0.6 {
+                (fd.pos, fd.vel) = fielder_step(&fd, sim.t, inp.t_contact);
+                t += DT;
+                assert!(t < 5.0, "at {speed} m/s he never gets there");
+            }
+            t
+        };
+        (braking.pos, braking.vel) = fielder_step(&braking, sim.t, inp.t_contact);
+        let gained = takes(&braking) - takes(&sim.f[FIRST_BASEMAN]);
+        assert!(gained > 0.0, "at {speed} m/s he gains nothing");
+        assert!(
+            (sooner - gained).abs() < 0.05,
+            "at {speed} m/s he expects to gain {sooner:.3} s, he gains {gained:.3}"
+        );
+    }
+}
+
+/// The hard plant is for the man with the ball and a runner to double off, nobody else, and
+/// it ends with the play.
+#[test]
+fn only_a_man_with_a_runner_to_double_off_plants_so() {
+    let fx = fixture(&[(RUNNER, 1)]);
+    let inp = input(&fx, runners(fx.st.batter, 1));
+    let mut st = fx.st.clone();
+    let mut sim = after_the_catch(&inp, &mut st, (FIRST_BASEMAN, 1), (2.5, 7.0, 0.0));
+    sim.holder_act();
+    for (i, f) in sim.f.iter().enumerate() {
+        assert_eq!(
+            f.turn_back_mps2 > BRAKE,
+            i == FIRST_BASEMAN,
+            "fielder {}",
+            i + 1
+        );
+    }
+    let t = sim.t;
+    sim.emit(Input::BaseTouched {
+        t,
+        agent: RUNNER,
+        base: 1,
+        holding_ball: false,
+    });
+    (sim.r[1].s, sim.r[1].v) = (BASE_L, 0.0);
+    sim.holder_act();
+    assert_eq!(
+        sim.f[FIRST_BASEMAN].turn_back_mps2, BRAKE,
+        "he is back: no play"
     );
 }

@@ -69,6 +69,10 @@ pub struct Decision {
     pub true_to: u8,
     pub true_relay: bool,
     pub true_receiver: u8,
+    /// How far from the true ball his look put it (NaN unless thrown), m.
+    pub read_off_m: f64,
+    /// Seconds since the throw was released (NaN unless thrown).
+    pub thrown_for: f64,
 }
 
 /// A catch look at a ball in the air (diagnostic, 2026-12-13 catch-read probe): his catch

@@ -326,6 +326,9 @@ pub struct League {
     /// big-league seasons, the awards of every season, the Hall of Fame, and the players
     /// who left the league (their names stay for the history pages).
     pub career: BTreeMap<PlayerId, Vec<crate::honors::SeasonLine>>,
+    /// How each player changed in the last offseason (league-spec §5.2); empty before the
+    /// first one.
+    pub development: BTreeMap<PlayerId, crate::develop::Growth>,
     pub awards: Vec<crate::honors::Award>,
     pub hall: Vec<crate::honors::HallMember>,
     pub alumni: BTreeMap<PlayerId, crate::honors::Alumnus>,
@@ -607,6 +610,7 @@ impl League {
             games_each: games,
             history: Vec::new(),
             career: BTreeMap::new(),
+            development: BTreeMap::new(),
             awards: Vec::new(),
             hall: Vec::new(),
             alumni: BTreeMap::new(),
@@ -646,6 +650,11 @@ impl League {
         let days: std::collections::BTreeSet<u16> = outings.iter().filter(|o| o.day < day).map(|o| o.day).collect();
         load.days_in_row = (1..=day).take_while(|k| days.contains(&(day - k))).count().min(u8::MAX as usize) as u8;
         load
+    }
+
+    /// May this pitcher start on league day `day`, or has he pitched too recently?
+    pub fn rested(&self, id: PlayerId, day: u16) -> bool {
+        rested(&self.arms, id, day)
     }
 
     /// Record a game's pitchers' work from its log (league-spec §3.3).
@@ -730,12 +739,14 @@ impl League {
 
     /// A practice game between two clubs as they are this morning: the next league day's
     /// starters, arm loads and weather in the home club's park. It only reads the league, so
-    /// nothing from it counts. `None` unless both clubs play here and they differ.
+    /// nothing from it counts. `record` keeps what a viewer draws. The game is the same without.
+    /// `None` unless both clubs play here and they differ.
     pub fn practice_game(
         &self,
         away: TeamId,
         home: TeamId,
         seed: u64,
+        record: bool,
     ) -> Option<bb_game::game::Game> {
         if away == home
             || [away, home]
@@ -746,9 +757,8 @@ impl League {
         }
         let day = self.next_day();
         let starters = [away, home].map(|c| {
-            self.lineups[c as usize].starter_rested(self.turn[c as usize] as usize, |id| {
-                rested(&self.arms, id, day)
-            })
+            self.lineups[c as usize]
+                .starter_rested(self.turn[c as usize] as usize, |id| self.rested(id, day))
         });
         let job = Job {
             game_id: crate::schedule::game_id(self.season, crate::schedule::PRACTICE_N),
@@ -759,7 +769,7 @@ impl League {
             playoff: false,
         };
         let weather = Conditions::seeded(self.seeds.season(self.season as u32), home, day);
-        bb_game::game::Game::from_spec_park(seed, true, &self.spec(&job), weather, home).ok()
+        bb_game::game::Game::from_spec_park(seed, record, &self.spec(&job), weather, home).ok()
     }
 
     /// A job for each of these games (away, home), with each club's next starter.

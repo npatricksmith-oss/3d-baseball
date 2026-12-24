@@ -3,8 +3,9 @@ import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
-import { stealSlide } from './field-slide.js'
+import { divesBack, stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
+import { offTheWall } from './wall-room.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
@@ -13,7 +14,7 @@ import { wristFor } from './wrist.js'
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
 // In between, the same pose drives both the player and the ball.
-export function fieldingAt(play, events, t, contact, base = 27.432) {
+export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const gather = 0.12
   const event = events.find((e) => !e.reachOnly && t >= e.at - gather && t < (e.throwAt ?? Infinity))
   if (!event) return null
@@ -26,6 +27,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
     const point = poseAt(actor.track, t).position.sub(poseAt(actor.track, at).position).add(event.point)
     reach(pose, actor, point, catchWeight)
   }
+  offTheWall(pose, actor, t, park, events)
   if (t < at) return { actor, pose }
 
   sweep(play, event, t, pose, base, contact, events)
@@ -58,7 +60,7 @@ function sweep(play, event, t, pose, base, contact, events) {
     const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
     const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
     // Lift the glove again before the diving runner pushes himself up.
-    const diving = play.dive?.runner === tag.runner
+    const diving = divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
     const runner = play.actors.find((a) => a.id === tag.runner)
     const slide = end === Infinity && stealSlide(play, runner)
     const upright = !slide && !diving

@@ -518,6 +518,7 @@ name = "bb_game"
 version = "0.1.0"
 dependencies = [
  "bb_agents",
+ "bb_league",
  "bb_math",
  "bb_observe",
  "bb_physics",
@@ -544,6 +545,7 @@ dependencies = [
  "blake3",
  "flatbuffers",
  "rusqlite",
+ "serde",
  "serde_json",
  "zstd",
 ]
@@ -594,6 +596,8 @@ name = "bb_stats"
 version = "0.1.0"
 dependencies = [
  "bb_game",
+ "bb_math",
+ "bb_physics",
  "bb_rules",
  "bb_schema",
  "flatbuffers",

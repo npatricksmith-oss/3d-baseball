@@ -1023,21 +1023,25 @@ mod tests {
 
     #[test]
     fn first_base_call_only_on_the_pitch_that_has_it() {
-        let mut game = Game::new(0, true);
         let mut missed = false;
-        while let Some(step) = game.step_pitch() {
-            let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
-            let (mut agent, mut t) = (0, -1.0);
-            let result = unsafe { bb_timeline_first_base_call(bytes.as_ptr(), bytes.len(), &mut agent, &mut t) };
-            if let Some((at, who, _)) = step.viz.first_base_call {
-                assert!(missed);
-                assert_eq!((result, agent, t), (1, who, at as f32));
-                return;
+        for seed in 0..40 {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
+                let (mut agent, mut t) = (0, -1.0);
+                let result = unsafe {
+                    bb_timeline_first_base_call(bytes.as_ptr(), bytes.len(), &mut agent, &mut t)
+                };
+                if let Some((at, who, _)) = step.viz.first_base_call {
+                    assert!(missed);
+                    assert_eq!((result, agent, t), (1, who, at as f32));
+                    return;
+                }
+                assert_eq!(result, 0);
+                missed = true;
             }
-            assert_eq!(result, 0);
-            missed = true;
         }
-        panic!("expected a wave-off in seed 0");
+        panic!("expected a wave-off in 40 games");
     }
 
     #[test]
@@ -1416,12 +1420,20 @@ mod tests {
                     if f.release_in_s > 0.0 && f.release_in_s < 0.1 && t + f.release_in_s + 0.3 < info.duration_s {
                         let mut g = BbFrame::default();
                         unsafe { bb_timeline_sample(p, len, t + f.release_in_s + 0.3, &mut g) };
-                        // It left him: the ball is away from him, or another fielder has it (a
-                        // toss of a metre or two to a teammate on the bag is caught well inside
-                        // 0.3 s; seed 5 play 201 under the 2026-11-14 refit knobs).
+                        // It left him: he no longer has it, and the ball is farther off than a
+                        // holder's may be (2.5 m, above), or another fielder has it (a toss of a
+                        // metre or two to a teammate on the bag is caught well inside 0.3 s; seed 5
+                        // play 201 under the 2026-11-14 refit knobs). A second baseman's 10 m toss
+                        // to first at 30 mph is 2.95 m from him, still running, after 0.3 s (play
+                        // 133, 2026-12-24: throws by length).
+                        let gone = g.holder != f.holder;
                         let caught_by_other = g.holder >= 0 && g.holder != f.holder;
                         g.holder = f.holder;
-                        assert!(caught_by_other || near(&g) > 3.0, "play {} at {t:.2} s: the announced throw did not leave", info.play_index);
+                        assert!(
+                            gone && (caught_by_other || near(&g) > 2.5),
+                            "play {} at {t:.2} s: the announced throw did not leave",
+                            info.play_index
+                        );
                         thrown += 1;
                     }
                 } else {

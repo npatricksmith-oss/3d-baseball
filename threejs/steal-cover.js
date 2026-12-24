@@ -1,5 +1,5 @@
 import { across, angle, clamp, course, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget, withinReach } from './legs.js'
+import { airborne, legTarget, withinReach } from './legs.js'
 import { stealSlide } from './field-slide.js'
 import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
@@ -13,6 +13,29 @@ const BRAKE = 0.32 // s after the recorded arrival that his body comes to rest
 const STANCE = { width: 0.41, feet: -0.12, hips: -0.36 } // from the bag, along the way he faces
 const REACH = { glove: 0.55, bare: 0.3, ahead: 0.3, behind: 0.08 } // taken without a step
 const FRONT_EDGE = 0.24 // from the middle of the bag toward the runner
+const READ = 0.22 // s after the catcher lets go that he can move with the throw
+const LAG = 0.2 // how far the back foot stays behind on a step out to a throw
+
+// He gets to a wide throw, and back again, in shuffle steps. One each is
+// enough for a short way. For more, both feet land once in between, near
+// enough to his hips for his legs to reach. Each step is when it starts and
+// lands, as shares of the time, and how much of the way the foot has then done.
+const ONE_STEP = 0.9
+const SHORT = [[[0, 0.62, 1]], [[0.36, 1, 1]]]
+const LONG = [[[0, 0.28, 0.33], [0.5, 0.8, 1]], [[0.27, 0.54, 0.71], [0.7, 1, 1]]]
+function shuffle(u, distance, leads) {
+  const steps = (distance > ONE_STEP ? LONG : SHORT)[leads ? 0 : 1]
+  let done = 0
+  let lift = 0
+  let last = 0
+  for (const [from, to, share] of steps) {
+    const swing = ease(u, from, to)
+    done += (share - last) * swing
+    lift += Math.sin(Math.PI * swing)
+    last = share
+  }
+  return { done, lift }
+}
 
 const smooth = (t, from, length) => ease(t, from, from + Math.max(length, 0.02))
 
@@ -78,9 +101,14 @@ function layOut(play, actor, event, slide, base) {
   const step = right.clone().multiplyScalar(Math.sign(wide) * Math.max(0, Math.abs(wide) - reach))
     .addScaledVector(out, ahead > 0 ? Math.max(0, ahead - REACH.ahead) : Math.min(0, ahead + REACH.behind))
   step.clampLength(0, 1.7)
+  // He sees where it is going once it is on its way, and a longer way takes
+  // him more time.
+  const thrown = (play.catches?.[0]?.throwAt ?? at - 1) + READ
+  const early = Math.max(rest - 0.05, thrown, at - 0.62 - 0.35 * ease(step.length(), 0.6, 1.7))
+  const leave = Math.min(early, at - 0.2)
   const lead = step.length() > 0.02 && Math.abs(wide) > reach ? Math.sign(wide) : glove
   return {
-    slide, bag, face, out, right, glove, at, tag, rest, brake, plate, brace, facing, center,
+    slide, bag, face, out, right, glove, at, tag, rest, brake, plate, brace, facing, center, leave,
     point: event.point, start, height: event.height, step, lead,
     near: Math.sign(from.clone().sub(bag).dot(right)) || 1,
     // The runner may be standing on the bag by a late tag. Give him room.
@@ -103,19 +131,19 @@ function shuffleHands(pose, { start, plate }, t, scale) {
 
 // Set the whole body over the bag. `plan` comes from stealCover.
 export function straddle(pose, plan, t, style) {
-  const { bag, face, out, right, at, tag, rest, step, lead, room } = plan
+  const { bag, face, out, right, at, tag, rest, step, lead, leave, room } = plan
   const scale = style.stature
   shuffleHands(pose, plan, t, scale)
   const from = rest - 0.42
   if (t <= from) return
   const settle = smooth(t, from, 0.46)
   // Out to a wide throw, back to the bag, then clear of the runner.
-  const leave = Math.min(Math.max(rest - 0.05, at - 0.62), at - 0.2)
-  const go = (a, b) => ease(t, lerp(leave, at - 0.02, a), lerp(leave, at - 0.02, b))
+  const distance = step.length()
   const until = tag - 0.03
   const back = Math.max(at + 0.03, until - 0.75)
-  const home = (a, b) => ease(t, lerp(back, until, a), lerp(back, until, b))
-  const down = home(0, 1)
+  const going = clamp((t - leave) / (at - 0.02 - leave), 0, 1)
+  const coming = clamp((t - back) / (until - back), 0, 1)
+  const down = ease(coming, 0, 1)
   const clear = ease(t, tag + 0.05, tag + 0.46)
   const taking = ease(t, at - 0.34, at - 0.04) * (1 - down)
   const high = ease(plan.height / scale, 0.3, 1.5)
@@ -123,7 +151,7 @@ export function straddle(pose, plan, t, style) {
 
   const hips = bag.clone()
     .addScaledVector(out, STANCE.hips * scale - room * down - 0.3 * clear)
-    .addScaledVector(step, go(0, 1) * (1 - down))
+    .addScaledVector(step, ease(going, 0, 1) * (1 - down))
   const low = lerp(0.68, lerp(0.58, 0.72, high) + 0.16 * over, taking)
   hips.z = scale * lerp(lerp(low, 0.53 + 0.25 * room, down), 0.86, clear)
   const lean = lerp(lerp(lerp(0.5, lerp(0.92, 0.24, high), taking), 1.02 - 0.5 * room, down), 0.2, clear)
@@ -146,19 +174,20 @@ export function straddle(pose, plan, t, style) {
     const plant = first ? smooth(t, rest - 0.4, 0.26) : smooth(t, rest - 0.19, 0.27)
     const print = bag.clone().addScaledVector(out, STANCE.feet).addScaledVector(right, side * STANCE.width * scale)
     const leads = side === lead
-    const away = leads ? go(0, 0.62) : go(0.36, 1)
-    const again = leads ? home(0.36, 1) : home(0, 0.64)
-    const far = step.clone().multiplyScalar(leads ? 1 : Math.max(0, 1 - 0.5 / Math.max(step.length(), 0.01)))
+    const away = shuffle(going, distance, leads)
+    const again = shuffle(coming, distance, !leads)
+    const far = step.clone().multiplyScalar(leads ? 1 : Math.max(0, 1 - LAG / Math.max(distance, 0.01)))
     const off = first ? ease(t, tag + 0.2, tag + 0.46) : ease(t, tag + 0.05, tag + 0.31)
-    print.addScaledVector(far, away * (1 - again)).addScaledVector(out, -room * again - 0.32 * off)
+    print.addScaledVector(far, away.done * (1 - again.done)).addScaledVector(out, -room * again.done - 0.32 * off)
     const leg = pose.legs[i]
     const gap = Math.hypot(leg.print.x - print.x, leg.print.y - print.y)
     const ankle = leg.print.clone().lerp(print.setZ(0.092), plant)
-    const hop = (u, length) => Math.sin(Math.PI * u) * ease(length, 0.02, 0.4)
-    ankle.z += (first ? 0.1 : 0.19) * hop(plant, gap) + 0.11 * (hop(away, far.length()) +
-      hop(again, far.length() + room)) + 0.09 * Math.sin(Math.PI * off)
+    const height = (length) => 0.11 * ease(length, 0.02, 0.4)
+    ankle.z += (first ? 0.1 : 0.19) * Math.sin(Math.PI * plant) * ease(gap, 0.02, 0.4) + away.lift * height(far.length()) +
+      again.lift * height(far.length() + room) + 0.09 * Math.sin(Math.PI * off)
     const hip = leg.hip.clone().lerp(point(hips, face, side * style.build * 0.109, 0, 0), settle)
-    withinReach(hip, ankle, leg.length, 1 - settle)
+    // A foot on its way comes along with his hips. One on the ground stays put.
+    withinReach(hip, ankle, leg.length, Math.max(1 - settle, airborne(ankle, 0)))
     pose.legs[i] = legTarget(hip, ankle, turn(leg.toe, face + side * 0.34, plant),
       leg.pitch * (1 - plant), pose.hips, leg.length, leg.opening)
     // A step across can land on the edge of the bag. Fit the studs to it.

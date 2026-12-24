@@ -1,9 +1,9 @@
 import * as T from 'three'
 import { Vector3 as V } from 'three'
-import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
 import { legTarget } from './legs.js'
 import { profile } from './profiles.js'
-import { ballAt } from './tracks.js'
+import { gazeAt, neckTurn } from './crew-look.js'
 
 // Dugout architecture, bench rosters (9 starters + 4 reserves + manager per side),
 // and live play-following / reaction poses (player-visuals.md §12, #263).
@@ -27,6 +27,8 @@ const DEFAULT_TO = 80 * FT
 const DEFAULT_ROOF = 4 * FT
 
 const PLATE = new V(0, 0.3, 0.9)
+// The slowest man on the bench reacts this much after the quickest (estimate).
+const BENCH_SPREAD_S = 0.3
 
 function defaultDugoutPanels() {
   const r2 = Math.SQRT2
@@ -258,13 +260,14 @@ export function buildDugouts(parent, park) {
 function mergePlayerRecord(target, actor) {
   if (actor.number != null) target.number = actor.number
   if (actor.throwingSide != null) target.throwingSide = actor.throwingSide
+  if (actor.country != null) target.country = actor.country
   if (actor.physique && typeof actor.physique === 'object') {
     target.physique = { ...(target.physique ?? {}), ...actor.physique }
   }
 }
 
 // Build persistent bench rosters (9 lineup slots + 4 reserves + 1 manager per club)
-// from the recording's plays. Tracks playerId traits (number, throwing hand, physique)
+// from the recording's plays. Tracks playerId traits (number, throwing hand, country, physique)
 // across batting and fielding appearances, updates lineup slots per play after
 // substitutions/pitching changes, and assigns reserves/managers unused numbers.
 export function dugoutRoster(plays = []) {
@@ -286,6 +289,7 @@ export function dugoutRoster(plays = []) {
       playerId: actor.playerId,
       number: actor.number,
       throwingSide: actor.throwingSide,
+      country: actor.country,
       physique: actor.physique ? { ...actor.physique } : undefined,
     }
     if (actor.playerId != null) {
@@ -293,6 +297,7 @@ export function dugoutRoster(plays = []) {
       if (merged) {
         if (merged.number != null) entry.number = merged.number
         if (merged.throwingSide != null) entry.throwingSide = merged.throwingSide
+        if (merged.country != null) entry.country = merged.country
         if (merged.physique) entry.physique = { ...merged.physique }
       }
     }
@@ -441,7 +446,7 @@ export function activeBenchCrew(roster, play, park, options = null) {
     const dugout = specs[team]
     if (!dugout) continue
     const { reserves, manager } = roster.teams[team]
-    const lineup = roster.lineupsByPlay?.get(play)?.[team] ?? roster.teams[team].lineup
+    const lineup = roster.lineupsByPlay?.get(play.source ?? play)?.[team] ?? roster.teams[team].lineup
     const totalSeats = lineup.length + reserves.length
     const seatStart = 1.85
     const seatEnd = dugout.length - 0.75
@@ -520,15 +525,10 @@ function earliestHomeCrossing(play, minTime = 0) {
   return Number.isFinite(earliest) ? earliest : null
 }
 
-// Compute seek-safe reaction weights for a team's dugout at replay time `t`.
-// Reactions trigger strictly at or after the moment the play unfolds on screen.
-export function benchReaction(play, team, t, events = [], signals = []) {
+// The moment that decides the play, and whether it favors this team:
+// { at, kind: 'celebrate' | 'cheer' | 'deflate' }, or null.
+export function turningPoint(play, team, events = [], signals = []) {
   const ballTrack = play?.ball ?? []
-  const ballLive = ballTrack.length > 0 && t >= ballTrack[0][0]
-  const lookTarget = ballLive
-    ? ballAt(ballTrack, Math.min(t, ballTrack.at(-1)[0]))
-    : PLATE.clone()
-
   const pitch = play?.pitch
   const summary = play?.summary ?? ''
   const contact = contactTime(play)
@@ -559,8 +559,7 @@ export function benchReaction(play, team, t, events = [], signals = []) {
     (/\b(?:single|double|triple|home run)\b/i.test(summary) ||
       (pitch?.call === 'InPlay' && outsAdded === 0))
 
-  // Determine the decisive moment and whether it favors this team.
-  let moment = null // { at, kind: 'celebrate' | 'cheer' | 'deflate' }
+  let moment = null
 
   if (isHomeRun) {
     const wallAt =
@@ -594,6 +593,16 @@ export function benchReaction(play, team, t, events = [], signals = []) {
     moment = { at: callAt + 0.08, kind: isBatting ? 'cheer' : 'deflate' }
   }
 
+  return moment && { ...moment, isHit }
+}
+
+// Compute seek-safe reaction weights for a team's dugout at replay time `t`.
+// Reactions trigger strictly at or after the moment the play unfolds on screen.
+export function benchReaction(play, team, t, events = [], signals = []) {
+  const contact = contactTime(play)
+  const isFoul = play?.pitch ? play.pitch.call === 'Foul' : /\bfoul\b/i.test(play?.summary ?? '')
+  const moment = turningPoint(play, team, events, signals)
+
   let celebrate = 0
   let cheer = 0
   let deflate = 0
@@ -601,10 +610,10 @@ export function benchReaction(play, team, t, events = [], signals = []) {
 
   if (moment && t >= moment.at) {
     reactElapsed = t - moment.at
-    const env = ease(reactElapsed, 0, 0.24) * (1 - 0.25 * ease(reactElapsed, 3.2, 5.5))
+    const env = ease(reactElapsed, 0, 0.4) * (1 - 0.25 * ease(reactElapsed, 3.2, 5.5))
     if (moment.kind === 'celebrate') celebrate = env
     else if (moment.kind === 'cheer') cheer = env
-    else if (moment.kind === 'deflate') deflate = isHit ? env * 0.45 : env
+    else if (moment.kind === 'deflate') deflate = moment.isHit ? env * 0.45 : env
   }
 
   // Anticipation: both benches lean forward intently while a batted ball is in play.
@@ -629,7 +638,7 @@ export function benchReaction(play, team, t, events = [], signals = []) {
             ? 'anticipate'
             : 'watch'
 
-  return { anticipate, cheer, celebrate, deflate, reactElapsed, phase, lookTarget }
+  return { anticipate, cheer, celebrate, deflate, reactElapsed, phase }
 }
 
 // Shift all 3D points of a solved pose vertically by `dz` so legTarget/solveLeg
@@ -652,17 +661,13 @@ function shiftPoseZ(pose, dz) {
   return pose
 }
 
-// Clamp head turn to +/- 58 deg from torso facing so necks stay anatomically natural.
-function clampHead(baseHeading, lookTarget, origin, eyeZ) {
-  const toTarget = new V(lookTarget.x - origin.x, lookTarget.y - origin.y, 0)
-  const rawHeading = toTarget.lengthSq() > 0.04 ? angle(toTarget) : baseHeading
-  const delta = turn(baseHeading, rawHeading, 1) - baseHeading
-  const clamped = clamp(delta, -1.0, 1.0)
-  const head = baseHeading + clamped
-  const chest = baseHeading + clamped * 0.25
-  const dist = Math.max(1.5, toTarget.length())
-  const look = clamp(Math.atan2(lookTarget.z - eyeZ, dist), -0.34, 0.42)
-  return { head, chest, look }
+// Turn the head to the ball, at most 57 deg from the way he sits or stands.
+function watch(play, t, facing, spot, eyeZ) {
+  const { heading, point: ball } = gazeAt(play, t, spot, PLATE)
+  const head = neckTurn(facing, heading, 1)
+  const dist = Math.max(1.5, Math.hypot(ball.x - spot.x, ball.y - spot.y))
+  const look = clamp(Math.atan2(ball.z - eyeZ, dist), -0.34, 0.42)
+  return { head, chest: lerp(facing, head, 0.25), look }
 }
 
 // Compute full anatomical pose for a dugout bench player or standing manager.
@@ -673,11 +678,12 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
   const seatH = (actor.seatZ ?? BENCH_SEAT_Z) - floorZ // 0.45 m above dugout floor
   const face = actor.faceHeading ?? 0
   const roofCapZ = (actor.dugout?.roof ?? DEFAULT_ROOF) - ROOF_THICK - floorZ - 0.14
-  const reaction = benchReaction(play, actor.team ?? ((actor.id >> 8) & 1), t, events, signals)
-  const { anticipate, cheer, celebrate, deflate, reactElapsed, lookTarget } = reaction
-
-  // Per-player subtle phase offset so everyone doesn't clap in lockstep.
+  // Each man is a little quicker or slower than the next, and claps in his own time.
   const seed = ((actor.playerId ?? actor.id) * 1.6180339) % 1
+  const reaction = benchReaction(play, actor.team ?? ((actor.id >> 8) & 1), t - BENCH_SPREAD_S * seed, events, signals)
+  const { anticipate, cheer, celebrate, deflate, reactElapsed } = reaction
+  // From clapping to a raised fist as a cheer grows into a celebration.
+  const fist = ease(celebrate, 0.3, 0.9)
   const clapCycle = Math.sin(reactElapsed * 13.5 + seed * Math.PI * 2)
 
   const localOrigin = new V(spot.x, spot.y, 0)
@@ -686,7 +692,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
     // Manager stands at the plate-near end of the dugout facing the field.
     const hips = face
     const eyeWorldZ = floorZ + 1.56 * stature
-    const { head, chest, look } = clampHead(hips, lookTarget, spot, eyeWorldZ)
+    const { head, chest, look } = watch(play, t, hips, spot, eyeWorldZ)
     const lookPitch = look - 0.16 * deflate
     const lean = 0.08 + 0.18 * anticipate + 0.06 * cheer + 0.08 * celebrate + 0.05 * deflate
     const pelvisZ = (0.905 - 0.025 * anticipate - 0.015 * deflate) * stature
@@ -718,10 +724,9 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
 
       // Cheering / celebrating: clapping in front of chest (right fist slightly raised on celebrate).
       const clapSpread = 0.02 + 0.085 * (0.5 + 0.5 * clapCycle)
-      const clapHand =
-        celebrate > 0.45 && side > 0
-          ? aim(0.14, 0.28, Math.min(0.16, roofCapZ - shoulder.z))
-          : aim(-0.18 + clapSpread, 0.3, -0.22 * stature)
+      const raised = side > 0 ? fist : 0
+      const clapHand = aim(-0.18 + clapSpread, 0.3, -0.22 * stature)
+        .lerp(aim(0.14, 0.28, Math.min(0.16, roofCapZ - shoulder.z)), raised)
 
       const hand = baseHand
         .clone()
@@ -737,7 +742,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
         shoulder,
         hand,
         elbow,
-        open: lerp(0.32, celebrate > 0.45 && side > 0 ? 0.05 : 0.72, clap),
+        open: lerp(0.32, lerp(0.72, 0.05, raised), clap),
         roll: 0,
       }
     })
@@ -780,7 +785,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
     standUp,
   )
   const eyeWorldZ = floorZ + pelvisZ + 0.66 * stature
-  const { head, chest, look } = clampHead(hips, lookTarget, spot, eyeWorldZ)
+  const { head, chest, look } = watch(play, t, hips, spot, eyeWorldZ)
   const lookPitch = look - 0.14 * deflate
 
   const torsoFwd = 0.04 + 0.36 * hipPitch
@@ -830,10 +835,9 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
 
     // Cheering / celebrating: clapping or fist-pumping (clamped below dugout roof).
     const clapSpread = 0.02 + 0.08 * (0.5 + 0.5 * clapCycle)
-    const clapHand =
-      celebrate > 0.5 && (variant === 0 || side > 0)
-        ? aim(0.12, 0.25, Math.min(0.14 + 0.08 * clapCycle, roofCapZ - shoulder.z))
-        : aim(-0.18 + clapSpread, 0.28, -0.2 * stature)
+    const raised = variant === 0 || side > 0 ? fist : 0
+    const clapHand = aim(-0.18 + clapSpread, 0.28, -0.2 * stature)
+      .lerp(aim(0.12, 0.25, Math.min(0.14 + 0.08 * clapCycle, roofCapZ - shoulder.z)), raised)
 
     const hand = baseHand
       .clone()
@@ -849,7 +853,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
       shoulder,
       hand,
       elbow,
-      open: lerp(0.35, celebrate > 0.5 && side > 0 ? 0.05 : 0.78, clap),
+      open: lerp(0.35, lerp(0.78, 0.05, side > 0 ? fist : 0), clap),
       roll: 0,
     }
   })

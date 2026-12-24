@@ -1,10 +1,9 @@
 import {
-  arrival, firstToHome, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
+  arrival, firstToHome, firstWith, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
 } from './movement-fixtures.js'
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
@@ -19,7 +18,7 @@ import { bagOffset, course, fitToBase, forward, across } from './motion.js'
 import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = reel()
 const doubles = matching(exportReplay(1, 2).plays, 'a double to center', (p) =>
   /\bdouble to center\b/i.test(p.summary))
 const d = park.base / Math.SQRT2
@@ -358,7 +357,8 @@ test('turning back to first takes several steps with room between the shoes', ()
 
 test('acceleration, braking and settling remain repeatable after a backward seek', () => {
   // The hitters who stop on second. One who turns past it is still moving.
-  const stops = matching(doubles, 'a double on which the hitter stops on second', (play) => {
+  const stops = firstWith('a double to center on which the hitter stops on second', (play) => {
+    if (!/\bdouble to center\b/i.test(play.summary)) return false
     const { track } = runner(play).actor
     const at = arrival({ track }, second)
     return [0.5, 1, 2].every((dt) => poseAt(track, at + dt).position.distanceTo(second) < 0.3)
@@ -407,7 +407,8 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
       // Let a reversing runner finish his pivot before checking his facing.
       const returning = motion.dot(forward(line)) < 0
       const direction = returning ? line + Math.PI : line
-      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.96)
+      // Running, his chest turns up to about 23 degrees with his arms.
+      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.9)
       const stop = pose(play.duration)
       // A slide carries his hips off the recorded place until he is up.
       const slide = play.slides?.find((s) => s.runner === a.id)

@@ -149,11 +149,13 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
                 continue;
             }
             let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
-            // He has set out for first before the pickup. (How far he has got depends on how
-            // soon the first baseman has the ball.)
+            // He is on his way to first before the pickup. (How far he has got depends on how
+            // soon the first baseman has the ball and how fast a man gets up to speed.)
+            let last = track.iter().rev().find(|k| k.0 < before.0).unwrap();
+            let toward = (dist(last.1) - dist(before.1)) / (before.0 - last.0);
             assert!(
-                dist(before.1) < dist(track[0].1) - 0.5,
-                "seed {seed} play {}",
+                toward > 1.0,
+                "seed {seed} play {}: {toward:.2} m/s toward first at the pickup",
                 step.play
             );
             assert!(
@@ -188,6 +190,7 @@ fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
         ],
     );
     inp.fattrs[CF].arm_sigma = 0.0;
+    true_throws(&mut inp, &[CF]);
     for (live, trailer) in [(true, false), (false, false), (false, true)] {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
@@ -249,10 +252,14 @@ fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
 
 #[test]
 fn first_base_call_survives_timeline_encoding() {
-    let mut game = crate::game::Game::new(0, true);
-    let step = std::iter::from_fn(|| game.step_pitch())
-        .find(|s| s.viz.first_base_call.is_some())
-        .unwrap();
+    let (game, step) = (0..40)
+        .find_map(|seed| {
+            let mut game = crate::game::Game::new(seed, true);
+            let step = std::iter::from_fn(|| game.step_pitch())
+                .find(|s| s.viz.first_base_call.is_some())?;
+            Some((game, step))
+        })
+        .expect("a first baseman's call in 40 games");
     let (at, id, pos) = step.viz.first_base_call.unwrap();
     let raw = crate::timeline::encode(&step, &game.st, &game.rosters);
     let play = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&raw).unwrap();

@@ -110,6 +110,21 @@ more ground than his legs can span, and the leg bones had been stretched up
 to 12% to reach the footprints. A running or leading leg is now held to its
 own length: the foot comes off the ground sooner instead.
 
+Pitchers and fielders now follow the same rule
+([#203](https://github.com/npatricksmith-oss/3d-baseball/issues/203)). Their
+legs had been drawn up to 14% too long as a pitcher followed through, a
+fielder strode into a throw or a first baseman stretched. A foot braced for
+a throw or held on a bag cannot move, so the hips go to it. He sinks into
+the stride over 0.15 s and rises out of it. A pitcher's back toe leaves the
+rubber once that leg is straight, and he steps back out of his finish a
+little lower. The 0.15 s and the 6 cm the pitcher sinks are our choice, with
+no source.
+
+An outfielder at the foot of the wall used to lean back into it as he threw.
+`wall-room.js` brings his trunk, hands and shoes to the near side of the
+padding and folds the elbow, for a short throw. The ball still leaves from
+the recorded point.
+
 The viewer still draws what the simulation recorded. Where a recording
 puts a standing runner straight into a jog, as on a walk-in after a hit
 batter or the trot after a home run, no push from the ground could
@@ -179,10 +194,11 @@ the ball. As they turn to face the ball, they shorten the arm swing and
 settle the belt before the glove reaches across the knees. The pickup,
 catch and throw still use their own foot placements and timing.
 
-One thing in these clips the viewer cannot yet show. Hitters carry the
-bat in the bottom hand for a step or two and drop it behind them. The
-viewer's bat disappears when the recorded swing ends (see the bat-drop
-item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
+Hitters in these clips carry the bat in the bottom hand for a step or two
+and drop it behind them. The viewer does the same (`bat-carry.js`, #204).
+The top hand lets go as the recorded swing ends, and the bottom hand opens
+0.42 s later, about 0.75 s after contact. Trout lets go about 0.95 s after
+contact. The 0.42 s is an estimate that fits the first two steps.
 
 In the recording the hitter's body starts for first 0.2 s after contact,
 and the bat finishes its follow-through 0.14 s after that. The bat used
@@ -276,7 +292,7 @@ walked back to his base with his back to the infield.
 | Primary lead: a low, balanced half-squat. Feet wider than the shoulders, knees bent, hips hinged, arms relaxed and a little bent in front of the thighs, chest to the infield, head turned to the pitcher. | The runner sits lower with his feet about three quarters of a metre apart and both flat. His arms hang in front of his thighs with a small bend. His chest stays to the infield and his head follows the ball in the pitcher's hand. |
 | First base: taut and coiled, chest square. Second base: the loosest and most upright, chest angled to home. Third base: chest to the infield, a quiet walking lead down the line. | Each base has its own stance. From first he sits lowest and square to the line. From second he stands a little taller with his chest turned toward home. From third he turns partly down the line and takes narrower walked steps as the pitch is thrown. |
 | From second the head swivels to check the middle infielders, then locks on the pitcher. | As he walks out to his lead from second he looks over the shoulder nearer third for the shortstop, then watches the pitcher. |
-| Secondary lead: side shuffles with the hips and head level, feet never crossing, landing wide as the ball reaches the hitting zone. | The foot nearer the next base stays in front. The hips keep one height through the shuffle. That front foot lands as the pitch arrives, with the feet wide. |
+| Secondary lead: side shuffles with the hips and head level, feet never crossing, landing wide as the ball reaches the hitting zone. | The foot nearer the next base stays in front. The front foot reaches out and the back one closes up close behind it, so the feet are at most about 1.35 m apart in mid-step (1.5 m before [#203](https://github.com/npatricksmith-oss/3d-baseball/issues/203)). The hips keep one height through the shuffle. That front foot lands as the pitch arrives, with the feet wide. Either shoe is in the air for at least 0.16 s, and a step beside the bag takes 0.24 s to clear its edge (both our choice, with no source). |
 | Pitch taken or missed, including the [return report](https://github.com/npatricksmith-oss/3d-baseball/issues/642). | He follows the pitch to the mitt and brakes. He glances toward the bag, rises and loosens his arms as he steps back, then looks in again. The hips and shoulders turn opposite ways with each step. His chest stays toward the infield. |
 | Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
@@ -329,9 +345,8 @@ used. The recording sends him at a jog that builds from standing and
 stops on the bag (see [data-formats.md](../docs/data-formats.md),
 Awarded bases).
 
-The bat still disappears when its recorded track ends, a moment after the
-pitch is caught, so on a walk his hands let go of a bat that is no longer
-drawn (the bat-drop item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
+He keeps the bat in both hands until he leaves the box, then tosses it
+toward his dugout (`bat-drop.js`).
 
 ## A swing he starts and holds up
 
@@ -477,3 +492,13 @@ An infielder with the ball in hand early turns side-on as he comes up and
 shuffles at the target. The back-foot, front-foot order is from the infield
 manuals in the table. When he starts (0.26 s after the pickup) and the pace of
 the shuffle are our choice, with no source.
+
+## A relay man waiting for the throw (#192)
+
+[CoachUp, Hitting the Cutoff Man](https://www.coachup.com/nation/?p=1787): the
+cutoff man throws his hands up in the air so that the outfielder can spot him,
+and gets ready to shuffle his feet to the throw. The viewer shows the raised
+hands. He brings them down in front of his chest once the ball is on its way.
+Coaches also want him side-on, with the throwing arm to the outfielder. The
+viewer keeps him square until the catch, and he turns with his throw. When he
+raises and lowers his hands is our estimate, with no source.

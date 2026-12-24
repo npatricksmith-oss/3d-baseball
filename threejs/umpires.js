@@ -4,6 +4,7 @@ import { legTarget } from './legs.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { ballAt, poseAt } from './tracks.js'
+import { gazeAt, partTurn } from './crew-look.js'
 import { umpireBreakAt } from './umpire-break.js'
 import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 
@@ -997,7 +998,8 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const watchWeight =
     !pickoff && t < (contact ?? 0.05) ? 0 : ease(t, (contact ?? 0) + 0.04, (contact ?? 0) + 0.32)
   const defaultHeading = angle(defaultLook.clone().sub(spot))
-  const ballHeading = angle(ballPos.clone().sub(spot))
+  // A ball hit over his head must not spin him round in one frame.
+  const ballHeading = isPlate || !ballExists ? angle(ballPos.clone().sub(spot)) : gazeAt(play, t, spot, readyLook).heading
   let targetHeading = watched?.settled > 0 ? watched.heading : turn(defaultHeading, ballHeading, watchWeight)
 
   // He comes back to the ball as his arms come down, not in one instant.
@@ -1015,7 +1017,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
 
   // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.
   const travelHeading = speed > 0.12 ? angle(spotInfo.velocity) : targetHeading
-  const hips = turn(targetHeading, travelHeading, 0.55 * moveWeight)
+  const hips = partTurn(targetHeading, travelHeading, 0.55 * moveWeight)
   let chest = turn(hips, targetHeading, 0.65) - 0.05 * rest.shift * easy
   // Waiting between halves he looks around the field.
   const head = turn(hips, targetHeading, 0.92) + 0.5 * Math.sin(0.55 * t + actor.id) * easy
@@ -1031,7 +1033,8 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   }
 
   // Torso height and lean: plate umpire crouches lower and stays more upright over the catcher.
-  const crouchDrop = (isPlate ? 0.22 : 0.12) * stature * setWeight
+  // He keeps his eyes over the catcher's helmet, so he goes down only as far as that allows.
+  const crouchDrop = (isPlate ? 0.18 : 0.12) * stature * setWeight
   const safeDrop = sig?.kind === 'safe' ? 0.055 * stature * sigWeight : 0
   // Off duty between halves he straightens up out of the ready bend in his knees.
   const tall = (watched?.ease ?? 0) * lerp(0.042, 0.018, moveWeight) * stature
@@ -1091,7 +1094,10 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
     const fwdAxis = forward(chest)
     const lat = toFair.dot(rightAxis)
     const fwd = toFair.dot(fwdAxis)
-    fairArmSide = lat >= 0 ? 1 : -1
+    // Pick the arm once, from where he stood at the call. He keeps it up as he turns.
+    const from = umpireSpot(role, play, sig.at, events, signals, base).position
+    const facing = angle(sig.point.clone().sub(from).setZ(0))
+    fairArmSide = toFair.x * Math.sin(facing) + toFair.y * Math.cos(facing) >= 0 ? 1 : -1
     fairDir = { lat, fwd }
   }
 

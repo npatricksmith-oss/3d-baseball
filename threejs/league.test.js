@@ -4,11 +4,14 @@ import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import {
+  aheadDone,
   awardRows,
-  battingLines,
   championRows,
+  clubCalendar,
   clubDivision,
   clubGame,
+  clubLine,
+  developmentRows,
   discoverLeagues,
   divisions,
   filterNews,
@@ -19,7 +22,17 @@ import {
   gameLabels,
   hallRows,
   leaderRows,
+  leagueDate,
   lineupDraft,
+  pitchingDraft,
+  swapPitchers,
+  setPenRole,
+  nextStarter,
+  moveProblem,
+  pitcherRow,
+  hitterRow,
+  PITCHER_STATS,
+  HITTER_STATS,
   matchesResult,
   moveBatter,
   newsKindLabel,
@@ -31,8 +44,10 @@ import {
   recordRows,
   sortRows,
   standingsRows,
+  timeLeft,
   toCsv,
   transactionRows,
+  savedUniforms,
   uniformsFor,
 } from './league.js'
 import { cardRows } from './linescore.js'
@@ -48,18 +63,6 @@ test('each division keeps the league tiebreak order, even for the same division 
   assert.deepEqual(groups, [
     ['A · East', [clubs[2], clubs[0]]],
     ['B · East', [clubs[1]]],
-  ])
-})
-
-test('both orders contribute to batting lines without counting a player twice', () => {
-  const starter = { id: 0, name: 'A', ab: 3, h: 1, hr: 0, rbi: 0, avg: 1 / 3 }
-  const other = { id: 1, name: 'B', ab: 0, h: 0, hr: 0, rbi: 0, avg: null }
-  const pinch = { id: 2, name: 'B', ab: 2, h: 2, hr: 1, rbi: 2, avg: 1 }
-  const lines = battingLines({ vsRight: [starter, other], vsLeft: [pinch, starter] })
-  assert.deepEqual(lines.map((line) => line.values), [
-    ['A', 3, 1, 0, 0, '.333'],
-    ['B', 0, 0, 0, 0, '—'],
-    ['B', 2, 2, 1, 2, '1.000'],
   ])
 })
 
@@ -156,6 +159,13 @@ test('league players keep their numbers and appearance across fielding and batti
   // The score box needs CSS colors, also for a color that starts with a zero.
   for (const color of [away.primary, home.numeral]) assert.match(clubText(color), /^#(111111|ffffff)$/)
   assert.equal(uniformsFor([{ primary: 0x007570, accent: 1, home: 2 }, host])[0].primary, '#007570')
+})
+
+test('a saved league play keeps its uniforms and an exhibition uses the usual ones', () => {
+  const kits = [{ primary: 1, accent: 2, home: 3 }, { primary: 4, accent: 5, home: 6 }]
+  assert.deepEqual(savedUniforms(kits), uniformsFor(kits))
+  for (const other of [undefined, null, [], [kits[0]], [{ cap: '#112233' }, kits[1]]])
+    assert.equal(savedUniforms(other), undefined)
 })
 
 test('a league game labels its line score with the nicknames the league sends', () => {
@@ -366,6 +376,76 @@ test('standingsRows computes Win% and run differential cleanly', () => {
   assert.equal(rows[2].exportValues[6], -15)
 })
 
+test('editing a pitching staff trades jobs and never loses a pitcher', () => {
+  const man = (id, role) => ({ id, role, rested: true })
+  const pitching = {
+    turn: 3,
+    rotation: [1, 2, 3, 4, 5].map((id) => man(id)),
+    bullpen: [man(6, 'Closer'), man(7, 'Setup'), man(8, 'Middle'), man(9, 'Long')],
+  }
+  const draft = pitchingDraft(pitching)
+  assert.deepEqual(draft, { rotation: [1, 2, 3, 4, 5], bullpen: [[6, 'Closer'], [7, 'Setup'], [8, 'Middle'], [9, 'Long']] })
+  // A reliever for a starter, two starters, and a new closer.
+  assert.deepEqual(swapPitchers(draft, 2, 8), { rotation: [1, 8, 3, 4, 5], bullpen: [[6, 'Closer'], [7, 'Setup'], [2, 'Middle'], [9, 'Long']] })
+  assert.deepEqual(swapPitchers(draft, 1, 5), { ...draft, rotation: [5, 2, 3, 4, 1] })
+  assert.deepEqual(swapPitchers(draft, 6, 9).bullpen, [[9, 'Closer'], [7, 'Setup'], [8, 'Middle'], [6, 'Long']])
+  assert.deepEqual(setPenRole(draft, 8, 'Setup').bullpen[2], [8, 'Setup'])
+  assert.deepEqual(draft, pitchingDraft(pitching))
+
+  // The turn goes round, past the men who pitched too recently.
+  assert.equal(nextStarter(pitching, draft.rotation), 4)
+  pitching.rotation[3].rested = pitching.rotation[4].rested = false
+  assert.equal(nextStarter(pitching, draft.rotation), 1)
+  assert.equal(nextStarter(pitching, swapPitchers(draft, 4, 9).rotation), 9)
+  for (const p of pitching.rotation) p.rested = false
+  assert.equal(nextStarter(pitching, draft.rotation), 4)
+})
+
+test('a call-up says why it is not allowed', () => {
+  const men = (pitchers, hitters) => [
+    ...Array.from({ length: pitchers }, (_, i) => ({ name: 'P' + i, pitcher: true, back: null })),
+    ...Array.from({ length: hitters }, (_, i) => ({ name: 'H' + i, pitcher: false, back: null })),
+  ]
+  const at = (active, farm) => ({ active: men(...active), farm: men(...farm) })
+  const usual = at([13, 13], [10, 10])
+  const [pitcher, hitter] = [usual.farm[0], usual.farm.at(-1)]
+  assert.match(moveProblem(usual, undefined, hitter), /Choose a player/)
+  assert.match(moveProblem(usual, pitcher, undefined), /Choose a player/)
+  assert.equal(moveProblem(usual, pitcher, pitcher), '')
+  assert.equal(moveProblem(usual, pitcher, hitter), '')
+  assert.match(moveProblem(usual, { ...pitcher, back: 14 }, hitter), /day 14/)
+  assert.match(moveProblem(at([15, 11], [8, 12]), pitcher, hitter), /at most 15 active pitchers/)
+  assert.match(moveProblem(at([14, 11], [10, 10]), pitcher, hitter), /at least 11 active hitters/)
+  assert.match(moveProblem(at([13, 13], [12, 8]), hitter, pitcher), /at least eight hitters/)
+  assert.equal(moveProblem(at([15, 11], [8, 12]), hitter, hitter), '')
+})
+
+test('season rows show innings and rates, and sort by the numbers behind them', () => {
+  const pitcher = pitcherRow(['Ann'], { g: 3, gs: 2, w: 1, l: 0, sv: 1, outs: 20, k: 9, bb: 4, era: 0.5 })
+  assert.deepEqual(pitcher.values, ['Ann', 3, 2, 1, 0, 1, '6.2', 9, 4, '0.50'])
+  assert.equal(pitcher.sortValues[6], 20 / 3)
+  assert.equal(pitcher.values.length, 1 + PITCHER_STATS.length)
+  const hitter = hitterRow(['Bo'], { g: 2, ab: 8, h: 3, hr: 1, rbi: 2, avg: 0.375, ops: 1.125 })
+  assert.deepEqual(hitter.values, ['Bo', 2, 8, 3, 1, 2, '.375', '1.125'])
+  assert.equal(hitter.values.length, 1 + HITTER_STATS.length)
+  // A man who has not played has no rates.
+  assert.deepEqual([pitcherRow(['Cy'], null).values.at(-1), hitterRow(['Di'], null).values.at(-1)], ['—', '—'])
+  assert.deepEqual([pitcherRow(['Cy'], null).exportValues.at(-1), hitterRow(['Di'], null).sortValues.at(-1)], ['', null])
+})
+
+test('the winter report names skills plainly and shows the biggest changes first', () => {
+  const changes = ['BatSpeed', 'BaserunningIQ', 'Command', 'Speed', 'Vision', 'Hands'].map((skill, i) => ({ skill, points: i === 3 ? -2 : 6 - i }))
+  const [row, idle] = developmentRows([
+    { id: 7, name: 'Ann Ode', position: 'SS', age: 22, playing: 0.625, changes },
+    { id: 8, name: 'Bo Li', position: 'RP', age: 27, playing: 0, changes: [] },
+  ])
+  assert.deepEqual(row.values, ['Ann Ode', 'SS', 22, '63%', 'Bat speed +6, Baserunning IQ +5, Control +4, Speed −2, Eyesight +2'])
+  assert.equal(row.sortValues[4], 16)
+  assert.ok(row.exportValues[4].endsWith('Hands +1'))
+  assert.deepEqual(idle.values.slice(3), ['0%', 'No change'])
+  assert.deepEqual(developmentRows(undefined), [])
+})
+
 test('playerCardData merges public batting, awards, records, leaders, Hall of Fame, and trades', () => {
   const view = {
     season: 3,
@@ -416,4 +496,57 @@ test('playerCardData merges public batting, awards, records, leaders, Hall of Fa
 
   assert.equal(playerCardData(view, 999), null)
   assert.equal(playerCardData(view, null), null)
+})
+
+test('the calendar shows every day of one club, by month, with its own runs first', () => {
+  const played = { id: 1, day: 30, away: 7, home: 3, runs: [2, 5], playoff: false }
+  const next = { id: 2, day: 32, away: 3, home: 9, runs: null, playoff: false }
+  const other = { id: 3, day: 33, away: 7, home: 9, runs: null, playoff: false }
+  const months = clubCalendar({ schedule: [played, next, other], nextGames: [next] }, 3)
+  assert.deepEqual(months.map((m) => [m.month, m.days.length]), [['April', 30], ['May', 3]])
+  assert.deepEqual(months.flatMap((m) => m.days).map((d) => d.day), Array.from({ length: 33 }, (_, i) => i + 1))
+  assert.deepEqual(months[0].days.at(-1), { day: 30, date: 30, game: played })
+  assert.deepEqual(months[1].days.map((d) => d.game), [null, next, null])
+
+  // A playoff game is on the calendar as soon as its round is known.
+  const final = { id: 4, day: 40, away: 3, home: 7, runs: null, playoff: true }
+  assert.equal(clubCalendar({ schedule: [played], nextGames: [final] }, 3)[1].days.at(-1).game, final)
+
+  const code = (id) => 'C' + id
+  assert.deepEqual(clubLine(played, 3, code), { against: 'vs C7', score: 'W 5–2' })
+  assert.deepEqual(clubLine(played, 7, code), { against: 'at C3', score: 'L 2–5' })
+  assert.deepEqual(clubLine(next, 3, code), { against: 'at C9', score: '' })
+})
+
+test('the months of league days are the ones the season splits use', () => {
+  // The last day of each month in bb_league::statbook::month_of.
+  const ends = { April: 30, May: 61, June: 91, July: 122, August: 153, September: 183 }
+  for (const [month, day] of Object.entries(ends)) {
+    assert.equal(leagueDate(day).month, month)
+    assert.deepEqual(leagueDate(day + 1).date, 1)
+  }
+  assert.deepEqual(leagueDate(1), { month: 'April', date: 1 })
+})
+
+test('playing ahead stops at the day, the playoffs or the end of the season', () => {
+  const regular = { complete: false, nextDay: 12, nextGames: [{ playoff: false }] }
+  assert.deepEqual([11, 12, 'playoffs', 'season'].map((until) => aheadDone(regular, until)), [true, false, false, false])
+  // A day off for the whole league is not the playoffs.
+  assert.equal(aheadDone({ ...regular, nextGames: [] }, 'playoffs'), false)
+  // The first playoff day comes after a day of rest, so the next day can jump past the goal.
+  const playoffs = { complete: false, nextDay: 187, nextGames: [{ playoff: true }] }
+  assert.deepEqual([186, 187, 'playoffs', 'season'].map((until) => aheadDone(playoffs, until)), [true, false, true, false])
+  const over = { complete: true, nextDay: null, nextGames: [] }
+  for (const until of [500, 'playoffs', 'season']) assert.equal(aheadDone(over, until), true)
+})
+
+test('the time left follows the games still to play', () => {
+  const games = (count, day, runs = null) => Array.from({ length: count }, () => ({ day, runs }))
+  const view = { schedule: [...games(15, 1, [1, 0]), ...games(15, 2), ...games(15, 3), ...games(3000, 4)] }
+  const minute = 60000
+  assert.equal(timeLeft(view, 3, 0, minute), '')
+  assert.equal(timeLeft(view, 1, 15, minute), '')
+  assert.equal(timeLeft(view, 2, 15, minute), 'about 1 minute left')
+  assert.equal(timeLeft(view, 3, 15, minute), 'about 2 minutes left')
+  for (const until of ['season', 'playoffs']) assert.equal(timeLeft(view, until, 15, minute), 'about 3 hours left')
 })

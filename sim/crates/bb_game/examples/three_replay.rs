@@ -1,14 +1,20 @@
 //! Export an exhibition from the same BBTL timelines consumed by the native client.
 use bb_game::{game::Game, park, timeline, weather::Conditions};
+use bb_league::{
+    attr::Attr,
+    bootstrap::Person,
+    exhibition::{BATTING, Exhibition, FIELDING, PITCHING, RUNNING, exhibition, shown},
+};
 use bb_schema::tl;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::{error::Error, fs, io::Write};
 
-// Retain the existing exhibition format, including archived viewer compatibility.
-const LEAGUE_ROSTERS: bool = false;
-
+#[path = "three_replay/body.rs"]
+mod body;
 #[path = "three_replay/export.rs"]
 mod export;
+use body::{Athlete, Figure, dress, figures, physique};
 use export::{inning, pitch_catches, replay, slides, whole_game};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -16,6 +22,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // The launcher supplies an exclusively opened file as stdout. Keep the
     // existing npm export command independent of the launcher's workspace.
     let stdout = args.next_if(|arg| arg == "--stdout").is_some();
+    // The viewer's motion tests search a fixed pool of games for rare plays. That pool keeps
+    // the average players it was chosen with, unnamed by id. Nobody watches these games.
+    let average = args.next_if(|arg| arg == "--average-players").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
     let index = if args.next_if(|a| a == "--park").is_some() {
         let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
@@ -34,8 +43,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Conditions::default()
     };
-    let mut game = Game::with_park(seed, true, &Default::default(), weather, index);
-    let plays = match args.next().as_deref() {
+    let clubs = (!average)
+        .then(|| exhibition(seed))
+        .transpose()
+        .map_err(|e| format!("no clubs for this seed: {e:?}"))?;
+    let mut game = match &clubs {
+        Some(clubs) => Game::from_spec_park(seed, true, &clubs.spec, weather, index)
+            .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?,
+        None => Game::with_park(seed, true, &Default::default(), weather, index),
+    };
+    let mut plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
         Some("--inning") => {
@@ -48,14 +65,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
+                "expected [--average-players] SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
                     .into(),
             );
         }
     };
+    match &clubs {
+        Some(clubs) => dress(&mut plays, &exhibition_figures(clubs)),
+        None => forget_ids(&mut plays),
+    }
     let park = export::park(&game);
-    let replay =
-        serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?;
+    let replay = serde_json::to_vec(&json!({
+        "seed": seed.to_string(), "park": park,
+        "players": clubs.as_ref().map(players), "plays": plays
+    }))?;
     if stdout {
         std::io::stdout().lock().write_all(&replay)?;
     } else {
@@ -63,6 +86,149 @@ fn main() -> Result<(), Box<dyn Error>> {
         fs::write("public/replay.json", replay)?;
     }
     Ok(())
+}
+
+/// How strong and how quick he is for his role, from -1 to 1. An exhibition shows everyone's
+/// ratings, so his chest, arms and waist can show them too.
+fn athlete(person: &Person) -> Athlete {
+    let role = person.player.role;
+    let grade = |a| ((person.attrs.grade(a, role) - 50.0) / 20.0).clamp(-1.0, 1.0);
+    let power = if role.is_pitcher() {
+        Attr::ArmSpeed
+    } else {
+        Attr::BatSpeed
+    };
+    Athlete {
+        strong: grade(power),
+        quick: grade(Attr::Speed),
+    }
+}
+
+fn exhibition_body(person: &Person) -> Value {
+    physique(person, athlete(person))
+}
+
+fn exhibition_figures(clubs: &Exhibition) -> BTreeMap<u32, Figure> {
+    figures(&clubs.people, exhibition_body, |p| {
+        clubs.countries[&p.player.id]
+    })
+}
+
+/// The average players of the test pool are known by their places in the lineup only.
+fn forget_ids(plays: &mut [Value]) {
+    for play in plays {
+        for actor in play["actors"].as_array_mut().into_iter().flatten() {
+            if let Some(actor) = actor.as_object_mut() {
+                actor.remove("playerId");
+                actor.remove("number");
+            }
+        }
+    }
+}
+
+/// Everyone in the exhibition with his true abilities, by the id his actors carry. Only an
+/// exhibition has them: a league keeps a player's truth behind its scouts (league-spec §8).
+fn players(clubs: &Exhibition) -> Vec<Value> {
+    let mut out = vec![];
+    for team in &clubs.spec.rosters().teams {
+        for p in team.all().chain(&team.extra) {
+            let person = &clubs.people[&p.player_id];
+            let role = person.player.role;
+            let grades = |attrs: &[Attr]| -> Value {
+                attrs
+                    .iter()
+                    .map(|&a| (a.name().to_string(), json!(shown(&person.attrs, a, role))))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
+            };
+            let mut player = json!({
+                "id": p.player_id, "side": team.side, "name": p.full_name(), "number": p.number,
+                "position": if role.is_pitcher() { role.code() } else { p.position_code() },
+                "age": person.player.age(clubs.season), "country": clubs.countries[&p.player_id].name(),
+                "heightM": person.attrs.get(Attr::Height), "massKg": person.attrs.get(Attr::Mass),
+                "running": grades(&RUNNING), "fielding": grades(&FIELDING),
+            });
+            // A designated hitter bats for the pitcher, so nobody does both.
+            if role.is_pitcher() {
+                player["pitching"] = grades(&PITCHING);
+                player["fastballMps"] = json!(person.attrs.get(Attr::ArmSpeed));
+                player["pitches"] = person.player.arsenal.iter().map(|x| x.ty.code()).collect();
+            } else {
+                player["batting"] = grades(&BATTING);
+            }
+            out.push(player);
+        }
+    }
+    out
+}
+
+#[test]
+fn every_man_on_the_field_has_his_ratings() {
+    let (mut relievers, mut hitters) = (0, 0);
+    for seed in 0..3 {
+        let clubs = exhibition(seed).unwrap();
+        let players = players(&clubs);
+        let find = |id: &Value| players.iter().find(|p| p["id"] == *id);
+        let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
+        let mut starters = [Value::Null, Value::Null];
+        for play in whole_game(&mut game).unwrap() {
+            for actor in play["actors"].as_array().unwrap() {
+                let id = actor["id"].as_u64().unwrap();
+                let side = id >> 8;
+                if side > 1 {
+                    continue; // an umpire
+                }
+                let p = find(&actor["playerId"]).expect("a player without ratings");
+                assert_eq!(p["side"], side);
+                assert_eq!(p["number"], actor["number"]);
+                if id & 0xFF == 0x81 {
+                    assert_eq!(p["name"], play["pitch"]["pitcher"]);
+                    assert!(
+                        p["pitching"].is_object() && !p["pitches"].as_array().unwrap().is_empty()
+                    );
+                    let starter = &mut starters[side as usize];
+                    if starter.is_null() {
+                        *starter = p["id"].clone();
+                    }
+                    relievers += usize::from(*starter != p["id"]);
+                }
+                if actor["id"] == play["batter"] {
+                    assert_eq!(p["name"], play["pitch"]["batter"]);
+                    assert!(p["batting"].is_object());
+                    hitters += 1;
+                }
+            }
+        }
+    }
+    assert!(relievers > 0 && hitters > 0);
+}
+
+#[test]
+fn bodies_follow_height_and_weight_and_stay_with_the_player() {
+    let mut checked = 0;
+    for seed in 0..3 {
+        let clubs = exhibition(seed).unwrap();
+        let mut game = Game::from_spec(seed, true, &clubs.spec).unwrap();
+        let mut plays = inning::export(&mut game, 1, "both").unwrap();
+        dress(&mut plays, &exhibition_figures(&clubs));
+        for play in &plays {
+            for actor in play["actors"].as_array().unwrap() {
+                let Some(id) = actor["playerId"].as_u64() else {
+                    assert_eq!(actor["physique"], Value::Null);
+                    assert_eq!(actor["country"], Value::Null);
+                    continue;
+                };
+                assert_eq!(actor["country"], clubs.countries[&(id as u32)].code());
+                assert_eq!(
+                    actor["physique"],
+                    exhibition_body(&clubs.people[&(id as u32)])
+                );
+                checked += 1;
+            }
+        }
+        body::check(clubs.people.values(), exhibition_body);
+    }
+    assert!(checked > 0);
 }
 
 #[test]
@@ -414,4 +580,42 @@ fn half_ending_plays_carry_the_line_score() {
         unplayed_home_halves > 0,
         "no game ended without a last home half"
     );
+}
+
+/// Every play carries the box score as it stands after it: it agrees with the score on the
+/// field, the runs by inning and the pitches thrown, and the last one is the final box score.
+#[test]
+fn every_play_carries_the_box_score_so_far() {
+    let mut checked = 0;
+    for seed in 1..=3 {
+        let mut game = Game::new(seed, true);
+        let plays = whole_game(&mut game).unwrap();
+        let sum = |men: &Value, key: &str| -> u64 {
+            let men = men.as_array().unwrap().iter();
+            men.map(|m| m[key].as_u64().unwrap()).sum()
+        };
+        for play in &plays {
+            let pitch = &play["pitch"];
+            let (line, teams) = (&pitch["box"]["line"], &pitch["box"]["teams"]);
+            assert_eq!(line["total"], pitch["after"]["score"]);
+            for side in 0..2 {
+                let innings = line["runs"][side].as_array().unwrap().iter();
+                let runs: u64 = innings.map(|r| r.as_u64().unwrap()).sum();
+                assert_eq!(line["total"][side], runs);
+                assert_eq!(sum(&teams[side]["batters"], "r"), runs);
+                assert_eq!(sum(&teams[1 - side]["pitchers"], "r"), runs);
+                assert_eq!(line["hits"][side], sum(&teams[side]["batters"], "h"));
+            }
+            if pitch["lineScore"].is_object() {
+                assert_eq!(pitch["lineScore"], *line);
+            }
+            checked += 1;
+        }
+        let last = &plays.last().unwrap()["pitch"]["box"];
+        assert_eq!(last["line"]["final"], true);
+        let log = game.log_through(u32::MAX);
+        let final_box = bb_stats::box_score(&log).unwrap();
+        assert_eq!(last["teams"], inning::box_teams(&final_box));
+    }
+    assert!(checked > 0);
 }

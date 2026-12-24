@@ -18,7 +18,12 @@ for 2025-04-22, 2025-05-20, 2025-06-17, 2025-07-22, 2025-08-19 and 2025-09-16, t
 
 Attack direction's CSV sign is taken as negative = pulled (inside pitches and out-front contact are negative).
 - `savant_collision_targets.py`: spray of balls in play by launch-angle band, batter side, horizontal location and height third (cells with n, mean, SD), spray against launch angle, spray minus attack direction by band; run on twelve dates (R13's) for `docs/calibration/2026-11-14-collision-targets.md`. Fetch all twelve dates: 2025-04-08, 04-22, 05-06, 05-20, 06-03, 06-17, 07-01, 07-22, 08-05, 08-19, 09-02, 09-16.
+- `runner_leads.py`: leads off first and second for runners who stay, 2023-2026 (`docs/calibration/2026-12-23-runner-leads.md`).
 - `savant_slope_by_tilt.py`: slope of spray − attack direction on launch angle (0–50°) by terciles of the swing's tilt, the batter's mean tilt and the swing's attack angle, with standard errors.
 - `savant_square_contact_spray.py` — spray by launch angle for swings with attack direction near zero (square contact), and the offset spray minus attack direction across the attack-direction ladder. Usage: `python3 -I analysis/statcast/savant_square_contact_spray.py sim/target/data/savant [window_deg]`.
 - `ev_la_bins.py`: exit speed × launch angle table, sim against Savant, HR-deficit decomposition and direction check (`docs/calibration/2026-11-15-ev-la-bins.md`).
 - `power_mix.py`: who supplies the 105+ mph contact, real batters by bat-speed fifth against the sim's batters (needs `ev_bat` example output; `docs/calibration/2026-11-15-power-mix.md`).
+- `gb_hits_by_part.py`: ground-ball hits, through the infield and infield hits, by speed, launch, direction and first fielder, MLB 2024 beside the sim's `gb_hit_probe` (`docs/calibration/2026-12-23-ground-ball-hits.md`).
+- `infield_range.py`: how far infielders get, from Savant's play-by-play infield Outs Above Average file, beside the sim (same note).
+- `two_out_choice_mlb.py`, `two_out_choice_rules.py`: with two out and a runner on first, whom each infielder puts out (MLB), and the fit of the sim's rule to it (`docs/calibration/2026-12-24-two-out-force.md`).
+- `throw_speeds.py`: how hard fielders throw, from every tracked throw of 2024 joined to MLB's play-by-play: by length, base and situation, as a share of each man's own arm strength; beside the sim's `throw_speeds` example (`docs/calibration/2026-12-24-throw-speeds.md`).

@@ -1,7 +1,9 @@
 import { Vector3 as V } from 'three'
-import { angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
+import { angle, clamp, ease, joint, lerp, point } from './motion.js'
 import { legTarget } from './legs.js'
-import { ballAt, poseAt } from './tracks.js'
+import { between, gazeAt, neckTurn } from './crew-look.js'
+import { turningPoint } from './dugouts.js'
+import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 
 // Reserve non-roster slots on the batting side. Keep coaches out of the
@@ -35,85 +37,106 @@ export function signAt(play, t) {
   return sign && t - sign.at < 1.4 ? sign : null
 }
 
-// Repeating a sign one tick later keeps the hands up. Each look still
-// has its own response in the replay and can change the caption.
-export function gestureStart(play, sign) {
-  const signs = play.homeDecisions
-  let i = signs.indexOf(sign)
-  while (i > 0 && signs[i - 1].go === sign.go && signs[i - 1].runner === sign.runner &&
-      signs[i].at - signs[i - 1].at <= 1.1) i--
-  return signs[i].at
+// Both coaches stand square to the mound, with home on one side of them and
+// second base on the other.
+export const coachFacing = (box) => angle(new V(0, 18.44, 0).sub(box))
+
+// Repeating a sign one tick later keeps the hands up. Each look still has its
+// own response in the replay and can change the caption. A different sign
+// rises over the last one, so his arms swing from one to the other.
+function gestures(play, t) {
+  const out = []
+  for (const s of play.homeDecisions ?? []) {
+    if (s.at > t) break
+    const last = out.at(-1)
+    if (last && last.go === s.go && last.runner === s.runner && s.at - last.until <= 1.1) last.until = s.at
+    else out.push({ go: s.go, runner: s.runner, from: s.at, until: s.at })
+  }
+  return out.map((g) => ({ ...g, weight: ease(t, g.from, g.from + 0.17) * (1 - ease(t, g.until + 1.1, g.until + 1.4)) }))
+    .filter((g) => g.weight > 0)
 }
 
-export function coachPose(play, actor, t, base) {
-  if (actor.coachBase === 1) {
-    const spot = firstCoachBox(base)
-    const { stature, build } = profile(actor)
-    const hips = angle(new V(0, 0, 0).sub(spot))
-    const ballLive = play?.ball?.length > 0 && t >= play.ball[0][0]
-    const ballPos = ballLive
-      ? ballAt(play.ball, Math.min(t, play.ball.at(-1)[0]))
-      : new V(0, 0.3, 0.9)
-    const watchWeight = ease(t, 0.05, 0.35)
-    const toBall = new V(ballPos.x - spot.x, ballPos.y - spot.y, 0)
-    const ballHeading = toBall.lengthSq() > 0.04 ? angle(toBall) : hips
-    const head = turn(hips, ballHeading, watchWeight)
-    const chest = turn(hips, head, 0.55)
-    const pitchSet = ease(t, -0.35, -0.05) * (1 - ease(t, 0.55, 0.9))
-    const pelvis = point(spot, hips, 0, -0.04 * pitchSet, (0.907 - 0.06 * pitchSet) * stature)
-    const neck = point(pelvis, chest, 0, 0.06 + 0.1 * pitchSet, (0.496 - 0.02 * pitchSet) * stature)
-    const eyeZ = neck.z + 0.16
-    const look = clamp(Math.atan2(ballPos.z - eyeZ, Math.max(1.5, toBall.length())), -0.35, 0.45)
-    const legs = [-1, 1].map((side) => legTarget(
-      point(pelvis, hips, side * 0.104 * build, 0, 0),
-      point(spot, hips, side * lerp(0.22, 0.27, pitchSet), side * 0.05, 0.092),
-      hips + side * 0.21, 0, hips, 0.443 * stature, side * 0.13,
-    ))
-    const arms = [-1, 1].map((side) => {
-      const shoulder = point(neck, chest, side * 0.214 * build, 0, -0.047)
-      const aim = (x, y, z) => point(shoulder, chest, side * x, y, z)
-      const knee = legs[side < 0 ? 0 : 1].knee
-      const idleHand = aim(0.08, 0.12, -0.45 * stature)
-      const setHand = knee.clone().add(new V(0, 0, 0.08))
-      const hand = idleHand.lerp(setHand, pitchSet)
-      const pole = point(new V(), chest, side * 0.9, -0.32, -0.6)
-      const elbow = joint(shoulder, hand, pole, 0.33 * stature)
-      return { shoulder, hand, elbow, open: 0.45, roll: 0 }
-    })
-    return { mirror: 1, hips, hipPitch: 0.14 * pitchSet, chest, head, look, pelvis, neck, arms, legs }
+// When a coach claps: his club got a hit or a run and a runner has reached the
+// coach's own base, or the batter walked, was hit or homered. It says nothing
+// before the play has shown it, and gives no advice to a runner.
+const applause = new WeakMap()
+export function clapsAt(play, coachBase, base, events = [], signals = []) {
+  const key = [coachBase, base, events.length, signals.length].join()
+  const known = applause.get(play)
+  if (known?.has(key)) return known.get(key)
+  const moment = turningPoint(play, (play.batter >> 8) & 1, events, signals)
+  let at = null
+  if (moment && moment.kind !== 'deflate') {
+    const free = /\bhome run\b/i.test(play.summary ?? '') || !moment.isHit && play.pitch?.call !== 'InPlay'
+    const d = base / Math.SQRT2
+    const bag = new V(coachBase === 1 ? d : -d, d, 0)
+    const reached = free ? 0 : Math.min(...play.actors.filter((a) => !a.fielding).map((a) => {
+      const away = a.track.findIndex(([, [x, y]]) => Math.hypot(x - bag.x, y - bag.y) > 6)
+      return a.track.find(([, [x, y]], i) => away >= 0 && i > away && Math.hypot(x - bag.x, y - bag.y) < 1.2)?.[0] ?? Infinity
+    }))
+    if (Number.isFinite(reached)) at = Math.max(moment.at, reached) + 0.2
   }
+  if (known) known.set(key, at)
+  else applause.set(play, new Map([[key, at]]))
+  return at
+}
 
-  const sign = signAt(play, t)
-  const runner = sign && play.actors.find((a) => a.id === sign.runner)
-  const elapsed = sign ? t - gestureStart(play, sign) : 0
-  const weight = runner ? ease(elapsed, 0, 0.17) * (1 - ease(t - sign.at, 1.1, 1.4)) : 0
-  const spot = coachBox(base)
+const CLAP_S = 2.2 // estimate
+
+export function coachPose(play, actor, t, base, events = [], signals = []) {
+  const third = actor.coachBase === 3
+  const spot = third ? coachBox(base) : firstCoachBox(base)
   const { stature, build } = profile(actor)
-  const hips = 2.24
-  const watch = runner ? angle(poseAt(runner.track, t).position.sub(spot)) : hips
-  const head = turn(hips, watch, weight)
-  const chest = turn(hips, head, 0.55)
-  const pelvis = point(spot, hips, 0, 0, 0.907 * stature - 0.05 * weight)
-  const neck = point(pelvis, chest, 0, 0.082 + 0.084 * weight, 0.496 * stature)
+  const hips = coachFacing(spot)
+  const signs = third ? gestures(play, t) : []
+  const signing = signs.reduce((w, s) => Math.max(w, s.weight), 0)
+  // Hands on his knees for the pitch, then up to watch the play.
+  const set = ease(t, -0.35, -0.05) * (1 - ease(t, 0.55, 0.9)) * (1 - signing)
+  const start = clapsAt(play, actor.coachBase, base, events, signals)
+  const clap = start == null ? 0
+    : ease(t, start, start + 0.3) * (1 - ease(t, start + CLAP_S, start + CLAP_S + 0.5)) * (1 - signing)
+
+  const gaze = gazeAt(play, t, spot, new V(0, 0.3, 0.9))
+  let turned = between(hips, neckTurn(hips, gaze.heading, 1.35))
+  for (const s of signs) {
+    const runner = play.actors.find((a) => a.id === s.runner)
+    if (!runner) continue
+    const heading = angle(poseAt(runner.track, t).position.sub(spot))
+    turned = lerp(turned, between(hips, neckTurn(hips, heading, 1.35)), s.weight)
+  }
+  const head = hips + turned
+  const chest = hips + 0.55 * turned
+  const pelvis = point(spot, hips, 0, 0, 0.907 * stature - 0.06 * stature * set - 0.05 * signing)
+  const neck = point(pelvis, chest, 0, 0.07 + 0.1 * set + 0.09 * signing, (0.496 - 0.02 * set) * stature)
+  const far = Math.max(1.5, Math.hypot(gaze.point.x - spot.x, gaze.point.y - spot.y))
+  const look = clamp(Math.atan2(gaze.point.z - neck.z - 0.16, far), -0.35, 0.45) * (1 - signing)
   const legs = [-1, 1].map((side) => legTarget(
     point(pelvis, hips, side * 0.104 * build, 0, 0),
-    point(spot, hips, side * 0.274, side * 0.103, 0.092),
-    hips + side * 0.23, 0, hips, 0.443 * stature, side * 0.13,
+    point(spot, hips, side * lerp(0.23, 0.27, Math.max(set, signing)), side * 0.05, 0.092),
+    hips + side * 0.22, 0, hips, 0.443 * stature, side * 0.13,
   ))
+  const beat = 0.5 + 0.5 * Math.sin((t - (start ?? 0)) * 13)
   const arms = [-1, 1].map((side) => {
     const shoulder = point(neck, chest, side * 0.214 * build, 0, -0.047)
     const aim = (x, y, z) => point(shoulder, chest, side * x, y, z)
-    const hand = aim(0.098, 0.18, -0.57)
+    const knee = legs[side < 0 ? 0 : 1].knee
+    const hand = aim(0.06, 0.05, -0.56 * stature)
+      .lerp(knee.clone().add(new V(0, 0, 0.08)), set)
+      .lerp(aim(-0.17 + 0.09 * beat, 0.34, -0.1 * stature), clap)
     // Stop with both hands high. Wind the right arm toward home on a
     // send, pointing down the line with the other hand.
-    const phase = elapsed * 8.4
-    const target = !sign?.go ? aim(0.19, 0.3, 0.49)
-      : side > 0 ? aim(0.25, 0.54 * Math.sin(phase), 0.54 * Math.cos(phase))
-        : aim(0.51, 0.32, -0.09)
-    hand.lerp(target, weight)
-    const pole = point(new V(), chest, side, -0.3, -0.74)
-    const elbow = joint(shoulder, hand, pole, 0.343 * stature)
-    return { shoulder, hand, elbow, open: 0.48 + 0.52 * weight, roll: 0.8 * weight }
+    for (const s of signs) {
+      const phase = (t - s.from) * 8.4
+      const target = !s.go ? aim(0.19, 0.3, 0.49)
+        : side > 0 ? aim(0.25, 0.54 * Math.sin(phase), 0.54 * Math.cos(phase))
+          : aim(0.51, 0.32, -0.09)
+      hand.lerp(target, s.weight)
+    }
+    // Elbows hang by his sides, and go out only for a sign or his knees.
+    const pole = point(new V(), chest, side * 0.25, -0.75, -0.65)
+      .lerp(point(new V(), chest, side * 0.95, -0.31, -0.66), Math.max(set, signing)).normalize()
+    const elbow = joint(shoulder, hand, pole, lerp(0.33, 0.343, signing) * stature)
+    return { shoulder, hand, elbow, open: lerp(0.47 + 0.25 * clap, 1, signing), roll: 0.8 * signing + 1.3 * clap }
   })
-  return { mirror: 1, hips, chest, head, look: 0, pelvis, neck, arms, legs }
+  return { mirror: 1, hips, hipPitch: 0.14 * set, chest, head, look, pelvis, neck, arms, legs }
 }

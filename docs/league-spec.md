@@ -222,7 +222,7 @@ The key is `(game_seed u64, play_index u32, agent_id u16, purpose u16, sub_index
 1. `game_seed` = `derive(league_seed, 0x4C454147)`, a stream seed that cannot equal a game seed. `season_seed = derive(league_seed, season)` and `game_seed = derive(season_seed, game_id)` (PLAN §4.2).
 2. `play_index` is the subject (a `PlayerId`, `TeamId`, season or virtual year). `agent_id` is a facet (an attribute index, a `TeamId`, 0xFFFF for the public view, or a round). `sub_index` is the draw number.
 3. **`ScoutError` key:** `play_index` = `PlayerId`, `agent_id` = `TeamId` (0xFFFF is the public view), `sub_index` = attribute index. `derive(parent, child)` is the existing `bb_math` function that PLAN §4.2 uses for seeds; the league adds only the child values shown here.
-4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId).
+4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId); `Chronicle` 267 ([league-history](league-history.md)).
 
 There is no stream for development, retirement, injury or morale (D1). **No RNG state is ever saved**; the generator is counter-based.
 
@@ -250,9 +250,10 @@ Run **once a year at O1**, shown as a report ("ArmSpeed +2, Command +4"). Nothin
    5. Grade points convert to physical units with the attribute's anchor (agent-models §1.2: `sigma_pop / 10` per point for "more is better" values, `rho^(-points/10)` for noise and time values). A draftee's value at age `a0` is `P - G x (1 - r(a0)) - down` accumulated to `a0`, so the first stored value is exact.
 2. **Share** (0 to 1) adds the two levels, each measured against that level's club games:
    1. Hitter: plate appearances over 2 per club game (324 big league, 120 farm).
-   2. Starter: starts over one per 7 club games (23 big league, 8.6 farm).
-   3. Reliever: appearances over one per 4 club games (40 and 15).
-3. Counts come from event logs (PLAN §4.3). **Training Focus (L19, later):** one focus per young player (command, power, discipline, defense, a new pitch) shifts a fixed share of the year's `up`. No randomness.
+   2. Pitcher, starts: over one per 7 club games (23 big league, 8.6 farm).
+   3. Pitcher, relief appearances: over one per 4 club games (40 and 15). The two are added: a club holds 14 pitchers made as starters and has 10 rotation places, so four of them work in relief.
+3. **The report** (2026-12-24, #188). Each winter's report is kept in the save: the club each player played for, his share and each change in hundredths of a grade point (`League::development`; table `development`, one row for each finished season, with its own seal). The first off-season makes the table, so the save version is unchanged and an older save has no report of its past winters. The Hub shows My club's own players on the My club page, in whole points. It shows the changes, never the grades or the potential.
+4. Counts come from event logs (PLAN §4.3). **Training Focus (L19, later):** one focus per young player (command, power, discipline, defense, a new pitch) shifts a fixed share of the year's `up`. No randomness.
 
 ### 5.3 Aging families
 
@@ -587,13 +588,15 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Part | Module | State |
 | :--- | :--- | :--- |
 | Attributes, fixed grade scale | `attr` | 36 attributes in physical units; anchors of agent-models §10 |
-| Random streams | `stream`, `bb_math::rng` | purposes 256 to 266; `derive(parent, child)` |
+| Random streams | `stream`, `bb_math::rng` | purposes 256 to 267; `derive(parent, child)` |
 | Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
 | Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
 | Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
+| Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
+| The hundred years before Season 1 | `chronicle` | optional and made up; it changes no player, result or statistic. See [league-history](league-history.md) |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
 
 **B1, built in part.**
@@ -635,7 +638,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). Until PLAN M6 the game had no bullpen, so a rostered pitcher's share is 1 (the interim floor, still in place; relievers pitch since 2026-12-15 and a share from their appearances can replace it). A free agent's share is 0.
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). A pitcher's share is real since 2026-12-24 (#188): his starts and relief appearances at the two levels. Before that every rostered pitcher grew with a full share. In a played season of 12 clubs and 60 games (seed 5) rotation pitchers had a mean share of 1.00, bullpen pitchers 0.96 and farm bullpen pitchers 1.00, so few pitchers lose growth. With bullpen pitchers at a share of only 0.5 the 50-offseason test still shows no trend: mean fastball 42.1 to 42.4 m/s from year 5 to year 50 (42.2 to 42.4 with every pitcher at 1). A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.
@@ -655,7 +658,7 @@ Not built in B3: the O1 refit of Value weights and the awards; the many-season t
 | Farm schedule and validator (3.2 items 2, 3) | `farm` | 20 three-game series a club from the circle rounds; home sites from an Euler tour; 20 seeds and 2 seasons pass. A short test season plays the series that fit |
 | Farm clubs and games (3.2 items 1, 4) | `farm`, `season` | a farm club is the club's players off its active 26; automatic lineup and five-man rotation; farm games run in the day's batch through the same game call; own records and stats. Game ids follow 4.5 (farm `n` 50,000 to 59,999) |
 | Short farm clubs (3.1 items 2, 4) | `lineup` | a farm club with eight hitters uses the best bat of its spare pitchers; a club with fewer than five starters fills its rotation with other pitchers |
-| Playing time (5.2 item 2) | `offseason::shares` | the two levels added; hitters real, pitchers at the interim 1 |
+| Playing time (5.2 item 2) | `offseason::shares` | the two levels added, for hitters and (since 2026-12-24) pitchers |
 | Who is active (3.4 job 2) | `lineup::auto_active` | [C] places that do not play (bench, bullpen) go to players older than 25 first, so a young player who would sit plays on the farm |
 | Call-ups and send-downs (3.1 items 1 to 3) | `farm` (`League::swap_levels`), `save` | a swap keeps 26 active; 11 to 15 of each kind active, 8 of each on the farm; a player sent down stays down 10 league days; the move is written to the save when made |
 
@@ -663,7 +666,9 @@ B4 results (2026-12-14): with real playing time for hitters the 50-offseason tes
 
 **Built with M6 (2026-12-15).** Every league game, big-league and farm, uses the club's players at that level: the hitters outside the lineup are the bench, the pitchers outside the rotation the bullpen (`Lineup::team_spec_full`). Bullpen roles come from automatic standing orders [C]: the best reliever by Value closes, the next two set up, the one with the most `Stamina` of the rest is the long man, the others pitch the middle innings. The other available starters are emergency reserves (§3.3). Each pitcher brings his load (3.3 item 4). Every pitcher who pitched gets his own season line (the box score's, with the scorer's win and loss), so relievers now get playing time and appearances.
 
-Not built in B4: alignment in the standing orders, and roles set by hand (Nathan's screen), the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
+**Set by hand (2026-12-24, #289).** `Save::set_pitching` stores a rotation of five and one role for every other active pitcher, with exactly one closer. `Lineup::roles` is empty while the roles are automatic. `Save::call_up` makes the same move as `swap_levels` and keeps the manager's orders: a man of the same kind takes the place of the man sent down, and only a place that nobody can fill comes from the automatic orders. `Save::set_automatic` returns to the automatic orders. A trade or a new season still does too. In a save the roles follow the order against left-handers in `team_orders`, only when they are set, so other saves keep their bytes. Before the first change after a game day, the orders and the active roster that played are kept in `meta` (`played_<club>`, outside the seals, like `my_club`), and `Save::restore_played` puts them back to replay that day.
+
+Not built in B4: alignment in the standing orders (the game has no shifts yet, #295), the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
 
 **B5, built in part.**
 
@@ -691,7 +696,7 @@ B5 results (2026-12-14):
 
 **B5 open (owner):** the rostered players are now about 1.5 years younger than at startup (26.4 to 27.1 against 28.3; it was one year before money). The cause is the same as in B3: the startup history keeps players by Value now, the general managers keep them by worth, which counts the future.
 
-Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
 **B6, built in part.**
 
@@ -825,6 +830,22 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 - The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The snapshot includes advanced player and club lines for the regular season, farm and playoffs. A separate request loads player seasons, career totals and current big-league splits. A spectator reads checked past seasons or rebuilds them in memory.
 - Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
 - Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
+
+**B9, scouting in the Three.js League Hub (2026-12-24, #291).**
+
+- The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
+- *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. Potential is the same mean at the player's peak. It is left out when no skill can still grow.
+- Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
+- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office, unless Nathan makes the winter's choices himself (next item).
+
+**B9, the front office in the Three.js League Hub (2026-12-24, #292).** Module `bb_league::signing`, `WinterPlan` and `League::winter` in `offseason`, the screens in `threejs/front-office.js`.
+
+- The Front office screen has every club's contracts, cap room for five seasons, general manager's personality and mode, the three trade aids of 7.4 (shop a player, what would it take, the reason of a refusal), and the pool of free agents. The other general managers answer through the same code as for each other.
+- **Nathan's own O3 and O5 (3.4 jobs 3 and 5).** The winter is a function of the finished season and its seed, so it is not stored half done. `League::winter` runs it from the start as far as Nathan's `WinterPlan` goes, and stops at his next choice: the contracts that ended, then each round of free agency. A choice that was made keeps its result, because the rerun draws the same numbers. The plan is in the sealed `league_config` table and goes away with the winter. Once it has begun, the draft board and the assistant's switches are locked. A step that Nathan leaves out goes to his general manager.
+- *Build rules, for the owner to confirm:* he re-signs a player at the ask and chooses only the seasons; he must be able to pay for all the offers of a round; he keeps the same $1.5M cushion as the general managers, so the cut-down can always fill the club; the cut-down (O6) stays with the general manager and spares the players Nathan signed this winter while it can.
+- **Signing in the season (6.6 item 4)** is built for Nathan's club: a free agent signs at his last ask for the rest of the season, and one player is cut in his place. CPU clubs do not sign in the season yet (#317).
+- A trade now keeps the lineups that played the last day (`Save::keep_played`), so the replay of that day is right after it.
+- Not built: Nathan's own choice of the last cuts, the CPU clubs' weekly offer to him (#320), the winter trade window (7.4 item 2), and the parts left in #327.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 

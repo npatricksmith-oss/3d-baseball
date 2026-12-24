@@ -40,6 +40,9 @@ function stroke(angle, run, beat, freeSwing = 0) {
   }
 }
 
+// How far the heel comes up (rad) as a man standing by a bag starts his next step.
+const HEEL_ROLL = 0.14
+
 const schedules = new WeakMap()
 const prints = new WeakMap()
 
@@ -196,9 +199,23 @@ const LEAD_TOE = 0.17
 // STANCE_SPEED metres for each m/s. A side step lands no nearer than
 // FEET_APART metres to where the other shoe is planted, so the faster he
 // goes the quicker his feet are, down to one step every QUICK_STEP s.
-const STANCE_SPEED = 0.02
+const STANCE_SPEED = 0.045
 const FEET_APART = 0.32
-const QUICK_STEP = 0.19
+const QUICK_STEP = 0.165
+// Making room for the step after it may not push a side step farther than
+// FEET_WIDEST metres, at standard stature, from the shoe planted before it.
+const FEET_WIDEST = 1.3
+// He shuffles in a gallop, not a march: the foot nearer the way he is
+// going reaches out, and the other one closes up behind it this much of
+// a step early. Both feet then travel nearly together and his legs never
+// have to split. HOP is the shortest time either shoe is in the air.
+const CLOSE_UP = 0.4
+const HOP = 0.16
+// He takes his first steps off the bag slower and evenly, to lift each
+// shoe clear of its edge: BAG_STEP seconds each, within BAG_ROOM metres.
+const BAG_STEP = 0.24
+const BAG_ROOM = 1.2
+const atBag = (track, t, base) => bagDistance(poseAt(track, t).position, base) < BAG_ROOM
 // Half the gap between the shoes of a runner who has stopped between the
 // bags to watch the ball, and how far he sits and leans while he waits.
 const WATCH_STANCE = 0.27
@@ -327,6 +344,20 @@ export const BOX_APART = 0.34
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
 
+// Bring the trailing foot of each fast side step toward the next base in
+// early. The wide landing as the pitch arrives is held: nothing closes up
+// behind it. On the way back to his base he steps evenly.
+function closeUp(steps, track, plan, rightFirst, until, landing = -1) {
+  const even = steps.slice()
+  const stop = Math.min(until, plan.backAt ?? Infinity)
+  for (let j = 1; j < steps.length && even[j] < stop; j++) {
+    const right = (j + Number(rightFirst)) % 2 === 1
+    if (!right && j !== landing + 1 && !atBag(track, even[j], plan.base))
+      steps[j] -= CLOSE_UP * ease(speedAt(track, even[j]), 0.6, 1.8) * (even[j] - even[j - 1])
+  }
+  return steps
+}
+
 // The last step of the move toward the next base lands as the pitch
 // reaches the plate, with the foot nearer that base, so the runner is
 // wide and set to go either way when the ball can be hit. LAND_EARLY is
@@ -361,10 +392,11 @@ function landWide(track, steps, leadUntil, rightFirst) {
 // every later bag, turn and slide is stepped as before. Between the last
 // timed step of the lead and the first step taken from the run, he takes
 // as many even steps as fit, landing on the foot the run expects next.
+// Returns null when none fit.
 function joinRun(side, run, anchor, breakAt) {
   let a = anchor
   if (a < 0 || side[a] > breakAt) a = side.findLastIndex((at) => at <= breakAt - 0.25)
-  if (a < 1) return run
+  if (a < 1) return null
   let best = null
   const from = run.findIndex((at) => at >= Math.max(breakAt - 0.05, side[a] + 0.16))
   if (from < 0) return side
@@ -378,7 +410,7 @@ function joinRun(side, run, anchor, breakAt) {
       if (!best || cost < best.cost) best = { r, n, beat, cost }
     }
   }
-  if (!best) return run
+  if (!best) return null
   const steps = side.slice(0, a + 1)
   for (let i = 1; i < best.n; i++) steps.push(side[a] + best.beat * i)
   return steps.concat(run.slice(best.r))
@@ -408,7 +440,8 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     while (crossAt < end && poseAt(track, crossAt).position.distanceTo(origin) < 0.32)
       crossAt = Math.min(end, crossAt + 0.005)
   }
-  function timed(sideSteps) {
+  // `sideUntil` is when the side steps of a lead end.
+  function timed(sideUntil) {
     const steps = [crossAt]
     // Drive out of the box (or out of a steal break) with powerful, slightly
     // longer push steps, then settle into full stride cadence as speed builds.
@@ -427,9 +460,10 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       let beat =
         lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
       // A side step may not land past the other shoe. The faster he
-      // shuffles, the quicker his feet have to be.
-      if (sideSteps)
-        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), QUICK_STEP, 0.4))
+      // shuffles, the quicker his feet have to be. A runner who steals
+      // shuffles out to his lead in the same way.
+      if (t < sideUntil)
+        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), atBag(track, t, base) ? BAG_STEP : QUICK_STEP, 0.4))
       // A man jogging to a base he was given starts at his own pace.
       const launch = easy
         ? 1
@@ -441,12 +475,23 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     }
     return steps
   }
-  let steps = timed(false)
   const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil) : null
-  if (plan && !plan.stealing) {
-    const side = timed(true)
-    const landing = landWide(track, side, leadUntil, rightFirst)
-    steps = Number.isFinite(plan.breakAt) ? joinRun(side, steps, landing, plan.breakAt) : side
+  let steps
+  if (!plan) steps = timed(-Infinity)
+  else {
+    const stop = (plan.stealing ? stealStart : plan.breakAt) - 0.25
+    const shuffled = () => closeUp(timed(stop), track, plan, rightFirst, stop)
+    if (plan.stealing) steps = shuffled()
+    else {
+      const side = timed(Infinity)
+      const landing = landWide(track, side, leadUntil, rightFirst)
+      closeUp(side, track, plan, rightFirst, stop, landing)
+      steps = Number.isFinite(plan.breakAt)
+        ? joinRun(side, timed(-Infinity), landing, plan.breakAt) ??
+          joinRun(side, timed(-Infinity), -1, plan.breakAt) ??
+          shuffled()
+        : side
+    }
   }
   if (box)
     BOX_LATE.forEach((late, k) => {
@@ -525,6 +570,7 @@ export function gait(
         ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
         : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4))
   const shuffle = sideways(t, speed)
+  const gallop = (at) => plan != null && at < (plan.backAt ?? Infinity) && !atBag(track, at, base)
   // After an unhit pitch, rise out of the brake and settle back into
   // the primary lead. Vary the timing and posture by runner and pitch,
   // so a replay seek gives the same step even in a bases-loaded inning.
@@ -713,12 +759,13 @@ export function gait(
         ? 0.137
         : Math.max(
             box && base && bagDistance(landingSpot, base) < 0.65 ? (landing < 7 ? 0.152 : 0.118) : 0.082,
-            (steps[j + 2] ?? at + 1) - at - 0.243,
+            (steps[j + 2] ?? at + 1) - at - lerp(0.243, HOP, gallop(at) ? sideways(at, speed) : 0),
           ),
     )
     // Let the trailing foot leave early in the shuffle so there's
     // room for the lead foot to open into the first running stride.
-    let hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // Going back to his base he always has one foot down.
+    let hold = lerp(support, Math.min(support, gallop(at) ? (side < 0 ? 0.15 : 0.2) : side < 0 ? 0.205 : 0.29), sideways(at, speed))
     // Returning from an overrun, let the trailing shoe share the load
     // through the next heel strike. Leave room to swing through and
     // shorten the overlap before reaching the bag or breaking into a jog.
@@ -909,7 +956,9 @@ export function gait(
     // A foot that lands under or behind the hips never puts its heel
     // down: the heel is already as high as the leg's reach needs.
     const off = travel - landing0 + pushBack
-    const heelStart = 0.08 * stature
+    // On a print that landed well ahead of him the heel has less room to
+    // rise in, so it starts sooner rather than snapping up.
+    const heelStart = Math.min(0.08 * stature, off - 0.26)
     const landed = rise * ease(pushBack - landing0, heelStart, off)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
@@ -952,6 +1001,17 @@ export function gait(
     return { ...print, ankle: print.ankle.clone() }
   }
 
+  // Two side steps `short` metres too close split the correction. The first
+  // of them gives only what its distance from the step before it allows.
+  function roomShare(j, k, side, short) {
+    const first = Math.min(j, k)
+    if (first < 1) return 0.5
+    const own = first === j ? side : -side
+    const wide = footprint(first, own).ankle.distanceTo(footprint(first - 1, -own).ankle)
+    const share = Math.min(0.5, Math.max(0, FEET_WIDEST * stature - wide) / short)
+    return first === j ? share : 1 - share
+  }
+
   function planPrint(j, side) {
     const print = footprint(j, side)
     // A checking step can land beside a shoe still pointing up the old
@@ -974,24 +1034,31 @@ export function gait(
         print.restart = (1 - ease(print.speed, 1.5, 2.6)) * ease(other.speed - print.speed, 1, 3.4)
         stagger = 0.15 * print.restart * (1 - ease(ankles, 0.35, 0.55))
       }
+      const shuffling = print.lead * other.lead
+      const give = (short) => short * (shuffling && short > 0 ? lerp(0.5, roomShare(j, k, side, short), shuffling) : 0.5)
       // A short stride can put the leading heel over the trailing toe
       // even with a full shoe length between the two ankles.
       const heelToToe = gap.clone()
         .addScaledVector(ahead, j > k ? -0.07 : 0.15)
         .addScaledVector(next, j > k ? -0.15 : 0.07)
-      offset = Math.max(offset, (0.2 - heelToToe.length()) * 0.6)
+      offset = Math.max(offset, give((0.2 - heelToToe.length()) * 1.2))
       // A short crossover can put the next print on the wrong side
       // of the supporting ankle. Split the correction between the feet.
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
-      offset = Math.max(offset, 0.5 * (0.18 - gap.dot(out)) * close * parallel)
+      // In a fast shuffle the hips can carry a shoe past the planted one.
+      // It never crosses: it lands beside it, however far that is.
+      offset = Math.max(
+        offset,
+        give(lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
+      )
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
       // room for the inturned toe as the trailing heel lifts.
       const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
       const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
-      offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
+      offset = Math.max(offset, give((0.34 - distance) * 1.2) + extra)
     }
     print.ankle.addScaledVector(out, offset)
     // A short track can end during the first plant. The next running
@@ -1006,6 +1073,29 @@ export function gait(
       }
     }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
+    // A long side step to meet the pitch reaches hardly any farther, as long
+    // as the other foot still has room to land beside it.
+    if (print.lead && j > 0) {
+      const before = footprint(j - 1, -side)
+      const span = print.ankle.clone().sub(before.ankle)
+      const over = span.length() - 1.03 * FEET_WIDEST * stature
+      const room = steps[j + 1] == null ? over : footprint(j + 1, -side).ankle.distanceTo(print.ankle) - 0.2 * stature
+      const back = clamp(over, 0, Math.max(0, room))
+      print.ankle.addScaledVector(span.normalize(), -back * print.lead * before.lead)
+    }
+    // A flat shoe can stand clear of the bag and still tip its toe into the
+    // edge as the heel comes up to leave. The edge then lifts it in one step.
+    // Stand it far enough off to roll.
+    if (bagDistance(print.ankle, base) < 0.58) {
+      const away = bagOffset(print.ankle, base).setZ(0).normalize()
+      const rise = (heel) => {
+        const ankle = print.ankle.clone().addScaledVector(forward(print.toe), studShift(heel))
+        ankle.z = soleHeight(heel)
+        return cleatRise({ ankle, toe: print.toe, heel, bank: 0 }, bagOffset(ankle, base))
+      }
+      if (rise(0) <= 0)
+        for (let i = 0; i < 4 && rise(HEEL_ROLL) > 0; i++) print.ankle.addScaledVector(away, 0.006)
+    }
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
     const center = print.ankle.clone().addScaledVector(forward(print.toe), 0.05)
@@ -1156,7 +1246,9 @@ export function gait(
     // On a hard stop put the shoe down beside the other one. Letting it
     // pass the last print would require a second move back after the stop.
     if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
-    const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
+    // A tall man takes his steps at the same beat here, so his foot has
+    // no more time than another's to come up. Lift it no higher.
+    const room = Math.min(stature, 1.05) * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
     const arc = lerp(1, room, ease(lift, 0.28, 0.85))
     ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165 + 0.1 * trailing * (u < 0.5 ? 1 : 0)) * arc
     // Once the out is clear, recover the heel lower on successive
@@ -1172,9 +1264,14 @@ export function gait(
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
+    // At a trot bring it in over the first part of the swing: faster, and
+    // the shoe pops off the ground and then hangs. A sprinter needs it at
+    // once, before his heel comes up at its fastest.
+    const trot = actor.fielding ? 0 : ease(speed, 2.8, 4) * (1 - ease(speed, 5, 6.2))
+    const early = actor.fielding ? 0.34 : lerp(0.162, 0.34, trot)
     ankle.z +=
       (actor.fielding ? 0.052 : 0.05 + 0.002 * ease(lift, 0.18, 0.3)) *
-      ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, actor.fielding ? 0.34 : 0.162)
+      ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, early)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
@@ -1198,7 +1295,8 @@ export function gait(
       const around =
         Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
       if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
-      short.z += 0.087 * lift ** 2 * liftStep
+      // A shuffling foot skims the ground.
+      short.z += (0.087 - 0.032 * Math.max(from.lead, to.lead)) * lift ** 2 * liftStep
       if (shortStep === 1) {
         ankle.copy(short)
         tilt = 0.258 * recovery * liftStep
@@ -1276,12 +1374,20 @@ export function gait(
       const print = u < 0.5 ? from : to
       // A stopped runner has no swing. A truncated track can end with
       // the toe reaching the bag before the next scheduled landing.
-      const nearBag = print.clearance * ease(step, 0, 0.16)
+      // A step that lands where it left can still swing the shoe across the
+      // bag as he turns on it, and lower than a stride would.
+      const travels = ease(step, 0, 0.16)
+      const spin = (1 - travels) * ease(Math.abs(to.toe - from.toe), 0.4, 0.9)
+      const nearBag = print.clearance * (travels + spin)
       // A recovery step after the track ends still needs to clear
       // the wall before the foot settles on the dirt beside the bag.
       const settling = next <= duration && bagDistance(to.ankle, base) > 0.23 + 0.13
-      if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling)) {
-        const end = Math.min(u, 1 - u)
+      if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling || spin)) {
+        // A quick short step has little time to clear the edge. Give the
+        // shoe up to 0.04 s to come up, and hold it from the wall until it
+        // has, but keep most of the step for the swing itself.
+        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
+        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
@@ -1294,7 +1400,11 @@ export function gait(
         // before mid-step, even with the starting heel outside it.
         const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
         const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
-        const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
+        // At a trot he leaves the bag more gently than he comes down beside
+        // it, or the shoe jumps as it catches up with its path off the top.
+        // And he comes down late enough to be over the edge before the shoe is
+        // lower than the bag.
+        const clearance = rise * ease(end, 0, u < 0.5 ? lerp(0.115, 0.13, trot) : 0.095) * (1 - (1 - spin) * ease(end, 0.23, 0.5))
         // 10 cm, not 9.5: a shoe crossing the edge just before it is fully up
         // was a few millimetres under the shoulder, and was lifted in one step.
         overEdge = 0.1 * clearance

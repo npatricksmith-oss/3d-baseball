@@ -32,20 +32,16 @@
 //!
 //! **Interim rules, until the steps that replace them are built.**
 //!
-//! - *Playing time* [C]: a hitter's share is real: his plate appearances at the two levels
-//!   (§5.2 item 2). The game has no substitutions or bullpen (PLAN M6), so a club's pitchers
-//!   outside its two rotations cannot pitch; until then a rostered pitcher's share is never
-//!   below [`OffConfig::pitcher_floor`] (1). A free agent did not play: his share is 0.
-//! - *All clubs are CPU clubs*: the owner's own turns in O3 and O5 come with the front-office
-//!   screens. The draft board is the same for every club ([`worth`]); the general managers'
-//!   modes and personalities ([`crate::gm`]) decide contracts and cuts.
+//! - *The general managers decide*: their modes and personalities ([`crate::gm`]) decide
+//!   contracts and cuts. A club's owner can make its choices in O3 and O5 himself
+//!   ([`WinterPlan`]). The cut-down is always the general manager's.
 //! - *First Value weights*: the O1 refit (§7.1) and the scouting fog (B7) are not built; the
 //!   public view is the truth.
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::{Person, role_quota, typical_farm_rank};
 use crate::codec::{Dec, DecodeError};
-use crate::develop::{DevConfig, develop, public_projection, scheduled};
+use crate::develop::{DevConfig, Growth, develop, public_projection, scheduled};
 use crate::farm::{Farm, farm_lineups_seen};
 use crate::generate::{GenConfig, generate};
 use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
@@ -56,7 +52,7 @@ use crate::names::NameSet;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
 use crate::schedule::{ScheduleError, full_season, small_season};
-use crate::season::{ClubRecord, League, Stats};
+use crate::season::{ClubRecord, GameRecord, League, Stats};
 use crate::stream::{Seeds, rng};
 use crate::value::ValueModel;
 use bb_math::Purpose;
@@ -64,10 +60,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OffConfig {
-    /// A rostered hitter's playing-time share is at least this (0: his real share).
-    pub hitter_floor: f64,
-    /// A rostered pitcher's share is at least this (interim; module header).
-    pub pitcher_floor: f64,
     /// From this age a player below a typical farm player of his role retires (§5.4).
     pub retire_age: i32,
     pub draft_rounds: u32,
@@ -85,7 +77,22 @@ pub struct OffConfig {
 
 impl Default for OffConfig {
     fn default() -> Self {
-        Self { hitter_floor: 0.0, pitcher_floor: 1.0, retire_age: 35, draft_rounds: 5, class_per_club: 9, club_size: 46, min_kind: 21, now_weight: 0.5, project_to_age: 27 }
+        Self {
+            retire_age: 35,
+            draft_rounds: 5,
+            class_per_club: 9,
+            club_size: 46,
+            min_kind: 21,
+            now_weight: 0.5,
+            project_to_age: 27,
+        }
+    }
+}
+
+impl OffConfig {
+    /// The most pitchers, and the most hitters, a club holds (§3.1 item 2).
+    pub fn max_kind(&self) -> usize {
+        self.club_size - self.min_kind.min(self.club_size / 2)
     }
 }
 
@@ -135,6 +142,43 @@ pub struct OffseasonReport {
     pub fa_signed: Vec<(TeamId, PlayerId, u8)>,
     /// The dead money the cut-down made.
     pub dead_money: Money,
+    /// O1: how each player who is still in the league changed.
+    pub development: BTreeMap<PlayerId, Growth>,
+    /// Choices of a [`WinterPlan`] that the rules do not allow. They were left out.
+    pub refused: Vec<(TeamId, PlayerId)>,
+    /// The winter stopped here for a club's own choice ([`League::winter`]).
+    pub awaiting: Option<Awaiting>,
+}
+
+/// A club's own choices in one winter (league-spec §3.4 jobs 3 and 5), made one step at a time.
+/// Its general manager makes the ones that are missing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WinterPlan {
+    /// O3: the players it keeps, each at his ask, and for how many seasons. The others whose
+    /// contracts ended go to the market. None: not chosen yet.
+    pub keep: Option<BTreeMap<PlayerId, u8>>,
+    /// O5: its offers in each round so far, a salary and a number of seasons.
+    pub offers: Vec<BTreeMap<PlayerId, (Money, u8)>>,
+}
+
+impl WinterPlan {
+    /// The players the owner got himself. The cut-down spares them while it can.
+    fn wants(&self, id: PlayerId) -> bool {
+        self.keep.as_ref().is_some_and(|k| k.contains_key(&id))
+            || self.offers.iter().any(|round| round.contains_key(&id))
+    }
+}
+
+/// What a club may choose from where the winter stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Awaiting {
+    /// The round of free agency, from 0. None: the players whose contracts ended.
+    pub round: Option<u32>,
+    /// Each player, the salary he asks of this club, and the longest contract he may sign.
+    /// Best first on the public view.
+    pub asks: Vec<(PlayerId, Money, u8)>,
+    /// The most one more contract may pay in each of the next five seasons ([`Books::room`]).
+    pub room: [Money; 5],
 }
 
 /// The clubs' front offices in an offseason: the books, each club's general manager and
@@ -152,13 +196,31 @@ pub struct Front<'a> {
     /// The scouting fog (league-spec §8) and each player's playing time to this winter.
     pub fog: FogConfig,
     pub exposure: &'a BTreeMap<PlayerId, Exposure>,
+    /// Stop when this club has a choice to make that its [`WinterPlan`] does not hold.
+    pub pause: Option<TeamId>,
+}
+
+/// The money rules for an owner's own signings: like every general manager he keeps the
+/// cushion free, so the cut-down can always fill his club.
+pub fn own_budget(money: &MoneyConfig, cfg: &GmConfig) -> MoneyConfig {
+    MoneyConfig {
+        cap: money.cap - cfg.cushion.min(money.cap),
+        ..*money
+    }
 }
 
 /// A club may hold one more player of this kind (pitcher or hitter): it stays at or under
 /// the most the role shape allows (§3.1 item 2), so the cut-down never has to cut him.
-fn kind_fits(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], pitcher: bool, cfg: &OffConfig) -> bool {
-    let most = cfg.club_size - cfg.min_kind.min(cfg.club_size / 2);
-    club.iter().filter(|id| people[*id].player.role.is_pitcher() == pitcher).count() < most
+fn kind_fits(
+    people: &BTreeMap<PlayerId, Person>,
+    club: &[PlayerId],
+    pitcher: bool,
+    cfg: &OffConfig,
+) -> bool {
+    club.iter()
+        .filter(|id| people[*id].player.role.is_pitcher() == pitcher)
+        .count()
+        < cfg.max_kind()
 }
 
 /// The worth to their general manager of a club's players of one role, best first.
@@ -290,6 +352,41 @@ fn draft_class(people: &BTreeMap<PlayerId, Person>, next_player_id: &mut PlayerI
     class
 }
 
+/// Each club's own draft board, best first: its scouts' reading of each prospect in `lens`
+/// (§7.3 item 3, §8), for a league of `teams` clubs. A role's level in the class is public:
+/// the worth of the last player of that role who would be taken if the picks followed the
+/// club shape.
+fn draft_boards(
+    lens: &Lens,
+    clubs: &[TeamId],
+    cfg: &OffConfig,
+    generator: &GenConfig,
+    model: &ValueModel,
+    teams: usize,
+) -> Vec<Vec<PlayerId>> {
+    let seen = |t: TeamId, id: PlayerId| {
+        worth_of(&lens.view(t, id), lens.season(), cfg, generator, model)
+    };
+    let quota = role_quota(cfg.draft_rounds * teams as u32);
+    let mut level = [0.0; ROLE_COUNT];
+    for r in 0..ROLE_COUNT {
+        let role = lens.players().filter(|p| p.role.index() == r);
+        let mut v: Vec<f64> = role.map(|p| seen(PUBLIC, p.id)).collect();
+        v.sort_by(|a, b| b.total_cmp(a));
+        let last = v.get((quota[r] as usize).saturating_sub(1)).or(v.last());
+        level[r] = last.copied().unwrap_or(0.0);
+    }
+    let board = |t: &TeamId| {
+        let mut board: Vec<(PlayerId, f64)> = lens
+            .players()
+            .map(|p| (p.id, seen(*t, p.id) - level[p.role.index()]))
+            .collect();
+        board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        board.into_iter().map(|x| x.0).collect()
+    };
+    clubs.iter().map(board).collect()
+}
+
 /// The league's players move from `season` (just played) to the next: O1, O2, O4 and O6
 /// (module header). `share` is each player's playing-time share of `season`; `draft_order`
 /// is the order of every draft round. The same inputs give the same league.
@@ -315,9 +412,17 @@ pub fn turn_over(
     let teams = clubs.len();
 
     // O1: development. Ages go up.
+    let club_of: BTreeMap<PlayerId, TeamId> = clubs
+        .iter()
+        .enumerate()
+        .flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)))
+        .collect();
     for p in people.values_mut() {
-        let age = p.player.age(season);
-        develop(p.player.role, &p.blueprint, &mut p.attrs, age, share(p.player.id), dev);
+        let (id, age) = (p.player.id, p.player.age(season));
+        let played = share(id);
+        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, dev);
+        let growth = Growth::new(club_of.get(&id).copied(), played, &changes);
+        rep.development.insert(id, growth);
     }
 
     // O2: retirement.
@@ -376,6 +481,36 @@ pub fn turn_over(
     };
     let mut pool: Vec<PlayerId> = still_unsigned;
     let mut last_club: BTreeMap<PlayerId, TeamId> = BTreeMap::new();
+    let offices = front.offices;
+    let plan = |t: usize| offices.get(&(t as TeamId)).map(|o| &o.winter);
+    let own = own_budget(money, front.gm_cfg);
+    if let Some(t) = front
+        .pause
+        .filter(|t| plan(*t as usize).is_none_or(|p| p.keep.is_none()))
+    {
+        let c = t as usize;
+        let (mut leaving, staying): (Vec<PlayerId>, Vec<PlayerId>) =
+            clubs[c].iter().partition(|id| ended.contains(id));
+        leaving.sort_by_key(|id| rank[id]);
+        last_club.extend(leaving.iter().map(|id| (*id, t)));
+        let asks = leaving
+            .iter()
+            .map(|id| {
+                let p = &people[id].player;
+                let sees = view(people, &staying, c, *id, &last_club);
+                let ask = money.club_ask(market.ask(*id, money), p.traits, &sees);
+                (*id, ask, money.max_years(p.age(next)))
+            })
+            .collect();
+        let room = front.books.room(t, &staying, next, draft_places, &own);
+        clubs[c] = staying;
+        rep.awaiting = Some(Awaiting {
+            round: None,
+            asks,
+            room,
+        });
+        return Ok(rep);
+    }
     // `t` is the club's id in every call below, not only an index.
     #[allow(clippy::needless_range_loop)]
     for t in 0..teams {
@@ -387,15 +522,71 @@ pub fn turn_over(
         }
         let gm = front.gms[t];
         let budget = gm.budget(money, front.gm_cfg);
+        let keep = plan(t).and_then(|p| p.keep.as_ref());
+        for id in keep.into_iter().flat_map(|k| k.keys()) {
+            if !expiring.contains(id) {
+                rep.refused.push((t as TeamId, *id));
+            }
+        }
+        // The owner's players sign for what they asked when he chose, whoever else he keeps.
+        let quoted = keep.map(|_| clubs[t].clone());
         for id in expiring {
             let p = &people[&id];
-            let ask = money.club_ask(market.ask(id, money), p.player.traits, &view(people, &clubs[t], t, id, &last_club));
-            let seen = lens.view(t as TeamId, id);
-            let want = need(gm.worth(&seen, &desk), p.player.role, &at_role(&lens, t as TeamId, &clubs[t], p.player.role, &gm, &desk), front.gm_cfg);
-            let yearly = gm.yearly(&seen, &desk);
-            // The longest contract he would give and can pay for. The draft is still to come:
-            // room for 51 at the least salary.
-            let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, ask, want, front.gm_cfg) && front.books.can_add(t as TeamId, &clubs[t], ask, next, *y, places, draft_places, &budget).is_ok());
+            let mates = quoted.as_ref().unwrap_or(&clubs[t]);
+            let sees = view(people, mates, t, id, &last_club);
+            let ask = money.club_ask(market.ask(id, money), p.player.traits, &sees);
+            let years = if let Some(keep) = keep {
+                // The owner's own choice.
+                let allowed = |y: &u8| {
+                    (1..=money.max_years(p.player.age(next))).contains(y)
+                        && kind_fits(people, &clubs[t], p.player.role.is_pitcher(), cfg)
+                        && front
+                            .books
+                            .can_add(
+                                t as TeamId,
+                                &clubs[t],
+                                ask,
+                                next,
+                                *y,
+                                places,
+                                draft_places,
+                                &own,
+                            )
+                            .is_ok()
+                };
+                let years = keep.get(&id).copied();
+                if years.is_some_and(|y| !allowed(&y)) {
+                    rep.refused.push((t as TeamId, id));
+                }
+                years.filter(allowed)
+            } else {
+                let seen = lens.view(t as TeamId, id);
+                let want = need(
+                    gm.worth(&seen, &desk),
+                    p.player.role,
+                    &at_role(&lens, t as TeamId, &clubs[t], p.player.role, &gm, &desk),
+                    front.gm_cfg,
+                );
+                let yearly = gm.yearly(&seen, &desk);
+                // The longest contract he would give and can pay for. The draft is still to come:
+                // room for 51 at the least salary.
+                (1..=yearly.len() as u8).rev().find(|y| {
+                    gm.accepts(&yearly, *y, ask, want, front.gm_cfg)
+                        && front
+                            .books
+                            .can_add(
+                                t as TeamId,
+                                &clubs[t],
+                                ask,
+                                next,
+                                *y,
+                                places,
+                                draft_places,
+                                &budget,
+                            )
+                            .is_ok()
+                })
+            };
             match years {
                 Some(years) if kind_fits(people, &clubs[t], p.player.role.is_pitcher(), cfg) => {
                     front.books.sign(id, Contract::new(ask, next, years)).expect("his contract ended");
@@ -412,30 +603,20 @@ pub fn turn_over(
 
     // O4: the draft. The class is made for the season about to be played.
     let mut class = draft_class(people, next_player_id, seeds, next, generator, cfg.class_per_club * teams as u32);
-    // Each club has its own board: its scouts' reading of each prospect (§7.3 item 3, §8).
-    // A role's level in the class is public: the worth of the last player of that role who
-    // would be taken if the picks followed the club shape.
     let picks: Vec<(TeamId, PlayerId)> = {
         let class_lens = Lens::new(&class, &[], BTreeMap::new(), seeds.stream(), front.fog, next);
-        let seen = |t: TeamId, id: PlayerId| worth_of(&class_lens.view(t, id), next, cfg, generator, model);
-        let quota = role_quota(cfg.draft_rounds * teams as u32);
-        let mut class_level = [0.0; ROLE_COUNT];
-        for r in 0..ROLE_COUNT {
-            let mut v: Vec<f64> = class.values().filter(|p| p.player.role.index() == r).map(|p| seen(PUBLIC, p.player.id)).collect();
-            v.sort_by(|a, b| b.total_cmp(a));
-            class_level[r] = v.get((quota[r] as usize).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
+        let everyone: Vec<TeamId> = (0..teams as TeamId).collect();
+        let mut boards = draft_boards(&class_lens, &everyone, cfg, generator, model, teams);
+        for (t, board) in boards.iter_mut().enumerate() {
+            // Stable sort keeps the scout order for every unranked prospect.
+            let office = front.offices.get(&(t as TeamId));
+            if let Some(office) = office.filter(|o| !o.auto_draft) {
+                board.sort_by_key(|id| {
+                    let place = office.priority.iter().position(|x| x == id);
+                    place.unwrap_or(usize::MAX)
+                });
+            }
         }
-        let boards: Vec<Vec<PlayerId>> = (0..teams as TeamId)
-            .map(|t| {
-                let mut board: Vec<(PlayerId, f64)> = class.values().map(|p| (p.player.id, seen(t, p.player.id) - class_level[p.player.role.index()])).collect();
-                board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                // Stable sort keeps the scout order for every unranked prospect.
-                if let Some(office) = front.offices.get(&t).filter(|o| !o.auto_draft) {
-                    board.sort_by_key(|(id, _)| office.priority.iter().position(|x| x == id).unwrap_or(usize::MAX));
-                }
-                board.into_iter().map(|x| x.0).collect()
-            })
-            .collect();
         let mut taken: BTreeSet<PlayerId> = BTreeSet::new();
         let mut picks = Vec::new();
         'draft: for _ in 0..cfg.draft_rounds {
@@ -461,16 +642,71 @@ pub fn turn_over(
     pool.sort_by_key(|id| rank[id]);
     let lens = Lens::new(people, clubs, front.exposure.clone(), seeds.stream(), front.fog, next);
     for round in 0..money.fa_rounds {
+        let planned = |t: usize| plan(t).and_then(|p| p.offers.get(round as usize));
+        let ask_of = |clubs: &[Vec<PlayerId>], t: usize, id: PlayerId| {
+            let sees = view(people, &clubs[t], t, id, &last_club);
+            let ask = money.dropped(market.ask(id, money), round);
+            money.club_ask(ask, people[&id].player.traits, &sees)
+        };
+        if let Some(t) = front.pause.filter(|t| planned(*t as usize).is_none()) {
+            let c = t as usize;
+            let terms = |id: &PlayerId| {
+                let most = money.max_years(people[id].player.age(next));
+                (*id, ask_of(clubs, c, *id), most)
+            };
+            rep.awaiting = Some(Awaiting {
+                round: Some(round),
+                asks: pool.iter().map(terms).collect(),
+                room: front.books.room(t, &clubs[c], next, places, &own),
+            });
+            return Ok(rep);
+        }
         let mut offers: BTreeMap<PlayerId, Vec<(TeamId, Money, u8, Money)>> = BTreeMap::new();
         for t in draft_order {
             let t = *t as usize;
+            if let Some(planned) = planned(t) {
+                // The owner's own offers. He must be able to pay for all of them.
+                let mut trial = front.books.clone();
+                let mut held = clubs[t].clone();
+                for (id, (salary, years)) in planned {
+                    let free = pool.contains(id);
+                    let ask = if free { ask_of(clubs, t, *id) } else { 0 };
+                    if !free
+                        || *salary < ask
+                        || *salary % crate::money::STEP != 0
+                        || *years > money.max_years(people[id].player.age(next))
+                        || !kind_fits(people, &held, people[id].player.role.is_pitcher(), cfg)
+                        || trial
+                            .can_add(
+                                t as TeamId,
+                                &held,
+                                *salary,
+                                next,
+                                *years,
+                                draft_places,
+                                places,
+                                &own,
+                            )
+                            .is_err()
+                    {
+                        rep.refused.push((t as TeamId, *id));
+                        continue;
+                    }
+                    let contract = Contract::new(*salary, next, *years);
+                    trial.sign(*id, contract).expect("a free agent");
+                    held.push(*id);
+                    let offer = (t as TeamId, *salary, *years, ask);
+                    offers.entry(*id).or_default().push(offer);
+                }
+                continue;
+            }
             let gm = front.gms[t];
             let budget = gm.budget(money, front.gm_cfg);
             let by_role: Vec<Vec<f64>> = Role::ALL.iter().map(|r| at_role(&lens, t as TeamId, &clubs[t], *r, &gm, &desk)).collect();
             let mut wanted: Vec<(f64, PlayerId, Money, Money, Vec<f64>, f64)> = Vec::new();
             for id in &pool {
                 let p = &people[id];
-                let ask = money.club_ask(money.dropped(market.ask(*id, money), round), p.player.traits, &view(people, &clubs[t], t, *id, &last_club));
+                let ask = ask_of(clubs, t, *id);
                 let salary = gm.offer(ask, &desk);
                 let seen = lens.view(t as TeamId, *id);
                 let want = need(gm.worth(&seen, &desk), p.player.role, &by_role[p.player.role.index()], front.gm_cfg);
@@ -507,9 +743,53 @@ pub fn turn_over(
             // pay for is void.
             let best = offers[&id]
                 .iter()
-                .filter(|(t, _, _, _)| kind_fits(people, &clubs[*t as usize], people[&id].player.role.is_pitcher(), cfg))
-                .filter(|(t, salary, years, _)| front.books.can_add(*t, &clubs[*t as usize], *salary, next, *years, draft_places, places, &front.gms[*t as usize].budget(money, front.gm_cfg)).is_ok())
-                .map(|(t, salary, years, ask)| ((*salary as u64 * *years as u64, *salary, core::cmp::Reverse(*ask)), rng(seeds.stream(), Purpose::TieBreak, id, *t, (next as u32) * 8 + round).uniform(), *t, *salary, *years))
+                .filter(|(t, _, _, _)| {
+                    kind_fits(
+                        people,
+                        &clubs[*t as usize],
+                        people[&id].player.role.is_pitcher(),
+                        cfg,
+                    )
+                })
+                .filter(|(t, salary, years, _)| {
+                    front
+                        .books
+                        .can_add(
+                            *t,
+                            &clubs[*t as usize],
+                            *salary,
+                            next,
+                            *years,
+                            draft_places,
+                            places,
+                            &if planned(*t as usize).is_some() {
+                                own
+                            } else {
+                                front.gms[*t as usize].budget(money, front.gm_cfg)
+                            },
+                        )
+                        .is_ok()
+                })
+                .map(|(t, salary, years, ask)| {
+                    (
+                        (
+                            *salary as u64 * *years as u64,
+                            *salary,
+                            core::cmp::Reverse(*ask),
+                        ),
+                        rng(
+                            seeds.stream(),
+                            Purpose::TieBreak,
+                            id,
+                            *t,
+                            (next as u32) * 8 + round,
+                        )
+                        .uniform(),
+                        *t,
+                        *salary,
+                        *years,
+                    )
+                })
                 .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)));
             if let Some((_, _, t, salary, years)) = best {
                 front.books.sign(id, Contract::new(salary, next, years)).expect("a free agent");
@@ -554,9 +834,12 @@ pub fn turn_over(
                 break;
             };
             let count = |role: Role| club.iter().filter(|id| people[*id].player.role == role).count();
-            let lowest = |kind: Option<bool>, guard: bool| {
+            // The players the owner got himself this winter go last.
+            let wanted = |id: &PlayerId| plan(t).is_some_and(|p| p.wants(*id));
+            let lowest = |kind: Option<bool>, guard: bool, spare: bool| {
                 club.iter()
                     .copied()
+                    .filter(|id| !spare || !wanted(id))
                     .filter(|id| {
                         let pitcher = people[id].player.role.is_pitcher();
                         kind.map_or(if pitcher { pitchers > min_kind } else { hitters > min_kind }, |k| pitcher == k)
@@ -564,7 +847,10 @@ pub fn turn_over(
                     .filter(|id| !guard || count(people[id].player.role) > min_of(people[id].player.role))
                     .min_by(|a, b| mine[a].total_cmp(&mine[b]).then(b.cmp(a)))
             };
-            let id = lowest(kind, true).or_else(|| lowest(kind, false)).expect("a club over its size has players");
+            let id = [(true, true), (false, true), (true, false), (false, false)]
+                .into_iter()
+                .find_map(|(guard, spare)| lowest(kind, guard, spare))
+                .expect("a club over its size has players");
             club.retain(|x| *x != id);
             pool.push(id);
             last_club.insert(id, t as TeamId);
@@ -683,6 +969,8 @@ pub struct Office {
     pub manual_trades: bool,
     pub auto_draft: bool,
     pub priority: Vec<PlayerId>,
+    /// The owner's own choices of the coming winter.
+    pub winter: WinterPlan,
 }
 
 impl League {
@@ -693,6 +981,37 @@ impl League {
         draft_class(&self.people, &mut first, &self.seeds, self.season + 1, &GenConfig::default(), OffConfig::default().class_per_club * self.teams.len() as u32)
     }
 
+    /// The next draft class ([`League::prospects`]) as the clubs' scouts see it.
+    pub fn class_lens<'a>(&self, class: &'a BTreeMap<PlayerId, Person>) -> Lens<'a> {
+        let (seed, next) = (self.seeds.stream(), self.season + 1);
+        Lens::new(class, &[], BTreeMap::new(), seed, self.fog, next)
+    }
+
+    /// The order in which a club's scouts would draft the class, before its own priorities.
+    /// It is the order O4 uses: a prospect has no results for the winter's model to read.
+    pub fn draft_board(&self, class: &Lens, club: TeamId) -> Vec<PlayerId> {
+        let (cfg, generator) = (OffConfig::default(), GenConfig::default());
+        let (model, teams) = (ValueModel::first(), self.teams.len());
+        draft_boards(class, &[club], &cfg, &generator, &model, teams).remove(0)
+    }
+
+    /// The winter after a finished season, as far as club `club`'s [`WinterPlan`] goes: the
+    /// league where it stopped, and what has happened. The winter is run from its start each
+    /// time and draws nothing new, so a choice that was made keeps its result. With a whole plan
+    /// `awaiting` is none and the league is the next season's.
+    pub fn winter(
+        &self,
+        club: TeamId,
+        cfg: &OffConfig,
+    ) -> Result<(League, OffseasonReport), OffError> {
+        if !self.season_over() {
+            return Err(OffError::SeasonNotOver);
+        }
+        let mut next = self.clone();
+        let rep = next.turn(cfg, Some(club))?;
+        Ok((next, rep))
+    }
+
     /// The season and the playoffs are over.
     pub fn season_over(&self) -> bool {
         self.playoffs.as_ref().is_some_and(|p| p.champion.is_some())
@@ -700,25 +1019,42 @@ impl League {
 
     /// Each player's playing-time share of the season played so far (§5.2 item 2): the two
     /// levels added, each against that level's club games. A hitter's plate appearances over 2
-    /// a club game, a starter's starts over one in 7 club games, a reliever's appearances over
-    /// one in 4; at most 1, and never below the interim floor of his kind.
-    pub fn shares(&self, cfg: &OffConfig) -> BTreeMap<PlayerId, f64> {
+    /// a club game; a pitcher's starts over one in 7 club games and his relief appearances over
+    /// one in 4 (whichever role he was made with: a starter without a place in the rotation
+    /// works in relief); at most 1. A free agent did not play: his share is 0.
+    pub fn shares(&self) -> BTreeMap<PlayerId, f64> {
+        // The regular season's games: `Stats` count no playoff game either.
+        let starts = |games: &[GameRecord]| {
+            let mut out: BTreeMap<PlayerId, u32> = BTreeMap::new();
+            for id in games.iter().filter(|g| !g.playoff).flat_map(|g| g.starters) {
+                *out.entry(id).or_default() += 1;
+            }
+            out
+        };
+        let (big_starts, farm_starts) = (starts(&self.games), starts(&self.farm.games));
         let mut out = BTreeMap::new();
         for (t, club) in self.clubs.iter().enumerate() {
             let games = |r: &ClubRecord| (r.w + r.l) as f64;
-            let levels = [(&self.stats, games(&self.records[t])), (&self.farm.stats, games(&self.farm.records[t]))];
+            let levels = [
+                (&self.stats, &big_starts, games(&self.records[t])),
+                (&self.farm.stats, &farm_starts, games(&self.farm.records[t])),
+            ];
             for id in club {
                 let role = self.people[id].player.role;
                 let real: f64 = levels
                     .iter()
-                    .filter(|(_, g)| *g > 0.0)
-                    .map(|(stats, g)| match role {
-                        Role::SP => stats.pit.get(id).map_or(0.0, |p| p.g as f64) / (g / 7.0),
-                        Role::RP => stats.pit.get(id).map_or(0.0, |p| p.g as f64) / (g / 4.0),
-                        _ => stats.bat.get(id).map_or(0.0, |b| b.pa as f64) / (2.0 * g),
+                    .filter(|(_, _, g)| *g > 0.0)
+                    .map(|(stats, starts, g)| {
+                        if !role.is_pitcher() {
+                            return stats.bat.get(id).map_or(0.0, |b| b.pa as f64) / (2.0 * g);
+                        }
+                        let started = starts.get(id).copied().unwrap_or(0);
+                        let pitched = stats.pit.get(id).map_or(0, |p| p.g);
+                        started as f64 / (g / 7.0)
+                            + pitched.saturating_sub(started) as f64 / (g / 4.0)
                     })
                     .sum();
-                out.insert(*id, real.clamp(0.0, 1.0).max(if role.is_pitcher() { cfg.pitcher_floor } else { cfg.hitter_floor }));
+                out.insert(*id, real.clamp(0.0, 1.0));
             }
         }
         for id in &self.free_agents {
@@ -785,16 +1121,20 @@ impl League {
             return Err(OffError::SeasonNotOver);
         }
         let mut next = self.clone();
-        let rep = next.turn(cfg)?;
+        let rep = next.turn(cfg, None)?;
         *self = next;
         Ok(rep)
     }
 
-    fn turn(&mut self, cfg: &OffConfig) -> Result<OffseasonReport, OffError> {
+    fn turn(
+        &mut self,
+        cfg: &OffConfig,
+        pause: Option<TeamId>,
+    ) -> Result<OffseasonReport, OffError> {
         // The winter's Value model reads the season's statistics (stats-engine-spec §8.2).
         let model = self.stat_model();
         let summary = self.summary();
-        let shares = self.shares(cfg);
+        let shares = self.shares();
         let order = self.draft_order();
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
@@ -821,8 +1161,40 @@ impl League {
             *x = x.plus(e);
         }
         let exposure = std::mem::take(&mut self.exposure);
-        let mut front = Front { offices: &self.offices, books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
-        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &|id| self.pool_since.contains_key(&id), &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
+        let mut front = Front {
+            offices: &self.offices,
+            books: &mut self.books,
+            gms: &mut self.gms,
+            win_pct: &win_pct,
+            leagues: &leagues,
+            money: &money,
+            gm_cfg: &GmConfig::default(),
+            fog: self.fog,
+            exposure: &exposure,
+            pause,
+        };
+        let mut rep = turn_over(
+            &mut self.people,
+            &mut self.clubs,
+            &mut self.free_agents,
+            &|id| self.pool_since.contains_key(&id),
+            &mut self.next_player_id,
+            &self.seeds,
+            self.season,
+            &|id| shares.get(&id).copied().unwrap_or(0.0),
+            &order,
+            cfg,
+            &GenConfig::default(),
+            &DevConfig::default(),
+            &model,
+            &mut front,
+        )?;
+        if rep.awaiting.is_some() {
+            self.exposure = exposure;
+            return Ok(rep);
+        }
+        rep.development.retain(|id, _| self.people.contains_key(id));
+        self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
         // The players who left: their names stay, and the Hall of Fame takes the best.
@@ -834,6 +1206,7 @@ impl League {
         self.history.push(summary);
         for office in self.offices.values_mut() {
             office.priority.clear();
+            office.winter = WinterPlan::default();
         }
         self.season += 1;
         let n = self.teams.len() as u16;
@@ -905,10 +1278,14 @@ mod tests {
     use super::*;
     use crate::bootstrap::{BootConfig, startup};
 
+    /// A bullpen pitcher's share in the test below: a low bound, less than relievers get in
+    /// played seasons (examples/long_test prints theirs), so the league is level with room.
+    const BULLPEN_SHARE: f64 = 0.5;
+
     /// League-spec §5.5 and the B3 test, on the players alone: 50 offseasons of a full-size
     /// league with no games (the draft in a fixed order). Playing time is what the lineups
     /// give: a hitter in his club's lineup or its farm club's lineup has a share of 1,
-    /// another hitter 0, a pitcher the interim 1. The league stays level: about 150 players leave and enter each year,
+    /// another hitter 0, a pitcher in a rotation 1 and one in a bullpen [`BULLPEN_SHARE`]. The league stays level: about 150 players leave and enter each year,
     /// every club stays whole, and the mean fastball, bat speed, sprint speed and age do not
     /// drift.
     #[test]
@@ -959,12 +1336,21 @@ mod tests {
                 (lineups, active, farm)
             };
             let regulars: std::collections::BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.order).collect();
+            let rotations: BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.rotation.iter().copied()).collect();
             let pitchers: std::collections::BTreeSet<PlayerId> = people.values().filter(|p| p.player.role.is_pitcher()).map(|p| p.player.id).collect();
             for (f, a) in farm.iter().zip(&active) {
                 assert_eq!(a.len(), crate::lineup::ACTIVE);
                 assert!(f.order.iter().chain(&f.rotation).all(|id| !a.contains(id)), "a farm player is on the active roster");
             }
-            let share = |id: PlayerId| if pitchers.contains(&id) || regulars.contains(&id) { 1.0 } else { 0.0 };
+            let share = |id: PlayerId| {
+                if regulars.contains(&id) || rotations.contains(&id) {
+                    1.0
+                } else if pitchers.contains(&id) {
+                    BULLPEN_SHARE
+                } else {
+                    0.0
+                }
+            };
             if exposure.is_empty() {
                 exposure = crate::scout::startup_exposure(&people, &active, season);
             }
@@ -978,8 +1364,35 @@ mod tests {
             for id in active.iter().flatten() {
                 books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
             }
-            let mut front = Front { offices: &BTreeMap::new(), books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog, exposure: &exposure };
-            let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &|_| false, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
+            let mut front = Front {
+                offices: &BTreeMap::new(),
+                books,
+                gms: &mut gms,
+                win_pct: &win_pct,
+                leagues: &leagues,
+                money: &money,
+                gm_cfg: &gm_cfg,
+                fog,
+                exposure: &exposure,
+                pause: None,
+            };
+            let rep = turn_over(
+                &mut people,
+                &mut clubs,
+                &mut free_agents,
+                &|_| false,
+                &mut next_id,
+                &seeds,
+                season,
+                &share,
+                &order,
+                &cfg,
+                &generator,
+                &dev,
+                &model,
+                &mut front,
+            )
+            .unwrap();
             assert_eq!(rep.drafted.len(), 150);
             assert_eq!(rep.discarded as usize + rep.undrafted.len(), 120);
             // Money: every club is legal in the season to come, every rostered player has a
@@ -1085,10 +1498,11 @@ mod tests {
         assert!(l.farm.records.iter().all(|r| r.w + r.l == 6));
         assert!(l.farm.games.iter().all(|g| crate::farm::is_farm(g.game_id)));
         assert!(l.farm.stats.bat.keys().all(|id| !l.stats.bat.contains_key(id)), "a player batted at both levels with no move");
-        // Playing time: regulars get a full share and pitchers the interim floor.
+        // Playing time: regulars get a full share, and a pitcher the share of his own work.
         // A substitute can get nearly full playing time (11 PA in this six-game
         // season). Check the credit for his actual appearances at either level.
-        let shares = l.shares(&OffConfig::default());
+        let shares = l.shares();
+        let mut kinds = [0; 2];
         for (c, club) in l.clubs.iter().enumerate() {
             for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
                 assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
@@ -1103,8 +1517,42 @@ mod tests {
                 partial |= shares[id] < 0.9;
             }
             assert!(partial, "expected a bench hitter with limited playing time on club {c}");
-            assert!(club.iter().filter(|id| l.people[*id].player.role.is_pitcher()).all(|id| shares[id] == 1.0));
+            // In six games one start is a full share, one relief appearance two thirds of one.
+            let (mut full, mut some, mut none) = (0, 0, 0);
+            for id in club
+                .iter()
+                .filter(|id| l.people[*id].player.role.is_pitcher())
+            {
+                let started = l
+                    .games
+                    .iter()
+                    .chain(&l.farm.games)
+                    .filter(|g| !g.playoff && g.starters.contains(id))
+                    .count();
+                let pitched = [&l.stats, &l.farm.stats]
+                    .iter()
+                    .filter_map(|s| s.pit.get(id))
+                    .map(|p| p.g as usize)
+                    .sum::<usize>();
+                let want =
+                    (started as f64 / (6.0 / 7.0) + (pitched - started) as f64 / 1.5).min(1.0);
+                assert!(
+                    (shares[id] - want).abs() < 1e-9,
+                    "pitcher {id}, {started} starts in {pitched} games: {} vs {want}",
+                    shares[id]
+                );
+                full += (want == 1.0) as u32;
+                some += (want > 0.0 && want < 1.0) as u32;
+                none += (want == 0.0) as u32;
+            }
+            assert!(full >= 10, "club {c}: {full} pitchers with full work");
+            kinds[0] += some;
+            kinds[1] += none;
         }
+        assert!(
+            kinds.iter().all(|n| *n > 0),
+            "no pitcher with part of a share, or none with no work: {kinds:?}"
+        );
         // Money: a rookie who was on an active 26 on a game day has a running clock; one who
         // stayed on the farm has not.
         for (c, club) in l.clubs.iter().enumerate() {
@@ -1122,8 +1570,36 @@ mod tests {
         assert_eq!(sorted, vec![0, 1, 2, 3]);
         assert_eq!(*order.last().unwrap(), champion);
         let before = l.next_player_id;
+        // The board a club is shown is the one its scouts draft from.
+        let class = l.prospects();
+        let boards = [0, 1, 2, 3].map(|t| l.draft_board(&l.class_lens(&class), t));
+        let mut gone = BTreeSet::new();
+        let expected: Vec<_> = (0..OffConfig::default().draft_rounds)
+            .flat_map(|_| order.clone())
+            .map(|t| {
+                let mut board = boards[t as usize].iter();
+                (t, *board.find(|id| gone.insert(**id)).unwrap())
+            })
+            .collect();
         let rep = l.offseason(&OffConfig::default()).unwrap();
+        assert_eq!(rep.drafted, expected);
         assert_eq!((l.season, l.day, l.games.len(), l.history.len()), (2, 0, 0, 1));
+        // The winter's report: every player who stayed, with the work it counted.
+        let drafted: BTreeSet<PlayerId> = rep
+            .drafted
+            .iter()
+            .chain(&rep.undrafted)
+            .map(|x| x.1)
+            .collect();
+        assert_eq!(l.development, rep.development);
+        assert!(
+            l.people
+                .keys()
+                .all(|id| l.development.contains_key(id) != drafted.contains(id))
+        );
+        for (id, g) in &l.development {
+            assert_eq!(g.share, (shares[id] * 1000.0).round() as u16);
+        }
         // B8: the awards of season 1 in each league, and a career line for each player who
         // played. A Gold Glove winner was a regular at his position.
         use crate::honors::AwardKind;
@@ -1235,7 +1711,18 @@ mod tests {
         let win_pct = vec![None; teams as usize];
         let mut undrafted = 0;
         for season in 1..=seasons {
-            let mut front = Front { offices: &BTreeMap::new(), books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
+            let mut front = Front {
+                offices: &BTreeMap::new(),
+                books: &mut books,
+                gms: &mut gms,
+                win_pct: &win_pct,
+                leagues: &leagues,
+                money: &money,
+                gm_cfg: &gm_cfg,
+                fog: FogConfig::off(),
+                exposure: &BTreeMap::new(),
+                pause: None,
+            };
             // `turn_over` works in place; `League::offseason` runs it on a copy of the league.
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
             undrafted += rep.undrafted.len();
@@ -1305,9 +1792,37 @@ mod tests {
                 })
                 .collect();
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
-            let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
-            let mut front = Front { offices: &BTreeMap::new(), books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
-            let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
+            let win_pct: Vec<Option<f64>> =
+                (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
+            let mut front = Front {
+                offices: &BTreeMap::new(),
+                books: &mut books,
+                gms: &mut gms,
+                win_pct: &win_pct,
+                leagues: &leagues,
+                money: &money,
+                gm_cfg: &gm_cfg,
+                fog: FogConfig::off(),
+                exposure: &BTreeMap::new(),
+                pause: None,
+            };
+            let rep = turn_over(
+                &mut people,
+                &mut clubs,
+                &mut fa,
+                &|_| false,
+                &mut next,
+                &seeds,
+                1,
+                &|_| 1.0,
+                &order,
+                &cfg,
+                &generator,
+                &dev,
+                &model,
+                &mut front,
+            )
+            .unwrap();
             (people, clubs, fa, next, rep, books, gms)
         };
         let (a, b) = (run(), run());
@@ -1374,5 +1889,178 @@ mod tests {
             let rep = l.offseason(&OffConfig::default()).unwrap();
             assert!(rep.retired_unsigned.contains(&cut));
         }
+    }
+
+    /// A winter after a short season, for the tests of a [`WinterPlan`] of club 0.
+    fn finished() -> League {
+        let mut l = League::new(23, 2, 1).unwrap();
+        assert!(l.winter(0, &OffConfig::default()).is_err());
+        l.play_out(4).unwrap();
+        l
+    }
+
+    /// League-spec §3.4 jobs 3 and 5: the winter stops at each choice of the owner, an earlier
+    /// choice keeps its result, and the whole plan gives the same league as the offseason.
+    #[test]
+    fn the_owner_makes_his_own_winter() {
+        let cfg = OffConfig::default();
+        let mut l = finished();
+        let plan = |l: &mut League, plan: WinterPlan| {
+            l.offices.entry(0).or_default().winter = plan;
+        };
+        let (first, rep) = l.winter(0, &cfg).unwrap();
+        let ended = rep.awaiting.unwrap();
+        assert_eq!((ended.round, rep.drafted.len()), (None, 0));
+        let ask = |a: &Awaiting, id: PlayerId| a.asks.iter().find(|x| x.0 == id).copied();
+        for (id, _, years) in &ended.asks {
+            assert!(l.clubs[0].contains(id) && !first.clubs[0].contains(id));
+            assert!(l.books.contracts[id].last() == l.season && *years >= 1);
+        }
+        // Keep the cheapest one for the longest time that he may sign.
+        let &(kept, salary, years) = ended.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
+        assert!(ended.room[..years as usize].iter().all(|r| *r >= salary));
+        let keep = Some(BTreeMap::from([(kept, years)]));
+        let mut mine = WinterPlan {
+            keep,
+            offers: vec![],
+        };
+        plan(&mut l, mine.clone());
+        let (market, rep) = l.winter(0, &cfg).unwrap();
+        assert_eq!(rep.refused, []);
+        let resigned: Vec<_> = rep.resigned.iter().filter(|r| r.0 == 0).collect();
+        assert_eq!(resigned, [&(0, kept)]);
+        let contract = &market.books.contracts[&kept];
+        assert_eq!((contract.salary, contract.years), (salary, years));
+        let pool = rep.awaiting.unwrap();
+        assert_eq!(pool.round, Some(0));
+        assert!(!rep.drafted.is_empty() && ask(&pool, kept).is_none());
+        assert!(
+            ended
+                .asks
+                .iter()
+                .all(|a| a.0 == kept || ask(&pool, a.0).is_some())
+        );
+
+        // A fair offer: he signs with this club, or for at least as much with another.
+        let &(wanted, salary, _) = pool.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
+        assert!(pool.room[0] >= salary);
+        mine.offers.push(BTreeMap::from([(wanted, (salary, 1))]));
+        plan(&mut l, mine.clone());
+        let (after, one) = l.winter(0, &cfg).unwrap();
+        assert_eq!(one.refused, []);
+        assert_eq!(one.awaiting.as_ref().unwrap().round, Some(1));
+        assert!(one.fa_signed.iter().any(|s| (s.1, s.2) == (wanted, 0)));
+        let got = &after.books.contracts[&wanted];
+        assert!(got.salary * u32::from(got.years) >= salary);
+        for (t, id, _) in &one.fa_signed {
+            assert!(after.clubs[*t as usize].contains(id));
+            assert!(
+                *t != 0 || *id == wanted,
+                "a signing the owner did not ask for"
+            );
+        }
+
+        // No more offers. The rounds before stay as they were.
+        mine.offers
+            .resize(l.money.fa_rounds as usize, BTreeMap::new());
+        plan(&mut l, mine);
+        let (next, all) = l.winter(0, &cfg).unwrap();
+        assert!(all.awaiting.is_none() && all.refused.is_empty());
+        assert_eq!(all.fa_signed[..one.fa_signed.len()], one.fa_signed[..]);
+        assert!(next.clubs[0].contains(&kept) && next.clubs[0].len() == 46);
+        assert_eq!(l.offseason(&cfg).unwrap(), all);
+        assert_eq!(
+            (&l.clubs, &l.books, l.digest()),
+            (&next.clubs, &next.books, next.digest())
+        );
+        assert_eq!(l.offices[&0].winter, WinterPlan::default());
+    }
+
+    /// Two players of one position who want to start: the weaker one signs for the ask that the
+    /// owner saw, also when the better one stays.
+    #[test]
+    fn each_player_signs_for_the_ask_that_was_shown() {
+        let cfg = OffConfig::default();
+        let mut l = finished();
+        let mates = |l: &League, role: Role| {
+            let club = l.clubs[0].iter().copied();
+            club.filter(|id| l.people[id].player.role == role).collect::<Vec<_>>()
+        };
+        let role = Role::ALL.into_iter().max_by_key(|r| mates(&l, *r).len()).unwrap();
+        for id in mates(&l, role) {
+            let person = l.people.get_mut(&id).unwrap();
+            person.player.traits = crate::player::Traits(crate::player::Traits::STARTER);
+            l.books.contracts.insert(id, Contract::new(l.money.min_salary, l.season, 1));
+        }
+        let mut asks = l.winter(0, &cfg).unwrap().1.awaiting.unwrap().asks;
+        asks.retain(|a| l.people[&a.0].player.role == role);
+        asks.sort_by_key(|a| (a.1, a.0));
+        asks.truncate(2);
+        assert_eq!(asks.len(), 2);
+        l.offices.entry(0).or_default().winter = WinterPlan {
+            keep: Some(asks.iter().map(|a| (a.0, 1)).collect()),
+            offers: vec![],
+        };
+        let (after, rep) = l.winter(0, &cfg).unwrap();
+        assert_eq!(rep.refused, []);
+        for (id, ask, _) in asks {
+            assert_eq!(after.books.contracts[&id].salary, ask);
+        }
+    }
+
+    /// Terms that the rules do not allow are left out and named, and touch nothing else.
+    #[test]
+    fn a_choice_against_the_rules_is_refused() {
+        let cfg = OffConfig::default();
+        let mut l = finished();
+        let ended = l.winter(0, &cfg).unwrap().1.awaiting.unwrap();
+        let (mine, _, years) = ended.asks[0];
+        let other = l.clubs[1][0];
+        let refused = |l: &mut League, plan: WinterPlan| {
+            l.offices.entry(0).or_default().winter = plan;
+            let (_, rep) = l.winter(0, &cfg).unwrap();
+            assert!(rep.refused.iter().all(|r| r.0 == 0));
+            assert!(rep.resigned.iter().chain(&rep.released).any(|r| r.0 != 0));
+            rep.refused.into_iter().map(|r| r.1).collect::<Vec<_>>()
+        };
+        let keep = |id, years| WinterPlan {
+            keep: Some(BTreeMap::from([(id, years)])),
+            offers: vec![],
+        };
+        for (id, years) in [(mine, years + 1), (mine, 0), (other, 1)] {
+            assert_eq!(refused(&mut l, keep(id, years)), [id]);
+        }
+        let none = WinterPlan {
+            keep: Some(BTreeMap::new()),
+            offers: vec![],
+        };
+        assert!(refused(&mut l, none.clone()).is_empty());
+        let pool = l.winter(0, &cfg).unwrap().1.awaiting.unwrap();
+        let &(id, ask, years) = pool.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
+        let step = crate::money::STEP;
+        let offer = |id, salary, years| WinterPlan {
+            offers: vec![BTreeMap::from([(id, (salary, years))])],
+            ..none.clone()
+        };
+        for (id, salary, years) in [
+            (id, ask - step, 1),
+            (id, ask + step / 2, 1),
+            (id, ask, years + 1),
+            (id, l.money.max_salary + step, 1),
+            (other, l.money.max_salary, 1),
+        ] {
+            assert_eq!(
+                refused(&mut l, offer(id, salary, years)),
+                [id],
+                "{salary} {years}"
+            );
+        }
+        // Nobody can promise more than he can pay.
+        let all = pool.asks.iter().map(|a| (a.0, (a.1, 1))).collect();
+        let many = WinterPlan {
+            offers: vec![all],
+            ..none
+        };
+        assert!(!refused(&mut l, many).is_empty());
     }
 }

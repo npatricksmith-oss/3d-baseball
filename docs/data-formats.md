@@ -42,7 +42,7 @@ Status tags follow the physics spec: **[S]** sourced, **[D]** derived, **[E]** e
 
 - **Play time** `t` (seconds) restarts at 0 at the start of each play. For a pitch, `t = 0` is the start of the pitcher's delivery. Release, plate crossing, contact, and every later moment are offsets from that.
 - Stored as **f64 in the event log** (exact event times for determinism checks) and **f32 in timelines** (f32 resolves about 4 µs at 30 s, far finer than rendering needs).
-- There is no game clock between plays (PLAN §9). Bullpen warm-up uses **elapsed game time**, an f64 total of play durations plus fixed between-play gaps [E: 20 s between pitches, 2 min between half-innings, 30 s per mound visit]. These gaps are rules/game parameters, so warm-up and fatigue never depend on how fast the human watches.
+- There is no game clock between plays (PLAN §9). Bullpen warm-up uses **elapsed game time**, an f64 total of play durations plus fixed between-play gaps [E: 20 s between pitches, 2 min between half-innings, 30 s per mound visit]. These gaps are rules/game parameters, so warm-up and fatigue never depend on how fast the human watches. *Built 2026-12-24 (`bb_game::bullpen`) with the gaps alone: the time a ball is in play is not counted.*
 
 ### 2.3 RNG key layout
 
@@ -90,12 +90,15 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `Bootstrap` | 264 | The startup history and the startup draft order |
 | `CpuTieBreak` | 265 | Exact ties in a CPU GM's choices |
 | `GmPersonality` | 266 | Each CPU club's GM personality (league-spec L28) |
+| `Chronicle` | 267 | The made-up hundred years before Season 1 ([league-history](league-history.md)). The subject is the year |
 
 **`derive(parent, child) → u64`** (`bb_math::rng::derive`): one Philox block with key `parent` and counter `[child low 32 bits, child high 32 bits, 0x44455249, 0]`; the result is output word 1 in the high half and word 0 in the low half. `stream_seed = derive(league_seed, 0x4C454147)`, `season_seed = derive(league_seed, season)`, `game_seed = derive(season_seed, game_id)`.
 
 The game seed is `derive(season_seed, game_id)` (PLAN §4.2). Because the RNG is counter-based, **no RNG state is ever saved**. Snapshots (§7) need only the seed and the indices.
 
 ### 2.4 Game rosters (owner backlog A2; interim until the league generator, M7)
+
+**Since 2026-12-23** the Three.js exhibitions take their clubs from the league generator (`bb_league::exhibition`). The rosters below remain for `Game::new` and `Game::with_park`: the labs, the paused Unreal client and the viewer's test pool (`three_replay --average-players`).
 
 Every game has a **roster** for each side: who the players are. A roster is identity only. Until the league generator assigns abilities, a generated game draws one, each batter's `BatSpeed` (step 5); every other attribute stays average.
 
@@ -106,7 +109,7 @@ Every game has a **roster** for each side: who the players are. A roster is iden
 | `player_id` | `PlayerId` | Unique in the game. Without a league, away players are 1–9 and home players 10–18, in position order |
 | `given`, `family` | text | From the name pools below. ASCII only for now (C buffers and the client's caption check assume it); diacritics wait for the client's fonts [Proposed] |
 | `origin` | name-pool id | Which pool the name came from, kept so that a player's look can match his name later (backlog L2) |
-| *nationality* (not stored) | `bb_league::nationality::Nationality` | The generator draws the name pool first to keep every existing league and save unchanged. It then draws the player's country from those that use that pool, so name and country always agree. English → United States, Canada, Australia. Spanish → Dominican Republic, Venezuela, Cuba, Puerto Rico, Mexico, Panama, Colombia. Japanese → Japan. Korean → South Korea. The draw depends only on the league stream seed, player id and pool (`PlayerIdentity`, facet 5). Estimated shares [E] in the module header sum to each pool's weight. Choosing the pool by country and adding per-country pools will wait until the open PRs merge because this changes `roster.rs` and stored `origin` values (append only, starting at 5). The helper `nationality::origin_from_byte` returns `None` for unknown bytes. The save decoder in `codec.rs` rejects them, so a future save using a new origin will fail to load until the decoder recognizes it. |
+| *nationality* (not stored) | `bb_league::nationality::Nationality` | The generator draws the name pool first to keep every existing league and save unchanged. It then draws the player's country from those that use that pool, so name and country always agree. English → United States, Canada, Australia. Spanish → Dominican Republic, Venezuela, Cuba, Puerto Rico, Mexico, Panama, Colombia. Japanese → Japan. Korean → South Korea. The draw depends only on the league stream seed, player id and pool (`PlayerIdentity`, facet 5). Estimated shares [E] in the module header sum to each pool's weight. Choosing the pool by country and adding per-country pools will wait until the open PRs merge because this changes `roster.rs` and stored `origin` values (append only, starting at 5). The helper `nationality::origin_from_byte` returns `None` for unknown bytes. The Three.js recordings send the country's two-letter code on every actor with a `playerId` (`country`), and the player cards show its name. A retired player's pool is read back from his family name, which is in one pool only. The save decoder in `codec.rs` rejects them, so a future save using a new origin will fail to load until the decoder recognizes it. |
 | `number` | 1–99 | Uniform number, unique within the team |
 | `position` | 1–9 | Scorer's numbering (§2.1); every position is filled exactly once per team |
 | `batting_order` | 1–9 | Unique within the team; the pitcher bats ninth |
@@ -356,6 +359,8 @@ One `PlayTimeline` per play, returned by the sim when the client advances (PLAN 
 
 **Three.js replay JSON.** The exporter writes `park.id` (0–29 or 255 for Cedar Hollow), `name`, and `wallColor` (24-bit sRGB). Each `fence[i]` point in metres has a corresponding `heights[i]` wall top in metres. The legacy `height` is the tallest point. The viewer uses it for the entire wall when an older replay lacks `heights`. The game supplies `elevationFt`. Clockwise from the right pole to the left, `foulWalls` gives each panel's `from` and `to` points and `height` in metres. A zero-height panel is a dugout opening with a separate `roof` height. Earlier replays without this list use the old backdrop. See [club parks](park-visuals.md#30-parks).
 
+Each play's `pitch.box` is the box score as it stands after that play (since 2026-12-23): `line` has the fields of `lineScore`, and `teams` (away, home) has each club's `batters` in batting order with substitutes, its `pitchers` in order of appearance and the men left on base (`lob`). `outs` is a pitcher's outs, three to an inning. A league game or practice game also has `seasonStats`: the `season` number and, for each of the two `teams`, its record (`w`, `l`, `rs`, `ra`), `batting` and `pitching` totals, and a line for each man in `batters` and `pitchers`. These are the regular season before this game, from the league's statistics engine. A rate with no value yet is `null`.
+
 Each play keeps the existing `ball` samples `[time, position, velocity]`. Its optional
 `ballSpin` list holds one `[start, end, [wx, wy, wz]]` per known flight. Times are
 seconds on the play clock, from `start` inclusive to `end` exclusive. The vector is
@@ -367,6 +372,31 @@ hit and the fielders' throws into one track without spin, it uses the simulated
 hit's individual flights through the first catch or deflection. A gap, an empty
 list or an older replay without `ballSpin` means spin is unknown. Never carry
 the previous vector into a roll, a glove or an unmeasured throw.
+
+**Kept highlights** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Highlights/` has two files for each
+game. `<date time> <first 12 of the SHA-256>.replay.json.gz` is a replay JSON as above with only some of the
+plays: each highlight, the play before it and the play after it, unchanged. The game's `index` on each play
+shows the gaps, so the viewer counts nothing from them. `highlights` lists the plays to show: `at` (place in
+`plays`), `inning`, `top`, `text`, `tag` (why it was chosen) and `score` after it. `codes`, `names` and `title`
+name the game. The `.json` file beside it is the list entry: `title`, `about`, `saved_at`, `count`, `kept`
+(held for good), `sha256` of the unpacked recording, `size` of the packed file and `game_commit`. The launcher
+keeps the newest 30 games that are not `kept` (`KEEP_GAMES` in `bin/threejs_highlights.py`).
+
+**Saved plays in the Three.js viewer** (since 2026-12-24). `threejs/saved-play.js` makes a replay JSON with one
+play from a `.toml` and its `.timeline` (the first part of this section), with the same refusals. It has two fields
+of its own. `saved` holds `about`, `note`, `when`, `commit` and, for a save without a park or players, a `warning`.
+`pitch.boards` is `board_before` and `board_after`, each with `runs` by inning and `hits` (away, home); innings before
+the first column are `null`. The timeline does not say how an out was made. The viewer works it out from the
+rules: a man is forced when everyone behind him has to run, and any other out on a base is a tag.
+
+**One play kept by the launcher** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Play archives/<name>/replay.json`
+is a replay JSON with the play and the one after it, which shows how the first one ends. **Flag play** writes one for
+a league or practice game. It keeps `seed`, `park`, `kits`, `day`, `matchup`, `codes`,
+`names`, `batting`, `inSeason`, `game_commit` and `saved` (as above), so it needs no
+other file. The substitutes are in `pitch.box` and the men on the field in `actors`. `play.json` beside it has the
+comment, the moment, the camera and the SHA-256 of the recording. The record in `Play reports/` names the folder
+(`play_archive`). For part of that day a **Save play** button wrote one too, for any game. Such a record has no
+`issue_body`, so it is never sent to GitHub. It opens like the others.
 
 ### 5.2 Structure
 
@@ -458,6 +488,8 @@ A runner's dive back to a bag (emitted since 2026-11-23, owner's Q39 (a); agent-
 - `BaseTouch`: his hand touches the bag; `p` is the bag's point on his path. Only if it gets there: a runner put out in the air (a tag on his laid-out body, or an appeal), or still gliding when the play ends, has no `BaseTouch` (review P2-2, 2026-11-23). `BaseTouch` is emitted for nothing else.
 - `DiveUp`: he is up, `DIVE_BACK_UP_S` (1.0 s) after his glide ended; `p` is where his hand was at that end (the bag's point if he touched).
 
+A runner's dive back to his base on a ball in play is in the Three.js replay JSON as an entry of the play's `divesBack` list, which is left out when nobody dived (issue #204): `runner`, `base`, `leave` (he leaves his feet), `end` (his body stops), `up`, `touch` (his hand on the bag; `null` if he was put out first), and `from` and `to` (the path of his reaching hand). A dive back on a pickoff stays in the play's `dive`.
+
 A runner's slide into second or third on a ball in play (emitted since 2026-12-21, issue #119; agent-models §6.2, "Coming into a base") has a `SlideStart` marker: the runner as `agent`, the bag as `base` (2 or 3), `t` when he leaves his feet and `p` where his body is then. Until then `SlideStart` marked only a steal's slide. The full record (touch, end and when he is up) is `PlayViz::runner_slides`. The Three.js replay JSON gives each as an entry of the play's `slides` list: `runner`, `base`, `start`, `at` (the touch; `null` if he was put out or the play ended first), `end` (his body stopped) and `up`.
 
 A play that ends while he is down lasts until he is up, and his track holds there. The FFI reports the dive in `BbFrame.dives` like a fielder's, with `base` set (0 for a fielder) and:
@@ -523,7 +555,7 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 - Each command carries `expected_play_index`. A command whose index does not match the current decision point is rejected as stale. This prevents a command typed during a replay from landing on the wrong pitch.
 - Some commands are **only legal at certain decision points** (a pitching change between batters, a pinch runner when the runner is on base). The rules engine validates them (`rules-spec.md`, including the three-batter minimum, D17).
 
-**Built so far (2026-12-22): pitching changes, pinch players, defensive changes, intentional walks, steal signs and time with the computer as manager, in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
+**Built so far (2026-12-22): pitching changes, pinch players, defensive changes, intentional walks, steal signs, tactics, bullpen warm-ups, mound visits and time with the computer as manager, in a practice game.** The full command envelope below is still a design. `three_league practice <file> <opponent> <home|away> <seed>` keeps one game open and speaks one line of JSON for each order. Each order carries `at`, the number of actions played, which does the work of `expected_play_index`:
 
 | Order | Answer |
 | :--- | :--- |
@@ -532,14 +564,26 @@ Per-play Statcast-style numbers for overlays, all in SI (the timeline copy is a 
 | `{"do":"hitter","at":n,"player":id}` | Sends a pinch hitter up for the batter. |
 | `{"do":"runner","at":n,"base":1,"player":id}` | Sends a pinch runner in at that base. |
 | `{"do":"walk","at":n,"batter":id}` | Walks the batter on purpose. It names him, so a repeat never walks the next one. Refused with the bases full. |
-| `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal` or `hold`. |
+| `{"do":"sign","at":n,"sign":"steal"}` | Sets the steal sign: `free`, `steal`, `hitrun` (hit and run) or `hold`. |
+| `{"do":"tactic","at":n,"about":"infield","tell":"in"}` | Tells the players what to try (table below). |
+| `{"do":"throw","at":n,"base":1}` | The pitcher throws to that base before he pitches. `0` takes the order back. |
+| `{"do":"warm","at":n,"player":id}` | A reliever starts to throw in the bullpen. `sit` in place of `warm` stops him. Two can throw at a time. |
+| `{"do":"visit","at":n}` | A mound visit. It gives the bullpen 30 s and does nothing for the pitcher. |
 | `{"do":"fielder","at":n,"player":id,"position":7}` | Brings a bench player in at a position from 2 to 9. |
 | `{"do":"switch","at":n,"player":id,"position":9}` | Moves a fielder to a position. The man there takes his place. |
 | `{"do":"auto","at":n,"until":"inning"}` | Lets the computer manage: for this `inning`, to the `end`, or `off`. Other orders are refused in that time. |
 
+| `about` | `tell` | Lasts |
+| :--- | :--- | :--- |
+| `pitching` | `normal`, `attack` (throw strikes), `around` (pitch around him) | until the plate appearance ends |
+| `batting` | `normal`, `take`, `patient`, `protect` | until the plate appearance ends; `take` is for one pitch |
+| `infield` | `normal`, `in`, `corners`, `lines`, `shift` | until the half-inning ends |
+| `outfield` | `normal`, `shallow`, `deep` | until the half-inning ends |
+| `running` | `normal`, `careful`, `bold` | until it changes |
+
 An order may also carry `"takeBack":true`, with `at` one less than the actions played. It then takes the newest action back, because that pitch has not left the pitcher's hand on screen, and applies before it. The next `next` plays that pitch again. A refused order leaves the pitch as it was. The opening answer has `before`, the state before the first pitch, for this use.
 
-`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen`, `batter`, `runners`, `bench`, `sign`, `noSteal` and `noWalk` (why not, if not), `field` (positions 2 to 9, each with `at`), `auto`, `advice` (what the computer would do) and `stops`. Each stop has a `key` and a `text`, and the viewer stops once for each key. An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
+`state` holds only what a manager can see: `at`, `over`, `fielding`, `pitcher`, `stays` (why he must stay in, if he must), `pen` (each man with `throwing`, and `wait`, the pitches of the game until he is ready, 0 when he is), `visits` (mound visits left), `noVisit` (why not now, if not), `batter`, `runners`, `bench`, `sign`, `noSteal` and `noWalk` (why not, if not), `tactics` (the word now in force for each `about` above), `throwTo` (the base of an ordered throw, or 0), `throws` (each base with a runner, and in `no` why the pitcher cannot throw there), `field` (positions 2 to 9, each with `at`), `auto`, `advice` (what the computer would do) and `stops`. Each stop has a `key` and a `text`, and the viewer stops once for each key. An intentional walk is a log record of its own with no pitch, like a throw over. The browser reaches this process through the launcher's `POST /league` actions `practice` and `end` and the orders above. Nothing is written to the league file.
 
 ### 6.2 Envelope and result
 
@@ -585,7 +629,7 @@ Each directive has a **scope**: `NextPitch`, `PlateAppearance`, or `UntilChanged
 | | `BullpenWarmup` | pitcher, action: Start, Stop |
 | Control | `DelegateToAi` | scope: None, UntilHalfInningEnd, UntilGameEnd, PlayersOnly. Lets the AI manager run the team while the human skips ahead (PLAN §10.2) [C] |
 
-Pacing belongs to presentation. Manager pacing modes will use the stop conditions designed in §6.4. Every pacing mode runs the same simulation.
+Pacing belongs to presentation, and every pacing mode runs the same simulation. In the Three.js viewer (`threejs/pacing.js`) a skip is the orders of §6.1 one after another: `auto` to the `end`, `next` until the half-inning is there, then `auto` `off`. The stop conditions of §6.4 are still a design.
 
 ### 6.4 C ABI shape (informative)
 
