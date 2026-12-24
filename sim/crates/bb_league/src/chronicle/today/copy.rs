@@ -232,6 +232,8 @@ pub(super) fn copy(kind: Kind) -> Copy {
                 "{inn} Innings, One Winner, No Supper",
                 "{A.n} Win a Long One in {inn}",
                 "They Played Until They Got It Right",
+                "Good Morning, {A.c}: {A.n} Win in {inn}",
+                "The {inn}-Inning Stretch",
             ],
             decks: &["{A.n} Outlast {B.n}, {s}, in {inn} Innings"],
             leads: &[

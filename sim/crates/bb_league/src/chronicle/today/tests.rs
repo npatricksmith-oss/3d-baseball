@@ -4,6 +4,7 @@ use super::copy::{PASTS, TURNS, TURNS_FIRST, TURNS_LAST, copy};
 use super::desk::{Facts, fill};
 use super::quotes::{Talk, quote, said};
 use super::*;
+use crate::honors::AwardKind;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -179,6 +180,38 @@ fn a_front_page_knows_nothing_of_the_days_after_it() {
             );
         }
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A man who wins two prizes is in the winter edition with both, and gives one interview.
+#[test]
+fn the_winter_edition_has_every_prize() {
+    let (dir, save, mut league) = played("prizes");
+    let mvp = AwardKind::Mvp;
+    let mut second = *league.awards.iter().find(|a| a.kind == mvp).unwrap();
+    second.kind = AwardKind::Pitcher;
+    league
+        .awards
+        .retain(|a| (a.league, a.kind) != (second.league, second.kind));
+    league.awards.push(second);
+    let news = room(&save, &league, None);
+    let (texts, to) = read(&news.page("winter1").unwrap().unwrap());
+    let main = [mvp, AwardKind::Pitcher, AwardKind::Rookie];
+    let prizes: Vec<_> = league
+        .awards
+        .iter()
+        .filter(|a| main.contains(&a.kind))
+        .collect();
+    for a in &prizes {
+        let told = texts
+            .iter()
+            .filter(|t| t.contains(&format!("is the {}", a.kind.name())));
+        let all = prizes.iter().filter(|b| b.kind == a.kind).count();
+        assert_eq!(told.count(), all, "{:?}", a.kind);
+    }
+    let men: BTreeSet<_> = prizes.iter().map(|a| a.player).collect();
+    let talks = to.iter().filter(|k| k.starts_with("guest1-")).count();
+    assert_eq!(talks, men.len() + league.hall.len());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

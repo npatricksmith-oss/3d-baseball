@@ -475,12 +475,14 @@ pub(super) fn choice(
     club: Option<TeamId>,
 ) -> Option<(u16, Story)> {
     let days = (week - 1) * super::WEEK + 1..=week * super::WEEK;
+    // Another man's turn comes in another week, so that a star does not talk every time.
+    let turn = |id: PlayerId| (super::mix(&[week.into(), id.into()]) % 120) as i32;
     let best = |club: Option<TeamId>, not: PlayerId| {
         news.range(days.clone())
             .flat_map(|(day, all)| all.iter().map(|s| (*day, *s)))
             .filter(|(_, s)| is_feat(s.kind) && s.star != not)
             .filter(|(_, s)| club.is_none_or(|c| s.a == c))
-            .max_by_key(|(day, s)| (s.weight, std::cmp::Reverse(*day)))
+            .max_by_key(|(day, s)| (s.weight + turn(s.star), std::cmp::Reverse(*day)))
     };
     let first = best(None, 0)?;
     match club {

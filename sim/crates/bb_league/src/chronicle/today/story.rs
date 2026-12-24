@@ -149,9 +149,9 @@ pub(super) fn of_game(g: &Game, at: usize) -> Vec<Story> {
             p.player_id,
         );
     }
-    if g.book.innings >= 13 {
+    if g.book.innings >= 14 {
         let hero = g.decider().map_or(bat, |(s, _)| s.by);
-        add(Marathon, 360 + 15 * (n(g.book.innings) - 13), w, hero);
+        add(Marathon, 360 + 15 * (n(g.book.innings) - 14), w, hero);
     }
     if g.deficit() >= 5 {
         add(Comeback, 330 + 25 * (n(g.deficit()) - 5), w, bat);

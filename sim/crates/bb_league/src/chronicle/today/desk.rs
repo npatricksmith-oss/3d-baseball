@@ -633,17 +633,18 @@ impl<'s> Desk<'s> {
             self.club(clubs[g.winner]),
             self.club(clubs[1 - g.winner])
         );
-        let last = g
-            .walk_off()
-            .filter(|x| s.kind == Kind::WalkOff && x.by == s.star);
+        // A game that one play decided is told by that play.
+        let close = matches!(s.kind, Kind::WalkOff | Kind::Marathon);
+        let last = g.decider().filter(|(x, _)| close && x.by == s.star);
         match (last, self.line(g, s.star)) {
-            (Some(x), _) => {
-                out += &format!(
-                    " {} {} in the bottom of the {}.",
-                    self.man(s.star),
-                    did(x),
-                    nth(x.inning.into())
-                )
+            (Some((x, _)), _) => {
+                let half = if g.walk_off().is_some() {
+                    "bottom of the "
+                } else {
+                    ""
+                };
+                let (man, inning) = (self.man(s.star), nth(x.inning.into()));
+                out += &format!(" {man} {} in the {half}{inning}.", did(x));
             }
             (_, Some(line)) => out += &format!(" {} {line}.", self.man(s.star)),
             _ => {}
@@ -667,7 +668,10 @@ impl<'s> Desk<'s> {
         let y = h.events[i as usize].y;
         let ago = year(self.season.number) - i32::from(y);
         Some((
-            format!("{ago} Years Ago Today"),
+            match ago {
+                1 => "One Year Ago Today".into(),
+                n => format!("{n} Years Ago Today"),
+            },
             format!(
                 "From our files for {y}, under [[papere{i}|“{}”]]: {}",
                 press::headline(h, i, false),
@@ -852,17 +856,23 @@ impl<'s> Desk<'s> {
 
     // ---- The winter ----
 
+    /// The prizes of the season, without the Gold Gloves: the best players first.
+    fn prizes(&self) -> impl Iterator<Item = &Award> {
+        let kinds = [AwardKind::Mvp, AwardKind::Pitcher, AwardKind::Rookie].into_iter();
+        kinds.flat_map(move |kind| {
+            let all = self.league.awards.iter();
+            all.filter(move |a| a.season == self.season.number && a.kind == kind)
+        })
+    }
+
     /// Who gives an interview in the winter edition: the best players of both leagues, and the
     /// men who go into the Hall of Fame.
     pub fn guests(&self) -> Vec<Guest> {
         let mut out: Vec<Guest> = Vec::new();
-        for kind in [AwardKind::Mvp, AwardKind::Pitcher, AwardKind::Rookie] {
-            let awards = self.league.awards.iter();
-            for a in awards.filter(|a| a.season == self.season.number && a.kind == kind) {
-                // One man can win two of them. He talks once.
-                if !out.iter().any(|g| g.player() == a.player) {
-                    out.push(Guest::Winner(*a));
-                }
+        for a in self.prizes() {
+            // One man can win two of them. He talks once.
+            if !out.iter().any(|g| g.player() == a.player) {
+                out.push(Guest::Winner(*a));
             }
         }
         let hall = self
@@ -945,19 +955,16 @@ pub(super) fn winter(d: &Desk) -> Option<super::Page> {
     if let Some(c) = champion {
         body.push(format!("Snow on the infield, coffee on the stove, and the {} are still champions. It is the time of the year for prizes and for arguments about prizes.", d.club(c)));
     }
-    for g in &guests {
-        if let Guest::Winner(a) = g {
-            let numbers = d.season_line(a.player).map_or(String::new(), |l| {
-                format!(" He had {}.", season_in_words(l))
-            });
-            let from = club(a.team).map_or(String::new(), |c| format!(" of the {c}"));
-            body.push(format!(
-                "{}{from} is the {}{}.{numbers}",
-                d.man(a.player),
-                a.kind.name(),
-                of(a)
-            ));
-        }
+    // Each prize is news, also when one man takes two of them. His numbers come once.
+    let mut told = BTreeSet::new();
+    for a in d.prizes() {
+        let numbers = d.season_line(a.player).filter(|_| told.insert(a.player));
+        let numbers = numbers.map_or(String::new(), |l| {
+            format!(" He had {}.", season_in_words(l))
+        });
+        let from = club(a.team).map_or(String::new(), |c| format!(" of the {c}"));
+        let (man, prize) = (d.man(a.player), a.kind.name());
+        body.push(format!("{man}{from} is the {prize}{}.{numbers}", of(a)));
     }
     if let Some(a) = best.first() {
         body.push(d.said(a.player, Talk::Prize, false, a.player as usize + n as usize));
