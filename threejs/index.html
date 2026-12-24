@@ -58,6 +58,7 @@
         <option value="night">Night</option>
       </select>
       <button id="zone-toggle" type="button" aria-pressed="true" title="Toggle strike zone in Broadcast pitch view (Z)">Zone</button>
+      <button id="stats" type="button" aria-haspopup="dialog" title="Box score and season statistics (B)" hidden>Stats</button>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
       <div class="hub-bar">
@@ -70,6 +71,13 @@
       <nav id="hub-tabs" aria-label="League screens"></nav>
       <div id="hub-status" role="status"></div>
       <div id="hub-content"></div>
+    </dialog>
+    <dialog id="stats-dialog" aria-label="Statistics">
+      <div class="stats-bar">
+        <nav id="stats-tabs" aria-label="Statistics screens"></nav>
+        <button type="button" id="stats-close" autofocus>Back to game</button>
+      </div>
+      <div id="stats-body"></div>
     </dialog>
     <dialog id="reports-dialog" aria-labelledby="reports-title">
       <div class="reports-bar">

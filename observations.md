@@ -85,7 +85,7 @@ Fielding and throwing:
 # Stats
 - [x] [#187](https://github.com/npatricksmith-oss/3d-baseball/issues/187) B5: Audit and fix fielder's choice classification (OBR 9.05) (`priority-B`, `sim`)
   *On a grounder, the defense goes after another runner. The batter gets on because of that choice. The game used to say “fielder’s choice” even on a force. Now it names the force and says the batter is safe. The lab missed some choices when everyone was safe. It now agrees with the scorer. In 300 games both counted 0.82 per team per game, close to MLB’s 0.89. That’s 2.16 per 100 trips to the plate and 5.97% of grounders.*
-- [~] [#186](https://github.com/npatricksmith-oss/3d-baseball/issues/186) B4: Player and team statistics screen in the play flow (`league`, `priority-B`, `sim`)
+- [x] [#186](https://github.com/npatricksmith-oss/3d-baseball/issues/186) B4: Player and team statistics screen in the play flow (`league`, `priority-B`, `sim`)
 
 # Saved plays, 2026-11-15 night (seed 3647)
 

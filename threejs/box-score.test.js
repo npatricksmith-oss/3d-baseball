@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  boxScoreOverlay,
   computeBoxScore,
   formatBoxTitle,
   formatExtras,
@@ -116,8 +115,18 @@ test('formatInnings, formatBoxTitle, and formatExtras format broadcast strings c
   )
 })
 
-test('whole-game scan matches scoreHistory runs and hits, balances outs, and never spoils before done', () => {
-  const plays = wholeGame(1).plays
+// A recording made before each play carried the simulator's box score.
+function older(plays) {
+  return plays.map((play) => {
+    const { box, ...pitch } = play.pitch
+    assert.ok(box, 'an exported play has no box score')
+    return { ...play, pitch }
+  })
+}
+
+for (const [kind, recording] of [['new', (plays) => plays], ['older', older]])
+test(`whole-game scan of ${kind} recordings matches scoreHistory runs and hits, balances outs, and never spoils before done`, () => {
+  const plays = recording(wholeGame(1).plays)
   const history = scoreHistory(plays)
   const counts = pitchCounts(plays)
   let prevPitches = [0, 0]
@@ -261,14 +270,23 @@ test('mid-game recordings flag partial state and serverBox passes through withou
   assert.equal(fromServer.teams[0].pitchers[0].pitches, null)
 })
 
-test('renderBoxScore and boxScoreOverlay toggle cleanly on Tab and Escape without altering editable inputs', () => {
-  withFakeDom(() => {
-    const container = makeEl('aside')
-    const toggles = []
-    const overlay = boxScoreOverlay(container, { onToggle: (open) => toggles.push(open) })
-    assert.equal(overlay.visible, false)
-    assert.equal(container.hidden, true)
+test('the line score includes the inning being played and agrees with the score on every play', () => {
+  const plays = wholeGame(1).plays
+  let midInning = 0
+  plays.forEach((play, i) => {
+    const { lineScore, score, fromServer } = computeBoxScore(plays, i, true, ['VIS', 'HOM'])
+    assert.equal(fromServer, true)
+    assert.deepEqual(lineScore.total, score)
+    lineScore.rows.forEach((row, side) => {
+      assert.equal(row.cells.reduce((sum, runs) => sum + (Number(runs) || 0), 0), score[side])
+    })
+    if (!play.pitch.lineScore && score.some((runs, side) => runs > play.pitch.before.score[side])) midInning++
+  })
+  assert.ok(midInning > 0, 'no run scored before the end of a half')
+})
 
+test('renderBoxScore shows both clubs, the extras and an empty game', () => {
+  withFakeDom(() => {
     const box = computeBoxScore(
       [{
         batter: 1,
@@ -280,36 +298,9 @@ test('renderBoxScore and boxScoreOverlay toggle cleanly on Tab and Escape withou
       true,
       ['VIS', 'HOM'],
     )
-    overlay.update(box, ['#f2c14e', '#0c2340'])
-    assert.equal(container.children.length, 0)
-
-    // Typing Tab in an input does not hijack focus.
-    let prevented = false
-    assert.equal(overlay.handleKey({ key: 'Tab', target: { tagName: 'INPUT' }, preventDefault: () => { prevented = true } }), false)
-    assert.equal(prevented, false)
-    assert.equal(overlay.visible, false)
-
-    // Pressing Tab opens the overlay and renders team headings with club colors, batter, pitcher, and extras.
-    assert.equal(overlay.handleKey({ key: 'Tab', target: { tagName: 'BODY' }, preventDefault: () => { prevented = true } }), true)
-    assert.equal(prevented, true)
-    assert.equal(overlay.visible, true)
-    assert.equal(container.hidden, false)
-    const rendered = collectText(container)
-    assert.ok(rendered.includes('Slugger · LF'))
-    assert.ok(rendered.includes('HR: Slugger'))
-    assert.ok(rendered.includes('Arm'))
-    assert.ok(rendered.includes('LOB: 0'))
-
-    // Escape closes the overlay.
-    assert.equal(overlay.handleKey({ key: 'Escape', target: { tagName: 'BODY' }, preventDefault: () => {} }), true)
-    assert.equal(overlay.visible, false)
-    assert.equal(container.hidden, true)
-    assert.deepEqual(toggles, [true, false])
-
-    const partialDom = renderBoxScore(computeBoxScore([], -1, false, ['VIS', 'HOM']))
-    assert.ok(collectText(partialDom).includes('No completed plate appearances yet.'))
-
-    overlay.destroy()
-    assert.equal(container.children.length, 0)
+    const rendered = collectText(renderBoxScore(box, { colors: ['#f2c14e', '#0c2340'] }))
+    for (const text of ['Slugger · LF', 'HR: Slugger', 'Arm', 'LOB: 0']) assert.ok(rendered.includes(text), text)
+    const empty = renderBoxScore(computeBoxScore([], -1, false, ['VIS', 'HOM']))
+    assert.ok(collectText(empty).includes('No completed plate appearances yet.'))
   })
 })

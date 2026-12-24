@@ -97,6 +97,22 @@ impl RunEnv {
         }
     }
 
+    /// Take out counts that were added before.
+    pub fn take(&mut self, o: &RunEnv) {
+        for s in 0..24 {
+            self.re_n[s] -= o.re_n[s];
+            self.re_runs[s] -= o.re_runs[s];
+        }
+        for e in 0..EVENTS {
+            self.ev_n[e] -= o.ev_n[e];
+            self.ev_runs[e] -= o.ev_runs[e];
+            for s in 0..24 {
+                self.ev_start[e][s] -= o.ev_start[e][s];
+                self.ev_end[e][s] -= o.ev_end[e][s];
+            }
+        }
+    }
+
     /// Count one change of state that was `n` events of a kind (two for a double steal):
     /// `end` is `None` when it made the third out.
     pub fn event(&mut self, e: usize, n: u32, start: usize, end: Option<usize>, runs: u32) {
