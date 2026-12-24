@@ -26,7 +26,8 @@ CAMERAS = {
         ("Pitcher", "Catcher", "First baseman", "Second baseman", "Third baseman",
          "Shortstop", "Left fielder", "Center fielder", "Right fielder"), 1)},
 }
-SPEEDS = (".0625", ".25", ".5", "1", "2")
+# The viewer's menu, and every quarter that the minus and equals keys can reach.
+SPEEDS = (".0625", ".25", ".5", *(f"{n / 4:g}" for n in range(3, 41)))
 MAX_BODY = 8192
 MAX_PLAY_ARCHIVE_BYTES = 2 * 1024 * 1024
 
