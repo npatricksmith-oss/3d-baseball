@@ -2768,6 +2768,9 @@ struct Fielder {
     /// He took it on the ground from a dive (set at each securing; `dove` is his recovery
     /// state and is cleared while he still holds the ball: Codex hurried-throws review #1).
     took_diving: bool,
+    /// How hard he stops out of a step or two to turn straight back, m/s² (agent-models §5.3):
+    /// `BRAKE`, or the plant of a man with a runner to double off (`Sim::turn_back_mps2`).
+    turn_back_mps2: f64,
     /// A stretch at the catch was visible to the runner.
     catch_stretched: bool,
     /// The base whose throws he is backing up, if that is his job on this play.
@@ -4505,9 +4508,9 @@ fn run_gap(field: &Field, fd: &Fielder, goal: Vec3, t: f64, reach: f64) -> f64 {
         if reached || tt >= t - 1e-12 {
             return left - reach;
         }
-        return closed_gap(pos, vel, &fd.a, goal, reach)(t - tt);
+        return closed_gap(pos, vel, fd, goal, reach)(t - tt);
     }
-    closed_gap(fd.pos, fd.vel, &fd.a, goal, reach)(t)
+    closed_gap(fd.pos, fd.vel, fd, goal, reach)(t)
 }
 
 /// The walls in a fielder's movement step (agent-models §5.3): he sees the wall and never comes
@@ -4552,7 +4555,8 @@ fn step_short(field: &Field, fd: &Fielder, goal: Vec3, reach: f64, t: f64) -> (f
         if m::hypot(goal.x - pos.x, goal.y - pos.y) <= reach {
             return (tt, pos, vel, true);
         }
-        (pos, vel) = step_toward(pos, vel, goal, &fd.a, false, 0.0, f64::INFINITY);
+        (pos, vel) = plant_step(pos, vel, goal, fd.turn_back_mps2)
+            .unwrap_or_else(|| step_toward(pos, vel, goal, &fd.a, false, 0.0, f64::INFINITY));
         (pos, vel) = wall_rule(field, pos, vel);
         tt += DT;
     }
@@ -4568,9 +4572,10 @@ fn stepped_reach(fd: &Fielder, goal: Vec3) -> bool {
         && fd.vel.norm() > 1e-6 && m::hypot(dx, dy) < STEP_REACH_M
 }
 
-/// [`run_gap`]'s closed form, from a body at `pos` moving `vel` with abilities `a`.
+/// [`run_gap`]'s closed form, from fielder `fd`'s body at `pos` moving `vel`.
 /// Resolve the motion in the goal's frame once for all trial times in a run-time search.
-fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) -> impl Fn(f64) -> f64 {
+fn closed_gap(pos: Vec3, vel: Vec3, fd: &Fielder, goal: Vec3, reach: f64) -> impl Fn(f64) -> f64 {
+    let (a, stop) = (&fd.a, fd.turn_back_mps2);
     let to = Vec3::new(goal.x - pos.x, goal.y - pos.y, 0.0);
     let d = to.norm();
     let (u, w) = if d < 1e-9 { (0.0, vel.norm()) } else {
@@ -4588,7 +4593,8 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) ->
     if w >= 1e-6 && !stops_first {
         turn.push(d - reach);
         while turn.len() as f64 * DT < TURN_CAP_S {
-            (p, v) = step_toward(p, v, goal, a, false, 0.0, f64::INFINITY);
+            (p, v) = plant_step(p, v, goal, stop)
+                .unwrap_or_else(|| step_toward(p, v, goal, a, false, 0.0, f64::INFINITY));
             let to = Vec3::new(goal.x - p.x, goal.y - p.y, 0.0);
             let left = to.norm();
             turn.push(left - reach);
@@ -4603,9 +4609,9 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) ->
             return d - reach - run_dist_from(t, u, vmax, tau);
         }
         if stops_first {
-            let t_stop = speed / BRAKE;
+            let t_stop = speed / stop;
             if t <= t_stop {
-                let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
+                let p = pos + vel * (t - 0.5 * stop * t * t / speed);
                 return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
             }
             let p = pos + vel * (0.5 * t_stop);
@@ -4718,7 +4724,7 @@ fn catch_ceiling_at_clearance(clearance: f64) -> f64 {
 /// goal (he can be within reach, run on, and come back), so the first three seconds are
 /// scanned at `RUN_SCAN_S` before the bracket doubles (Codex tracking-read review P2-3).
 fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
-    let gap = closed_gap(fd.pos, fd.vel, &fd.a, goal, reach);
+    let gap = closed_gap(fd.pos, fd.vel, fd, goal, reach);
     if gap(0.0) <= 0.0 {
         return 0.0;
     }
@@ -4731,7 +4737,7 @@ fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
     if reached {
         return tt;
     }
-    let after = closed_gap(pos, vel, &fd.a, goal, reach);
+    let after = closed_gap(pos, vel, fd, goal, reach);
     first_reach(|t| tt >= t - 1e-12 || after(t - tt) > 0.0)
 }
 
@@ -5062,6 +5068,9 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     // Early for a ball in the air, he keeps a margin of his doubt short of where he can stop
     // (agent-models §5.2, arriving under control).
     let margin = if early && fd.role == Role::Chase { ARRIVE_SIGMAS * fd.doubt() } else { 0.0 };
+    if let Some(step) = plant_step(fd.pos, fd.vel, fd.target, fd.turn_back_mps2) {
+        return step;
+    }
     step_toward(fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive)
 }
 
@@ -5162,6 +5171,21 @@ fn braked_take(st: &Fielder, p: Vec3, v: f64, slack: f64) -> Option<f64> {
 /// seed 1048 play 193).
 fn ball_passed_him(pos: Vec3, p: Vec3, bv: Vec3) -> bool {
     (p.x - pos.x) * bv.x + (p.y - pos.y) * bv.y > 0.0
+}
+
+/// The movement step of a man who plants to go straight back, slowing at `stop` (agent-models
+/// §5.3): only out of a step or two (`STOP_REVERSE_MPS`) with `target` behind him
+/// (`STOP_REVERSE_COS`), and only when he plants harder than he brakes. Otherwise `None`, and
+/// [`step_toward`] moves him.
+fn plant_step(pos: Vec3, vel: Vec3, target: Vec3, stop: f64) -> Option<(Vec3, Vec3)> {
+    let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
+    let speed = vel.norm();
+    let slow = speed > 1e-6 && speed <= STOP_REVERSE_MPS;
+    let behind = vel.dot(to) < STOP_REVERSE_COS * speed * to.norm();
+    (stop > BRAKE && slow && behind).then(|| {
+        let vel = vel * ((speed - stop * DT).max(0.0) / speed);
+        (pos + vel * DT, vel)
+    })
 }
 
 /// The movement step toward `target` for a body at `pos` moving `vel` with abilities `a`
@@ -5935,7 +5959,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    fn catch_score(paths: &[Option<CatchRead>; 8]) -> f64 {
+    fn catch_score(paths: &[Option<CatchRead>]) -> f64 {
         paths.iter().flatten().map(|read| read.score).sum::<f64>() / paths.len() as f64
     }
 
@@ -6027,9 +6051,25 @@ impl<'a> Sim<'a> {
     fn stop_rate(&self, k: usize) -> f64 {
         let brake = runner_brake(self.inp.field);
         if self.r[k].shuffling {
-            brake.max(self.inp.runner_start.shuffle.stop_mps2 * brake / BRAKE)
+            brake.max(self.plant_mps2())
         } else {
             brake
+        }
+    }
+
+    /// How hard an athlete stops out of a step or two when he plants a foot to go straight back,
+    /// m/s² (`ShuffleParams::stop_mps2`, measured; agent-models §5.3 and §6.1), on this footing.
+    fn plant_mps2(&self) -> f64 {
+        self.inp.runner_start.shuffle.stop_mps2 * runner_brake(self.inp.field) / BRAKE
+    }
+
+    /// How hard `by`, holding the ball, stops out of a step or two to turn straight back
+    /// (agent-models §5.3): an infielder with a runner to double off plants for the bag.
+    fn turn_back_mps2(&self, by: usize) -> f64 {
+        if by < 6 && (0..self.r.len()).any(|k| self.owes_retouch(k)) {
+            self.plant_mps2()
+        } else {
+            BRAKE
         }
     }
 
@@ -6143,8 +6183,9 @@ impl<'a> Sim<'a> {
             // Tagging up, he keeps watching it (agent-models §6.3).
             self.r[k].tag_up = true;
             self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
-        } else if score > 1.0 - RUNNER_CATCH_CONFIDENCE {
-            // Holding partway, or tagging up when no hold is recoverable: he keeps watching.
+        } else if score > 1.0 - RUNNER_CATCH_CONFIDENCE || self.infielder_may_catch_liner(k, &paths) {
+            // Holding partway, or tagging up when no hold is recoverable: he keeps watching. On a
+            // line drive an infielder may catch he does not go, however likely it is to get by.
             self.set_catch_hold(k, &paths);
             self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
         } else {
@@ -6311,7 +6352,7 @@ impl<'a> Sim<'a> {
                     return;
                 }
             }
-            if score > 1.0 - RUNNER_CATCH_CONFIDENCE {
+            if score > 1.0 - RUNNER_CATCH_CONFIDENCE || self.r[k].frozen {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
@@ -6399,15 +6440,19 @@ impl<'a> Sim<'a> {
     /// no ground until he sees it caught, or sees that it will be. A runner on second is taught
     /// to go straight back on a head-high liner instead, so he keeps to `catch_hold_s`.
     fn freezes(&self, k: usize, paths: &[Option<CatchRead>]) -> bool {
-        let plausible = |read: &CatchRead| {
-            read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE
-                && m::hypot(read.at.x, read.at.y) < INFIELD_R
-        };
-        let score = paths.iter().flatten().map(|read| read.score).sum::<f64>() / paths.len() as f64;
+        self.r[k].start != 2
+            && Self::catch_score(paths) < self.tag_confidence(k)
+            && self.infielder_may_catch_liner(k, paths)
+    }
+
+    /// Whether the ball is a line drive to runner `k`, and on any of the paths he can see it
+    /// taking an infielder's catch is plausible (agent-models §6.3).
+    fn infielder_may_catch_liner(&self, k: usize, paths: &[Option<CatchRead>]) -> bool {
         self.r[k].liner
-            && self.r[k].start != 2
-            && score < self.tag_confidence(k)
-            && paths.iter().flatten().any(plausible)
+            && paths.iter().flatten().any(|read| {
+                read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE
+                    && m::hypot(read.at.x, read.at.y) < INFIELD_R
+            })
     }
 
     /// Where runner `k` comes to a stop if he plants now, base-path distance.
@@ -12367,6 +12412,7 @@ impl<'a> Sim<'a> {
     /// The fielder holding the ball: throw, run it to a base, tag a runner, or hold.
     fn holder_act(&mut self) {
         let Ball::Held { by } = self.ball else { return };
+        self.f[by].turn_back_mps2 = self.turn_back_mps2(by);
         // Getting the bag at second with the ball starts a double-play pivot (agent-models
         // §5.5): for a man who took the feed off the bag, and for one who carried it there
         // himself (he plants, turns and throws; no release on the touch tick).
@@ -13310,6 +13356,7 @@ impl<'a> Sim<'a> {
         let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, fd.throws);
         self.f[by].throws += 1;
         self.f[by].jog_in = false;
+        self.f[by].turn_back_mps2 = BRAKE;
         if self.f[by].step_in.take().is_some() {
             // His follow-through: the step into the throw dies out where braking stops him.
             self.f[by].target = stop_point(&self.f[by]);
@@ -13728,6 +13775,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 face: None,
                 catch_vel: Vec3::ZERO,
                 took_diving: false,
+                turn_back_mps2: BRAKE,
                 catch_stretched: false,
                 catch_heading: None,
                 catch_seen_vel: Vec3::ZERO,
