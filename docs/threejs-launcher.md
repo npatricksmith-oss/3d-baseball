@@ -63,7 +63,7 @@ server. You can also dismiss the message and finish the exhibition first.
 
 While an exhibition plays, click **Ratings** or press **R** to show or hide what each player can do.
 Every exhibition player has his own abilities, height and weight, and is drawn to that size.
-League games don't show ratings.
+In a league, the ratings are in the League menu. See [Scouting reports and the draft](#scouting-reports-and-the-draft).
 
 ### Try a scheduled game
 
@@ -93,9 +93,11 @@ League games don't show ratings.
   includes its rest day. When the champion is
   decided, **Start season 2** (then 3, and so on) runs the off-season: players
   age and develop, veterans retire, and clubs re-sign, draft and sign players.
-  Your front office does this for My club too.
+  Your front office does this for My club too. It drafts from your
+  [draft board](#scouting-reports-and-the-draft) first.
 - **My club** then lists how each of your players changed over the winter, with
-  how much he played. A player of 25 or younger grows less when he sits.
+  how much he played. A player of 25 or younger grows less when he sits. It also lists
+  the players you drafted.
 - **Schedule** is the calendar of the whole season. See
   [The calendar and older box scores](#the-calendar-and-older-box-scores). **Lineups** compares the
   orders against left- and right-handed starters. **Stats** has the leaders and
@@ -160,10 +162,31 @@ the league beside recent MLB.
 - Press **Export CSV** to save the table for a spreadsheet, in the order shown.
 - Press a player's name to open his card: every season and his career, splits, streaks, each
   game, and a pitcher's pitches. **Splits and games from** picks another season. A retired
-  player keeps his card, with his age now.
+  player keeps his card, with his age now. The card starts with his
+  [scouting report](#scouting-reports-and-the-draft).
 - The first look late in a season can take several seconds, because the game reads the whole
   league. Pitch movement and streaks read the record of every game.
 - The fielding table has no putouts, assists or errors, because the game does not record all of them yet.
+
+### Scouting reports and the draft
+
+**Scouting** shows how good the players are, as your scouts see them. The grades go from 20 to 80, and
+50 is an average big leaguer. "55 (51–59)" is the best guess and the range where the truth is. One
+number alone, such as bat speed, is measured. The more a player plays, the narrower his range. Your
+scouts know your own players best. The game never shows the true ratings.
+
+- **Hitters** and **Pitchers** list every player in the league. Filter by club, level, position and
+  age, and press a heading to sort. Overall puts the skills that win games in one grade.
+  Potential is how good he can become. A dash means that he will not get better.
+- Press a player's name for his full report. This also works in **Roster**, **Pitching**, **Lineups** (the bench),
+  **My club** and **Stats**. For a player of your club, the card also lists his last winters.
+- **Draft prospects** lists the next draft class in the order of your scouts. Press **Add** to put a
+  prospect on your board (15 at most), move him up or down, and press **Save draft board**. In the
+  off-season your club picks from your board first, then from your scouts' list.
+- **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, and the
+  lineups and pitching staff. Your front office always handles contracts, free agents and cuts.
+- **Scouting difficulty** makes the ranges narrower (Easy) or wider (Hard) for every club. It does
+  not change the players.
 
 ### Alerts
 
@@ -215,6 +238,7 @@ the next league game.
 **Roster** lists your 26 active players and your farm club, with this season's numbers at the level
 where each man is now. Choose a farm player to call up and an active player to send down, read the
 line above the button, and press **Make the move**. The move counts from the next league day.
+Overall and Potential are your scouts' grades.
 
 - When both are hitters, or both are pitchers, the new man takes the other man's job: his place in the
   field and in both batting orders, his turn in the rotation or his bullpen role. The rest of your
