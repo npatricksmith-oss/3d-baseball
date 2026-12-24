@@ -50,6 +50,9 @@ function solids(pose, { build, bulk }) {
   return list
 }
 
+// The same capsules for a man of a usual frame, where nothing needs to touch him.
+export const bodyCapsules = (pose) => solids(pose, { build: 1, bulk: { arm: 1, thigh: 1, calf: 1, depth: 1 } })
+
 // Palm toward him with the fingers up, tipped forward. On a man who is down
 // the same hand is palm down with the fingers away from the fielder.
 function hold(toward) {

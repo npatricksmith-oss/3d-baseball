@@ -1522,7 +1522,8 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 #saved-note button {
   margin-top: 6px;
 }
-#reel-where {
+#reel-where,
+#again-where {
   margin: 0 10px;
   color: var(--gold);
 }
