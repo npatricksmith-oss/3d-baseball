@@ -7,7 +7,7 @@ use super::{bat_row, club_name, front, growth_row, pitch_row, scouting};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
-    chronicle::History,
+    chronicle::{History, today::Newsroom},
     gamelog::{GameDay, Streaks},
     player::{PlayerId, TeamId},
     runner::all_threads,
@@ -281,13 +281,23 @@ impl Browser {
         Some(club.and_then(|club| answer(&self.league, club, ask)))
     }
 
-    /// A page of the league's history before Season 1.
+    /// A page of the league's history before Season 1, or of the news since then.
     fn past(&self, page: &str) -> Result<Value, String> {
         if self.past.get().is_none() {
             let past = self.save.history().map_err(|e| e.to_string())?;
             let _ = self.past.set(past);
         }
         let past = self.past.get().and_then(Option::as_ref);
+        let news = Newsroom {
+            save: &self.save,
+            league: &self.league,
+            past,
+            mine: self.my_club()?,
+            threads: threads(),
+        };
+        if let Some(page) = news.page(page).map_err(|e| e.to_string())? {
+            return Ok(json!(page));
+        }
         let page = past.ok_or("This league has no history.")?.page(page);
         Ok(json!(page.ok_or("There is no such page.")?))
     }
@@ -702,6 +712,17 @@ mod tests {
 
     fn total<'a>(rows: impl IntoIterator<Item = &'a Value>, key: &str) -> u64 {
         rows.into_iter().map(|r| r[key].as_u64().unwrap()).sum()
+    }
+
+    #[test]
+    fn a_played_season_has_its_newspapers_without_a_history() {
+        let (dir, browser) = browser("news");
+        let page = |key: &str| ask(&browser, json!({ "do": "past", "page": key }));
+        assert_eq!(page("news").unwrap()["key"], "winter1");
+        let paper = page("issue1-1").unwrap();
+        assert_eq!(paper["blocks"][0]["t"], "paper");
+        assert!(page("issue1-999").is_err() && page("home").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

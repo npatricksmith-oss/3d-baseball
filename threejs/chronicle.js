@@ -1,5 +1,6 @@
-// The league's hundred years before Season 1 (docs/league-history.md). The simulator writes every
-// page and all the text. This file only draws the blocks of a page and follows its links.
+// The league's hundred years before Season 1, and the newspapers since then (docs/league-history.md).
+// The simulator writes every page and all the text. This file only draws the blocks of a page and
+// follows its links.
 
 const FIRST = 1927, LAST = 2026
 
@@ -7,11 +8,18 @@ const FIRST = 1927, LAST = 2026
 export const SHELVES = [
   ['The story', 'home'], ['Newspapers', 'papers' + FIRST], ['Interviews', 'talks'], ['Hall of Fame', 'hall'],
   ['Tall tales', 'legends'], ['Seasons', 'seasons'], ['Clubs', 'clubs'], ['People', 'people'], ['Records', 'records'],
-  ['Since Season 1', 'since'],
+  ['Latest news', 'news'], ['Since Season 1', 'since'],
 ]
+
+// A page about the seasons that the league plays. It is there without a history too, and the next
+// day can change it.
+export function isNews(key) {
+  return /^(news|issue|chat|winter|guest)/.test(key ?? '')
+}
 
 // The button that a page belongs to.
 export function shelfOf(key) {
+  if (isNews(key)) return 'Latest news'
   if (/^paper/.test(key)) return 'Newspapers'
   if (/^talk/.test(key)) return 'Interviews'
   if (/^(p\d|people|find:)/.test(key)) return 'People'
@@ -48,7 +56,7 @@ function button(label, click) {
   return el
 }
 
-// Text with its links. `go` opens a page.
+// Text with its links. `go` opens a page, or the card of a player who is in the league now.
 function write(el, text, go) {
   for (const { text: words, page } of pieces(text)) {
     if (!page) {
@@ -59,7 +67,7 @@ function write(el, text, go) {
     link.href = '#' + page
     link.onclick = (event) => {
       event.preventDefault()
-      go(page)
+      go(page, { words })
     }
     el.append(link)
   }
@@ -150,8 +158,10 @@ export function drawPage(page, go, player) {
     el.append(node('div', page.kicker, 'past-kicker'), node('h2', page.title))
   }
   if (page.player != null) {
+    // The title of an interview is no name. The card finds it.
+    const name = page.blocks.some((b) => b.t === 'interview') ? null : page.title.replace(/“[^”]*” /, '')
     const row = node('div', null, 'hub-actions')
-    row.append(button('Open the player card', () => player({ id: page.player, name: page.title.replace(/“[^”]*” /, '') })))
+    row.append(button('Open the player card', () => player({ id: page.player, name })))
     el.append(row)
   }
   for (const block of page.blocks) {
@@ -171,10 +181,10 @@ export function drawPage(page, go, player) {
 }
 
 // The shelves on top, and what helps to find a page on this one.
-export function drawShelves(key, go, back, page) {
+export function drawShelves(key, go, back, page, history = true) {
   const el = node('div', null, 'past-shelves')
   const bar = node('div', null, 'news-scopes')
-  for (const [label, page] of SHELVES) {
+  for (const [label, page] of SHELVES.filter(([, page]) => history || page === 'news' || page === 'since')) {
     const tab = button(label, () => go(page))
     tab.setAttribute('aria-pressed', String(shelfOf(key) === label))
     bar.append(tab)
@@ -190,7 +200,7 @@ export function drawShelves(key, go, back, page) {
     pick.setAttribute('aria-label', 'Year of the newspapers')
     for (let y = FIRST; y <= LAST; y++) pick.add(new Option(y, y, false, y === year))
     pick.onchange = () => go('papers' + pick.value)
-    row.append(pick, button('Surprise me', () => go('papers' + (FIRST + Math.floor(Math.random() * (LAST - FIRST + 1))), true)))
+    row.append(pick, button('Surprise me', () => go('papers' + (FIRST + Math.floor(Math.random() * (LAST - FIRST + 1))), { surprise: true })))
     el.append(row)
   }
   if (shelf === 'People') {

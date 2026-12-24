@@ -260,6 +260,11 @@ the history now, or **Go to the Hub** to start your season. The history stays un
 Some of your league's players have a past in these pages. The history is made up: it does not change a player, a result or
 a statistic.
 
+**Latest news** has the newspapers of the seasons that you play. Each day has a front page for the league and one from
+your club's city, written from the real results and box scores. Each week has two interviews. After a season
+come the awards and interviews with the winners. **Read the newspapers** on the **News** screen opens the
+same pages. A league without a history has them too.
+
 **Use a history again.** At the end of **The story**, enter a name and press **Save this history**. You can then
 choose it when you start another league. The past is the same there, and the players of the new league take the last places in it.
 A saved history is a file `NAME.history` in the same folder as the leagues.

@@ -1166,6 +1166,21 @@ impl Save {
         Self::load(path, true)
     }
 
+    /// The trades of a season, in order.
+    pub fn trades(&self, season: i32) -> Result<Vec<crate::trade::TradeRecord>, SaveError> {
+        read_trades(&self.conn, season)
+    }
+
+    /// The playoff series of a season so far, in the order they were made.
+    pub fn playoff_series(&self, season: i32) -> Result<Vec<PlayoffSeries>, SaveError> {
+        let whole = |(ord, series, games): SeriesRow| {
+            let damaged = || SaveError::Damaged(format!("the games of playoff series {ord}"));
+            let games = games.ok_or_else(damaged)?;
+            Ok(PlayoffSeries { games, ..series })
+        };
+        read_series(&self.conn, season)?.into_iter().map(whole).collect()
+    }
+
     /// Decode one game on demand, keeping SQLite and compression private to this crate.
     pub fn box_score(&self, game_id: u32) -> Result<bb_stats::BoxScore, SaveError> {
         let bytes: Vec<u8> = self.conn.query_row("SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2",

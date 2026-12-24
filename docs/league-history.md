@@ -76,7 +76,32 @@ Measured on 2026-12-24 on a cloud machine: making a league takes 0.9 s with a hi
 
 `threejs/chronicle.js` draws the blocks. It writes no text of its own about the history.
 
-## 6. Not built
+## 6. The news since Season 1
 
-Newspapers and interviews about the seasons that are played after Season 1. The league's own
-[news](league-spec.md) covers those now.
+The made-up century ends where the league begins. From Season 1 the newspapers and the interviews are about
+the games that the league really plays (**Latest news** on the History screen). Module `chronicle::today`:
+
+| File | What it does |
+| :--- | :--- |
+| `game.rs` | Reads a game's log: the box score, and each play that brought in a run |
+| `story.rs` | Finds the stories of a day: 26 kinds, from an ordinary good game to a no-hitter, a comeback, a trade or a title. The rarest one goes on top |
+| `copy.rs`, `quotes.rs` | The words: headlines, first and last paragraphs, and quotes for each of the eight ways to talk |
+| `desk.rs` | Puts a front page together, and the winter edition with the awards |
+| `talk.rs` | The interviews |
+
+1. **Only facts from the save.** Scores, innings, numbers, places in the table, trades and awards come from the results, the game logs
+   and the award list. What a text makes up happens away from the field: a quote, a pretzel man, the weather of December.
+2. **Nothing is stored.** A page is written when it is opened, so every season that was played before this was built has its newspapers too.
+   The save does not change.
+3. **No page knows the future.** A front page uses only the results up to its day. It reads the same a year later (a test checks this).
+4. **The past goes on.** With a history, the same newspapers and writers continue. A curse, an old title, a famous father or an old front page
+   of the same date can come into a story. Without a history, the league still has its news.
+
+Each day has a front page for the league, from the city of the best story, and one from the city of My club. Each week of play
+has an interview with the man of the week, and one with a man of My club. The winter has the awards and
+interviews with the winners and the new members of the Hall of Fame.
+
+Keys: `news` (the newest month), `news2-0` (season 2, April), `issue2-14` (day 14), `issue2-14-7` (the paper of club 7's city),
+`chat2-3` and `chat2-3-7` (week 3), `winter2`, `guest2-0`. A link `[[card41|words]]` opens the card of player 41.
+
+MEASURED_LINE

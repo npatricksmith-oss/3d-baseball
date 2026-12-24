@@ -1862,7 +1862,6 @@ fn older_days_and_a_copy(file: &Path, view: &Value, finals: &[Value]) {
     assert_eq!(std::fs::read(file).unwrap(), before);
 }
 
-/// The Hub starts the next season once, and shows how My club's own players changed.
 #[test]
 fn a_history_is_made_with_the_league_and_can_start_another() {
     let dir = env::temp_dir().join(format!("three-history-{}", std::process::id()));
@@ -1905,6 +1904,7 @@ fn a_history_is_made_with_the_league_and_can_start_another() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The Hub starts the next season once, and shows how My club's own players changed.
 #[test]
 fn the_next_season_starts_once_with_a_development_report() {
     let dir = env::temp_dir().join(format!("three-season-{}", std::process::id()));
