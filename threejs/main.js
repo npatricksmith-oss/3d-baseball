@@ -404,15 +404,15 @@ async function start(initial = null) {
   async function visit(recording, at = 0) {
     if (live) return 'Leave the practice game first.'
     const check = await validateReplay(recording)
-    if (!check.ok) return `${recording.saved ? 'This play' : 'These highlights'} cannot be played. ${check.errors[0]}`
+    if (!check.ok) return `${recording.highlights ? 'These highlights' : recording.saved ? 'This play' : 'This recording'} cannot be played. ${check.errors[0]}`
     const from = visiting ?? {
       data, gameCodes, uniforms, gameNames, ended, back: reel?.back ?? { index: list.selectedIndex, t },
-      view: { camera: view.value, fielder: fielderOn, orbit, speed: speed.value },
+      view: { camera: view.value, fielder: fielderOn, pick: fielderPick.value, orbit, speed: speed.value },
     }
     loadGame(recording, recording.codes, undefined, recording.names, check.warnings)
     visiting = from
     savedPlays.left()
-    if (!recording.saved)
+    if (recording.highlights)
       byId('seed').textContent = 'Highlights' + (recording.codes ? ' · ' + recording.codes.join(' @ ') : ' · Seed ' + recording.seed)
     byId('flag').disabled = true
     list.selectedIndex = at
@@ -424,18 +424,22 @@ async function start(initial = null) {
     const problem = await visit(recording, at)
     if (problem) return problem
     setView({ camera: 'broadcast', fielder: false, orbit: START_ORBIT, speed: '1' })
-    // The other plays are there only for the way this one ends.
-    for (const option of list.options) option.hidden = option.disabled = option.index !== at
+    if (recording.saved) showOnly(at)
     const button = byId('saved-moment')
     button.hidden = !moment
     button.onclick = () => goTo({ ...moment, play: at })
     return null
+  }
+  // The other plays of a saved play are there only for the way it ends.
+  function showOnly(at) {
+    for (const option of list.options) option.hidden = option.disabled = option.index !== at
   }
   function setView(to) {
     view.value = to.camera
     orbit = to.orbit
     speed.value = to.speed
     rate = Number(speed.value)
+    if (to.pick) fielderPick.value = to.pick
     setFielder(to.fielder)
   }
   function leaveVisit() {
@@ -455,7 +459,7 @@ async function start(initial = null) {
     byId('reel-end').textContent = visiting ? 'Back to your game' : 'Leave highlights'
     byId('reel-previous').hidden = byId('reel-next').hidden = !reel
     if (!reel) {
-      byId('reel-where').textContent = data.saved ? 'Saved play' : 'Earlier game'
+      byId('reel-where').textContent = data.saved ? 'Saved play' : data.highlights ? 'Earlier game' : 'Recording'
       return
     }
     const pick = picks[reel.at]
@@ -828,7 +832,8 @@ async function start(initial = null) {
   onPickedRecording = (recording, warnings) => {
     run(false)
     pausedExhibition = null
-    loadGame(recording, undefined, undefined, undefined, warnings)
+    loadGame(recording, recording.codes, undefined, recording.names, warnings)
+    if (recording.saved) showOnly(0)
     select()
   }
   window.addEventListener('keydown', (event) => {
