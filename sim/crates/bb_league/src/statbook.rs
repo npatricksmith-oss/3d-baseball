@@ -1319,7 +1319,8 @@ mod tests {
             // stolen-base runs do too), and the pitchers' sum is theirs.
             let hitters: f64 = ids.iter().map(|id| rates::batter_war(&book.player_bat(*id), &book.player_fld(*id), &c).war).sum();
             let pitcher_fielding: f64 = book.fld.iter().filter(|(k, _)| !ids.contains(&k.0)).map(|(k, f)| rates::range_runs(f, k.2, &c)).sum();
-            assert!((hitters - (c.repl_pa * bat.pa as f64 + raa - pitcher_fielding) / c.rpw).abs() < 1e-6, "{hitters}");
+            let expected = (c.repl_pa * bat.pa as f64 + raa - pitcher_fielding) / c.rpw;
+            assert!((hitters - expected).abs() < 1e-6, "{hitters}");
             let pitchers: f64 = book.pit.values().map(|p| rates::pitcher_war(p, &c)).sum();
             assert!((pitchers - c.repl_out * pit.outs as f64 / c.rpw).abs() < 1e-6, "{pitchers}");
             // The order of the linear weights is baseball's.
