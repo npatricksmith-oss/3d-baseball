@@ -4,11 +4,14 @@ import assert from 'node:assert/strict'
 import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import {
+  aheadDone,
   awardRows,
   battingLines,
   championRows,
+  clubCalendar,
   clubDivision,
   clubGame,
+  clubLine,
   developmentRows,
   discoverLeagues,
   divisions,
@@ -20,6 +23,7 @@ import {
   gameLabels,
   hallRows,
   leaderRows,
+  leagueDate,
   lineupDraft,
   matchesResult,
   moveBatter,
@@ -32,6 +36,7 @@ import {
   recordRows,
   sortRows,
   standingsRows,
+  timeLeft,
   toCsv,
   transactionRows,
   savedUniforms,
@@ -438,4 +443,57 @@ test('playerCardData merges public batting, awards, records, leaders, Hall of Fa
 
   assert.equal(playerCardData(view, 999), null)
   assert.equal(playerCardData(view, null), null)
+})
+
+test('the calendar shows every day of one club, by month, with its own runs first', () => {
+  const played = { id: 1, day: 30, away: 7, home: 3, runs: [2, 5], playoff: false }
+  const next = { id: 2, day: 32, away: 3, home: 9, runs: null, playoff: false }
+  const other = { id: 3, day: 33, away: 7, home: 9, runs: null, playoff: false }
+  const months = clubCalendar({ schedule: [played, next, other], nextGames: [next] }, 3)
+  assert.deepEqual(months.map((m) => [m.month, m.days.length]), [['April', 30], ['May', 3]])
+  assert.deepEqual(months.flatMap((m) => m.days).map((d) => d.day), Array.from({ length: 33 }, (_, i) => i + 1))
+  assert.deepEqual(months[0].days.at(-1), { day: 30, date: 30, game: played })
+  assert.deepEqual(months[1].days.map((d) => d.game), [null, next, null])
+
+  // A playoff game is on the calendar as soon as its round is known.
+  const final = { id: 4, day: 40, away: 3, home: 7, runs: null, playoff: true }
+  assert.equal(clubCalendar({ schedule: [played], nextGames: [final] }, 3)[1].days.at(-1).game, final)
+
+  const code = (id) => 'C' + id
+  assert.deepEqual(clubLine(played, 3, code), { against: 'vs C7', score: 'W 5–2' })
+  assert.deepEqual(clubLine(played, 7, code), { against: 'at C3', score: 'L 2–5' })
+  assert.deepEqual(clubLine(next, 3, code), { against: 'at C9', score: '' })
+})
+
+test('the months of league days are the ones the season splits use', () => {
+  // The last day of each month in bb_league::statbook::month_of.
+  const ends = { April: 30, May: 61, June: 91, July: 122, August: 153, September: 183 }
+  for (const [month, day] of Object.entries(ends)) {
+    assert.equal(leagueDate(day).month, month)
+    assert.deepEqual(leagueDate(day + 1).date, 1)
+  }
+  assert.deepEqual(leagueDate(1), { month: 'April', date: 1 })
+})
+
+test('playing ahead stops at the day, the playoffs or the end of the season', () => {
+  const regular = { complete: false, nextDay: 12, nextGames: [{ playoff: false }] }
+  assert.deepEqual([11, 12, 'playoffs', 'season'].map((until) => aheadDone(regular, until)), [true, false, false, false])
+  // A day off for the whole league is not the playoffs.
+  assert.equal(aheadDone({ ...regular, nextGames: [] }, 'playoffs'), false)
+  // The first playoff day comes after a day of rest, so the next day can jump past the goal.
+  const playoffs = { complete: false, nextDay: 187, nextGames: [{ playoff: true }] }
+  assert.deepEqual([186, 187, 'playoffs', 'season'].map((until) => aheadDone(playoffs, until)), [true, false, true, false])
+  const over = { complete: true, nextDay: null, nextGames: [] }
+  for (const until of [500, 'playoffs', 'season']) assert.equal(aheadDone(over, until), true)
+})
+
+test('the time left follows the games still to play', () => {
+  const games = (count, day, runs = null) => Array.from({ length: count }, () => ({ day, runs }))
+  const view = { schedule: [...games(15, 1, [1, 0]), ...games(15, 2), ...games(15, 3), ...games(3000, 4)] }
+  const minute = 60000
+  assert.equal(timeLeft(view, 3, 0, minute), '')
+  assert.equal(timeLeft(view, 1, 15, minute), '')
+  assert.equal(timeLeft(view, 2, 15, minute), 'about 1 minute left')
+  assert.equal(timeLeft(view, 3, 15, minute), 'about 2 minutes left')
+  for (const until of ['season', 'playoffs']) assert.equal(timeLeft(view, until, 15, minute), 'about 3 hours left')
 })

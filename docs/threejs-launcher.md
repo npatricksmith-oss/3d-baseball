@@ -82,22 +82,24 @@ server. You can also dismiss the message and finish the exhibition first.
 ### Following the season
 
 - **Play day** saves the same slate without opening the viewer. When your
-  club has no game, this is the way to advance. The next playoff round
+  club has no game, this is the way to advance. To go faster, see
+  [Play several days at once](#play-several-days-at-once). The next playoff round
   includes its rest day. When the champion is
   decided, **Start season 2** (then 3, and so on) runs the off-season: players
   age and develop, veterans retire, and clubs re-sign, draft and sign players.
   Your front office does this for My club too.
 - **My club** then lists how each of your players changed over the winter, with
   how much he played. A player of 25 or younger grows less when he sits.
-- **Schedule** shows the last day and next day. **Lineups** compares the
+- **Schedule** is the calendar of the whole season. See
+  [The calendar and older box scores](#the-calendar-and-older-box-scores). **Lineups** compares the
   orders against left- and right-handed starters. **Stats** shows regular
   season batting totals for players in those orders. Playoff games count
   separately. **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
   or club. **History** lists this season's transactions alongside champions,
   awards, records, current leaders, and the Hall of Fame.
-- Watch or replay My club's game **before advancing again**. The replay and
-  box are available for the latest completed league day. **Leagues** lets
+- Watch or replay My club's game **before advancing again**. The replay is
+  available for the latest completed league day. Box scores stay available all season. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
   club switches which team's game you see.
 - Reloading during playback opens the same game at the start if it's still
@@ -114,8 +116,42 @@ server. You can also dismiss the message and finish the exhibition first.
 
 League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
 `~/.local/state/3d-baseball/threejs-leagues/`. Archived pages and standalone
-Vite builds have no league access. League copying, setting the rotation and
-advancing by week are still open work.
+Vite builds have no league access. Setting the rotation is still open work.
+
+### Play several days at once
+
+On the Hub, press **Play a week**, **Play to the playoffs** or **Play to the end of the season**.
+You can also pick a later day in **Schedule** and press **Play through day**.
+
+- The league plays and saves one day at a time. The line at the top shows the day and how long
+  the rest will take. A full day of 30 clubs took about a minute on a 4-core computer, so a whole season takes hours.
+- Press **Stop after this day** to stop. Every finished day is saved. If the page or the launcher
+  closes, the league stays at its last saved day.
+- You can read the standings, schedule, news and statistics while the days play. Changes to your
+  club, box scores and other leagues wait until the run ends. You can go back to the game and
+  the days keep playing.
+- Your front office and the computer's lineup choices work as they do for a single day. Only the last day can be replayed in 3D.
+
+A league day uses all processor cores of the computer except one. The results do not depend on the number of cores.
+
+### The calendar and older box scores
+
+**Schedule** shows one club's season by month, with each opponent and result. League day 1 is
+April 1. Choose any club, and press **◀** or **▶** to change the month. Press a day to list all of
+its games. **Box score** opens any finished game of this season. Playoff games join the
+calendar when their round is known.
+
+### Alerts
+
+The Hub shows a short list when there is something to know about My club: a trade that your front
+office made in the last seven days (a trade sets your lineups back to automatic), the trade
+deadline when it is seven days away or less, and your place in the playoffs.
+
+### Copy a league
+
+Open **Leagues**. Under **Copy a league**, choose a league, enter a name and press **Save a copy**.
+The copy starts from the last saved day, and the two leagues then go their own ways. A copy never
+replaces a league that exists.
 
 ### Edit your lineups
 
@@ -350,7 +386,7 @@ The endpoint tests include stopping a delayed child before it commits a
 SQLite transaction and a normal retry. The last command is an opt-in end-to-end
 check using Python Playwright and Chromium with WebGL 2. It starts a private
 launcher with temporary saves, checks the first-upgrade notice, holds and
-releases a real lock, watches one scheduled game, retries a
+releases a real lock, watches one scheduled game, plays ahead and stops, copies the league, retries a
 stale request, checks both clubs and their recorded final, returns to the
 exhibition, then replays and reloads the game. Allow several minutes.
 

@@ -1693,6 +1693,61 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   flex: 1;
   min-width: 0;
 }
+#hub .hub-alerts {
+  margin: 12px 0;
+  padding: 10px 14px 10px 30px;
+  border-left: 3px solid var(--gold);
+  background: #ffffff08;
+}
+#hub .calendar-bar {
+  justify-content: flex-start;
+}
+#hub .calendar-bar select {
+  width: auto;
+  min-width: 0;
+  margin: 0 auto 0 0;
+}
+#hub .calendar-bar h2 {
+  min-width: 6em;
+  margin: 0;
+  text-align: center;
+}
+#hub .calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+#hub .calendar button {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 62px;
+  padding: 5px 7px;
+  overflow: hidden;
+  text-align: left;
+  background: #ffffff0a;
+  color: inherit;
+}
+#hub .calendar small {
+  opacity: 0.7;
+}
+#hub .calendar .won span {
+  color: var(--gold);
+}
+#hub .calendar .off b {
+  font-weight: 400;
+  opacity: 0.5;
+}
+#hub .calendar [aria-pressed='true'] {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+@media (max-width: 560px) {
+  #hub .calendar button {
+    padding: 4px 3px;
+    font-size: 11px;
+  }
+}
 #hub button:disabled {
   opacity: 0.35;
 }
