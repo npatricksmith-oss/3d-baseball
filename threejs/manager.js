@@ -126,6 +126,8 @@ export function managerPanel(root, { open, play }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
+  // Stops the skip that is on its way, while there is one.
+  let stopSkip = null
   // The open list of the side in the field: pitchers, fielders, or who takes one position.
   let tab = 'pitchers', changing = null
   const wants = { stops: true, coach: true }
@@ -143,7 +145,7 @@ export function managerPanel(root, { open, play }) {
     return el
   }
   function label(soon) {
-    button.textContent = !live?.timeCalled ? 'Manager' : soon ? 'Opening the menu…' : 'Opens after this play · Cancel'
+    button.textContent = stopSkip ? 'Stop here' : !live?.timeCalled ? 'Manager' : soon ? 'Opening the menu…' : 'Opens after this play · Cancel'
     button.hidden = !live || !panel.hidden
   }
   function close() {
@@ -323,7 +325,7 @@ export function managerPanel(root, { open, play }) {
   const api = {
     show(game) {
       live = game
-      notice = shown = null
+      notice = shown = stopSkip = null
       root.hidden = !live
       close()
     },
@@ -346,6 +348,7 @@ export function managerPanel(root, { open, play }) {
       if (live && !panel.hidden) close()
     },
     toggle() {
+      if (stopSkip) return stopSkip()
       if (!live || button.hidden && panel.hidden) return
       if (!panel.hidden) {
         close()
@@ -358,6 +361,13 @@ export function managerPanel(root, { open, play }) {
         label(opened === 'soon')
       }
     },
+    // The game plays on unseen. `text` says how far it is, and null that it is there.
+    skipping(text, stop = null) {
+      stopSkip = stop
+      if (text) line.textContent = text
+      shown = null
+      label()
+    },
     // A new play is here. Say who took the mound.
     arrived(plays) {
       const name = newPitcher(plays)
@@ -365,7 +375,7 @@ export function managerPanel(root, { open, play }) {
       label()
     },
     follow(index, done) {
-      if (!live) return
+      if (!live || stopSkip) return
       // Only the end of the last play gives away that the game is over.
       button.hidden = !panel.hidden || (live.over && done)
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
