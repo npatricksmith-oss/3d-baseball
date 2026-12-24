@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [a runner counts the out at first when he weighs staying](calibration/2026-12-24-stay-costs-the-out-at-first.md) (#132, PR #785).** Runs per team-game 3.84 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .263 [.253] (MLB .242). Runner on second alone, 0–1 out, infield ground ball: to third 46% → 57% (MLB 64%). Both versions have PR #778. No rules warnings. See §3.
+
 **2026-12-24, [the batter goes to second when the throw to first gets away](calibration/2026-12-24-overthrow-at-first.md) (#133, PR #787).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .263 [.253] (MLB .242). In 600 games, 47 batters get to second or beyond on such a throw, not 41. No rules warnings. See §3.
 
 **2026-12-24, [the runner sees that a charging outfielder is still coming in](calibration/2026-12-24-charging-throw-read.md) (#130, #129, PR #777).** Runs per team-game 3.92 → 3.84 [3.92 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .262 [.253] (MLB .242). First to third on a single 28.7% → 28.2% over both sets (MLB 31.7%), second to home 59.2% → 56.2% (MLB 61.7%). Both versions have PR #766. No rules warnings. See §3.
@@ -345,6 +347,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (a runner counts the out at first when he weighs staying, #132, PR #785)
+
+On an infield ground ball with 0–1 out, a runner who is not forced took the batter as safe at first when he weighed staying, so he wanted to be 74% sure of third with one out where 10% is right ([note](calibration/2026-12-24-stay-costs-the-out-at-first.md)). Main `5398a0ca` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.84 → 3.86 | 3.90 → 3.90 |
+| K% | 19.7 → 19.7 | 19.2 → 19.2 |
+| BB% | 11.9 → 11.9 | 11.9 → 11.9 |
+| HR/PA % | 2.32 → 2.32 | 2.37 → 2.37 |
+| Reached on BIP % | 28.6 → 28.7 | 28.0 → 28.0 |
+| GB hit rate | .262 → .263 | .253 → .253 |
+| GB fielder's choice | .031 → .031 | .034 → .035 |
+| LD hit rate | .628 → .630 | .622 → .622 |
+| FB hit rate | .079 → .078 | .069 → .070 |
+| PU hit rate | .001 → .001 | .003 → .003 |
+| GB with 2+ outs | .058 → .058 | .063 → .062 |
+| PA/team-game | 38.1 → 38.1 | 38.3 → 38.4 |
+| Pitches/game | 282 → 282 | 282 → 282 |
+| SB / CS | 360 / 103 → 363 / 102 | 357 / 76 → 362 / 80 |
+
+Runner on second alone, both sets (603 → 599 plays, on main `1f3eb9d3`): to third 46% → 57% (MLB 64%); to the shortstop 30% → 61% (46%), to the third baseman 14% → 27% (18%), to the pitcher 6% → 13% (54%). First to third, second to home on a single and first to home on a double do not move. **Open:** balls to the pitcher; the runner goes a little too often on balls to the third baseman.
 
 ### 2026-12-24 (the batter goes to second when the throw to first gets away, #133, PR #787)
 
