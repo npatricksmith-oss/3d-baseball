@@ -2124,9 +2124,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   box-sizing: border-box;
   gap: 8px;
   width: min(390px, calc(100vw - 24px));
-  max-height: calc(100% - 28px);
-  margin: 0 0 14px clamp(12px, 3vw, 44px);
-  padding: 12px 14px;
+  max-height: calc(100% - 20px);
+  margin: 0 0 10px clamp(12px, 3vw, 44px);
+  padding: 10px 14px;
   background: #0c1a27f2;
   border: 1px solid #ffffff22;
   border-radius: 9px;
@@ -2135,7 +2135,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 /* Between halves the banner has the bottom of the picture and the score box is away. */
 body:has(#change-banner:not([hidden])) #manager {
   place-self: start;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 #manager[hidden], #manager-panel[hidden] {
   display: none;
@@ -2156,14 +2156,40 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
-  overflow-y: auto;
 }
 #manager-panel h2 {
+  flex: none;
   margin: 0;
   color: var(--gold);
   font-size: 18px;
+}
+#manager .manager-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#manager .manager-body > * {
+  flex: none;
+}
+#manager .manager-body > .pen {
+  flex: 0 1 auto;
+}
+#manager .manager-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #ffffff1c;
+}
+#manager button {
+  padding: 7px 11px;
 }
 #manager small {
   display: block;
@@ -2176,26 +2202,34 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
 }
 #manager .manager-status {
   color: var(--gold);
+  font-size: 13px;
+  line-height: 1.35;
+}
+#manager .coach {
+  font-size: 13px;
+  line-height: 1.35;
 }
 #manager .manager-status:empty {
   display: none;
 }
 #manager .pen {
-  overflow: auto;
+  overflow-y: auto;
   max-height: 300px;
-  min-height: 60px;
+  min-height: 0;
   scrollbar-width: thin;
 }
-/* Three pitchers or so stay in view. The panel scrolls for the rest. */
+#manager .pen:has(.pen-row) {
+  min-height: 50px;
+}
 #manager .pen:has(.pen-row + .pen-row) {
-  min-height: 150px;
+  min-height: 98px;
 }
 #manager .pen-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 6px 6px 0;
+  padding: 5px 6px 5px 0;
   border-top: 1px solid #ffffff1c;
 }
 #manager .pen-actions, #manager .signs {
@@ -2204,7 +2238,9 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   gap: 6px;
 }
 #manager .signs button {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 6px 8px;
+  white-space: nowrap;
 }
 /* All of it is in view at once, so only the panel scrolls. */
 #manager .tactics {
@@ -2256,9 +2292,8 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
   cursor: default;
 }
 #manager .primary {
-  position: sticky;
-  bottom: 0;
   flex: none;
+  padding: 8px 11px;
   background: var(--gold);
   color: var(--ink);
 }
