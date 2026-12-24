@@ -155,7 +155,7 @@ export function physique(actor) {
   const ratio = (key, i) => {
     if (actor.umpire) return 1
     const value = actor.physique?.[key]
-    if (Number.isFinite(value)) return Math.max(0.88, Math.min(1.14, value))
+    if (Number.isFinite(value)) return Math.max(0.86, Math.min(1.24, value))
     return a[i] + (b[i] - a[i]) * mix
   }
   return {

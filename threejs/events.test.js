@@ -1,14 +1,13 @@
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { ballAt } from './tracks.js'
 import { fieldingEvents } from './events.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 
-const { plays } = JSON.parse(readFileSync('public/replay.json'))
+const { plays } = reel()
 const role = (e) => e.actor.id & 127
 const sample = [...plays, ...[11, 97, 108].flatMap((seed) => exportReplay(seed).plays)]
 const actorFor = (p, c) => p.actors.find((a) => a.id === c.id)

@@ -593,6 +593,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
 | Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
 | Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
+| Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |

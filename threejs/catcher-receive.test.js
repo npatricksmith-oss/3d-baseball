@@ -6,7 +6,7 @@ import { CATCHER, catcherDone, catcherStance, dirtBallAt, kneels, readPitch } fr
 import { playerPose } from './defense.js'
 import { lerp } from './motion.js'
 import { profile } from './profiles.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { fieldingAt } from './tags.js'

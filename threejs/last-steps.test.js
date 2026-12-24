@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { finishRunners } from './runner-finish.js'
 import { playerPose } from './defense.js'
