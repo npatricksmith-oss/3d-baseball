@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
 import { walls } from './ease-down.js'
 import { receivingStance } from './footwork.js'
+import { soleHeight } from './legs.js'
 import { fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -77,9 +78,14 @@ test('a man who stretches for a throw or covers a steal stands on legs of his ow
         const label = `play ${play.index} (${play.summary}) actor ${actor.id}`
         const [from, to] = cover ? [cover.rest - 0.4, cover.tag + 0.5] : [at - 0.5, at + 0.7]
         let last
+        let hung = 0
         for (let t = from; t <= Math.min(to, play.duration); t += 1 / 60) {
           const { legs } = playerPose(play, actor, t, timing?.contact ?? events[0].at, events, base)
           const shoes = legs.map((leg) => leg.ankle.clone())
+          // He gets there in steps, not hanging over the dirt with his feet trailing.
+          const off = cover && t > cover.rest && t < cover.tag && legs.every((l) => l.ankle.z - soleHeight(l.heel) > 0.02)
+          hung = off ? hung + 1 / 60 : 0
+          assert.ok(hung < 0.1, `${label}, t=${t.toFixed(2)}: both shoes off the ground for ${hung.toFixed(2)} s`)
           for (const [i, leg] of legs.entries()) {
             const drawn = drawnLength(leg, base)
             longest = Math.max(longest, drawn)
