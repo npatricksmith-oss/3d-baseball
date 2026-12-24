@@ -6,7 +6,8 @@ import { receivingStance } from './footwork.js'
 import { soleHeight } from './legs.js'
 import { fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
-import { wholeGame } from './pool-games.js'
+import { wholeGame as averageGame } from './pool-games.js'
+import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { stealCover } from './steal-cover.js'
 import { poseAt } from './tracks.js'
@@ -60,11 +61,12 @@ test('the legs of pitchers and fielders keep their own length', (ctx) => {
   ctx.diagnostic(`${seen.pitcher} pitchers, ${seen.thrower} fielders, longest leg ${(100 * longest).toFixed(1)}%`)
 })
 
-// Issue #725. More games, to have wide throws on steals and left-handed men at first.
+// Issue #725. More games, to have wide throws on steals and left-handed men at first,
+// with the players of an exhibition and with average ones.
 test('a man who stretches for a throw or covers a steal stands on legs of his own length', (ctx) => {
   const seen = { left: 0, right: 0, covers: 0, wide: 0 }
   let longest = 0
-  for (const { park: { base }, plays } of [...games, ...[2, 9, 10].map(wholeGame)]) {
+  for (const { park: { base }, plays } of [...games, ...[2, 9, 10].map(wholeGame), ...[1, 2].map(averageGame)]) {
     for (const play of plays) {
       const { timing, events } = review(play)
       for (const event of events) {
