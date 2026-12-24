@@ -677,12 +677,8 @@ async function start(initial = null) {
         if (!game.takenBack) return
       }
       const from = list.selectedIndex
-<<<<<<< HEAD
-      const again = game.takenBack
-      const takenBack = again && data.plays.at(-1)
-=======
-      const replaces = game.takenBack
->>>>>>> origin/main
+      // The pitch that an order took back. The next one replaces it.
+      const replaced = game.takenBack ? data.plays.at(-1) : null
       let halfStarts, watched
       do {
         if (!await addPitch(game)) return
@@ -696,7 +692,7 @@ async function start(initial = null) {
       if (!halfStarts && !watched) return stopAtNewest()
       // The order that took the pitch back brought in a new pitcher: go back to see him come in.
       const [before, after] = data.plays.slice(-2)
-      const relieved = takenBack && isPitchingChange(takenBack, after) && isPitchingChange(before, after)
+      const relieved = replaced && isPitchingChange(replaced, after) && isPitchingChange(before, after)
       if (relieved && from === newest) {
         const on = running
         list.selectedIndex = newest - 1
@@ -717,11 +713,7 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
-<<<<<<< HEAD
-      if (!again || relieved) elapsed = t = play.duration
-=======
-      if (!replaces) elapsed = t = play.duration
->>>>>>> origin/main
+      if (!replaced || relieved) elapsed = t = play.duration
       last = performance.now()
       schedule()
     })
