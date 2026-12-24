@@ -13,7 +13,15 @@ const OFF_BAG_M: f64 = 0.01;
 /// turns by at most `a_lat` over his speed, and he speeds up by the runner's law. Slow and
 /// facing away he plants and stops first (the fielders' rule, agent-models §5.3). `stop`: he
 /// comes to a halt on `target`.
-fn open_run_step(pos: Vec3, vel: Vec3, target: Vec3, legs: (f64, f64), a_lat: f64, brake: f64, stop: bool) -> (Vec3, Vec3) {
+fn open_run_step(
+    pos: Vec3,
+    vel: Vec3,
+    target: Vec3,
+    legs: (f64, f64),
+    a_lat: f64,
+    brake: f64,
+    stop: bool,
+) -> (Vec3, Vec3) {
     let (vmax, tau) = legs;
     let to = Vec3::new(target.x - pos.x, target.y - pos.y, 0.0);
     let d = to.norm();
@@ -22,26 +30,54 @@ fn open_run_step(pos: Vec3, vel: Vec3, target: Vec3, legs: (f64, f64), a_lat: f6
     }
     let dir = to * (1.0 / d);
     let speed = vel.norm();
-    let cos = if speed > 1e-6 { vel.dot(dir) / speed } else { 1.0 };
+    let cos = if speed > 1e-6 {
+        vel.dot(dir) / speed
+    } else {
+        1.0
+    };
     let v1 = if cos < STOP_REVERSE_COS && speed <= STOP_REVERSE_MPS {
         vel * ((speed - brake * DT).max(0.0) / speed)
     } else {
         // Turning a spot he cannot come round to at this speed takes a slower turn (§5.3).
-        let sin = if cos >= 0.0 { m::sqrt((1.0 - cos * cos).max(0.0)) } else { 1.0 };
-        let mut want = if sin > 1e-6 { m::sqrt(a_lat * d / (2.0 * sin)) } else { f64::INFINITY };
+        let sin = if cos >= 0.0 {
+            m::sqrt((1.0 - cos * cos).max(0.0))
+        } else {
+            1.0
+        };
+        let mut want = if sin > 1e-6 {
+            m::sqrt(a_lat * d / (2.0 * sin))
+        } else {
+            f64::INFINITY
+        };
         if stop {
             want = want.min(m::sqrt(2.0 * brake * d));
         }
         let along = bb_agents::running::accel_speed(DT, speed, vmax, tau);
-        let v = if along <= want { along } else { want.max(speed - brake * DT).min(along) };
-        let heading = if speed > 1e-6 { vel * (1.0 / speed) } else { dir };
+        let v = if along <= want {
+            along
+        } else {
+            want.max(speed - brake * DT).min(along)
+        };
+        let heading = if speed > 1e-6 {
+            vel * (1.0 / speed)
+        } else {
+            dir
+        };
         let across = dir - heading * cos.clamp(-1.0, 1.0);
         let n = across.norm();
         let turn = a_lat * DT / speed.max(1e-6);
         // Facing dead away he turns to his left, toward the field.
-        let side = if n > 1e-9 { across * (1.0 / n) } else { Vec3::new(-heading.y, heading.x, 0.0) };
+        let side = if n > 1e-9 {
+            across * (1.0 / n)
+        } else {
+            Vec3::new(-heading.y, heading.x, 0.0)
+        };
         let angle = m::atan2(n, cos);
-        if angle <= turn { dir * v } else { (heading * m::cos(turn) + side * m::sin(turn)) * v }
+        if angle <= turn {
+            dir * v
+        } else {
+            (heading * m::cos(turn) + side * m::sin(turn)) * v
+        }
     };
     if stop && v1.dot(dir) * DT >= d {
         return (target, Vec3::ZERO);
@@ -50,7 +86,15 @@ fn open_run_step(pos: Vec3, vel: Vec3, target: Vec3, legs: (f64, f64), a_lat: f6
 }
 
 /// How long [`open_run_step`] takes to bring him to `target`.
-fn open_run_time(mut pos: Vec3, mut vel: Vec3, target: Vec3, legs: (f64, f64), a_lat: f64, brake: f64, stop: bool) -> f64 {
+fn open_run_time(
+    mut pos: Vec3,
+    mut vel: Vec3,
+    target: Vec3,
+    legs: (f64, f64),
+    a_lat: f64,
+    brake: f64,
+    stop: bool,
+) -> f64 {
     let mut t = 0.0;
     while t < 15.0 {
         let (p, v) = open_run_step(pos, vel, target, legs, a_lat, brake, stop);
@@ -79,7 +123,15 @@ impl Sim<'_> {
         let r = &self.r[k];
         let (pos, vel) = r.off_line?;
         let (a_lat, brake) = self.open_run_grip();
-        Some(open_run_time(pos, vel, base_pos(b), (r.vmax, r.tau), a_lat, brake, b == 1))
+        Some(open_run_time(
+            pos,
+            vel,
+            base_pos(b),
+            (r.vmax, r.tau),
+            a_lat,
+            brake,
+            b == 1,
+        ))
     }
 
     /// Past first on his run through the bag, the batter looks for a ball that has got loose:
@@ -87,11 +139,18 @@ impl Sim<'_> {
     /// where coaching has him look over his right shoulder for an overthrow. He goes for second
     /// from where he is, at the speed he has, by the rule of every other base (§6.3).
     pub(super) fn overrun_look(&mut self, k: usize) {
-        if !self.r[k].loose_look_at.is_some_and(|at| self.t + 1e-9 >= at) || self.r[k].over_m <= 0.0 {
+        if !self.r[k]
+            .loose_look_at
+            .is_some_and(|at| self.t + 1e-9 >= at)
+            || self.r[k].over_m <= 0.0
+        {
             return;
         }
         // A runner ahead still holding second leaves him nothing to decide: he keeps watching.
-        if !matches!(self.ball, Ball::Free { .. }) || self.awaiting_call(k) || self.base_uncleared_ahead(k, 2) {
+        if !matches!(self.ball, Ball::Free { .. })
+            || self.awaiting_call(k)
+            || self.base_uncleared_ahead(k, 2)
+        {
             return;
         }
         let from = self.runner_pos(&self.r[k]);
@@ -101,15 +160,33 @@ impl Sim<'_> {
         r.looked = (self.out.secured.len(), self.out.released.len());
         r.decisions += 1;
         let n = r.decisions;
-        let vel = line * if r.overrun == OverrunPhase::Out { r.v } else { -r.v };
+        let vel = line
+            * if r.overrun == OverrunPhase::Out {
+                r.v
+            } else {
+                -r.v
+            };
         let r = &self.r[k];
         let (a_lat, brake) = self.open_run_grip();
         let t_run = open_run_time(from, vel, base_pos(2), (r.vmax, r.tau), a_lat, brake, false);
         let mine = self.t + t_run;
         let t_ball = self.ball_time_to(k, 2, 2 * n + 1, mine) + self.race_tag_s(k, 1);
-        let draw = rng(self.inp.seed, self.inp.play, r.id, Purpose::RunnerPerception, 2 * n).truncated_normal(4.0);
-        let adv = self.inp.advance.for_decision(r.start, 2, self.runner_outs(k));
-        let go = adv.goes(t_ball - mine + RUNNER_TIMING_SIGMA_S * draw, &self.advance_values(k, 1, mine));
+        let draw = rng(
+            self.inp.seed,
+            self.inp.play,
+            r.id,
+            Purpose::RunnerPerception,
+            2 * n,
+        )
+        .truncated_normal(4.0);
+        let adv = self
+            .inp
+            .advance
+            .for_decision(r.start, 2, self.runner_outs(k));
+        let go = adv.goes(
+            t_ball - mine + RUNNER_TIMING_SIGMA_S * draw,
+            &self.advance_values(k, 1, mine),
+        );
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         if go {
@@ -137,7 +214,12 @@ impl Sim<'_> {
             r.off_line = None;
             (r.s, r.v, r.direction, r.last_base) = (BASE_L, 0.0, -1.0, 1);
             let id = r.id;
-            self.emit(Input::BaseTouched { t: self.t, agent: id, base: 1, holding_ball: false });
+            self.emit(Input::BaseTouched {
+                t: self.t,
+                agent: id,
+                base: 1,
+                holding_ball: false,
+            });
             return;
         }
         let to = base_pos(2) - pos;

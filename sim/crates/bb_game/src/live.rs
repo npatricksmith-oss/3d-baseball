@@ -11629,8 +11629,21 @@ impl<'a> Sim<'a> {
         // P3-7): the same legs.
         let t_on = if let Some(t) = self.open_time_to(k, next) {
             t
-        } else if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { runner_time_from(d_on, v_fwd, r.vmax, r.tau) };
-        let t_back = self.open_time_to(k, from).unwrap_or_else(|| self.time_back(k, from));
+        } else if v_fwd > 0.0 {
+            run_time_rounding(
+                r.s,
+                next as f64 * BASE_L,
+                v_fwd,
+                r.vmax,
+                r.tau,
+                r.round_bag.map(|b| (b, r.wide_in)),
+            )
+        } else {
+            runner_time_from(d_on, v_fwd, r.vmax, r.tau)
+        };
+        let t_back = self
+            .open_time_to(k, from)
+            .unwrap_or_else(|| self.time_back(k, from));
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
         let (ball_on, ball_back) = self.runner_ball_races(k, 2 * n + 1, (next, self.t + t_on), (from, self.t + t_back));
