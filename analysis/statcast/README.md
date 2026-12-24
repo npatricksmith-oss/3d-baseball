@@ -27,3 +27,4 @@ Attack direction's CSV sign is taken as negative = pulled (inside pitches and ou
 - `infield_range.py`: how far infielders get, from Savant's play-by-play infield Outs Above Average file, beside the sim (same note).
 - `two_out_choice_mlb.py`, `two_out_choice_rules.py`: with two out and a runner on first, whom each infielder puts out (MLB), and the fit of the sim's rule to it (`docs/calibration/2026-12-24-two-out-force.md`).
 - `throw_speeds.py`: how hard fielders throw, from every tracked throw of 2024 joined to MLB's play-by-play: by length, base and situation, as a share of each man's own arm strength; beside the sim's `throw_speeds` example (`docs/calibration/2026-12-24-throw-speeds.md`).
+- `infield_grounder_runners.py`: what a runner on second or third does on an infield ground ball with 0–1 out, MLB 2024, by bases, fielder, exit speed and launch angle; beside the sim's `caught_probe` example (`docs/calibration/2026-12-24-stay-costs-the-out-at-first.md`).
