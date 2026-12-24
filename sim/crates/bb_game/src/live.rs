@@ -18832,9 +18832,18 @@ mod tests {
     /// the catcher within 0.15 s of the estimate (the reference atmosphere's flight table
     /// against the world's flight, two legs). Both sides share `relay_s`, so this guards against
     /// drift, not the value; the value's sourced check is in
-    /// `the_relay_man_holds_the_ball_for_the_sourced_exchange`.
+    /// `the_relay_man_holds_the_ball_for_the_sourced_exchange`. A relay man 25 m from the plate
+    /// throws at a share of his arm (`throwing::infield_share`), and the holder expects that
+    /// throw, not a full one, which comes 0.07 s sooner (Codex review of PR #761).
     #[test]
     fn the_holder_predicts_the_relay_the_world_makes() {
+        relay_as_predicted(None, 0.15);
+        relay_as_predicted(Some(25.0), 0.05);
+    }
+
+    /// The relay home from the wall, the relay man on his spot or `out` m from the plate: the
+    /// ball reaches the catcher within `within_s` of the holder's estimate.
+    fn relay_as_predicted(out: Option<f64>, within_s: f64) {
         const R: AgentId = 0x0007;
         let fx = fixture(&[(R, 3)]);
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
@@ -18850,7 +18859,7 @@ mod tests {
         let what = Touch::Ground { x: -5.0, y: 95.0 };
         sim.emit(Input::BallTouched { t: 3.0, what });
         held_at(&mut sim, CF, deep);
-        sim.f[B2].pos = sim.f[B2].target;
+        sim.f[B2].pos = out.map_or(sim.f[B2].target, |d| deep * (d / deep.norm()));
         sim.f[1].pos = base_pos(4);
         let k = sim.r.iter().position(|r| r.id == R).unwrap();
         (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 0.1, 4, 7.0);
@@ -18877,7 +18886,10 @@ mod tests {
                 let released = sim.out.released[1].0;
                 assert!((released - caught - hold).abs() <= DT + 1e-9, "relay man held it {:.3} s, the holder expected {hold:.3}", released - caught);
                 let arrived = sim.out.secured.last().unwrap().0;
-                assert!((arrived - at_home).abs() <= 0.15, "the catcher has it at {arrived:.3}, the holder expected {at_home:.3}");
+                assert!(
+                    (arrived - at_home).abs() <= within_s,
+                    "the catcher has it at {arrived:.3}, the holder expected {at_home:.3}"
+                );
                 return;
             }
         }
