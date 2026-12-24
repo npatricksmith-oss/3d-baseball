@@ -1,8 +1,8 @@
-//! Diagnostic (two-out force at second): one JSON line per play with two out, a runner on first
-//! (`bases`: bit 0 first, 1 second, 2 third) and an infielder's first throw or carry: his spot, the ball's exit speed, his believed
-//! options for the force at second and for the batter at first, and what he took. For
-//! comparing choice rules offline against Statcast (analysis/statcast/two_out_choice.py).
-//! `-- [games] [set]`.
+//! Diagnostic (two-out force at second, #123): one JSON line per play with two out, a runner on
+//! first (`bases`: bit 0 first, 1 second, 2 third) and an infielder's first throw or carry: his
+//! spot, the ball's exit speed, his believed options for the force at second and for the batter
+//! at first as he chose, and what he took. `analysis/statcast/two_out_choice_rules.py` compares
+//! choice rules on it with Statcast. `-- [games] [set]`.
 use bb_game::live::choice_trace::capture;
 use bb_physics::ground::Segment;
 fn main() {

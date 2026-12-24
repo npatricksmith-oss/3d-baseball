@@ -176,7 +176,11 @@ const TYPICAL_OUTFIELD_PICKUP_S: f64 = 1.0;
 
 /// How long a runner expects the throw to take to leave the man who fields a loose ball `at`.
 fn typical_pickup_s(at: Vec3) -> f64 {
-    if m::hypot(at.x, at.y) < INFIELD_R { TYPICAL_TRANSFER } else { TYPICAL_OUTFIELD_PICKUP_S }
+    if m::hypot(at.x, at.y) < INFIELD_R {
+        TYPICAL_TRANSFER
+    } else {
+        TYPICAL_OUTFIELD_PICKUP_S
+    }
 }
 /// A runner's read of a batted ball, m at 30 m [E].
 const RUNNER_READ_SIGMA0: f64 = 2.0;
@@ -10631,7 +10635,11 @@ impl<'a> Sim<'a> {
         });
         self.with_expected_play(k, b, my_at, at, &|base| {
             let target = base_pos(base);
-            tf + typical_pickup_s(at) + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
+            tf + typical_pickup_s(at)
+                + typical_throw_time(
+                    m::hypot(target.x - at.x, target.y - at.y),
+                    self.cut_seen(None, at, base),
+                )
         })
     }
 
@@ -12510,8 +12518,15 @@ impl<'a> Sim<'a> {
         let playable = |o: &holder::HolderOption| o.p_out > gate(o) && !(other_play && careful(o));
         // With two out, the routine out at first or the force at second (`two_out_base`).
         let pair = self.two_out_base(by, &options, playable);
-        let set_aside = |o: &holder::HolderOption| pair.is_some_and(|b| o.force && o.base != b && (o.base == 1 || o.base == 2));
-        let best = holder::pick(options.iter().enumerate().filter(|(_, o)| playable(o) && !set_aside(o)));
+        let set_aside = |o: &holder::HolderOption| {
+            pair.is_some_and(|b| o.force && o.base != b && (o.base == 1 || o.base == 2))
+        };
+        let best = holder::pick(
+            options
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| playable(o) && !set_aside(o)),
+        );
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
@@ -26703,7 +26718,12 @@ mod tests {
         const SS: usize = 5;
         let fx = fixture(&[(5, 1)]);
         let tau_s = bb_agents::running::LEAGUE_TAU_S;
-        let runners = [(fx.st.batter, 0), (5, 1)].map(|(id, base)| RunnerIn { id, base, speed: 8.2, tau_s });
+        let runners = [(fx.st.batter, 0), (5, 1)].map(|(id, base)| RunnerIn {
+            id,
+            base,
+            speed: 8.2,
+            tau_s,
+        });
         let inp = input(&fx, runners.to_vec());
         let mut st = fx.st.clone();
         st.outs = 2;
@@ -26721,9 +26741,18 @@ mod tests {
         (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 2.6, 8.2, 1);
         (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (2.0 * BASE_L - 8.2 * lead, 8.2, 2);
         let opts = sim.holder_options(SS);
-        let [first, second] = [1, 2].map(|b| *opts.iter().find(|o| !o.carry && o.base == b).expect("a throw"));
+        let [first, second] = [1, 2].map(|b| {
+            *opts
+                .iter()
+                .find(|o| !o.carry && o.base == b)
+                .expect("a throw")
+        });
         let margin = |o: &holder::HolderOption| o.runner_at - o.ball_at;
-        let read = [margin(&first), margin(&second), first.ball_at - second.ball_at];
+        let read = [
+            margin(&first),
+            margin(&second),
+            first.ball_at - second.ball_at,
+        ];
         for tick in 0..120 {
             if forget {
                 sim.f[SS].two_out = holder::TwoOut::Open;
@@ -26748,10 +26777,16 @@ mod tests {
     #[test]
     fn with_two_out_the_force_at_second_is_taken_only_when_clearly_easier() {
         let (base, [first, second, sooner]) = two_out_throw(1.2, false, 0.0);
-        assert!(first > second && second > SAFE_MARGIN_S && sooner >= 0.5, "fixture: {first:.2} {second:.2} {sooner:.2}");
+        assert!(
+            first > second && second > SAFE_MARGIN_S && sooner >= 0.5,
+            "fixture: {first:.2} {second:.2} {sooner:.2}"
+        );
         assert_eq!(base, 2, "the clearly easier force");
         let (base, [first, second, _]) = two_out_throw(0.6, false, 0.0);
-        assert!(first > 1.0 && second > 0.0 && second < SAFE_MARGIN_S, "fixture: {first:.2} {second:.2}");
+        assert!(
+            first > 1.0 && second > 0.0 && second < SAFE_MARGIN_S,
+            "fixture: {first:.2} {second:.2}"
+        );
         assert_eq!(base, 1, "the routine out");
     }
 
@@ -26760,10 +26795,21 @@ mod tests {
     #[test]
     fn the_two_out_choice_holds_while_he_gets_set() {
         let (base, [_, second, _]) = two_out_throw(0.8, false, 0.0);
-        assert!((SAFE_MARGIN_S..0.5).contains(&second), "fixture: {second:.2}");
+        assert!(
+            (SAFE_MARGIN_S..0.5).contains(&second),
+            "fixture: {second:.2}"
+        );
         assert_eq!(base, 2, "he keeps the force");
-        assert_eq!(two_out_throw(0.8, true, 0.0).0, 1, "fixture: weighed afresh, he would change his mind");
-        assert_eq!(two_out_throw(0.8, false, 6.0).0, 1, "a force that is gone is given up");
+        assert_eq!(
+            two_out_throw(0.8, true, 0.0).0,
+            1,
+            "fixture: weighed afresh, he would change his mind"
+        );
+        assert_eq!(
+            two_out_throw(0.8, false, 6.0).0,
+            1,
+            "a force that is gone is given up"
+        );
     }
 
     /// Gemini A4 review P2-3: the cutoff lines up for the base the lead runner threatens now.
