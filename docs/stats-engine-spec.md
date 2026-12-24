@@ -1,6 +1,6 @@
 # Statistics Engine Specification
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-24
 **Status:** Core built 2026-12-15 on branch `claude/stats-engine` (not merged). Fixes from two reviews (Antigravity Neon, Codex Astra) made the same day: section 10.1. Build state: section 11.
 **Parent:** [PLAN.md](../PLAN.md) §4.3, §9, §11 (D9) · **Siblings:** [league-spec.md](league-spec.md), [rules-spec.md](rules-spec.md) §10 and §11, [data-formats.md](data-formats.md) §4
 
@@ -42,9 +42,12 @@ The engine adds: full lines for every batter, pitcher and fielder; splits; three
 | Stat lines (the counters), storage of a line | `bb_stats::line` |
 | One game's lines and its share of the run environment, from a log | `bb_stats::game` |
 | Rates, advanced statistics, league constants, wins above replacement | `bb_stats::rates` |
+| What each pitch did: speed, spin, movement | `bb_stats::tracking` |
+| Hitting, on-base and scoreless streaks | `bb_stats::streak` |
+| Game logs, streaks and pitches of a season, read from its logs when asked for | `bb_league::gamelog` |
 | A league's books by season, level, club and split; the queries; the evidence for valuations | `bb_league::statbook` |
 | The cache tables in the save | `bb_league::statstore` |
-| The viewers | `bb_cli::stats_lab` (`sim-cli stats`) |
+| The viewers | `bb_cli::stats_lab` (`sim-cli stats`); the League Hub (`threejs/league-stats.js`, answered by `three_league browse`) |
 
 ---
 
@@ -185,6 +188,24 @@ A club's **defensive efficiency** is the share of balls in play, home runs aside
 
 In a season the hitters' wins sum to their replacement level and so do the pitchers' (tested).
 
+### 3.5 Pitch movement
+
+**Movement** is what the spin did to the ball: where the pitch passed the front of the plate, less where the same release with no spin would have passed [S: [MLB, "Induced Vertical Break"](https://www.mlb.com/glossary/statcast/induced-vertical-break)]. `rise` is up. `run` is toward the pitcher's throwing-arm side.
+
+The log holds the release and not the movement, so both flights are flown again from the release, through the air of the park in the log. The gust of one pitch is not in the log. On one league game (252 pitches, 2026-12-24) the pitch flown again crossed the plate 2 mm from the logged crossing on average, and 8 mm at most. A pitch type is the one the pitcher threw, not a guess from its flight.
+
+### 3.6 Streaks
+
+A streak belongs to one season at one level.
+
+| Streak | Goes on | Ends | Left as it was |
+| :--- | :--- | :--- | :--- |
+| Hitting [S: OBR 9.23(b)] | a hit | an at-bat or a sacrifice fly with no hit | every plate appearance was a walk, a hit batter or a sacrifice bunt |
+| On base | a hit, a walk or a hit batter | none of them | no plate appearance |
+| Scoreless [C] | an appearance with no run charged to the pitcher | a run, earned or not | |
+
+The scoreless streak counts appearances, not innings.
+
 ---
 
 ## 4. League constants, from the league itself
@@ -308,6 +329,14 @@ Text and CLI first (league-spec L18). Each viewer prints what one query returns.
 - `sim-cli stats leaders --stat list` prints every statistic's key (56 today).
 - A rate leader needs a qualifying season [S: OBR 9.22]: 3.1 plate appearances or one inning pitched for each game of his club.
 - A retired player keeps his page. His age comes from his alumnus birth year (`class_season - draft_age`), loaded from the existing `player` table without changing any sealed format; if an alumnus record lacks a birth year, the age column shows `-`.
+
+### 7.1 The League Hub's Stats screen
+
+The launcher keeps one `three_league browse` process open on the save, so only the first question waits for the league to load. It closes the process before every write and starts a new one when the save has changed. The answers are JSON lines: `stats` (every table of a season and level), `logs` (streaks and pitches, from every game's log) and `player` (seasons, career, and one season's splits, games, streaks and pitches).
+
+- **Tables:** batting, advanced batting, pitching, advanced pitching, fielding, clubs, pitch movement, streaks, measurements, the league beside recent MLB, and the leaders. Each sorts by any column, filters by season, level, club and position, and exports to CSV as sorted.
+- **Measurements** are the ones league-spec §8 shows exactly: sprint speed, arm strength, bat speed, fastball speed, extension, height and weight. They are the player's own, not an average of his plays. No hidden skill leaves the simulator (tested).
+- **Fielding** leaves out putouts, assists and errors until the log has them all (section 11 item 1), and says so.
 
 ---
 
@@ -454,6 +483,9 @@ The information used here was obtained free of charge from and is copyrighted by
 | A wrong cache is caught on open | same test | all rows of a finished season deleted; a third deleted; two rows swapped; one counter edited; an unreadable row and a missing checksum; the season in progress changed; rows for a season and a level that do not exist. Each time `verify` reports it, and after the next open the league's statistics and its winter Value model equal the league played in memory, the cache is whole and `verify` is clean |
 | Results never make a club's reading worse | `bb_league::statbook` test | section 8.2: every club and the public view, every player; exact results shrink every error, also when club and public err on opposite sides; noisy results lower the mean squared error; the first build's rule raised it |
 | Careers and traded players | `bb_league::statbook` test | three clubs in a season (`3TM`, a row each and one for the season, each stored row reads back); career OPS+, wRC+, FIP and ERA+ over two seasons in two different leagues by hand, and not the last season's constants; a retired player shows age when `birth_year` is set and none when missing |
+| Pitch movement | `bb_stats::tracking` tests | the long step finds the game's crossing; backspin lifts; a mirrored pitch moves the other way |
+| Games add up to the season | `bb_league::gamelog` tests | every batter's and pitcher's games equal his season line, also his pitches, swings and misses; the same answer on any number of threads |
+| The Hub's answers | `three_league` example tests, `threejs/league-stats.test.js` | the tables agree with each other; a player's games and splits add up to his season; only public measurements; a retired player's age; leaders, ties and playing time |
 | Valuation | `bb_league::statbook` test | the weight and each view's own difference and adjustment by hand; own club 0.36 of another's variance; a starter's public variance by hand; no results, no change; the market's order moves and the sum of asks does not; the cap; fog off, nothing |
 | Viewers | `bb_cli::stats_lab` test | each viewer's text has the league's numbers; innings in thirds; a one-season traded player has `2TM` and no career row; a box score finished and in progress |
 
@@ -498,9 +530,9 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.
 6. **More baserunning:** extra bases taken on hits and outs made on the bases, from `RunnerAdvanced` and the scorer's touches.
 7. **Catcher defense:** stolen-base runs from the counters that exist; framing does not apply (the umpire is exact, D11).
-8. **Physical leaderboards** (league-spec B1 left): exit speed and fastball speed are in; sprint speed, arm strength and pitch movement need more of the log read.
-9. **A player's game log** (his line in each game) and streaks: stored per game, or read from logs on demand.
-10. **CSV export** (league-spec §9.10).
+8. **Physical leaderboards** (league-spec B1 left): exit speed and fastball speed are in; pitch movement is in *(2026-12-24, section 3.5)*. Sprint speed and arm strength are shown as the player's own measurements (section 7.1); the speeds he reached in games need more of the log read.
+9. **A player's game log** and streaks *(built 2026-12-24)*: read from the logs on demand, never stored.
+10. **CSV export** (league-spec §9.10) *(built 2026-12-24)*: every table of the League Hub.
 11. **The O1 refit** of the Value weights from these run values (8.4).
 12. **A retired player's age** on his page *(built)*: `Alumnus` now keeps an optional `birth_year` (`class_season - draft_age`), populated on retirement and on save load from the existing sealed `player` table columns (no schema or seal change). Older records without a birth year stay `None` and show `-`.
 13. **Two more tests** *(built)*: `statstore::tests::a_mid_season_traded_player_through_save_and_verify` trades active hitters who have already batted in a saved league, verifies both clubs' rows and `2TM` through reload, cache rebuild, offseason and `verify`; `statbook::tests::multi_offseason_stats_repeatability_and_sensitivity` checks a fixed-seed three-offseason record (rosters, payrolls, dead money, free agents, digests) for repeatability, seed dependence, alumni birth years, and sensitivity to statistics.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MAX_HIGHLIGHTS, highlightRecording, homeChance, pickHighlights } from './highlights.js'
+import { MAX_HIGHLIGHTS, highlightRecording, homeChance, pickHighlights, wholeGame as isWhole } from './highlights.js'
 import { wholeGame } from './replay-fixtures.js'
 import { pitchCounts } from './scoreboard.js'
 import { computeBoxScore } from './box-score.js'
@@ -101,4 +101,18 @@ test('the reasons given match what happened', () => {
     }
   }
   assert.ok(named >= 6)
+})
+
+test('a game with a throw to a base is still whole, and one with a pitch left out is not', () => {
+  const { plays } = wholeGame(1)
+  assert.ok(isWhole(plays))
+  // A throw to a base has no number of its own.
+  const at = Math.floor(plays.length / 2)
+  const { before } = plays[at].pitch
+  const pickoff = { ...plays[at], index: null, pitch: { before, after: before, call: 'Pickoff' } }
+  const withThrow = plays.toSpliced(at, 0, pickoff)
+  assert.ok(isWhole(withThrow))
+  assert.ok(pickHighlights(withThrow).length)
+  assert.ok(!isWhole(plays.toSpliced(at, 1)))
+  assert.ok(!isWhole(withThrow.toSpliced(at + 1, 1)))
 })

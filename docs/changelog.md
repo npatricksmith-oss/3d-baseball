@@ -10,9 +10,11 @@ Put one plain-English sentence under the **Change-log line** heading in the PR d
 Runners now slide through close plays at second base.
 ```
 
-The **Changelog line** check runs when a PR to main opens, reopens, changes description, receives commits or becomes ready for review. It uses the first paragraph under that heading, joins wrapped lines and ignores template comments. Reviewers check the wording. Leave the date and PR number to GitHub.
+Draft PRs can leave the sentence blank. **Changelog tests (draft)** runs only the offline tests. Marking the PR ready for review starts the required **Changelog line** check, even if the commit hasn't changed. A draft result can't satisfy that check.
 
-Only a PR changing `CHANGELOG.md` alone may omit the sentence. A PR touching both the log and other files fails the check. If an older PR has no check, edit its description after the workflow is on main to start it.
+For PRs to main that are ready for review, **Changelog line** also runs when the PR opens, reopens, changes description or receives commits. It uses the first paragraph under that heading, joins wrapped lines and ignores template comments. Reviewers check the wording. Leave the date and PR number to GitHub.
+
+Once ready, only a PR changing `CHANGELOG.md` alone may omit the sentence. A PR touching both the log and other files fails the check. If an older PR has no check, edit its description after the workflow is on main to start it.
 
 ## After merging
 

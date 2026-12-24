@@ -41,11 +41,257 @@ def check_day(before, after):
     return result
 
 
+def read_history(page, capture, click, screenshot, league):
+    """The new league shows its hundred years. Read a front page and an interview, and save the history."""
+    content = page.locator("#hub-content")
+    assert league["past"] and len(league["years"]) == 100
+    expect(content.locator(".past-log li").first).to_be_visible()
+    screenshot("history-making")
+
+    def follow(link):
+        with capture("past") as opened:
+            link.click()
+        return opened.value.json()
+
+    follow(content.get_by_role("button", name="Skip", exact=True))
+    screenshot("history")
+    follow(content.get_by_role("button", name="Newspapers", exact=True))
+    paper = follow(content.locator(".past-list a[href^='#papere']").first)
+    expect(content.locator(".paper h2")).to_have_text(paper["blocks"][0]["paper"]["head"])
+    screenshot("history-newspaper")
+    follow(content.get_by_role("button", name="Interviews", exact=True))
+    talk = follow(content.locator(".past-list a[href^='#talk']").first)
+    expect(content.locator(".past-question")).to_have_count(len(next(b for b in talk["blocks"] if b["t"] == "interview")["talk"]["lines"]))
+    follow(content.get_by_role("button", name="The story", exact=True))
+    page.get_by_label("Name of the history").fill("Old times")
+    with capture("keep") as kept:
+        click("Save this history")
+    assert kept.value.json()["histories"] == ["Old times"]
+    click("Hub")
+    print("Read the history of the league and saved it.")
+
+
+def statistics(page, capture, click, screenshot, after):
+    """Look at every table of the Stats screen, sort and export one, and open a player's card."""
+    content = page.locator("#hub-content")
+
+    def choose(name):
+        content.get_by_role("button", name=name, exact=True).click()
+
+    click("Stats")
+    expect(content.locator(".leader-boards table").first).to_be_visible()
+    screenshot("stats-leaders")
+    choose("Pitch movement")  # Reads the log of every game.
+    for table in ("Pitch movement", "Streaks", "Advanced pitching", "Pitching", "Advanced batting",
+                  "Fielding", "Measurements", "League", "Clubs"):
+        choose(table)
+        expect(content.get_by_role("button", name=table, exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(content.locator("table").first).to_be_visible()
+    expect(content.locator("tbody tr")).to_have_count(len(after["clubs"]))
+    choose("Batting")
+    content.get_by_label("Players").select_option(label="Everyone")
+    headings = content.locator("thead th")
+    hits = headings.all_inner_texts().index("H")
+    headings.nth(hits).get_by_role("button").click()
+    counts = [int(text) for text in content.locator(f"tbody td:nth-child({hits + 1})").all_inner_texts()]
+    assert counts and counts == sorted(counts, reverse=True)
+    screenshot("stats-batting")
+    with page.expect_download() as download:
+        click("Export CSV")
+    lines = Path(download.value.path()).read_text(encoding="utf-8-sig").splitlines()
+    assert len(lines) == len(counts) + 1
+    leader = content.locator("tbody tr").first.get_by_role("button")
+    name = leader.inner_text()
+    with capture("player") as answer:
+        leader.click()
+    player = answer.value.json()
+    assert player["name"] == name
+    line, = player["detail"]["log"]  # One day has been played.
+    assert line["batting"]["h"] == counts[0] and line["day"] == after["day"]
+    card = page.locator("[data-player-card]")
+    expect(card).to_contain_text("Batting, game by game")
+    screenshot("player-card")
+    card.get_by_role("button", name="Close", exact=True).click()
+    expect(card).to_have_count(0)
+    print("Read every statistics table, exported one and opened a player card.")
+
+
+def scouting(page, capture, click, screenshot, before):
+    """Read the scouts' lists and a report, order the draft board and change how well the scouts see."""
+    content, status = page.locator("#hub-content"), page.locator("#hub-status")
+    with capture("scouting") as answer:
+        page.locator("#hub-tabs").get_by_text("Scouting", exact=True).click()
+    reports = answer.value.json()
+    expect(content.locator("tbody tr")).to_have_count(sum(not p["pitcher"] for p in reports["players"]))
+    grades = [int(text.split()[0]) for text in content.locator("tbody td:nth-child(6)").all_inner_texts()]
+    assert grades == sorted(grades, reverse=True) and grades[0] > grades[-1]
+    screenshot("scouting-hitters")
+    with capture("player") as answer:
+        content.locator("tbody tr").first.get_by_role("button").click()
+    ranges = [skill[0] for skill in answer.value.json()["scouting"]["skills"].values()]
+    assert {len(r) for r in ranges} == {1, 3}  # Measured skills are exact, and the others are ranges.
+    card = page.locator("[data-player-card]")
+    expect(card).to_contain_text("Scouting report")
+    screenshot("scouting-report")
+    card.get_by_role("button", name="Close", exact=True).click()
+
+    click("Pitchers")
+    content.locator("[data-control=level]").select_option(label="Farm")
+    content.locator("[data-control=age]").select_option(label="21 or younger")
+    young = sum(p["pitcher"] and p["level"] == "Farm" and p["age"] <= 21 for p in reports["players"])
+    expect(content.locator("tbody tr")).to_have_count(young)
+    screenshot("scouting-pitchers")
+
+    click("Draft prospects")
+    content.locator("[data-control=age]").select_option(label="Any age")
+    ids = [p["id"] for p in reports["prospects"]]
+    expect(content.locator("tbody tr")).to_have_count(len(ids))
+    for place in (0, 4, 9):
+        content.locator(f"[data-control=mark{ids[place]}]").click()
+    content.locator(f"[data-control=board{ids[9]}up]").click()
+    content.locator(f"[data-control=board{ids[0]}off]").click()
+    with capture("office") as ordered:
+        click("Save draft board")
+    assert ordered.value.json()["office"]["board"] == [ids[9], ids[4]]
+    expect(status).to_have_text("Saved your draft board.")
+    screenshot("draft-board")
+    content.locator("tbody tr").first.get_by_role("button").first.click()
+    expect(card).to_contain_text("Draft prospect")
+    screenshot("prospect")
+
+    click("Assistant and difficulty")
+    content.get_by_label("Trades").select_option(label="No trades for my club")
+    content.get_by_label("Scouting difficulty").select_option("Hard")
+    screenshot("assistant")
+    with capture("office") as ordered:
+        click("Save")
+    view = ordered.value.json()
+    office = view["office"]
+    assert (office["board"], office["autoTrades"], office["scouting"]) == ([ids[9], ids[4]], False, "Hard")
+    # The scouts of a harder league are less sure: the prospect's card closes, and their reports are read again.
+    page.locator("#hub-tabs").get_by_text("Roster", exact=True).click()
+    expect(content).to_contain_text("Active hitters")
+    expect(card).to_have_count(0)
+    page.locator("#hub-tabs").get_by_text("Scouting", exact=True).click()
+    with capture("scouting") as answer:
+        click("Hitters")
+    width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
+    assert width(answer.value.json()) > 1.3 * width(reports)
+    kept = {"revision", "office", "roster"}
+    assert {k: v for k, v in view.items() if k not in kept} == {k: v for k, v in before.items() if k not in kept}
+    print("Read the scouts' reports, ordered the draft board and changed the scouting difficulty.")
+    return view
+
+
+def front_office(page, capture, click, screenshot, before):
+    """Read the contracts, ask for a trade until the other club says yes, make it, then sign a free agent."""
+    content, status = page.locator("#hub-content"), page.locator("#hub-status")
+    mine = before["myClub"]
+    with capture("market") as answer:
+        page.locator("#hub-tabs").get_by_text("Front office", exact=True).click()
+    market = answer.value.json()
+    club = next(c for c in market["clubs"] if c["id"] == mine)
+    room = f"${(market['cap'] - club['payroll'][0]) / 100:.1f}M"
+    expect(content.locator(".scout-sum")).to_contain_text(room)
+    expect(content.locator(".stat-table tbody tr")).to_have_count(sum(p["club"] == mine for p in market["players"]))
+    screenshot("front-contracts")
+    click("General managers")
+    expect(content.locator(".stat-table tbody tr")).to_have_count(len(market["clubs"]))
+    screenshot("front-managers")
+
+    click("Trades")
+    own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])
+    for player in own:  # A cheap player always has some value to somebody.
+        with capture("shop") as answer:
+            content.locator("[data-control=shop]").select_option(str(player["id"]))
+        if offers := answer.value.json()["offers"]:
+            break
+    offer = offers[0]
+    with capture("deal") as answer:
+        content.locator(".front-box").first.locator(".hub-actions button").first.click()
+    deal = answer.value.json()
+    assert deal["answer"] == "yes"
+    expect(content.locator(".front-answer")).to_contain_text("We have a deal")
+    screenshot("front-trade")
+    content.get_by_role("button", name="Take " + player["name"] + " out of the trade", exact=True).click()
+    best = max((p for p in market["players"] if p["club"] == offer["club"] and p["id"] not in offer["get"]),
+               key=lambda p: p["overall"][0])
+    content.locator("[data-control=get]").select_option(str(best["id"]))
+    with capture("deal") as answer:
+        click("Ask their general manager")
+    assert answer.value.json()["answer"] != "yes"  # Nobody gives his best player away.
+    screenshot("front-refusal")
+    content.get_by_role("button", name="Take " + best["name"] + " out of the trade", exact=True).click()
+    content.locator("[data-control=give]").select_option(str(player["id"]))
+    with capture("deal"):
+        click("Ask their general manager")
+    with capture("trade") as answer:
+        click("Make the trade")
+    after = answer.value.json()
+    roster = {p["id"] for level in after["roster"].values() for p in level}
+    assert set(offer["get"]) <= roster and player["id"] not in roster
+    expect(status).to_contain_text("Trade made")
+
+    click("Free agents")
+    free = content.locator(".stat-table tbody tr")
+    expect(free.first).to_be_visible()
+    name = free.first.get_by_role("button").first.inner_text()
+    kind = "P" if free.first.locator("td").nth(1).inner_text() in ("SP", "RP") else "H"
+    free.first.get_by_role("button", name="Sign " + name, exact=True).click()
+    out = next(p for p in own if p["id"] in roster and p["pitcher"] == (kind == "P"))
+    with capture("signing") as answer:
+        content.locator("[data-control=cut]").select_option(str(out["id"]))
+    assert answer.value.json()["salary"] > 0
+    screenshot("front-signing")
+    with capture("contract") as answer:
+        click("Sign him")
+    after = answer.value.json()
+    roster = {p["name"]: p["id"] for level in after["roster"].values() for p in level}
+    assert name in roster and out["id"] not in roster.values()
+    expect(status).to_contain_text("Signed " + name)
+    expect(content.get_by_role("button", name="Sign him")).to_have_count(0)
+    print("Read the contracts, made a trade and signed a free agent.")
+    return after
+
+
+def skip_through(page, screenshot):
+    """Skip through a practice game while the computer manages, and watch only the big moments of a part."""
+    menu, skip, plays = page.locator("#manager-panel"), page.locator("#skip"), page.locator("#plays option")
+
+    def skip_to(name):
+        count = plays.count()
+        skip.select_option(label=name)
+        expect(page.locator("#manager-open")).to_have_text("Stop here")
+        return count
+
+    before = skip_to("Inning 2")
+    expect(menu).to_be_visible(timeout=60000)
+    expect(menu).to_contain_text("Inning 2: your club is")
+    expect(menu).to_contain_text("Computer manages")  # The club is his again.
+    assert plays.count() > before
+    expect(skip.locator("option").nth(1)).to_have_text("Bottom 2")
+    before = skip_to("Inning 9")
+    page.locator("#manager-open").click()  # Stop here.
+    expect(menu).to_be_visible(timeout=60000)
+    assert plays.count() >= before
+    page.locator("#show").select_option("big")
+    page.locator("#speed").select_option("10")
+    menu.get_by_role("button", name="Play ball", exact=True).click()
+    page.wait_for_function("n => document.querySelector('#plays').selectedIndex > n + 1", arg=plays.count(), timeout=120000)
+    skip_to("End of the game")
+    screenshot("skipping")
+    expect(page.locator("#stats-dialog")).to_be_visible(timeout=180000)
+    expect(page.locator("#stats-body")).to_contain_text("FINAL")
+    screenshot("skipped")
+    print("Skipped through a practice game to its box score.")
+
+
 def play_ahead(page, capture, click, screenshot, after, result, saves):
     """Start a run of days, stop it after the first, open an older box score and copy the league."""
     status, content = page.locator("#hub-status"), page.locator("#hub-content")
-    with capture("open"):
-        click("Back to Hub")
+    with capture("open") as home:
+        page.locator("#stats-hub").click()
+    assert home.value.json() == after
     with capture("day") as day:
         click("Play a week")
         expect(status).to_contain_text(f"Playing day {after['nextDay']} (through day {after['day'] + 7})")
@@ -121,6 +367,78 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     expect(page.locator("#clock")).to_have_text(place[1])
     expect(page.locator("#league")).to_have_text("Back to Hub")
     print("Watched the highlights and opened them again from the launcher.")
+
+
+def flag_a_play(page, comment, screenshot=lambda name: None):
+    """Flag the play on screen with the F key. main() keeps the report away from GitHub."""
+    page.locator("#flag").focus()
+    page.keyboard.press("f")
+    page.locator("#flag-note").fill(comment)
+    screenshot("flag-play")
+    page.locator("#flag-note").press("Control+Enter")
+    expect(page.locator("#flag-toast")).to_contain_text("This is only a check.")
+
+
+def flag_league_plays(page, screenshot, plays, clubs):
+    """Every play that ends a half-inning is flagged while the players change sides. The last one is watched
+    over the game, and in a page that has no league."""
+    clock, note = page.locator("#clock"), page.locator("#saved-words")
+    kept = page.input_value("#plays"), clock.inner_text()
+    ends = [i for i in range(len(plays) - 1) if plays[i]["pitch"]["before"]["top"] != plays[i + 1]["pitch"]["before"]["top"]]
+    assert ends, "The game has no change of sides."
+    moments = {}
+    for index in ends:
+        page.select_option("#plays", index=index)
+        page.locator("#cues button").last.click()
+        expect(page.locator("#phase")).to_contain_text("Changing sides")
+        # The clock on screen follows on the next frame.
+        before = clock.inner_text()
+        clock.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Shift+ArrowRight")
+        expect(clock).not_to_have_text(before)
+        moments[index] = clock.inner_text()
+        flag_a_play(page, f"The walk back after play {index}.", screenshot)
+        # A frame later the notice of this play must not be taken for the one of the next.
+        page.locator("#flag-toast").evaluate("(toast) => (toast.hidden = true, toast.replaceChildren())")
+    saved = {play["play"]: play for play in app.list_saved_plays()}
+    assert sorted(saved) == ends
+    for index, play in saved.items():
+        opened = app.open_flagged_play(play["name"])
+        assert play["walk_back"] and play["issue_body"] and f"{play['time']:.3f} s" == moments[index]
+        assert opened["recording"]["plays"] == plays[index:index + 2] and opened["recording"]["codes"] == list(clubs)
+
+    title = "Saved play · " + " @ ".join(clubs)
+    words = f"The walk back after play {ends[-1]}."
+    page.locator("#saved-plays").click()
+    rows = page.locator("#saved-plays-dialog ol button")
+    expect(rows.filter(has_text="The walk back after play")).to_have_count(len(ends))
+    rows.filter(has_text=words).click()
+    expect(page.locator("#seed")).to_have_text(title)
+    expect(note).to_have_text(words)
+    page.locator("#saved-moment").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    screenshot("saved-play")
+    page.locator("#reel-end").click()
+    expect(clock).to_have_text(moments[ends[-1]])
+    assert page.input_value("#plays") == str(ends[-1])
+    # The launcher opens it in a page of its own.
+    alone = app.Session(open_browser=False)
+    try:
+        other = page.context.browser.new_page(viewport=page.viewport_size)
+        other.goto(alone.open_saved_play(saved[ends[-1]]))
+        expect(other.locator("#toggle")).to_be_enabled()
+        expect(other.locator("#clock")).to_have_text(moments[ends[-1]])
+        expect(other.locator("#phase")).to_contain_text("Changing sides")
+        expect(other.locator("#seed")).to_have_text(title)
+        expect(other.locator("#saved-words")).to_have_text(words)
+        expect(other.locator("#league")).to_be_hidden()
+        other.close()
+    finally:
+        alone.stop()
+    page.select_option("#plays", kept[0])
+    page.locator("#time").press("End")
+    expect(clock).to_have_text(kept[1])
+    print(f"Flagged the {len(ends)} plays before a change of sides, and opened one without the league.")
 
 
 def staff_and_roster(page, capture, click, screenshot, before):
@@ -238,6 +556,7 @@ def walkthrough(page, session, saves):
         click("Create league")
     league = created.value.json()
     club = min(g["away"] for g in league["nextGames"])
+    read_history(page, capture, click, screenshot, league)
     click("Choose My club")
     page.locator("#hub select").select_option(str(club))
     with capture("club") as selected:
@@ -265,6 +584,8 @@ def walkthrough(page, session, saves):
     screenshot("lineups")
     print("Edited and saved both batting orders.")
     before = staff_and_roster(page, capture, click, screenshot, before)
+    before = scouting(page, capture, click, screenshot, before)
+    before = front_office(page, capture, click, screenshot, before)
     click("My club")
     screenshot("matchup")
     print("Watching the scheduled game for club", club)
@@ -318,6 +639,7 @@ def walkthrough(page, session, saves):
     click("Back to game")
     expect(stats).to_be_hidden()
     watch_highlights(page, click, screenshot, after, result, len(plays))
+    flag_league_plays(page, screenshot, plays, (away, home))
     # A retry from a tab that missed the response must not advance another day.
     attempt = played.value.request.post_data_json
     retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
@@ -327,10 +649,11 @@ def walkthrough(page, session, saves):
     assert opened.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
     screenshot("hub")
-    for screen in ("Standings", "Schedule", "Lineups", "Pitching", "Roster", "Stats", "Box score"):
+    for screen in ("Standings", "Schedule", "Lineups", "Pitching", "Roster", "Scouting", "Stats", "Box score"):
         page.locator("#hub-tabs").get_by_text(screen, exact=True).click()
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")
+    statistics(page, capture, click, screenshot, after)
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():
@@ -378,6 +701,12 @@ def walkthrough(page, session, saves):
     screenshot("stats-season")
     page.keyboard.press("Escape")
     expect(stats).to_be_hidden()
+    saves_before = len(app.list_saved_plays())
+    flag_a_play(page, "From a practice game.")
+    practice = app.list_saved_plays()
+    assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
+    assert "practice" in practice[0]["league"]["teams"]
+    skip_through(page, screenshot)
     play_ahead(page, capture, click, screenshot, after, result, saves)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice and playing ahead.")
@@ -389,6 +718,8 @@ def main():
         app.SAVED = Path(tmp) / "saved-games"
         saves = app.STATE / "threejs-leagues"
         saves.mkdir()
+        # The check must not send a report to GitHub.
+        app.threejs_flags.file_issue = lambda *_, **__: (None, "This is only a check.")
         session = app.Session(open_browser=False)
         try:
             session.new_game("42")

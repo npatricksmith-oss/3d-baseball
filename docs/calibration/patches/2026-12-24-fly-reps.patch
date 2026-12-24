@@ -1,0 +1,105 @@
+diff --git a/sim/crates/bb_game/examples/fly_reps.py b/sim/crates/bb_game/examples/fly_reps.py
+new file mode 100644
+index 0000000..dd0d27f
+--- /dev/null
++++ b/sim/crates/bb_game/examples/fly_reps.py
+@@ -0,0 +1,20 @@
++import sys,collections,math
++# pooled with play-clustered SE
++for fn in sys.argv[1:]:
++    P=collections.defaultdict(lambda:collections.defaultdict(lambda:[0,0]))
++    for l in open(fn):
++        w=l.split()
++        if len(w)!=12: continue
++        _,sd,pl,la,rep,s,app,c,off,dep,f,e=w
++        if c!='1': 
++            for k in ('drop out','drop out'+s): x=P[k][sd,pl]; x[0]+=e=='0'; x[1]+=1
++            x=P['drop +2 from'+s][sd,pl]; x[0]+=int(e)>=min(int(s)+2,4); x[1]+=1
++            continue
++        k='LD' if float(la)<25 else 'FLY'
++        for kk in (k,k+s,'ALL'): x=P[kk][sd,pl]; x[0]+=int(app); x[1]+=1
++        if s!='1': x=P['adv'+s][sd,pl]; x[0]+=int(e)>int(s); x[1]+=1
++    print(fn)
++    for k in sorted(P):
++        v=P[k].values(); a=sum(x[0] for x in v); n=sum(x[1] for x in v); r=a/n
++        se=math.sqrt(sum((x[0]-r*x[1])**2 for x in v))/n
++        print(f'  {k:14s} {a:5d}/{n:6d} {100*r:.2f}% ± {100*se:.2f}')
+diff --git a/sim/crates/bb_game/examples/fly_reps.rs b/sim/crates/bb_game/examples/fly_reps.rs
+new file mode 100644
+index 0000000..93b5c4f
+--- /dev/null
++++ b/sim/crates/bb_game/examples/fly_reps.rs
+@@ -0,0 +1,52 @@
++//! Trial: rerun each ball in the air to the outfield with 0-1 out and a runner on, K perception salts.
++//! Out: R seed play launch rep start_base appeal caught_by_of off_at_catch depth
++use bb_game::live::runner_trace::capture;
++use bb_rules::{Event, Input, OutKind};
++fn main() {
++    let a: Vec<String> = std::env::args().skip(1).collect();
++    let (g0, g1, reps): (u64, u64, u64) = (a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap());
++    let next = std::sync::atomic::AtomicU64::new(g0);
++    std::thread::scope(|sc| {
++        for _ in 0..4 {
++            sc.spawn(|| loop {
++                let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                if seed >= g1 { break; }
++                let fattrs: [bb_game::play::FielderAttrs; 9] = core::array::from_fn(bb_game::play::FielderAttrs::average);
++                let mut g = bb_game::game::Game::new(seed, false).with_fielders(fattrs);
++                let mut out = String::new();
++                loop {
++                    let (bases, outs) = (g.st.bases, g.st.outs);
++                    let on = bases.iter().any(|b| b.is_some());
++                    let keep = (on && outs < 2).then(|| g.clone());
++                    let Some(step) = g.step_pitch() else { break };
++                    let Some((_, launch, _)) = step.record.batted else { continue };
++                    let Some(keep) = keep else { continue };
++                    if launch.to_degrees() < 10.0 || !step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true })) { continue; }
++                    for rep in 1..=reps {
++                        bb_math::rng::SALT.with(|s| s.set(rep as u32));
++                        let mut h = keep.clone();
++                        let (step, ticks) = capture(|| h.step_pitch());
++                        bb_math::rng::SALT.with(|s| s.set(0));
++                        let Some(step) = step else { continue };
++                        let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
++                        let sec = step.facts.iter().find_map(|f| if let Input::GloveSecured { fielder, t, x, y, .. } = f { Some(((*fielder & 0x7f) as u8, *t, x.hypot(*y))) } else { None });
++                        let Some((f, ts, depth)) = sec else { continue };
++                        if f < 7 { if rep == 1 { break } else { continue } }
++                        for s in 1..=3u8 {
++                            let Some(id) = bases[s as usize - 1] else { continue };
++                            let app = step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, kind: OutKind::Appeal, .. } if *runner == id));
++                            let off = ticks.iter().rfind(|x| x.runner == id && x.t <= ts + 1e-6).map_or(f64::NAN, |x| x.s - f64::from(s) * 27.432);
++                            let tc = step.facts.iter().find_map(|f| if let Input::BatContact { t } = f { Some(*t) } else { None }).unwrap_or(0.0);
++                            let off0 = ticks.iter().rfind(|x| x.runner == id && x.t <= tc + 1e-6).or(ticks.iter().find(|x| x.runner == id)).map_or(f64::NAN, |x| x.s - f64::from(s) * 27.432);
++                            if off0 > 8.0 { continue }
++                            let scored = step.rules_events.iter().any(|e| matches!(e, Event::RunScored { runner, .. } if *runner == id));
++                            let end = h.st.bases.iter().position(|b| *b == Some(id)).map_or(if scored { 4 } else { 0 }, |p| p + 1);
++                            out += &format!("R {seed} {} {:.1} {rep} {s} {} {} {off:.1} {depth:.0} {f} {end}\n", step.play, launch.to_degrees(), u8::from(app), u8::from(caught));
++                        }
++                    }
++                }
++                print!("{out}");
++            });
++        }
++    });
++}
+diff --git a/sim/crates/bb_math/src/rng.rs b/sim/crates/bb_math/src/rng.rs
+index 3f76a0a..a4dddfc 100644
+--- a/sim/crates/bb_math/src/rng.rs
++++ b/sim/crates/bb_math/src/rng.rs
+@@ -14,6 +14,7 @@
+ //! one place never shifts any other stream, and no RNG state is ever saved.
+ 
+ use crate::m;
++thread_local! { pub static SALT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+ 
+ /// Draw purposes. **Append-only registry:** never renumber or reuse a value (data-formats §2.3).
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+@@ -151,7 +152,7 @@ impl KeyedRng {
+     pub fn new(k: RngKey) -> Self {
+         Self {
+             key: [k.game_seed as u32, (k.game_seed >> 32) as u32],
+-            ctr: [k.play_index, ((k.agent_id as u32) << 16) | k.purpose as u32, k.sub_index],
++            ctr: [k.play_index, ((k.agent_id as u32) << 16) | k.purpose as u32, if matches!(k.purpose as u32, 5 | 6 | 8 | 16) { k.sub_index ^ (SALT.with(|s| s.get()) << 24) } else { k.sub_index }],
+             block: 0,
+             buf: [0; 4],
+             used: 4,

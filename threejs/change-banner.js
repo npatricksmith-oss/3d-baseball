@@ -77,6 +77,18 @@ export function bannerFor(plays, i, codes = ['Away', 'Home'], firstPitch, battin
   return { title: cardTitle(plays[i]), columns, rows, time, ...dueUp(plays, i, 3, batting) }
 }
 
+// A new pitcher in the middle of an inning (#224): who comes in, for whom, and for which club.
+export function pitcherBanner(prev, next, { old, relief }, codes = ['Away', 'Home']) {
+  const named = (name, { actor: { number } }) => `${number == null ? '' : `#${number} `}${name ?? ''}`.trim()
+  return {
+    title: 'New pitcher',
+    side: relief.team,
+    code: codes[relief.team],
+    comesIn: named(next.pitch.pitcher, relief),
+    goesOut: named(prev.pitch.pitcher, old),
+  }
+}
+
 export function changeBanner(root) {
   let shown = null
   const el = (tag, className, ...children) => {
@@ -92,6 +104,13 @@ export function changeBanner(root) {
       shown = banner
       root.hidden = !banner
       if (!banner) return root.replaceChildren()
+      if (banner.comesIn) {
+        const head = el('strong', 'club', banner.code)
+        head.style.setProperty('--club', colors[banner.side].color)
+        head.style.setProperty('--club-text', colors[banner.side].text)
+        return root.replaceChildren(el('div', 'half', banner.title), el('div', 'relief',
+          head, el('span', 'comes-in', banner.comesIn), el('span', 'goes-out', 'For ' + banner.goesOut)))
+      }
       const table = el('table')
       const head = table.createTHead().insertRow()
       head.append(

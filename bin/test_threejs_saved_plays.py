@@ -118,6 +118,58 @@ class Flagged(unittest.TestCase):
         self.assertEqual([p["index"] for p in answer["recording"]["plays"]], [15, 16])
         self.assertEqual((answer["at"], answer["recording"]["matchup"], answer["commit"]), (0, "BOS @ NYC", "feedface"))
 
+    def kept(self, **report):
+        """The report of a flagged play with its own recording, cleaned as the launcher does it."""
+        play = {"index": 15, "summary": "Ground out", "duration": 4.2, "ball": [[0, [0, 18.4, 1.8]]],
+                "actors": [{"id": 1, "track": [[0, [0, 0, 0]], [4.2, [10, 10, 0]]]}]}
+        report = {"note": "What a catch.\nAgain!", "label": "Inning 3 · Pitch 9", "play": 14, "time": 6.5,
+                  "camera": "action", "speed": "1", "seed": "42", "park": {"base": 27.4}, "walkBack": True,
+                  "playData": play, "nextPlay": dict(play, index=16), **report}
+        cleaned = app.threejs_flags.clean(report)
+        return cleaned, app.threejs_flags.clean_play_archive(report, cleaned, {"seed": "42"}, commit="abc1234")
+
+    LEAGUE = {"league": {"day": 21, "teams": "BOS @ NYC"}, "seed": "9001", "day": 21, "matchup": "BOS @ NYC",
+              "names": ["Harbors", "Empires"], "kits": [{}, {}], "batting": {"8": {"avg": [3, 9]}}, "inSeason": True}
+
+    def test_the_recording_says_by_itself_which_play_it_is(self):
+        for more, about, codes in (({}, "Seed 42 · Inning 3 · Pitch 9", None),
+                                   (self.LEAGUE, "BOS @ NYC, day 21 · Inning 3 · Pitch 9", ["BOS", "NYC"]),
+                                   (dict(self.LEAGUE, matchup="BOS @ NYC practice, seed 4"),
+                                    "BOS @ NYC practice, seed 4, day 21 · Inning 3 · Pitch 9", ["BOS", "NYC"])):
+            with self.subTest(about=about):
+                replay = self.kept(**more)[1]["replay"]
+                self.assertEqual((replay["saved"]["about"], replay["saved"]["note"], replay["saved"]["commit"]),
+                                 (about, "What a catch.\nAgain!", "abc1234"))
+                self.assertEqual(replay.get("codes"), codes)
+                for key in ("names", "batting", "inSeason"):
+                    self.assertEqual(replay.get(key), more.get(key), key)
+        for more, words in (({"names": ["One"]}, "club names"), ({"batting": []}, "batting")):
+            with self.subTest(more=more), self.assertRaisesRegex(FlagError, words):
+                self.kept(**more)
+
+    def test_a_play_from_the_save_play_button_still_opens(self):
+        """PR 747 had that button for some hours. Its records have no issue and may be from an exhibition (#210)."""
+        for kind, more in (("exhibition", {"players": [{"id": 1}]}), ("league", self.LEAGUE)):
+            with self.subTest(kind=kind), patch.object(app.threejs_flags, "file_issue") as sent:
+                cleaned, archive = self.kept(**more)
+                record = dict(archive["meta"], mode="whole", inning=None, half=None, saved_game=None,
+                              play_archive=app.save_play_archive(archive, self.viewer, self.saves).name,
+                              viewer_link=app.threejs_flags.hash_link(cleaned), flagged_at="2026-12-24T03:00:00-0500")
+                name = app.threejs_flags.write_record(self.saves / app.PLAY_REPORTS_DIR, record).name
+                answer = app.open_flagged_play(name, self.saves)
+                self.assertEqual([p["index"] for p in answer["recording"]["plays"]], [15, 16])
+                self.assertEqual((answer["at"], answer["moment"], answer["commit"]),
+                                 (0, {"t": 6.5, "camera": "action"}, "abc1234"))
+                self.assertIn(name, [play["name"] for play in app.list_flagged_plays(self.saves)])
+                listed, = [play for play in app.list_saved_plays(self.saves) if play["name"] == name]
+                self.assertEqual((listed["open_source"], listed["note"]), ("archive", cleaned["note"]))
+                reopened = app.Session(open_browser=False)
+                self.addCleanup(reopened.stop)
+                self.assertTrue(reopened.open_saved_play(listed, folder=self.saves).endswith("/#play=1&t=6.500&view=action"))
+                self.assertEqual(list(app.threejs_flags.send_waiting(
+                    self.saves / app.PLAY_REPORTS_DIR, root=self.tmp, env={})), [])
+                sent.assert_not_called()
+
     def test_plays_without_a_good_recording_are_not_shown(self):
         name = self.league()
         archive, = (self.saves / app.PLAY_ARCHIVES_DIR).iterdir()

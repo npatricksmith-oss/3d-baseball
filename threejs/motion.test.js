@@ -1,4 +1,5 @@
 import { exportReplay, reel } from './pool-games.js'
+import { firstWith } from './movement-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
@@ -68,7 +69,8 @@ function deliveryStyle(p) {
 
 test('windup, rocker and stretch vary before the same release clock', () => {
   const lifts = { rocker: [], 'high-set': [], stretch: [] }
-  for (const p of [...plays, ...exportReplay(108).plays]) {
+  const high = firstWith('a windup from the high set', (p) => deliveryStyle(p) === 'high-set', 108)
+  for (const p of [...plays, ...exportReplay(108).plays, ...high]) {
     const actor = pitcher(p)
     const balance = pose(p, actor, -0.7)
     const lead = balance.gloveArm

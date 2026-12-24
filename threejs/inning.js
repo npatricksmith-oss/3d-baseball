@@ -32,7 +32,7 @@ export function inningControls(plays, jump) {
   const controls = document.getElementById('steps')
   controls.hidden = false
   return (i) => {
-    for (const button of controls.children) {
+    for (const button of controls.querySelectorAll('[data-move]')) {
       const j = destination(plays, i, button.dataset.move)
       button.disabled = !plays[j]
       button.onclick = () => jump(j)

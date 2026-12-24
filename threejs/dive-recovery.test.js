@@ -104,9 +104,13 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
           maxLegRatio <= 1.06,
           `seed ${seed} play #${play.index} stretched a leg to ${maxLegRatio.toFixed(3)}x its length`,
         )
-        const plantPose = playerPose(play, event.actor, event.riseAt + 0.115, info.timing.contact, info.events, game.park.base)
-        const plant = plantPose.legs[plantPose.gloveArm].ankle
-        assert.ok(plant.z < 0.095, `seed ${seed} play #${play.index} glove foot was not planted (${plant.z.toFixed(3)} m)`)
+        // He puts the glove foot down as he comes up. With the ball back on him within
+        // half a second he steps off it again at once, so look over a few frames.
+        const plant = Math.min(...[0.095, 0.105, 0.115].map((after) => {
+          const pose = playerPose(play, event.actor, event.riseAt + after, info.timing.contact, info.events, game.park.base)
+          return pose.legs[pose.gloveArm].ankle.z
+        }))
+        assert.ok(plant < 0.095, `seed ${seed} play #${play.index} glove foot was not planted (${plant.toFixed(3)} m)`)
       }
     }
   }

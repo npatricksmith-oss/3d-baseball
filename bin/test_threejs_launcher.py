@@ -4,6 +4,7 @@ The determinism check also needs Rust: it is skipped without cargo, and set BB_S
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -1435,6 +1436,13 @@ class SavedPlays(unittest.TestCase):
         self.write("spin.json", self.make_record(speed=fields["speed"]))
         self.assertEqual([p["name"] for p in app.list_saved_plays(self.saves)], ["spin.json"])
 
+    def test_every_speed_of_the_viewer_is_kept_with_a_report(self):
+        page = (app.ROOT / "threejs/index.html").read_text(encoding="utf-8")
+        menu = re.findall(r'value="([^"]+)"', page.split('<select id="speed"', 1)[1].split("</select>", 1)[0])
+        self.assertGreaterEqual(len(menu), 8)
+        for speed in [*menu, "0.75", "1.25", "3.5", "9.75"]:
+            self.assertEqual(app.threejs_flags.clean(self.make_record(speed=speed))["speed"], speed)
+
     def test_list_skips_bad_records_and_symlinks(self):
         good = self.write("good.json", self.make_record())
         bad_cases = [
@@ -1447,7 +1455,7 @@ class SavedPlays(unittest.TestCase):
             {"time": float("nan")},
             {"time": float("inf")},
             {"camera": "orbit"},
-            {"speed": "4"},
+            {"speed": "12"},
             {"note": "   "},
             {"note": 123},
             {"play_label": []},

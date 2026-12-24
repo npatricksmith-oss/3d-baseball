@@ -1192,7 +1192,7 @@ mod tests {
         let league = League::new(21, 2, 1).unwrap();
         let mut book = Book::default();
         for seed in 1..=3 {
-            let mut game = league.practice_game(0, 1, seed).unwrap();
+            let mut game = league.practice_game(0, 1, seed, false).unwrap();
             while game.step_action().is_some() {}
             let played = game_book(&game.log_through(u32::MAX)).unwrap();
             let before = book.clone();

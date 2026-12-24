@@ -600,7 +600,8 @@ mod tests {
             tau: bb_agents::running::LEAGUE_TAU_S,
             shuffle: sh,
             t_catch: 0.43,
-            t_cover_go: 0.43 + crate::play::IF_REACTION_S,
+            // As the game sends him: on the runner's break, at the latest on the catch.
+            t_cover_go: (sh.steal_go_s + 0.55).min(0.43) + crate::play::IF_REACTION_S,
         }
     }
 

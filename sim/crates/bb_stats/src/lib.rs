@@ -6,6 +6,8 @@ pub mod line;
 pub mod rates;
 pub mod scorer;
 mod scorer_v1;
+pub mod streak;
+pub mod tracking;
 
 use bb_schema::ev::{self, EventBody};
 use bb_schema::log::{self, LogError};

@@ -8,13 +8,13 @@ import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
 import { TAG_REACH_M, taggedLast, tagsShown } from './body-tag.js'
-import { stealSlide } from './field-slide.js'
+import { divesBack, stealSlide } from './field-slide.js'
 import { finishRunners } from './runner-finish.js'
 import { playerRig } from './rig.js'
 import { poseAt } from './tracks.js'
 
 // Every tag in these games on a runner who is up, or who slides on a ball in
-// play (#663). Steals and dives back to first have their own tags and tests.
+// play (#663). Steals and dives back to a base have their own tags and tests.
 const tags = []
 for (const { plays, park: { base } } of await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1)))
   for (const recorded of plays) {
@@ -24,7 +24,8 @@ for (const { plays, park: { base } } of await wholeGames(Array.from({ length: 24
     const contact = events[0]?.at
     for (const event of events) for (const [i, tag] of event.tags.entries()) {
       const runner = play.actors.find((a) => a.id === tag.runner)
-      if (play.dive?.runner === tag.runner || stealSlide(play, runner)) continue
+      const dives = divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
+      if (dives || stealSlide(play, runner)) continue
       const gap = poseAt(runner.track, tag.at).position.distanceTo(poseAt(event.actor.track, tag.at).position)
       if (gap > TAG_REACH_M) continue
       const field = (t) => {

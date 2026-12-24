@@ -1,8 +1,9 @@
 //! Orders from a person who manages one side (PLAN §10): pitching changes, pinch hitters and
-//! runners, fielders, intentional walks and steal signs. He can also let the computer manage.
+//! runners, fielders, intentional walks and steal signs. What he tells his players to try is in
+//! `crate::tactics`. He can also let the computer manage.
 //!
-//! The computer manager still fills open positions for him (`crate::manager`). An order is made at a decision point, before the next pitch, and the
-//! rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
+//! The computer manager still fills open positions for him (`crate::manager`). An order is made
+//! at a decision point, before the next pitch, and the rules engine judges it as it judges the computer's (`bb_rules::subs`). What the person sees
 //! is what a manager sees: names, roles, pitch counts and tiredness in words, never a number
 //! for a hidden ability.
 
@@ -36,6 +37,7 @@ pub struct PenView {
     pub role: &'static str,
     pub condition: &'static str,
     pub pitches_yesterday: u16,
+    pub warmth: crate::bullpen::Warmth,
 }
 
 /// The sign a manager gives his runners.
@@ -46,6 +48,8 @@ pub enum StealSign {
     Free,
     /// Go on the next pitch. A throw over does not use it up.
     Steal,
+    /// Go on the next pitch, while the batter swings at whatever comes.
+    HitAndRun,
     /// Do not try to steal, until the sign changes. A runner still goes with a full-count pitch
     /// when he must run on any batted ball.
     Hold,
@@ -153,13 +157,18 @@ fn refusal(r: SubReject) -> &'static str {
 impl Game {
     /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
-        self.person[side] = true;
+        if !std::mem::replace(&mut self.person[side], true) {
+            self.take_over_pen(side);
+        }
     }
 
     /// The computer manages this side from now on. A person can take over again.
     pub fn computer_manages(&mut self, side: usize) {
         self.person[side] = false;
         self.signs[side] = StealSign::Free;
+        self.board.sides[side] = Default::default();
+        self.board.throw_to = None;
+        self.pens[side].empty();
     }
 
     /// Nothing has happened yet in this half-inning.
@@ -176,9 +185,30 @@ impl Game {
     /// What the bench coach would do now for `side`, in words.
     pub fn advice(&self, side: usize) -> Option<String> {
         let name = |id| self.player(side, id).map(|p| p.who.full_name());
-        crate::manager::advice(self, side).iter().find_map(|sub| {
+        let wait = |id| self.warmth(side, id).wait;
+        let change = crate::manager::advice(self, side).iter().find_map(|sub| {
             Some(match *sub {
-                Sub::PitchingChange { player } => format!("Bring in {}.", name(player)?),
+                Sub::PitchingChange { player } => {
+                    // The computer picks as if every reliever were ready.
+                    let pen = self.pen_view(side);
+                    let ready = pen.iter().find(|p| p.warmth.wait == 0).map(|p| p.id);
+                    let throwing = pen.iter().find(|p| p.warmth.throwing).map(|p| p.id);
+                    let best = if wait(player) == 0 {
+                        Some(player)
+                    } else {
+                        ready
+                    };
+                    match (best, throwing) {
+                        (Some(id), _) => format!("Bring in {}.", name(id)?),
+                        (None, Some(id)) => format!("Bring in {} when he is ready.", name(id)?),
+                        (None, None) => {
+                            format!(
+                                "Your pitcher should come out. Have {} warm up.",
+                                name(player)?
+                            )
+                        }
+                    }
+                }
                 Sub::PinchHitter { player } => {
                     format!(
                         "Let {} bat for {}.",
@@ -200,6 +230,10 @@ impl Game {
                 ),
                 Sub::Switch { .. } => return None,
             })
+        });
+        change.or_else(|| {
+            let id = self.time_to_warm_up(side)?;
+            Some(format!("Have {} start to warm up.", name(id)?))
         })
     }
 
@@ -212,7 +246,11 @@ impl Game {
             pitches: work.pitches,
             batters: work.batters,
             runs: work.runs,
-            condition: condition(staff.arm.fatigue()),
+            condition: if staff.arm.cold > 0.0 {
+                "Not loose yet"
+            } else {
+                condition(staff.arm.fatigue())
+            },
         }
     }
 
@@ -250,6 +288,7 @@ impl Game {
                 },
                 condition: condition(carried(p)),
                 pitches_yesterday: p.load.pitches[0],
+                warmth: self.warmth(side, p.who.player_id),
             })
             .collect()
     }
@@ -292,7 +331,9 @@ impl Game {
         if !self.mound_open(side) {
             batch.push(Sub::PitchingChange { player });
         }
-        self.substitute(side, &batch).map_err(refusal)
+        self.substitute(side, &batch).map_err(refusal)?;
+        self.enter_from_pen(side, player);
+        Ok(())
     }
 
     /// The defense `side` takes the field with: open places as the computer would fill them.
@@ -528,6 +569,7 @@ impl Game {
         );
         self.walks.push(self.play);
         self.checks = 0;
+        self.expire_tactics(false);
         Ok(())
     }
 
@@ -552,7 +594,7 @@ impl Game {
     }
 
     pub fn order_sign(&mut self, side: usize, sign: StealSign) -> Result<(), &'static str> {
-        if sign == StealSign::Steal
+        if matches!(sign, StealSign::Steal | StealSign::HitAndRun)
             && let Some(why) = self.cannot_steal(side)
         {
             return Err(why);
@@ -568,7 +610,7 @@ impl Game {
         match self.signs[st.half.batting()] {
             StealSign::Free => {}
             // Every runner on first or second goes. With both on it is a double steal.
-            StealSign::Steal if mask & 4 == 0 => {
+            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
                     if mask & (1 << (k - 1)) != 0 {
@@ -576,7 +618,7 @@ impl Game {
                     }
                 }
             }
-            StealSign::Steal => {}
+            StealSign::Steal | StealSign::HitAndRun => {}
             StealSign::Hold => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().skip(1) {
@@ -589,7 +631,7 @@ impl Game {
 
     /// A pitch was thrown to `side`: its steal sign is used up.
     pub(crate) fn sign_used(&mut self, side: usize) {
-        if self.signs[side] == StealSign::Steal {
+        if matches!(self.signs[side], StealSign::Steal | StealSign::HitAndRun) {
             self.signs[side] = StealSign::Free;
         }
     }
@@ -664,9 +706,19 @@ mod tests {
     fn at_every(
         side: usize,
         ready: impl Fn(&Game) -> bool,
+        act: impl FnMut(&mut Game),
+    ) -> Vec<(crate::game::GameResult, u32)> {
+        at_every_in(6, side, ready, act)
+    }
+
+    /// [`at_every`] over the first `seeds` games, for a rarer moment.
+    fn at_every_in(
+        seeds: u64,
+        side: usize,
+        ready: impl Fn(&Game) -> bool,
         mut act: impl FnMut(&mut Game),
     ) -> Vec<(crate::game::GameResult, u32)> {
-        let games: Vec<_> = (0..3)
+        let games: Vec<_> = (0..seeds)
             .map(|seed| {
                 let mut g = Game::new(seed, true);
                 g.person_manages(side);
@@ -726,7 +778,8 @@ mod tests {
                 && g.pen_view(0).len() > 1
         };
         let (mut mound, mut other) = (0, 0);
-        at_every(
+        at_every_in(
+            12,
             0,
             |g| open(g) || hits(g),
             |g| {
@@ -908,7 +961,9 @@ mod tests {
             let mut g = Game::new(seed, false);
             g.person_manages(1);
             while !g.finished() {
-                if let Some(advice) = g.advice(1) {
+                // A call to warm up comes before the computer does anything (`crate::bullpen`).
+                let advice = g.advice(1).filter(|a| !a.contains("start to warm up"));
+                if let Some(advice) = advice {
                     heard += 1;
                     let mut other = g.clone();
                     other.computer_manages(1);

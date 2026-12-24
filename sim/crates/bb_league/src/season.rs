@@ -965,12 +965,14 @@ impl League {
 
     /// A practice game between two clubs as they are this morning: the next league day's
     /// starters, arm loads and weather in the home club's park. It only reads the league, so
-    /// nothing from it counts. `None` unless both clubs play here and they differ.
+    /// nothing from it counts. `record` keeps what a viewer draws. The game is the same without.
+    /// `None` unless both clubs play here and they differ.
     pub fn practice_game(
         &self,
         away: TeamId,
         home: TeamId,
         seed: u64,
+        record: bool,
     ) -> Option<bb_game::game::Game> {
         if away == home
             || [away, home]
@@ -993,7 +995,7 @@ impl League {
             playoff: false,
         };
         let weather = Conditions::seeded(self.seeds.season(self.season as u32), home, day);
-        bb_game::game::Game::from_spec_park(seed, true, &self.spec(&job), weather, home).ok()
+        bb_game::game::Game::from_spec_park(seed, record, &self.spec(&job), weather, home).ok()
     }
 
     /// A job for each of these games (away, home), with each club's next starter.

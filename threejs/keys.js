@@ -59,6 +59,11 @@ export function highlightsOpen(event) {
   return plainKey(event, 'KeyH')
 }
 
+// A shows the last close play again when focus is not in a text input.
+export function closePlayShows(event) {
+  return plainKey(event, 'KeyA')
+}
+
 // B opens the statistics screen (the box score) when focus is not in a text input.
 export function statsOpens(event) {
   return plainKey(event, 'KeyB')

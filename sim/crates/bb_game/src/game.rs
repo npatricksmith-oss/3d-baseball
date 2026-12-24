@@ -8,7 +8,7 @@ use bb_physics::ground::Field;
 use crate::weather::Conditions;
 use bb_rules::{Event, Input, PaResult, RulesState, Status, step};
 
-use crate::pa::{Knobs, Matchup, scouting_for_pa, simulate_pitch_tired};
+use crate::pa::{Knobs, Matchup, scouting_for_pa, simulate_pitch_called};
 use crate::play::{FielderAttrs, RunnerIn};
 use crate::population::Population;
 use crate::roster::Rosters;
@@ -354,6 +354,10 @@ pub struct Game {
     pub(crate) person: [bool; 2],
     /// The steal sign each person's runners have (`crate::orders`).
     pub(crate) signs: [crate::orders::StealSign; 2],
+    /// What each side's players were told to do (`crate::tactics`).
+    pub(crate) board: crate::tactics::Board,
+    /// Each side's bullpen (`crate::bullpen`).
+    pub(crate) pens: [crate::bullpen::Bullpen; 2],
     /// The pitch each intentional walk came before. A walk is a log record of its own.
     pub(crate) walks: Vec<u32>,
 }
@@ -475,6 +479,8 @@ impl Game {
             manage: true,
             person: [false; 2],
             signs: Default::default(),
+            board: Default::default(),
+            pens: Default::default(),
             walks: Vec::new(),
         };
         g.staffs[1].work[0].halves = 1;
@@ -533,6 +539,13 @@ impl Game {
 
     /// One record, including a throw over that may itself end the game.
     pub fn step_action(&mut self) -> Option<crate::running::Action> {
+        let before = (self.st.inning, self.st.half);
+        let action = self.act()?;
+        self.pass_time(before);
+        Some(action)
+    }
+
+    fn act(&mut self) -> Option<crate::running::Action> {
         if self.st.status != Status::InProgress {
             return None;
         }
@@ -550,10 +563,15 @@ impl Game {
         }
         let plan = self.plan();
         if let Some(p) = self.check_runner(&plan) {
+            self.expire_tactics(false);
             return Some(crate::running::Action::ThrowOver(p));
         }
         self.checks = 0;
         let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
+        let (call, field_call) = (self.pitch_call(), self.field_call());
+        let advance = self.board.sides[self.st.half.batting()]
+            .running
+            .advance(self.advance);
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
         let slot = st.next_up[side];
@@ -568,8 +586,22 @@ impl Game {
             self.last_v = None;
             self.last_batter = st.batter;
         }
-        let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_tired(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v, tired);
+        let count = bb_observe::Count {
+            balls: st.balls,
+            strikes: st.strikes,
+        };
+        let rec = simulate_pitch_called(
+            mu,
+            &self.sc[side][slot],
+            count,
+            seed,
+            play,
+            &self.bs[side][slot],
+            self.prev,
+            self.last_v,
+            tired,
+            call,
+        );
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
@@ -585,8 +617,15 @@ impl Game {
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle.off(base) };
         if record {
             let fside = 1 - side as u16;
-            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.plays_for_first(), st.bases[1].is_some(), st.outs);
-            viz.standing.extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
+            let home = crate::play::positions_called(
+                mu.batter.bats,
+                plan.delivery.plays_for_first(),
+                st.bases[1].is_some(),
+                st.outs,
+                field_call,
+            );
+            viz.standing
+                .extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
             // The runners at their primary leads, where each stands until his first shuffle step.
             viz.standing.extend(st.bases.iter().enumerate().filter_map(|(i, r)| {
                 let base = i as u8 + 1;
@@ -655,7 +694,13 @@ impl Game {
 
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
-            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.plays_for_first(), bases_before[1].is_some(), outs_before as u8);
+            let home = crate::play::positions_called(
+                mu.batter.bats,
+                plan.delivery.plays_for_first(),
+                bases_before[1].is_some(),
+                outs_before as u8,
+                field_call,
+            );
             let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
             let mut batter_threw = false;
             if let Some(batter_id) = sp.batter_runner {
@@ -855,7 +900,38 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { covers: plan.covers, hold_first: Some(plan.delivery.hold_first), sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput {
+                    env: &mu.env,
+                    field: &self.field,
+                    ball,
+                    t_contact: t_c,
+                    runners,
+                    fielders,
+                    fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
+                    batter_box: {
+                        let p = mu.template.pivot(&mu.batter);
+                        bb_math::Vec3::new(p.x, p.y, 0.0)
+                    },
+                    bats: mu.batter.bats,
+                    pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)),
+                    bat_yaw,
+                    swing_lead,
+                    seed,
+                    play,
+                    record,
+                    runner_start: crate::live::RunnerStartParams {
+                        covers: plan.covers,
+                        hold_first: Some(plan.delivery.hold_first),
+                        sizes: Some(leads),
+                        shuffle,
+                        going: Some(going),
+                        steal_go: Some(steal_go),
+                        field: field_call,
+                    },
+                    tag_up: Default::default(),
+                    advance,
+                    of_home: None,
+                },
                 st,
             );
             self.res.fielder_slips += out.fielder_slips;
@@ -1092,6 +1168,7 @@ impl Game {
         }
         self.play += 1;
         self.sign_used(side);
+        self.expire_tactics(true);
         Some(crate::running::Action::Pitch(PitchStep { play, log_index, outs_before: outs_before as u8, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
     }
 

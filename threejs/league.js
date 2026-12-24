@@ -1,5 +1,9 @@
 import { cuts } from './uniform.js'
 import { liveGame } from './manager.js'
+import * as stats from './league-stats.js'
+import { anyPaper, drawPage, drawShelves, makingHistory } from './chronicle.js'
+import * as scouting from './scouting.js'
+import { frontOffice } from './front-office.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
@@ -560,35 +564,18 @@ export function hallRows(hallOfFame, myClub = null) {
   }))
 }
 
-// "BatSpeed" as "Bat speed", and "BaserunningIQ" as "Baserunning IQ".
-export function skillName(name) {
-  const words = name.split(/(?<=[a-z])(?=[A-Z])/)
-  return [words[0], ...words.slice(1).map((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))].join(' ')
-}
-
-export function skillChanges(changes) {
-  return changes.map((c) => skillName(c.skill) + ' ' + (c.points > 0 ? '+' : '−') + Math.abs(c.points)).join(', ')
-}
-
 // Last winter's report for My club, as the simulator ordered it (most improved first).
 export function developmentRows(development) {
   return (development ?? []).map((p) => ({
     // The list is long for a young player: the five biggest here, all of them in the CSV file.
-    values: [p.name, p.position, p.age, Math.round(100 * p.playing) + '%', skillChanges(p.changes.slice(0, 5)) || 'No change'],
+    values: [p.name, p.position, p.age, Math.round(100 * p.playing) + '%', scouting.skillChanges(p.changes.slice(0, 5)) || 'No change'],
     sortValues: [p.name, p.position, p.age, p.playing, p.changes.reduce((sum, c) => sum + c.points, 0)],
-    exportValues: [p.name, p.position, p.age, p.playing, skillChanges(p.changes)],
-  }))
-}
-
-export function battingLines(lineup) {
-  const players = new Map([...lineup.vsRight, ...lineup.vsLeft].map((p) => [p.id, p]))
-  return [...players.values()].map((p) => ({
-    values: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '—' : p.avg.toFixed(3).replace(/^0/, '')],
-    sortValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg ?? null],
-    exportValues: [p.name, p.ab, p.h, p.hr, p.rbi, p.avg == null ? '' : Number(p.avg.toFixed(3))],
+    exportValues: [p.name, p.position, p.age, p.playing, scouting.skillChanges(p.changes)],
     playerKey: { id: p.id, name: p.name },
   }))
 }
+
+const SCALE = 'From 20 to 80, and 50 is an average big leaguer. Your scouts give their best guess and the range where the truth is. The more a player plays, the narrower the range. One number alone is measured.'
 
 export const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']
 
@@ -722,8 +709,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const content = el('hub-content')
   const status = el('hub-status')
   const launch = el('league')
-  let view, club, teams, saves, pending = false
+  let view, club, teams, saves, histories = [], pending = false
   let watching = false
+  let practiced = null // The practice game on screen.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
   let openPlayer = null
@@ -732,6 +720,27 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let sheet = null // An older box score, opened from the calendar.
   let ahead = null // Set while the league plays several days.
   let calendar = {} // The club, month and day picked in the calendar.
+  let books = {} // The statistics read from the league so far, by season and level.
+  let picked = {} // What the Stats screen shows: the table, the season, the level and the filters.
+  let page = null // The open player's page, read from the league.
+  let past = { trail: [] } // The open page of the history before Season 1, and the pages before it.
+  let reports = null // What My club's scouts say of everyone, and the revision it was read from.
+  let search = {} // What the Scouting screen shows: the list and its filters.
+  const front = frontOffice({
+    node, button, caption, emptyNote, sortableTable, table, openCard, read, content,
+    view: () => view,
+    busy: () => Boolean(ahead),
+    saving: () => pending,
+    file: (part) => safeFilePart(view.name) + '-s' + view.season + '-' + part + '.csv',
+    say: (text) => { status.textContent = text },
+    startSeason,
+    load: (action, fields) => load(action, { ...saved(), ...fields }, 'Front office'),
+    redraw: (focus) => again('Front office', focus),
+    // An answer came. The player may have opened another screen since.
+    arrived(keepStatus, focus) {
+      if (screen === 'Front office') again(screen, focus, keepStatus)
+    },
+  })
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
@@ -754,7 +763,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   launch.onclick = () => {
     pause()
-    if (watching === 'practice' && !confirm('Leave the practice game? It is not saved.')) return
+    if (watching === 'practice' && !practiced.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       watching = false
       backToExhibition()
@@ -767,6 +776,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   // The lineup or pitching staff on screen is only in the page until it is saved.
   function unsaved() {
     if (!draft) return false
+    if (draft.board) return String(draft.board) !== String(view.office.board)
     const now = draft.rotation ? pitchingDraft(view.pitching) : lineupDraft(view.lineup)
     return JSON.stringify(draft) !== JSON.stringify(now)
   }
@@ -785,15 +795,23 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return { name: view.name, revision: view.revision }
   }
 
-  function accept(next) {
+  function accept(next, orders = false) {
     const previous = view
     view = next
     draft = sheet = null
     if (previous?.name !== view.name) {
       newsFilter = { scope: 'all', league: null, division: null, clubId: null }
       tableSorts = new Map()
-      openPlayer = null
+      openPlayer = page = null
+      picked = {}
+      past = { trail: [] }
+      search = {}
     }
+    if (previous?.name !== view.name || previous.myClub !== view.myClub) front.reset()
+    // New orders for the front office change no player and no result, so what was read still holds.
+    // Another level of scouting changes every report.
+    if (orders && previous.office.scouting === view.office.scouting)
+      for (const kept of [books, reports, page]) if (kept?.revision === previous.revision) kept.revision = view.revision
     if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
     else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
     teams = new Map(view.clubs.map((team) => [team.id, team]))
@@ -856,12 +874,32 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
   }
 
+  // Read something without changing the screen. Null if the league did not answer.
+  async function read(action, fields, text) {
+    if (pending) return null
+    pending = true
+    content.inert = tabs.inert = true
+    status.textContent = text
+    try {
+      const answer = await request(action, { ...saved(), ...fields })
+      status.textContent = ''
+      return answer
+    } catch (error) {
+      failed(error, view.name)
+      return null
+    } finally {
+      pending = false
+      content.inert = tabs.inert = false
+    }
+  }
+
   async function load(action, fields, next = 'Hub', { game = fields.game, done = '' } = {}) {
     if (pending) return
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch'
-    status.textContent = ['lineup', 'pitching', 'move', 'automatic'].includes(action) ? 'Saving your club…' : advancing
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract'].includes(action) ? 'Saving your club…'
+      : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
       : action === 'box' ? 'Opening the box score…'
@@ -869,12 +907,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
       : 'Opening league… The first build can take a few minutes.'
     try {
       if (action === 'list' || action === 'copy') {
-        saves = (await request(action, fields)).saves
+        ({ saves, histories = [] } = await request(action, fields))
       } else if (action === 'box') {
         const { teams: box } = await request(action, fields)
         sheet = { game: view.schedule.find((g) => g.id === fields.game), box }
       } else if (action !== 'replay') {
-        accept(await request(action, fields))
+        accept(await request(action, fields), action === 'office')
       }
       if (dialog.open && view) history.replaceState({ league: { name: view.name } }, '')
       const result = view && clubGame(view.games, view.myClub)
@@ -891,11 +929,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
           dialog.close()
         }
       }
-      show(next)
+      if (view?.years && (action === 'create' || action === 'history')) {
+        showMaking(view.years)
+        delete view.years
+      } else show(next)
       status.textContent = done
     } catch (error) {
       if (action === 'copy') show('Leagues')
-      else if (view) show(draft || action === 'move' || action === 'automatic' ? screen : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
@@ -917,9 +958,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, liveGame(request, token, before, state))
+      const game = liveGame(request, token, before, state)
+      const started = await watch(recording, codes, uniformsFor(recording.kits), names, game)
       if (!started) return
       watching = 'practice'
+      practiced = game
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {
@@ -933,7 +976,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function practiceForm() {
     const form = node('form')
     form.append(node('h2', 'Manage a practice game'),
-      node('div', 'You manage ' + club.name + ': pitchers, pinch hitters and runners, intentional walks and steals. The computer makes your defensive changes. The game does not count and is not saved.'))
+      node('div', 'You manage ' + club.name + ': pitchers, pinch hitters and runners, fielders, steals and tactics. The game does not count and is not saved.'))
     const select = field(form, 'Opponent', node('select'))
     for (const c of view.clubs) if (c.id !== view.myClub) select.add(new Option(c.name, c.id))
     const place = field(form, 'Where', node('select'))
@@ -941,6 +984,24 @@ export function leagueMenu(pause, watch, backToExhibition) {
     place.add(new Option('Away', 'away'))
     submit(form, 'Manage in 3D', () => practice(Number(select.value), place.value))
     content.append(form)
+  }
+
+  // Which hundred years a league starts from.
+  function historyChoice(form) {
+    const select = field(form, 'History before Season 1', node('select'))
+    select.add(new Option('Make a new 100 years', 'new'))
+    for (const name of histories) select.add(new Option('Saved history: ' + name, 'saved:' + name))
+    return select
+  }
+
+  function chosen({ value }) {
+    return value.startsWith('saved:') ? { history: 'saved', from: value.slice(6) } : { history: value }
+  }
+
+  function showMaking(years) {
+    show('History')
+    content.replaceChildren()
+    makingHistory(years, content, { read: () => show('History'), leave: () => show('Hub') })
   }
 
   function library() {
@@ -963,7 +1024,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
     seed.inputMode = 'numeric'
     seed.value = String(crypto.getRandomValues(new Uint32Array(1))[0])
     seed.required = true
-    submit(create, 'Create league', () => load('create', { name: name.value.trim(), seed: seed.value }))
+    const before = historyChoice(create)
+    before.add(new Option('No history', 'none'))
+    submit(create, 'Create league', () => load('create', { name: name.value.trim(), seed: seed.value, ...chosen(before) }))
     grid.append(open, create)
     if (saves.length) {
       const copy = node('form')
@@ -1054,6 +1117,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
     })))
   }
 
+  // `step` is how far you came in the off-season on the Front office screen.
+  function startSeason(step = 0) {
+    const next = view.season + 1
+    const draft = view.office?.board.length && !view.office.autoDraft ? 'The draft follows your board first. Your front office' : 'Your front office makes the draft picks. It'
+    const rest = step > 5 ? '' : step ? ' Your front office makes the rest of the signings.'
+      : ' ' + draft + ' handles the contracts and signings.'
+    if (!confirm((step ? 'Start season ' : 'Run the off-season and start season ') + next + '?' + rest)) return
+    load('season', { ...saved(), season: next })
+  }
+
   function gameDay() {
     const upcoming = clubGame(view.nextGames, view.myClub)
     const result = clubGame(view.games, view.myClub)
@@ -1061,14 +1134,15 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const card = node('section')
       card.className = 'game-day'
       const next = view.season + 1
-      const start = button('Start season ' + next, () => {
-        if (!confirm('Run the off-season and start season ' + next + '? Your front office handles contracts, the draft and signings.')) return
-        load('season', { ...saved(), season: next })
-      })
+      const start = button('Start season ' + next, () => startSeason())
       start.className = 'primary'
       const actions = node('div')
       actions.className = 'hub-actions'
       actions.append(start)
+      if (club) actions.append(button('Run my off-season myself', () => {
+        front.open('Off-season')
+        show('Front office')
+      }))
       card.append(node('small', 'Season complete'), node('h2', 'On to season ' + next), actions,
         node('div', 'Over the winter players age and develop, veterans retire, and clubs re-sign, draft and sign players.'))
       content.append(card)
@@ -1152,7 +1226,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.append(grid)
   }
 
+  function openCard() {
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+  }
+
+  // A name that opens the player's card. `text` may say more than the name.
+  const nameButton = ({ id, name }, text = name) => button(text, () => showPlayer({ id, name }))
+
   function myClub() {
+    openCard()
     const form = node('form')
     form.append(node('h2', club?.name ?? 'Pick your club'))
     if (club) form.append(node('div', [club.league, club.division, club.w + ' wins', club.l + ' losses'].join(' · ')))
@@ -1169,6 +1252,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function winter() {
+    const drafted = Object.values(view.roster).flat().filter((p) => p.drafted)
+    if (drafted.length) {
+      const names = node('div')
+      names.className = 'hub-actions'
+      names.append(...drafted.map((p) => nameButton(p, p.name + ' (' + p.usual + ', ' + p.age + ')')))
+      content.append(node('h2', 'New from the draft'), names)
+    }
     const rows = developmentRows(view.development)
     if (!rows.length) return
     content.append(node('h2', 'Player development · Winter before season ' + view.season),
@@ -1180,6 +1270,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
         leftCols: [0, 1, 4],
         defaultDirs: ['asc', 'asc', 'asc', 'desc', 'desc'],
         csvName: safeFilePart(view.name) + '-s' + view.season + '-development.csv',
+        playerCol: 0,
       }))
   }
 
@@ -1300,22 +1391,34 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function renderPlayerCard() {
-    const data = openPlayer ? playerCardData(view, openPlayer) : null
-    if (!data) return null
+    // A card closes when the league it was read from has changed.
+    const prospect = openPlayer?.prospect && (ahead || reports?.revision === view.revision)
+      ? reports?.prospects.find((p) => p.id === openPlayer.id) : null
+    if (openPlayer?.prospect ? !prospect : page && page.revision !== view.revision && !ahead) openPlayer = page = null
+    if (!openPlayer) return null
+    const data = !prospect && playerCardData(view, openPlayer) ||
+      { name: page?.name ?? openPlayer.name ?? 'Player', awards: [], records: [], leaders: [], transactions: [] }
     const card = node('section')
-    card.className = 'game-day'
+    card.className = 'game-day player-card'
+    card.dataset.playerCard = 'true'
     const bar = node('div')
     bar.className = 'hub-bar'
     const head = node('div')
     head.append(node('small', 'Player card'), node('h2', data.name))
     bar.append(head, button('Close', () => {
-      openPlayer = null
+      openPlayer = page = null
       card.remove()
     }))
     card.append(bar)
-    const meta = [data.club, data.position, data.bats ? 'Bats ' + data.bats : null].filter(Boolean)
+    const meta = prospect ? ['Draft prospect', ...stats.playerFacts({ ...prospect, club: null, retired: null })].filter((fact) => fact !== 'Free agent')
+      : page ? stats.playerFacts(page) : [data.club, data.position, data.bats ? 'Bats ' + data.bats : null].filter(Boolean)
     if (meta.length) card.append(node('div', meta.join(' · ')))
-    if (data.batting) {
+    if (prospect) {
+      card.append(caption(stats.measuredFacts(prospect.measured).join(' · ')))
+      scoutingReport(card, prospect)
+    } else if (page) playerPage(card)
+    else if (ahead) card.append(caption('More statistics open when the run of days stops.'))
+    if (data.batting && !page) {
       card.append(
         node('h2', 'Season ' + view.season + ' batting'),
         tableWrap(
@@ -1388,18 +1491,105 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return card
   }
 
-  function showPlayer(ref) {
-    openPlayer = ref
-    const existing = content.querySelector('[data-player-card]')
-    const card = renderPlayerCard()
-    if (!card) return
-    card.dataset.playerCard = 'true'
-    if (existing) existing.replaceWith(card)
-    else content.prepend(card)
-    content.scrollTop = 0
+  const shortDate = (day) => {
+    const { month, date } = leagueDate(day)
+    return month.slice(0, 3) + ' ' + date
   }
 
-  function sortableTable({ key, headers, rows, leftCols = [0], defaultDirs = [], csvName, playerCol = null }) {
+  // What My club's scouts say of a player.
+  function scoutingReport(card, report) {
+    const sum = node('div')
+    sum.className = 'scout-sum'
+    for (const [label, range] of [['Overall', report.overall], ['Potential', report.potential]]) {
+      if (!range) continue
+      const box = node('div')
+      box.append(node('small', label), node('b', scouting.grade(range)))
+      sum.append(box)
+    }
+    const grid = node('div')
+    grid.className = 'hub-grid scout-report'
+    for (const [title, rows] of scouting.reportGroups(report)) {
+      const group = node('div')
+      const labels = [title, 'Now', ...(report.potential ? ['Potential'] : [])]
+      group.append(table(labels, rows.map((values) => ({ values: values.slice(0, labels.length) }))))
+      grid.append(group)
+    }
+    card.append(node('h2', 'Scouting report'), sum, grid, caption(SCALE))
+  }
+
+  // A player's seasons, and one of them in detail.
+  function playerPage(card) {
+    const file = safeFilePart(page.name)
+    const section = (title, table) => card.append(node('h2', title), sortableTable({
+      ...table, key: 'card:' + title, csvName: file + '-' + safeFilePart(title) + '.csv',
+    }))
+    const facts = stats.measuredFacts(page.measured)
+    if (facts.length) card.append(caption(facts.join(' · ')))
+    if (page.scouting) scoutingReport(card, page.scouting)
+    if (page.winters.length)
+      card.append(node('h2', 'Winters at your club'), tableWrap(['Winter', 'Playing time', 'Changes'], scouting.winterRows(page.winters), [0, 2]))
+    for (const [title, table] of stats.seasonTables(page)) section(title, table)
+    const { detail } = page
+    if (!detail) return card.append(emptyNote('No league games yet.'))
+    const label = ({ season, level }) => 'Season ' + season + ' · ' + stats.LEVELS[level]
+    const seasons = new Map(page.seasons.map((row) => [label(row), row]))
+    const select = node('select')
+    select.dataset.control = 'detail'
+    for (const name of [...seasons.keys()].reverse()) select.add(new Option(name, name, false, name === label(detail)))
+    select.disabled = Boolean(ahead)
+    select.onchange = async () => {
+      const { season, level } = seasons.get(select.value)
+      await readPlayer(season, level)
+      const again = content.querySelector('[data-control="detail"]')
+      again?.scrollIntoView({ block: 'center' })
+      again?.focus()
+    }
+    const bar = node('div')
+    bar.className = 'news-filters'
+    const pair = node('label', 'Splits and games from')
+    pair.append(select)
+    bar.append(pair)
+    card.append(bar)
+    const streaks = stats.streakFacts(detail, shortDate)
+    if (streaks.length) card.append(node('div', streaks.join(' · ')))
+    if (detail.pitches.length) section('Pitches', stats.pitchTable(detail))
+    for (const [title, table] of stats.splitTables(detail)) section(title, table)
+    for (const [title, table] of stats.gameLogs(detail, shortDate)) section(title, table)
+  }
+
+  function drawPlayer() {
+    const existing = content.querySelector('[data-player-card]')
+    const card = renderPlayerCard()
+    if (!card) existing?.remove()
+    else if (existing) existing.replaceWith(card)
+    else content.prepend(card)
+  }
+
+  async function readPlayer(season, level) {
+    const ref = openPlayer
+    const ask = (when) => read('player', { player: ref.id, season: when.season, level: when.level }, 'Reading ' + (ref.name ?? 'the player') + '’s statistics…')
+    let next = await ask({ season, level })
+    // Someone who did not play then. Show the last season that he did.
+    const last = next && !next.detail && next.seasons.toSorted((a, b) => b.season - a.season || a.level - b.level)[0]
+    if (last) next = await ask(last)
+    if (!next || openPlayer !== ref) return
+    page = { ...next, revision: view.revision }
+    drawPlayer()
+  }
+
+  function showPlayer(ref) {
+    openPlayer = ref
+    page = null
+    drawPlayer()
+    content.scrollTop = 0
+    if (ref.id == null || ref.prospect || ahead) return
+    const { season, level } = screen === 'Stats' ? picked : { season: statSeason(), level: 0 }
+    readPlayer(season, level)
+  }
+
+  // `titles` says what each heading stands for, `start` is the column that sorts at first, and
+  // the `foot` rows stay last.
+  function sortableTable({ key, headers, titles = [], rows, foot = [], leftCols = [0], defaultDirs = [], start = null, csvName, playerCol = null }) {
     const left = new Set(leftCols)
     const section = node('div')
     const controls = node('div')
@@ -1410,9 +1600,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const headRow = tbl.createTHead().insertRow()
     const body = tbl.createTBody()
 
+    const sorting = () => tableSorts.get(key) ?? (start == null ? null : { col: start, dir: defaultDirs[start] })
+    const sorted = () => {
+      const sort = sorting()
+      return [...(sort ? sortRows(rows, sort.col, sort.dir) : rows), ...foot]
+    }
+
     function renderBody() {
-      const sort = tableSorts.get(key) ?? null
-      const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
+      const sort = sorting()
       headRow.replaceChildren()
       headers.forEach((label, col) => {
         const th = node('th')
@@ -1421,41 +1616,346 @@ export function leagueMenu(pause, watch, backToExhibition) {
         th.setAttribute('aria-sort', isCurrent ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none')
         const arrow = isCurrent ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''
         const btn = button(label + arrow, () => {
-          tableSorts.set(key, nextSortState(tableSorts.get(key), col, defaultDirs[col] ?? (left.has(col) ? 'asc' : 'desc')))
+          tableSorts.set(key, nextSortState(sorting(), col, defaultDirs[col] ?? (left.has(col) ? 'asc' : 'desc')))
           renderBody()
+          headRow.children[col].firstChild.focus()
         })
+        if (titles[col]) btn.title = titles[col]
         th.append(btn)
         headRow.append(th)
       })
       body.replaceChildren()
-      for (const row of activeRows) {
+      for (const row of sorted()) {
         const tr = body.insertRow()
         if (row.mine) tr.className = 'mine'
+        if (foot.includes(row)) tr.className = 'total'
         row.values.forEach((value, col) => {
           const td = tr.insertCell()
           if (left.has(col)) td.className = 'left'
-          if (playerCol === col && row.playerKey != null) {
+          if (value instanceof Node) td.append(value)
+          else if (playerCol === col && row.playerKey != null) {
             td.append(button(String(value), () => showPlayer(row.playerKey)))
           } else {
             td.textContent = value
           }
         })
       }
-      return activeRows
     }
 
     if (csvName) {
-      controls.append(button('Export CSV', () => {
-        const sort = tableSorts.get(key) ?? null
-        const activeRows = sort ? sortRows(rows, sort.col, sort.dir) : rows
-        downloadCsv(csvName, headers, activeRows)
-      }))
+      controls.append(button('Export CSV', () => downloadCsv(csvName, headers, sorted())))
       section.append(controls)
     }
     wrap.append(tbl)
     section.append(wrap)
     renderBody()
     return section
+  }
+
+  // What the clubs do on their own, and how well all scouts see.
+  function assistant() {
+    const { office } = view
+    const form = node('form')
+    form.append(node('h2', 'Your assistant'))
+    const pick = (label, options, value, note) => {
+      const select = field(form, label, node('select'))
+      for (const [text, option] of options) select.add(new Option(text, option, false, option === value))
+      form.append(caption(note))
+      return select
+    }
+    const draft = pick('Draft', [['Follow my board first, then my scouts', 'no'], ['My assistant makes every pick', 'yes']],
+      office.autoDraft ? 'yes' : 'no', 'When your board is empty or used up, your scouts’ list decides.')
+    const trades = pick('Trades', [['My front office may trade', 'yes'], ['No trades for my club', 'no']],
+      office.autoTrades ? 'yes' : 'no', 'With no trades, your players stay until you change this.')
+    const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
+    const level = pick('Scouting difficulty', office.scouting ? levels : [['As this league was made', ''], ...levels], office.scouting ?? '',
+      'This changes what the scouts of every club see, not how good the players are.')
+    submit(form, 'Save', () => load('office', {
+      ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes', scouting: level.value || null,
+    }, 'Scouting', { done: 'Saved.' }))
+    const rest = node('section')
+    rest.append(node('h2', 'Lineups and pitching'),
+      node('div', 'The computer sets your lineups, rotation and bullpen roles until you change them in Lineups or Pitching. This gives those jobs back to it.'))
+    if (!view.complete) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(automatic())
+      rest.append(actions)
+    }
+    rest.append(caption('Your front office handles contracts, free agents and cuts in the off-season, unless you choose yourself in Front office.'))
+    content.append(form, rest)
+  }
+
+  function draftBoard(redraw) {
+    const { office } = view
+    const board = draft?.board ?? office.board
+    const names = new Map(reports.prospects.map((p) => [p.id, p]))
+    const section = node('section')
+    section.append(node('h2', 'Your draft board'), caption((office.autoDraft
+      ? 'Your assistant makes every pick now, so this board waits. You can change that in Assistant and difficulty. '
+      : 'Your club picks from this board first, in this order, then from your scouts’ list. ') +
+      'The draft is in the off-season. ' + (view.day ? 'With the standings of today: ' + scouting.pickLine(office) : '')))
+    if (board.length) {
+      const list = node('ol')
+      list.className = 'lineup-order'
+      board.forEach((id, index) => {
+        const p = names.get(id)
+        const row = node('li')
+        row.append(node('div', (index + 1) + '. ' + p.name + ' · ' + p.position + ' · ' + p.age))
+        const act = (text, word, next, disabled = false) => {
+          const control = button(text, () => redraw(next(), 'board' + id + word))
+          control.dataset.control = 'board' + id + word
+          control.setAttribute('aria-label', (word === 'off' ? 'Take ' + p.name + ' off the board' : 'Move ' + p.name + ' ' + word))
+          control.disabled = disabled
+          row.append(control)
+        }
+        act('▲', 'up', () => scouting.moveProspect(board, index, -1), !index)
+        act('▼', 'down', () => scouting.moveProspect(board, index, 1), index === board.length - 1)
+        act('✕', 'off', () => scouting.toggleProspect(board, id))
+        list.append(row)
+      })
+      section.append(list)
+    } else section.append(emptyNote('Nobody yet. Press Add beside a prospect. The board holds ' + scouting.BOARD_SIZE + '.'))
+    if (unsaved()) {
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      const save = button('Save draft board', () => load('office', {
+        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, scouting: null,
+      }, 'Scouting', { done: 'Saved your draft board.' }))
+      save.className = 'primary'
+      actions.append(save, button('Undo changes', () => { draft = null; redraw() }))
+      section.append(actions)
+    }
+    return section
+  }
+
+  function scoutingScreen() {
+    if (reports?.revision !== view.revision && !ahead) reports = null
+    search = { list: 'Hitters', ...search }
+    const { list } = search
+
+    // Draw again with something else picked, and keep the keyboard and the place on the page.
+    function pick(change, focus = null) {
+      search = { ...search, ...change, fault: false }
+      const scroll = content.scrollTop
+      show('Scouting')
+      content.scrollTop = scroll
+      if (focus) content.querySelector('[data-control="' + focus + '"]:not(:disabled)')?.focus()
+    }
+
+    const kinds = node('div')
+    kinds.className = 'news-scopes'
+    kinds.setAttribute('role', 'group')
+    kinds.setAttribute('aria-label', 'List')
+    for (const name of ['Hitters', 'Pitchers', 'Draft prospects', 'Assistant and difficulty']) {
+      const kind = button(name, () => {
+        if (name.startsWith('Assistant') && !mayLeave()) return
+        pick({ list: name, position: null }, name)
+      })
+      kind.dataset.control = name
+      kind.setAttribute('aria-pressed', String(name === list))
+      kinds.append(kind)
+    }
+    if (list.startsWith('Assistant')) {
+      content.append(kinds)
+      return assistant()
+    }
+    if (!reports) {
+      content.append(node('h2', 'Scouting'))
+      if (ahead) return content.append(emptyNote('This opens when the run of days stops.'))
+      if (search.fault) return content.append(emptyNote('The reports could not be read.'), button('Try again', () => pick({})))
+      read('scouting', { season: view.season, level: 0 }, 'Reading your scouts’ reports… Late in a season the first look takes a while.').then((answer) => {
+        if (answer) reports = { ...answer, revision: view.revision }
+        else search.fault = true
+        if (screen === 'Scouting') show('Scouting', !answer)
+      })
+      return
+    }
+    openCard()
+    content.append(kinds)
+
+    const prospects = list === 'Draft prospects'
+    const redraw = (board, focus) => {
+      if (board) draft = { board }
+      pick({}, focus)
+    }
+    if (prospects) content.append(draftBoard(redraw))
+    const filters = node('div')
+    filters.className = 'news-filters'
+    const choice = (label, name, options, number = false) => {
+      const select = node('select')
+      select.dataset.control = name
+      for (const [text, option] of options) select.add(new Option(text, option ?? '', false, option === (search[name] ?? null)))
+      select.onchange = () => pick({ [name]: select.value === '' ? null : number ? Number(select.value) : select.value, ...(name === 'kind' ? { position: null } : {}) }, name)
+      const pair = node('label', label)
+      pair.append(select)
+      filters.append(pair)
+    }
+    if (prospects) choice('Players', 'kind', [['Everyone', null], ['Hitters', 'Hitters'], ['Pitchers', 'Pitchers']])
+    else {
+      choice('Club', 'club', [['All clubs', null], ...view.clubs.map((c) => [c.name, c.id])], true)
+      choice('Level', 'level', [['All', null], ...scouting.LEVELS.map((name) => [name, name])])
+    }
+    const kind = prospects ? search.kind ?? null : list
+    const all = scouting.pickPlayers(prospects ? reports.prospects : reports.players, { kind })
+    const places = stats.positionsIn(all)
+    if (places.length > 1) choice('Position', 'position', [['All', null], ...places.map((p) => [p, p])])
+    choice('Age', 'age', scouting.AGES, true)
+    const { club: team = null, level = null, position = null, age = null } = search
+    const rows = scouting.pickPlayers(all, prospects ? { position, age } : { club: team, level, position, age })
+    content.append(filters, caption(SCALE))
+    if (!rows.length) return content.append(emptyNote('No one to show.'))
+    const board = draft?.board ?? view.office.board
+    const mark = (p, place) => {
+      const control = button(place ? place + ' ✕' : 'Add', () => redraw(scouting.toggleProspect(board, p.id), 'mark' + p.id))
+      control.dataset.control = 'mark' + p.id
+      control.setAttribute('aria-label', place ? 'Take ' + p.name + ' off your board' : 'Add ' + p.name + ' to your board')
+      control.disabled = !place && board.length >= scouting.BOARD_SIZE
+      return control
+    }
+    const table = prospects ? scouting.prospectTable(kind, rows, reports.prospects, board, mark)
+      : scouting.playerTable(kind, rows, view.myClub)
+    if (prospects) for (const row of table.rows) row.playerKey.prospect = true
+    const shown = sortableTable({
+      ...table,
+      key: 'scouting:' + list + (kind ?? ''),
+      csvName: [view.name, 's' + view.season, 'day' + view.day, list].map(safeFilePart).join('-') + '.csv',
+      playerCol: 0,
+    })
+    shown.className = 'stat-table'
+    content.append(shown)
+  }
+
+  // The season with the latest games: before opening day, the one that ended.
+  const statSeason = () => view.day || view.season === 1 ? view.season : view.season - 1
+
+  function statsScreen() {
+    if (books.revision !== view.revision && !ahead) books = { revision: view.revision, stats: new Map(), logs: new Map() }
+    picked = { table: 'Leaders', season: statSeason(), level: 0, club: null, position: null, everyone: false, ...picked }
+    const { table } = picked
+    const at = picked.season + '/' + picked.level
+    const logs = Boolean(stats.TABLES[table]?.logs)
+    const data = books.stats?.get(at)
+    const deep = books.logs?.get(at)
+
+    // Draw again with something else picked, and keep the keyboard on the control that did it.
+    function pick(change, focus = null) {
+      picked = { ...picked, ...change, focus, fault: false }
+      show('Stats')
+    }
+
+    const missing = !data ? 'stats' : logs && !deep && data.games ? 'logs' : null
+    if (missing && !ahead && !picked.fault) {
+      content.append(node('h2', 'Statistics'))
+      read(missing, { season: picked.season, level: picked.level }, missing === 'logs'
+        ? 'Reading every game of the season… Late in a season this takes a few seconds.'
+        : 'Reading the statistics… Late in a season the first look takes a while.').then((answer) => {
+        if (answer) books[missing].set(at, answer)
+        else picked.fault = true
+        if (screen === 'Stats') show('Stats', !answer)
+      })
+      return
+    }
+    const closed = () => ahead ? [emptyNote('This opens when the run of days stops.')]
+      : [emptyNote('The statistics could not be read.'), button('Try again', () => pick({}))]
+    if (!data) return content.append(node('h2', 'Statistics'), ...closed())
+
+    function choice(label, name, options, value, choose) {
+      const select = node('select')
+      select.dataset.control = name
+      for (const [text, option] of options) select.add(new Option(text, option ?? '', false, option === value))
+      select.onchange = () => pick(choose(select.value), name)
+      const pair = node('label', label)
+      pair.append(select)
+      return pair
+    }
+
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+    const kinds = node('div')
+    kinds.className = 'news-scopes'
+    kinds.setAttribute('role', 'group')
+    kinds.setAttribute('aria-label', 'Table')
+    for (const name of ['Leaders', ...Object.keys(stats.TABLES), 'League']) {
+      const kind = button(name, () => pick({ table: name }, name))
+      kind.dataset.control = name
+      kind.setAttribute('aria-pressed', String(name === table))
+      kinds.append(kind)
+    }
+
+    const filters = node('div')
+    filters.className = 'news-filters'
+    const from = stats.TABLES[table]?.from
+    const all = (logs ? deep : data)?.[from] ?? []
+    const today = table === 'Measurements' // These do not belong to a season.
+    if (!today) {
+      const levels = data.seasons.find((s) => s.season === picked.season)?.levels ?? []
+      filters.append(
+        choice('Season', 'season', data.seasons.map((s) => [s.season, s.season]), picked.season,
+          (value) => ({ season: Number(value), level: 0 })),
+        choice('Games', 'level', stats.LEVELS.map((name, i) => [name, i]).filter(([, i]) => !i || levels[i]), picked.level,
+          (value) => ({ level: Number(value) })))
+    }
+    if (!['Clubs', 'League'].includes(table))
+      filters.append(choice('Club', 'club', [['All clubs', null], ...view.clubs.map((c) => [c.name, c.id])], picked.club,
+        (value) => ({ club: value === '' ? null : Number(value) })))
+    const places = stats.positionsIn(all)
+    const position = places.includes(picked.position) ? picked.position : null
+    if (places.length > 1)
+      filters.append(choice('Position', 'position', [['All', null], ...places.map((p) => [p, p])], position,
+        (value) => ({ position: value || null })))
+    const ranked = from === 'batting' || from === 'pitching'
+    if (ranked)
+      filters.append(choice('Players', 'everyone', [['Qualified', false], ['Everyone', true]], picked.everyone,
+        (value) => ({ everyone: value === 'true' })))
+    content.append(kinds, filters)
+    if (ahead) content.append(caption('Through day ' + data.day + '. The new days show when the run stops.'))
+
+    const notes = {
+      Leaders: 'A rate needs 3.1 plate appearances or one inning pitched for each game of the player’s club.',
+      Fielding: 'A play is a ball in play that he was the first to field and that became an out. The game does not record most putouts, assists and errors yet.',
+      'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
+      Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
+      League: 'Recent MLB seasons are there to compare with, where there is a figure.',
+    }
+    const note = ranked ? 'Qualified: 3.1 plate appearances or one inning pitched for each game of his club.' : notes[table]
+    if (note) content.append(caption(note))
+    const rows = stats.pickRows(all, { club: table === 'Clubs' ? null : picked.club, position, everyone: picked.everyone || !ranked })
+    if (!data.games && !today) content.append(emptyNote('No games yet.'))
+    else if (logs && !deep) content.append(...closed())
+    else if (table === 'Leaders') leaderBoards(data)
+    else if (table === 'League') content.append(tableWrap(['The league', 'This league', 'MLB'], stats.overviewRows(data.league)))
+    else if (!rows.length) content.append(emptyNote(ranked && !picked.everyone ? 'No one here has enough playing time. Choose Everyone.' : 'No one to show.'))
+    else {
+      const when = today ? ['today'] : ['s' + picked.season, ...(picked.level ? [stats.LEVELS[picked.level]] : [])]
+      const shown = sortableTable({
+        ...stats.statTable(table, rows, view.myClub),
+        key: 'stats:' + table,
+        csvName: [view.name, ...when, table].map(safeFilePart).join('-') + '.csv',
+        playerCol: table === 'Clubs' ? null : 0,
+      })
+      shown.className = 'stat-table'
+      content.append(shown)
+    }
+    if (picked.focus) content.querySelector('[data-control="' + picked.focus + '"]')?.focus()
+    picked.focus = null
+  }
+
+  function leaderBoards(data) {
+    const grid = node('div')
+    grid.className = 'leader-boards'
+    for (const { title, places } of stats.leaderBoards(data, { club: picked.club })) {
+      if (!places.length) continue
+      const board = node('section')
+      const list = table(['', '', '', ''], places.map(({ place, row, value }) => ({
+        mine: view.myClub != null && row.clubs.includes(view.myClub),
+        values: [place + '.', button(row.name, () => showPlayer({ id: row.id, name: row.name })), row.club, value],
+      })), [0, 1, 2])
+      list.tHead.remove()
+      board.append(node('h2', title), list)
+      grid.append(board)
+    }
+    content.append(grid.children.length ? grid : emptyNote('No one to show.'))
   }
 
   function editLineups() {
@@ -1542,6 +2042,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const conditionOf = (p) => p.condition + (p.yesterday ? ' · ' + p.yesterday + ' pitches yesterday' : '')
 
   function pitchingStaff() {
+    openCard()
     const { rotation, bullpen } = view.pitching
     const starts = nextStarter(view.pitching, rotation.map((p) => p.id))
     if (!view.complete) {
@@ -1555,14 +2056,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
     content.append(node('h2', club.code + ' rotation'),
       tableWrap(['Starter', 'Throws', 'Condition', ...PITCHER_STATS], rotation.map((p, i) => ({
-        ...pitcherRow([(i + 1) + '. ' + p.name, p.throws, conditionOf(p)], p.season),
+        ...pitcherRow([nameButton(p, (i + 1) + '. ' + p.name), p.throws, conditionOf(p)], p.season),
         mine: !view.complete && p.id === starts,
       })), [0, 1, 2]))
     if (!view.complete)
       content.append(caption(rotation.find((p) => p.id === starts).name + ' starts your next game. A starter who pitched in the last three days is skipped.'))
     content.append(node('h2', 'Bullpen'),
       tableWrap(['Reliever', 'Role', 'Throws', 'Condition', ...PITCHER_STATS], ['Closer', ...PEN_ROLES].flatMap((role) =>
-        bullpen.filter((p) => p.role === role).map((p) => pitcherRow([p.name, role, p.throws, conditionOf(p)], p.season))), [0, 1, 2, 3]))
+        bullpen.filter((p) => p.role === role).map((p) => pitcherRow([nameButton(p), role, p.throws, conditionOf(p)], p.season))), [0, 1, 2, 3]))
   }
 
   function editPitching() {
@@ -1630,6 +2131,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function roster() {
+    openCard()
     const { active, farm } = view.roster
     const jobs = new Map([
       ...view.lineup.bench.map((p) => [p.id, 'Bench']), ...view.lineup.vsRight.map((p) => [p.id, p.position]),
@@ -1677,30 +2179,104 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const players = all.filter((p) => p.pitcher === pitcher)
       const job = (p) => all === active ? jobs.get(p.id) : p.back ? 'Back from day ' + p.back : 'Ready'
       const stats = pitcher ? PITCHER_STATS : HITTER_STATS
-      content.append(node('h2', title + ' (' + players.length + ')'), sortableTable({
+      const grades = (p) => [p.overall, p.potential]
+      const shown = sortableTable({
         key: 'roster:' + title,
-        headers: ['Player', 'Pos', 'Age', all === active ? 'Job' : 'Call-up', ...stats],
-        rows: players.map((p) => (pitcher ? pitcherRow : hitterRow)([p.name, p.usual, p.age, job(p)], p.season)),
+        headers: ['Player', 'Pos', 'Age', all === active ? 'Job' : 'Call-up', 'Overall', 'Potential', ...stats],
+        rows: players.map((p) => {
+          const row = (pitcher ? pitcherRow : hitterRow)([p.name, p.usual, p.age, job(p), ...grades(p).map(scouting.grade)], p.season)
+          grades(p).forEach((range, i) => { row.sortValues[4 + i] = range?.[0] ?? null })
+          return { ...row, playerKey: { id: p.id, name: p.name } }
+        }),
+        playerCol: 0,
         leftCols: [0, 1, 3],
-        defaultDirs: ['asc', 'asc', 'asc', 'asc', ...stats.map((name) => name === 'ERA' ? 'asc' : 'desc')],
+        defaultDirs: ['asc', 'asc', 'asc', 'asc', 'desc', 'desc', ...stats.map((name) => name === 'ERA' ? 'asc' : 'desc')],
         csvName: safeFilePart(view.name) + '-s' + view.season + '-' + safeFilePart(title) + '.csv',
-      }))
+      })
+      shown.className = 'stat-table'
+      content.append(node('h2', title + ' (' + players.length + ')'), shown)
     }
-    content.append(caption('The numbers are this season’s, at the level where the player is now.'))
+    content.append(caption('The statistics are this season’s, at the level where the player is now. Overall and Potential are your scouts’ grades: 50 is an average big leaguer, and the range is where the truth is. Press a name for the whole report.'))
   }
 
   function safeFilePart(value) {
     return String(value ?? 'league').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
   }
 
+  // Open a page of the history before Season 1. `surprise` goes on to one of its front pages.
+  async function openPast(key, surprise = false, back = false) {
+    openPlayer = null
+    if (key === 'since') {
+      past = { ...past, since: true }
+      return show('History')
+    }
+    if (past.since && past.key === key && !surprise) {
+      past = { ...past, since: false }
+      return show('History')
+    }
+    let answer = await read('past', { page: key }, 'Opening the history…')
+    const paper = surprise && answer && anyPaper(answer)
+    if (paper) answer = await read('past', { page: key = paper }, 'Opening the history…')
+    if (!answer) return
+    const trail = back || !past.key || past.key === key ? past.trail : [...past.trail, past.key].slice(-50)
+    past = { key, page: answer, trail }
+    if (screen === 'History') show('History')
+  }
+
+  function pastScreen() {
+    if (!past.key) {
+      content.append(caption('Opening the history…'))
+      openPast('home')
+      return
+    }
+    const back = past.trail.length && (() => {
+      const key = past.trail.at(-1)
+      past = { ...past, trail: past.trail.slice(0, -1) }
+      openPast(key, false, true)
+    })
+    content.append(drawShelves(past.key, openPast, back, past.page))
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+    content.append(drawPage(past.page, openPast, showPlayer))
+    if (past.key === 'home') content.append(keepForm())
+  }
+
+  // Keep this history in a file of its own, for other leagues.
+  function keepForm() {
+    const form = node('form')
+    form.append(node('h2', 'Use this history again'),
+      node('div', 'Save the hundred years under a name. You can then choose them when you start another league.'))
+    const to = field(form, 'Name of the history', node('input'))
+    to.maxLength = 40
+    to.required = true
+    to.value = view.name
+    submit(form, 'Save this history', async () => {
+      const name = to.value.trim()
+      const answer = await read('keep', { to: name }, 'Saving the history…')
+      if (!answer) return
+      histories = answer.histories
+      status.textContent = 'Saved the history as ' + name + '. Choose it under Leagues when you start a season.'
+    })
+    return form
+  }
+
+  function historyForm() {
+    const form = node('form')
+    form.append(node('h2', 'Give this league a past'),
+      node('div', 'A hundred years of champions, feuds, curses, newspapers and interviews. The players, the results and the records of your league do not change.'))
+    const select = historyChoice(form)
+    submit(form, 'Make the history', () => load('history', { ...saved(), ...chosen(select) }, 'History'))
+    return form
+  }
+
   function historyScreen() {
+    if (view.past && !past.since && !ahead) return pastScreen()
+    if (view.past && !ahead) content.append(drawShelves('since', openPast))
     const history = view.history ?? {}
     const prefix = safeFilePart(view.name) + '-s' + view.season
-    const existingCard = renderPlayerCard()
-    if (existingCard) {
-      existingCard.dataset.playerCard = 'true'
-      content.append(existingCard)
-    }
+    const card = renderPlayerCard()
+    if (card) content.append(card)
+    if (!view.past && !ahead) content.append(historyForm())
 
     content.append(node('h2', 'Transactions · Season ' + view.season))
     const txRaw = view.transactions ?? []
@@ -1825,6 +2401,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } else content.append(emptyNote('No Hall of Fame inductees yet.'))
   }
 
+  // Draw the screen again at the same place, with the keyboard on one control.
+  function again(name, focus, keepStatus) {
+    const scroll = content.scrollTop
+    show(name, keepStatus)
+    content.scrollTop = scroll
+    if (focus) content.querySelector('[data-control="' + focus + '"]:not(:disabled)')?.focus()
+  }
+
   function show(next, keepStatus = false) {
     screen = next
     // An older box score lasts until another screen opens. Its tab goes with it.
@@ -1839,7 +2423,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Stats', 'News', 'History']
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Front office', 'Scouting', 'Stats', 'News', 'History']
       if (view.box || sheet) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => {
@@ -1860,6 +2444,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'News') return newsScreen()
     if (screen === 'History') return historyScreen()
     if (screen === 'Schedule') return schedule()
+    if (screen === 'Stats') return statsScreen()
     if (screen === 'Standings') {
       const prefix = safeFilePart(view.name) + '-s' + view.season
       for (const [division, clubs] of divisions(view)) {
@@ -1878,34 +2463,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
       return
     }
     if (!club) return content.append(button('Choose My club', () => show('My club')))
-    if (screen === 'Stats') {
-      const existingCard = renderPlayerCard()
-      if (existingCard) {
-        existingCard.dataset.playerCard = 'true'
-        content.append(existingCard)
-      }
-      content.append(
-        node('h2', club.name + ' · Regular season batting'),
-        sortableTable({
-          key: 'stats:batting',
-          headers: ['In the lineups', 'AB', 'H', 'HR', 'RBI', 'AVG'],
-          rows: battingLines(view.lineup),
-          leftCols: [0],
-          defaultDirs: ['asc', 'desc', 'desc', 'desc', 'desc', 'desc'],
-          csvName: safeFilePart(view.name) + '-' + safeFilePart(club.code) + '-s' + view.season + '-batting.csv',
-          playerCol: 0,
-        }),
-      )
-      return
-    }
     if (screen === 'Pitching') return draft ? editPitching() : pitchingStaff()
     if (screen === 'Roster') return roster()
+    if (screen === 'Front office') return front.draw()
+    if (screen === 'Scouting') return scoutingScreen()
     if (draft) return editLineups()
-    const existingCard = renderPlayerCard()
-    if (existingCard) {
-      existingCard.dataset.playerCard = 'true'
-      content.append(existingCard)
-    }
+    openCard()
     if (!view.complete) {
       const actions = node('div')
       actions.className = 'hub-actions'
@@ -1939,7 +2502,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       wrap.append(tbl)
       content.append(node('h2', club.code + ' vs ' + opponent), wrap)
     }
-    const bench = view.lineup.bench.map((p) => ({ values: [p.name, p.usual, p.bats] }))
+    const bench = view.lineup.bench.map((p) => ({ values: [nameButton(p), p.usual, p.bats] }))
     if (bench.length) content.append(node('h2', 'Bench'), tableWrap(['Batter', 'Usual position', 'Bats'], bench, [0, 1]))
   }
 }

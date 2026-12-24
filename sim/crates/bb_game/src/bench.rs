@@ -20,7 +20,7 @@ use crate::play::FielderAttrs;
 use crate::roster::{Player, Rosters};
 use crate::spec::{PenRole, PlayerSpec};
 use bb_agents::batter::{Discipline, Perception};
-use bb_agents::fatigue::{R_INNING, STAMINA_RELIEVER, STAMINA_STARTER, Tired, effort};
+use bb_agents::fatigue::{F0, R_INNING, STAMINA_RELIEVER, STAMINA_STARTER, Tired, X_MAX, effort};
 use bb_agents::pitcher::PitcherAttrs;
 use bb_agents::swing::BatterAttrs;
 use bb_rules::subs::{Lineups, SideLineup, Sub, SubReject};
@@ -56,6 +56,8 @@ pub struct Arm {
     pub stamina: f64,
     /// His fresh fastball speed, m/s (a pitch's effort is measured against it).
     pub v_max: f64,
+    /// Pitches he still lacks to be warm (`crate::bullpen`).
+    pub cold: f64,
 }
 
 impl Arm {
@@ -65,6 +67,7 @@ impl Arm {
             effort: m.load.residual,
             stamina: m.stamina.max(1.0),
             v_max: m.pitcher.arm_speed,
+            cold: 0.0,
         }
     }
 
@@ -73,8 +76,16 @@ impl Arm {
         self.effort / self.stamina
     }
 
+    /// What tiredness does to his next pitch. A cold arm is as far from its best as a worn-out
+    /// one [E], and gets nearer with each pitch.
     pub fn tired(&self) -> Tired {
-        Tired::at(self.fatigue())
+        let cold = F0 + X_MAX * self.cold / f64::from(crate::bullpen::READY_PITCHES);
+        let fatigue = self.fatigue();
+        Tired::at(if self.cold > 0.0 {
+            fatigue.max(cold)
+        } else {
+            fatigue
+        })
     }
 }
 
@@ -451,6 +462,7 @@ impl Game {
         let staff = &mut self.staffs[fside];
         let e = effort(v_rel, staff.arm.v_max);
         staff.arm.effort += e;
+        staff.arm.cold = (staff.arm.cold - 1.0).max(0.0);
         let w = staff.work.last_mut().expect("a pitcher");
         w.pitches += 1;
         w.effort += e;

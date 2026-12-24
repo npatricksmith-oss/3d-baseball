@@ -200,11 +200,12 @@ fn an_appeal_throw_is_timed_to_the_receivers_touch_of_the_bag() {
 }
 
 /// How hard he throws to double a runner off goes by the same timing as the choice of play: no
-/// tag, and the out made when the man taking it is on the bag (Codex PR #620 review).
+/// tag, and the out made when the man taking it is on the bag (Codex PR #620 review). The thrower
+/// is the pitcher: an infielder throws to a base as he always does (`throwing::infield_share`).
 #[test]
 fn an_appeal_is_thrown_no_harder_than_the_bag_touch_needs() {
     let (mut eased, mut full, mut full_short_of_the_bag) = (0, 0, 0);
-    for (by, base) in [(FIRST_BASEMAN, 1), (3, 2), (4, 3)] {
+    for (by, base) in [(0, 1), (0, 2), (0, 3)] {
         let fx = fixture(&[(RUNNER, base)]);
         let mut inp = input(&fx, runners(fx.st.batter, base));
         for a in inp.fattrs.iter_mut() {
