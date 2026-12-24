@@ -23607,6 +23607,8 @@ mod tests {
             if tick == 9 {
                 sim.emit(Input::GloveSecured { t: call, fielder: sim.f[CF].id, x: at.x, y: at.y });
                 assert!(sim.caught());
+                let by = sim.f[CF].id;
+                sim.out.secured.push((call, by));
                 sim.ball = Ball::Held { by: CF };
                 sim.f[CF].pos = at;
             }
@@ -23624,11 +23626,11 @@ mod tests {
             "braking drift {}",
             peak - lead
         );
-        // Acceleration to about 6 m/s, braking, and the final slow step put the earliest return
-        // near 2.3 s after the catch (2.6 s when he braked out of the shuffle as out of a run: he
-        // now stops 0.34 s sooner).
+        // The throw beats him, so he dives (the play has the catch on record since 2026-12-24;
+        // without it he braked, 2.1 to 2.5 s). A dive from over 4 m saves about 0.5 s.
+        assert_eq!(sim.out.runner_dives.len(), 1, "he dives");
         assert!(
-            (2.1..2.5).contains(&(retouch - call)),
+            (1.6..2.0).contains(&(retouch - call)),
             "retouch after {}",
             retouch - call
         );
