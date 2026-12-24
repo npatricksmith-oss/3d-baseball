@@ -160,10 +160,13 @@ the shoe from the side during push-off and from behind as he rounds a bag.
 ### After the stretch at first
 
 Watch a long catch without a relay or tag. The back foot holds the bag
-through the catch. As it steps off, the hips unwind and that toe turns
-toward the throw. The glove foot stays planted. Once the back foot lands,
+through the catch. His hips stay low and open to the bag until that foot
+leaves it, so the back leg never has to be drawn longer than it is. As it
+steps off, the hips unwind and that toe turns toward the throw. The glove foot stays planted. Once the back foot lands,
 the player rises over both feet with his knees tracking over his shoes.
 The ball should travel back toward his chest with the closed glove.
+A man who is still running to the bag as the ball comes keeps running until
+each foot can reach its place.
 
 ## Other movement references
 

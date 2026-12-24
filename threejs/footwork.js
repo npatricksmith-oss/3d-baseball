@@ -50,6 +50,7 @@ export function coveringStance(play, track, base) {
 // cleat on the bag, then stride out with the glove. A moving relay
 // or a carry onto the bag has different steps after the catch.
 const stretches = new WeakMap()
+// When each foot swings to its place for a man still running in, in s from the catch.
 const RUSH = { glove: [-0.27, -0.02], bag: [-0.32, -0.08] }
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
@@ -173,8 +174,9 @@ export function receivingStance(event) {
       return ankle
     },
     plant(dt, glove) {
-      if (glove) return ease(dt - delay, lerp(-0.83, RUSH.glove[0] - delay, rush), lerp(-0.569, RUSH.glove[1] - delay, rush))
-      return ease(dt - delay, lerp(-0.565, RUSH.bag[0] - delay, rush), lerp(-0.365, RUSH.bag[1] - delay, rush))
+      const [from, to] = glove ? [-0.83, -0.569] : [-0.565, -0.365]
+      const [start, land] = glove ? RUSH.glove : RUSH.bag
+      return ease(dt, lerp(from + delay, start, rush), lerp(to + delay, land, rush))
     },
     stride(dt, side) {
       const out = ease(dt, lerp(-0.365 + 0.085 * late, -0.6, rush), lerp(-0.046, -0.4, rush))
