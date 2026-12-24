@@ -32,5 +32,6 @@ pub mod bootstrap;
 pub mod codec;
 pub mod game_spec;
 pub mod lineup;
+pub mod live_game;
 pub mod money;
 pub mod value;

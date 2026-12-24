@@ -1,4 +1,4 @@
-// Manage a live practice game (PLAN §10): pitchers, pinch players, fielders, walks, steal signs
+// Manage a live game, for practice or in the league (PLAN §10): pitchers, pinch players, fielders, walks, steal signs
 // and other tactics, automatic stops, and time when the computer manages.
 // The simulator decides what is legal. This file sends orders and shows its answers.
 
@@ -23,14 +23,15 @@ export function managerMoment(play, seen) {
 // One live game. `ask` posts an action to the launcher. Every order names the
 // number of plays seen, so a repeated one can never land on another pitch. An answer can get
 // lost on the way back (a call to a game on another laptop, say). `ask` then fails without a
-// `status`, and the simulator may have done what it was asked or not.
-export function liveGame(ask, token, before, first) {
+// `status`, and the simulator may have done what it was asked or not. A game that goes on after a
+// stop brings what he knew before its `earlier` plays.
+export function liveGame(ask, token, before, first, earlier = []) {
   // states[i] is what the manager knows before play i, so the last one is about a play to come.
-  const states = [before, first]
+  const states = [...earlier, before, first]
   const latest = () => states.at(-1)
   // The answer to the last call for a pitch was lost, so that pitch may be waiting there, unseen.
   let pitchLost = false
-  let ended = false
+  let ended = null
   // The stops he has had already, by key.
   const seen = new Set()
   // The computer has just finished its inning, so the game is his again.
@@ -118,10 +119,9 @@ export function liveGame(ask, token, before, first) {
       }
       states[states.length - 1] = state
     },
+    // The simulator closes it. The launcher does that on its own close anyway.
     end() {
-      if (ended) return
-      ended = true
-      ask('end', { token }).catch(() => {}) // The launcher ends it on close anyway.
+      return ended ??= ask('end', { token }).catch(() => {})
     },
   }
   return game

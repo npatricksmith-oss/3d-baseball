@@ -165,12 +165,25 @@ test('an order after a lost pitch takes that pitch back, because nobody has seen
   assert.deepEqual(sim.plays, ['Starter 0', 'Reliever 1'])
 })
 
-test('leaving ends the game once', () => {
+test('leaving ends the game once, and one can wait for it', async () => {
   const sent = []
   const game = liveGame(async (action) => { sent.push(action) }, 'key', state(0, 'Starter'), state(1, 'Starter'))
-  game.end()
-  game.end()
+  assert.equal(game.end(), game.end())
+  await game.end()
   assert.deepEqual(sent, ['end'])
+  const gone = liveGame(async () => { throw new Error('No launcher') }, 'key', state(0, 'Starter'), state(1, 'Starter'))
+  await gone.end()
+})
+
+test('a game that goes on after a stop knows what the manager knew before each earlier play', async () => {
+  const game = liveGame(async (action, { at }) => ({ play: at + 1, state: state(at + 1, 'Closer') }), 'key',
+    state(2, 'Reliever'), state(3, 'Closer'), [state(0, 'Starter'), state(1, 'Starter')])
+  assert.deepEqual([0, 1, 2, 3].map((i) => game.before(i).pitcher.name), ['Starter', 'Starter', 'Reliever', 'Closer'])
+  game.early = true
+  assert.equal(game.state.at, 2)
+  game.early = false
+  assert.equal(await game.next(), 4)
+  assert.equal(game.state.at, 4)
 })
 
 test('a new pitcher is compared with the last one on his own side', () => {

@@ -372,6 +372,30 @@ pub enum DayError {
     Incomplete { game_id: u32 },
     /// The playoffs have more games than there are playoff game ids (league-spec §4.5).
     TooManyGames,
+    /// The game a person managed did not play out again as he saw it, or it is not a game of
+    /// this day (league-spec §9.7).
+    NotAsManaged { game_id: u32 },
+}
+
+/// A game of the next day that a person managed (league-spec §9.7). The day plays it again from
+/// its first pitch, so its result comes from the day's own state like every other game's.
+#[derive(Clone, Copy)]
+pub struct Managed<'a> {
+    pub game_id: u32,
+    /// Play the game from its start to its end with his orders. `false`: it is not his game.
+    pub play: &'a (dyn Fn(&mut bb_game::game::Game) -> bool + Sync),
+}
+
+/// A club's next game, ready for its first pitch ([`League::next_game_of`]).
+pub struct NextGame {
+    /// The league on that morning: a week's trades between computer clubs come before the games.
+    pub league: League,
+    pub game: bb_game::game::Game,
+    pub game_id: u32,
+    pub day: u16,
+    pub away: TeamId,
+    pub home: TeamId,
+    pub playoff: bool,
 }
 
 /// The largest league the club list has names for.
@@ -952,11 +976,12 @@ impl League {
         .ok()
     }
 
-    fn home_game(&self, j: &Job) -> bb_game::game::Game {
+    /// `record` keeps what a viewer draws. The game is the same without.
+    fn home_game(&self, j: &Job, record: bool) -> bb_game::game::Game {
         let weather = Conditions::seeded(self.seeds.season(self.season as u32), j.home, j.day);
         bb_game::game::Game::from_spec_park(
             self.seeds.game(self.season as u32, j.game_id),
-            false,
+            record,
             &self.spec(j),
             weather,
             j.home,
@@ -964,11 +989,15 @@ impl League {
         .expect("an automatic lineup is legal")
     }
 
-    fn play_one(&self, j: &Job) -> Played {
-        let mut game = self.home_game(j);
-        while game.step_pitch().is_some() {}
+    fn play_one(&self, j: &Job, managed: Option<Managed>) -> Result<Played, DayError> {
+        let mut game = self.home_game(j, false);
+        match managed.filter(|m| m.game_id == j.game_id) {
+            Some(m) if !(m.play)(&mut game) => return Err(DayError::NotAsManaged { game_id: j.game_id }),
+            Some(_) => {}
+            None => while game.step_pitch().is_some() {},
+        }
         let r = game.finish();
-        Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
+        Ok(Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log })
     }
 
     /// A practice game between two clubs as they are this morning: the next league day's
@@ -1201,9 +1230,12 @@ impl League {
 
     /// Play these games in parallel and merge them in order (the day barrier). A game with
     /// no winner stops the day before any result is merged.
-    fn play(&mut self, jobs: &[Job], threads: usize) -> Result<(), DayError> {
-        let played = par_map(jobs, threads, |j| self.play_one(j));
-        self.take_in(played)
+    fn play(&mut self, jobs: &[Job], threads: usize, managed: Option<Managed>) -> Result<(), DayError> {
+        if let Some(m) = managed.filter(|m| !jobs.iter().any(|j| j.game_id == m.game_id)) {
+            return Err(DayError::NotAsManaged { game_id: m.game_id });
+        }
+        let played = par_map(jobs, threads, |j| self.play_one(j, managed));
+        self.take_in(played.into_iter().collect::<Result<_, _>>()?)
     }
 
     /// Put the day's played games in the books, all of them or none.
@@ -1245,7 +1277,7 @@ impl League {
         if self.regular_season_over() {
             return Ok(false);
         }
-        self.whole(|l| l.regular_day(threads))
+        self.whole(|l| l.regular_day(threads, None))
     }
 
     /// A rookie on the active 26 of a club that plays today has made his debut: his three
@@ -1264,7 +1296,15 @@ impl League {
         }
     }
 
-    fn regular_day(&mut self, threads: usize) -> Result<bool, DayError> {
+    fn regular_day(&mut self, threads: usize, managed: Option<Managed>) -> Result<bool, DayError> {
+        let jobs = self.regular_morning();
+        self.play(&jobs, threads, managed)?;
+        self.day += 1;
+        Ok(true)
+    }
+
+    /// Everything of a regular-season day that comes before its games.
+    fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
         // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6).
         if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) && self.trade_window_open() {
@@ -1273,10 +1313,7 @@ impl League {
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         self.start_debut_clocks(&games);
-        let jobs = self.jobs(day, &games, false);
-        self.play(&jobs, threads)?;
-        self.day = day;
-        Ok(true)
+        self.jobs(day, &games, false)
     }
 
     /// These clubs in standings order, best first (league-spec §2.4 item 2): by share of
@@ -1453,34 +1490,14 @@ impl League {
         if !self.regular_season_over() || self.playoffs.as_ref().is_some_and(|p| p.champion.is_some()) {
             return Ok(false);
         }
-        self.whole(|l| l.playoff_day(threads))
+        self.whole(|l| l.playoff_day(threads, None))
     }
 
-    fn playoff_day(&mut self, threads: usize) -> Result<bool, DayError> {
-        if self.needs_round() {
-            if !self.next_playoff_round() {
-                return Ok(false);
-            }
-            // One off day before the round.
-            self.day += 1;
-        }
-        let p = self.playoffs.as_ref().unwrap();
-        let open: Vec<usize> = (p.round_start..p.series.len()).filter(|i| !p.series[*i].over()).collect();
-        // Playoff games are numbered from 10,000 in the order they are played (league-spec §4.5).
-        let first_n = PLAYOFF_N + self.games.iter().filter(|g| g.playoff).count() as u32;
-        if first_n + open.len() as u32 > FARM_N {
-            return Err(DayError::TooManyGames);
-        }
-        let mut games = Vec::new();
-        for (n, i) in (first_n..).zip(&open) {
-            let s = &p.series[*i];
-            let (home, away) = s.next_matchup();
-            games.push((game_id(self.season, n), away, home));
-        }
-        self.day += 1;
-        self.start_debut_clocks(&games);
-        let jobs = self.jobs(self.day, &games, true);
-        self.play(&jobs, threads)?;
+    fn playoff_day(&mut self, threads: usize, managed: Option<Managed>) -> Result<bool, DayError> {
+        let Some((open, jobs)) = self.playoff_morning()? else {
+            return Ok(false);
+        };
+        self.play(&jobs, threads, managed)?;
         let n = self.games.len();
         for (k, i) in open.iter().enumerate() {
             let g = self.games[n - open.len() + k];
@@ -1501,10 +1518,66 @@ impl League {
         Ok(true)
     }
 
+    /// Everything of a playoff day that comes before its games: the open series, and a game in
+    /// each. `None`: there is no round to play.
+    fn playoff_morning(&mut self) -> Result<Option<(Vec<usize>, Vec<Job>)>, DayError> {
+        if self.needs_round() {
+            if !self.next_playoff_round() {
+                return Ok(None);
+            }
+            // One off day before the round.
+            self.day += 1;
+        }
+        let p = self.playoffs.as_ref().unwrap();
+        let open: Vec<usize> = (p.round_start..p.series.len()).filter(|i| !p.series[*i].over()).collect();
+        // Playoff games are numbered from 10,000 in the order they are played (league-spec §4.5).
+        let first_n = PLAYOFF_N + self.games.iter().filter(|g| g.playoff).count() as u32;
+        if first_n + open.len() as u32 > FARM_N {
+            return Err(DayError::TooManyGames);
+        }
+        let mut games = Vec::new();
+        for (n, i) in (first_n..).zip(&open) {
+            let s = &p.series[*i];
+            let (home, away) = s.next_matchup();
+            games.push((game_id(self.season, n), away, home));
+        }
+        self.day += 1;
+        self.start_debut_clocks(&games);
+        let jobs = self.jobs(self.day, &games, true);
+        Ok(Some((open, jobs)))
+    }
+
     /// Play the next day of the season, regular or playoff. `false`: the season is over. An
     /// error leaves the league as it was before the day.
     pub fn advance_day(&mut self, threads: usize) -> Result<bool, DayError> {
         Ok(self.play_day(threads)? || self.play_playoff_day(threads)?)
+    }
+
+    /// The next day with a game that a person managed. That game must be one of the day's.
+    pub fn advance_managed_day(&mut self, threads: usize, managed: Managed) -> Result<bool, DayError> {
+        if self.season_over() {
+            return Ok(false);
+        }
+        self.whole(|l| if l.regular_season_over() { l.playoff_day(threads, Some(managed)) } else { l.regular_day(threads, Some(managed)) })
+    }
+
+    /// This club's game on the next league day, before its first pitch. It is the game that
+    /// [`League::advance_day`] plays, with what a viewer draws. `None`: the club does not play.
+    pub fn next_game_of(&self, club: TeamId) -> Result<Option<NextGame>, DayError> {
+        if self.season_over() {
+            return Ok(None);
+        }
+        let mut league = self.clone();
+        let jobs = if league.regular_season_over() {
+            league.playoff_morning()?.map(|(_, jobs)| jobs).unwrap_or_default()
+        } else {
+            league.regular_morning()
+        };
+        let Some(j) = jobs.into_iter().find(|j| !is_farm(j.game_id) && (j.away == club || j.home == club)) else {
+            return Ok(None);
+        };
+        let game = league.home_game(&j, true);
+        Ok(Some(NextGame { league, game, game_id: j.game_id, day: j.day, away: j.away, home: j.home, playoff: j.playoff }))
     }
 
     /// Play the playoffs to the champion.
@@ -1646,7 +1719,7 @@ mod tests {
             let jobs = league.jobs(1, &games, false);
             assert_eq!(jobs.len(), games.len());
             for job in jobs {
-                let game = league.home_game(&job);
+                let game = league.home_game(&job, false);
                 let weather = Conditions::seeded(league.seeds.season(1), home, job.day);
                 assert_eq!(game.weather(), weather);
                 assert_eq!(weather.elevation_ft, site.elevation_ft);
@@ -1855,7 +1928,7 @@ mod tests {
         let before = (l.digest(), l.turn.clone(), l.records.clone(), l.day);
         let g = l.schedule.games[0];
         let job = l.clone().jobs(1, &[(g.game_id, g.away, g.home)], false)[0];
-        let mut p = l.play_one(&job);
+        let mut p = l.play_one(&job, None).unwrap();
         assert!(p.complete && p.record.runs[0] != p.record.runs[1]);
         let (log, starters) = (p.log.clone(), p.record.starters);
         p.complete = false;

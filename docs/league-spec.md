@@ -480,11 +480,14 @@ No table holds a wall-clock value or a build stamp except `meta`, `schema_migrat
 
 **Decision (L26): resume at the last completed pitch.** Nathan quits in the sixth inning, even mid-plate-appearance, and returns to the same decision point. Resuming at the day barrier would throw away his decisions. `bb_game_save` works only at a decision point (data-formats §6.4, §7.1), and the sim stops at one before every play.
 
-1. **Stored.** The single `live_game` row holds the game id, `GameConfig`, the ordered command log, the completed play count, per-play digests so far, and the `SaveState` blob. It is rewritten at every decision point, in its own small transaction. Cost [E]: tens of KB, about 290 writes a game; B2 measures it.
-2. **Resume.** Restore from `SaveState`, check the digest chain, continue from the next pitch.
-3. **If the build changed** and the blob cannot load, offer two choices: replay from pitch 1 with the stored commands (it matches only if the sim is unchanged), or restart the game and drop the commands. Never resume silently on a mismatch.
+*Built 2026-12-24 (#313) without a `SaveState` blob: the game follows from the league that morning and the orders, and playing it again takes a few seconds.*
+
+1. **Stored.** The single `live_game` row holds the game id, the club, the ordered command log, the completed play count, the digest of the log so far, the score and inning to show, and the name of the window that plays it. It is rewritten at every decision point, in its own small transaction.
+2. **Resume.** Play the game again from pitch 1 with the stored commands, check the digest, continue from the next pitch.
+3. **If the build changed** and the digest differs, say so and offer to restart the game and drop the commands. Never resume silently on a mismatch.
 4. **The day's other games** were not committed, so they re-run with identical results: each depends only on day-start state and its own seed.
-5. **Finish** adds the log to the day commit. **Abandon** deletes the row; the day starts clean.
+5. **Finish** plays the game again as part of its day, so its result comes from the day's own state, and commits the day. The commands stay in `game_orders` for the replay. **Abandon** deletes the row; the day starts clean.
+6. **While a game waits,** the save refuses every other change of the league (`SaveError::GameInProgress`). A trade or a new lineup would make it another game.
 
 ### 9.8 Determinism check (required test)
 
@@ -621,11 +624,12 @@ The club parks arrived after B1. The [matched test](calibration/2026-12-20-club-
 | The save file (9.1 to 9.6) | `save` | one SQLite file; schema version 1; one transaction for each league day and one for the offseason; rows keyed by season, old seasons stay; open checks and resumes at the last committed day |
 | Stored and derived (9.2) | `save`, `codec` | stored: seed, clubs, each player's truth, rosters, lineups, schedule, results, compressed logs, playoff series. Rebuilt on open from results and logs: records, head-to-head, season lines |
 | Digest chain and full-state digest (9.8 item 1) | `save` | per day; day 0 of a season is the digest of its players; `verify` recomputes the chain, checks every log against its digest and the current players against day 0 |
-| `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day |
+| `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day; a managed game, also inside a plate appearance (`three_league` tests) |
+| Resuming a managed game (9.7) | `live_game` | the orders, kept after each pitch; the tables `live_game` and `game_orders` are made with the first managed game, so older saves need no migration |
 | Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
 | CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
 
-Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); restore points; the crash test and the export commands.
+Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); restore points; the crash test and the export commands.
 
 **B3, built in part.**
 
