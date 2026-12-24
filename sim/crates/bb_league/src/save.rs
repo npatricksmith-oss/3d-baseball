@@ -39,8 +39,10 @@
 //! tables and the `cache_*` tables (nothing of them exists); the live-game checkpoint (§9.7:
 //! the game's `SaveState` is PLAN M6 work); the test that kills the process in a write (a write that fails is tested).
 
+use crate::attr::Attr;
 use crate::bootstrap::Person;
 use crate::codec::{Dec, DecodeError};
+use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
 use crate::player::{Enc, PlayerId, TeamId};
@@ -237,6 +239,13 @@ CREATE TABLE career_line (player_id INTEGER NOT NULL REFERENCES player(id), seas
 CREATE TABLE award (season INTEGER NOT NULL, league INTEGER NOT NULL, kind INTEGER NOT NULL, role INTEGER NOT NULL, player_id INTEGER NOT NULL REFERENCES player(id), team INTEGER NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (season, league, kind, role)) WITHOUT ROWID;
 CREATE TABLE hall_of_fame (player_id INTEGER PRIMARY KEY REFERENCES player(id), inducted INTEGER NOT NULL, seasons INTEGER NOT NULL, score INTEGER NOT NULL) WITHOUT ROWID;
 ";
+
+/// Every winter's development report (league-spec §5.2), one row for each finished season. The
+/// first offseason makes the table, so an older save needs no migration: it has no report of the
+/// winters before. Its seal is the row `development`, once the table exists.
+const DEVELOPMENT: &str = "development";
+const DEVELOPMENT_TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS development (season INTEGER PRIMARY KEY, report BLOB NOT NULL);";
 
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
@@ -718,7 +727,7 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) {
+    if SEALED_WHOLE.contains(&part) || part == DEVELOPMENT {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
         e.i32(season);
@@ -736,6 +745,84 @@ fn season_part(season: i32) -> String {
     format!("season {season}")
 }
 
+fn has_development(conn: &Connection) -> Result<bool, SaveError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [DEVELOPMENT],
+        |r| r.get(0),
+    )?)
+}
+
+/// Keep the report of the winter after season `finished`.
+fn write_development(
+    tx: &rusqlite::Transaction,
+    league: &League,
+    finished: i32,
+) -> Result<(), SaveError> {
+    let mut e = Enc::new();
+    e.u32(league.development.len() as u32);
+    for (id, g) in &league.development {
+        e.u32(*id);
+        e.u16(g.team.unwrap_or(crate::scout::PUBLIC));
+        e.u16(g.share);
+        e.u8(g.changes.len() as u8);
+        for (attr, points) in &g.changes {
+            e.u8(attr.index() as u8);
+            e.u16(*points as u16);
+        }
+    }
+    tx.execute_batch(DEVELOPMENT_TABLE)?;
+    tx.execute(
+        "INSERT INTO development VALUES (?1, ?2)",
+        params![finished, zstd::encode_all(&e.0[..], LOG_ZSTD_LEVEL)?],
+    )?;
+    Ok(())
+}
+
+/// The report of the winter after season `finished`; empty when the save has none.
+fn read_development(
+    conn: &Connection,
+    finished: i32,
+) -> Result<BTreeMap<PlayerId, Growth>, SaveError> {
+    let mut out = BTreeMap::new();
+    if !has_development(conn)? {
+        return Ok(out);
+    }
+    let stored: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT report FROM development WHERE season = ?1",
+            [finished],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(stored) = stored else { return Ok(out) };
+    let bytes = zstd::decode_all(&stored[..])?;
+    let mut d = Dec::new(&bytes);
+    for _ in 0..d.u32()? {
+        let id = d.u32()?;
+        let team = Some(d.u16()?).filter(|t| *t != crate::scout::PUBLIC);
+        let share = d.u16()?;
+        let mut changes = Vec::new();
+        for _ in 0..d.u8()? {
+            let code = d.u8()?;
+            let attr = *Attr::ALL.get(code as usize).ok_or_else(|| {
+                SaveError::Damaged(format!("a development report has attribute code {code}"))
+            })?;
+            changes.push((attr, d.u16()? as i16));
+        }
+        out.insert(
+            id,
+            Growth {
+                team,
+                share,
+                changes,
+            },
+        );
+    }
+    d.done()?;
+    Ok(out)
+}
+
 /// Before a commit changes anything: every sealed table is as the last commit sealed it. A
 /// commit seals the tables as they stand, so one that did not look would bless a table
 /// changed outside the program (review finding 11).
@@ -744,6 +831,7 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
     let sealed: BTreeMap<String, Vec<u8>> = tx.prepare("SELECT part, digest FROM seal")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let finished: Vec<i32> = tx.prepare("SELECT DISTINCT season FROM schedule_info UNION SELECT DISTINCT season FROM day_commit ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let parts = SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).map(|p| (p.to_string(), season)).chain(finished.into_iter().filter(|s| *s < season).map(|s| (season_part(s), s)));
+    let parts = parts.chain(has_development(tx)?.then(|| (DEVELOPMENT.to_string(), season)));
     for (part, of) in parts {
         match sealed.get(&part) {
             Some(d) if d[..] == part_digest(tx, &part, of)?[..] => {}
@@ -1011,6 +1099,7 @@ impl Save {
             games_each: config("games")? as u16,
             history: Vec::new(),
             career: BTreeMap::new(),
+            development: read_development(&conn, season - 1)?,
             awards: Vec::new(),
             hall: Vec::new(),
             alumni: BTreeMap::new(),
@@ -1194,6 +1283,11 @@ impl Save {
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
         write_honors(&tx, league, finished)?;
+        write_development(&tx, league, finished)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO seal VALUES (?1, ?2)",
+            params![DEVELOPMENT, &part_digest(&tx, DEVELOPMENT, finished)?[..]],
+        )?;
         tx.execute("UPDATE league_state SET season = ?1, day = 0, playoff_stage = 0, playoff_round_start = 0, champion = NULL, next_player_id = ?2 WHERE id = 1", params![league.season, league.next_player_id])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("offseason after season {finished}")])?;
@@ -1397,6 +1491,15 @@ impl Save {
             e.str(table);
             hash_rows(&mut e, &self.conn, &format!("SELECT * FROM {table} ORDER BY 1, 2"), None)?;
         }
+        if has_development(&self.conn)? {
+            e.str(DEVELOPMENT);
+            hash_rows(
+                &mut e,
+                &self.conn,
+                "SELECT * FROM development ORDER BY 1",
+                None,
+            )?;
+        }
         Ok(*e.digest().as_bytes())
     }
 
@@ -1441,6 +1544,12 @@ impl Save {
         let mut parts: Vec<(String, String)> = SEALED_WHOLE.iter().map(|t| (t.to_string(), format!("the table {t}"))).collect();
         parts.extend(SEALED_BY_SEASON.iter().map(|t| (t.to_string(), format!("the table {t} of season {now}"))));
         parts.extend(seasons.iter().filter(|s| **s < now).map(|s| (season_part(*s), format!("the schedule, the playoff series or the trades of season {s}"))));
+        if has_development(conn)? {
+            parts.push((
+                DEVELOPMENT.to_string(),
+                "the development reports".to_string(),
+            ));
+        }
         for (part, what) in &parts {
             let season = part.strip_prefix("season ").and_then(|s| s.parse().ok()).unwrap_or(now);
             match sealed.get(part) {
@@ -2136,6 +2245,26 @@ mod tests {
         // B8: the history pages come back as they were.
         assert_eq!((&l.career, &l.awards, &l.hall, &l.alumni), (&league.career, &league.awards, &league.hall, &league.alumni));
         assert!(!l.awards.is_empty() && !l.career.is_empty() && !l.alumni.is_empty());
+        // The winter's development report does too, and its seal guards it.
+        assert_eq!(l.development, league.development);
+        assert!(l.development.values().any(|g| !g.changes.is_empty()));
+        save.conn
+            .execute_batch("BEGIN; UPDATE development SET report = x'00'")
+            .unwrap();
+        assert!(
+            save.verify()
+                .unwrap()
+                .faults
+                .iter()
+                .any(|f| f.contains("development reports"))
+        );
+        save.conn
+            .execute_batch("ROLLBACK; BEGIN; DROP TABLE development")
+            .unwrap();
+        // A save from before the reports has no table: it is whole and simply has no report.
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        assert!(read_development(&save.conn, 1).unwrap().is_empty());
+        save.conn.execute_batch("ROLLBACK").unwrap();
         for (&id, a) in &l.alumni {
             let (class_season, draft_age): (i32, u8) = save
                 .conn
