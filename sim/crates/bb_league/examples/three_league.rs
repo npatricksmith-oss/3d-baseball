@@ -751,8 +751,12 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
 
 fn kits(league: &League, away: TeamId, home: TeamId) -> [Value; 2] {
     [away, home].map(|club| {
-        let kit = league.teams[club as usize].uniform();
-        json!({"primary": kit.primary, "accent": kit.accent, "home": kit.home})
+        let team = &league.teams[club as usize];
+        let kit = team.uniform();
+        json!({
+            "primary": kit.primary, "accent": kit.accent, "home": kit.home, "cut": kit.cut,
+            "city": team.city, "nickname": team.nickname
+        })
     })
 }
 
@@ -1311,6 +1315,10 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         assert_eq!(
             recording["kits"][side]["primary"],
             loaded.teams[club as usize].uniform().primary
+        );
+        assert_eq!(
+            recording["kits"][side]["nickname"],
+            loaded.teams[club as usize].nickname
         );
         for batter in batters {
             let stats = &loaded.stats.bat[&(batter["id"].as_u64().unwrap() as u32)];
