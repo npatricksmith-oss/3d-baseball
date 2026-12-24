@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fielderLine, liveGame, managerMoment, newPitcher, nextWait, penLine, pitcherLine, playerLine, warmLine, warmNames } from './manager.js'
+import { readFileSync } from 'node:fs'
+import { fielderLine, liveGame, managerMoment, managerPanel, newPitcher, nextWait, penLine, pitcherLine, playerLine, warmLine, warmNames } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -225,4 +226,158 @@ test('a fielder away from his own position says so', () => {
   assert.equal(fielderLine({ at: 6, ...about }), 'Good range · Fast')
   assert.equal(fielderLine({ at: 4, ...about }), 'Usually SS · Good range · Fast')
   assert.equal(fielderLine(about), 'Good range · Fast')
+})
+
+function fakeNode(tag) {
+  const el = {
+    tagName: tag.toUpperCase(),
+    className: '',
+    textContent: '',
+    hidden: false,
+    attrs: {},
+    children: [],
+    append(...nodes) { this.children.push(...nodes) },
+    replaceChildren(...nodes) { this.children = [...nodes] },
+    setAttribute(name, value) { this.attrs[name] = String(value) },
+    focus() { el.focused = true },
+    querySelector(selector) {
+      const match = (node) => {
+        if (typeof node !== 'object' || !node) return false
+        if (selector.startsWith('#')) return node.id === selector.slice(1)
+        if (selector.startsWith('.')) return node.className.split(/\s+/).includes(selector.slice(1))
+        const attr = selector.match(/^\[([^=]+)="([^"]*)"\]$/)
+        if (attr) return node[attr[1]] === attr[2] || node.attrs[attr[1]] === attr[2]
+        return node.tagName === selector.toUpperCase()
+      }
+      const walk = (nodes) => {
+        for (const child of nodes) {
+          if (match(child)) return child
+          if (child?.children) {
+            const found = walk(child.children)
+            if (found) return found
+          }
+        }
+        return null
+      }
+      return walk(this.children)
+    },
+  }
+  return el
+}
+
+test('managerPanel keeps controls and Play ball in a separate footer outside the scrolling body (#732)', () => {
+  const previousDocument = globalThis.document
+  globalThis.document = { createElement: fakeNode }
+  try {
+    const root = fakeNode('aside')
+    const line = Object.assign(fakeNode('div'), { id: 'manager-line' })
+    const openBtn = Object.assign(fakeNode('button'), { id: 'manager-open' })
+    const panel = Object.assign(fakeNode('div'), { id: 'manager-panel', hidden: true })
+    root.append(line, openBtn, panel)
+
+    const sampleState = {
+      at: 0,
+      over: false,
+      auto: 'off',
+      fielding: true,
+      pitcher: { id: 1, name: 'Starter', pitches: 0, condition: 'Fresh', batters: 0, runs: 0 },
+      batter: { id: 2, name: 'Hitter', position: '1B', bats: 'L', bat: 'Quick bat', speed: 'Average speed' },
+      runners: [],
+      pen: [
+        { id: 3, name: 'Reliever A', role: 'Closer', throws: 'R', condition: 'Fresh', yesterday: 0 },
+        { id: 4, name: 'Reliever B', role: 'Setup', throws: 'L', condition: 'Fresh', yesterday: 0 },
+      ],
+      field: [
+        { id: 5, at: 2, name: 'Catcher', position: 'C', glove: 'Steady glove', speed: 'Slow' },
+        { id: 6, at: 6, name: 'Shortstop', position: 'SS', glove: 'Plus range', speed: 'Fast' },
+      ],
+      bench: [
+        { id: 7, name: 'Reserve', position: 'IF', bats: 'R', bat: 'Contact bat', glove: 'Good range', speed: 'Fast' },
+      ],
+      stays: 'Your pitcher must stay in.',
+      noWalk: null,
+      visits: 5,
+      noVisit: null,
+      tactics: { pitching: 'normal', infield: 'normal', outfield: 'normal', batting: 'normal', running: 'normal' },
+      throws: [],
+      throwTo: 0,
+      advice: null,
+      stops: [],
+    }
+
+    const ui = managerPanel(root, { open: () => true, play: () => {} })
+    const checkStructure = (label, { expectFooterSettings = true, expectPen = true } = {}) => {
+      assert.equal(panel.children.length, 3, `${label}: expected heading, body, footer`)
+      const [heading, body, footer] = panel.children
+      assert.equal(heading.tagName, 'H2', `${label}: first child is heading`)
+      assert.equal(body.className, 'manager-body', `${label}: second child is scrolling body`)
+      assert.equal(footer.className, 'manager-footer', `${label}: third child is pinned footer`)
+      assert.ok(footer.querySelector('.primary'), `${label}: Play ball sits inside footer`)
+      assert.equal(body.querySelector('.primary'), null, `${label}: Play ball is not inside scrolling body`)
+      if (expectFooterSettings) {
+        if (expectPen) {
+          assert.ok(body.children.some((c) => c.className === 'pen'), `${label}: .pen is a direct child of .manager-body`)
+        }
+        assert.ok(footer.querySelector('.computer'), `${label}: computer controls sit in footer`)
+        assert.ok(footer.querySelector('.settings'), `${label}: checkboxes sit in footer`)
+        assert.ok(footer.querySelector('[name="stops"]'), `${label}: stops checkbox in footer`)
+        assert.ok(footer.querySelector('[name="coach"]'), `${label}: coach checkbox in footer`)
+        assert.equal(body.querySelector('.settings'), null, `${label}: checkboxes are not inside scrolling body`)
+      }
+    }
+
+    // 1. Pitchers tab
+    const pitchingGame = liveGame(async () => ({ state: sampleState }), 'tok', sampleState, sampleState)
+    ui.show(pitchingGame)
+    ui.open(false)
+    checkStructure('pitchers tab')
+
+    // 2. Fielders tab
+    const fieldersBtn = panel.children[1].querySelector('.signs').children[1]
+    fieldersBtn.onclick()
+    checkStructure('fielders tab')
+
+    // 3. Fielders -> Change subview (.pen still direct child of .manager-body)
+    const changeBtn = panel.children[1].querySelector('.pen').children[0].querySelector('.pen-actions').children[0]
+    changeBtn.onclick()
+    checkStructure('fielders change subview')
+
+    // 4. Fielding Tactics tab
+    const fieldingTacticsBtn = panel.children[1].querySelector('.signs').children[2]
+    fieldingTacticsBtn.onclick()
+    checkStructure('fielding tactics tab', { expectPen: false })
+
+    // 5. Batting view (Tactics tab default, then Bench tab)
+    const battingState = { ...sampleState, fielding: false, sign: 'free', noSteal: null }
+    const battingGame = liveGame(async () => ({ state: battingState }), 'tok', battingState, battingState)
+    ui.show(battingGame)
+    ui.open(false)
+    checkStructure('batting tactics tab', { expectPen: false })
+    const benchBtn = panel.children[1].querySelector('.signs').children[1]
+    benchBtn.onclick()
+    checkStructure('batting bench tab')
+
+    // 6. Computer-managed view
+    const autoState = { ...sampleState, auto: 'inning' }
+    const autoGame = liveGame(async () => ({ state: autoState }), 'tok', autoState, autoState)
+    ui.show(autoGame)
+    ui.open(false)
+    checkStructure('computer-managed view', { expectFooterSettings: false })
+  } finally {
+    globalThis.document = previousDocument
+  }
+})
+
+test('manager panel CSS pins footer via flex layout instead of sticky overlay (#732)', () => {
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
+  const block = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))
+    assert.ok(match, `missing CSS rule for ${selector}`)
+    return match[1]
+  }
+  assert.doesNotMatch(block('#manager .primary'), /position\s*:\s*sticky/, 'Play ball must not use sticky overlay')
+  assert.doesNotMatch(block('#manager-panel'), /overflow-y\s*:\s*auto/, 'panel container must not scroll over footer')
+  assert.match(block('#manager .manager-body'), /overflow-y\s*:\s*auto/, 'manager-body owns scrolling')
+  assert.match(block('#manager .manager-footer'), /flex\s*:\s*none/, 'manager-footer stays pinned')
 })
