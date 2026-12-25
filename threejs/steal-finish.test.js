@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readPitch } from './catcher.js'
 import { stealSlide } from './field-slide.js'
 import { impacts } from './impacts.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -16,10 +17,12 @@ const stealsIn = ({ plays, park }) => plays.flatMap((raw, i) => {
   if (!pitch?.after || pitch.contact != null || !raw.catches?.length) return []
   const play = stagedPlay(raw, park, plays[i + 1])
   const slides = raw.actors.filter((a) => stealSlide(raw, a))
-  // Let go: he takes the next base and nobody throws.
-  const free = !slides.length && /defensive indifference/i.test(raw.summary)
-  if (!slides.length && !free) return []
   const seen = review(play)
+  // Let go: he takes the next base and nobody throws. A ball that the catcher
+  // blocks in the dirt is not thrown back (return-throw.js).
+  const [first] = seen.events
+  const free = !slides.length && /defensive indifference/i.test(raw.summary) && !readPitch(play, first, first.at).block
+  if (!slides.length && !free) return []
   const id = slides[0]?.id ?? pitch.before.bases.find((man) => man != null && !pitch.after.bases.slice(0, pitch.before.bases.indexOf(man) + 1).includes(man))
   const over = pitch.after.outs >= 3
   const tag = raw.catches.flatMap((c) => c.tags ?? []).find((e) => e.runner === id)

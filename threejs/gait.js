@@ -334,6 +334,8 @@ function leadPlan(track, base, leadUntil) {
   const plan = {
     leadUntil, base, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
     goAt, setAt, backAt, style: LEADS[from],
+    // A dive back on a throw over starts as fast as a steal, but the other way.
+    jumps: stealing && progress(breakAt + 0.4) > progress(goAt),
   }
   plans.set(track, plan)
   return plan
@@ -559,7 +561,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
   else {
     const stop = (plan.stealing ? stealStart : plan.breakAt) - 0.25
     const shuffled = () => closeUp(timed(stop), track, plan, rightFirst, stop)
-    if (plan.stealing) steps = jump(track, shuffled(), plan, rightFirst, stature)
+    if (plan.stealing) steps = plan.jumps ? jump(track, shuffled(), plan, rightFirst, stature) : shuffled()
     else {
       const side = timed(Infinity)
       const landing = landWide(track, side, leadUntil, rightFirst)
