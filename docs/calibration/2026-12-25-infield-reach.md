@@ -11,13 +11,13 @@
 
 Savant gives, for each ball, how far its fielder had to go. The sim's `gb_hit_probe` gives the same distance. `analysis/statcast/infield_range.py` now compares balls of the same speed and the same distance to go, on MLB's mix of the two (41,305 MLB ground balls of 2024, 7,410 of ours).
 
-| Exit speed | Through: MLB | Before | After | Batter not out: MLB | Before | After |
+| Exit speed | Through: MLB | Before | After | Hit or error: MLB | Before | After |
 | --- | --- | --- | --- | --- | --- | --- |
-| All | .185 | .132 | .187 | .271 | .232 | .250 |
-| Under 80 mph | .032 | .024 | .033 | .146 | .136 | .135 |
-| 80–90 mph | .113 | .094 | .130 | .194 | .195 | .206 |
-| 90–100 mph | .235 | .154 | .232 | .314 | .251 | .278 |
-| 100 mph and up | .369 | .268 | .364 | .437 | .358 | .393 |
+| All | .185 | .132 | .187 | .271 | .231 | .252 |
+| Under 80 mph | .032 | .024 | .033 | .146 | .136 | .134 |
+| 80–90 mph | .113 | .094 | .130 | .194 | .195 | .205 |
+| 90–100 mph | .235 | .154 | .232 | .314 | .248 | .281 |
+| 100 mph and up | .369 | .268 | .364 | .437 | .361 | .399 |
 
 The largest error was on the hardest balls, and it is almost gone. The batter is still put out a little too often on hard balls that a man gets to: MLB has more errors and infield hits there. On our own balls .165 → .216 get through, more than on MLB's mix, because ours pass farther from a fielder.
 
