@@ -1,4 +1,7 @@
 import { Vector3 as V } from 'three'
+import { shoulderCap } from './arms.js'
+import { forward } from './axes.js'
+import { swingArm } from './bat-arm.js'
 import { DOWN, FRONT, STANCE, batHold, holdBat, inMirror } from './bat-hold.js'
 import { CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { moverMotion, pathThrough, stairRoute, TURN_TIME } from './change-steps.js'
@@ -342,11 +345,10 @@ export function struckOut(play) {
 
 // After strike three he has time to bring the bat back. He goes the way he came,
 // but slower through the middle, where his swing was fast.
+const UP = new V(0, 0, 1)
 const BACK_S = 1.6
 const BACK_STEPS = 120
 const BODY_SHARE = 12 // m of the bat's way for each second of the swing
-// More at the end of it, where his top hand can be off the bat and has to find it again.
-const REGRIP = 2
 function bringBack(play, finish) {
   const tip = (t) => {
     const { position, rotation } = batAt(play.bat, t)
@@ -357,7 +359,7 @@ function bringBack(play, finish) {
   for (let i = 1; i <= BACK_STEPS; i++) {
     const t = lerp(finish, 0, i / BACK_STEPS)
     const next = tip(t)
-    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * (1 + REGRIP * ease(t, finish - 0.22, finish - 0.05)) * finish / BACK_STEPS })
+    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * finish / BACK_STEPS })
     last = next
   }
   return (t) => {
@@ -367,6 +369,41 @@ function bringBack(play, finish) {
     const [a, b] = [marks[i - 1], marks[i]]
     return lerp(a.t, b.t, (way - a.way) / (b.way - a.way))
   }
+}
+
+// At the end of a long swing his hands are so far round that they pull his shoulders
+// out. He is there for only a moment if he runs. If he stays, his chest turns a little and
+// leans after them (upper-body.test.js).
+const PULLED = 0.045 // of his size: the pull that he leaves in his shoulders
+const HALF_CHEST = 0.2 // m
+function easeShoulders(pose, stature, share) {
+  if (share <= 0) return pose
+  const caps = pose.arms.map((own, i) => {
+    const cap = shoulderCap(pose, own)
+    // A hand that is off the bat already pulls at nothing.
+    if (own.grip || own.finishGrip) swingArm(pose, { ...own }, cap, i ? 1 : -1, stature)
+    return cap
+  })
+  let eased = pose
+  for (let i = 0; i < 4; i++) {
+    const [left, right] = caps.map((cap, side) => {
+      const pull = cap.clone().sub(shoulderCap(eased, eased.arms[side]))
+      return pull.setLength(Math.max(0, pull.length() - PULLED * stature))
+    })
+    const lean = left.clone().add(right).multiplyScalar(0.5)
+    const twist = left.sub(right).dot(forward(eased.chest)) / (2 * HALF_CHEST)
+    eased = moveChest(eased, lean, twist)
+  }
+  const { neck, chest } = eased
+  return moveChest(pose, neck.clone().sub(pose.neck).multiplyScalar(share), (chest - pose.chest) * share)
+}
+
+function moveChest(pose, lean, twist) {
+  const neck = pose.neck.clone().add(lean)
+  const arms = pose.arms.map((arm) => ({
+    ...arm, shoulder: arm.shoulder.clone().sub(pose.neck).applyAxisAngle(UP, -twist).add(neck),
+  }))
+  return { ...pose, neck, chest: pose.chest + twist, arms }
 }
 
 // He brings the bat back, stands a moment, takes it in one hand and walks to
@@ -393,7 +430,10 @@ function planExit(play, park) {
   const back = checked ? null : bringBack(play, finish)
   const clock = (t) => (checked || t <= finish ? t : back(t))
   const heldBat = (t) => swingBat(play, actor, checked ? swingClock(batting, t) : clock(t))
-  const swinging = (t) => swingPose(play, actor, clock(t), batting, base, !checked && t > finish)
+  const swinging = (t) => {
+    const pose = swingPose(play, actor, clock(t), batting, base, !checked && t > finish)
+    return checked ? pose : easeShoulders(pose, profile(actor).stature, ease(t, finish, finish + 0.2))
+  }
   const up = swinging(home)
   const hold = batHold(up, heldBat(home), profile(actor).stature)
 
@@ -450,7 +490,8 @@ function planWait(play, base) {
   const home = finish + RETURN.follow + BACK_S
   const clock = bringBack(play, finish)
   const heldBat = (t) => swingBat(play, actor, clock(t))
-  const swinging = (t) => swingPose(play, actor, clock(t), batting, base, true)
+  const swinging = (t) =>
+    easeShoulders(swingPose(play, actor, clock(t), batting, base, true), profile(actor).stature, ease(t, finish, finish + 0.2))
   const up = swinging(home)
   const spot = spotOf(actor)
   // Where the ball is, also after the recording has let go of it.

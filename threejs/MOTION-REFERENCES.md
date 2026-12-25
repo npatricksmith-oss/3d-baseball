@@ -877,6 +877,11 @@ In games 1 to 24 there are 797 fouls that nobody catches. On 611 the hitter now 
 he slows down on his way, and 93 are near the line. A man who is far from his base can still
 be on his way back when the next pitch comes.
 
+At the end of some long swings the hands pull the shoulders 7 to 9 cm out of place. A hitter
+who stays is there for half a second, after a foul or a third strike. His chest now turns and
+leans up to about 8° toward his hands (`easeShoulders` in `hitter-walk.js`, checked by
+`upper-body.test.js`).
+
 ## The first baseman holds the runner (#242)
 
 Nathan flagged the old stance in

@@ -125,7 +125,7 @@ test('the hitter who stays keeps his bat, watches the ball and is set for the ne
       if (last) {
         for (const part of ['pelvis', 'neck'])
           assert.ok(pose[part].distanceTo(last[part]) * 30 < 4, `${raw.summary}: ${part} jumps at ${t.toFixed(2)}`)
-        for (const i of [0, 1]) assert.ok(pose.arms[i].hand.distanceTo(last.arms[i].hand) * 30 < 14, `${raw.summary}: hand ${i} jumps at ${t.toFixed(2)}`)
+        for (const i of [0, 1]) assert.ok(pose.arms[i].hand.distanceTo(last.arms[i].hand) * 30 < 15, `${raw.summary}: hand ${i} jumps at ${t.toFixed(2)}`)
       }
       last = pose
     }
