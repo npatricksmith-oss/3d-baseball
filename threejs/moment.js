@@ -9,6 +9,7 @@ import { strikeoutWalk } from './hitter-walk.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
+import { finishSteals, tossAt } from './steal-finish.js'
 import { stopOnBases } from './base-stop.js'
 import { chooseSlides } from './slide-choice.js'
 import { swingPose } from './swing.js'
@@ -25,7 +26,8 @@ import { offTheWall } from './wall-room.js'
 // base over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
   const finished = finishRunners(stopOnBases(chooseSlides(recorded), park.base), park.base)
-  const staged = returnThrow(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), next)
+  const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
+  const staged = returnThrow(finishSteals(roomy, park, next), next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
 }
@@ -48,8 +50,10 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const deflecting = Boolean(hbpBall && !hbpBall.recorded && playTime > hbpBall.at)
   // A foul ball goes on after the recording lets go of it.
   const dead = changing ? null : deadBallAt(play, playTime)
-  // The catcher's throw back to the pitcher after a pitch nobody hit.
-  const back = changing ? null : returnAt(play, playTime, park.base, park)
+  // The catcher's throw back to the pitcher after a pitch nobody hit, or the
+  // throw back from the base after a steal.
+  const back = changing ? null
+    : play.toss ? tossAt(play, playTime, park.base, park) : returnAt(play, playTime, park.base, park)
   const ball = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
     ? hbpBallAt(hbpBall, playTime)
     : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
