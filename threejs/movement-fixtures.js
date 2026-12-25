@@ -1,7 +1,7 @@
 // Test input selectors. Keep all occurrences within the sampled reels and
 // stop the test if the action disappears from the sample.
 import { Vector3 } from 'three'
-import { exportReplay } from './pool-games.js'
+import { exportReplay, wholeGames } from './pool-games.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
@@ -26,6 +26,21 @@ export function firstWith(action, predicate, seed = 1, wanted = 2, games = 150) 
     searches.set(action, matching(found, action, () => true))
   }
   return structuredClone(searches.get(action))
+}
+
+// Whole games `seeds`, then the next ones after them until one of the games
+// has each kind of play in `kinds`. A test of a rare play reads these, so that
+// it does not depend on which games still have it.
+export async function gamesUntil(seeds, kinds, limit = 100) {
+  const games = await wholeGames(seeds)
+  const missing = () => kinds.filter((has) => !games.some(has))
+  let next = Math.max(...seeds) + 1
+  for (const last = next + limit; missing().length && next < last; next += 4) {
+    const more = await wholeGames([next, next + 1, next + 2, next + 3])
+    const lacking = missing()
+    games.push(...more.filter((game) => lacking.some((has) => has(game))))
+  }
+  return games
 }
 
 // A pivot by a man standing on second. One who takes the feed on the run

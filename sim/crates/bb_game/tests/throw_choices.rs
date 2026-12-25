@@ -588,13 +588,15 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 /// second (owner 2026-12-08, agent-models §5.6, double-plays note §12) he goes to second with
 /// 0–1 out only with 0.7 s in hand, and takes the batter at first with less, as MLB pitchers
 /// did on about half such balls. Checked over the ball at 0.5 to 1 times its speed, so that it
-/// does not depend on how much time one ball leaves him.
+/// does not depend on how much time one ball leaves him, and turned up to 3° either way (with
+/// the slower grass of 2026-12-25 the straight ball alone jumps over the 0.25 to 0.7 s).
 #[test]
 fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
     let (mut short, mut enough) = (0, 0);
-    for i in 0..=25 {
-        let k = 0.5 + 0.02 * i as f64;
-        let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), k));
+    for i in 0..26 * 7 {
+        let (k, turn) = (0.5 + 0.02 * f64::from(i % 26), f64::from(i / 26) - 3.0);
+        let comebacker = turned(include_str!("fixtures/a4/12-105.json"), turn, None);
+        let (out, choices, _) = replay(&harder(&comebacker, k));
         let Some(first) = choices
             .iter()
             .find(|c| c.holder & 0x7f == 1 && c.action == "throw")
@@ -789,7 +791,8 @@ const PLAY_102_HARDER: f64 = 1.10;
 #[test]
 fn clean_grounders_through_the_left_side_send_the_shortstop_out() {
     let mut clean = 0;
-    for pace in [1.05, 1.10, 1.15] {
+    // 5% harder than before 2026-12-25, when the grass began to slow a hard ball more.
+    for pace in [1.10, 1.15, 1.20] {
         let contact = harder(include_str!("fixtures/a4/51001-102.json"), pace);
         for turn in [4.0, 5.0, 6.0] {
             let text = mirrored(&contact, turn);
@@ -1002,12 +1005,16 @@ fn fielded_in_front(out: &LiveOutput) -> bool {
 }
 
 /// With a runner on second, choppers from the same contact can now
-/// glance off the mound toward right. Check every single in front of
+/// glance off the mound toward right. Struck 20% harder since the grass
+/// slows a hard ball more (2026-12-25), or the infield stops them. Check every single in front of
 /// an outfielder and require coverage of the centre fielder's cutoff.
 #[test]
 fn choppers_with_a_runner_on_second_get_the_standard_jobs() {
     let _old_if = old_if_start();
-    let contact = turned(include_str!("fixtures/a4/9-9.json"), 2.0, None);
+    let contact = harder(
+        &turned(include_str!("fixtures/a4/9-9.json"), 2.0, None),
+        1.20,
+    );
     let mut centre = 0;
     for down in 4..=16 {
         let text = steered(&contact, -f64::from(down));
@@ -1572,10 +1579,16 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
 #[test]
 fn a_ball_past_the_outfielders_adds_the_relay_man_and_keeps_the_first_baseman() {
     let _old = old_of_start();
-    // (All three 5% harder since the measured ground bounce, physics-spec §9.2, 2026-12-02:
-    // as played the first two no longer get far enough past the outfielders for a relay.)
+    // (Struck harder since the measured ground bounce, physics-spec §9.2: as played they no
+    // longer get far enough past the outfielders for a relay. 5% on 2026-12-02; 10 to 20%
+    // since the major-league fields' bounce, 2026-12-25.)
     for (label, text) in [("seed 23 play 83", include_str!("fixtures/a4/23-83.json")), ("seed 97 play 119", include_str!("fixtures/a4/97-119.json")), ("seed 36 play 158", include_str!("fixtures/a4/36-158.json"))] {
-        check_deep_call(label, &harder(text, 1.05));
+        for pace in [1.10, 1.15, 1.20] {
+            check_deep_call(
+                &format!("{label}, {pace} times as hard"),
+                &harder(text, pace),
+            );
+        }
     }
 }
 
