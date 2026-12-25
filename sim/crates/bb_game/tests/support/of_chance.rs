@@ -58,6 +58,8 @@ pub struct Played {
     pub catch_s: f64,
     pub catch_z: f64,
     pub dove: bool,
+    /// Whether an outfielder left his feet for it before it came down.
+    pub of_dive: bool,
 }
 
 /// Every ball that has a launch in the game, played on `threads` threads.
@@ -202,5 +204,9 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
         catch_s: ts,
         catch_z: z,
         dove,
+        of_dive: r
+            .dives
+            .iter()
+            .any(|d| (7..=9).contains(&(d.1 & 0x7F)) && d.0 <= CONTACT_S + land_s + 0.02),
     })
 }

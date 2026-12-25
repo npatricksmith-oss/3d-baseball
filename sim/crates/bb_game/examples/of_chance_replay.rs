@@ -31,10 +31,10 @@ fn main() {
         .map_while(Result::ok)
         .filter_map(|l| Ball::parse(&l))
         .collect();
-    println!("id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove");
+    println!("id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove,of_dive");
     for p in play_all(&balls, plays, 4) {
         println!(
-            "{},{:.3},{:.2},{},{},{},{:.3},{:.2},{}",
+            "{},{:.3},{:.2},{},{},{},{:.3},{:.2},{},{}",
             p.id,
             p.land_s,
             p.land_m,
@@ -43,7 +43,8 @@ fn main() {
             p.who,
             p.catch_s,
             p.catch_z,
-            p.dove as u8
+            p.dove as u8,
+            p.of_dive as u8
         );
     }
 }

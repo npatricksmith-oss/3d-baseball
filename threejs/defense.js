@@ -568,7 +568,7 @@ function divePose(play, actor, t, contact, events, base, dives) {
   const style = profile(actor)
   const side = pose.gloveArm ? -1 : 1
   const { event } = dive
-  dive.ends ??= [standing(leaves(dive)), standing(stands(dive))]
+  dive.ends ??= [leaves(dive), ...stands(dive)].map(standing)
   const draw = (own, at, grip) => drawDive(own, dive, play, at, style, side, dive.ends, grip)
   const grip = event.incoming?.lengthSq()
     ? catchGrip(event, () => draw(standing(event.at), event.at, null), style.stature)

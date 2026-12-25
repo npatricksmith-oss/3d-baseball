@@ -95,10 +95,12 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
           `seed ${seed} play #${play.index} stretched a leg to ${maxLegRatio.toFixed(3)}x its length`,
         )
         // He has a foot under him as he comes up, whichever one he steps off with.
+        // One who gets the ball first is up later: that is the pickup's own rise.
+        if (event.missed && info.events.some((e) => e.actor === event.actor && e.at > event.at && e.at < event.up)) continue
         for (const after of [0.095, 0.115]) {
           const { legs } = playerPose(play, event.actor, event.riseAt + after, info.timing.contact, info.events, game.park.base)
-          const plant = Math.min(...legs.map((leg) => leg.ankle.z))
-          assert.ok(plant < 0.115, `seed ${seed} play #${play.index} has no foot on the ground (${plant.toFixed(3)} m)`)
+          const plant = Math.min(...legs.map((leg) => leg.ankle.z - soleHeight(leg.heel)))
+          assert.ok(plant < 0.03, `seed ${seed} play #${play.index} has no foot on the ground (${plant.toFixed(3)} m)`)
         }
       }
     }
