@@ -25,7 +25,8 @@ export const TAG_UP = Object.freeze({
   // How far his hips drop, and how far his neck is ahead of them.
   sink: 0.125,
   lean: 0.2,
-  // He gets all the way down as the ball comes down.
+  // How much of that he waits in. He gets all the way down as the ball comes
+  // down. Much taller, with his feet this far apart, a shoe comes off the dirt.
   early: 0.55,
 })
 // How far his hips and chest open toward the side of the foot on the base,
@@ -36,6 +37,7 @@ const CROSS = 0.75
 const OUTSIDE = 0.37
 
 const PASS = 0.3 // between the ankles as one shoe goes past the other, m
+const BEYOND = 0.18 // his first step lands at least this far past the front shoe, m
 const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
 
 const plans = new WeakMap()
@@ -119,9 +121,9 @@ export function getSet(run, plan, t, stature, gaitAt) {
   if (t < from - 0.3 || t > leave + 1.5) return
   const body = inStance(plan, t)
   // On a long wait he gets down just before the catch. If he does not go then,
-  // he stands up.
+  // he comes up again.
   const ready = lerp(TAG_UP.early, 1, ease(t, Math.min(down, leave) - 0.9, Math.min(down, leave) - 0.35)) *
-    (1 - ease(t, down + 0.3, Math.max(down + 0.3, Math.min(leave, down + 1.1))) * Number(leave > down + 0.8))
+    (1 - (1 - TAG_UP.early) * ease(t, down + 0.3, down + 1.1) * Number(leave > down + 0.8))
   run.set = body * ready
   run.setFoot = foot
   run.shuffle *= 1 - body
@@ -150,10 +152,14 @@ export function getSet(run, plan, t, stature, gaitAt) {
     const start = from + (back ? -0.06 : 0.2) * quick
     const land = start + (back ? 0.32 : 0.36) * quick
     const go = out?.[back ? 'back' : 'front']
-    if (t <= start || (go && t >= go.land)) return step(side)
+    const ran = step(side)
+    if (go?.further && t > go.lift) {
+      ran.ankle = ran.ankle.clone().addScaledVector(forward(line), go.further * (1 - ease(t, go.off, go.next)))
+    }
+    if (t <= start || (go && t >= go.land)) return ran
     const print = own(side)
-    const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, step(side), (t - go.lift) / (go.land - go.lift))
-      : t < land ? swing(step(side), planted(print), (t - start) / (land - start), 0.13)
+    const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, ran, (t - go.lift) / (go.land - go.lift))
+      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13)
       : planted(print, go?.heel, t, go)
     // The back shoe goes past the front one, and then the front one past it.
     if (go && t > go.lift) {
@@ -200,7 +206,21 @@ function wayOut(plan, own, gaitAt, stature) {
     while (t < leave + 2 && along(poseAt(track, t).position) < far) t += 0.01
     return t
   }
-  const back = { lift: Math.max(leave + 0.02, Math.min(reaches(0.32 * stature), steps[first] - 0.3)), land: steps[first], heel: 0.75, print: print(first, foot) }
+  // A short first step of the recording comes down beside the front shoe. It is
+  // drawn past it, and the next step of that foot makes up the difference.
+  const landed = print(first, foot)
+  const further = Math.max(0, front + BEYOND * stature - along(landed.ankle))
+  const down = { ...landed, ankle: landed.ankle.clone().addScaledVector(forward(line), further) }
+  const again = steps.findIndex((at, j) => j > second && stepSide(j) === foot)
+  const back = {
+    lift: Math.max(leave + 0.02, Math.min(reaches(0.32 * stature), steps[first] - 0.3)),
+    land: steps[first],
+    heel: 0.75,
+    print: down,
+    further,
+    off: steps[second] - 0.1,
+    next: steps[again],
+  }
   const lift = clamp(reaches(front + 0.5 * stature), steps[first] - 0.1, steps[second] - 0.2)
   return { back, front: { lift, land: steps[second], heel: 0.85, print: print(second, -foot) } }
 }

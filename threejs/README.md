@@ -845,7 +845,7 @@ who stops between two bases to watch a fly ball waits with his feet apart
 and knees bent, turned toward the ball. If he goes back to tag up, he gets set
 on his base: one foot on it, the other a stride toward the next one, low, with
 his eyes on the ball (`tag-up.js`). He goes off the foot on the base after the
-catch. If he stays, he stands up. Use **Lead runner** at ¼× on any
+catch. If he stays, he comes up a little. Use **Lead runner** at ¼× on any
 pitch with men on base. The
 [motion notes](./MOTION-REFERENCES.md#leading-off-and-moving-on-the-pitch)
 give the owner's brief and list what the simulation does not record yet.
@@ -1374,8 +1374,8 @@ A new `*.test.js` file is included without a change to the workflow.
   and that rewinding gives the same pose.
 - `tag-up.test.js` finds every runner in games 1–16 who waits on his base for a
   catch. He has one foot on the base and the other down toward the next one, he
-  is low and looks at the ball, and the foot on the base goes first. Nobody gets
-  set for a ball on the ground.
+  is low and looks at the ball, and the foot on the base goes first. A man who stays
+  comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball

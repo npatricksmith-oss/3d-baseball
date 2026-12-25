@@ -100,6 +100,21 @@ test('he goes off the foot on the base, and it lands past the other one', () => 
   }
 })
 
+test('a runner who stays comes up a little and keeps both shoes down', () => {
+  const stay = waits.filter((r) => Math.min(r.goes, r.play.duration) > r.caught + 1.5)
+  assert.ok(stay.length, 'nobody stays on his base after the catch')
+  for (const r of stay) {
+    const { foot } = tagUp(r.play, r.actor, r.contact, base)
+    const low = r.pose(r.caught - 0.05).pelvis.z
+    for (let t = r.caught + 1.2; t < Math.min(r.goes - 0.3, r.play.duration, r.caught + 4); t += 0.2) {
+      const pose = r.pose(t)
+      const front = pose.legs[foot < 0 ? 1 : 0]
+      assert.ok(front.ankle.z < 0.105, `his front shoe floats (${front.ankle.z.toFixed(3)} m)` + r.where(t))
+      assert.ok(pose.pelvis.z > low + 0.03, 'he does not come up' + r.where(t))
+    }
+  }
+})
+
 test('he turns and gets down without a jerk', () => {
   for (const r of waits) {
     let before = r.pose(r.back - 0.6)
