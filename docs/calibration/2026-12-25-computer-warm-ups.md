@@ -36,28 +36,29 @@ The sizes (four pitches, 16 pitches an inning, the four batters before the pitch
 
 ## Whole games, before and after
 
-300 games for each seed set, `sim-cli games`, main `9e5db65b` and this change on top of it (`d1b8ee6d`).
+300 games for each seed set, `sim-cli games`, main `f310e4de` (with PR #810) and this change on top of it
+(`6e0cd26e`).
 
 | Measure | Seed 0 | Seed 1000 |
 |:---|:---|:---|
-| Runs a team-game | 3.70 → 3.64 | 3.68 → 3.70 |
-| K% | 19.6 → 19.9 | 19.6 → 19.5 |
-| BB% | 11.7 → 11.7 | 11.9 → 11.9 |
-| HR/PA | 2.28 → 2.28 | 2.30 → 2.46 |
-| Reached on balls in play | 27.8 → 27.5 | 27.1 → 27.1 |
-| Pitchers a team-game | 4.62 → 4.57 | 4.58 → 4.48 |
-| Starter's innings | 5.51 → 5.57 | 5.50 → 5.55 |
-| Starter's pitches | 85.7 → 86.8 | 85.3 → 86.0 |
+| Runs a team-game | 4.05 → 4.24 | 4.05 → 4.01 |
+| K% | 19.5 → 19.4 | 19.6 → 19.7 |
+| BB% | 11.7 → 11.8 | 12.0 → 12.1 |
+| HR/PA | 2.31 → 2.36 | 2.25 → 2.29 |
+| Reached on balls in play | 29.4 → 29.8 | 29.1 → 28.7 |
+| Pitchers a team-game | 4.68 → 4.68 | 4.69 → 4.66 |
+| Starter's innings | 5.39 → 5.45 | 5.41 → 5.46 |
+| Starter's pitches | 85.4 → 86.4 | 84.9 → 85.6 |
 
 No rules warnings. The starter stays about one pitch and 0.05 innings longer in both sets, more than the
-sets differ from each other, so that is an effect of the change. Pitchers a team-game fall in both sets too (0.05
-and 0.10). Runs go down in one set and up in the other. The rise in home runs in the second set is
-larger than the difference between the sets and is not explained. Nothing here touches the ball.
+sets differ from each other, so that is an effect of the change. Runs go up 0.19 in one set and down
+0.04 in the other. Before PR #810 the same change gave −0.06 and +0.02, so the four sets average +0.03. The
+0.19 is more than the two sets of main differ and is not explained by itself.
 
 ## The clubs' habits again
 
 `cargo run --release --locked -p bb_league --example manager_styles -- 60 2`, the run of the
-[style note](2026-12-24-manager-styles.md), on main `9e5db65b` and on this change on top of it: 60
+[style note](2026-12-24-manager-styles.md), on main `9e5db65b` (before PR #810) and on this change on top of it: 60
 games, 120 team-games a row, one number for a team-game. "Not quite loose" counts relievers who came in
 lacking up to six warm-up pitches, "Cold" those who lacked more. Nobody is in both.
 

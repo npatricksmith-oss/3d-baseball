@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.70 → 3.64 [3.68 → 3.70], K 19.9% [19.5%], BB 11.7% [11.9%], HR/PA 2.28% [2.46%], reached on BIP 27.5% [27.1%], GB hit .245 → .243 [.240 → .238] (MLB .242). Pitchers a team-game 4.62 → 4.57 [4.58 → 4.48], starter's pitches 85.7 → 86.8 [85.3 → 86.0]. Both versions have PR #815. No rules warnings. See §3.
+**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.05 → 4.24 [4.05 → 4.01], K 19.4% [19.7%], BB 11.8% [12.1%], HR/PA 2.36% [2.29%], reached on BIP 29.8% [28.7%], GB hit .262 → .267 [.269 → .261] (MLB .242). Pitchers a team-game 4.68 → 4.68 [4.69 → 4.66], starter's pitches 85.4 → 86.4 [84.9 → 85.6]. Both versions have PR #810. No rules warnings. See §3.
 
 **2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
 
@@ -364,25 +364,25 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
 
-The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `9e5db65b` against the change on top of it (`d1b8ee6d`), so both have PR #815; 300 games per set. No rules warnings.
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `f310e4de` against the change on top of it (`6e0cd26e`), so both have PR #810; 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.70 → 3.64 | 3.68 → 3.70 |
-| K% | 19.6 → 19.9 | 19.6 → 19.5 |
-| BB% | 11.7 → 11.7 | 11.9 → 11.9 |
-| HR/PA | 2.28 → 2.28 | 2.30 → 2.46 |
-| Reached on BIP | 27.8 → 27.5 | 27.1 → 27.1 |
-| GB hit | .245 → .243 | .240 → .238 |
-| LD hit | .632 → .630 | .612 → .614 |
-| FB hit | .073 → .072 | .072 → .073 |
-| PU hit | .002 → .002 | .000 → .000 |
-| Pitchers/team-game | 4.62 → 4.57 | 4.58 → 4.48 |
-| Starter's pitches | 85.7 → 86.8 | 85.3 → 86.0 |
-| PA/team-game | 38.2 → 38.0 | 38.0 → 37.7 |
-| Pitches/game | 282 → 281 | 280 → 278 |
+| Runs/team-game | 4.05 → 4.24 | 4.05 → 4.01 |
+| K% | 19.5 → 19.4 | 19.6 → 19.7 |
+| BB% | 11.7 → 11.8 | 12.0 → 12.1 |
+| HR/PA | 2.31 → 2.36 | 2.25 → 2.29 |
+| Reached on BIP | 29.4 → 29.8 | 29.1 → 28.7 |
+| GB hit | .262 → .267 | .269 → .261 |
+| LD hit | .659 → .657 | .633 → .620 |
+| FB hit | .075 → .079 | .076 → .077 |
+| PU hit | .004 → .003 | .001 → .000 |
+| Pitchers/team-game | 4.68 → 4.68 | 4.69 → 4.66 |
+| Starter's pitches | 85.4 → 86.4 | 84.9 → 85.6 |
+| PA/team-game | 38.8 → 39.1 | 38.6 → 38.5 |
+| Pitches/game | 286 → 289 | 284 → 285 |
 
-Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, and fewer pitchers are used, in both sets. HR/PA in the second set rises by more than the sets differ (2.30 → 2.46); not explained, and nothing here touches the ball. The other shifts are about the size of the difference between the sets.
+Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, in both sets. Runs before PR #810, the same change on main `9e5db65b`: 3.70 → 3.64 [3.68 → 3.70]. The +0.19 in the first set is not explained by itself; the four sets average +0.03.
 
 ### 2026-12-25 (fielders reach less far for a ball on the ground, and with a dive on the run, #139, PR #810)
 
