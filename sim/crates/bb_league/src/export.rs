@@ -3,7 +3,7 @@
 //!
 //! The columns are what everyone in the league can see. A player's true ratings are not here
 //! (§8). The save has no list of transactions yet (#325), so that table has what the save does
-//! keep: the trades, with the cuts and signings that came with them, and the players who joined
+//! keep: the trades, with the cuts and signings that came with them, the call-ups, and the players who joined
 //! or left the league.
 
 use crate::codec::Dec;
@@ -316,6 +316,13 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
         for (to, id) in &t.signed {
             row(day.clone(), "signed", *id, free(), club(*to));
         }
+    }
+    let farm = |t: TeamId| format!("{} farm", club(t));
+    for m in save.moves(season)? {
+        // It counts from its day, so it was made after the day before.
+        let day = m.day.saturating_sub(1).to_string();
+        row(day.clone(), "called up", m.up, farm(m.club), club(m.club));
+        row(day, "sent down", m.down, club(m.club), farm(m.club));
     }
     for man in men.iter().filter(|m| m.left == Some(season)) {
         let last = "end".to_string();
