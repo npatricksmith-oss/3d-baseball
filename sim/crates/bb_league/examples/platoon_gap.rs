@@ -96,9 +96,7 @@ fn kinds_of_game(game: u32, bytes: &[u8]) -> Result<BTreeMap<Key, Kinds>, LogErr
         for s in events.iter().filter_map(|e| e.body_as_substitution()) {
             men.change(s);
         }
-        let start = events
-            .iter()
-            .find_map(|e| e.body_as_half_inning_started());
+        let start = events.iter().find_map(|e| e.body_as_half_inning_started());
         // A record that ends one half and starts the next has its pitch in the first; the
         // first record of a game starts its own half.
         let ends = events
@@ -117,7 +115,8 @@ fn kinds_of_game(game: u32, bytes: &[u8]) -> Result<BTreeMap<Key, Kinds>, LogErr
         if let (Some(ruling), Some(launch)) = (ruling, ball_in_play(*play)) {
             let batter = men.now[&ruling.batter];
             let left = men.left[&men.now[&pitcher_of(1 - side)]];
-            let cell = &mut out.entry((is_farm(game), batter, left)).or_default()[trajectory(launch)];
+            let cell =
+                &mut out.entry((is_farm(game), batter, left)).or_default()[trajectory(launch)];
             cell[0] += 1;
             match ruling.outcome {
                 Outcome::Hit(4) => cell[2] += 1,
@@ -166,7 +165,9 @@ fn main() {
         }
         eprintln!("day {day}");
     }
-    println!("level,batter,bats,throws,k,bb,hbp,h1,h2,h3,hr,ab,sf,ibb,pa,gb,gb_h,gb_hr,ld,ld_h,ld_hr,fb,fb_h,fb_hr,pu,pu_h,pu_hr");
+    println!(
+        "level,batter,bats,throws,k,bb,hbp,h1,h2,h3,hr,ab,sf,ibb,pa,gb,gb_h,gb_hr,ld,ld_h,ld_hr,fb,fb_h,fb_hr,pu,pu_h,pu_hr"
+    );
     for (name, level) in [("big", Level::Big), ("farm", Level::Farm)] {
         let book = &league.book.now[level as usize];
         for &(id, bats) in &hands {
