@@ -62,8 +62,9 @@ The pitchers' measured weights predict no better, so **the pitchers' weights sta
    predicts another one no better than the fit to all, and the game is the same in every league. So the
    weights are measured once, and again when the game changes.
 2. **A hitter's runs count 0.32 in Value.** In plain runs, our hitters differ about three times more than
-   our pitchers, and no pitcher would be among the 375 best paid. With 0.32, pitchers keep their part of
-   all asking prices: 34.3%, before 34.6% (8 leagues).
+   our pitchers, and no pitcher would be among the 375 best paid. With 0.32, pitchers keep about their part of
+   all asking prices. In the leagues of the measurements it was 34.4%, before 34.6%. In leagues that start as they do now
+   ([the new startup](2026-12-25-league-startup-ages.md), added on the same day) it is 31%, before 28% (8 leagues each).
 3. **Practice games keep the old weights.** A saved play opens its game again from its seed, so the
    two practice clubs must not change. They did not in 40 of 40 seeds.
 
@@ -92,6 +93,10 @@ These two leagues also helped to set the weights, so the new variance can be a l
 - Clubs of the computer trade about as often as before: 23 trades in four weeks in 4 leagues (before 33) with exact
   grades, and 18 (before 17) with scouts' errors.
 
+- Over 50 offseasons without games, hitters start at +1.1 (mean of 6 leagues) and settle at -0.4 runs of Value;
+  pitchers start at +7.2 and settle at +7.1. The start of one league can be about a run off, so
+  `fifty_offseasons_keep_the_league_level` now takes the mean start of six leagues, with the same limit of 2.0.
+
 ## Limits
 
 - **Speed is worth too much in the field in our game.** The difference between our infielders in range runs has
@@ -100,6 +105,8 @@ These two leagues also helped to set the weights, so the new variance can be a l
 - Extra bases that a runner takes on hits are not in a player's results, so they are not in his Value.
   Speed is worth about 4 more runs there for ten points.
 - An outfielder's arm that holds runners is not counted.
+- All leagues of the measurements had the old startup, with players about 1.6 years older than now. What ten points of
+  a skill are worth comes from the game, so the weights stay. The pay and trade numbers above can be a little different now.
 - The fits use 47 days, so nobody was tired or old at the end of a long season.
 
 ## How to repeat it
