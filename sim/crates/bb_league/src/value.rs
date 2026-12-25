@@ -159,6 +159,54 @@ impl ValueModel {
         }
     }
 
+    /// The first weights [E], a judgment of 2026-12-14. Only a practice game uses them, to
+    /// pick its two clubs ([`crate::exhibition`]): a saved play and a play report open their
+    /// game again from its seed, so a seed must go on giving the same players.
+    pub fn practice() -> Self {
+        use Attr::*;
+        let bat = vec![
+            (BatSpeed, 7.0),
+            (Vision, 6.0),
+            (Timing, 3.0),
+            (Discipline, 3.0),
+            (BatControl, 2.0),
+            (QuickHands, 1.5),
+            (SpinRecognition, 1.0),
+            (Adjustability, 1.0),
+        ];
+        let rest = [
+            (Speed, 2.0),
+            (Reaction, 1.0),
+            (Hands, 1.0),
+            (ReadSkill, 1.0),
+            (ArmStrength, 1.0),
+            (Agility, 0.5),
+            (Acceleration, 0.5),
+        ];
+        let hitter = Role::ALL.map(|role| {
+            if role.is_pitcher() {
+                Vec::new()
+            } else {
+                bat.iter().chain(&rest).copied().collect()
+            }
+        });
+        Self {
+            version: 0,
+            hitter_scale: 1.0,
+            bat,
+            hitter,
+            pitcher: vec![
+                (ArmSpeed, 9.0),
+                (Command, 9.0),
+                (SpinCapacity, 2.0),
+                (Extension, 1.5),
+            ],
+            per_pitch: 1.0,
+            reliever_scale: 0.5,
+            ..Self::first()
+        }
+    }
+
     /// The same weights, with the statistics' evidence.
     pub fn with_evidence(
         mut self,

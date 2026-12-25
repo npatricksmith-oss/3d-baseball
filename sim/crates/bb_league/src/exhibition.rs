@@ -3,6 +3,8 @@
 //! The clubs are a league of two: the same player generator, careers, draft, automatic
 //! lineups and bullpens as any league, made from the exhibition's own seed. So its players
 //! differ from one another exactly as league players do, and there is one player maker (D3).
+//! The clubs are picked by the first Value weights ([`ValueModel::practice`]), so that the seed
+//! of a saved play still gives the players it had.
 
 use crate::attr::{Attr, Attrs};
 use crate::bootstrap::Person;
@@ -13,6 +15,7 @@ use crate::role::Role;
 use crate::schedule::ScheduleError;
 use crate::scout::FogConfig;
 use crate::season::League;
+use crate::value::ValueModel;
 use bb_game::spec::GameSpec;
 use std::collections::BTreeMap;
 
@@ -61,7 +64,7 @@ pub struct Exhibition {
 /// The exhibition of this seed: the same seed always gives the same two clubs. The starters
 /// share a place in their rotations, drawn by the seed, so not every game is ace against ace.
 pub fn exhibition(seed: u64) -> Result<Exhibition, ScheduleError> {
-    let league = League::with_fog(seed, 2, 2, FogConfig::off())?;
+    let league = League::with_startup(seed, 2, 2, FogConfig::off(), &ValueModel::practice())?;
     let turn = (seed % ROTATION as u64) as usize;
     let starters = [0, 1].map(|club: usize| league.lineups[club].starter(turn));
     let teams = [0, 1].map(|club: usize| {
