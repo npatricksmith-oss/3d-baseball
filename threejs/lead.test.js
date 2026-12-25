@@ -7,6 +7,7 @@ import { profile } from './profiles.js'
 import { poseAt, ballAt } from './tracks.js'
 import { angle, forward } from './motion.js'
 import { soleHeight } from './legs.js'
+import { playStart } from './swing.js'
 
 // Runners leading off a base, in whole games. Every runner is found by what
 // he does on the pitch (holds a lead, comes back, runs, stops to watch),
@@ -102,6 +103,78 @@ test('a runner holds his lead in a low wide stance with his arms hanging in fron
   // lead from first, with the pickoff a step away, is the lowest.
   assert.ok(mean(height[2]) > mean(height[3]) + 0.01 && mean(height[3]) > mean(height[1]) + 0.01,
     'the three leads sit at the same height: ' + [1, 2, 3].map((k) => mean(height[k]).toFixed(3)))
+})
+
+test('every runner stays on his base until the pitcher has come set', (ctx) => {
+  let least = Infinity
+  for (const lead of some(leads, 'runner holding a lead')) {
+    const pitcher = lead.play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const points = (t) => {
+      const pose = playerPose(lead.play, pitcher, t, lead.arrives, [], park.base)
+      return [...pose.arms.map((arm) => arm.hand), ...pose.legs.map((leg) => leg.ankle)]
+    }
+    const moved = (a, b) => Math.max(...points(a).map((v, i) => v.distanceTo(points(b)[i])))
+    // When the pitcher stops moving, read back from just before his leg lift.
+    const still = lead.play.deliveryCommit - 0.02
+    let set = still
+    while (set > playStart(lead.play) && moved(set - 0.02, still) < 0.004) set -= 0.02
+    assert.ok(set > playStart(lead.play) + 0.5, 'the pitcher is set before the picture starts' + lead.where(set))
+    // When the runner has gone 5 cm, or lifts a shoe.
+    const feetAt = feet(lead.pose(playStart(lead.play)))
+    let off = playStart(lead.play)
+    while (lead.gone(off) < 0.05 && feet(lead.pose(off)).every((ankle, i) => ankle.distanceTo(feetAt[i]) < 0.02)) off += 0.02
+    assert.ok(off > set, `he leaves ${(set - off).toFixed(2)} s before the pitcher is set` + lead.where(off))
+    assert.ok(off < set + 0.6, 'he stays on the base' + lead.where(off))
+    // He is out at his lead before the pitcher goes home, and then goes farther.
+    assert.ok(lead.set < lead.play.deliveryCommit, 'he is still walking out' + lead.where(lead.set))
+    // `goes` is found to 0.07 s.
+    assert.ok(lead.goes > lead.play.deliveryCommit - 0.08, 'he goes before the pitcher does' + lead.where(lead.goes))
+    least = Math.min(least, off - set)
+  }
+  ctx.diagnostic(leads.length + ' leads, the first shoe moves at least ' + least.toFixed(2) + ' s after the set')
+})
+
+test('leads differ from man to man, and the lead from third is in foul ground', () => {
+  for (const from of [1, 2, 3]) {
+    const sizes = new Set(leads.filter((l) => l.from === from).map((l) => l.gone(l.goes).toFixed(1)))
+    assert.ok(sizes.size > 1, 'every lead from base ' + from + ' is ' + [...sizes] + ' m')
+  }
+  for (const lead of some(leads.filter((l) => l.from === 3), 'runner on third')) {
+    for (let t = lead.set; t <= lead.arrives; t += 0.05) {
+      for (const ankle of feet(lead.pose(t))) {
+        const foul = -ankle.clone().sub({ x: bags[3][0], y: bags[3][1], z: 0 }).dot(lead.inward)
+        // Half a shoe is 5 cm wide.
+        assert.ok(foul > 0.05, `a shoe is ${foul.toFixed(2)} m from the foul line` + lead.where(t))
+      }
+    }
+  }
+})
+
+test('nothing a runner does before the bat meets the ball tells that it will', () => {
+  const hits = leads.filter((l) => l.play.pitch.call === 'InPlay' && l.speed(l.arrives) < 3.3)
+  for (const lead of some(hits, 'runner off his base on a hit ball')) {
+    // The same pitch, taken: he brakes after it arrives and walks back.
+    const { actor, play, arrives } = lead
+    const track = actor.track.filter(([t]) => t < arrives)
+    const from = poseAt(actor.track, arrives).position
+    const pace = lead.speed(arrives - 0.06)
+    const back = lead.gone(arrives) - lead.gone(lead.goes)
+    const add = (t, along) => track.push([arrives + t, from.clone().addScaledVector(lead.along, along).toArray(), 0])
+    for (let t = 0; t <= 0.5; t += 0.05) add(t, pace * (t - t * t))
+    for (let u = 0.1; u <= 1.001; u += 0.1) add(0.5 + 2 * u, (1 - u) * pace * 0.25 - u * back)
+    const man = { ...actor, track }
+    const taken = {
+      ...play, actors: play.actors.map((a) => (a === actor ? man : a)), ball: play.ball.filter(([t]) => t <= arrives),
+      catches: [], slides: [], pitch: { ...play.pitch, call: 'Ball', contact: null, fair: null, after: play.pitch.before },
+    }
+    // A foot in the air already heads for where it will land, so leave out the last step.
+    for (let t = lead.goes; t < arrives - 0.2; t += 1 / 30) {
+      const [a, b] = [lead.pose(t), playerPose(taken, man, t, arrives, [], park.base)]
+      const apart = Math.max(a.neck.distanceTo(b.neck), ...a.legs.map((leg, i) => leg.ankle.distanceTo(b.legs[i].ankle)),
+        ...a.arms.map((arm, i) => arm.hand.distanceTo(b.arms[i].hand)))
+      assert.ok(apart < 0.06, `he is drawn ${apart.toFixed(2)} m from where a taken pitch has him` + lead.where(t))
+    }
+  }
 })
 
 test('a runner watches the pitcher, and from second he first looks for the shortstop', () => {

@@ -6,6 +6,7 @@ import { easeDown } from './ease-down.js'
 import { angle } from './motion.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
+import { playStart } from './swing.js'
 import { clapsAt, coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
@@ -23,7 +24,7 @@ const coaches = [firstCoach, thirdCoach]
 function sweep({ play }, pose, visit) {
   const dt = 1 / 60
   let last = null
-  for (let t = play.deliveryStart ?? -1; t <= play.duration; t += dt) {
+  for (let t = playStart(play); t <= play.duration; t += dt) {
     const p = pose(t)
     if (last) {
       visit({
