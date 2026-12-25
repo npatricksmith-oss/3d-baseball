@@ -7067,8 +7067,9 @@ impl<'a> Sim<'a> {
 
     /// Once a second while the ball is loose and the man known to be going for it is far
     /// from it: the four fielders nearest where everyone sees it being fielded (the ball
-    /// itself while nobody is known to be going for it), and every man going for it, read it
-    /// again and decide again.
+    /// itself while nobody is known to be going for it), every man going for it, and the
+    /// outfielder whose ball it is when all three have left it (`outfielder_to_reconsider`: a
+    /// chopper that looked like stopping in the infield may not), read it again and decide again.
     fn recall(&mut self) {
         let b = self.fielding_point().unwrap_or_else(|| self.ball_at(self.t).0);
         let b = Vec3::new(b.x, b.y, 0.0);
@@ -7079,6 +7080,9 @@ impl<'a> Sim<'a> {
             if self.f[i].role == Role::Chase && !cands.contains(&i) {
                 cands.push(i);
             }
+        }
+        if let Some(i) = self.outfielder_to_reconsider().filter(|i| !cands.contains(i)) {
+            cands.push(i);
         }
         self.assign_among(cands);
     }
@@ -7729,11 +7733,15 @@ impl<'a> Sim<'a> {
         (0..9).filter(|&j| self.known_job(j).0 != Role::Cover(1)).reduce(|best, j| if self.publicly_before(j, best) { j } else { best })
     }
 
-    /// Back up a bounced ball that could go through the infield (agent-models §5.7).
-    /// If every outfielder is known to have left it and only infielders are known to be
-    /// chasing, the outfield's first man in the shared order reconsiders.
+    /// A ball every outfielder has left to the others, on its way to the outfield
+    /// (agent-models §5.7): if all three are known to have left it and only infielders are
+    /// known to be chasing, the outfield's first man in the shared order reconsiders. It is on
+    /// its way there when, as all see it now, it would stop beyond the infield with nobody
+    /// touching it, whether it is still in the air or has come down. (Until 2026-12-25 only a
+    /// ball that had come down counted, and nobody looked again when it did: a low fly between
+    /// two outfielders who each took it for the other's was left for 2 to 3 s, #144.)
     fn outfielder_to_reconsider(&self) -> Option<usize> {
-        if self.ball_still_up() || !(6..9).all(|j| matches!(self.known(j), (false, _, true))) {
+        if !(6..9).all(|j| matches!(self.known(j), (false, _, true))) {
             return None;
         }
         if !(0..6).any(|j| matches!(self.known(j), (true, _, true))) {
@@ -8099,11 +8107,20 @@ impl<'a> Sim<'a> {
             return;
         }
         // A man not going for it reconsiders a ball in the air he believes he catches (a call
-        // that outranked his may be gone). On a bounced ball that could get through, the
-        // shared order allows one outfielder to reconsider even with an infielder chasing
-        // (`outfielder_to_reconsider`). A ball every man has left to another is sent to one
-        // man by the shared convention below (`fallback_chaser`).
+        // that outranked his may be gone). On a ball to the outfield that all three outfielders
+        // have left, the shared order allows one of them to reconsider even with an infielder
+        // chasing (`outfielder_to_reconsider`); if he has not read it for a while (a call he
+        // had left it to is withdrawn), he reads it first. A ball every man has left to another
+        // is sent to one man by the shared convention below (`fallback_chaser`).
         let outfielder = self.outfielder_to_reconsider();
+        if let Some(i) = outfielder {
+            let fd = &self.f[i];
+            let free = matches!(fd.role, Role::Idle | Role::Backup);
+            if free && self.t - fd.read_at > HEAR_READ_AGE_S {
+                self.read(i);
+                self.refresh_call(i);
+            }
+        }
         let decisions: Vec<(usize, Decision)> = (0..9)
             .filter(|&i| {
                 let fd = &self.f[i];
@@ -15554,6 +15571,7 @@ mod tests {
     mod fielding_tests;
     mod infield_reach_tests;
     mod keep_after_tests;
+    mod left_fly_tests;
     mod liner_freeze_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
