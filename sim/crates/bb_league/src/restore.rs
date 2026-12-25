@@ -7,8 +7,8 @@
 //! ([`Save::copy_to`]): the league itself is never written over.
 //!
 //! A copy that fails never fails the day or the offseason, which is in the file already. The
-//! save remembers why ([`Save::restore_fault`]), and tries again when it next writes from the
-//! same point.
+//! save remembers why ([`Save::restore_fault`]), and tries again when it is next opened or next
+//! writes from the same point.
 
 use crate::save::{Save, SaveError};
 use crate::season::League;
@@ -128,6 +128,16 @@ impl Save {
         }
     }
 
+    /// Write the point that a program did not get to when it stopped just after the last day or
+    /// the offseason was saved (#830). This comes before any new change, so the point holds what
+    /// it would have held. A league without points gets its first one when it plays on.
+    pub(crate) fn keep_missed_point(&mut self, league: &League) {
+        let file = self.conn().path().map(PathBuf::from);
+        if file.is_some_and(|f| !points(&f).is_empty()) {
+            self.keep_restore_point(league);
+        }
+    }
+
     fn write_point(&self, season: i32, moment: Moment) -> Result<(), SaveError> {
         let Some(file) = self.conn().path().map(PathBuf::from) else {
             return Ok(());
@@ -238,6 +248,38 @@ mod tests {
         // Nothing but the points is left in the folder.
         let left = std::fs::read_dir(old.parent().unwrap()).unwrap().count();
         assert_eq!(left, KEEP);
+    }
+
+    #[test]
+    fn a_point_that_a_stopped_program_missed_is_made_when_the_league_opens() {
+        let file = temp("missed");
+        let fixture = std::fs::read("tests/fixtures/scorer-v1.bbl.zst").unwrap();
+        std::fs::write(&file, zstd::decode_all(&fixture[..]).unwrap()).unwrap();
+        let (mut save, mut league) = Save::open(&file).unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        save.offseason(&mut league, &OffConfig::default()).unwrap();
+        let start = save.state_digest().unwrap();
+        save.close().unwrap();
+        // The offseason was saved, but the program stopped before it wrote the point.
+        std::fs::remove_file(&points(&file)[0].path).unwrap();
+        assert_eq!(names(&file), ["season-2-end", "season-2-start"]);
+        // To look at the league writes nothing.
+        Save::open_read_only(&file).unwrap().0.close().unwrap();
+        assert_eq!(names(&file).len(), 2);
+        // The first thing the person does is a change to a lineup. The point is from before it.
+        let (mut save, mut league) = Save::open(&file).unwrap();
+        let order = league.lineups[0].order;
+        let right = bb_observe::Hand::Right;
+        let changed = save.edit_lineup(&mut league, 0, order[0], order[1], false, right);
+        assert!(changed.unwrap());
+        assert_ne!(save.state_digest().unwrap(), start);
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert_eq!(
+            names(&file),
+            ["season-3-start", "season-2-end", "season-2-start"]
+        );
+        let (point, _) = Save::open_read_only(&points(&file)[0].path).unwrap();
+        assert_eq!(point.state_digest().unwrap(), start);
     }
 
     #[test]
