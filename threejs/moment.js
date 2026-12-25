@@ -1,6 +1,7 @@
 import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { playerPose } from './defense.js'
+import { maskPlan, takeMaskOff } from './mask.js'
 import { deadBallAt, easeDown } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
@@ -57,7 +58,15 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const hitterTime = resets ? hitterReset(batting, playTime) : waits ? Math.min(playTime, batting.finish) : playTime
 
   // The body of one of the play's own actors.
+  const mask = maskPlan(play, events, contact)
   function poseOf(actor) {
+    if (actor !== mask?.catcher) return bodyOf(actor)
+    return withoutMask(bodyOf(actor))
+  }
+  // He takes his mask off under a pop-up, and it stays where it falls.
+  const withoutMask = (pose) =>
+    takeMaskOff(pose, mask, t, (at) => playerPose(play, mask.catcher, at, contact, events, park.base))
+  function bodyOf(actor) {
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
     // A man who has scored walks on while the others wait for the next pitch.
     const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
@@ -68,5 +77,5 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events)
   }
-  return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf }
+  return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf, mask, withoutMask }
 }

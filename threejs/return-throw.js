@@ -38,8 +38,9 @@ const G = 9.81
 // Does the ball go straight back to the pitcher after this pitch?
 function goesBack(play) {
   const { pitch } = play
-  if (!pitch?.before || !pitch.after || pitch.contact != null || pitch.hitBatter || pitch.lineScore) return false
-  if (!['Ball', 'CalledStrike', 'SwingingStrike'].includes(pitch.call)) return false
+  const tip = pitch?.call === 'FoulTip'
+  if (!pitch?.before || !pitch.after || pitch.contact != null && !tip || pitch.hitBatter || pitch.lineScore) return false
+  if (!tip && !['Ball', 'CalledStrike', 'SwingingStrike'].includes(pitch.call)) return false
   const { before, after } = pitch
   // The third out ends the half. Nobody throws it back.
   if (after.inning !== before.inning || after.top !== before.top || after.outs >= 3) return false

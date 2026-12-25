@@ -1,15 +1,33 @@
-import { Color, Group, Vector3 } from 'three'
+import { Color, Euler, Group, Quaternion, Vector3 } from 'three'
 import { ease } from './axes.js'
 import { layout, onCloth, sew } from './lettering.js'
 import { part } from './shapes.js'
+
+// Where a head sits and how it is turned. A helmet and a mask are drawn from here.
+export const headTurnOf = (p) => new Quaternion().setFromEuler(new Euler(0, p.look, -p.head, 'ZYX'))
+export const headCentre = (pivot, turned) => new Vector3(-0.004, 0, 0.039).applyQuaternion(turned).add(pivot)
+// The top of the neck for a man in a helmet. Keep the helmet centre used by bat
+// clearance and the mask.
+export function helmetPivot(p) {
+  const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
+  pivot.z += 0.052
+  return pivot
+}
 
 export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
   const head = new Group()
   parent.add(head)
   head.scale.set(0.87, 0.81 + (style.jaw - 1) * 0.2, 0.81)
+  // A catcher's mask comes off his helmet for a pop-up, so it is a part of its own.
+  const mask = catcher ? new Group() : head
+  if (catcher) {
+    parent.add(mask)
+    mask.scale.copy(head.scale)
+  }
   part(
     head,
-    ({ add, loft, oval, bar, seam }) => {
+    (tools) => {
+      const { add, loft, oval, seam } = tools
       const gear = kit.gear ?? kit.dark
       const bill = kit.bill ?? kit.primary
       const umpire = Boolean(style.umpire)
@@ -146,42 +164,52 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
           oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
-      if (!catcher && !plateMask) return
-      // Face mask: dark chin pad, forehead pad (umpire), steel wire bars and harness.
-      oval(gear, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
-      if (plateMask) {
-        oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
-        // Side harness straps back behind the black cap.
-        for (const s of [-1, 1]) {
-          seam('#1d2229', 0.009, [
-            [-0.11, s * 0.104, 0.02],
-            [0.01, s * 0.122, 0.01],
-            [0.122, s * 0.06, -0.01],
-          ])
-        }
-      }
-      // Every bar ends on a frame that runs from the brow, down in front of
-      // the ears, to the chin.
-      const wire = plateMask ? '#2c323a' : '#3f4752'
-      const frame = [[-0.05, 0.114, 0.047], [-0.044, 0.118, 0.012], [-0.047, 0.117, -0.03], [-0.062, 0.108, -0.072], [-0.086, 0.088, -0.106]]
-      for (const s of [-1, 1]) seam(wire, 0.0068, frame.map(([x, y, z]) => [x, s * y, z]), false, 6)
-      for (const [z, x, y] of [[-0.091, -0.074, 0.099], [-0.056, -0.055, 0.112], [-0.021, -0.046, 0.117], [0.045, -0.05, 0.114]])
-        seam(wire, 0.006, [
-          [x, -y, z],
-          [-0.143, -0.08, z],
-          [-0.172, 0, z],
-          [-0.143, 0.08, z],
-          [x, y, z],
-        ], false, 6)
-      for (const s of [-1, 1]) {
-        bar(plateMask ? '#313840' : '#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
-        bar(plateMask ? '#3a414a' : '#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
-      }
+      if (plateMask) faceMask(tools)
     },
     hitter || catcher,
   )
+  if (catcher) part(mask, faceMask, true)
+
+  function faceMask({ oval, bar, seam }) {
+    const gear = kit.gear ?? kit.dark
+    const plateMask = Boolean(style.plateUmpire)
+    // Face mask: dark chin pad, forehead pad (umpire), steel wire bars and harness.
+    oval(gear, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
+    if (plateMask) {
+      oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
+      // Side harness straps back behind the black cap.
+      for (const s of [-1, 1]) {
+        seam('#1d2229', 0.009, [
+          [-0.11, s * 0.104, 0.02],
+          [0.01, s * 0.122, 0.01],
+          [0.122, s * 0.06, -0.01],
+        ])
+      }
+    }
+    // Every bar ends on a frame that runs from the brow, down in front of
+    // the ears, to the chin.
+    const wire = plateMask ? '#2c323a' : '#3f4752'
+    const frame = [[-0.05, 0.114, 0.047], [-0.044, 0.118, 0.012], [-0.047, 0.117, -0.03], [-0.062, 0.108, -0.072], [-0.086, 0.088, -0.106]]
+    for (const s of [-1, 1]) seam(wire, 0.0068, frame.map(([x, y, z]) => [x, s * y, z]), false, 6)
+    for (const [z, x, y] of [[-0.091, -0.074, 0.099], [-0.056, -0.055, 0.112], [-0.021, -0.046, 0.117], [0.045, -0.05, 0.114]])
+      seam(wire, 0.006, [
+        [x, -y, z],
+        [-0.143, -0.08, z],
+        [-0.172, 0, z],
+        [-0.143, 0.08, z],
+        [x, y, z],
+      ], false, 6)
+    for (const s of [-1, 1]) {
+      bar(plateMask ? '#313840' : '#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
+      bar(plateMask ? '#3a414a' : '#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
+    }
+  }
   return (p, pivot) => {
-    head.rotation.set(0, p.look, -p.head, 'ZYX')
-    head.position.copy(pivot).add(new Vector3(-0.004, 0, 0.039).applyQuaternion(head.quaternion))
+    head.quaternion.copy(headTurnOf(p))
+    head.position.copy(headCentre(pivot, head.quaternion))
+    if (!catcher) return
+    // On his head, or where mask.js has it: in his hand, in the air or on the ground.
+    mask.quaternion.copy(p.mask?.turned ?? head.quaternion)
+    mask.position.copy(p.mask?.position ?? head.position)
   }
 }

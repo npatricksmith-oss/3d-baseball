@@ -5,7 +5,7 @@ import { catcherStance } from './catcher.js'
 import { soleHeight } from './legs.js'
 import { wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 
 // Nathan, 2026-12-21: the catcher leans his chest farther forward over his
 // knees and moves his feet a little while the pitcher gets ready. Check every
@@ -19,7 +19,7 @@ function* setups() {
     // Match the viewer's clock for the moment the pitch ends.
     const { timing, events, ballEnd } = review(play)
     const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const start = play.deliveryStart ?? setupStart
+    const start = playStart(play)
     const pose = (t) => playerPose(play, catcher, t, contact, events)
     yield { play, catcher, start, contact, pose }
   }
