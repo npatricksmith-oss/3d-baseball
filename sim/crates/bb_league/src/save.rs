@@ -48,6 +48,7 @@ use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
 use crate::live_game::LiveGame;
+use crate::moves::Move;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::{all_threads, par_map};
@@ -276,6 +277,13 @@ const CHRONICLE: &str = "chronicle";
 const CHRONICLE_TABLE: &str =
     "CREATE TABLE chronicle (part TEXT PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;";
 
+/// Every call-up, one row each (league-spec §3.1 item 3), numbered from 0 in each season. The
+/// first one makes the table, so an older save needs no migration: it has none of the call-ups
+/// before. Its seal is the row `roster_move`, once the table exists. A day's digest holds the
+/// day's moves too.
+const ROSTER_MOVE: &str = "roster_move";
+const ROSTER_MOVE_TABLE: &str = "CREATE TABLE IF NOT EXISTS roster_move (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_id INTEGER NOT NULL REFERENCES team(id), up INTEGER NOT NULL REFERENCES player(id), down INTEGER NOT NULL REFERENCES player(id), PRIMARY KEY (season, ord)) WITHOUT ROWID;";
+
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
 
@@ -398,8 +406,17 @@ fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
 }
 
 /// The digest of one day: its games in id order, every field of each result (the league is
-/// rebuilt from all of them), then where the playoffs stand.
-fn day_digest(prev: &[u8; 32], season: i32, day: u16, games: &[GameRecord], playoffs: Option<&Playoffs>) -> ([u8; 32], [u8; 32]) {
+/// rebuilt from all of them), then where the playoffs stand, then the roster moves that count
+/// from this day (`moves`: the season's). A day without moves has no word on them, as in a save
+/// from before they were kept.
+fn day_digest(
+    prev: &[u8; 32],
+    season: i32,
+    day: u16,
+    games: &[GameRecord],
+    playoffs: Option<&Playoffs>,
+    moves: &[Move],
+) -> ([u8; 32], [u8; 32]) {
     let mut e = Enc::new();
     e.i32(season);
     e.u16(day);
@@ -420,6 +437,10 @@ fn day_digest(prev: &[u8; 32], season: i32, day: u16, games: &[GameRecord], play
     }
     e.u8(playoffs.map_or(0, |p| p.stage));
     e.u16(playoffs.and_then(|p| p.champion).unwrap_or(TeamId::MAX));
+    moves
+        .iter()
+        .filter(|m| m.day == day)
+        .for_each(|m| m.encode(&mut e));
     let digest = *e.digest().as_bytes();
     let mut c = Enc::new();
     c.bytes(prev);
@@ -716,6 +737,40 @@ fn write_trades(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), S
     Ok(())
 }
 
+/// The call-ups since the last commit, with the rosters after them.
+fn write_moves(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    let stored = read_moves(tx, league.season)?.len();
+    if league.moves.len() <= stored {
+        return Ok(());
+    }
+    write_rosters(tx, league)?;
+    tx.execute_batch(ROSTER_MOVE_TABLE)?;
+    for (ord, m) in league.moves.iter().enumerate().skip(stored) {
+        tx.execute(
+            "INSERT INTO roster_move VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![league.season, ord as i64, m.day, m.club, m.up, m.down],
+        )?;
+    }
+    Ok(())
+}
+
+fn read_moves(conn: &Connection, season: i32) -> Result<Vec<Move>, SaveError> {
+    if !has_table(conn, ROSTER_MOVE)? {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT day, team_id, up, down FROM roster_move WHERE season = ?1 ORDER BY ord";
+    let mut q = conn.prepare(sql)?;
+    let rows = q.query_map([season], |r| {
+        Ok(Move {
+            day: r.get(0)?,
+            club: r.get(1)?,
+            up: r.get(2)?,
+            down: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// One trade's row. A row of the same season and number is replaced: a league that traded
 /// before it was saved has written its trades at creation, and its day commit lists them again.
 fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::trade::TradeRecord) -> Result<(), SaveError> {
@@ -879,7 +934,7 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) || part == DEVELOPMENT || part == CHRONICLE {
+    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE].contains(&part) {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
         e.i32(season);
@@ -903,6 +958,20 @@ pub(crate) fn has_table(conn: &Connection, name: &str) -> Result<bool, SaveError
         [name],
         |r| r.get(0),
     )?)
+}
+
+fn read_my_club(conn: &Connection) -> Result<Option<TeamId>, SaveError> {
+    let sql = "SELECT value FROM meta WHERE key = 'my_club'";
+    let value: Option<String> = conn.query_row(sql, [], |r| r.get(0)).optional()?;
+    let club = value.map(|s| s.parse()).transpose();
+    club.map_err(|_| SaveError::Damaged("invalid my_club".into()))
+}
+
+/// A yes or no of a club's front office that an older save does not have (no).
+fn own_switch(conn: &Connection, key: &str) -> Result<bool, SaveError> {
+    let sql = "SELECT value FROM league_config WHERE key = ?1";
+    let value = conn.query_row(sql, [key], |r| r.get(0)).optional()?;
+    Ok(value.unwrap_or(false))
 }
 
 fn has_development(conn: &Connection) -> Result<bool, SaveError> {
@@ -1015,6 +1084,7 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
     let parts = SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).map(|p| (p.to_string(), season)).chain(finished.into_iter().filter(|s| *s < season).map(|s| (season_part(s), s)));
     let parts = parts.chain(has_development(tx)?.then(|| (DEVELOPMENT.to_string(), season)));
     let parts = parts.chain(has_table(tx, CHRONICLE)?.then(|| (CHRONICLE.to_string(), season)));
+    let parts = parts.chain(has_table(tx, ROSTER_MOVE)?.then(|| (ROSTER_MOVE.to_string(), season)));
     for (part, of) in parts {
         match sealed.get(&part) {
             Some(d) if d[..] == part_digest(tx, &part, of)?[..] => {}
@@ -1027,7 +1097,8 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
 
 /// Seal the tables as they stand in this transaction: `season` is the league's season.
 fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
-    for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON) {
+    let moves = has_table(tx, ROSTER_MOVE)?.then_some(&ROSTER_MOVE);
+    for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).chain(moves) {
         tx.execute("INSERT OR REPLACE INTO seal VALUES (?1, ?2)", params![part, &part_digest(tx, part, season)?[..]])?;
     }
     Ok(())
@@ -1121,6 +1192,7 @@ impl Save {
         for (ord, t) in league.trades.iter().enumerate() {
             insert_trade(&tx, league.season, ord, t)?;
         }
+        write_moves(&tx, league)?;
         // The first link of the chain: the players the league starts with.
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
@@ -1205,6 +1277,11 @@ impl Save {
     /// The trades of a season, in order.
     pub fn trades(&self, season: i32) -> Result<Vec<crate::trade::TradeRecord>, SaveError> {
         read_trades(&self.conn, season)
+    }
+
+    /// The call-ups of a season, in order. A save keeps them since 2026-12-25.
+    pub fn moves(&self, season: i32) -> Result<Vec<Move>, SaveError> {
+        read_moves(&self.conn, season)
     }
 
     /// The playoff series of a season so far, in the order they were made.
@@ -1360,6 +1437,7 @@ impl Save {
                         priority,
                         manual_trades: flags & 1 != 0,
                         auto_draft: flags & 2 != 0,
+                        auto_moves: own_switch(&conn, &format!("{key}_moves"))?,
                         ..Default::default()
                     },
                 );
@@ -1379,6 +1457,8 @@ impl Save {
             trade_cfg: crate::trade::TradeConfig::default(),
             trades: read_trades(&conn, season)?,
             day_trades: Vec::new(),
+            moves: read_moves(&conn, season)?,
+            my_club: read_my_club(&conn)?,
             gms,
             managers,
             farm,
@@ -1662,6 +1742,7 @@ impl Save {
         self.restore_fault = None;
         self.keep_restore_point(league);
         let mut next = league.clone();
+        next.my_club = self.my_club()?;
         let before = (next.games.len(), next.farm.games.len());
         if !day(&mut next).map_err(SaveError::Day)? {
             return Ok(false);
@@ -1684,8 +1765,17 @@ impl Save {
         let logs = std::mem::take(&mut league.day_logs);
         let games: Vec<GameRecord> = league.games[first.0..].iter().chain(&league.farm.games[first.1..]).copied().collect();
         let games = &games[..];
-        let (digest, chain) = day_digest(&self.chain, league.season, league.day, games, league.playoffs.as_ref());
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (digest, chain) = day_digest(
+            &self.chain,
+            league.season,
+            league.day,
+            games,
+            league.playoffs.as_ref(),
+            &league.moves,
+        );
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some((live, _)) = live {
             if crate::live_game::waiting(&tx)?.as_ref() != Some(live) {
                 return Err(SaveError::GameMoved);
@@ -1715,6 +1805,7 @@ impl Save {
         }
         // The week's trades were made before the day's games (league-spec §7.4 item 6).
         write_trades(&tx, league)?;
+        write_moves(&tx, league)?;
         // The rookies who made their debut today (league-spec §6.3 item 2).
         for id in std::mem::take(&mut league.debuts) {
             let c = league.books.contracts[&id];
@@ -1825,6 +1916,7 @@ impl Save {
         for (i, id) in plan.priority.iter().enumerate() {
             tx.execute(sql, params![format!("{key}_{i}"), id])?;
         }
+        tx.execute(sql, params![format!("{key}_moves"), plan.auto_moves])?;
         tx.execute(sql, params!["fog", fog.on])?;
         for (key, value) in fog.numbers() {
             tx.execute(sql, params![key, value.to_bits() as i64])?;
@@ -2198,7 +2290,7 @@ impl Save {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
         Self::keep_played(&tx, league, club)?;
-        write_rosters(&tx, &next)?;
+        write_moves(&tx, &next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", next.season, next.day)])?;
         seal(&tx, next.season)?;
         tx.commit()?;
@@ -2236,11 +2328,11 @@ impl Save {
         Ok(Ok(rec))
     }
 
-    /// A viewing preference, independent of the simulation and its digest. Older
-    /// saves have no entry. SQLite backups carry the preference with the league.
+    /// The club that a person runs. No digest holds it, but it is one of his choices: the
+    /// computer makes the call-ups of every other club ([`crate::moves`]). Older
+    /// saves have no entry. SQLite backups carry it with the league.
     pub fn my_club(&self) -> Result<Option<TeamId>, SaveError> {
-        let value = self.conn.query_row("SELECT value FROM meta WHERE key='my_club'", [], |r| r.get::<_, String>(0)).optional()?;
-        value.map(|s| s.parse().map_err(|_| SaveError::Damaged("invalid my_club".into()))).transpose()
+        read_my_club(&self.conn)
     }
 
     pub fn set_my_club(&mut self, club: TeamId) -> Result<(), SaveError> {
@@ -2285,6 +2377,15 @@ impl Save {
                 &mut e,
                 &self.conn,
                 "SELECT * FROM chronicle ORDER BY 1",
+                None,
+            )?;
+        }
+        if has_table(&self.conn, ROSTER_MOVE)? {
+            e.str(ROSTER_MOVE);
+            hash_rows(
+                &mut e,
+                &self.conn,
+                "SELECT * FROM roster_move ORDER BY 1, 2",
                 None,
             )?;
         }
@@ -2352,6 +2453,9 @@ impl Save {
                 CHRONICLE.to_string(),
                 "the league's history before Season 1".to_string(),
             ));
+        }
+        if has_table(conn, ROSTER_MOVE)? {
+            parts.push((ROSTER_MOVE.to_string(), "the call-ups".to_string()));
         }
         for (part, what) in &parts {
             let season = part.strip_prefix("season ").and_then(|s| s.parse().ok()).unwrap_or(now);
@@ -2692,6 +2796,10 @@ impl Save {
         // current season) or stood (a finished one: its champion).
         let commits: Vec<(i32, u16, Vec<u8>, Vec<u8>)> = conn.prepare("SELECT season, day, digest, chain FROM day_commit ORDER BY season, day")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
         let last_day: BTreeMap<i32, u16> = commits.iter().map(|c| (c.0, c.1)).collect();
+        let mut moves: BTreeMap<i32, Vec<Move>> = BTreeMap::new();
+        for s in &seasons {
+            moves.insert(*s, read_moves(conn, *s)?);
+        }
         let mut prev = [0u8; 32];
         for (season, day, digest, chain) in &commits {
             rep.days += (*day > 0) as u32;
@@ -2713,7 +2821,22 @@ impl Save {
                 continue;
             }
             let games = by_day.remove(&(*season, *day)).unwrap_or_default();
-            let made_from = |stage: u8, champion: Option<TeamId>| day_digest(&[0; 32], *season, *day, &games, Some(&Playoffs { stage, champion, ..Default::default() })).0[..] == digest[..];
+            let made_from = |stage: u8, champion: Option<TeamId>| {
+                day_digest(
+                    &[0; 32],
+                    *season,
+                    *day,
+                    &games,
+                    Some(&Playoffs {
+                        stage,
+                        champion,
+                        ..Default::default()
+                    }),
+                    &moves[season],
+                )
+                .0[..]
+                    == digest[..]
+            };
             let last = last_day.get(season) == Some(day);
             let fits = if last && *season == now {
                 made_from(stage_now, champion_now)
@@ -3146,6 +3269,88 @@ mod tests {
         assert_eq!(l.farm, league.farm);
         assert_eq!(l.return_day, league.return_day);
         assert_eq!(l.return_day.get(&down), Some(&11));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// GitHub issue 316: the day's digest holds the day's call-ups, a person's and the computer
+    /// clubs' alike. They come back when the file is opened, and a changed one is found. A
+    /// save from before the call-ups were kept has no table of them and stays whole.
+    #[test]
+    fn a_day_holds_its_call_ups() {
+        let path = temp("day-moves");
+        let mut league = League::new(6, 4, 6).unwrap();
+        // Every club looks for a better man, however small the difference.
+        league.gm_cfg.call_up_gain = 0.01;
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(!has_table(&save.conn, ROSTER_MOVE).unwrap());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.set_my_club(1).unwrap();
+        let hitter = |id: &&PlayerId| !league.people[*id].player.role.is_pitcher();
+        let farm = league.farm_players(1);
+        let up = *farm.iter().find(hitter).unwrap();
+        let down = *league.active[1].iter().find(hitter).unwrap();
+        assert_eq!(save.call_up(&mut league, 1, up, down).unwrap(), Ok(()));
+        let mine = Move {
+            day: 1,
+            club: 1,
+            up,
+            down,
+        };
+        assert_eq!(league.moves, [mine]);
+        break_writes(&save, "day_commit");
+        assert!(save.advance_day(&mut league, 4).is_err());
+        assert_eq!(league.moves, [mine]);
+        assert_eq!(save.moves(1).unwrap(), [mine]);
+        mend_writes(&save);
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert_eq!(league.moves[0], mine);
+        assert!(league.moves.len() > 1, "no computer club made a move");
+        assert!(league.moves[1..].iter().all(|m| m.club != 1 && m.day == 1));
+        save.close().unwrap();
+
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!((&l.moves, l.digest()), (&league.moves, league.digest()));
+        assert_eq!(save.moves(1).unwrap(), league.moves);
+        let table = crate::export::csv(&save, &l, 1, crate::export::Table::Transactions).unwrap();
+        let count = |what: &str| table.matches(what).count();
+        let n = l.moves.len();
+        assert_eq!((count(",called up,"), count(",sent down,")), (n, n));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let f = faults_after(
+            &save,
+            "UPDATE roster_move SET day = 2 WHERE ord = 0;",
+            "UPDATE roster_move SET day = 1 WHERE ord = 0;",
+        );
+        let has = |want: &str| f.iter().any(|x| x.contains(want));
+        assert!(
+            has("season 1 day 1: the results are not the ones the day's digest was made from"),
+            "{f:?}"
+        );
+        assert!(has("the call-ups"), "{f:?}");
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// The assistant makes the owner's call-ups only when he has the job, and the switch is in
+    /// the file.
+    #[test]
+    fn the_assistants_call_ups_are_a_saved_choice() {
+        let path = temp("auto-moves");
+        let league = League::new(6, 2, 6).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        save.set_my_club(0).unwrap();
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(l.my_club, Some(0));
+        assert!(l.offices.get(&0).is_none_or(|o| !o.auto_moves));
+        let plan = crate::offseason::Office {
+            auto_moves: true,
+            ..Default::default()
+        };
+        let fog = l.fog.clone();
+        save.set_office(&mut l, 0, plan, fog).unwrap();
+        save.close().unwrap();
+        let (save, l) = Save::open(&path).unwrap();
+        assert!(l.offices[&0].auto_moves);
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 

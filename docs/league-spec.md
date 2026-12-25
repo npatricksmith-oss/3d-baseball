@@ -686,7 +686,18 @@ B4 results (2026-12-14): with real playing time for hitters the 50-offseason tes
 
 **Set by hand (2026-12-24, #289).** `Save::set_pitching` stores a rotation of five and one role for every other active pitcher, with exactly one closer. `Lineup::roles` is empty while the roles are automatic. `Save::call_up` makes the same move as `swap_levels` and keeps the manager's orders: a man of the same kind takes the place of the man sent down, and only a place that nobody can fill comes from the automatic orders. `Save::set_automatic` returns to the automatic orders. A trade or a new season still does too. In a save the roles follow the order against left-handers in `team_orders`, only when they are set, so other saves keep their bytes. Before the first change after a game day, the orders and the active roster that played are kept in `meta` (`played_<club>`, outside the seals, like `my_club`), and `Save::restore_played` puts them back to replay that day.
 
-Not built in B4: alignment in the standing orders (the game has no shifts yet, #295), the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
+**The daily job (2026-12-25, #316; `moves`).** Each morning of the regular season, after the weekly trades and before the games, every general manager may call up farm players (7.3 item 2). Nobody moves in the playoffs.
+
+- He sees his own scouts' view of his players (section 8) and what their big-league results add to it (stats-engine-spec 8.2). He does not see true ratings.
+- *A hole.* A roster with fewer than five starters, fewer than two catchers, or a staff that is not 12 or 13 pitchers is filled first, with the move that leaves the best side.
+- *A better player.* He compares the active 26 with and without the move: the nine that the automatic lineup would choose, each at the place he would play; the DH's bat; the rotation; the bullpen; and half of the Value of the bench [E]. The gain must be 4 Value runs a season [C] (`GmConfig::call_up_gain`).
+- *Prospects.* A player under 22 must bring twice that, but not for a Youth builder. A player of 25 or younger who would not be in the nine or the rotation stays down, where he plays and grows (as in `auto_active`), unless he fills a hole.
+- Nathan's club is left alone, unless he gives the job to his assistant (`Office::auto_moves`, 3.4 job 2; off at first). The assistant keeps the orders that Nathan set.
+- Every call-up, a person's or the computer's, is a row of `roster_move` and a part of the digest of the day it counts from. A save from before this has no such table until its first call-up, and still passes `verify`.
+
+RESULTS_HERE
+
+Not built in B4: alignment in the standing orders (the game has no shifts yet, #295), watching or managing a farm game (B9), the measured time of a season with farm games.
 
 **B5, built in part.**
 
@@ -714,7 +725,7 @@ B5 results (2026-12-14):
 
 **B5, player ages: closed 2026-12-25 (#319).** The rostered players became about 1.5 years younger than at startup (26.4 to 27.1 against 28.3). With real offseasons at the end of the history (5.6 item 1) the league starts at 26.7, and the mean of years 10 to 50 is 26.5 (seed 12, 30 clubs, no games; [note](calibration/2026-12-25-league-startup-ages.md)).
 
-Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the mode pick at the deadline; the daily call-up job was built 2026-12-25, see B4); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
 **B6, built in part.**
 

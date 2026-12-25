@@ -94,20 +94,69 @@ fn ranked(nine: [PlayerId; 9], score: impl Fn(PlayerId) -> f64) -> [PlayerId; 9]
     values.map(|(id, _)| id)
 }
 
-/// The automatic lineup of a club (the rule is in the module header). Ties go to the lower
-/// player id. `None`: the club cannot field nine hitters and one starter.
-pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
-    let value = |s: &Seen| model.value(s.role, s.grades, s.pitches);
-    let best = |pool: &[&Seen], score: &dyn Fn(&Seen) -> f64| -> Option<PlayerId> {
+/// A player for the automatic choice: what he is worth in the field or on the mound, and with
+/// the bat alone.
+#[derive(Clone, Copy)]
+pub(crate) struct Rated {
+    pub id: PlayerId,
+    pub role: Role,
+    pub value: f64,
+    pub bat: f64,
+}
+
+impl Rated {
+    pub fn new(s: &Seen, model: &ValueModel) -> Rated {
+        Rated {
+            id: s.id,
+            role: s.role,
+            value: model.value(s.role, s.grades, s.pitches),
+            bat: model.batting(s.grades),
+        }
+    }
+}
+
+/// The places in the field, in the order of [`Lineup::field`].
+pub(crate) const FIELD: [Role; 8] = [
+    Role::C,
+    Role::B1,
+    Role::B2,
+    Role::B3,
+    Role::SS,
+    Role::LF,
+    Role::CF,
+    Role::RF,
+];
+
+/// Who plays where: the eight in the field, the DH and the starters, best first.
+pub(crate) struct Jobs {
+    pub field: [PlayerId; 8],
+    pub dh: PlayerId,
+    pub rotation: Vec<PlayerId>,
+}
+
+/// The players of the automatic lineup (the rule is in the module header). Ties go to the
+/// lower player id. `None`: the club cannot field nine hitters and one starter.
+pub(crate) fn auto_jobs(club: &[Rated]) -> Option<Jobs> {
+    let best = |pool: &[Rated], score: fn(&Rated) -> f64| -> Option<PlayerId> {
         pool.iter().max_by(|a, b| score(a).total_cmp(&score(b)).then(b.id.cmp(&a.id))).map(|s| s.id)
     };
+    let (value, bat): (fn(&Rated) -> f64, fn(&Rated) -> f64) = (|s| s.value, |s| s.bat);
     // The rotation: the best starters, then the best other pitchers if there are fewer than
     // five starters (a farm club).
-    let by_value = |v: &mut Vec<&Seen>| v.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.id.cmp(&b.id)));
-    let mut starters: Vec<&Seen> = club.iter().filter(|s| s.role == Role::SP).collect();
+    let by_value =
+        |v: &mut Vec<Rated>| v.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.id.cmp(&b.id)));
+    let mut starters: Vec<Rated> = club
+        .iter()
+        .copied()
+        .filter(|s| s.role == Role::SP)
+        .collect();
     by_value(&mut starters);
     starters.truncate(ROTATION);
-    let mut spare: Vec<&Seen> = club.iter().filter(|s| s.role.is_pitcher() && !starters.iter().any(|x| x.id == s.id)).collect();
+    let mut spare: Vec<Rated> = club
+        .iter()
+        .copied()
+        .filter(|s| s.role.is_pitcher() && !starters.iter().any(|x| x.id == s.id))
+        .collect();
     by_value(&mut spare);
     while starters.len() < ROTATION && !spare.is_empty() {
         starters.push(spare.remove(0));
@@ -115,14 +164,20 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
     if starters.is_empty() {
         return None;
     }
-    let bat = |s: &Seen| model.batting(s.grades);
-    let mut hitters: Vec<&Seen> = club.iter().filter(|s| !s.role.is_pitcher()).collect();
+    let mut hitters: Vec<Rated> = club
+        .iter()
+        .copied()
+        .filter(|s| !s.role.is_pitcher())
+        .collect();
     let mut field = [0; 8];
-    const FIELD: [Role; 8] = [Role::C, Role::B1, Role::B2, Role::B3, Role::SS, Role::LF, Role::CF, Role::RF];
     let mut open = Vec::new();
     for (i, role) in FIELD.iter().enumerate() {
-        let of_role: Vec<&Seen> = hitters.iter().copied().filter(|s| s.role == *role).collect();
-        match best(&of_role, &value) {
+        let of_role: Vec<Rated> = hitters
+            .iter()
+            .copied()
+            .filter(|s| s.role == *role)
+            .collect();
+        match best(&of_role, value) {
             Some(id) => {
                 field[i] = id;
                 hitters.retain(|s| s.id != id);
@@ -133,22 +188,51 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
     // A place nobody of that role can take goes to the best hitter left; a club short of
     // hitters (a farm club can have eight) uses the best bat among its spare pitchers
     // (league-spec §3.1 item 4: anyone plays anywhere).
-    let mut next = |score: &dyn Fn(&Seen) -> f64| -> Option<PlayerId> {
-        let id = best(&hitters, score).or_else(|| best(&spare, &bat))?;
+    let mut next = |score: fn(&Rated) -> f64| -> Option<PlayerId> {
+        let id = best(&hitters, score).or_else(|| best(&spare, bat))?;
         hitters.retain(|s| s.id != id);
         spare.retain(|s| s.id != id);
         Some(id)
     };
     for i in open {
-        field[i] = next(&value)?;
+        field[i] = next(value)?;
     }
-    let dh = next(&bat)?;
+    let dh = next(bat)?;
+    Some(Jobs {
+        field,
+        dh,
+        rotation: starters.iter().map(|s| s.id).collect(),
+    })
+}
+
+/// The automatic lineup of a club: its players ([`auto_jobs`]), the batting order against
+/// each hand and the shirt numbers.
+pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
+    let rated: Vec<Rated> = club.iter().map(|s| Rated::new(s, model)).collect();
+    let Jobs {
+        field,
+        dh,
+        rotation,
+    } = auto_jobs(&rated)?;
     let nine = core::array::from_fn(|i| if i == 8 { dh } else { field[i] });
-    let order = |hand| ranked(nine, |id| {
-        let hitter = club.iter().find(|s| s.id == id).expect("selected hitter");
-        matchup_bat(bat(hitter), hitter.bats, hand)
-    });
-    Some(Lineup { field, dh, order: order(Hand::Right), vs_left: order(Hand::Left), rotation: starters.iter().map(|s| s.id).collect(), roles: BTreeMap::new(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
+    let order = |hand| {
+        ranked(nine, |id| {
+            let i = club
+                .iter()
+                .position(|s| s.id == id)
+                .expect("selected hitter");
+            matchup_bat(rated[i].bat, club[i].bats, hand)
+        })
+    };
+    Some(Lineup {
+        field,
+        dh,
+        order: order(Hand::Right),
+        vs_left: order(Hand::Left),
+        rotation,
+        roles: BTreeMap::new(),
+        numbers: numbers(club.iter().map(|s| (s.id, s.number))),
+    })
 }
 
 /// The automatic lineup of a club as club `team`'s scouts see its players. With the fog off
@@ -313,6 +397,16 @@ impl crate::season::League {
         self.rank_with_splits(std::iter::once(c), &model);
         self.farm.lineups[c] = farm;
         true
+    }
+
+    /// Are the club's nine, its rotation and its bullpen the ones that the computer would set?
+    pub(crate) fn has_automatic_orders(&self, club: TeamId) -> bool {
+        let line = &self.lineups[club as usize];
+        let active = &self.active[club as usize];
+        auto_lineup_seen(&self.lens(), club, active, &ValueModel::first()).is_some_and(|auto| {
+            line.roles.is_empty()
+                && (&line.field, line.dh, &line.rotation) == (&auto.field, auto.dh, &auto.rotation)
+        })
     }
 
     /// Only for freshly rebuilt clubs. Never overwrite a standing order between

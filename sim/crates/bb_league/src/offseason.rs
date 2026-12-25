@@ -1026,6 +1026,8 @@ pub fn turn_over(
 pub struct Office {
     pub manual_trades: bool,
     pub auto_draft: bool,
+    /// The assistant makes the club's call-ups too.
+    pub auto_moves: bool,
     pub priority: Vec<PlayerId>,
     /// The owner's own choices of the coming winter.
     pub winter: WinterPlan,
@@ -1327,6 +1329,7 @@ impl League {
         self.day_logs.clear();
         self.trades.clear();
         self.day_trades.clear();
+        self.moves.clear();
         Ok(rep)
     }
 }
