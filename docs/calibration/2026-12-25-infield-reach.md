@@ -70,11 +70,14 @@ Short liners (3.2–3.6 s after the pitch) are now caught 2–3 ft short of MLB,
 - The runners' guess of whether a ball will be caught is fitted to Statcast, so it keeps its own dive. A trial that changed it too broke that fit.
 - The fielder's plan on his feet still aims to have the ball within 0.7 m at every height.
 
+Two older faults showed on the new plays and are corrected here. After a missed dive the first and third basemen gave the cutoff job back and forth every 0.3 s (`home_cutoff_man`). A runner who got up to sliding speed only on his last step "slid" when he was already on the bag. The numbers in §4 are from before these two; both are rare.
+
 ## 6. Open
 
 - **Ground-ball hits are now above MLB's.** At the same speed and distance the fielding agrees, so what is left is the direction of our ground balls: too many up the middle, too few pulled (#167).
 - **Infield hits and errors.** On hard balls almost straight at a man, MLB has more errors than we do (#182).
 - **Dives are now too few.** `MIGHT_GET_P` (when an infielder goes for a ball he will probably miss) has no source.
+- **The viewer draws a caught ground-ball dive as a stop on one knee.** It draws a full-length dive only for a ball more than 1.7 m from his body. In 24 games with average players and 24 with real ones, no caught ground ball was farther than 1.43 m, because his body now goes with his run.
 - MLB's infielders move for each batter. Ours have one spot for each side and base state.
 
 ## 7. To repeat it

@@ -12633,12 +12633,14 @@ impl<'a> Sim<'a> {
                 || dir < 0.0
                 || standing_in;
             // Running in, he has looked and stays (or the play at home is close): he leaves his
-            // feet `SLIDE_LEAD_S` short of the bag.
+            // feet `SLIDE_LEAD_S` short of the bag. One who gets up to that speed only on his last
+            // step is on the bag before he could go down.
             if !stopping
                 && (r.slide_look.is_some_and(|l| l.0 == r.goal) || coming_in == Some(ComeIn::Slide))
                 && r.direction > 0.0
                 && r.v >= SLIDE_MIN_MPS
                 && Self::run_to_goal_m(r) <= SLIDE_LEAD_S * r.v
+                && Self::run_to_goal_m(r) > r.v * DT
             {
                 self.start_slide(k);
                 self.step_slide(k);

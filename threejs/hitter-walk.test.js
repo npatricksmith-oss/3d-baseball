@@ -90,8 +90,15 @@ test('the bat stays clear of his legs and of the catcher, and moves without a ju
 })
 
 test('he sets his feet and his grip before the pitch, and the next play starts from there', () => {
+  let checked = 0
   for (const { plan, next, park } of walks) {
     const stance = stanceOf(next, park.base)
+    // Before his first pitch the pitcher can throw to a base. That play does not record him at bat.
+    if (!stance) {
+      assert.equal(next.pitch.call, 'Pickoff')
+      continue
+    }
+    checked++
     const pose = breakPose(plan.walkUp, plan.duration, plan)
     const { pose: ready } = stance
     assert.equal(pose.mirror, ready.mirror)
@@ -101,6 +108,7 @@ test('he sets his feet and his grip before the pitch, and the next play starts f
       assert.ok(pose.arms[k].hand.distanceTo(ready.arms[k].hand) < 0.03, 'his hands')
     }
   }
+  assert.ok(checked > 60, `${checked} hitters`)
 })
 
 test('after a strikeout he walks slowly to his dugout with the bat', () => {
