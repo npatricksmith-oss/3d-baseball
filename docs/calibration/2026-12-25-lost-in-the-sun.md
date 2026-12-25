@@ -60,7 +60,7 @@ In all the game loses 154 of them. MLB lost about 152 more than it loses far fro
 
 ## 5. In games
 
-- **The standard run has no sun**, so it does not change.
+- **The standard run has no sun**, so it does not change: all 600 games are the same as on main.
 - **750 games of the league's parks, days and weather** (`sun_games`): 275 start by day, and in 386 the sun is out at the first pitch, summer evenings included. Each of the 386 was played with its sun and without.
 
 | 386 games | With the sun | Without |
