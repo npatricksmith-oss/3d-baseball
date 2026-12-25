@@ -1,6 +1,6 @@
 # The other runners play a rundown (2026-12-24, #134)
 
-**In short.** While the fielders ran down one runner, the other runners stood still. Now they watch the rundown, and take a base when they believe that they can. The batter also rounds first when the play is at third or home. RESULT_LINE
+**In short.** While the fielders ran down one runner, the other runners stood still. Now they watch the rundown, and take a base when they believe that they can. The batter also rounds first when the play is at third or home. The new rules work on a play set up for them. In 600 full games they do not change one play yet, because the games have almost no long rundowns (§6).
 
 ## 1. The issue
 
@@ -45,10 +45,14 @@ Code: `live/rundown_behind.rs`, and small changes in `live.rs`, `live/rounding.r
 
 **On a play set up for this** (runner from third caught 10 m from home, batter on his way to first): the batter used to stop at first. Now he finishes on second, and the fielders tag the runner from third. This is the most common major league play in §2. If the batter already stands on first when a short rundown begins, he stays. He does not have the time.
 
-GAMES_BLOCK
+**In full games:** nothing changes yet. `examples/rundown_probe.rs` (`BB_RUNDOWN_LIST=1`) lists where each runner starts and ends on every batted ball. On main `0326e8c` and on the branch, the two lists for 600 games (48,882 batted balls, seeds 0–299 and 1000003000–1000003299) are the same. In both, 217 rundowns begin. The trace gives an end for 138 of them: two in three end within 1 s, and only three last 2 s or more.
 
 ## 6. Open
 
-- **There are almost no long rundowns in the games.** The major leagues have about 8 rundown outs in 600 games. The simulated games have ZERO_LINE. So the new rules seldom have a play to work on. The main cause is before the rundown: with none or one out, a runner on third who is not forced is put out on 11% of infield grounders in the major leagues, and on 3% in the game. In the game he goes only when he is almost sure.
+- **There are almost no long rundowns in the games.** The major leagues have about 8 rundown outs in 600 games. The simulated games have none. So the new rules seldom have a play to work on. The main cause is before the rundown: with none or one out, a runner on third who is not forced is put out on 11% of infield grounders in the major leagues, and on 3% in the game. In the game he goes only when he is almost sure. That is part of [#490](https://github.com/npatricksmith-oss/3d-baseball/issues/490), the contact play from third.
 - A runner who stands on first or second waits on the bag. He does not move with the play before the rundown begins, so he often starts too late.
 - Fake throws, and a runner who stops to draw a throw, are not built.
+
+## 7. With the runner on second (#132)
+
+PR #785 merged while this was in work. There, a runner counts the out at first when he weighs staying. The two rules now work together: while a runner ahead is as good as out in a rundown, the ball is busy with him, and the others do not count on an out at first.
