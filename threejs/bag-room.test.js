@@ -112,7 +112,9 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.86, `${off(t)} m from his place`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
-      for (const t of [c.at, c.throwAt, ...(c.tags ?? []).map((e) => e.at)]) if (t != null)
+      // For a tag he can step out of the runner's lane (tag-room.js).
+      const tags = (c.tags ?? []).map((e) => e.at).filter((t) => !(t >= man.asideFrom))
+      for (const t of [c.at, c.throwAt, ...tags]) if (t != null)
         assert.ok(off(t) < 0.01, `${play.index} (${play.summary}): ${off(t)} m from his place at ${t}`)
     }
   }
