@@ -10,6 +10,7 @@ import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { fieldingAt } from './tags.js'
+import { ballAt } from './tracks.js'
 
 // Every pitch of a whole game that the hitter does not touch.
 const pitches = []
@@ -325,6 +326,29 @@ test('nothing on him snaps from the sign to the held catch', () => {
       const was = parts(previous)
       parts(p).forEach((v, i) => assert.ok(v.distanceTo(was[i]) < 0.2, `${name}: part ${i} jumps ${v.distanceTo(was[i]).toFixed(2)} m at ${t.toFixed(2)}`))
       previous = p
+    }
+  }
+})
+
+// The game makes no foul tips yet (#353), so give a missed swing the touch of a bat.
+test('a foul tip into the mitt is caught like any other pitch', () => {
+  const missed = received.filter(({ play }) => play.pitch.call === 'SwingingStrike')
+  for (const { play, actor, event, read, pose, name } of some(missed, 'missed swing')) {
+    // A recording holds the ball twice at the moment it meets the bat.
+    const contact = Math.min(play.pitch.swing[1], event.at - 0.01)
+    const at = ballAt(play.ball, contact)
+    const touch = [contact, at.toArray(), at.clone().sub(ballAt(play.ball, contact - 0.002)).divideScalar(0.002).toArray()]
+    const ball = [...play.ball.filter(([t]) => t < contact), touch, touch, ...play.ball.filter(([t]) => t > contact)]
+    const tip = { ...play, ball, pitch: { ...play.pitch, call: 'FoulTip', contact } }
+    const { timing, events } = review(tip)
+    // The camera, the hitter and the runners do not go after a hit ball.
+    assert.equal(timing, null, name)
+    assert.ok(events[0]?.receive, `nobody catches it: ${name}`)
+    assert.ok(readPitch(tip, events[0], events[0].at).point.distanceTo(read.point) < 1e-9, name)
+    for (const t of [event.at - 0.1, event.at, event.at + 0.2]) {
+      const now = playerPose(tip, actor, t, events[0].at, events)
+      const gap = mitt(now).hand.distanceTo(mitt(pose(t)).hand)
+      assert.ok(gap < 0.01, `his mitt is ${gap.toFixed(2)} m off at ${t.toFixed(2)} s: ${name}`)
     }
   }
 })

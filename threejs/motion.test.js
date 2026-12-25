@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
-import { setupStart, swingPose, swingBat } from './swing.js'
+import { playStart, setupStart, swingPose, swingBat } from './swing.js'
 import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -105,7 +105,7 @@ test('catcher shows a target, stays down through contact and then rises', () => 
   for (const p of plays) {
     const actor = p.actors.find((a) => a.fielding && (a.id & 127) === 2)
     const { contact } = review(p).timing
-    const set = pose(p, actor, setupStart)
+    const set = pose(p, actor, playStart(p))
     const target = pose(p, actor, -0.6)
     assert.ok(target.arms[0].hand.z - set.arms[0].hand.z > 0.25)
     assert.ok(pose(p, actor, contact).pelvis.z < 0.56)

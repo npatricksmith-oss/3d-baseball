@@ -6,7 +6,8 @@ import { playStart, swingTiming } from './swing.js'
 export function review(play) {
   const pitch = play.pitch
   const pickoff = pitch?.call === 'Pickoff'
-  const timing = pitch && pitch.contact == null ? null : swingTiming(play)
+  // A foul tip goes on into the mitt. To everyone but the umpire it is a missed swing.
+  const timing = pitch && (pitch.contact == null || pitch.call === 'FoulTip') ? null : swingTiming(play)
   if (timing) timing.chaseAt = chaseAt(play, timing)
   const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [

@@ -714,3 +714,29 @@ draw longer or shorter than the man's own (10%), how deep a hand may press
 into the shirt or a leg, and the share of time allowed past each range. They
 were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
 keep to them too.
+
+## The catcher's mask and signs (#233)
+
+Seven MLB clips from July 20 to August 9, 2026 show a catcher under a pop-up
+from the start (MLB's public game feed, `statsapi.mlb.com`). Read by eye, to
+about 0.1 s:
+
+| What he does | Seconds after contact | In the viewer |
+| --- | ---: | --- |
+| His bare hand is at the mask | 0.85 to 1.55 | 0.95 to 1.25 |
+| He throws the mask away as he starts to run | 1.25 to 1.8 | 1.36 to 1.66 |
+
+The helmet or cap stays on. Brent Mayne, who caught in the majors, takes the
+mask off for a pop-up and finds the ball
+([Active](https://www.active.com/baseball/articles/catcher-s-mask-101)). A
+[Cal Ripken drill](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/cal%20ripken_youth%20coaching_drills%20catcher3.pdf)
+has him throw it away from where the ball will land.
+The viewer's catcher throws it to his bare-hand side.
+
+Since 2022 a big-league catcher may call the pitch on a keypad on his
+forearm, and the pitcher hears it in his cap
+([MLB.com](https://www.mlb.com/news/pitchcom-approved-for-use-in-2022-regular-season),
+[Sports Illustrated](https://www.si.com/mlb/2022/10/27/pitchcom-changing-how-pitchers-catchers-communicate)).
+Not from a source: how long the sign and the nod take, how often a pitcher
+shakes his head, and which pop-ups are too short or too far to take the mask
+off.

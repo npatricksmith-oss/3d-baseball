@@ -243,7 +243,7 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf } =
+    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf, mask, withoutMask } =
       momentAt(play, t, info, data.park, changing)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
@@ -367,7 +367,9 @@ function createScene(renderer, canvas, data, athlete) {
       const changeT = t - play.duration
       const state = sideChangeState(sideChange, changeT)
       for (const mover of state.active) {
-        drawActor(mover.actor, sideChangePose(mover, changeT, sideChange))
+        const pose = sideChangePose(mover, changeT, sideChange)
+        const bareHeaded = mask && mover.actor.fielding && mover.actor.id === mask.catcher.id && mover.actor.playerId === mask.catcher.playerId
+        drawActor(mover.actor, bareHeaded ? withoutMask(pose) : pose)
       }
       for (const actor of crew) {
         drawActor(actor, umpirePose(play, actor, t, sequence, data.park.base, timing, sideChange.umpires))

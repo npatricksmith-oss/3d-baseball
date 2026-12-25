@@ -36,6 +36,7 @@ import { playStart } from './swing.js'
 import { fieldingEvents, missedDives, poppedCatches } from './events.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
+import { answerAt } from './signs.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
 
@@ -631,6 +632,12 @@ function playPose(play, actor, t, contact, event, base) {
     glove.deviation = grip.deviation * glove.weight
   }
   if (play.firstBaseCall) drawWaveOff(pose, play, actor, event, t, profile(actor))
+  if (t < 0 && actor.fielding && (actor.id & 127) === 1) {
+    // He nods at the catcher's sign, or shakes his head at it.
+    const { down, side } = answerAt(play, t)
+    pose.look -= down
+    pose.head += side
+  }
   if (actor.fielding && (actor.id & 127) === 2) {
     const settle = catcherFeet(play, actor, t)
     receivePitch(pose, play, actor, event, t, contact, profile(actor), settle)
