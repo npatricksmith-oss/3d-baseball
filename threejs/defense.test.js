@@ -39,8 +39,8 @@ for (const play of plays) {
       const { hip, knee } = p.legs[1 - side]
       assert.ok(segmentDistance(elbow, hand, hip, knee) > 0.15, 'arm cuts through plant leg')
     }
-    // Down by 0.53 s with somewhere to go, by 0.72 s without.
-    assert.ok(pose(pitcher, 0.74).legs[side].ankle.z < 0.12)
+    // Down by 0.53 s with somewhere to go, at his own time without.
+    assert.ok(pose(pitcher, profile(pitcher).delivery.lands + 0.02).legs[side].ankle.z < 0.12)
     assert.deepEqual(pose(pitcher, 0), start)
   })
   test(

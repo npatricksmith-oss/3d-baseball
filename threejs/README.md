@@ -746,8 +746,11 @@ slow down to field a ground ball. The viewer shows those as recorded.
 ## Pitching from the windup and stretch
 
 Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
-pitcher rocks back and raises both hands with the front knee. The two
-windups have different knee heights. With runners on, he starts in the
+pitcher raises both hands with the front knee. Each pitcher has his own
+motion and keeps it: about three in ten rock back first and the others lift
+from a side-on set. They lift the knee to the belt or the chest, some kick the
+shin out, and some bring the hands up in front of the face. A pitcher with a
+high arm leans farther to his glove side than one who throws from low. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
 his hands meet. He stops for about a second. Then he starts when the
@@ -765,7 +768,8 @@ The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
 front knee. His hips turn past the plate and swing the rear leg out on his
 throwing side, about as high as the belt. After a pitch that is not hit he
-lands beside the front foot, stays a moment and walks back up the mound. With
+lands beside the front foot, stays a moment and walks back up the mound. About
+one in nine swings that leg right across in front of him. With
 a ball to field or a base to cover he gets out of it sooner.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
