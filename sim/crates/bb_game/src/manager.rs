@@ -16,7 +16,8 @@
 //! 2. Pull the pitcher (normally between batters, always subject to D17) when:
 //!    - **a starter** has thrown [`STARTER_PITCHES`] pitches, is past [`PULL_FATIGUE`], has
 //!      allowed [`STARTER_RUNS`] runs, or has faced [`STARTER_BATTERS`] batters (three times
-//!      through the order) once past [`TTO_PITCHES`] pitches;
+//!      through the order) once past [`TTO_PITCHES`] pitches. A manager who likes to leave his
+//!      starters in does so only until the game is on the line ([`on_the_line`]);
 //!    - **a reliever** has finished an inning (a long man or spare starter: [`LONG_PITCHES`] pitches or
 //!      [`LONG_HALVES`] innings; a middle reliever goes a second inning before the eighth if
 //!      the first took [`SHORT_INNING_PITCHES`] pitches or fewer), is past [`RELIEF_FATIGUE`], or has allowed [`RELIEF_RUNS`]
@@ -31,13 +32,18 @@
 //!    In extras, at fatigue 1.2 or at 120 pitches, take any remaining reliever before a
 //!    spare starter. At 120 check even during an at-bat, before the next pitch.
 //!    A reliever at 100 pitches comes out before a new three-batter obligation.
+//!    **He must have warmed up first** (`crate::bullpen`, the rules a person has). The manager
+//!    gets a man throwing when the pitcher would come out now, after one more inning, or if the
+//!    runners on base scored ([`tend_pen`]). When it is time to change, the man for the spot comes
+//!    in if he is loose, or else another who is. With nobody loose the manager waits, unless his
+//!    pitcher is worse off than a cold arm would be ([`relief_now`]).
 //! 4. Late defense: from the eighth with a lead of 1–3, at the start of the half, a bench
 //!    outfielder who covers clearly more ground replaces the weakest outfielder
 //!    ([`DEF_EDGE`]).
 //!
 //! **At bat** (at the start of a plate appearance)
 //! 5. Pinch-hit for a pitcher who bats (no DH) from the seventh, or from the sixth if he is a
-//!    reliever, while a reliever is left to replace him; and for any batter from the seventh
+//!    reliever, while a reliever is left who will be ready to replace him; and for any batter from the seventh
 //!    in a close game (behind by 3 to ahead by 1) with a bench bat [`PH_EDGE_MPS`] faster.
 //!    A catcher is batted for only if a catcher is left on the bench.
 //! 6. Pinch-run from the eighth for the runner on second or first who is the tying or
@@ -58,10 +64,9 @@
 //! 5.2 innings and about 86 pitches a start).
 //!
 //! Not yet: double switches chosen for the batting order, platoon matchups, the other tactics a
-//! person has (`crate::tactics`), warm-ups in the bullpen (relievers enter ready) and win
-//! expectancy (agent-models §7–§8).
+//! person has (`crate::tactics`) and win expectancy (agent-models §7–§8).
 
-use crate::bench::Job;
+use crate::bench::{Job, PitcherWork};
 use crate::game::Game;
 use crate::orders::PlayerView;
 use crate::spec::PenRole;
@@ -113,6 +118,15 @@ pub const DEF_EDGE: f64 = 0.3;
 /// m/s [E] (2024: one in a hundred such plate appearances, against one in ten late in a close
 /// game).
 pub const EARLY_WALK_MPS: f64 = 2.0;
+/// The man for the spot comes in when he lacks no more than this many pitches [E]: he is loose
+/// before his first batter is done.
+const NEARLY_LOOSE: f64 = 4.0;
+/// What the manager expects of the rest of a half-inning: this many pitches for each out still
+/// to get [E] (about 16 an inning).
+const PITCHES_PER_OUT: u32 = 5;
+/// He has a man ready to follow a pinch hitter for his pitcher when the pitcher is this near to
+/// bat [E].
+const PITCHER_DUE_WITHIN: usize = 4;
 
 /// Make both managers' calls at this decision point. Returns the batter who was walked on
 /// purpose, who can be a pinch hitter sent up by the other manager's call.
@@ -123,8 +137,13 @@ pub fn manage(g: &mut Game) -> Option<PlayerView> {
     let batting = g.st.half.batting();
     let fielding = 1 - batting;
     let pa_start = g.st.balls == 0 && g.st.strikes == 0;
-    let batch = defense(g, fielding, pa_start);
-    if !batch.is_empty() && g.substitute(fielding, &batch).is_err() {
+    for side in 0..2 {
+        if !g.person[side] {
+            tend_pen(g, side);
+        }
+    }
+    let batch = defense(g, fielding, pa_start, relief_now);
+    if !batch.is_empty() && g.substitute_from_pen(fielding, &batch).is_err() {
         g.res.warnings.push("manager_batch_refused");
     }
     if pa_start && !g.person[batting] {
@@ -198,7 +217,7 @@ pub(crate) fn fill_open_places(g: &Game, side: usize, reliever: Option<PlayerId>
     if g.st.half.batting() == side || l.open_positions().is_empty() {
         return Vec::new();
     }
-    defense_with_reliever(g, side, false, reliever)
+    defense_with_reliever(g, side, false, reliever, |_, _| None)
 }
 
 /// What the AI manager would do for a person's `side` at this decision point (the bench coach).
@@ -215,7 +234,8 @@ pub(crate) fn advice(g: &Game, side: usize) -> Vec<Sub> {
     coach.person[side] = false;
     let pa_start = g.st.balls == 0 && g.st.strikes == 0;
     if g.st.half.batting() != side {
-        defense(&coach, side, pa_start)
+        // Whom he would bring in. Whether that man is loose is for `Game::advice` to say.
+        defense(&coach, side, pa_start, reliever_for_now)
     } else if pa_start {
         offense(&coach, side)
     } else {
@@ -286,12 +306,15 @@ fn pen(g: &Game, side: usize) -> Vec<(PlayerId, PenRole)> {
         .collect()
 }
 
-/// The reliever for this spot (rule 3 of the module header).
+/// The reliever for this spot (rule 3 of the module header), whether he is warm or not.
 pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
-    let inning = g.st.inning;
+    choose_reliever_in(g, side, g.st.inning)
+}
+
+/// The roles that pitch in `inning` with the score as it is, the best for the spot first.
+fn roles_for(g: &Game, side: usize, inning: u8) -> &'static [PenRole] {
     let lead = lead(g, side);
-    let order: &[PenRole] = if inning >= 9 && ((1..=3).contains(&lead) || (lead == 0 && side == 1))
-    {
+    if inning >= 9 && ((1..=3).contains(&lead) || (lead == 0 && side == 1)) {
         &[
             PenRole::Closer,
             PenRole::Setup,
@@ -304,7 +327,12 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
         &[PenRole::Long, PenRole::Middle, PenRole::Setup]
     } else {
         &[PenRole::Middle, PenRole::Long, PenRole::Setup]
-    };
+    }
+}
+
+/// [`choose_reliever`] for a later inning, if the score stays as it is.
+fn choose_reliever_in(g: &Game, side: usize, inning: u8) -> Option<PlayerId> {
+    let order = roles_for(g, side, inning);
     let avail = pen(g, side);
     let freshest = |role: PenRole| -> Option<PlayerId> {
         avail
@@ -368,27 +396,267 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
     let w = staff.on_mound();
     let f = staff.arm.fatigue();
     if w.starter {
-        let habits = &g.habits[side];
-        let more = habits.starter_pitches;
-        w.pitches >= STARTER_PITCHES.saturating_add_signed(more)
-            || f >= PULL_FATIGUE * (1.0 + f64::from(more) / f64::from(STARTER_PITCHES))
-            || w.runs >= habits.starter_runs
-            || (w.batters >= STARTER_BATTERS
-                && w.pitches >= TTO_PITCHES.saturating_add_signed(more))
+        starter_done(g, side, w, f)
     } else {
-        // In extras, one-inning turns would burn through the reserve rotation.
-        let long = matches!(staff.members[staff.arm.member].job, Job::Pen(PenRole::Long | PenRole::Spare));
-        let inning_done = at_half_start(g) && w.halves >= 2;
-        let done = if long {
-            inning_done && (w.pitches >= LONG_PITCHES || w.halves > LONG_HALVES)
-        } else {
-            // A middle reliever whose first inning was short goes another before the eighth.
-            let middle = staff.members[staff.arm.member].job == Job::Pen(PenRole::Middle);
-            let another = middle && w.halves == 2 && w.pitches <= SHORT_INNING_PITCHES && g.st.inning < 8;
-            inning_done && !another
-        };
-        done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS || w.pitches >= EMERGENCY_PITCHES
+        (at_half_start(g) && outing_done(g, side, w.pitches, w.halves, g.st.inning))
+            || f >= RELIEF_FATIGUE
+            || w.runs >= RELIEF_RUNS
+            || w.pitches >= EMERGENCY_PITCHES
     }
+}
+
+/// The game can turn on the next few batters: late, close, and a runner on base while `side`
+/// is in the field.
+fn on_the_line(g: &Game, side: usize) -> bool {
+    g.st.inning >= 7
+        && (-1..=3).contains(&lead(g, side))
+        && g.st.half.batting() != side
+        && g.st.bases.iter().any(Option::is_some)
+}
+
+/// Is a starter with this work and fatigue to come out?
+fn starter_done(g: &Game, side: usize, w: &PitcherWork, fatigue: f64) -> bool {
+    let habits = &g.habits[side];
+    let (mut more, mut runs) = (habits.starter_pitches, habits.starter_runs);
+    if on_the_line(g, side) {
+        // A clear call: nobody's taste keeps a tiring starter in here.
+        more = more.min(0);
+        runs = runs.min(STARTER_RUNS);
+    }
+    w.pitches >= STARTER_PITCHES.saturating_add_signed(more)
+        || fatigue >= PULL_FATIGUE * (1.0 + f64::from(more) / f64::from(STARTER_PITCHES))
+        || w.runs >= runs
+        || (w.batters >= STARTER_BATTERS && w.pitches >= TTO_PITCHES.saturating_add_signed(more))
+}
+
+/// Has the reliever on the mound done his turn, as he begins his `halves`th half-inning?
+fn outing_done(g: &Game, side: usize, pitches: u32, halves: u32, inning: u8) -> bool {
+    let staff = &g.staffs[side];
+    if halves < 2 {
+        return false;
+    }
+    match staff.members[staff.arm.member].job {
+        // In extras, one-inning turns would burn through the reserve rotation.
+        Job::Pen(PenRole::Long | PenRole::Spare) => pitches >= LONG_PITCHES || halves > LONG_HALVES,
+        // A middle reliever whose first inning was short goes another before the eighth.
+        Job::Pen(PenRole::Middle) => {
+            !(halves == 2 && pitches <= SHORT_INNING_PITCHES && inning < 8)
+        }
+        _ => true,
+    }
+}
+
+/// The inning in which `side` will need its next reliever, as far as its manager can tell now:
+/// his pitcher would come out as things stand, or if the runners on base scored, or after one
+/// more inning, or for a pinch hitter. `None`: he will not need one soon.
+fn relief_needed(g: &Game, side: usize) -> Option<u8> {
+    let staff = &g.staffs[side];
+    let w = staff.on_mound();
+    let fatigue = staff.arm.fatigue();
+    let batting = g.st.half.batting() == side;
+    // The inning in which he next has a pitcher on the mound.
+    let next = g.st.inning + u8::from(batting && side == 1);
+    // Another inning after the ninth needs a tie. The half that is on, and the bottom of this
+    // inning for the visitors who bat now, come whatever the score is.
+    let played = |inning: u8| inning <= 9 || lead(g, side) == 0;
+    let next_played = !(batting && side == 1) || played(next);
+    let on_base = if batting {
+        0
+    } else {
+        g.st.bases.iter().filter(|b| b.is_some()).count() as u32
+    };
+    let trouble = PitcherWork {
+        runs: w.runs + on_base,
+        ..w.clone()
+    };
+    let soon = if w.starter {
+        // A manager can leave a tired starter in, but never with nobody up behind him.
+        fatigue >= PULL_FATIGUE || starter_done(g, side, &trouble, fatigue)
+    } else {
+        fatigue >= RELIEF_FATIGUE
+            || trouble.runs >= RELIEF_RUNS
+            || w.pitches >= STARTER_PITCHES
+            || (batting && outing_done(g, side, w.pitches, w.halves + 1, next))
+    };
+    if next_played && (soon || pitcher_bats_soon(g, side) || batted_for(g, side)) {
+        return Some(next);
+    }
+    let later = if w.starter {
+        let effort = f64::from(crate::bullpen::INNING_PITCHES);
+        let after = PitcherWork {
+            pitches: w.pitches + crate::bullpen::INNING_PITCHES,
+            batters: w.batters + crate::bullpen::INNING_BATTERS,
+            ..w.clone()
+        };
+        starter_done(g, side, &after, fatigue + effort / staff.arm.stamina)
+    } else {
+        let left = PITCHES_PER_OUT * (3 - u32::from(g.st.outs.min(3)));
+        !batting && outing_done(g, side, w.pitches + left, w.halves + 1, next + 1)
+    };
+    (later && played(next + 1)).then_some(next + 1)
+}
+
+/// Without a designated hitter: the pitcher is due to bat, late enough for a pinch hitter
+/// (rule 5).
+fn pitcher_bats_soon(g: &Game, side: usize) -> bool {
+    let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+    let from = 6 + u8::from(g.staffs[side].on_mound().starter);
+    let bats = g.st.inning + u8::from(g.st.half.batting() == 1 && side == 0);
+    let up = g.st.next_up[side];
+    l.dh.is_none()
+        && bats >= from
+        && !(bats == 9 && side == 1 && lead(g, side) > 0)
+        && (0..PITCHER_DUE_WITHIN).any(|k| l.order[(up + k) % 9] == l.field[0])
+}
+
+/// The pitcher of `side` has left for a pinch hitter or runner, and nobody has his place yet.
+fn batted_for(g: &Game, side: usize) -> bool {
+    let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+    l.open_positions().contains(&1)
+}
+
+/// The pitcher of `side` is worn out, and only the closer is left with rest.
+fn closer_if_worn_out(g: &Game, side: usize) -> Option<PlayerId> {
+    let worn_out = g.staffs[side].arm.fatigue() >= PULL_FATIGUE;
+    let closer = |(id, role)| (role == PenRole::Closer).then_some(id);
+    worn_out.then(|| pen(g, side).into_iter().find_map(closer))?
+}
+
+/// The man for this spot as his manager plans it, whether he is warm or not. The closer comes
+/// before an exhausted pitcher goes on.
+pub(crate) fn reliever_for_now(g: &Game, side: usize) -> Option<PlayerId> {
+    choose_reliever(g, side).or_else(|| closer_if_worn_out(g, side))
+}
+
+/// A reliever's role.
+fn role(g: &Game, side: usize, id: PlayerId) -> PenRole {
+    let staff = &g.staffs[side];
+    match staff.member(id).map(|m| staff.members[m].job) {
+        Some(Job::Pen(role)) => role,
+        _ => PenRole::Spare,
+    }
+}
+
+/// The computer's bullpen before this pitch: get a man throwing if one will be needed and
+/// nobody who suits the spot is at it or ready. Asking twice changes nothing.
+fn tend_pen(g: &mut Game, side: usize) {
+    let Some(inning) = relief_needed(g, side) else {
+        return;
+    };
+    let wanted = choose_reliever_in(g, side, inning)
+        .or_else(|| closer_if_worn_out(g, side))
+        // Somebody must follow a pinch hitter, whatever his role.
+        .or_else(|| {
+            let hitter = pitcher_bats_soon(g, side) || batted_for(g, side);
+            hitter.then(|| last_resort(g, side))?
+        });
+    let Some(wanted) = wanted else {
+        return;
+    };
+    // The closer's and the setup men's spots are theirs. Elsewhere a middle or a long man will do.
+    let ordinary = |r: PenRole| matches!(r, PenRole::Middle | PenRole::Long);
+    let need = role(g, side, wanted);
+    let suits = |id| {
+        let has = role(g, side, id);
+        has == need || (ordinary(has) && ordinary(need))
+    };
+    let busy = g.busy_arms(side);
+    let fit = |id| may_come_in(g, side, id, wanted);
+    if busy.iter().any(|&id| suits(id) && fit(id)) {
+        return;
+    }
+    let unfit = busy
+        .iter()
+        .copied()
+        .find(|&id| !fit(id) && g.warmth(side, id).throwing);
+    if g.order_warm_up(side, wanted, true).is_err()
+        && let Some(id) = unfit
+    {
+        // Both mounds are taken, one by a man who needs rest: somebody else had him throw.
+        let _ = g.order_warm_up(side, id, false);
+        let _ = g.order_warm_up(side, wanted, true);
+    }
+    // Refused while two others throw. He asks again before the next pitch.
+}
+
+/// Would the manager use `id`, who is warm or warming up, when his choice is `wanted`? The rest a
+/// reliever needs counts as in that choice: a man without it, or a spare starter, only when the
+/// choice itself has come down to one.
+fn may_come_in(g: &Game, side: usize, id: PlayerId, wanted: PlayerId) -> bool {
+    let staff = &g.staffs[side];
+    let is_rested = |id| {
+        let m = staff.member(id).map(|m| &staff.members[m]);
+        m.is_some_and(|m| m.job != Job::Pen(PenRole::Spare) && rested(&m.spec))
+    };
+    let spare = |id| role(g, side, id) == PenRole::Spare;
+    id == wanted || is_rested(id) || (!is_rested(wanted) && (spare(wanted) || !spare(id)))
+}
+
+/// The reliever who comes in if there is a change now: the man for the spot if he is loose, or
+/// else a man who is, or the one who is nearest to it.
+pub(crate) fn entering(g: &Game, side: usize) -> Option<PlayerId> {
+    let wanted = reliever_for_now(g, side)?;
+    Some(loosest_for(g, side, wanted, g.st.inning, false))
+}
+
+/// Any rested reliever, when nobody has the role for the spot.
+fn last_resort(g: &Game, side: usize) -> Option<PlayerId> {
+    pen(g, side).first().map(|x| x.0)
+}
+
+/// The reliever who takes the open place of a pitcher who was batted for, in `inning`.
+fn follower(g: &Game, side: usize, inning: u8) -> Option<PlayerId> {
+    let wanted = choose_reliever_in(g, side, inning).or_else(|| last_resort(g, side))?;
+    // A person's own man goes in for him, rested or not.
+    Some(loosest_for(g, side, wanted, inning, g.person[side]))
+}
+
+/// `wanted` if he is loose, or else the loosest man, in `inning`. With `anybody`, also a man whom
+/// the manager himself would rest.
+fn loosest_for(g: &Game, side: usize, wanted: PlayerId, inning: u8, anybody: bool) -> PlayerId {
+    if g.lacks(side, wanted) <= NEARLY_LOOSE {
+        return wanted;
+    }
+    let order = roles_for(g, side, inning);
+    let place = |id| {
+        let r = role(g, side, id);
+        order.iter().position(|&x| x == r).unwrap_or(order.len())
+    };
+    let mut arms = g.busy_arms(side);
+    arms.retain(|&id| anybody || may_come_in(g, side, id, wanted));
+    arms.push(wanted);
+    arms.into_iter()
+        .min_by(|&a, &b| {
+            g.lacks(side, a)
+                .total_cmp(&g.lacks(side, b))
+                .then(place(a).cmp(&place(b)))
+        })
+        .expect("the wanted man at least")
+}
+
+/// Can `side`, at bat, spare its pitcher for a pinch hitter? Somebody must follow him, ready by
+/// the time the side takes the field, or at least better off than the pitcher is.
+fn can_follow_pitcher(g: &Game, side: usize) -> bool {
+    let Some(man) = follower(g, side, g.st.inning + side as u8) else {
+        return false;
+    };
+    let lacks = g.lacks_next_half(side, man);
+    lacks <= NEARLY_LOOSE
+        || g.staffs[side].arm.fatigue() >= crate::bench::cold_as_tired(lacks - NEARLY_LOOSE)
+}
+
+/// [`entering`], if he is loose enough to be better than the pitcher on the mound. If not, the
+/// manager waits. A cold arm throws like a tired one (`crate::bench::Arm`), so the two compare.
+/// One who likes a quick hook takes the chance sooner, and one who trusts his starters later.
+fn relief_now(g: &Game, side: usize) -> Option<PlayerId> {
+    let man = entering(g, side)?;
+    let lacks = g.lacks(side, man);
+    let staff = &g.staffs[side];
+    let style = f64::from(g.habits[side].starter_pitches) / f64::from(STARTER_PITCHES);
+    let go = lacks <= NEARLY_LOOSE
+        || staff.on_mound().pitches >= EMERGENCY_PITCHES
+        || staff.arm.fatigue() - style >= crate::bench::cold_as_tired(lacks - NEARLY_LOOSE);
+    go.then_some(man)
 }
 
 pub(crate) fn range(f: &crate::play::FielderAttrs) -> f64 {
@@ -598,15 +866,19 @@ fn pair_open_positions(
 }
 
 /// The calls of the side in the field (rules 1–4).
-fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
-    defense_with_reliever(g, side, pa_start, None)
+fn defense(g: &Game, side: usize, pa_start: bool, relief: Relief) -> Vec<Sub> {
+    defense_with_reliever(g, side, pa_start, None, relief)
 }
+
+/// Who comes in for a pitcher who should come out, if anybody.
+type Relief = fn(&Game, usize) -> Option<PlayerId>;
 
 fn defense_with_reliever(
     g: &Game,
     side: usize,
     pa_start: bool,
     reliever_override: Option<PlayerId>,
+    relief: Relief,
 ) -> Vec<Sub> {
     let l = g.st.lineups.as_ref().expect("lineups").sides[side].clone();
     let mut batch = Vec::new();
@@ -616,11 +888,7 @@ fn defense_with_reliever(
     let waiting = l.without_position();
     let reliever = open
         .contains(&1)
-        .then(|| {
-            reliever_override
-                .or_else(|| choose_reliever(g, side))
-                .or_else(|| pen(g, side).first().map(|x| x.0))
-        })
+        .then(|| reliever_override.or_else(|| follower(g, side, g.st.inning)))
         .flatten();
     let bench_catcher = open
         .contains(&2)
@@ -678,7 +946,7 @@ fn defense_with_reliever(
         && l.pitcher_removable()
         && should_pull(g, side)
     {
-        if let Some(r) = choose_reliever(g, side) {
+        if let Some(r) = relief(g, side) {
             batch.push(Sub::PitchingChange { player: r });
         }
     }
@@ -742,8 +1010,7 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
     let is_pitcher = up == l.field[0] && l.dh.is_none();
     if is_pitcher {
         let starter = g.staffs[side].on_mound().starter;
-        let relief_left = !pen(g, side).is_empty();
-        if relief_left && (inning >= 7 || (!starter && inning >= 6)) {
+        if can_follow_pitcher(g, side) && (inning >= 7 || (!starter && inning >= 6)) {
             if let Some(b) = best_bat(&bench) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);

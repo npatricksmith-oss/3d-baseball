@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.44 → 4.47 [4.37 → 4.32], K 19.6% [19.5%], BB 11.6% [12.1%], HR/PA 2.31% [2.27%], reached on BIP 31.1% [30.2%], GB hit .272 → .271 [.269 → .266] (MLB .242). Pitchers a team-game 4.74 → 4.72 [4.75 → 4.74], starter's pitches 85.4 → 86.4 [84.1 → 85.3]. Both versions have PR #828 and PR #833. No rules warnings. See §3.
+
 **2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
@@ -363,6 +365,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
+
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Before is the row of PR #833 (main `2d8b54e5`), after is the change on top of it (`e1788ed4`); 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.44 → 4.47 | 4.37 → 4.32 |
+| K% | 19.7 → 19.6 | 19.5 → 19.5 |
+| BB% | 11.5 → 11.6 | 11.8 → 12.1 |
+| HR/PA | 2.33 → 2.31 | 2.37 → 2.27 |
+| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.2 |
+| GB hit | .272 → .271 | .269 → .266 |
+| LD hit | .691 → .685 | .662 → .660 |
+| FB hit | .110 → .117 | .106 → .102 |
+| PU hit | .004 → .004 | .004 → .002 |
+| Pitchers/team-game | 4.74 → 4.72 | 4.75 → 4.74 |
+| Starter's pitches | 85.4 → 86.4 | 84.1 → 85.3 |
+| PA/team-game | 39.2 → 39.3 | 39.0 → 39.3 |
+| Pitches/game | 289 → 291 | 288 → 289 |
+
+Cause: a starter stays about a pitch and 0.06 innings longer, until a man is loose, in both sets. Runs don't move. The same change was measured on two earlier versions of main: 4.05 → 4.24 [4.05 → 4.01] (`f310e4de`) and 3.70 → 3.64 [3.68 → 3.70] (`9e5db65b`). The six sets average +0.02.
 
 ### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
 
@@ -1001,7 +1025,6 @@ An infielder who might get a ball now runs at it and dives, where he stopped bef
 | Fouls/game | 29.4 → 29.1 | 28.8 → 28.7 |
 
 Dives (`dive_probe`, seeds 1000–1299) 1.7 → 3.1 a game, 49% → 38% caught. Ground-ball hits fall because he now also gets to balls near the end of his full dive, which his plan (0.6 of the dive) had him leave. Both sets move further below B3.1 (3.5 runs). The fall of 0.21 [0.11] is about the size of the difference between seed sets, so its exact size is not settled. Fly-ball hits also fall .006 in both sets; not explained.
-
 
 ### 2026-12-22 (#175, #176, PR #560)
 

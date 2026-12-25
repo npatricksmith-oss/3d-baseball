@@ -152,6 +152,17 @@ export function warmNames(pen) {
   return (ready && ' · Ready: ' + ready) + (throwing && ' · Warming up: ' + throwing)
 }
 
+// Who is warming up or ready for the other club, by the hand he throws with: that is what
+// anyone in the park can see. `pen` is missing in a game that an older simulator plays.
+export function theirPenLine(pen) {
+  const names = (hands) => ['L', 'R'].flatMap((hand) => {
+    const n = hands.filter((h) => h === hand).length, one = hand === 'L' ? 'lefty' : 'righty'
+    return n ? [n === 1 ? 'a ' + one : (n === 2 ? 'two ' : n + ' ') + one.slice(0, -1) + 'ies'] : []
+  }).join(' and ')
+  return [['Warming up for them: ', pen?.warming], ['Ready for them: ', pen?.ready]]
+    .filter(([, hands]) => hands?.length).map(([text, hands]) => text + names(hands)).join(' · ')
+}
+
 export function penLine({ role, throws, condition, yesterday, ...warmth }) {
   return [warmLine(warmth), role, throws === 'L' ? 'Left-handed' : 'Right-handed', condition]
     .concat(yesterday ? 'threw ' + count(yesterday, 'pitch') + ' yesterday' : []).join(' · ')
@@ -441,7 +452,8 @@ export function managerPanel(root, { open, play }) {
     } else {
       const [now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
       const summary = node('div', null, 'manager-summary')
-      summary.append(now, about, ...onBase(state))
+      const theirs = theirPenLine(state.theirPen)
+      summary.append(now, about, ...onBase(state), ...(theirs ? [node('small', theirs)] : []))
       const coach = wants.coach && state.advice ? [node('p', 'Bench coach: ' + state.advice, 'coach')] : []
       parts.push(summary, status, ...coach, ...orders)
       footer.append(computer(), settings)
@@ -454,6 +466,11 @@ export function managerPanel(root, { open, play }) {
     body.append(...parts)
     panel.replaceChildren(node('h2', 'Manager'), body, footer)
     shown = null
+  }
+
+  const theirs = (pen) => {
+    const text = theirPenLine(pen)
+    return text && ' · ' + text
   }
 
   const api = {
@@ -514,7 +531,8 @@ export function managerPanel(root, { open, play }) {
       button.hidden = !panel.hidden || (live.over && done)
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
         : (live.before(index).auto === 'off' ? '' : 'The computer manages · ') +
-          'Your pitcher: ' + pitcherLine(live.before(index).pitcher) + warmNames(live.before(index).pen)
+          'Your pitcher: ' + pitcherLine(live.before(index).pitcher) + warmNames(live.before(index).pen) +
+          theirs(live.before(index).theirPen)
       if (text !== shown) line.textContent = shown = text
     },
   }

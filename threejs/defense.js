@@ -39,7 +39,7 @@ import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
-import { coverHand, lineUp, lookBack } from './catch-form.js'
+import { coverHand, lineUp, lookBack, stepToBall } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
 
@@ -143,10 +143,13 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
     const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
-    // With the ball in hand and time before the tag, turn to the runner.
+    // With the ball in hand and time before the tag, turn to the runner. With
+    // little time he starts as he takes it, or his hips would whip round.
     const tag = tagAfter(event)
-    if (tag)
-      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, event.at + 0.08, tag - 0.05))
+    if (tag) {
+      const from = event.at + 0.08 * ease(tag - event.at, 0.3, 0.6)
+      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, from, tag - 0.05))
+    }
   }
   return heading
 }
@@ -1183,7 +1186,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   const behind = event && lineUp(event)
   if (behind) {
-    const step = ease(dt, -0.82, -0.08) * (1 - ease(dt, 0.08, 0.62)) * (1 - throwMove)
+    const step = stepToBall(dt) * (1 - throwMove)
     pelvis.addScaledVector(behind, step)
     neck.addScaledVector(behind, step)
   }
@@ -1360,6 +1363,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
       pelvis.copy(caught.pelvis)
       neck.copy(caught.neck)
+      // Stretched down the lane at first, he sways to the infield side as the hitter comes by.
+      if (split.infield) {
+        const inside = pelvis.clone().sub(event.bag).dot(split.infield)
+        const sway = (1 - split.short) * Math.max(0, 0.22 - inside) * ease(dt, 0, 0.09)
+        pelvis.addScaledVector(split.infield, sway)
+        neck.addScaledVector(split.infield, 0.6 * sway)
+      }
     }
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.

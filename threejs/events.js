@@ -24,7 +24,7 @@ const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const root = (actor, at) => poseAt(actor.track, at).position
 
-function reception(ball, actor, at, base) {
+export function reception(ball, actor, at, base) {
   const point = ballAt(ball, at)
   const incoming = ballAt(ball, at - 0.12).sub(point)
   const offset = point.clone().sub(root(actor, at)).setZ(0)
