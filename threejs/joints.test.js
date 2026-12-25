@@ -9,6 +9,7 @@ import { review } from './review.js'
 import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
+import { easeDown } from './ease-down.js'
 import { setupStart, swingPose } from './swing.js'
 import { fitToBase } from './motion.js'
 import { playerRig } from './rig.js'
@@ -17,7 +18,10 @@ const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
   '',
 )
-const { park, plays } = reel()
+// As the scene draws them: a man still on the run when the recording stops
+// slows down over a few steps.
+const { park, plays: recorded } = reel()
+const plays = recorded.map((play, i) => easeDown(play, park, recorded[i + 1]))
 const degrees = 180 / Math.PI
 const hz = 60
 const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)

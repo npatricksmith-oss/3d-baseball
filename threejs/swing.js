@@ -38,13 +38,25 @@ export function swingTiming(play) {
 // It leaves the catcher time to call the pitch before a windup (signs.js).
 export const setupStart = -3.2
 
-// When the picture of a play starts. With men on that is the pitcher's full
-// stop. With empty bases it is always before he steps back into his windup:
-// recordings made before 2026-12-25 start at -1.65 s, in the middle of it.
+// With men on the pitcher looks in for the sign and then brings his hands and
+// front foot to the set. He stops there at the moment the recording marks as
+// his full stop, and the runners take their leads only after it (#241). The
+// recording starts at that stop, so the picture starts this much earlier.
+// Both times are estimates, in seconds. The first is as long as the sign takes
+// (signs.js). A recording with no such moment has him stop at OLD_SET.
+const LOOK_IN_S = 1.1
+export const COME_SET_S = 0.65
+const OLD_SET = -2.1
+export const setTime = (play) => play.deliveryStart ?? OLD_SET
+
+// When the picture of a play starts. With men on that is as the pitcher looks
+// in for the sign. With empty bases it is always before he steps back into his
+// windup: recordings made before 2026-12-25 start at -1.65 s, in the middle of it.
 export function playStart(play) {
   const start = play.deliveryStart ?? setupStart
   const windup = play.pitch?.call !== 'Pickoff' && play.actors.every((a) => a.fielding || a.id === play.batter)
-  return windup ? Math.min(start, setupStart) - (shakesOff(play) ? SHAKE_S : 0) : start
+  return windup ? Math.min(start, setupStart) - (shakesOff(play) ? SHAKE_S : 0)
+    : setTime(play) - COME_SET_S - LOOK_IN_S
 }
 
 // With the bases empty the pitcher now and then shakes his head at the first

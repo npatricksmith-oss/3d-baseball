@@ -180,7 +180,8 @@ function plan(event, pose, base) {
     const ankle = point(pelvis, hips, side * width, side * 0.054 * (1 - run) + 0.248 * low, 0).setZ(
       0.092,
     )
-    let toe = heading + side * (0.166 + 0.375 * low)
+    // At a run his shoes point the way he goes, however low he is.
+    let toe = heading + side * (0.166 + 0.375 * low * (1 - run))
     // Walk with overlapping supports. At a jog there is a brief flight.
     // Centre the print slightly behind the hips so the rear leg has
     // room to extend as the heel rises over the front studs.
@@ -232,6 +233,11 @@ function plan(event, pose, base) {
     }
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
+      // He holds it until his hips are leaving it behind, not for a set time: a man who is
+      // off to somewhere else as he lets go would drag a leg longer than his own.
+      const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
+      const reach = Math.max(0.46, far(throwAt) + 0.02)
+      for (let at = throwAt + 0.03; at < off; at += 0.03) if (far(at) > reach) off = at
       // A set throw used to plant at most 97 ms before release,
       // after peak hip speed. Brace before the shoulders open. Keep
       // the short step on hurried feeds, pivots and running throws.
@@ -346,7 +352,9 @@ export function pickupSteps(event, t, sample, split, base) {
   if (!pickup && event.throwAt == null) return
   if (event.pickoff && t < 0) return
   const start = event.riseAt ? event.riseAt + 0.226 : event.at
-  const step = pickup ? 0 : t - Math.min(event.throwAt - 0.662, start + 0.046)
+  // Up from a dive he has to stand on the foot he put down before he steps to throw.
+  const begin = Math.max(Math.min(event.throwAt - 0.662, start + 0.046), event.riseAt ? event.riseAt + 0.1 : -Infinity)
+  const step = pickup ? 0 : t - begin
   const weight = event.pickoff ? 1 : pickup
     ? ease(t - event.at, -1.24, -0.91)
     : event.bag

@@ -1,4 +1,4 @@
-import { matching, reels, relays, scoringDoubles } from './movement-fixtures.js'
+import { gamesUntil, matching, reels, relays, scoringDoubles } from './movement-fixtures.js'
 import { wholeGame, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -452,15 +452,10 @@ test('one cleat supports the pickup and flat soles hold through the turn', () =>
 // between the incoming throw and outgoing target instead of chasing the ball's
 // offset from the bag. Wide throwing-side feeds stay square so the glove arm
 // never cuts back across the chest.
-test('a double-play or relay catch at a bag aligns between the feed and the throw', () => {
-  const samplePlays = [
-    ...relays(),
-    ...[9, 11, 14, 27].flatMap((seed) => wholeGame(seed).plays),
-  ]
+test('a double-play or relay catch at a bag aligns between the feed and the throw', async () => {
   const deg = (r) => (r * 180) / Math.PI
   const delta = (a, b) => turn(0, b - a, 1)
-  const cases = []
-  for (const play of samplePlays) {
+  function* bagThrows(play) {
     const { timing, events } = review(play)
     for (const e of events) {
       if (
@@ -475,9 +470,18 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
         e.stretchDistance > 1.1
       )
         continue
-      cases.push({ play, timing, events, e })
+      yield { play, timing, events, e }
     }
   }
+  const throwSideOf = ({ e }) => {
+    const side = e.throwingSide ?? e.actor.throwingSide ?? 1
+    const off = e.point.clone().sub(poseAt(e.actor.track, e.at).position).setZ(0)
+    return off.dot(across(angle(e.incoming))) * side
+  }
+  // A wide feed on the throwing side is rare: read on until a game has one.
+  const wide = ({ plays: all }) => all.some((p) => [...bagThrows(p)].some((c) => throwSideOf(c) >= 0.55))
+  const games = await gamesUntil([9, 11, 14, 27], [wide])
+  const cases = [...relays(), ...games.flatMap((g) => g.plays)].flatMap((p) => [...bagThrows(p)])
   assert.ok(cases.length >= 6, `too few bag-catch throws found (${cases.length})`)
   let opened = 0
   let heldSquare = 0
@@ -487,9 +491,7 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
     const feed = angle(e.incoming)
     const aim = angle(e.target)
     const gap = delta(feed, aim)
-    const side = e.throwingSide ?? e.actor.throwingSide ?? 1
-    const off = e.point.clone().sub(poseAt(e.actor.track, e.at).position).setZ(0)
-    const throwSide = off.dot(across(feed)) * side
+    const throwSide = throwSideOf({ e })
     const label = `play ${play.index} base ${e.base} role ${e.actor.id & 127}`
 
     const c = pose(e.at)

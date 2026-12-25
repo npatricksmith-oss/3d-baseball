@@ -55,12 +55,13 @@ pub struct FielderAttrs {
     /// How hard he commits to his read before he has seen the ball off the bat (1: as the
     /// odds justify; 0: he waits, no jump), [E].
     pub jump_gain: f64,
-    /// Top speed he loses running straight back (away from home plate), m/s (agent-models
-    /// §5.3, "going back"): he turns and runs with his head turned back to the ball.
-    /// Outfielders: Statcast's 1 ft/s (Tango, MLB.com 2017, "Catch Probability updated to
-    /// include direction": catch rates going back, ±30° about straight back, match the other
-    /// directions' with the fielder one foot per second slower; no other direction differs).
-    /// Infielders 0 [E: not measured].
+    /// Top speed he loses running straight in, or straight back, under a ball in the air, m/s
+    /// (agent-models §5.3, "in line with the ball"). A ball hit to a side shows him where to run.
+    /// One hit on his own line shows only whether it will drop in front or go over his head, so
+    /// he runs just fast enough to keep it steady in his view, not flat out to a spot he knows
+    /// (McLeod & Dienes 1996); going back he also runs with his head turned to the ball.
+    /// Outfielders [E, fitted to Statcast 2024 by direction]; infielders 0 [E: not measured].
+    pub in_slow: f64,
     pub back_slow: f64,
     /// The hand he throws with; his glove is on the other (not graded).
     pub throws: bb_observe::Hand,
@@ -152,9 +153,15 @@ pub const IF_REACTION_S: f64 = 0.15;
 /// & Smith 2025); the catcher keeps the same value until a source says otherwise.
 pub const BATTERY_REACTION_S: f64 = 0.25;
 
-/// An outfielder's top-speed loss going straight back, m/s: Statcast's one foot per second
-/// ([`FielderAttrs::back_slow`]; docs/calibration/2026-12-13-too-few-doubles.md).
-pub const BACK_SLOW_OF_MPS: f64 = 0.3048;
+/// An outfielder's top-speed loss straight in, and straight back, under a ball in the air, m/s
+/// ([`FielderAttrs::in_slow`]) [E, fitted: MLB's own balls of 2024 played by the game's
+/// outfielders, each with the run MLB's man had to make, then drop as often as they did;
+/// docs/calibration/2026-12-25-catch-chance-gate.md].
+pub const IN_SLOW_OF_MPS: f64 = 1.1;
+pub const BACK_SLOW_OF_MPS: f64 = 2.9;
+/// What is left of the loss going back once the ball is down, m/s: his head is still turned
+/// (Statcast's one foot per second, Tango, MLB.com 2017).
+pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 
 /// An average fielder's acceleration time constant, s [E, sourced], infield and outfield alike:
 /// v = v_max(1 − e^(−t/τ)). Fourteen college baseball fielders starting sideways for a steal at
@@ -210,10 +217,20 @@ impl FielderAttrs {
             swing_sigma: bat_read_sigma(BAT_READ_TIME_SIGMA_50_S),
             lead_sigma: LEAD_READ_TIME_SIGMA_50_S,
             jump_gain: 1.0,
+            in_slow: if outfield { IN_SLOW_OF_MPS } else { 0.0 },
             back_slow: if outfield { BACK_SLOW_OF_MPS } else { 0.0 },
             throws: bb_observe::Hand::Right,
             throw_choice: bb_agents::throwing::ChoiceParams::default(),
             tag_apply_s: 0.25,
+        }
+    }
+
+    /// The same fielder once the ball is down: he runs to where he sees it lie or roll.
+    pub(crate) fn ball_down(self) -> Self {
+        Self {
+            in_slow: 0.0,
+            back_slow: self.back_slow.min(BACK_SLOW_DOWN_MPS),
+            ..self
         }
     }
 

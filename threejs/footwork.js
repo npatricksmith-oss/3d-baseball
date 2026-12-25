@@ -27,7 +27,11 @@ export function coveringStance(play, track, base) {
   if (shared) {
     const at = outside[0] + 0.25
     const outward = bag.clone().sub(new V(0, d)).normalize()
-    const stance = bag.addScaledVector(outward, 0.74)
+    // A hitter who runs straight through first goes by just outside the bag,
+    // so there the man covering stands on the infield side and leaves him the lane.
+    const through = bag.x > 1 && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
+      t > at && x + y > 2 * d + 1.5 && Math.abs(x - y) < 1))
+    const stance = bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
     const watch = angle(outward) + Math.PI / 2 + 0.34
     const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
     // Once no runner needs the lane past the bag any more, he turns with the

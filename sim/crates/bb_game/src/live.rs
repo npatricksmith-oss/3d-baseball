@@ -3671,11 +3671,13 @@ fn paced_speed(d: f64, v0: f64, t: f64, v_max: f64, tau: f64) -> f64 {
 /// catch point (`run_time`) and the slack a sure call keeps (`CALL_SLACK_S`) are left, paced
 /// to be there as the ball comes down (`paced_speed`); the least depth, at least
 /// `SETUP_BACK_M`, from which he comes through so at `SETUP_THROUGH_MPS`. (At most twice
-/// `SETUP_BACK_M`: a man too slow for it comes through as fast as he can from there.)
+/// `SETUP_BACK_M`: a man too slow for it comes through as fast as he can from there.) He comes
+/// through toward the infield, at his top speed coming in ([`FielderAttrs::in_slow`]).
 fn setup_depth(a: &FielderAttrs) -> f64 {
+    let top = a.speed - a.in_slow;
     let through = |d: f64| {
-        let t = run_time(d, a.speed, a.tau_a) + CALL_SLACK_S;
-        paced_speed(d, 0.0, t, a.speed, a.tau_a) * (1.0 - m::exp(-t / a.tau_a))
+        let t = run_time(d, top, a.tau_a) + CALL_SLACK_S;
+        paced_speed(d, 0.0, t, top, a.tau_a) * (1.0 - m::exp(-t / a.tau_a))
     };
     let (mut lo, mut hi) = (SETUP_BACK_M, SETUP_MAX_M);
     if through(lo) >= SETUP_THROUGH_MPS {
@@ -3704,7 +3706,7 @@ fn settle_time(fd: &Fielder, spot: Vec3) -> f64 {
     let u = to * (1.0 / d);
     let along = fd.vel.x * u.x + fd.vel.y * u.y;
     let across = m::hypot(fd.vel.x - u.x * along, fd.vel.y - u.y * along);
-    (across / BRAKE).max(run_time_to_stop(d, along, fd.a.speed, fd.a.tau_a, BRAKE))
+    (across / BRAKE).max(run_time_to_stop(d, along, top_toward(&fd.a, fd.pos, u), fd.a.tau_a, BRAKE))
 }
 
 /// The slowest a runner holds on his way to a base he will stop at, m/s [E]: he does not
@@ -4865,7 +4867,7 @@ fn closed_gap(pos: Vec3, vel: Vec3, fd: &Fielder, goal: Vec3, reach: f64) -> imp
         let u = vel.dot(to) / d;
         (u, (vel - to * (u / d)).norm())
     };
-    let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
+    let vmax = if d < 1e-9 { a.speed } else { top_toward(a, pos, to * (1.0 / d)) };
     let tau = a.tau_a;
     let speed = vel.norm();
     let stops_first = speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed;
@@ -4916,23 +4918,29 @@ const TURN_CAP_S: f64 = 2.5;
 /// He has turned, and runs straight at his goal, below this speed across it, m/s [E].
 const TURNED_MPS: f64 = 0.05;
 
-/// Straight back starts this far off the line from home through him, and the full loss is
-/// reached this far in (degrees; Statcast's "going back" is ±30° about straight back, and no
-/// other direction differs; the 15° edge keeps his top speed continuous) [E, edge].
-const BACK_FULL_DEG: f64 = 30.0;
-const BACK_EDGE_DEG: f64 = 45.0;
+/// Straight in and straight back (agent-models §5.3, "in line with the ball"): the loss is full
+/// within the first angle of the line from home through him and gone past the second, degrees
+/// [E, fitted to Statcast 2024 by direction; linear in the cosine between].
+const IN_LINE_DEG: (f64, f64) = (40.0, 65.0);
+const BACK_LINE_DEG: (f64, f64) = (10.0, 38.0);
 
 /// The top speed a fielder at `pos` loses running along `dir` (level unit vector): his
-/// [`FielderAttrs::back_slow`] within `BACK_FULL_DEG` of straight away from home plate, none
-/// past `BACK_EDGE_DEG`, linear in the cosine between (agent-models §5.3, "going back").
-pub(crate) fn back_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
+/// [`FielderAttrs::in_slow`] toward home plate, his [`FielderAttrs::back_slow`] away from it.
+pub(crate) fn line_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
     let r = m::hypot(pos.x, pos.y);
-    if a.back_slow == 0.0 || r < 1e-6 {
+    let cos = (dir.x * pos.x + dir.y * pos.y) / r;
+    let (slow, (full, edge)) = if cos < 0.0 { (a.in_slow, IN_LINE_DEG) } else { (a.back_slow, BACK_LINE_DEG) };
+    if slow == 0.0 || r < 1e-6 {
         return 0.0;
     }
-    let cos = (dir.x * pos.x + dir.y * pos.y) / r;
-    let (c_full, c_edge) = (BACK_FULL_DEG.to_radians().cos(), BACK_EDGE_DEG.to_radians().cos());
-    a.back_slow * ((cos - c_edge) / (c_full - c_edge)).clamp(0.0, 1.0)
+    let (c_full, c_edge) = (full.to_radians().cos(), edge.to_radians().cos());
+    slow * ((cos.abs() - c_edge) / (c_full - c_edge)).clamp(0.0, 1.0)
+}
+
+/// The top speed of a fielder at `pos` running along `dir` (level unit vector), m/s: his own
+/// less his [`line_loss`]. The plans and the movement both take it from here.
+fn top_toward(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
+    a.speed - line_loss(a, pos, dir)
 }
 
 /// The fastest a fielder may come at a wall `dist` away (his body's clearance), m/s: what he
@@ -4974,8 +4982,9 @@ fn wall_delay(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
     // Speed into the wall: top speed, or what he builds over the way (initial acceleration
     // v_max/τ) if that is less, but never less than he already carries into it.
     let carried = (-fd.vel.dot(w.inward)).max(0.0);
-    let built = m::sqrt(2.0 * fd.a.speed / fd.a.tau_a * (d - reach) * cos);
-    let v = (fd.a.speed * cos).min(built.max(carried));
+    let top = top_toward(&fd.a, fd.pos, dir);
+    let built = m::sqrt(2.0 * top / fd.a.tau_a * (d - reach) * cos);
+    let v = (top * cos).min(built.max(carried));
     let c = w.dist.max(0.0);
     let vc2 = WALL_CONTACT_SPEED_MPS * WALL_CONTACT_SPEED_MPS;
     let bites_at = (v * v - vc2) / (2.0 * BRAKE);
@@ -5265,7 +5274,8 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     // speed, so he slows for the spot only if he will be there before the ball. His time to
     // it: at the speed he has toward it, or, slower than that, from rest by the speed law
     // (he does not take a man standing 2 m short to be 4 s away).
-    let eta = (d / along.max(0.5)).min(m::sqrt(2.0 * d * fd.a.tau_a / fd.a.speed) + d / fd.a.speed);
+    let top = if d < 1e-9 { fd.a.speed } else { top_toward(&fd.a, fd.pos, to * (1.0 / d)) };
+    let eta = (d / along.max(0.5)).min(m::sqrt(2.0 * d * fd.a.tau_a / top) + d / top);
     if fd.setup == 2 && fd.role == Role::Chase && fd.t_int.is_finite() {
         // Coming through a set-up catch (agent-models §5.5), timed against the ball: the top
         // speed of his speed law with which his run from his motion brings him to the catch
@@ -5273,8 +5283,14 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         // call keeps), at most his top speed: recomputed every tick, so he speeds up if a re-read
         // has left him behind, and never runs past the point before the ball.
         let left = fd.t_int - t;
-        let pace = paced_speed(d, along, left, fd.a.speed, fd.a.tau_a);
-        let a = FielderAttrs { speed: pace, ..fd.a };
+        let pace = paced_speed(d, along, left, top, fd.a.tau_a);
+        // (The pace already counts what he loses on this line.)
+        let a = FielderAttrs {
+            speed: pace,
+            in_slow: 0.0,
+            back_slow: 0.0,
+            ..fd.a
+        };
         return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
     }
     // On an approach (agent-models §5.2) he is timed against the ball at his take point, and
@@ -5516,7 +5532,7 @@ fn step_within(
         return (pos + vel * DT, vel);
     }
     let dir = to * (1.0 / d);
-    let top = a.speed - back_loss(a, pos, dir);
+    let top = top_toward(a, pos, dir);
     let mut want = if early { top.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { top };
     want = want.min(pace);
     if arrive.is_finite() {
@@ -7151,7 +7167,7 @@ impl<'a> Sim<'a> {
         let field = self.inp.field;
         // His come-through from where he is, and from the spot at rest.
         let come = run_time_to(field, fd, pt, 0.0) + CALL_SLACK_S;
-        let come_back = run_time(depth, fd.a.speed, fd.a.tau_a) + CALL_SLACK_S;
+        let come_back = run_time(depth, fd.a.speed - fd.a.in_slow, fd.a.tau_a) + CALL_SLACK_S;
         // Settled on the spot: what is left of his reaction, then his run there to a stop.
         let settle = (self.inp.t_contact + fd.a.reaction - self.t).max(0.0) + settle_time(fd, back) + wall_delay(field, fd, back, 0.0);
         let at_back = m::hypot(back.x - fd.pos.x, back.y - fd.pos.y) <= SETUP_AT_M;
@@ -7381,9 +7397,10 @@ impl<'a> Sim<'a> {
                     // by the speed law over the time to it (a man close to the ball and moving
                     // across it arrives still moving across), at most his top speed.
                     let k = m::exp(-(t - start).max(0.0) / st.a.tau_a);
-                    let mut arr = st.vel * k + dir * (st.a.speed * (1.0 - k));
+                    let top = top_toward(&st.a, st.pos, dir);
+                    let mut arr = st.vel * k + dir * (top * (1.0 - k));
                     arr.z = 0.0;
-                    let v = arr.norm().min(st.a.speed);
+                    let v = arr.norm().min(top);
                     let along = if v > 1e-9 { arr * (1.0 / arr.norm()) } else { dir };
                     // His time in hand there: how far past the point he would be by the ball's time,
                     // at his arrival speed; within a few metres (where the shortfall is stepped
@@ -9939,6 +9956,12 @@ impl<'a> Sim<'a> {
     fn move_fielders(&mut self) {
         self.heed_first_base_call();
         self.cover_feeds();
+        // Once the ball is down he sees where it is and runs flat out to it.
+        if !self.ball_still_up() {
+            for fd in &mut self.f {
+                fd.a = fd.a.ball_down();
+            }
+        }
         let (t, t_contact) = (self.t, self.inp.t_contact);
         let field = self.inp.field;
         #[cfg(test)]
@@ -16205,7 +16228,7 @@ mod tests {
     // over his glove (hard liners right at an outfielder caught 93% against MLB's 97%).
     #[test]
     fn a_liner_he_can_meet_anywhere_is_planned_at_his_eyes() {
-        let sim = liner_at_cf(56.0, 4.0, 30.0, 3.0);
+        let sim = liner_at_cf(56.0, 4.0, 30.0, 2.2);
         let p = sim.f[CF].belief.clone().unwrap();
         // Where it first comes down within his reach overhead: close in front of him.
         let top = (0..300).map(|k| p.at(sim.t + 0.01 * k as f64)).find(|(r, v)| r.z <= CATCH_MAX_Z && v.z < 0.0).expect("fixture: comes down").0;
@@ -16236,7 +16259,8 @@ mod tests {
     fn grounder_beside_cf(speed: f64) -> Sim<'static> {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
         let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-        inp.fattrs = core::array::from_fn(FielderAttrs::average);
+        // The ball is down, as in a game since its first bounce.
+        inp.fattrs = core::array::from_fn(|i| FielderAttrs::average(i).ball_down());
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
@@ -17463,11 +17487,14 @@ mod tests {
     // 0.752 = 0.38 s. At the wall itself (clearance 0) it is (v − v_c)/BRAKE − (v² − v_c²)/(2·BRAKE·v)
     // = 1.263 − 0.789 = 0.47 s. The plan must include that, or he promises a catch (and calls
     // teammates off) about half a second before he can make it.
+    // Straight back under a ball in the air he runs slower (5.2 m/s), and loses less: 0.21 s at
+    // the wall itself. A plan made for his full speed had him 0.6 s late (#141).
     // Bug caught: planning with the unbraked run (plan early by ~0.4 s).
     #[test]
     fn the_plan_includes_the_slow_down_for_the_wall() {
         let fx = fixture(&[]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: Vec3::new(0.0, 5.0, 55.0), w: Vec3::ZERO };
         let field = &fx.field;
         // The stand point on the center-field line whose body is `c` clear of the wall.
         let stand_y = |c: f64| {
@@ -17478,41 +17505,50 @@ mod tests {
             }
             0.5 * (lo + hi)
         };
-        for &c in &[0.3, 1.0, 3.0] {
+        // Under a fly he runs slower straight back than after a ball that is down, and the
+        // wall costs him less.
+        for up in [true, false] {
+            // At his top speed 25 m from the stand point `y`.
+            let place = |sim: &mut Sim, y: f64| {
+                let fd = &mut sim.f[CF];
+                if !up {
+                    fd.a = fd.a.ball_down();
+                }
+                let v = fd.a.speed - fd.a.back_slow;
+                fd.pos = Vec3::new(0.0, y - 25.0, 0.0);
+                fd.vel = Vec3::new(0.0, v, 0.0);
+                fd.target = Vec3::new(0.0, y + REACH * 0.7, 0.0);
+                fd.role = Role::Chase;
+                fd.t_int = 0.0;
+                v
+            };
+            for &c in &[0.3, 1.0, 3.0] {
+                let mut st = fx.st.clone();
+                let mut sim = new_sim(&inp, &mut st);
+                sim.t = 2.0;
+                place(&mut sim, stand_y(c));
+                let goal = sim.f[CF].target;
+                let plan = run_time_to(field, &sim.f[CF], goal, REACH * 0.7) + wall_delay(field, &sim.f[CF], goal, REACH * 0.7);
+                let mut truth = f64::NAN;
+                for k in 1..4000 {
+                    sim.move_fielders();
+                    sim.t += DT;
+                    if (goal - sim.f[CF].pos).norm() <= REACH * 0.7 + 0.02 {
+                        truth = k as f64 * DT;
+                        break;
+                    }
+                }
+                assert!(truth.is_finite(), "never arrived with {c} m clear");
+                assert!((plan - truth).abs() < 0.12, "ball up {up}, {c} m clear: plan {plan:.3} s, the movement step {truth:.3} s");
+            }
+            // The hand figure at the wall itself.
             let mut st = fx.st.clone();
             let mut sim = new_sim(&inp, &mut st);
-            sim.t = 2.0;
-            let y = stand_y(c);
-            let v = sim.f[CF].a.speed;
-            sim.f[CF].pos = Vec3::new(0.0, y - 40.0, 0.0);
-            sim.f[CF].vel = Vec3::new(0.0, v, 0.0);
-            sim.f[CF].target = Vec3::new(0.0, y + REACH * 0.7, 0.0);
-            sim.f[CF].role = Role::Chase;
-            sim.f[CF].t_int = 0.0;
-            let goal = sim.f[CF].target;
-            let plan = run_time_to(field, &sim.f[CF], goal, REACH * 0.7) + wall_delay(field, &sim.f[CF], goal, REACH * 0.7);
-            let mut truth = f64::NAN;
-            for k in 1..4000 {
-                sim.move_fielders();
-                sim.t += DT;
-                if (goal - sim.f[CF].pos).norm() <= REACH * 0.7 + 0.02 {
-                    truth = k as f64 * DT;
-                    break;
-                }
-            }
-            assert!(truth.is_finite(), "never arrived with {c} m clear");
-            assert!((plan - truth).abs() < 0.12, "{c} m clear: plan {plan:.3} s, the movement step {truth:.3} s");
+            let v = place(&mut sim, stand_y(0.0));
+            let d = wall_delay(field, &sim.f[CF], sim.f[CF].target, REACH * 0.7);
+            let by_hand = (v - 2.0) / 4.75 - (v * v - 4.0) / (2.0 * 4.75 * v);
+            assert!((d - by_hand).abs() < 0.03, "at the wall {d:.3} s, expected (v − v_c)/BRAKE − (v² − v_c²)/(2·BRAKE·v) = {by_hand:.3} s");
         }
-        // The hand figure at the wall itself.
-        let mut st = fx.st.clone();
-        let mut sim = new_sim(&inp, &mut st);
-        let v = sim.f[CF].a.speed;
-        let y = stand_y(0.0);
-        sim.f[CF].pos = Vec3::new(0.0, y - 40.0, 0.0);
-        sim.f[CF].vel = Vec3::new(0.0, v, 0.0);
-        let d = wall_delay(field, &sim.f[CF], Vec3::new(0.0, y + REACH * 0.7, 0.0), REACH * 0.7);
-        let by_hand = (v - 2.0) / 4.75 - (v * v - 4.0) / (2.0 * 4.75 * v);
-        assert!((d - by_hand).abs() < 0.03, "at the wall {d:.3} s, expected (v − v_c)/BRAKE − (v² − v_c²)/(2·BRAKE·v) = {by_hand:.3} s");
     }
 
     /// A fly to dead centre with no spin, launched at 30° at the speed that brings it to the
@@ -17620,9 +17656,10 @@ mod tests {
 
     // Gemini play-area recheck P2-1, the call: a fielder calls a ball only on the time he will
     // really have (agent-models §5.7: a call needs CALL_SLACK_S = 0.3 s to spare). Running at
-    // top speed at a stand point 0.3 m from the wall he arrives 0.39 s later than the open run
-    // (see above), so a ball he could take with 0.45 s to spare in the open leaves him 0.06 s
-    // at the wall and he must not call it, while the same run in the open field is a call.
+    // top speed under a fly straight back (5.2 m/s) at a stand point 0.3 m from the wall he
+    // arrives 0.14 s later than the open run (see above), so a ball he could take with 0.4 s to
+    // spare in the open leaves him 0.26 s at the wall and he must not call it, while the same
+    // run in the open field is a call.
     // Bug caught: the call counting the unbraked run (he calls off a teammate, then is late).
     #[test]
     fn a_fielder_does_not_call_a_ball_the_wall_would_make_him_late_for() {
@@ -17642,12 +17679,12 @@ mod tests {
             let mut sim = new_sim(&inp, &mut st);
             sim.t = 3.0;
             let v = sim.f[CF].a.speed;
-            sim.f[CF].pos = Vec3::new(0.0, y_stand - 40.0 * x_dir, 0.0);
+            sim.f[CF].pos = Vec3::new(0.0, y_stand - 25.0 * x_dir, 0.0);
             sim.f[CF].vel = Vec3::new(0.0, v * x_dir, 0.0);
             let goal = Vec3::new(0.0, y_stand + REACH * 0.7 * x_dir, 0.0);
             let (fd, start) = sim.planning_state(CF);
             let open = start + run_time_to(inp.field, &fd, goal, REACH * 0.7);
-            sim.call_value(CF, &path, open + 0.45, goal, 0.0).0
+            sim.call_value(CF, &path, open + 0.4, goal, 0.0).0
         };
         // Toward the wall: no call. The same run toward home plate's side, in the open: a call.
         assert_eq!(tier(y_wall, 1.0), 0, "called a ball the wall makes him late for");
@@ -18071,7 +18108,7 @@ mod tests {
     // heading swept continuously through ~150° while speed stayed above 1.1 m/s).
     #[test]
     fn a_fielder_reversing_direction_does_not_spin_in_a_circle() {
-        let a = FielderAttrs::average(CF);
+        let a = FielderAttrs::average(CF).ball_down();
         let mut pos = Vec3::ZERO;
         let mut vel = Vec3::new(0.0, 2.5, 0.0);
         let target = Vec3::new(-3.0, -5.0, 0.0); // ~149° off +Y
@@ -24248,6 +24285,8 @@ mod tests {
     // (docs/calibration/2026-12-22-double-off-after-a-catch.md). 2026-12-25, a dive on the run
     // gains less (docs/calibration/2026-12-25-infield-reach.md): he caught the short one on 58
     // of 144, so it goes from 41.04 to 41.3 m/s and lands 0.8 m nearer him (112 of 144).
+    // Slower straight in and straight back under a ball in the air (#141, same day), he gets to
+    // neither often enough: 41.9 and 46.6 m/s land 1.7 and 3 m nearer him (113 and 111 of 144).
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -24255,7 +24294,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.3, 16.0, -11.5), (47.49, 18.0, 16.9)] {
+        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.6, 18.0, 13.4)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();

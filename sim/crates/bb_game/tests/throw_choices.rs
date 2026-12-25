@@ -1495,8 +1495,10 @@ fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
     // Re-pinned 2026-12-11 (spin-state flight tracking): 107-40 turned −16° down the left-field
     // line falls in past LF so the outfielder throws and 3B + SS go out as before.
     let p107 = turned(include_str!("fixtures/a4/107-40.json"), -16.0, None);
+    // 109-209 is struck 7% harder since 2026-12-25 (#141): with the outfielder a little later to
+    // it, as played the pitcher has no time on third; so struck he holds it for 1.4 s.
     check_base_covered_while_out(&p107, "seed 107 play 40", [4, 5], 3);
-    for (label, text) in [("seed 107 play 40", p107.as_str()), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
+    for (label, text) in [("seed 107 play 40", p107.as_str()), ("seed 109 play 209", &harder(include_str!("fixtures/a4/109-209.json"), 1.07))] {
         let (out, ticks) = replay_jobs(text);
         let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
         let mut seq: Vec<(f64, u8)> = Vec::new();
@@ -1523,7 +1525,9 @@ fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
 ///   left, a runner on second and none out; the first caught, the second taken on its first
 ///   hop since 2026-12-05): second, the runner's base to tag up at, and third, the base he would
 ///   go to, are covered at every tick from the first call until the ball is secured or first
-///   comes down.
+///   comes down. (The liner struck 4% harder since 2026-12-25, #141: an outfielder comes in more
+///   slowly under a ball in the air, and as played it now falls well in front of him, a single
+///   with a single's jobs.)
 #[test]
 fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     let (ticks, _, by, out) = loose_jobs(include_str!("fixtures/a4/2-117.json"));
@@ -1540,7 +1544,7 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     for k in ticks.iter().filter(|k| k.t < t_down) {
         assert!(k.job[2] != 24 && k.job[4] != 24, "seed 11 play 203: a corner man on the cutoff home at {:.2} s: {:?}", k.t, k.job);
     }
-    for (label, text) in [("seed 155 play 23", include_str!("fixtures/a4/155-23.json")), ("seed 264 play 109", include_str!("fixtures/a4/264-109.json"))] {
+    for (label, text) in [("seed 155 play 23", include_str!("fixtures/a4/155-23.json")), ("seed 264 play 109", &harder(include_str!("fixtures/a4/264-109.json"), 1.04))] {
         let (ticks, _, by, out) = loose_jobs(text);
         assert!(by >= 7, "{label}: the premise, an outfielder fields it");
         let end = first_down(&out).map_or(f64::INFINITY, |d| d.0);

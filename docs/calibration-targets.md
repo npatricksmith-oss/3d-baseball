@@ -183,15 +183,18 @@ All balls in play plus fouls with tracked contact ("batted-ball events", BBE).
 
 ### 4.6 Fielding (M4 crude, M5 gate)
 
-Define **opportunity time** as the time from contact to the ball reaching the intercept point, and **required distance** as the shortest distance from the fielder's pre-pitch position to that point. A ball is **routine** if a grade-50 fielder covers the required distance with ≥ 1.0 s to spare (fly balls) or if it is a grounder hit within 3 m of a fielder's starting position at < 95 mph.
+Define **opportunity time** as the time from contact to the ball reaching the intercept point, and **required distance** as the shortest distance from the fielder's pre-pitch position to that point. A grounder is **routine** if it is hit within 3 m of a fielder's starting position at < 95 mph.
+
+How hard a fly or liner to the outfield is comes from how often MLB's outfielders catch it, not from a formula (2026-12-25, #141; until then a fly was routine if a grade-50 fielder got there with 1.0 s to spare). Statcast gives each ball a chance of a catch: under 25% is five stars, 25–50% four, 50–75% three, 75–95% two and one, and 95% or more is routine. The test `catch_chance_gate` has the game's average outfielders play MLB's own balls, each with the run MLB's man had to make ([note](calibration/2026-12-25-catch-chance-gate.md)).
 
 | Metric | Target | Envelope |
 | :--- | :--- | :--- |
-| Routine fly success | ≥ 99% | ≥ 98% (agent-models §11) |
+| Routine fly success (catch chance ≥ 95%) | MLB's 98–99% | ≥ 97% (`catch_chance_gate`) |
 | Routine grounder success (fielded and converted to an out, given a grade-50 runner) | ≥ 96% | ≥ 93% |
 | Errors per team-game | 0.55 [R] | 0.30–0.90 |
 | Fielding percentage | .985 [R] | .975–.992 |
-| Catch rate by Statcast-style star bucket | monotone, rising with catch probability; 5-star (< 25%) plays made ~10–20% | must be monotone |
+| Catch rate by catch chance | rises with the chance; five-star balls (< 25%) about 10% | must rise; five-star ≤ 25% (`catch_chance_gate`) |
+| Catch rate of the 25–95% balls, by the way he runs (in, to the side, back) | MLB's on the same balls | within 15 points each (`catch_chance_gate`) |
 | Double plays turned per team-game | 0.70 [R] | 0.40–1.10 |
 | Wild pitches + passed balls per team-game | 0.35 [R] | 0.15–0.70 |
 

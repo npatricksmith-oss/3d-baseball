@@ -7,6 +7,7 @@ import { forward } from './motion.js'
 import { fitMound, moundHeight } from './mound.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
+import { playStart } from './swing.js'
 
 const isPickoff = (p) => p.pitch?.call === 'Pickoff'
 const pitcherOf = (play) => play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -89,26 +90,26 @@ test('the sampled whole games have throws over', () => {
 
 test('his shoes stay on the mound from the sign to the throw', () => {
   for (const p of setups) {
-    for (const t of times(p.play.deliveryStart, p.throwAt)) {
+    for (const t of times(playStart(p.play), p.throwAt)) {
       const [low, high] = gaps(p.pose(t)).sort((a, b) => a - b)
       assert.ok(low > -0.006, `a shoe is ${low.toFixed(3)} m into the dirt` + where(p, t))
       // The front foot skims in as he comes set. He turns with a low hop.
       assert.ok(low < (t <= 0 ? 0.002 : 0.05), `he floats ${low.toFixed(3)} m up` + where(p, t))
       if (t <= 0) assert.ok(high < 0.045, `a shoe hangs ${high.toFixed(3)} m up` + where(p, t))
     }
-    for (const t of [p.play.deliveryStart, -0.5, -0.2, 0])
+    for (const t of [playStart(p.play), -0.5, -0.2, 0])
       for (const gap of gaps(p.pose(t))) assert.ok(Math.abs(gap) < 0.002, 'a shoe is off the dirt' + where(p, t))
   }
 })
 
 test('he is side-on in the set, with his hands together, and stops before he steps', () => {
   for (const p of setups) {
-    const sign = p.pose(p.play.deliveryStart)
+    const sign = p.pose(playStart(p.play))
     const still = p.pose(-0.7)
     const apart = (pose) => pose.arms[0].hand.distanceTo(pose.arms[1].hand)
-    assert.ok(apart(sign) > 0.3 * p.stature, 'his hands are together for the sign' + where(p, p.play.deliveryStart))
+    assert.ok(apart(sign) > 0.3 * p.stature, 'his hands are together for the sign' + where(p, playStart(p.play)))
     assert.ok(apart(still) < 0.12, 'his hands are apart in the set' + where(p, -0.7))
-    for (const [pose, t] of [[sign, p.play.deliveryStart], [still, -0.7]]) {
+    for (const [pose, t] of [[sign, playStart(p.play)], [still, -0.7]]) {
       // His chest and belt face third base for a right-hander, first for a
       // left-hander, and his glove side points at the plate.
       for (const turn of [pose.hips, pose.chest]) {
@@ -139,7 +140,7 @@ test('the ball stays in his throwing hand and leaves it at the recorded release'
     }
     const miss = inHand(p.pose(at))
     assert.ok(miss < 0.001, `the hand misses the release by ${miss.toFixed(3)} m` + where(p, at))
-    for (const t of times(p.play.deliveryStart, at - 0.001)) {
+    for (const t of times(playStart(p.play), at - 0.001)) {
       const pose = p.pose(t)
       assert.equal(pose.heldBall, throwing(p, pose).hand, 'the ball is not in his hand' + where(p, t))
     }
@@ -152,8 +153,8 @@ test('he steps to the base and throws without a jump between frames', () => {
     const step = 1 / 120
     const [, , velocity] = p.play.ball[0]
     const along = Math.hypot(velocity[0], velocity[1])
-    let last = p.pose(p.play.deliveryStart)
-    for (const t of times(p.play.deliveryStart + step, p.play.duration, step)) {
+    let last = p.pose(playStart(p.play))
+    for (const t of times(playStart(p.play) + step, p.play.duration, step)) {
       const pose = p.pose(t)
       const near = (a, b, limit, name) =>
         assert.ok(a.distanceTo(b) < limit, `${name} jumps ${a.distanceTo(b).toFixed(3)} m` + where(p, t))
