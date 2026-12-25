@@ -70,7 +70,8 @@ export const WHO = [
 ]
 const TITLES = {
   Released: 'What the club still pays players that it released', Overall: 'All skills together, from 20 to 80, as your scouts see them',
-  Potential: 'What he can grow into, as your scouts see it', Asks: 'The least salary that he signs for, each season',
+  Potential: 'What he can grow into, as your scouts see it', Advice: 'Whom your front office would release',
+  'If released': 'What stays on your cap in each season of his contract', Asks: 'The least salary that he signs for, each season',
 }
 const CONTRACT = [
   ['Salary', (p) => cash(p.salary)],
@@ -602,8 +603,10 @@ export function frontOffice(hub) {
       }
       return [input, Number(picks.has(p.id)), picks.has(p.id) ? 'Release' : '']
     }
-    hub.content.append(tableOf('cuts', contractTable(roster, [['If released', (p) => cash(Math.floor(p.salary / 2))],
-      ['Your front office', (p) => text(p.advice ? 'Would release him' : ''), true], ['Release', box, true]])))
+    const columns = [WHO[0], ['Release', box, true], ['Advice', (p) => p.advice ? ['Release', 0, 'Release'] : ['', 1, ''], true], ...WHO.slice(1), CONTRACT[0],
+      ['If released', (p) => cash(Math.floor(p.salary / 2))], CONTRACT[1]]
+    const made = playerTable(columns, roster)
+    hub.content.append(tableOf('cuts', { ...made, start: made.headers.indexOf('Advice') }))
     const count = (pitcher) => roster.filter((p) => p.pitcher === pitcher && !picks.has(p.id)).length
     const note = node('div', problem)
     note.className = 'front-problem'
