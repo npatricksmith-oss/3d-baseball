@@ -100,6 +100,10 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mi
     if (!leads && bag) {
       const onBag = Math.hypot(plant.x - bag.x, plant.y - bag.y) < 0.2
       plant = (onBag ? plant.clone() : point(bag, heading, -0.16 * mirror, -0.025, 0)).setZ(0.092 + BAG_TOP)
+      // If he then stands beside the bag, he steps down off it as he comes up.
+      const off = onBag ? 0 : ease(phase, 0.8, 1)
+      plant.lerp(leg.print, off)
+      plant.z += 0.1 * Math.sin(Math.PI * off)
     }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
