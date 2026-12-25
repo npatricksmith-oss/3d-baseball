@@ -1326,6 +1326,7 @@ impl Save {
         }
         write_moves(&tx, league)?;
         write_ledger(&tx, league)?;
+        write_offers(&tx, league)?;
         // The first link of the chain: the players the league starts with.
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
@@ -4624,5 +4625,76 @@ mod tests {
             Err(SignError::SeasonOver)
         );
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// The offer of another club, the owner's answer to it, and a trade after the last playoff
+    /// game are in the file. That game can still be built again with the men who played it.
+    #[test]
+    fn offers_and_trades_after_the_season_are_saved() {
+        use crate::trade::{Answer, Offer};
+        let path = temp("offers");
+        let mut league = crate::trade::tests::offered_league();
+        league.week_offer();
+        let x = league.open_offer().expect("an offer").clone();
+        let mut save = Save::create(&path, &league).unwrap();
+        save.set_my_club(0).unwrap();
+        save.close().unwrap();
+        for yes in [false, true] {
+            let copy = temp(if yes { "offer_yes" } else { "offer_no" });
+            std::fs::copy(&path, &copy).unwrap();
+            let (mut save, mut l) = Save::open(&copy).unwrap();
+            assert_eq!((&l.offers, l.digest()), (&league.offers, league.digest()));
+            assert_eq!(save.answer_offer(&mut l, yes).unwrap(), Some(Ok(())));
+            assert_eq!(save.answer_offer(&mut l, yes).unwrap(), None);
+            save.close().unwrap();
+            let (save, back) = Save::open(&copy).unwrap();
+            let answer = if yes { Answer::Yes } else { Answer::No };
+            assert_eq!(back.offers[0].answer, answer);
+            assert_eq!(back.clubs[0].contains(&x.offer.a_gives[0]), yes);
+            assert_eq!(back.digest(), l.digest());
+            assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+            save.close().unwrap();
+            std::fs::remove_file(&copy).ok();
+        }
+        std::fs::remove_file(&path).ok();
+
+        let path = temp("late_trade");
+        let mut league = League::new(6, 2, 1).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        assert!(league.trade_window_open());
+        // A man who can have played changes sides.
+        let o = {
+            let floor = league.floor();
+            (league.active[0].iter())
+                .flat_map(|a| league.clubs[1].iter().map(move |b| (*a, *b)))
+                .map(|(a, b)| Offer {
+                    a: 0,
+                    b: 1,
+                    a_gives: vec![a],
+                    b_gives: vec![b],
+                })
+                .find(|o| {
+                    floor.answer(1, o) == crate::trade::Verdict::Yes
+                        && league.clone().trade(o).is_ok()
+                })
+                .expect("a trade that club 1 takes")
+        };
+        save.trade(&mut league, &o).unwrap().unwrap();
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert!(l.clubs[1].contains(&o.a_gives[0]));
+        assert!(l.made_after_season(l.trades.last().unwrap()));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        let mut game = played.replay_today(0).unwrap();
+        while game.step_action().is_some() {}
+        assert_eq!(game.finish().digest, l.games[l.games.len() - 1].digest);
+        save.offseason(&mut l, &OffConfig::default()).unwrap();
+        assert!(l.offers.is_empty() && l.trades.is_empty());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        std::fs::remove_file(&path).ok();
     }
 }

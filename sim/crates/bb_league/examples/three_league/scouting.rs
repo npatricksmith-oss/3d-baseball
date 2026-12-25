@@ -315,7 +315,7 @@ mod tests {
         );
         let class: Vec<_> = league.prospects().into_keys().collect();
         let mut give = |league: &mut League, board: &[PlayerId], scouting: Value| {
-            let card = json!([board, false, false, true, scouting]);
+            let card = json!([board, false, false, true, false, scouting]);
             order(&mut save, league, 1, &card.to_string())
         };
         for board in [vec![class[0], class[0]], vec![1], class[..16].to_vec()] {
@@ -338,6 +338,10 @@ mod tests {
         assert_eq!(
             (&before["autoMoves"], &after["autoMoves"]),
             (&json!(false), &json!(true))
+        );
+        assert_eq!(
+            (&before["offers"], &after["offers"]),
+            (&json!(true), &json!(false))
         );
         assert!(save.verify().unwrap().faults.is_empty());
         save.close().unwrap();

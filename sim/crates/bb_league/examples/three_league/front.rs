@@ -646,4 +646,79 @@ mod tests {
         assert_eq!(paid, view["charges"]["payroll"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// The offer of another club is on the screen with what it does to both clubs. One answer
+    /// ends it. After the last game the screen counts from the next season, and the trades go on.
+    #[test]
+    fn an_offer_is_answered_once_and_trades_go_on_after_the_season() {
+        use bb_league::trade::{Answer, OfferToMe};
+        let dir = folder("offer");
+        let mut league = League::new(11, 2, 1).unwrap();
+        league.my_club = Some(1);
+        let mut save = Save::create(&dir.join("league.bbl"), &league).unwrap();
+        save.set_my_club(1).unwrap();
+        assert!(market(&league, 1)["offer"].is_null());
+        assert!(answer(&mut save, &mut league, 1, "true").is_err());
+        let found = |league: &League| {
+            league.clubs[1].iter().find_map(|p| {
+                let answer = shop(league, 1, *p).unwrap();
+                let get = list(&answer, "offers").first()?["get"].clone();
+                Some((*p, serde_json::from_value::<Vec<PlayerId>>(get).unwrap()))
+            })
+        };
+        let (give, get) = found(&league).expect("nobody wants any player of the club");
+        for yes in [false, true] {
+            league.offers.push(OfferToMe {
+                day: league.day,
+                offer: Offer {
+                    a: 0,
+                    b: 1,
+                    a_gives: get.clone(),
+                    b_gives: vec![give],
+                },
+                answer: Answer::None,
+            });
+            let shown = market(&league, 1)["offer"].clone();
+            assert_eq!(
+                (&shown["club"], &shown["get"], &shown["give"]),
+                (&json!(0), &json!(get), &json!([give]))
+            );
+            assert!(shown["advice"].as_str().unwrap().ends_with('.'));
+            assert!(market(&league, 0)["offer"].is_null(), "it is not theirs");
+            assert!(answer(&mut save, &mut league, 1, "1").is_err());
+            answer(&mut save, &mut league, 1, &yes.to_string()).unwrap();
+            assert_eq!(league.clubs[1].contains(&get[0]), yes);
+            assert!(market(&league, 1)["offer"].is_null());
+            assert!(answer(&mut save, &mut league, 1, "true").is_err());
+            if yes {
+                let paid = &market(&league, 1)["clubs"][1]["payroll"];
+                assert_eq!(*paid, shown["mine"]["payroll"]);
+            }
+        }
+
+        while save.advance_day(&mut league, 4).unwrap() {}
+        let shown = market(&league, 1);
+        assert_eq!(
+            (&shown["season"], &shown["tradeOpen"]),
+            (&json!(league.season + 1), &json!(true))
+        );
+        let (give, get) = found(&league).expect("nobody trades after the season");
+        let card = (0, vec![give], get.clone());
+        let yes = deal(&league, 1, card).unwrap();
+        assert_eq!((&yes["mine"]["cut"], &yes["mine"]["signed"]), (&json!([]), &json!([])));
+        let card = json!([0, [give], get]).to_string();
+        trade(&mut save, &mut league, 1, &card).unwrap();
+        assert_eq!(
+            market(&league, 1)["clubs"][1]["payroll"],
+            yes["mine"]["payroll"]
+        );
+        // His first choice of the winter closes the window.
+        let choice: Choice = (0, Vec::new(), false);
+        choose(&mut save, &mut league, 1, &json!(choice).to_string()).unwrap();
+        assert_eq!(market(&league, 1)["tradeOpen"], false);
+        assert!(trade(&mut save, &mut league, 1, &card).is_err());
+        assert!(shop(&league, 1, league.clubs[1][0]).is_err());
+        assert!(save.verify().unwrap().faults.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
