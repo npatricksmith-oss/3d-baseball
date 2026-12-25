@@ -22,7 +22,7 @@ function retirement(play, id, last) {
 // a run in the last few metres, and he hopes for a bad throw (Nathan, 3647/156,
 // #246). In 22 MLB clips of routine ground outs every hitter did, up to about
 // 1.5 s after the catch (MOTION-REFERENCES.md). When the ball beats him by more
-// than a step he eases off on the way, to EASED of his speed at the base.
+// than a step he eases off on the way and loses up to EASED of his speed.
 // One who is farther away than THROUGH_S shortens his steps before the base and
 // turns away from the lane while he comes down to a walk.
 const THROUGH_S = 1.6
