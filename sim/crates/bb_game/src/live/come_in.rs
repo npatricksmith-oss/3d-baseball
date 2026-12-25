@@ -1,7 +1,8 @@
 //! Coming into a base (issue #119, agent-models §6.2, "Coming into a base"). A runner going to
 //! second or third to stop there does not stop dead on the bag from a sprint. With nothing on
 //! him he brakes onto it on his feet. Otherwise he runs in, takes his look where he must leave
-//! his feet, and slides if he stays.
+//! his feet, and slides if he stays. A runner going home runs across the plate, and slides
+//! across it when the play there is close (#135).
 use super::*;
 
 /// Coming into second or third to stop there (agent-models §6.2, "Coming into a base"). He
@@ -42,8 +43,17 @@ pub(super) enum ComeIn {
     /// turn at second and third").
     Turn,
     /// A play may be made on him, or he may yet go on: he runs in, looks where he must
-    /// leave his feet, and slides if he stays.
+    /// leave his feet, and slides if he stays. At home: nothing is on him, and he runs
+    /// across the plate.
     RunIn,
+    /// At home: the ball could be there with him, and he slides (§6.2, "Sliding home").
+    Slide,
+}
+
+/// The way a runner from third is going as he crosses home, past which there is no base path.
+pub(super) fn past_home_dir() -> Vec3 {
+    let (third, home) = (base_pos(3), base_pos(4));
+    (home - third) * (1.0 / (home - third).norm())
 }
 
 /// A runner's feet-first slide into the base ahead, from the moment he leaves his feet.
@@ -57,6 +67,8 @@ pub(super) struct SlideIn {
     pub(super) t_touch: Option<f64>,
     /// When his body stopped on the bag, once it has.
     pub(super) t_stop: Option<f64>,
+    /// How far past home plate his body has slid, m (0 at a bag, which stops him).
+    pub(super) past_m: f64,
     /// His record in `LiveOutput::runner_slides`, made as he leaves his feet.
     pub(super) rec: usize,
 }
@@ -72,7 +84,8 @@ pub struct RunnerSlide {
     pub from: Vec3,
     /// His foot touched the bag (infinite if he was put out or the play ended first).
     pub t_touch: f64,
-    /// His body stopped: on the bag, or where he was put out or the play ended.
+    /// His body stopped: on the bag, past home plate, or where he was put out or the play
+    /// ended. (At home it is known at the touch: he slides on to a stop, play or no play.)
     pub t_end: f64,
     pub at_end: Vec3,
     /// He is up: `SLIDE_UP_S` after the end.
@@ -94,9 +107,15 @@ impl Sim<'_> {
     /// a rundown too, breaking for the base ahead): the state in which he chooses how to come
     /// into it.
     pub(super) fn coming_to_goal(&self, k: usize) -> bool {
+        (2..=3).contains(&self.r[k].goal) && self.running_in(k)
+    }
+
+    /// Whether runner `k` is running forward to his goal on his feet, short of it and past the
+    /// base before it.
+    fn running_in(&self, k: usize) -> bool {
         let r = &self.r[k];
         let g = r.goal;
-        (2..=3).contains(&g)
+        g >= 1
             && !(r.out
                 || r.scored
                 || r.hold_s.is_some()
@@ -123,6 +142,10 @@ impl Sim<'_> {
     /// (`runner_look_before_slide`). He reads the play with the look his next decision will
     /// use, so the choice takes no draw of its own.
     pub(super) fn runner_come_in(&mut self, k: usize) {
+        if self.r[k].goal == 4 {
+            self.runner_come_home(k);
+            return;
+        }
         if !self.coming_to_goal(k) || self.r[k].rundown.is_some() {
             self.r[k].come_in = None;
             return;
@@ -175,6 +198,48 @@ impl Sim<'_> {
             ComeIn::RunIn
         };
         self.r[k].come_in = Some((g, choice, seen));
+    }
+
+    /// Runner `k`, running home, chooses to slide or to run across the plate (agent-models
+    /// §6.2, "Sliding home"), where he must leave his feet (`SLIDE_LEAD_S`) and again whenever
+    /// the play shows him something new (a ball secured or thrown). He slides if by his read
+    /// the ball could be at the plate before him or less than `STAND_IN_S` after him: he does
+    /// not count on the time the tag takes ("when in doubt slide"). Nobody can play on him
+    /// while the batted ball is still in the air. The read is the look his next decision
+    /// would use, so the choice takes no draw of its own.
+    fn runner_come_home(&mut self, k: usize) {
+        let r = &self.r[k];
+        let d = Self::run_to_goal_m(r);
+        if !self.running_in(k)
+            || r.v < SLIDE_MIN_MPS
+            || d > (SLIDE_LEAD_S + DT) * r.v
+            || self.ball_still_up()
+        {
+            self.r[k].come_in = None;
+            return;
+        }
+        let seen = (self.out.secured.len(), self.out.released.len());
+        if r.come_in.is_some_and(|c| c.0 == 4 && c.2 == seen) {
+            return;
+        }
+        let t_home = self.t + d / r.v;
+        let t_ball = match self.ball {
+            // In a fielder's hands: straight from him, thrown or carried, whomever he may
+            // play on.
+            Ball::Held { by } => {
+                let (look, arm) = (self.observe_holder(by), self.arm_read(k, by));
+                let (release, flight) = self.held_throw_read(by, look, 4, arm);
+                let carried = run_time(look.pos.norm(), TYPICAL_RUNNER_SPEED, RUNNER_TAU);
+                (release + flight).min(self.t + carried)
+            }
+            _ => self.ball_time_to(k, 4, 2 * (r.decisions + 1) + 1, t_home),
+        };
+        let choice = if t_ball - t_home < STAND_IN_S {
+            ComeIn::Slide
+        } else {
+            ComeIn::RunIn
+        };
+        self.r[k].come_in = Some((4, choice, seen));
     }
 
     /// Whether runner `k`, `d` m short of second or third, takes a turn past it (agent-models
@@ -296,6 +361,7 @@ impl Sim<'_> {
             looked,
             t_touch: None,
             t_stop: None,
+            past_m: 0.0,
             rec,
         });
         r.come_in = None;
@@ -317,8 +383,14 @@ impl Sim<'_> {
     /// it touches the bag, his body comes on to the bag and stops there, and he is up
     /// `SLIDE_UP_S` later. From the touch he is on the base. He makes no decision until he is
     /// up, standing on the bag at rest; that is his look on arriving.
+    ///
+    /// At home nothing stops him: he slides on past the plate at the same rate, and he is done.
     pub(super) fn step_slide(&mut self, k: usize) {
         let Some(sl) = self.r[k].slide else { return };
+        if sl.base == 4 && sl.t_touch.is_some() {
+            self.slide_past_home(k);
+            return;
+        }
         let bs = sl.base as f64 * BASE_L;
         let now = self.t;
         if let Some(t_stop) = sl.t_stop {
@@ -364,6 +436,15 @@ impl Sim<'_> {
                 x.t_touch = Some(now);
             }
             self.out.runner_slides[sl.rec].t_touch = now;
+            if sl.base == 4 {
+                // The run is in, and where he comes to rest is settled.
+                r.scored = true;
+                let past = (r.v * r.v / (2.0 * SLIDE_DECEL) - (bs - r.s)).max(0.0);
+                let t_end = now + r.v / SLIDE_DECEL;
+                let rec = &mut self.out.runner_slides[sl.rec];
+                (rec.t_end, rec.t_up) = (t_end, t_end + SLIDE_UP_S);
+                rec.at_end = base_pos(4) + past_home_dir() * past;
+            }
             self.emit(Input::BaseTouched {
                 t: now,
                 agent: id,
@@ -375,7 +456,7 @@ impl Sim<'_> {
             }
         }
         let r = &mut self.r[k];
-        if r.s >= bs {
+        if sl.base < 4 && r.s >= bs {
             // His body is on the bag: it stops him.
             r.v = 0.0;
             r.round_bag = None;
@@ -386,6 +467,24 @@ impl Sim<'_> {
             let at = self.runner_pos(&self.r[k]);
             let rec = &mut self.out.runner_slides[sl.rec];
             (rec.t_end, rec.at_end, rec.t_up) = (now, at, now + SLIDE_UP_S);
+        }
+    }
+
+    /// One tick of a runner's slide on over the plate after his foot has touched it.
+    fn slide_past_home(&mut self, k: usize) {
+        let r = &mut self.r[k];
+        if !r.scored {
+            // Sent back after a catch: he is up, and on his way.
+            (r.slide, r.v) = (None, 0.0);
+            return;
+        }
+        let v = (r.v - SLIDE_DECEL * DT).max(0.0);
+        let step = 0.5 * (r.v + v) * DT;
+        let to_home = (4.0 * BASE_L - r.s).max(0.0).min(step);
+        r.s += to_home;
+        r.v = v;
+        if let Some(x) = r.slide.as_mut() {
+            x.past_m += step - to_home;
         }
     }
 

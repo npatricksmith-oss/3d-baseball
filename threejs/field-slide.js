@@ -371,11 +371,12 @@ export function feetFirst(pose, actor, slide, t, style) {
   }
 }
 
-// A runner sliding into second or third on a ball in play (play.slides).
+// A runner sliding into second, third or home on a ball in play (play.slides).
 // He faces the way he was running when he left his feet. A slide cut short
 // by an out or the end of the play has no touch, and ends where he was.
 // A runner who hurries in late and drops a step from the bag has no room
-// for the motion: he is drawn on his feet (null).
+// for the motion: he is drawn on his feet (null). At home there is no bag to
+// stop him or to step up on: he goes on over the plate.
 const SLIDE_REACH = 0.4
 const STEP_UP = 0.1
 const SLIDE_ROOM = 1.5
@@ -384,16 +385,17 @@ export function slideIn(actor, slide) {
   // The track has a sample every 0.1 s. A runner who touched the bag is at
   // rest on it by the sample after his body stops.
   const touched = slide.at != null
+  const past = slide.base === 4
   const toward = poseAt(actor.track, touched ? slide.end + 0.1 : slide.end).position
   const run = toward.clone().sub(from)
   if (run.length() < 0.05) return null
   const heading = angle(run)
   // His leading foot stays ahead of a body that never reached the bag.
-  if (!touched) toward.addScaledVector(run.normalize(), SLIDE_REACH)
+  if (!touched || past) toward.addScaledVector(run.normalize(), SLIDE_REACH)
   if (toward.distanceTo(from) < SLIDE_ROOM) return null
   // Put out sliding, he takes the longer recovery of a runner who is out.
   const up = touched ? slide.up : undefined
   return {
-    ...slide, at: slide.at ?? slide.end, up, toward, heading, reach: SLIDE_REACH, stepUp: STEP_UP,
+    ...slide, at: slide.at ?? slide.end, up, toward, heading, reach: SLIDE_REACH, stepUp: past ? 0 : STEP_UP,
   }
 }

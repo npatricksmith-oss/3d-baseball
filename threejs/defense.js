@@ -31,7 +31,7 @@ import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
-import { delivery, holdSet, setBody } from './delivery.js'
+import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
 import { fieldingEvents, missedDives, poppedCatches } from './events.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
@@ -2110,12 +2110,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (t < event.throwAt) pose.heldBall = pose.arms[throwingSide > 0 ? 1 : 0].hand
     return pose
   }
-  const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
-  return pitch
+  // With nothing to field and nowhere to go he holds his finish, then walks
+  // back up the mound before the catcher's throw reaches him.
+  const stay = role === 1 && !(route?.start < HOME_S + 0.3) && !(event?.at < HOME_S)
+  const pitch = role === 1 ? (1 - (stay ? ease(t, 0.6, 1.05) : ease(t, 0.38, 1.04))) * (1 - faceBall) : 0
+  return pitch || (stay && t < HOME_S)
     ? delivery(play, actor, t, style, pose, pitch, {
         resetAt,
         hurry,
         fieldTurn: offMound ? opening : 0,
+        stay,
       })
     : pose
 }
