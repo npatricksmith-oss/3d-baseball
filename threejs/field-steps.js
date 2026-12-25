@@ -136,7 +136,11 @@ function plan(event, pose, base) {
   const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
   const throwStep = release !== null && !release.flip
-  const plant = throwStep ? 1 - ease(release.speed, 0.75, 3.92) : 0
+  // With time he plants his front foot, and the hips ride over it. Hurried or
+  // on the run he takes the short step that comes next.
+  const planted = throwStep ? release.planted : 0
+  const plant = throwStep
+    ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
   for (const [i, { at: t, side, anchor, returning = 0 }] of prints.entries()) {
     const frame = sample(t)
@@ -208,9 +212,9 @@ function plan(event, pose, base) {
     if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
       // A harder throw takes a longer step. Running, he is already moving.
-      const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * ease(speed, 0.75, 3.4))
-      const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer, 0).setZ(0.092)
-      ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * ease(speed, 0.55, 3.4))
+      const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * (1 - planted) * ease(speed, 0.75, 3.4))
+      const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer - 0.13 * (release?.carry ?? 0), 0).setZ(0.092)
+      ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * (1 - planted) * ease(speed, 0.55, 3.4))
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
     // Stay on the push-off foot until the front cleat lands. A
@@ -223,10 +227,10 @@ function plan(event, pose, base) {
       toe = lerp(toe, aim + release.throwingSide * (drive ? 1.2 : 0.3), sideOn)
     }
     if (drive) {
-      const still =
+      const still = Math.max(planted,
         (1 - ease(lateral, 0.58, 2.65)) *
         (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
-        (1 - ease(speed, 0.8, 3.25))
+        (1 - ease(speed, 0.8, 3.25)))
       off = lerp(off, throwAt - 0.026, still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)

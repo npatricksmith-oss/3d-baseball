@@ -426,6 +426,48 @@ mod tests {
         );
     }
 
+    /// Each throw on a ball in play carries how hurried its own release was, in the order the
+    /// fielders let them go. A man who keeps the ball has none.
+    #[test]
+    fn a_throw_says_how_hurried_it_was() {
+        let (mut set, mut hurried) = (0, 0);
+        for seed in 0..4 {
+            let mut game = Game::new(seed, true);
+            loop {
+                let before = snapshot(&game.st);
+                let side = game.st.half.batting();
+                let Some(action) = game.step_action() else {
+                    break;
+                };
+                let Action::Pitch(step) = action else {
+                    continue;
+                };
+                let v = &step.viz;
+                if v.hurry.is_empty() {
+                    continue;
+                }
+                assert_eq!(v.hurry.len(), v.released.len());
+                let play = pitch_replay(&game, &step, side, before, snapshot(&game.st)).unwrap();
+                for c in play["catches"].as_array().unwrap() {
+                    let Some(at) = c["throwAt"].as_f64() else {
+                        assert!(c["hurry"].is_null());
+                        continue;
+                    };
+                    let k = v
+                        .released
+                        .iter()
+                        .position(|&(t, id)| (t - at).abs() < 1e-4 && c["id"] == id)
+                        .unwrap();
+                    let hurry = c["hurry"].as_f64().unwrap();
+                    assert!((hurry - v.hurry[k].0).abs() < 1e-6);
+                    set += u32::from(hurry == 0.0);
+                    hurried += u32::from(hurry > 0.5);
+                }
+            }
+        }
+        assert!(set > 0 && hurried > 0, "{set} set, {hurried} hurried");
+    }
+
     #[test]
     fn swinging_strike_can_hit_the_batter_before_the_glove() {
         let mut checked = 0;

@@ -723,8 +723,28 @@ hips 45, and both shoes pointed at the target.
 Not from a source: how the turn and step shrink for an easier throw. They are
 full at 33 m/s off the hand, the speed of the measured infielders, and
 smallest at 22 m/s. The measured infielders
-stride about 76% of their height. Ours is shorter, because the recording sets
-where the ball leaves the hand and where he stands.
+stride about 76% of their height. Ours is shorter on a throw from a stand, because
+the recording sets where the ball leaves the hand and where he stands.
+
+### Planted or hurried (#250)
+
+The game has a set infielder go at his target at 1.5 to 3 m/s as he throws. That
+is his step into the throw. The viewer took it for running: the front foot came
+down late, under the hips, and could leave the ground again 0.06 s after release,
+and set throws looked like hurried ones. The recording now says how hurried each
+throw was (`hurry` on a catch, 0 set, 1 as early as he can).
+
+| | Before | Now |
+| --- | --- | --- |
+| Set, at 1 to 3 m/s toward the target: front foot down after release | 0.09 to 0.29 s | 0.22 to 0.28 s |
+| The same: back foot to front foot, median, against 76% of height measured above | 1.39 m, front foot often under the hips at release | 1.35 m (about 74%), hips behind the front foot at release |
+| The same: fastest turn of the front knee around release (nine throws in ten are under) | 1,950 degrees a second | 900 |
+
+Before and now are ranges for eight throws in ten, from 16 games. A throw counts
+as on the run when he moves to the side of his target, away from it, or faster
+than 3 m/s. Then, or in a hurry, he keeps the short step. A hurried man also turns
+up to 30% less side-on. That share is by eye. Older recordings do not have
+`hurry`, so the time he holds the ball stands in for it.
 
 An infielder with the ball in hand early turns side-on as he comes up and
 shuffles at the target. The back-foot, front-foot order is from the infield
