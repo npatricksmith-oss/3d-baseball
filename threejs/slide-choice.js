@@ -13,6 +13,8 @@ const MOVED_M = 0.2
 const AT_BASE_M = 2.5
 const BALL_S = 0.35 // a man there who gets the ball this soon after the touch is a tag to get round
 const BESIDE_M = 0.1
+const BESIDE_HOME_M = 0.3
+const IN_WAY_M = 1
 
 // When he sets off again after the slide, if he does.
 function movesOn({ track }, end) {
@@ -23,18 +25,20 @@ function movesOn({ track }, end) {
 // The side to go by on: away from the man who has the ball at the base, or is
 // about to. 1 is to the runner's own right, 0 straight in.
 function awayFrom(play, slide, heading, spot) {
+  const from = (man) => poseAt(man.track, slide.at).position.sub(spot).setZ(0)
+  // With him right on the line, the open side is the one away from the infield,
+  // but at home it is the front of the plate, as the umpire stands behind it.
+  const middle = slide.base === 4 ? -BESIDE_HOME_M : BESIDE_M
+  const side = (man) => (from(man).dot(across(heading)) > middle ? -1 : 1)
   for (const { id, at, throwAt, tags } of play.catches ?? []) {
     const his = tags?.some((tag) => tag.runner === slide.runner && tag.at > slide.start && tag.at < slide.at + BALL_S)
     if (!his && (at > slide.at + BALL_S || (throwAt ?? Infinity) < slide.at - 0.1)) continue
     const man = play.actors.find((a) => a.id === id)
-    if (!man) continue
-    const from = poseAt(man.track, slide.at).position.sub(spot).setZ(0)
-    if (from.length() > AT_BASE_M) continue
-    const beside = from.dot(across(heading))
-    // With him right on the line, the open side is the one away from the infield.
-    return beside > BESIDE_M ? -1 : 1
+    if (man && from(man).length() <= AT_BASE_M) return side(man)
   }
-  return 0
+  // He slides on over the plate, so a man who stands there is in his way too.
+  const inWay = slide.base === 4 && play.actors.find((a) => a.fielding && from(a).length() < IN_WAY_M)
+  return inWay ? side(inWay) : 0
 }
 
 export function chooseSlides(play) {
