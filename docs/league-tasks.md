@@ -16,7 +16,7 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [x] [#317](https://github.com/npatricksmith-oss/3d-baseball/issues/317) League: B5 left: moves inside a season (cuts, pool… (`league`, `sim`)
 - [x] [#318](https://github.com/npatricksmith-oss/3d-baseball/issues/318) Build choices for the computer clubs' money and rosters: accepted as built (owner, 2026-12-24).
 - [x] [#319](https://github.com/npatricksmith-oss/3d-baseball/issues/319) League: B5 open: rostered players are about 1.5 years younger than at startup (same cause… (`league`, `sim`)
-- [x] [#320](https://github.com/npatricksmith-oss/3d-baseball/issues/320) League: B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with… (`league`, `sim`)
+- [ ] [#320](https://github.com/npatricksmith-oss/3d-baseball/issues/320) League: B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with… (`league`, `sim`)
 - [x] [#321](https://github.com/npatricksmith-oss/3d-baseball/issues/321) Build choices for the trades: accepted as built (owner, 2026-12-24).
 - [ ] [#322](https://github.com/npatricksmith-oss/3d-baseball/issues/322) League: B6 open: CPU clubs trade seldom (3 trades in 30 clubs before opening day, then none) (`league`, `sim`)
 - [ ] [#323](https://github.com/npatricksmith-oss/3d-baseball/issues/323) League: B7 left: the automatic lineup, the active 26 and the startup draft still read true… (`league`, `sim`)
