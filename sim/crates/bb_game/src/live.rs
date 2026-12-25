@@ -5626,10 +5626,14 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     // Under a ball in the air he runs only as fast as gets him there in time, allowing for his
     // doubt (agent-models §5.2, no faster than he needs).
     let pace = match fd.be_there_by {
-        Some(by) if early && fd.role == Role::Chase => paced_speed(d + margin, along, by - t, top, fd.a.tau_a),
+        Some(by) if early && fd.role == Role::Chase => {
+            paced_speed(d + margin, along, by - t, top, fd.a.tau_a)
+        }
         _ => f64::INFINITY,
     };
-    step_within(fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive, pace)
+    step_within(
+        fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive, pace,
+    )
 }
 
 /// Rounding a ball (agent-models §5.2), on his way to the point behind the take point (`u`
@@ -7418,7 +7422,8 @@ impl<'a> Sim<'a> {
         if let Some(pass) = self.f[i].after {
             // Keeping after a ball he might get (agent-models §5.3): flat out at where it passes.
             let fd = &mut self.f[i];
-            (fd.approach, fd.setup, fd.be_there_by, fd.target) = (None, 0, None, pass.at);
+            (fd.approach, fd.setup, fd.target) = (None, 0, pass.at);
+            fd.be_there_by = None;
             return;
         }
         let mut ap = self.plan_approach(i);
