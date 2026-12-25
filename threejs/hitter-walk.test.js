@@ -120,6 +120,13 @@ test('after a strikeout he walks slowly to his dugout with the bat', () => {
       for (const k of [0, 1]) assert.ok(a.arms[k].hand.distanceTo(b.arms[k].hand) < 0.05, `play ${i} at ${at}: hand ${k}`)
     }
     assert.ok(poseAt(mover.depart + 3).carriedBat && poseAt(mover.depart + 3).pelvis.distanceTo(poseAt(home).pelvis) > 2)
+    let last = poseAt(walk.from)
+    for (let t = walk.from; t < mover.depart + 3; t += 1 / 60) {
+      const now = poseAt(t)
+      for (const key of ['pelvis', 'neck'])
+        assert.ok(world(now, now[key]).distanceTo(world(last, last[key])) < (key === 'neck' ? 0.14 : 0.06), `play ${i} ${t.toFixed(2)} s: he jumps`)
+      last = now
+    }
     for (let t = home; t < mover.depart + 3; t += 1 / 30)
       for (const bone of legs(pose(t))) assert.ok(gap(batOf(pose(t)), bone) > CLEAR_M, `play ${i} ${t.toFixed(2)} s`)
   }

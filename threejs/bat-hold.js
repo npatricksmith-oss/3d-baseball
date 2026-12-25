@@ -18,6 +18,8 @@ export const FRONT = 0.5
 export const STANCE = 1
 
 const TOP_GRIP = 0.177
+// The least angle between his upper arm and his forearm.
+const FOLDED = 34.5 * Math.PI / 180
 const X = new V(1, 0, 0)
 // Out to the front-arm side, ahead and up, from the middle of his hips. Shares of his height.
 const HANDS = [[0.27, 0.12, -0.04], [0.1, 0.35, 0.13]]
@@ -189,10 +191,12 @@ export function holdBat(pose, hold, k) {
     const wrist = hand.clone().sub(arm.offset.clone().applyQuaternion(palm))
     const cap = natural.clone().lerp(frame.out(arm.cap), u)
     const [upper, lower] = [lerp(0.315 * stature, arm.upper, u), lerp(0.272 * stature, arm.lower, u)]
-    // A shoulder gives a little before an arm does.
+    // A shoulder gives a little before an arm is straight or an elbow is folded shut.
     const gap = wrist.clone().sub(cap)
-    const short = gap.length() - 0.995 * (upper + lower)
-    if (short > 0) cap.addScaledVector(gap.normalize(), short)
+    const reach = gap.length()
+    const most = 0.995 * (upper + lower)
+    const least = Math.sqrt(upper ** 2 + lower ** 2 - 2 * upper * lower * Math.cos(FOLDED))
+    cap.addScaledVector(gap.normalize(), reach - clamp(reach, least, most))
     const pole = arm.poleAt(k).applyQuaternion(frame.turn)
     const on = i ? 1 : ease(k, 0.2, 0.44)
     if (on < 1) {

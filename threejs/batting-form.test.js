@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { soleHeight } from './legs.js'
+import { struckOut } from './hitter-walk.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -101,7 +102,8 @@ test('a take and a swing look the same until he decides', () => {
 test('after a pitch he did not hit he goes back to his stance without a jump', () => {
   let seen = 0
   for (const { play, info, park, hitter, where } of pitches) {
-    if (!play.returnThrow || hitter.track.length > 1) continue
+    // After strike three he walks off (hitter-walk.test.js).
+    if (!play.returnThrow || hitter.track.length > 1 || struckOut(play)) continue
     seen++
     const at = (t) => momentAt(play, t, info, park).poseOf(hitter)
     const start = at(-0.6)
