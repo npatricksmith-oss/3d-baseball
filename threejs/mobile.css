@@ -6,6 +6,7 @@
    the camera picker. The field and its overlays still share the middle row. */
 @media (max-width: 680px), (max-height: 540px) {
   body {
+    --bug: clamp(9px, 2.6vmin, 12px);
     grid-template-columns: auto minmax(0, 1fr);
     -webkit-text-size-adjust: 100%;
   }
@@ -23,7 +24,7 @@
     align-self: center;
     margin: 0;
     width: 19.9em;
-    font-size: clamp(9px, 2.6vmin, 12px);
+    font-size: var(--bug);
   }
   #scoreboard .bug-panel {
     grid-template-columns: 0 8.9em 2em 8.6em;
@@ -120,13 +121,68 @@
       flex-wrap: nowrap;
     }
     header > :not(#plays, #view),
-    #scoreboard .bug-footer,
     #steps, #game-info, main .row:not(:last-child),
     #volume, #kit, #flag {
       display: none;
     }
     main .row:last-child {
       flex-wrap: nowrap;
+    }
+    /* The score box takes the whole top row, but touches go through it to the
+       camera picker. The batter and pitcher run the full width under both. */
+    &:has(#scoreboard:not([hidden])) {
+      grid-template-columns: calc(19.9 * var(--bug)) minmax(0, 1fr);
+      #scoreboard {
+        grid-column: 1 / -1;
+        width: auto;
+        place-self: start stretch;
+      }
+      #scoreboard .bug-panel {
+        width: 19.9em;
+      }
+      /* Larger letters in rows of the same height. */
+      #scoreboard .bug-footer div {
+        height: 1.7em;
+        font-size: 1.35em;
+      }
+      header {
+        align-self: start;
+        min-height: calc(5.1 * var(--bug) + 1px);
+        background: none;
+        box-shadow: none;
+      }
+      /* Sideways there is width to spare but no height: they go beside the score. */
+      @media (min-width: 541px) and (max-height: 540px) {
+        grid-template-columns: calc(43 * var(--bug)) minmax(0, 1fr);
+        #scoreboard {
+          grid-column: 1;
+          display: flex;
+        }
+        #scoreboard .bug-panel {
+          flex: none;
+        }
+        #scoreboard .bug-footer {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          flex: 1;
+          min-width: 0;
+          margin: 0;
+        }
+        #scoreboard .bug-footer div {
+          height: auto;
+          font-size: 1.2em;
+        }
+        #scoreboard .bug-batter-day {
+          min-width: 0;
+          overflow-x: clip;
+          text-overflow: ellipsis;
+        }
+      }
+    }
+    @media (max-width: 640px) and (max-height: 540px) {
+      #plays {
+        display: none;
+      }
     }
     @media (max-width: 540px) {
       #clock, #mute {
