@@ -44,6 +44,7 @@ function towardBall(pose, incoming) {
 }
 
 const kinds = {
+  thrown: ({ hold }) => hold?.throwAt != null,
   caught: ({ dive, hold }) => hold === dive,
   grabbed: ({ dive, hold }) => hold && hold !== dive,
   untouched: ({ play, dive }) => dive.missed && !touched(play, dive),
@@ -70,9 +71,10 @@ test('every dive lays him out on the ground, and he is on his feet again after i
       for (const leg of down.legs)
         assert.ok(leg.knee.z < 0.35, `${where}: knee ${leg.knee.z.toFixed(2)} m up`)
     }
-    // He may bend down again at once for a ball at his feet.
-    const belt = [-0.05, 0.05, 0.15].map((after) => pose(up + after).pelvis.z)
-    if (up + 0.15 < play.duration) assert.ok(Math.max(...belt) > 0.65, `${where}: not up`)
+    // He may bend down again at once for a ball at his feet. One who picks it up
+    // before he is up rises from there.
+    const belt = [-0.05, 0.05, 0.15, 0.3].map((after) => pose(up + after).pelvis.z)
+    if (up + 0.3 < play.duration) assert.ok(Math.max(...belt) > 0.65, `${where}: not up`)
   }
   t.diagnostic(`${list.length} dives`)
 })
@@ -107,7 +109,7 @@ test('he gets a ball he knocked down before he is up, with the glove on it', asy
 })
 
 test('he is on his feet before he throws', async () => {
-  for (const { hold, pose, where } of await only(({ hold }) => hold?.throwAt != null)) {
+  for (const { hold, pose, where } of await only(kinds.thrown)) {
     const { pelvis } = pose(hold.throwAt)
     assert.ok(pelvis.z > 0.65, `${where}: belt ${pelvis.z.toFixed(2)} m up at the throw`)
   }

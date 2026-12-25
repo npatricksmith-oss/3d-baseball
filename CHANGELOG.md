@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #845 · Fielders judge a hard ground ball better as it skids, rolls or bounces on the mound.
 - 2026-12-25 · #860 · Infielders in the 3D viewer who have time now stride at the target and plant the front foot as they throw, while hurried throws keep a short, quick step.
 - 2026-12-25 · #853 · Fielders dive flat out, slide, go after a ball they knocked down on their hands and knees, and get up from the ground before they throw.
 - 2026-12-25 · #840 · Farm-league players now win awards, new league news is marked until you have seen it, and clubs can trade their picks in the next draft.

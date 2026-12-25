@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [a fielder expects a hard ground ball to skid before it rolls, and sees the mound](calibration/2026-12-25-bounce-read.md) (#143, PR #845).** Runs per team-game 4.44 → 4.41 [4.37 → 4.43], K 19.6% [19.5%], BB 11.5% [11.9%], HR/PA 2.26% [2.36%], reached on BIP 30.9% [30.6%], GB hit .270 [.269] (MLB .242), FB hit .115 [.104] (MLB .129). Before is PR #833. Two seconds after the bounce an outfielder's error on a ground ball falls from 1.9 m to 1.05 m along his line of sight. No rules warnings. See §3.
+
 **2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
@@ -363,6 +365,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (how a fielder reads a ball after it bounces, #143, PR #845)
+
+A fielder's track of the ball slides before it rolls, for as long as the spin he believes in says; the spin he cannot see at a bounce is counted for each axis; the ball bounces on the mound, not on flat ground ([note](calibration/2026-12-25-bounce-read.md)). Before is the row of PR #833; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.44 → 4.41 | 4.37 → 4.43 |
+| K% | 19.7 → 19.6 | 19.5 → 19.5 |
+| BB% | 11.5 → 11.5 | 11.8 → 11.9 |
+| HR/PA | 2.33 → 2.26 | 2.37 → 2.36 |
+| Reached on BIP | 31.1 → 30.9 | 30.4 → 30.6 |
+| GB hit | .272 → .270 | .269 → .269 |
+| LD hit | .691 → .692 | .662 → .669 |
+| FB hit | .110 → .115 | .106 → .104 |
+| PU hit | .004 → .003 | .004 → .004 |
+| GB fielder's choice | .031 → .031 | .034 → .033 |
+| PA/team-game | 39.2 → 39.3 | 39.0 → 39.0 |
+| Pitches/game | 289 → 290 | 288 → 288 |
+
+Cause: none of the moves is larger than the spread between the sets. On 24,318 MLB balls with the same random draws, the batter reached on 9,555 instead of 9,550. The fielder's error was largest late, when the ball was close or another man fielded it, so he gets to the ball at the same time.
 
 ### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
 
