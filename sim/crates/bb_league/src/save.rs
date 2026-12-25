@@ -48,6 +48,7 @@ use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::lineup::Lineup;
 use crate::live_game::LiveGame;
+use crate::ledger::{Entry, Kind};
 use crate::moves::Move;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
@@ -284,6 +285,15 @@ const CHRONICLE_TABLE: &str =
 const ROSTER_MOVE: &str = "roster_move";
 const ROSTER_MOVE_TABLE: &str = "CREATE TABLE IF NOT EXISTS roster_move (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_id INTEGER NOT NULL REFERENCES team(id), up INTEGER NOT NULL REFERENCES player(id), down INTEGER NOT NULL REFERENCES player(id), PRIMARY KEY (season, ord)) WITHOUT ROWID;";
 
+/// Every signing, release, renewal and draft pick, one row each ([`crate::ledger`]), numbered
+/// from 0 in each season; the winter before a season is its day 0. The first one makes the
+/// table, as for `roster_move`: an older save has none of the moves before. A day's digest
+/// holds the day's rows too.
+const LEDGER: &str = "ledger";
+const LEDGER_TABLE: &str = "CREATE TABLE IF NOT EXISTS ledger (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_id INTEGER NOT NULL REFERENCES team(id), player_id INTEGER NOT NULL REFERENCES player(id), kind INTEGER NOT NULL, money INTEGER NOT NULL, years INTEGER NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;";
+/// The lists that a save has once they have a row. Each is sealed whole.
+const LATER_LISTS: [&str; 2] = [ROSTER_MOVE, LEDGER];
+
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
 
@@ -406,9 +416,9 @@ fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
 }
 
 /// The digest of one day: its games in id order, every field of each result (the league is
-/// rebuilt from all of them), then where the playoffs stand, then the roster moves that count
-/// from this day (`moves`: the season's). A day without moves has no word on them, as in a save
-/// from before they were kept.
+/// rebuilt from all of them), then where the playoffs stand, then the roster moves and the
+/// ledger's entries that count from this day (`moves`, `ledger`: the season's). A day without
+/// them has no word on them, as in a save from before they were kept.
 fn day_digest(
     prev: &[u8; 32],
     season: i32,
@@ -416,6 +426,7 @@ fn day_digest(
     games: &[GameRecord],
     playoffs: Option<&Playoffs>,
     moves: &[Move],
+    ledger: &[Entry],
 ) -> ([u8; 32], [u8; 32]) {
     let mut e = Enc::new();
     e.i32(season);
@@ -441,6 +452,11 @@ fn day_digest(
         .iter()
         .filter(|m| m.day == day)
         .for_each(|m| m.encode(&mut e));
+    let of_day = || ledger.iter().filter(|x| x.day == day);
+    if of_day().next().is_some() {
+        e.str(LEDGER);
+        of_day().for_each(|x| x.encode(&mut e));
+    }
     let digest = *e.digest().as_bytes();
     let mut c = Enc::new();
     c.bytes(prev);
@@ -771,6 +787,56 @@ fn read_moves(conn: &Connection, season: i32) -> Result<Vec<Move>, SaveError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The ledger's entries since the last commit, with the rosters and the books after them.
+fn write_ledger(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    let stored = read_ledger(tx, league.season)?.len();
+    if league.ledger.len() <= stored {
+        return Ok(());
+    }
+    write_rosters(tx, league)?;
+    write_books(tx, league)?;
+    tx.execute_batch(LEDGER_TABLE)?;
+    let mut add = tx.prepare("INSERT INTO ledger VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+    for (ord, x) in league.ledger.iter().enumerate().skip(stored) {
+        add.execute(params![
+            league.season,
+            ord as i64,
+            x.day,
+            x.club,
+            x.player,
+            x.kind as u8,
+            x.money,
+            x.years
+        ])?;
+    }
+    Ok(())
+}
+
+fn read_ledger(conn: &Connection, season: i32) -> Result<Vec<Entry>, SaveError> {
+    if !has_table(conn, LEDGER)? {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT day, team_id, player_id, kind, money, years FROM ledger WHERE season = ?1 ORDER BY ord";
+    let mut q = conn.prepare(sql)?;
+    let rows = q.query_map([season], |r| {
+        let kind: u8 = r.get(3)?;
+        let kind = Kind::ALL.get(kind as usize).copied();
+        let entry = |kind| {
+            Ok(Entry {
+                day: r.get(0)?,
+                club: r.get(1)?,
+                player: r.get(2)?,
+                kind,
+                money: r.get(4)?,
+                years: r.get(5)?,
+            })
+        };
+        kind.map(entry).transpose()
+    })?;
+    let bad = || SaveError::Damaged(format!("season {season}: an unknown kind in the ledger"));
+    rows.map(|x| x?.ok_or_else(bad)).collect()
+}
+
 /// One trade's row. A row of the same season and number is replaced: a league that traded
 /// before it was saved has written its trades at creation, and its day commit lists them again.
 fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::trade::TradeRecord) -> Result<(), SaveError> {
@@ -934,7 +1000,7 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE].contains(&part) {
+    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE, LEDGER].contains(&part) {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
         e.i32(season);
@@ -1084,7 +1150,11 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
     let parts = SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).map(|p| (p.to_string(), season)).chain(finished.into_iter().filter(|s| *s < season).map(|s| (season_part(s), s)));
     let parts = parts.chain(has_development(tx)?.then(|| (DEVELOPMENT.to_string(), season)));
     let parts = parts.chain(has_table(tx, CHRONICLE)?.then(|| (CHRONICLE.to_string(), season)));
-    let parts = parts.chain(has_table(tx, ROSTER_MOVE)?.then(|| (ROSTER_MOVE.to_string(), season)));
+    let mut later = Vec::new();
+    for part in LATER_LISTS {
+        later.extend(has_table(tx, part)?.then(|| (part.to_string(), season)));
+    }
+    let parts = parts.chain(later);
     for (part, of) in parts {
         match sealed.get(&part) {
             Some(d) if d[..] == part_digest(tx, &part, of)?[..] => {}
@@ -1097,8 +1167,11 @@ fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
 
 /// Seal the tables as they stand in this transaction: `season` is the league's season.
 fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
-    let moves = has_table(tx, ROSTER_MOVE)?.then_some(&ROSTER_MOVE);
-    for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).chain(moves) {
+    let mut later = Vec::new();
+    for part in &LATER_LISTS {
+        later.extend(has_table(tx, part)?.then_some(part));
+    }
+    for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).chain(later) {
         tx.execute("INSERT OR REPLACE INTO seal VALUES (?1, ?2)", params![part, &part_digest(tx, part, season)?[..]])?;
     }
     Ok(())
@@ -1193,6 +1266,7 @@ impl Save {
             insert_trade(&tx, league.season, ord, t)?;
         }
         write_moves(&tx, league)?;
+        write_ledger(&tx, league)?;
         // The first link of the chain: the players the league starts with.
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
@@ -1282,6 +1356,12 @@ impl Save {
     /// The call-ups of a season, in order. A save keeps them since 2026-12-25.
     pub fn moves(&self, season: i32) -> Result<Vec<Move>, SaveError> {
         read_moves(&self.conn, season)
+    }
+
+    /// The signings, releases, renewals and draft picks of a season and of the winter before
+    /// it, in order.
+    pub fn ledger(&self, season: i32) -> Result<Vec<Entry>, SaveError> {
+        read_ledger(&self.conn, season)
     }
 
     /// The playoff series of a season so far, in the order they were made.
@@ -1458,6 +1538,7 @@ impl Save {
             trades: read_trades(&conn, season)?,
             day_trades: Vec::new(),
             moves: read_moves(&conn, season)?,
+            ledger: read_ledger(&conn, season)?,
             my_club: read_my_club(&conn)?,
             gms,
             managers,
@@ -1772,6 +1853,7 @@ impl Save {
             games,
             league.playoffs.as_ref(),
             &league.moves,
+            &league.ledger,
         );
         let tx = self
             .conn
@@ -1806,6 +1888,14 @@ impl Save {
         // The week's trades were made before the day's games (league-spec §7.4 item 6).
         write_trades(&tx, league)?;
         write_moves(&tx, league)?;
+        write_ledger(&tx, league)?;
+        // On one day of the season the general managers pick their modes again (§7.3 item 1).
+        for (t, gm) in league.gms.iter().enumerate() {
+            tx.execute(
+                "UPDATE gm_state SET mode = ?2 WHERE team_id = ?1 AND mode <> ?2",
+                params![t as i64, gm.mode as u8],
+            )?;
+        }
         // The rookies who made their debut today (league-spec §6.3 item 2).
         for id in std::mem::take(&mut league.debuts) {
             let c = league.books.contracts[&id];
@@ -1863,6 +1953,7 @@ impl Save {
         }
         write_rosters(&tx, league)?;
         write_books(&tx, league)?;
+        write_ledger(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
         tx.execute("DELETE FROM league_config WHERE key GLOB 'winter_*'", [])?;
@@ -2030,8 +2121,7 @@ impl Save {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
         Self::keep_played(&tx, league, club)?;
-        write_rosters(&tx, &next)?;
-        write_books(&tx, &next)?;
+        write_ledger(&tx, &next)?;
         let what = format!(
             "season {} day {}: club {club} signed free agent {id} and cut player {cut}",
             next.season, next.day
@@ -2380,14 +2470,12 @@ impl Save {
                 None,
             )?;
         }
-        if has_table(&self.conn, ROSTER_MOVE)? {
-            e.str(ROSTER_MOVE);
-            hash_rows(
-                &mut e,
-                &self.conn,
-                "SELECT * FROM roster_move ORDER BY 1, 2",
-                None,
-            )?;
+        for table in LATER_LISTS {
+            if has_table(&self.conn, table)? {
+                e.str(table);
+                let sql = format!("SELECT * FROM {table} ORDER BY 1, 2");
+                hash_rows(&mut e, &self.conn, &sql, None)?;
+            }
         }
         if has_table(&self.conn, "game_orders")? {
             e.str("game_orders");
@@ -2456,6 +2544,10 @@ impl Save {
         }
         if has_table(conn, ROSTER_MOVE)? {
             parts.push((ROSTER_MOVE.to_string(), "the call-ups".to_string()));
+        }
+        if has_table(conn, LEDGER)? {
+            let what = "the list of signings and releases";
+            parts.push((LEDGER.to_string(), what.to_string()));
         }
         for (part, what) in &parts {
             let season = part.strip_prefix("season ").and_then(|s| s.parse().ok()).unwrap_or(now);
@@ -2796,9 +2888,9 @@ impl Save {
         // current season) or stood (a finished one: its champion).
         let commits: Vec<(i32, u16, Vec<u8>, Vec<u8>)> = conn.prepare("SELECT season, day, digest, chain FROM day_commit ORDER BY season, day")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
         let last_day: BTreeMap<i32, u16> = commits.iter().map(|c| (c.0, c.1)).collect();
-        let mut moves: BTreeMap<i32, Vec<Move>> = BTreeMap::new();
+        let mut moves: BTreeMap<i32, (Vec<Move>, Vec<Entry>)> = BTreeMap::new();
         for s in &seasons {
-            moves.insert(*s, read_moves(conn, *s)?);
+            moves.insert(*s, (read_moves(conn, *s)?, read_ledger(conn, *s)?));
         }
         let mut prev = [0u8; 32];
         for (season, day, digest, chain) in &commits {
@@ -2832,7 +2924,8 @@ impl Save {
                         champion,
                         ..Default::default()
                     }),
-                    &moves[season],
+                    &moves[season].0,
+                    &moves[season].1,
                 )
                 .0[..]
                     == digest[..]
@@ -3171,6 +3264,34 @@ mod tests {
         let first_games = league.games.len() + league.farm.games.len();
         let rep = save.offseason(&mut league, &OffConfig::default()).unwrap();
         assert_eq!(rep.drafted.len(), 20);
+        // The winter's moves are the start of the new season's list, each with its terms.
+        assert_eq!(league.ledger, rep.ledger);
+        assert!(league.ledger.iter().all(|x| x.day == 0));
+        for (kind, n) in [
+            (Kind::Kept, rep.resigned.len()),
+            (Kind::LetGo, rep.released.len()),
+            (Kind::Drafted, rep.drafted.len()),
+            (Kind::Released, rep.cut.len()),
+            (
+                Kind::Signed,
+                rep.fa_signed.len() + rep.signed.len() + rep.undrafted.len(),
+            ),
+        ] {
+            let of = |x: &&Entry| x.kind == kind;
+            assert_eq!(league.ledger.iter().filter(of).count(), n, "{kind:?}");
+        }
+        let released = league.ledger.iter().filter(|x| x.kind == Kind::Released);
+        assert_eq!(released.map(|x| x.money).sum::<u32>(), rep.dead_money);
+        for club in 0..4 {
+            for id in &league.clubs[club as usize] {
+                // The last word on a player who is on a club is a contract with that club.
+                let last = league.ledger.iter().rev().find(|x| x.player == *id);
+                let k = league.books.contracts[id];
+                assert!(last.is_none_or(|x| {
+                    (x.club, x.money, x.years) == (club, k.salary, k.years)
+                }));
+            }
+        }
         assert!(save.advance_day(&mut league, threads).unwrap());
         save.close().unwrap();
 
@@ -3178,6 +3299,8 @@ mod tests {
         assert_eq!((l.season, l.day, l.next_player_id, l.games_each), (2, league.day, league.next_player_id, 6));
         assert_eq!(l.history, league.history);
         assert_eq!(l.history.len(), 1);
+        assert_eq!(l.ledger, league.ledger);
+        assert_eq!(save.ledger(2).unwrap(), league.ledger);
         // B8: the history pages come back as they were.
         assert_eq!((&l.career, &l.awards, &l.hall, &l.alumni), (&league.career, &league.awards, &league.hall, &league.alumni));
         assert!(!l.awards.is_empty() && !l.career.is_empty() && !l.alumni.is_empty());
@@ -3327,6 +3450,88 @@ mod tests {
             "{f:?}"
         );
         assert!(has("the call-ups"), "{f:?}");
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// GitHub issue 317: a day holds its signings and releases, a person's and the computer
+    /// clubs' alike, and the plans that the general managers pick during the season. They come
+    /// back when the file is opened, and a changed one is found. A save from before the list
+    /// has no table of it and stays whole.
+    #[test]
+    fn a_day_holds_its_signings_and_plans() {
+        let path = temp("day-signings");
+        let mut league = League::new(6, 4, 12).unwrap();
+        // Every club looks for a better man, however small the difference.
+        league.gm_cfg.sign_gain = 0.01;
+        league.gm_cfg.plan_share = 0.01;
+        let plan_day = league.plan_day().unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(!has_table(&save.conn, LEDGER).unwrap());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.set_my_club(1).unwrap();
+        // By hand: for any man of the pool, any player whose place he can take.
+        let mut mine = None;
+        for id in league.free_agents.clone() {
+            for cut in league.clubs[1].clone() {
+                let signed = save.sign_free_agent(&mut league, 1, id, cut).unwrap();
+                mine = mine.or(signed.ok().map(|x| (id, cut, x)));
+                if mine.is_some() {
+                    break;
+                }
+            }
+            if mine.is_some() {
+                break;
+            }
+        }
+        let (id, cut, terms) = mine.expect("nobody can be signed");
+        let entries = [
+            Entry {
+                day: 1,
+                club: 1,
+                player: id,
+                kind: Kind::Signed,
+                money: terms.salary,
+                years: 1,
+            },
+            Entry::leaves(1, 1, cut, Kind::Released, terms.dead_money),
+        ];
+        assert_eq!(league.ledger, entries);
+        break_writes(&save, "day_commit");
+        assert!(save.advance_day(&mut league, 4).is_err());
+        assert_eq!(save.ledger(1).unwrap(), entries);
+        mend_writes(&save);
+        let before: Vec<crate::gm::Gm> = league.gms.clone();
+        while league.day <= plan_day {
+            assert!(save.advance_day(&mut league, 4).unwrap());
+        }
+        assert_ne!(league.gms, before, "no club changed its plan");
+        assert!(league.ledger.len() > 2, "no computer club signed a man");
+        assert!(league.ledger[2..].iter().all(|x| x.club != 1));
+        save.close().unwrap();
+
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!(
+            (&l.ledger, &l.gms, l.digest()),
+            (&league.ledger, &league.gms, league.digest())
+        );
+        assert_eq!((&l.books, &l.clubs), (&league.books, &league.clubs));
+        assert_eq!(l.free_agents, league.free_agents);
+        let table = crate::export::csv(&save, &l, 1, crate::export::Table::Transactions).unwrap();
+        let count = |what: &str| table.matches(what).count();
+        let traded: usize = l.trades.iter().map(|t| t.signed.len()).sum();
+        assert_eq!(count(",signed,"), l.ledger.len() / 2 + traded);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let f = faults_after(
+            &save,
+            "UPDATE ledger SET money = money + 10 WHERE ord = 0;",
+            "UPDATE ledger SET money = money - 10 WHERE ord = 0;",
+        );
+        let has = |want: &str| f.iter().any(|x| x.contains(want));
+        assert!(
+            has("season 1 day 1: the results are not the ones the day's digest was made from"),
+            "{f:?}"
+        );
+        assert!(has("the list of signings and releases"), "{f:?}");
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 
@@ -4246,6 +4451,8 @@ mod tests {
             league.books.payroll(0, &league.clubs[0], 1),
             save.state_digest().unwrap(),
         );
+        // (Computer clubs can have released a man already on opening day.)
+        let old_dead = league.books.dead.get(&(0, 1)).copied().unwrap_or(0);
         for (id, cut, why) in [
             (cut, cut, SignError::NotFree),
             (id, league.clubs[1][0], SignError::NotOnClub),
@@ -4273,7 +4480,7 @@ mod tests {
         assert_eq!(league.books.contracts[&id].last(), 1);
         assert_eq!(
             league.books.payroll(0, &league.clubs[0], 1),
-            payroll - owed.salary + league.books.dead[&(0, 1)] + salary
+            payroll - owed.salary + league.books.dead[&(0, 1)] - old_dead + salary
         );
         assert_eq!(
             (&league.lineups[0].order, &league.lineups[0].vs_left),
