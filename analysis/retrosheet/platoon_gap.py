@@ -5,12 +5,16 @@ Usage: python3 -I platoon_gap.py <dir with <year>*.EVA/*.EVN and *.ROS> [more di
 The second form reads the simulator's league (`platoon_gap.rs` in bb_league; level `big` or `farm`).
 Event files: https://www.retrosheet.org/events/<year>eve.zip (regular season).
 
-Hitters who never switch, no pitchers at bat. Rates for the four pairings, then two gaps between
+Hitters who never switch, no pitchers at bat (a two-way player who starts as pitcher and
+designated hitter counts), and no plate appearance that a man took from his unusual side. Rates for the four pairings, then two gaps between
 the other hand and the same hand:
 - raw: every plate appearance counts once;
 - within hitters: each hitter against himself, weighted by n_same * n_other / (n_same + n_other),
-  averaged for left-handed and right-handed hitters, so that who plays against whom drops out.
-The error is one standard error from resampling hitters.
+  averaged for left-handed and right-handed hitters. `n` is what the rate divides by, so a hitter
+  counts for a rate only if he has it against both hands. The last row says how many do.
+The error is one standard error from resampling hitters. It holds the pitchers and the league as they
+are. With more than one league the last rows give each league, and their mean with the error that
+the spread between the leagues gives.
 """
 import collections
 import glob
@@ -64,19 +68,25 @@ def read(folders):
                 if len(p) > 4:
                     bats[p[0]], throws[p[0]] = p[3], p[4]
         for f in glob.glob(os.path.join(folder, "*.EV?")):
-            pitcher, at = {}, {}
+            pitcher, at, side = {}, {}, {}
             for row in open(f, encoding="latin-1"):
                 p = row.rstrip("\r\n").split(",")
                 if p[0] == "id":
-                    pitcher, at = {}, {}
+                    pitcher, at, side = {}, {}, {}
+                elif p[0] == "badj":
+                    side[p[1]] = p[2]
                 elif p[0] in ("start", "sub"):
-                    at[p[1]] = p[5]
+                    # A starting pitcher who also bats is listed twice: as pitcher and as DH.
+                    at[p[1]] = at.get(p[1], set()) | {p[5]} if p[0] == "start" else {p[5]}
                     if p[5] == "1":
                         pitcher[p[3]] = p[1]
                 elif p[0] == "play":
                     r = line(p[6])
                     man = p[3]
-                    if r is None or at.get(man) == "1" or bats.get(man) not in ("L", "R"):
+                    if r is None:
+                        continue
+                    odd = side.pop(man, bats.get(man)) != bats.get(man)
+                    if odd or at.get(man) == {"1"} or bats.get(man) not in ("L", "R"):
                         continue
                     hand = throws.get(pitcher["1" if p[2] == "0" else "0"])
                     if hand not in ("L", "R"):
@@ -95,6 +105,12 @@ def read_league(level, files):
             if p[0] == level:
                 out[p[1], p[2], p[3]] = [int(x) for x in p[4:]]
     return out
+
+
+def bases(c):
+    """What each rate divides by."""
+    k, bb, hbp, h1, h2, h3, hr, ab, sf, ibb, pa = c
+    return dict(K=pa, BB=pa, HR=pa, AVG=ab, BABIP=ab - k - hr + sf, OPS=ab, wOBA=ab + bb - ibb + sf + hbp)
 
 
 def rates(c):
@@ -121,15 +137,22 @@ def gaps(men):
     both = [m for m in men if m[1][-1] and m[2][-1]]
     side = {}
     for hand in "LR":
-        total, weight = collections.Counter(), 0
+        total, weight = collections.Counter(), collections.Counter()
         for _, s, o in (m for m in both if m[0] == hand):
-            w = s[-1] * o[-1] / (s[-1] + o[-1])
-            a, b = rates(s), rates(o)
+            a, b, n, m = rates(s), rates(o), bases(s), bases(o)
             for k in a:
-                total[k] += w * (b[k] - a[k])
-            weight += w
-        side[hand] = {k: total[k] / weight for k in raw} if weight else {k: float("nan") for k in raw}
+                if n[k] > 0 and m[k] > 0:
+                    w = n[k] * m[k] / (n[k] + m[k])
+                    total[k] += w * (b[k] - a[k])
+                    weight[k] += w
+        side[hand] = {k: total[k] / weight[k] if weight[k] else float("nan") for k in raw}
     return raw, side["L"], side["R"], {k: (side["L"][k] + side["R"][k]) / 2 for k in raw}
+
+
+def by_hitter(cells):
+    who = {(m, b) for m, b, _ in cells}
+    none = [0] * STATS
+    return [(b, cells.get((m, b, b), none), cells.get((m, b, "R" if b == "L" else "L"), none)) for m, b in sorted(who)]
 
 
 def main():
@@ -140,9 +163,7 @@ def main():
         c = add([v for (_, b, t), v in cells.items() if (b, t) == (bats, throws)])
         r = rates(c)
         print(f"{throws + '/' + bats:<16}{c[-1]:>8}" + "".join(f"{r[k]:>8.1f}" if k in ("K", "BB", "HR") else f"{r[k]:>8.3f}" for k in r))
-    who = {(m, b) for m, b, _ in cells}
-    none = [0] * STATS
-    men = [(b, cells.get((m, b, b), none), cells.get((m, b, "R" if b == "L" else "L"), none)) for m, b in sorted(who)]
+    men = by_hitter(cells)
     rng = random.Random(1)
     real = gaps(men)
     draws = [gaps(rng.choices(men, k=len(men))) for _ in range(200)]
@@ -154,6 +175,20 @@ def main():
             se = (sum((x - mean) ** 2 for x in xs) / (len(xs) - 1)) ** 0.5
             text += f"  {k} {real[i][k]:+.2f}±{se:.2f}" if k in ("K", "BB", "HR") else f"  {k} {real[i][k]:+.3f}±{se:.3f}"
         print(f"{name:<18}{text}")
+    count = {k: sum(bases(s)[k] > 0 and bases(o)[k] > 0 for _, s, o in men) for k in real[0]}
+    print(f"{'hitters with both':<18}" + "".join(f"  {k} {n}" for k, n in count.items()))
+    if first in ("big", "farm") and len(files) > 1:
+        each = [gaps(by_hitter(read_league(first, [f])))[3] for f in files]
+        shape = lambda k, x: f"{x:+.2f}" if k in ("K", "BB", "HR") else f"{x:+.3f}"
+        for f, g in zip(files, each):
+            print(f"{os.path.basename(f):<18}" + "".join(f"  {k} {shape(k, x)}" for k, x in g.items()))
+        text = ""
+        for k in each[0]:
+            xs = [g[k] for g in each]
+            mean = sum(xs) / len(xs)
+            se = (sum((x - mean) ** 2 for x in xs) / (len(xs) - 1) / len(xs)) ** 0.5
+            text += f"  {k} {shape(k, mean)}±{shape(k, se)[1:]}"
+        print(f"{'mean of leagues':<18}{text}")
 
 
 if __name__ == "__main__":

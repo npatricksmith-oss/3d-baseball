@@ -5,9 +5,10 @@
 //! groups is a platoon split that comes out of the geometry, not a setting.
 //!
 //! `cargo run --release -p bb_game --example platoon -- [n_pa] [seed] [change]`
-//! A change takes one cause away: `pursuit` (the batter's eyes never fall behind the ball),
-//! `break` (no pitch moves sideways), `release` (released over the middle of the rubber) or
-//! `both` (`break` and `release`).
+//! A change takes one cause away, with side effects: `pursuit` (the batter's eyes never fall behind
+//! the ball), `break` (no pitch moves sideways: it is turned to straight up or straight down, so a
+//! changeup also moves more up and down), `release` (over the middle of the rubber, which is also
+//! about 20 cm higher) or `both` (`break` and `release`).
 
 use bb_game::pa::{Knobs, Matchup, PaResult, simulate_pa};
 use bb_observe::Hand;
