@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.69 → 3.72 [3.69 → 3.75], K 19.8% [19.4%], BB 11.6% [12.0%], HR/PA 2.29% [2.45%], reached on BIP 27.5% [27.1%], GB hit .246 → .244 [.239 → .238] (MLB .242). Pitchers a team-game 4.59 → 4.64 [4.58 → 4.51], starter's pitches 85.7 → 86.7 [85.3 → 86.0]. No rules warnings. See §3.
 
+**2026-12-25, [outfielders plan for the base they will throw to](calibration/2026-12-25-outfielders-planned-base.md) (#140, #156, PR #815).** Runs per team-game 3.69 → 3.70 [3.69 → 3.68], K 19.6% [19.6%], BB 11.7% [11.9%], HR/PA 2.28% [2.30%], reached on BIP 27.8% [27.1%], GB hit .245 [.240] (MLB .242). No rules warnings. See §3.
+
 **2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.83 → 3.69 [3.86 → 3.69], K 19.6% [19.5%], BB 11.6% [11.9%], HR/PA 2.28% [2.32%], reached on BIP 27.9% [27.0%], GB hit .264 → .246 [.250 → .239] (MLB .242). Both versions have PR #804. First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6), all measured before PR #804. No rules warnings. See §3.
 
 **2026-12-25, [players keep the spin of a pop-up as it left the bat](calibration/2026-12-25-pop-up-spin.md) (#137, PR #804).** Runs per team-game 3.86 → 3.83 [3.90 → 3.86], K 19.8% [19.3%], BB 11.9% [11.8%], HR/PA 2.28% [2.33%], reached on BIP 28.7% [27.9%], GB hit .264 [.250] (MLB .242). Fielders' reads of pop-ups of 75° and up, 3 s before they land: 1.19 → 0.38 m off. No rules warnings. See §3.
@@ -379,6 +381,27 @@ The computer's relievers no longer enter ready: he must get them throwing in tim
 | Pitches/game | 281 → 281 | 280 → 278 |
 
 Cause: a starter stays about a pitch longer, until a man is loose. The other shifts are no larger than the difference between the sets.
+
+### 2026-12-25 (outfielders plan for the base they will throw to, #140, #156, PR #815)
+
+As he comes to a ball on the ground, an outfielder counts the tag, leaves out a runner going back, counts on the relay for a base too far for one throw, and with no play plans for the cutoff man's base ([note](calibration/2026-12-25-outfielders-planned-base.md)). The planned base is the base of his throw on 75% of balls (55% before). Before is the row of PR #803; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.69 → 3.70 | 3.69 → 3.68 |
+| K% | 19.6 → 19.6 | 19.5 → 19.6 |
+| BB% | 11.6 → 11.7 | 11.9 → 11.9 |
+| HR/PA | 2.28 → 2.28 | 2.32 → 2.30 |
+| Reached on BIP | 27.9 → 27.8 | 27.0 → 27.1 |
+| GB hit | .246 → .245 | .239 → .240 |
+| LD hit | .631 → .632 | .611 → .612 |
+| FB hit | .073 → .073 | .072 → .072 |
+| PU hit | .002 → .002 | .000 → .000 |
+| GB fielder's choice | .031 → .030 | .033 → .033 |
+| PA/team-game | 38.1 → 38.2 | 38.0 → 38.0 |
+| Pitches/game | 281 → 282 | 280 → 280 |
+
+Cause: none to find. An outfielder seldom has time in hand to change his run to the ball.
 
 ### 2026-12-25 (the ball on the ground slows down as on a major-league field, #136, PR #803)
 

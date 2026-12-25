@@ -1301,10 +1301,13 @@ A new `*.test.js` file is included without a change to the workflow.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
-  four. After the bat stops his hips may not open further, his back foot
-  stays down, his front foot only steps back, both hands stay on the bat,
-  and he is back in his stance 0.6 s later. Given first base, he lets go
-  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  four. His hips and shoulders may not stop dead. After the bat stops his
+  hips may not open further, both feet stay down where they are, both hands
+  stay on the bat and he looks into the mitt. The bat is back at his shoulder
+  after 0.55 s, and after 1.4 s he is in his stance again. Given first base
+  before that, he lets go of the bat as he goes and jogs upright.
+  `batting-form.test.js` checks that a hitter who missed finishes with both
+  feet down. `runner-clearance.test.js` runs
   its shoe check on the same four walks. The game produces a held-up
   swing about once every other game, and a walk on one about once in nine,
   so the plays are kept. To reproduce the fixture, export whole games 8,

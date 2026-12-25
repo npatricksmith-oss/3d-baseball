@@ -420,13 +420,16 @@ pub struct EvidenceConfig {
     pub full_outs: f64,
     /// The league's own measure of how many runs a Value run is worth on the field is used
     /// only between these shares of the expected one [E]: with few games it is noise.
-    /// A full season measured 2.5 for hitters and 3.7 for relievers (2026-12-24).
+    /// A full season measured 3.0 for hitters (2026-12-25; [`ValueModel::hitter_scale`])
+    /// and 3.7 for relievers (2026-12-24).
     pub slope_bounds: (f64, f64),
     /// How far a player's results can truly differ from what his grades promise even when
     /// the grades are known exactly, in Value runs a season (a standard deviation) [E]. 0:
     /// the Value formula is taken as right, results only help to see through the fog, and
     /// with the fog off they add nothing. For hitters, starters and relievers, measured from
-    /// two seasons' games and rounded down to a half (docs/calibration/2026-12-24-results-and-pay.md).
+    /// seasons' games played again with other luck and rounded down to a half
+    /// (docs/calibration/2026-12-24-results-and-pay.md; hitters again with the measured Value
+    /// weights, 2026-12-25-value-weights.md).
     pub model_sd: [f64; 3],
     /// At most this much is added to or taken from one player's Value [E].
     pub cap: f64,
@@ -440,7 +443,7 @@ impl Default for EvidenceConfig {
             full_pa: 650.0,
             full_outs: 600.0,
             slope_bounds: (0.5, 4.0),
-            model_sd: [8.5, 6.5, 2.5],
+            model_sd: [4.5, 6.5, 2.5],
             cap: 6.0,
         }
     }
@@ -488,9 +491,11 @@ impl EvidenceRow {
     }
 }
 
-/// A player's fielding lines and what each is worth, for the tables.
-fn range_total(fld: &[(u8, FldLine)], c: &Constants) -> f64 {
-    fld.iter().map(|(p, f)| rates::range_runs(f, *p, c)).sum()
+/// What a player's fielding lines are worth: his range runs at each position and, for a
+/// catcher, the steals against him.
+fn field_total(fld: &[(u8, FldLine)], c: &Constants) -> f64 {
+    let runs = |f, p| rates::range_runs(f, p, c) + rates::steals_against_runs(f, c);
+    fld.iter().map(|(p, f)| runs(f, *p)).sum()
 }
 
 /// The variance of the run value of one plate appearance in this league: how much one trip
@@ -572,7 +577,7 @@ impl League {
                     (
                         cfg.hitter_weights[k] / cfg.hitter_weights[0],
                         l.pa as f64,
-                        rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&fld, c),
+                        rates::wraa(&l, c) + rates::sb_runs(&l, c) + field_total(&fld, c),
                         pa_variance(c) * l.pa as f64 + luck_in_field,
                     )
                 };
@@ -1261,9 +1266,21 @@ mod tests {
         let order = &control.lineups[0];
         let id = order.vs_left[8];
         let book = &mut league.book.now[Level::Big as usize];
-        let sample = PLATOON_REGRESS_PA as u32;
-        book.bat_split.insert((id, 0, SPLIT_PA + PaSplit::VsLeft as u8),
-            BatLine { pa: sample, ab: sample, h: sample, hr: sample, ..Default::default() });
+        // Against left-handers the last man hit only homers and the others made only outs, so
+        // often that the results outweigh any grades.
+        let sample = 50 * PLATOON_REGRESS_PA as u32;
+        for man in order.vs_left {
+            let hits = if man == id { sample } else { 0 };
+            let line = BatLine {
+                pa: sample,
+                ab: sample,
+                h: hits,
+                hr: hits,
+                ..Default::default()
+            };
+            let split = SPLIT_PA + PaSplit::VsLeft as u8;
+            book.bat_split.insert((man, 0, split), line);
+        }
 
         league.offseason(&cfg).unwrap();
         assert_eq!(league.lineups[0].vs_left[0], id);

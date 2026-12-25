@@ -85,5 +85,5 @@ Author thread, 2026-12-01. Fixed on `claude/project-thread-i58wct` before the me
 - **P3-2:** fixed: `quickest_home_with_tag` adds `HOME_TAG_EXTRA_S`, and the relay test that subtracts the tag subtracts it too. The three tests that use it pass.
 - **P3-3:** fixed: agent-models §6.4 and the note §2 say the change goes against the one quote (0.25 s for a catcher at home).
 - **P3-4:** fixed: `zz_doubles.rs` removed; the `tag_at_home` comment says the −0.30 s is only for that fixture.
-- **P3-5:** deferred (no change made it worse; noted in TASKS with the outfield-throw items).
+- **P3-5:** deferred (no change made it worse; noted in TASKS with the outfield-throw items). Done 2026-12-25 (#156, PR #815).
 - No re-review: the fixes are tests, comments and docs, all covered by tests.

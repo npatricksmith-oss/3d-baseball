@@ -1,3 +1,4 @@
+import { leaves } from './bat-drop.js'
 import { chaseAt } from './camera.js'
 import { fieldingEvents } from './events.js'
 import { playStart, swingTiming } from './swing.js'
@@ -75,5 +76,6 @@ function pitchTiming(play) {
   // started at and held up on: the game stops his bat before the moment
   // the swing was timed to meet the ball, and its track ends there.
   const take = !play.pitch.swing
-  return { launch, contact, finish, take, checked: !take && finish < contact }
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  return { launch, contact, finish, take, checked: !take && finish < contact, goes: leaves(hitter?.track) }
 }

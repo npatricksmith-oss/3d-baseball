@@ -2,7 +2,7 @@ import { loadStride, phaseLag, spring } from './kinetics.js'
 import { BOTTOM_GRIP, carryArm } from './bat-carry.js'
 import { battingArms } from './bat-arm.js'
 import { loading, strideClock, trunkTurn } from './batting-form.js'
-import { batReleaseTime, leaves, swingClock } from './bat-drop.js'
+import { batReleaseTime, bodyClock, broughtBack, CHECK, CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
@@ -311,14 +311,20 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   // (ball four, hit by the pitch), he stands as the take left him until
   // the recording sends him, then turns and jogs down the line upright.
   // One who held up his swing is back in his stance by then.
-  // The swing's own clock stops with his bat; `now` is still the play's.
-  const went = kept ? leaves(actor.track) : null
+  // The swing's own clock stops with his bat (`held`), and his body a little
+  // later (`t`); `now` is still the play's.
+  const leavesAt = leaves(actor.track)
+  const went = kept ? leavesAt : null
+  // After a miss or a foul he stays too. He finishes his swing over both feet
+  // and does not start for first.
+  const stays = leavesAt == null
   const dropAt = kept && went != null ? Math.max(finish, went) : finish
   const now = t
-  t = swingClock(timing, t)
+  const held = swingClock(timing, t)
   // Every hitter loads and strides as the pitch comes, the same way whether
   // he will swing or not (batting-form.js). Held up or missed, he steps back.
   back ||= checked && now > finish
+  t = bodyClock(timing, held, now, back)
   const clock = strideClock(play, timing, style.stance)
   const { load, stride, lift, step: stepsBack } = loading(clock, t, back)
   // Where his front foot stands, from his spot in the box: in his stance,
@@ -335,7 +341,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const plant = start.clone().add(leadSpot(strode))
   // A hitter who stays in the box has no running step to take. His feet
   // stay with his swing, however long the play runs on.
-  const afoot = kept && went == null ? Math.min(now, finish) : now
+  const afoot = stays ? Math.min(now, finish) : now
   const run = gait(actor, afoot, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
     mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant,
   })
@@ -345,18 +351,20 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const settle = Math.sin(stance.rate * 0.5 * t) * setup * WAGGLE
   const tap = stance.tap * (0.5 * setup + 0.5 * settle)
   const checkPlate = (1 - ease(t, -2.32, -1.68)) * (0.48 - stance.tap)
-  const trunk = trunkTurn(clock, timing, t, stance, { load, stride }, back)
+  const brought = back ? broughtBack(timing, held) : 0
+  const trunk = trunkTurn(clock, timing, t, stance, { load, stride }, back, brought)
   const turn = trunk.pivot
   // A checked swing never gets as far as the finish.
   const rise = checked ? 0 : ease(t, contact, finish)
-  const exit = !kept
-    ? ease(t, finish - 0.06, finish + 0.28)
-    : went == null
-      ? 0
+  const exit = stays
+    ? 0
+    : !kept
+      ? ease(t, finish - 0.06, finish + 0.28)
       : ease(now, went - 0.1, went + 0.5)
   // A swing takes him up out of his stance. On a take he stands up out
   // of it himself once the pitch is by and his hands come down.
-  const crouch = went == null ? 1 : 1 - Math.max(exit, ease(now, finish + 0.08, finish + 0.5))
+  // One who held up his swing stands up as he brings the bat back.
+  const crouch = went == null ? 1 : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : brought)
   const hipTurn = angleMix(
     trunk.hips,
     heading + (0.14 + 0.04 * run.sprint) * run.hipBeat * pace,
@@ -379,7 +387,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const chest = angleMix(
     trunk.chest + (0.105 * high - 0.255 * low) * stepIn,
     heading + (-(0.2 + 0.09 * run.sprint) * run.chestBeat * pace + bank * 0.48),
-    kept ? exit : ease(t, finish - 0.04, finish + 0.38),
+    kept || stays ? exit : ease(t, finish - 0.04, finish + 0.38),
   )
   const coil = angleMix(chest, hipTurn, 1) - chest
   const hbp = hbpMotion(hbpInfo(play, actor, timing), now)
@@ -398,7 +406,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   // forward acceleration lean alongside the pitched pelvis.
   // He comes back past the box when he scores: only the start counts.
   const gone = root.clone().sub(start).setZ(0).length()
-  const drive = kept
+  const drive = kept || stays
     ? 0
     : run.box
       ? ease(gone, 0.05, BEND_OVER) *
@@ -456,11 +464,11 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   // The box already has a drive lean. Blend the extra anticipation
   // back in fully once the crossover has cleared the front shoe.
-  const pushOff = kept ? exit : ease(now, contact, finish) * (0.32 + 0.68 * ease(gone, 0.5, 1.2))
+  const pushOff = kept || stays ? exit : ease(now, contact, finish) * (0.32 + 0.68 * ease(gone, 0.5, 1.2))
   loadStride(run, pelvis, neck, heading, pushOff)
   const bat = applyHbpBat(
     // He holds his bat until he lets it go on his way to first.
-    swingBat(play, actor, kept && (went == null || now <= dropAt) ? t : now),
+    swingBat(play, actor, kept && (went == null || now <= dropAt) ? held : now),
     hbp,
     actor,
     mirror,
@@ -621,9 +629,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       ankle.z = soleHeight(heel)
     }
     if (step.initial) {
-      // A hitter who takes the pitch and stays in the box has no first
-      // step to start: his feet stay where his stance put them.
-      const travel = kept && went == null ? 0 : step.travel
+      // A hitter who stays in the box has no first step to start: his feet
+      // stay where his stance or his swing put them.
+      const travel = stays ? 0 : step.travel
       const lift = Math.sin(Math.PI * travel)
       const from = ankle.clone()
       ankle.lerp(step.ankle, travel)
@@ -739,7 +747,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   if (bat && !planning)
     // Until he goes to first a hitter who took the pitch still has his bat.
-    battingArms(play.bat, mirror, timing, take ? Math.min(now, dropAt) : t, arms, stature, (at, returning) =>
+    battingArms(play.bat, mirror, timing, take ? Math.min(now, dropAt) : held, arms, stature, (at, returning) =>
       pose(play, actor, at, timing, base, null, null, null, true, returning), hbp?.batYaw, back, take ? dropAt : finish)
   // Some let go with the top hand once the bat is round. It relaxes in front of
   // him while the bottom hand takes the bat to the end of the swing.
@@ -747,8 +755,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   partKnees(...legs)
   // He watches the ball down to the bat, keeps his eyes there a moment after it
   // has gone, and looks up. A pitch he leaves alone he follows into the mitt.
-  const gaze = take
-    ? { yaw: 1.05 * ease(t, clock.plate - 0.2, clock.plate + 0.03), down: 0.5 * ease(t, clock.plate - 0.22, clock.plate) }
+  // So does one who holds up, until he steps back into his stance.
+  const steps = finish + CHECK_S - CHECK.step
+  const until = checked ? 1 - ease(now, steps, finish + CHECK_S) : 1
+  const eye = checked ? now : t
+  const gaze = kept
+    ? { yaw: 1.05 * until * ease(eye, clock.plate - 0.2, clock.plate + 0.03), down: 0.5 * until * ease(eye, clock.plate - 0.22, clock.plate) }
     : {
         yaw: 0.5 * ease(t, launch - 0.03, contact) - 0.88 * ease(t, contact + EYES_DOWN, finish),
         down: 0.52 * ease(t, launch - 0.03, contact) - 0.6 * ease(t, contact + EYES_DOWN, finish),
@@ -780,10 +792,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         // His shoulders swing against his hips as he runs. His neck reaches
         // no farther for it.
         eyes ? torsoTurn + MathUtils.clamp(angleTo(torsoTurn, look), -NECK, NECK) : look,
-        !kept
-          ? ease(t, finish + 0.04, finish + 0.38)
-          : went == null
-            ? 0
+        stays
+          ? 0
+          : !kept
+            ? ease(t, finish + 0.04, finish + 0.38)
             : ease(now, went - 0.3, went + 0.15),
       ) + (hbp?.headYaw ?? 0),
     look:
