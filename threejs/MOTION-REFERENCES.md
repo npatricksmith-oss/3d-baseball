@@ -822,3 +822,16 @@ the pitcher commits to the plate), and his fielding spot.
 Sources do not all agree: one page puts the left foot on the bag. These are estimates by
 eye, with no source: how far apart his feet are, how low he sits, how far out the mitt is,
 the two hops and their times, and how much room he leaves the runner before the lead.
+
+## Tags between the bases and rundowns (#244)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Inside Pitch, ABCA, March/April 2022](https://abca.org/magazine/2022-2-March_April/The_Hot_Corner_Rundown_Execution.aspx) | The man with the ball attacks "at full speed" and gets "the ball up in a throwing position". After the throw he must "get out of the way" of the runner. | A fielder who chases a runner holds the ball up in his bare hand until he throws. |
+| [Larry Mason, Rundowns](https://mason.web.unc.edu/2018/10/rundowns/) | Hold the ball in the throwing hand "above their shoulder ready to throw as they run". The fielders stay on one side of the baseline. | The hand is above the shoulder. The man who makes the tag steps to one side of the runner's lane. |
+| [Baseball Tips, Rundowns](https://baseballtips.com/?p=221035) | He holds the ball "steady beside his ear". No pump fakes. | Beside the ear, with no fake. |
+
+The simulation gives the routes, the catches, the throws and the time of the tag. Not
+from a source: how far the fielder steps aside (as little as keeps the two bodies apart,
+at most 1 m), how fast he does it (3.6 m/s at most), the 0.2 m between the two when they
+stand still afterwards, and how long the hand takes to go up (0.28 s).

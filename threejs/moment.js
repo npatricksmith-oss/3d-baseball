@@ -12,7 +12,9 @@ import { finishScorers } from './scorer-finish.js'
 import { finishSteals, tossAt } from './steal-finish.js'
 import { stopOnBases } from './base-stop.js'
 import { chooseSlides } from './slide-choice.js'
+import { review } from './review.js'
 import { swingPose } from './swing.js'
+import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
 import { offTheWall } from './wall-room.js'
@@ -27,7 +29,11 @@ import { offTheWall } from './wall-room.js'
 export function stagedPlay(recorded, park, next = null) {
   const finished = finishRunners(stopOnBases(chooseSlides(recorded), park.base), park.base)
   const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
-  const staged = returnThrow(finishSteals(roomy, park, next), next)
+  const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
+    const info = review(play)
+    return (t) => momentAt(play, t, info, park).poseOf
+  })
+  const staged = returnThrow(clear, next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
 }

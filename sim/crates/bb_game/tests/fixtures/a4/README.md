@@ -94,7 +94,8 @@ diagnostic trace is never part of a fielder's inputs.
   - `106-191` and `290-242` (frozen 2026-11-24 from `0da2212`, `work/of-ground-dive`; second
     ground-dive review P2-1, P2-2): a foul pop-up the third baseman must lay out for while it is
     in the air, and a chopper up the middle the pitcher must lay out at. The replay matches the
-    game's play. Only the dive is asserted.
+    game's play. Since 2026-12-25 the tests use only the situation and the spin: they turn balls
+    of several heights and speeds to the edge of his reach, and check the dive there.
   - `17-103` (frozen the same way after the double-cut reviews, P2-1; fails without that fix,
     and on `ba40063` at its premise, there being no double cut): a runner on first, none out, a ball past the
     centre fielder; he throws to second, past the first baseman out on the double cut, who goes

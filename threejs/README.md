@@ -604,8 +604,18 @@ show the umpire the ball. With a throw still to make he takes it straight off.
 He and the runner keep moving for this after a short recording ends, except
 at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
-tag. The game lets the two men run through each other, so for about a tenth of
-a second after a head-on tag the glove can still be squeezed between them.
+tag.
+
+The game lets the two men run through each other, because it only knows how near
+they are. In the viewer's copy the fielder steps out of the runner's lane as he
+reaches for him, by up to a metre, so that their bodies pass side by side and do
+not end inside each other (`tag-room.js`, #244). He is on his recorded spot when he
+takes the ball, throws it or touches a base. With less than about 0.4 s between the
+catch and the tag there is no time for all of the step, and they can still brush.
+Steals keep the straddle of the bag, and dives back their own step (`bag-room.js`).
+
+A fielder who runs after a runner caught between two bases, and then throws, holds
+the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when

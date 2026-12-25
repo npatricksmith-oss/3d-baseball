@@ -7,20 +7,23 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
-import { TAG_REACH_M, taggedLast, tagsShown } from './body-tag.js'
+import { segmentDistance } from './arms.js'
+import { TAG_REACH_M, bodyCapsules, taggedLast, tagsShown } from './body-tag.js'
 import { divesBack, stealSlide } from './field-slide.js'
-import { finishRunners } from './runner-finish.js'
+import { momentAt, stagedPlay } from './moment.js'
 import { playerRig } from './rig.js'
 import { poseAt } from './tracks.js'
 
 // Every tag in these games on a runner who is up, or who slides on a ball in
 // play (#663). Steals and dives back to a base have their own tags and tests.
 const tags = []
-for (const { plays, park: { base } } of await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1)))
-  for (const recorded of plays) {
+for (const { plays, park } of await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1)))
+  for (const [n, recorded] of plays.entries()) {
+    const { base } = park
     if (!recorded.catches?.some((c) => c.tags?.length)) continue
-    const play = finishRunners(recorded, base)
-    const { events } = review(play)
+    const play = stagedPlay(recorded, park, plays[n + 1])
+    const info = review(play)
+    const { events } = info
     const contact = events[0]?.at
     for (const event of events) for (const [i, tag] of event.tags.entries()) {
       const runner = play.actors.find((a) => a.id === tag.runner)
@@ -34,7 +37,13 @@ for (const { plays, park: { base } } of await wholeGames(Array.from({ length: 24
       }
       const body = (t) => playerPose(play, runner, t, contact, events, base)
       const last = event.throwAt == null && i === event.tags.length - 1
-      tags.push({ play, events, event, tag, runner, field, body, last })
+      // Between the bodies and legs of the two as the viewer draws them. Arms may touch.
+      const apart = (t) => {
+        const { poseOf } = momentAt(play, t, info, park)
+        const [a, b] = [event.actor, runner].map((man) => bodyCapsules(poseOf(man)).filter((_, j) => j < 2 || j > 5))
+        return Math.min(...a.flatMap(([p, q, r]) => b.map(([s, u, v]) => segmentDistance(p, q, s, u) - r - v)))
+      }
+      tags.push({ play, recorded, events, event, tag, runner, field, body, last, apart })
     }
   }
 const some = (list) => (assert.ok(list.length, 'no examples'), list)
@@ -139,4 +148,29 @@ test('the glove moves without jumps through the tag', () => {
       before = now
     }
   }
+})
+
+test('the two men do not go through each other at a tag (#244)', () => {
+  // With less time than this from the catch to the tag he cannot step aside first.
+  for (const { play, event, tag, apart } of some(tags.filter(({ event, tag }) => tag.at - event.at > 0.4))) {
+    const end = Math.min(event.throwAt ?? Infinity, play.duration, tag.at + 2)
+    for (let t = tag.at - 0.3; t < end; t += 0.04) {
+      const gap = apart(t)
+      assert.ok(gap > -0.05, `${play.pitch.batter}: ${-gap} m inside him ${t - tag.at} s after the tag`)
+    }
+  }
+})
+
+test('he steps aside for a tag only between the ball and his next throw (#244)', () => {
+  let aside = 0
+  const spot = (track, t) => poseAt(track, t).position.setZ(0)
+  for (const { recorded, event, tag } of some(tags)) {
+    const track = recorded.actors.find((a) => a.id === event.actor.id).track
+    const off = (t) => spot(event.actor.track, t).distanceTo(spot(track, t))
+    for (const t of [event.at, event.throwAt, ...event.touches.map((e) => e.at)])
+      if (t != null) assert.ok(off(t) < 0.01, `${off(t)} m from his place at ${t}`)
+    if (tag.at < track.at(-1)[0] && off(tag.at) > 0.1) aside++
+    assert.ok(off(tag.at) < 1.1, `${off(tag.at)} m aside`)
+  }
+  assert.ok(aside, 'nobody stepped aside')
 })

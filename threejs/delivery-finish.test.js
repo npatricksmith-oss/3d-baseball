@@ -17,7 +17,7 @@ import { sideChangePlan, sideChangePose } from './side-change.js'
 const games = await wholeGames([1, 2, 3])
 const degrees = 180 / Math.PI
 const HEIGHT_M = 1.81
-const pitches = games.flatMap(({ plays, park }) =>
+const pitchesOf = (games) => games.flatMap(({ plays, park }) =>
   plays.filter((p) => p.pitch.call !== 'Pickoff').map((play) => {
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
@@ -34,6 +34,7 @@ const pitches = games.flatMap(({ plays, park }) =>
     }
   }),
 )
+const pitches = pitchesOf(games)
 const hands = [-1, 1].map((hand) => pitches.filter((p) => p.hand === hand))
 const where = ({ play }, t) => ` at ${t.toFixed(2)} s, pitch ${play.index} (${play.summary})`
 const mean = (rows) => rows.reduce((sum, v) => sum + v, 0) / rows.length
@@ -132,12 +133,14 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   }
 })
 
-test('a pitcher with a higher arm leans his trunk farther to his glove side', () => {
+test('a pitcher with a higher arm leans his trunk farther to his glove side', async () => {
   // Trunk lean for low, middle and high arms, 288 professionals: "A motion of
   // his own" in MOTION-REFERENCES.md. Each man also lets the ball go lower and
   // higher here, because a few games do not hold every arm slot.
   const bands = [[10, 20, 24, 11], [27, 37, 30, 9], [41, 51, 34, 8]].map(([from, to, usual, spread]) => ({ from, to, usual, spread, leans: [] }))
-  const men = pitches.filter((p, i) => pitches.findIndex((q) => q.pitcher.playerId === p.pitcher.playerId) === i)
+  // Men differ much more than the bands do, so this one reads more games.
+  const all = [...pitches, ...pitchesOf(await wholeGames([4, 5, 6, 7, 8, 9]))]
+  const men = all.filter((p, i) => all.findIndex((q) => q.pitcher.playerId === p.pitcher.playerId) === i)
   for (const p of men) {
     const [[t0, [x, y, z], ...rest], ...flight] = p.play.ball
     for (let up = -0.4; up <= 0.2; up += 0.05) {

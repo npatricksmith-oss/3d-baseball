@@ -45,14 +45,19 @@ test('he goes through the plate, slows to a walk and heads for his own dugout', 
     const { track, recorded, scoredAt } = actor
     const end = track.at(-1)[0]
     for (const k of recorded.filter(([t]) => t <= scoredAt)) assert.deepEqual(at(track, k[0]), new V(...k[1]), label)
-    const plate = Math.min(...track.filter(([t]) => t >= scoredAt - 0.01).flatMap(([t]) =>
+    // One who slides across the plate has crossed it before he is up again.
+    const slide = raw.slides?.find((s) => s.runner === actor.id && s.base === 4)
+    const crossing = slide?.start ?? scoredAt - 0.01
+    const plate = Math.min(...track.filter(([t]) => t >= crossing).flatMap(([t]) =>
       [0, 0.01, 0.02, 0.03, 0.04].map((dt) => at(track, t + dt).length())))
     assert.ok(plate < 0.1, `${label} misses the plate by ${plate}`)
     // He never stops short, speeds up or jumps.
     let fastest = Infinity
     const speed = (t) => (groundDistance(track, t + 0.1) - groundDistance(track, t)) / 0.1
     const dugout = dugoutSpecs(park)[(actor.id >> 8) & 1]
-    for (let t = scoredAt + 0.1; t < end - 0.1; t += 0.1) {
+    // One who slid gets up first, and needs a second to reach a walk.
+    const walking = scoredAt + (slide ? 1.1 : 0.1)
+    for (let t = walking; t < end - 0.1; t += 0.1) {
       const v = speed(t)
       const left = at(track, t).distanceTo(dugout.threshold)
       assert.ok(v < fastest + 0.1, `${label} speeds up to ${v}`)
