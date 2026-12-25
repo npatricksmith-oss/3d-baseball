@@ -139,7 +139,7 @@ export function consequences({ cut, signed, payroll }, cap, mine) {
 
 // ---- The off-season ----
 
-export const STEPS = ['Contracts that ended', ...[1, 2, 3, 4, 5].map((n) => 'Free agents, round ' + n), 'Your club for next season']
+export const STEPS = ['Contracts that ended', ...[1, 2, 3, 4, 5].map((n) => 'Free agents, round ' + n), 'Last cuts', 'Your club for next season']
 
 // Money left for each of the next seasons after these contracts, above the least salary that
 // every open place keeps. `picks`: { salary, years }.
@@ -162,6 +162,18 @@ export function pickProblem(winter, picks) {
     if (count > winter.maxKind && picks.some((p) => p.pitcher === pitcher)) return 'You can hold at most ' + winter.maxKind + ' ' + kind + '.'
   }
   return ''
+}
+
+// The last cuts: how many players must still go, and why the league would refuse these cuts, or
+// nothing. The simulator checks them again.
+export function cutProblem({ roster, places, maxKind, minKind }, cuts) {
+  const stay = roster.filter((p) => !cuts.has(p.id))
+  for (const [pitcher, kind] of [[true, 'pitchers'], [false, 'hitters']]) {
+    const count = stay.filter((p) => p.pitcher === pitcher).length
+    if (count > maxKind) return 'You can hold at most ' + maxKind + ' ' + kind + '. Release ' + (count - maxKind) + ' more.'
+    if (count < minKind && roster.some((p) => p.pitcher === pitcher && cuts.has(p.id))) return 'You must keep at least ' + minKind + ' ' + kind + '.'
+  }
+  return stay.length > places ? 'You can hold at most ' + places + ' contracts. Release ' + (stay.length - places) + ' more.' : ''
 }
 
 // How the offers of the rounds so far ended, the last round first.
@@ -512,6 +524,7 @@ export function frontOffice(hub) {
 
   // The contracts picked on this step, as the rules look at them.
   function picked() {
+    if (winter.step > winter.rounds) return winter.roster.filter((p) => picks.has(p.id)).map((p) => ({ ...p, salary: 0, years: 1 }))
     return winter.asks.filter((p) => picks.has(p.id)).map((p) => ({ ...p, ...picks.get(p.id) }))
   }
 
@@ -522,14 +535,16 @@ export function frontOffice(hub) {
     if (!answer) return
     if (answer.refused.length) return hub.say('The rules do not allow this: ' + answer.refused.map((p) => p.name).join(', ') + '.')
     const names = chosen.map((p) => p.name).join(', ')
-    const question = winter.step ? (names ? 'Send your offers to ' + names + '?' : 'Make no offer in this round?') + (last ? ' You make no offers in the rounds after it.' : '')
+    const cuts = winter.step > winter.rounds
+    const question = cuts ? (names ? 'Release ' + names + '?' : 'Release nobody?') : winter.step ? (names ? 'Send your offers to ' + names + '?' : 'Make no offer in this round?') + (last ? ' You make no offers in the rounds after it.' : '')
       : names ? 'Keep ' + names + '? The others become free agents.' : 'Let all of these players go?'
     if (!confirm(question + ' You cannot change this later.')) return
-    commit('choose', { choice }, last ? 'Free agency is over.' : winter.step ? 'Round ' + winter.step + ' is over.' : 'Contracts signed. The draft is over and free agency starts.')
+    commit('choose', { choice }, cuts ? 'Your club for next season is ready.' : last ? 'Free agency is over.' : winter.step ? 'Round ' + winter.step + ' is over.' : 'Contracts signed. The draft is over and free agency starts.')
   }
 
   function offSeason() {
     const { step } = winter
+    const done = step > winter.rounds + 1
     const steps = el('ol', 'front-steps', ...STEPS.map((label, i) => {
       const item = node('li', label)
       if (i === step) item.setAttribute('aria-current', 'step')
@@ -539,14 +554,15 @@ export function frontOffice(hub) {
     hub.content.append(steps)
     if (!step) hub.content.append(caption('Players have aged and the old ones have retired. Now you choose who stays and whom you sign. If you do not want to choose, your front office does it all, or the rest of it.'))
     results()
-    if (step > winter.rounds) hub.content.append(node('h2', 'Your club for season ' + winter.season))
+    if (done) hub.content.append(node('h2', 'Your club for season ' + winter.season))
+    else if (step > winter.rounds) lastCuts()
     else offers()
     const { charges, roster } = winter
-    hub.content.append(node('h2', step > winter.rounds ? 'Contracts' : 'Under contract for season ' + winter.season + ' · ' + roster.length + ' players'),
-      tableOf('winter-roster', contractTable(roster)),
+    hub.content.append(node('h2', done ? 'Contracts' : 'Under contract for season ' + winter.season + ' · ' + roster.length + ' players'),
+      ...(step === winter.rounds + 1 ? [] : [tableOf('winter-roster', contractTable(roster))]),
       el('div', 'hub-table-wrap', table(['', 'Contracts', 'Released players', 'Cap room'], capRows(winter.season, winter.cap, charges))))
-    const start = button(step > winter.rounds ? 'Start season ' + winter.season : 'Let my front office do the rest and start season ' + winter.season, () => hub.startSeason(step))
-    if (step > winter.rounds) start.className = 'primary'
+    const start = button(done ? 'Start season ' + winter.season : 'Let my front office do the rest and start season ' + winter.season, () => hub.startSeason(step))
+    if (done) start.className = 'primary'
     hub.content.append(actions(start))
   }
 
@@ -560,10 +576,48 @@ export function frontOffice(hub) {
     if (lines.length) hub.content.append(el('ul', 'hub-alerts', ...lines.map(([label, players]) => node('li', label + ': ' + players.map((p) => p.name).join(', ') + '.'))))
     if (offers.length) hub.content.append(node('h2', 'Your offers'),
       el('div', 'hub-table-wrap', table(['Round', 'Player', 'Your offer', 'Result'], offerRows(winter, hub.view().myClub), [0, 1, 2, 3])))
-    const others = signings.filter((s) => s.round === step - 1 && s.club !== hub.view().myClub)
+    const others = step > winter.rounds + 1 ? [] : signings.filter((s) => s.round === step - 1 && s.club !== hub.view().myClub)
     if (others.length) hub.content.append(node('h2', 'Signed by other clubs in round ' + (step - 1)),
       tableOf('signings', { ...playerTable([['Player', (s) => text(s.name), true], ['Pos', (s) => text(s.position), true], ['Club', (s) => text(s.clubName), true],
         ['Salary', (s) => cash(s.salary)], ['Seasons', (s) => text(s.years ?? DASH)]], others), start: 3 }))
+  }
+
+  // Who goes when the club holds too many players.
+  function lastCuts() {
+    const { roster, places, maxKind, minKind } = winter
+    const over = Math.max(0, roster.length - places)
+    const advised = roster.filter((p) => p.advice)
+    const problem = cutProblem(winter, picks)
+    hub.content.append(node('h2', 'Last cuts'), caption((over ? 'You hold ' + roster.length + ' players and may keep ' + places + '. Release at least ' + over + '. ' : 'You may keep ' + places + ' players and hold ' + roster.length + '. You do not have to release anybody. ') +
+      'Half of the salary of a released player stays on your cap in each season of his contract. Your front office then fills the open places from the free agents. It does not sign back a player whom you release here.'))
+    const box = (p) => {
+      const input = marked(node('input'), 'cut' + p.id)
+      input.type = 'checkbox'
+      input.checked = picks.has(p.id)
+      input.setAttribute('aria-label', 'Release ' + p.name)
+      input.onchange = () => {
+        if (input.checked) picks.set(p.id, {})
+        else picks.delete(p.id)
+        redraw('cut' + p.id)
+      }
+      return [input, Number(picks.has(p.id)), picks.has(p.id) ? 'Release' : '']
+    }
+    hub.content.append(tableOf('cuts', contractTable(roster, [['If released', (p) => cash(Math.floor(p.salary / 2))],
+      ['Your front office', (p) => text(p.advice ? 'Would release him' : ''), true], ['Release', box, true]])))
+    const count = (pitcher) => roster.filter((p) => p.pitcher === pitcher && !picks.has(p.id)).length
+    const note = node('div', problem)
+    note.className = 'front-problem'
+    note.setAttribute('role', 'status')
+    const send = marked(primary(picks.size ? 'Release these players' : 'Release nobody', () => save()), 'send')
+    send.disabled = Boolean(problem)
+    const controls = [send]
+    if (advised.length) controls.push(marked(button('Choose as my front office would', () => {
+      picks = new Map(advised.map((p) => [p.id, {}]))
+      redraw('advice')
+    }), 'advice'))
+    hub.content.append(el('section', 'front-box', node('h2', 'Your cuts'),
+      el('div', 'scout-sum', fact('Contracts', roster.length - picks.size + ' of ' + places), fact('Pitchers (' + minKind + ' to ' + maxKind + ')', count(true)), fact('Hitters (' + minKind + ' to ' + maxKind + ')', count(false))),
+      note, actions(...controls)))
   }
 
   // The players to choose from on this step, and what the choices cost.
@@ -618,7 +672,7 @@ export function frontOffice(hub) {
     const count = (pitcher) => [...winter.roster, ...chosen].filter((p) => p.pitcher === pitcher).length
     box.append(el('div', 'scout-sum', fact('Left for season ' + winter.season, money(left[0])), fact('Left for season ' + (winter.season + 1), money(left[1])),
       fact('Contracts', winter.roster.length + chosen.length + ' of ' + winter.places), fact('Pitchers', count(true) + ' of ' + winter.maxKind), fact('Hitters', count(false) + ' of ' + winter.maxKind)),
-    caption('What is left keeps the least salary (' + money(winter.least) + ') for each open place, and $1.5M for the final cuts.' +
+    caption('What is left keeps the least salary (' + money(winter.least) + ') for each open place, and $1.5M for the last cuts.' +
       (round ? ' You must be able to pay all of your offers.' : '')))
     const note = node('div', problem)
     note.className = 'front-problem'

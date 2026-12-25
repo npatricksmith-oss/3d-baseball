@@ -348,6 +348,24 @@ impl Books {
         })
     }
 
+    /// The club is under the cap in each of the five seasons from `first` with every free place
+    /// filled at the least salary: `places` in the first season, as in [`Books::can_add`].
+    pub fn holds(
+        &self,
+        team: TeamId,
+        club: &[PlayerId],
+        first: i32,
+        places: u32,
+        cfg: &MoneyConfig,
+    ) -> bool {
+        (first..first + 5).all(|season| {
+            let (n, _) = self.live(club, season);
+            let places = if season == first { places } else { cfg.offseason_contracts };
+            let fill = cfg.min_salary * places.saturating_sub(n);
+            self.payroll(team, club, season) + fill <= cfg.cap
+        })
+    }
+
     /// Sign a player. The caller has checked [`Books::can_add`] and puts him on the club.
     pub fn sign(&mut self, id: PlayerId, c: Contract) -> Result<(), MoneyError> {
         if self.contracts.contains_key(&id) {
