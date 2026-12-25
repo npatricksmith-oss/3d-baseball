@@ -329,6 +329,7 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
                 step.viz.pivot_slide,
             );
             p["slides"] = slides(&step);
+            export::add_dives(&mut p, &step);
             plays.push(p);
             if plays.len() == 6 {
                 break;
