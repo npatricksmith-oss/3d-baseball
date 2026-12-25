@@ -958,3 +958,27 @@ them with a throw on to third.
 
 **By eye, with no source:** the height of the hop, its 0.15 s in the air, how much the back knee
 gives, the distance he goes, and the times of the hands and of the call.
+
+## A throw that bounces or goes wide (#252)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [First base, UNC](https://mason.web.unc.edu/2018/10/first-base/) | The first baseman should not hesitate to leave the base for a bad throw, because the first rule is to get the ball. | He steps to a ball that is off line, and goes after one that he does not reach. |
+| [Infield Skills and Drills](https://cdn4.sportngin.com/attachments/document/0116/9536/Infield_Skills_and_Drills.pdf) | "Always Expect a Bad Throw!" He faces the thrower, does not stretch until the ball is near, and takes it with one hand. "Ball First": see that the throw is bad and go to the ball. | He waits square to the thrower. His steps start 0.25 s or more after the release. He puts out only the glove. |
+
+**What was wrong** (counted on 2026-12-25, before PR #870, in games 1 to 48). Low throws and short
+hops already looked right. In 32 plays a throw went by a man near a base, or came off his glove,
+while he stood with his arms down. In 258 more he stood on his spot and leaned to a ball that he
+caught up to 1.5 m from his feet.
+
+**What the viewer does.** `wide-throw.js` changes the viewer's copy of the play. A man who is not on
+the base moves over, up to 1 m, until the ball is in front of him, and goes back afterwards. He stays
+where he is when he has less than 0.45 s before his own throw or tag, or when another man is in the
+way. A man whom the throw gets by goes after it with his glove out, stays 0.3 m short of it, and then
+turns to see where it went. The way he faces while he waits does not change with these steps.
+
+**From the game, not changed.** How often a throw is off line, who gets it, when, and the flight of
+the ball. A man who takes the ball on the base stays on it, as the game has him.
+
+**By eye, with no source:** how long the steps take (0.62 s), how far he goes, how far short the
+glove is, and how fast he turns after the ball.
