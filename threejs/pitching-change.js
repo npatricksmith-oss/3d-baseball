@@ -1,7 +1,7 @@
 import { Vector3 as V } from 'three'
 import { bentPath, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
-import { SETTLE_S, WALK_UP_MPS, boxClear, deckPlace, onDeck, sendBack, sendToCircle, sendToPlate, strikeoutMover } from './hitter-walk.js'
+import { SETTLE_S, WALK_UP_MPS, boxClear, deckPlace, deckPose, onDeck, sendBack, sendToCircle, sendToPlate, strikeoutMover } from './hitter-walk.js'
 import { momentAt } from './moment.js'
 import { angle, clamp, ease } from './motion.js'
 import { gateOf } from './pen-gate.js'
@@ -182,8 +182,12 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
   const ready = deck && same(deck.actor, hitter) ? deck : null
   const circle = fresh && (ready ? deckPlace(ready) : onDeckCircle(team(hitter), park))
   if (fresh) movers.push(man('stay-batter', hitter, circle, circle, BATTER_WALK_MPS, 0))
-  // Another man hits for the one who waited there.
-  if (deck && !ready && !next.actors.some((a) => same(a, deck.actor)))
+  // The man on deck waits on while the same hitter is up. If another man hits for him, he goes back.
+  const waits = deck && !ready && (following ? same(following.actor, deck.actor) : !fresh)
+  if (waits) {
+    const at = deckPlace(deck)
+    movers.push({ ...man('stay-deck', deck.actor, at, at, WALK_UP_MPS, 0), pose: (t) => deckPose(deck, t + prev.duration) })
+  } else if (deck && !ready && !next.actors.some((a) => same(a, deck.actor)))
     movers.push(sendBack({ deck, movers, depart: since + 0.4, ahead: prev.duration, park }))
 
   // The men who leave the field. The old pitcher does not hurry.
@@ -233,13 +237,13 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
     walkUp = sendToPlate({ actor: hitter, next, deck: ready, movers, depart, ahead: prev.duration, park })
     walkUp.settle = SETTLE_S
     movers.push(walkUp)
-    if (following && !prev.actors.some((a) => same(a, following.actor)))
+    if (following && !waits && !prev.actors.some((a) => same(a, following.actor)))
       movers.push(sendToCircle({ deck: following, movers, depart: Math.max(0, depart + 1.2), park }))
   }
 
   // The next pitch does not wait for the man on deck, or for one who is almost in his dugout.
-  const waits = movers.filter((m) => m !== out && m.kind !== 'enter-deck' && (relieved || m.kind !== 'exit-runner'))
-  const duration = Math.max(...waits.map((m) => m.arrive + (m.settle ?? (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15))))
+  const wanted = movers.filter((m) => m !== out && m.kind !== 'enter-deck' && (relieved || m.kind !== 'exit-runner'))
+  const duration = Math.max(...wanted.map((m) => m.arrive + (m.settle ?? (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15))))
   return {
     duration,
     umpires: umpireBreakPlan(prev, next, before.events, movers, duration, base),
