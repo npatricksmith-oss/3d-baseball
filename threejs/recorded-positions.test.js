@@ -106,8 +106,8 @@ test('the call, the outs and the score are the same as in the game', () => {
 // the runner who is on it (#240, bag-room.test.js) and the lane to one he tags (#244, body-tag.test.js). A man on the run goes on past the last sample of a
 // recording that ends between two others (#247, ease-down.test.js). On a clear foul the hitter and
 // the runners stop when they see it, and the fielders go round him (#248, foul-read.test.js). An
-// outfielder who hops into his throw goes on toward his target (#251, crow-hop.test.js). The rest
-// stay on their paths.
+// outfielder who hops into his throw goes on toward his target (#251, crow-hop.test.js). A man
+// goes to a throw that is off line (#252, wide-throw.test.js). The rest stay on their paths.
 function movedOnPurpose({ recorded, play, park }, actor, t) {
   const own = recorded.actors.find((a) => a.id === actor.id).track
   if (t > own.at(-1)[0] && own.length > 1) return 'done'
@@ -115,6 +115,7 @@ function movedOnPurpose({ recorded, play, park }, actor, t) {
   if (play.pivotSlide?.fielder === actor.id && t > play.pivotSlide.at) return 'pivot'
   if (actor.beside) return 'beside'
   if (actor.own && play.catches?.some((c) => c.hop && c.id === actor.id && t > c.at)) return 'hops'
+  if (actor.toThrow?.some((move) => t > move.from && t < move.home)) return 'to a throw'
   if (play.foulStay != null && actor.fielding && t > play.pitch.contact) return 'goes round'
   if (play.foulSeen != null && !actor.fielding && (actor.id === play.foulStay || t > play.foulSeen)) return 'foul'
   const cut = keepRunning(recorded, park.base).actors.find((a) => a.id === actor.id).track
@@ -155,6 +156,7 @@ test('the ball and the players on the screen are where the game has them', () =>
           seen.runner++
         } else if (why === 'runs on') assert.ok(off < 1, `${at}: ${id} is ${off} m ahead of the last sample`)
         else if (why === 'hops') assert.ok(off < 2, `${at}: ${id} is ${off} m from his path`)
+        else if (why === 'to a throw') assert.ok(off < 1.05, `${at}: ${id} is ${off} m from his path`)
         else if (why === 'goes round') assert.ok(off < 1, `${at}: ${id} is ${off} m from his path`)
         // He has the ball in his hand or glove, in reach of where the game has him.
         if (id === holder && line.duration > t && !why) {
