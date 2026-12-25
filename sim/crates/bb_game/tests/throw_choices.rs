@@ -422,6 +422,8 @@ fn seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_com
     // 2.2 m/s) and is 0.2 m short: he takes it on the short hop 0.08 s after it lands. A ball
     // this close is a step either way (McLeod & Dienes 1996: fielders run only as fast as the
     // ball needs).
+    // *Revised 2026-12-25 (going down for a fly, §5.3, #146):* a ball this close he may also
+    // dive for, and miss. So he comes in until it is down, and he takes it or lays out for it.
     bb_game::live::read_trace::ON.with(|x| x.set(true));
     bb_game::live::read_trace::take();
     let (out, _, _) = replay(include_str!("fixtures/a4/264-109.json"));
@@ -429,14 +431,17 @@ fn seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_com
     let recs = bb_game::live::read_trace::take();
     let lf: Vec<_> = recs.iter().filter(|r| r.i == 6).collect();
     let start = lf.first().expect("the left fielder's trace").pos.norm();
-    let deepest = lf.iter().map(|r| r.pos.norm()).fold(0.0, f64::max);
-    assert!(deepest < start + 0.3, "he went back {:.2} m from where he stood", deepest - start);
-    let (t, who, _) = first_secured(&out);
     let t_down = out.facts.iter().find_map(|f| match f {
         Input::BallTouched { t, what: bb_rules::Touch::Ground { .. } } => Some(*t),
         _ => None,
     });
-    assert!(who & 0x7F == 7 && t_down.is_none_or(|d| t - d < 0.15), "fielder {} secured it at {t:.2} s, first down at {t_down:?}", who & 0x7F);
+    let up = lf.iter().filter(|r| t_down.is_none_or(|d| r.t <= d));
+    let deepest = up.map(|r| r.pos.norm()).fold(0.0, f64::max);
+    assert!(deepest < start + 0.3, "he went back {:.2} m from where he stood", deepest - start);
+    let (t, who, _) = first_secured(&out);
+    let took = who & 0x7F == 7 && t_down.is_none_or(|d| t - d < 0.15);
+    let dove = out.dives.iter().any(|d| d.1 & 0x7F == 7 && t_down.is_none_or(|x| d.0 <= x + 0.15));
+    assert!(took || dove, "fielder {} secured it at {t:.2} s, first down at {t_down:?}", who & 0x7F);
 }
 
 /// The first glove possession, in seconds after contact, and by whom.

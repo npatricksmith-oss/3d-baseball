@@ -81,7 +81,10 @@ fn at_a_full_run_he_catches_a_low_fly_only_by_going_down() {
             }
         }
     }
-    assert!(down >= 10 && up >= 10, "{down} going down, {up} on his feet");
+    assert!(
+        down >= 10 && up >= 10,
+        "{down} going down, {up} on his feet"
+    );
 }
 
 /// He lays out for a ball that comes down a little short of his glove, and some fall: but not

@@ -194,7 +194,9 @@ impl Sim<'_> {
             return false;
         }
         // A fly he laid out for has come down in front of his glove.
-        if i >= 6 && matches!(&self.ball, Ball::Free { path, .. } if path.bounces.first().is_some_and(|x| x.0 <= self.t + DT)) {
+        if i >= 6
+            && matches!(&self.ball, Ball::Free { path, .. } if path.bounces.first().is_some_and(|x| x.0 <= self.t + DT))
+        {
             return true;
         }
         let (bn, _) = self.ball_at(self.t + DT);
