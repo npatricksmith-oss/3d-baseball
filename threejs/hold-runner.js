@@ -11,8 +11,8 @@ import { wristFor } from './wrist.js'
 // pitch goes home he shuffles off to his fielding spot with his face to the
 // hitter. For a throw over he stays where he is, takes the ball and tags.
 //
-// Coaches teach the foot, the target and the way off the bag, for left-handers
-// too (see MOTION-REFERENCES.md). The sizes and times here are estimates by
+// Coaches teach the foot, the target and the way off the bag, also for left-handers
+// (see MOTION-REFERENCES.md). The sizes and times here are estimates by
 // eye. Distances are metres, or shares of his height where `stature` comes in.
 const AT_BAG_M = 1
 const SHOE = { home: 0.32, second: 0.1 } // his right ankle from the middle of the bag, along its sides
