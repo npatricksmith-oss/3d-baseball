@@ -27,21 +27,20 @@ for (const play of plays) {
       start.arms[side].hand.distanceTo(new Vector3(...play.ball[0][1])) < 1e-6,
     )
     assert.deepEqual(start.legs[1 - side].ankle, finish.legs[1 - side].ankle)
-    // The old knee-high limit kept the rear leg tucked underneath
-    // the belt. The shoe now reaches above the hip behind the pitcher.
-    const peak = pose(pitcher, 0.25)
-    const trail = peak.legs[side]
+    // The hips carry the rear leg out on his throwing side, about as high
+    // as the belt, as on MLB clips (#230). delivery-finish.test.js has the rest.
+    const trail = finish.legs[side]
     const rise = (trail.ankle.z - trail.hip.z) / profile(pitcher).stature
-    assert.ok(rise > 0.12 && rise < 0.32)
-    assert.ok(trail.ankle.y > trail.hip.y + 0.45)
-    assert.ok(finish.legs[side].ankle.z > finish.pelvis.z)
+    assert.ok(rise > -0.08 && rise < 0.2, `his foot is ${rise.toFixed(2)} from the height of his hip`)
+    assert.ok((trail.ankle.x - trail.hip.x) * (side ? -1 : 1) > 0.35, 'his rear leg is not out to the side')
     for (let i = 14; i <= 48; i++) {
       const p = pose(pitcher, i / 100)
       const { elbow, hand } = p.arms[side]
       const { hip, knee } = p.legs[1 - side]
       assert.ok(segmentDistance(elbow, hand, hip, knee) > 0.15, 'arm cuts through plant leg')
     }
-    assert.ok(pose(pitcher, 0.6).legs[side].ankle.z < 0.12)
+    // Down by 0.53 s with somewhere to go, by 0.72 s without.
+    assert.ok(pose(pitcher, 0.74).legs[side].ankle.z < 0.12)
     assert.deepEqual(pose(pitcher, 0), start)
   })
   test(
