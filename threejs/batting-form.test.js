@@ -108,7 +108,6 @@ test('after a pitch he did not hit he goes back to his stance without a jump', (
     const end = at(info.batting.finish + 1.6)
     for (const i of [0, 1])
       assert.ok(start.legs[i].ankle.distanceTo(end.legs[i].ankle) < 0.04, `a foot is not back in its place: ${where}`)
-    if (seen % 5) continue
     let last = at(info.batting.finish)
     for (let t = info.batting.finish; t < info.batting.finish + 1.6; t += 1 / 60) {
       const now = at(t)
