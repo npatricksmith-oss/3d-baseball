@@ -15,13 +15,23 @@ import { poseAt } from './tracks.js'
 const boxOf = (p) => Math.sign(p.actors.find((a) => a.id === p.batter).track[0][1][0])
 const hitterDives = (side) => ({ plays }) =>
   plays.some((p) => boxOf(p) === side && divesBack(p).some((dive) => dive.runner === p.batter))
-const games = await gamesUntil(Array.from({ length: 24 }, (_, i) => i + 1), [-1, 1].map(hitterDives), 100, wholeGames)
-const plays = games.flatMap(({ park, plays }) => plays.map((recorded, i) => ({ recorded, park, next: plays[i + 1] })))
-  .filter(({ recorded: p }) => p.dive || p.divesBack || p.slides?.some((e) => e.runner === p.batter))
-  .map(({ recorded, park, next }) => {
-    const play = stagedPlay(recorded, park, next)
-    return { recorded, play, park, info: review(play) }
-  })
+// A runner who dives back while a man takes a ball over him comes about once
+// in ten games, so look at 60 of them (#844). Read twelve at a time and keep
+// only the plays the tests use.
+const wanted = (p) => p.dive || p.divesBack || p.slides?.some((e) => e.runner === p.batter)
+const few = async (seeds) => {
+  const read = []
+  for (let i = 0; i < seeds.length; i += 12) read.push(...(await wholeGames(seeds.slice(i, i + 12))).map(({ park, plays }) => {
+    const kept = plays.map((recorded, n) => ({ recorded, park, next: plays[n + 1] })).filter(({ recorded }) => wanted(recorded))
+    return { plays: kept.map(({ recorded }) => recorded), kept }
+  }))
+  return read
+}
+const games = await gamesUntil(Array.from({ length: 60 }, (_, i) => i + 1), [-1, 1].map(hitterDives), 100, few)
+const plays = games.flatMap(({ kept }) => kept).map(({ recorded, park, next }) => {
+  const play = stagedPlay(recorded, park, next)
+  return { recorded, play, park, info: review(play) }
+})
 const dives = plays.flatMap((p) => divesBack(p.play).map((dive) => ({ ...p, dive, label: `${p.play.index} (${p.play.summary}) runner ${dive.runner}` })))
 const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -99,6 +109,20 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
     }
   }
   assert.ok(inPlay >= 5 && pickoffs >= 3, `${inPlay} on balls in play and ${pickoffs} pickoffs`)
+})
+
+test('a runner stays down until the man over him has the ball', () => {
+  const waits = dives.filter(({ dive }) => dive.rise != null)
+  for (const example of some(waits, 'a ball taken over a runner who dived back')) {
+    const { play, recorded, dive, label } = example
+    const as = divesBack(recorded).find((e) => e.runner === dive.runner && e.leave === dive.leave)
+    // He takes as long to get up, only later.
+    assert.ok(dive.rise > as.end + 0.27 && Math.abs(dive.up - dive.rise - (as.up - as.end - 0.27)) < 1e-6, label)
+    const taken = play.catches.filter((c) => c.at > dive.leave && c.at < dive.rise).at(-1)
+    assert.ok(taken, label + ' waits for nobody')
+    for (let t = dive.end; t <= taken.at; t += 0.05)
+      assert.ok(bodyAt(example, dive.runner, t).pelvis.z < 0.45, `${label} gets up ${(taken.at - t).toFixed(2)} s before the ball is there`)
+  }
 })
 
 test('he is where the recording has him when he tags a man or makes an out', () => {

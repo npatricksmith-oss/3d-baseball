@@ -168,6 +168,10 @@ export function divesBack(play) {
   return backDives.get(play)
 }
 
+// He gets up off his stomach from this moment on, unless he waits longer
+// for a man who takes a ball right over him (bag-room.js).
+export const riseAt = (dive, tag) => Math.max(dive.rise ?? 0, dive.end + 0.27, tag ?? dive.end)
+
 // The recording has the path of the reaching hand separately from the
 // running track. Lay the body out behind it, then push back up over the bag.
 export function diveBack(pose, dive, tag, t, style) {
@@ -180,7 +184,7 @@ export function diveBack(pose, dive, tag, t, style) {
   const glide = t < end ? (t - leave) / (end - leave) : 1
   // Get the leading cleat under the body before pushing off the bag.
   // The hip travels forward into a crouch while the chest stays low.
-  const start = Math.max(end + 0.27, tag ?? end)
+  const start = riseAt(dive, tag)
   const phase = (t - start) / Math.max(0.001, up - start)
   const gather = ease(phase, 0, 0.6)
   const stand = ease(phase, 0.59, 1)

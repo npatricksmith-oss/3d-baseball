@@ -747,7 +747,12 @@ The hitter dives and slides like any other runner (`hitterIntoBase` in
 The recording puts the man who covers the base and the runner on the same spot.
 In the viewer's copy the fielder leaves the bag to a runner who dives back
 (`bag-room.js`): he steps to an open side of it, past the bag from the runner if
-he can, and faces the ball. He takes a throw there if it is in reach. He is on
+he can, and faces the ball. He takes a throw there if it is in reach, and
+`bag-room.js` counts the steps he takes to get behind that ball when it picks
+his spot. If he takes it right over the runner, the runner keeps his hand on the
+bag until the fielder has straightened up, and then gets up. The fielder is never
+more than 1.45 m from where the recording has him: if he has to leave, he is off
+sooner. He is on
 his recorded spot for a tag, a force or a throw he cannot reach from beside the
 bag. After a tag on a man who dived back he stands up and steps off
 (`afterTag`). How far and how fast he steps are our choices.

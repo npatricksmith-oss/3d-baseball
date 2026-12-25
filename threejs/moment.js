@@ -30,7 +30,7 @@ import { offTheWall } from './wall-room.js'
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(keepRunning(recorded, park.base)), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
+  const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park, recorded)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf
