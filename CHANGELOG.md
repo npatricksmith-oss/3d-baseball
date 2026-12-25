@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #798 · Clubs now count fielding at each position when they rate a player, with numbers measured from played seasons.
 - 2026-12-25 · #816 · A hitter who holds up his swing now looks the ball into the mitt and brings the bat back before he steps into his stance again, and a hitter who misses keeps both feet on the ground.
 - 2026-12-25 · #814 · The next hitter now waits in the on-deck circle with his bat and walks up to the plate, the first hitter of a half comes out of the dugout, and a man who strikes out walks back slowly with his bat.
 - 2026-12-25 · #803 · Hard ground balls slow down on the grass as on a major-league field, so fewer get past the outfielders and more runners go from first to third.
