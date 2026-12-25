@@ -18,8 +18,9 @@ farm clubs. Major leagues: the
 [2022](https://www.retrosheet.org/events/2022eve.zip), [2023](https://www.retrosheet.org/events/2023eve.zip)
 and [2024](https://www.retrosheet.org/events/2024eve.zip). Hitters listed as left or right that season (a man
 listed as a switch hitter one year can count in another), no pitchers at bat. A plate appearance goes to the
-pitcher who finishes it, also when he comes in halfway. The
-counting and the hitting weights (FanGraphs' usual ones) are the same for all three, and wOBA and OPS are
+pitcher who finishes it, also when he comes in halfway. There is one rare exception in our leagues: a walk that
+began in a hitter's count (2–0, 2–1 or any three balls) counts for the pitcher who left, as in the scoring
+rules. Apart from that the counting and the hitting weights (FanGraphs' usual ones) are the same for all three, and wOBA and OPS are
 defined as in `bb_stats::rates`.
 
 Each number is **other hand minus same hand**, so a plus is what the hitter gains. Each hitter is
