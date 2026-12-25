@@ -7,9 +7,10 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-const games = await wholeGames([1, 2, 3, 4])
-const fouls = games.flatMap(({ park, plays }) => plays.flatMap((raw, i) =>
+const foulsOf = (games) => games.flatMap(({ park, plays }) => plays.flatMap((raw, i) =>
   isFoul(raw) ? [{ raw, park, next: plays[i + 1], play: stagedPlay(raw, park, plays[i + 1]), seen: foulSeenAt(raw) }] : []))
+const games = await wholeGames([1, 2, 3, 4])
+const fouls = foulsOf(games)
 const hitterOf = (play) => play.actors.find((a) => a.id === play.batter)
 const at = (actor, t) => poseAt(actor.track, t).position.setZ(0)
 const since = ({ raw, seen }) => seen - raw.pitch.contact
@@ -32,9 +33,14 @@ test('a ball near the line is not a clear foul, and a fair ball stays as recorde
   ctx.diagnostic(`${near} fouls near the line, ${fair} fair balls`)
 })
 
-test('on a clear foul the hitter stays at the plate, or slows down when he sees it', (ctx) => {
+test('on a clear foul the hitter stays at the plate, or slows down when he sees it', async (ctx) => {
+  // A foul that he sees only on his way is rare, so read more games for those.
+  const late = (foul) => foul.seen != null && since(foul) > FOUL_READ.stays && foul.raw.duration >= foul.seen + 2.5
+  const pool = [...fouls]
+  for (let seed = 5; seed < 65 && pool.filter(late).length < 6; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])).filter(late))
   let stays = 0, stops = 0
-  for (const foul of fouls) {
+  for (const foul of pool) {
     const { raw, play, seen } = foul
     if (seen == null) continue
     const hitter = hitterOf(play)
@@ -45,7 +51,7 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
       for (let t = 0; t <= play.duration; t += 0.1) assert.ok(far(t) < 0.01, `${raw.summary}: he leaves the box`)
       continue
     }
-    if (raw.duration < seen + 2.5) continue
+    if (!late(foul)) continue
     stops++
     const later = Math.max(...hitterOf(raw).track.map(([t]) => t < raw.duration ? at(hitterOf(raw), t).distanceTo(home) : 0))
     assert.ok(far(seen + 2.4) - far(seen + 2.1) < 0.6, `${raw.summary}: he runs on`)
