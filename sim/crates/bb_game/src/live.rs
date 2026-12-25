@@ -27,6 +27,7 @@ mod keep_after;
 mod overthrow;
 mod pivot_slide;
 mod rounding;
+mod rundown_behind;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use pivot_slide::PivotSlide;
@@ -3079,6 +3080,12 @@ struct Runner {
     /// rundown"): set from what everyone sees (`Sim::mark_rundowns`), kept while a throw in the
     /// rundown is in the air, ended when he stands on a base.
     rundown: Option<u8>,
+    /// When that rundown began.
+    rundown_since: f64,
+    /// The rundown ahead of him that he has taken his look at, by when it began, and whether he
+    /// then took the man in it to be as good as out (agent-models §6.4, "The runners behind a
+    /// rundown").
+    rundown_ahead: Option<(f64, bool)>,
     /// The bag he last looked on from before it (agent-models §6.2): coming round his goal
     /// to decide there, he looks at the play where he must start to slow for it.
     early_look: Option<u8>,
@@ -3878,6 +3885,17 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
         t += DT;
     }
     false
+}
+
+/// The extra tag time in a rundown (agent-models §6.4, "The rundown"): `tag_extra_at` for a tag
+/// closer to `base` than its receiver stands in front of it, nothing out on the base path. The
+/// longer tag at home (owner Q86) is a catcher's sweep at a runner sliding in at the plate.
+fn rundown_tag_extra(base: u8, from_base_m: f64) -> f64 {
+    if from_base_m < RUNDOWN_FRONT_M {
+        tag_extra_at(base)
+    } else {
+        0.0
+    }
 }
 
 /// The rundown chase (agent-models §6.4, "The rundown"), along the base line, as the man with
@@ -10917,12 +10935,18 @@ impl<'a> Sim<'a> {
                     let (release, flight) = self.held_throw_read(*by, look, base, arm);
                     release + flight
                 };
+                if let Some(t) = self.after_rundown(k, b, my_at, &direct) {
+                    return t;
+                }
                 self.with_expected_play(k, b, my_at, look.pos, &direct)
             }
             Ball::Thrown { .. } => {
                 // One keyed look feeds every base race in this decision.
                 let read = self.thrown_read(k, read_sub);
                 let mut t = read.time_to(b);
+                if let Some(t) = self.after_rundown_throw(k, b, &read) {
+                    return t;
+                }
                 // A quick return throw (agent-models §6.4): standing on the base before `b`, he
                 // knows the man taking a throw there has his next base a short throw away and
                 // nobody else to play, and can rush it (`QUICK_RETURN_S`), whether the throw is
@@ -10954,7 +10978,11 @@ impl<'a> Sim<'a> {
     fn runner_ball_races(&self, k: usize, sub: u32, ahead: (u8, f64), behind: (u8, f64)) -> (f64, f64) {
         if matches!(self.ball, Ball::Thrown { .. }) {
             let read = self.thrown_read(k, sub);
-            (read.time_to(ahead.0), read.time_to(behind.0))
+            let time = |b: u8| {
+                self.after_rundown_throw(k, b, &read)
+                    .unwrap_or_else(|| read.time_to(b))
+            };
+            (time(ahead.0), time(behind.0))
         } else {
             (self.ball_time_to(k, ahead.0, sub, ahead.1), self.ball_time_to(k, behind.0, sub, behind.1))
         }
@@ -11085,6 +11113,10 @@ impl<'a> Sim<'a> {
         contact: Option<&BallPath>,
     ) -> Option<OutAtFirst> {
         if self.runner_outs(k) >= 2 || self.caught() || self.r[k].start == 0 {
+            return None;
+        }
+        // The ball is busy with a runner ahead caught in a rundown.
+        if self.r.iter().any(|o| self.as_good_as_out(k, o)) {
             return None;
         }
         let batter = self.r.iter().position(|o| {
@@ -11247,6 +11279,8 @@ impl<'a> Sim<'a> {
                 && !self.runner_sees_out(k, o)
                 && !o.scored
                 && o.start > r.start
+                // Caught in a rundown and as good as out, he leaves it behind him.
+                && !self.as_good_as_out(k, o)
                 && ((o.s <= b as f64 * BASE_L + 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9))
                     // Visibly coming back to it from beyond: it is his.
                     || (o.direction * o.v < -SEEN_MOVING_MPS && (o.s / BASE_L).floor() as u8 == b)
@@ -11309,7 +11343,15 @@ impl<'a> Sim<'a> {
     /// toward `b`: a runner on his turn there gives the base back to him.
     fn runner_ahead_returning_to(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        self.r.iter().any(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < (b + 1) as f64 * BASE_L && o.direction * o.v < -SEEN_MOVING_MPS)
+        self.r.iter().any(|o| {
+            o.id != r.id
+                && !self.runner_sees_out(k, o)
+                && !o.scored
+                && o.start > r.start
+                && !self.as_good_as_out(k, o)
+                && o.s < (b + 1) as f64 * BASE_L
+                && o.direction * o.v < -SEEN_MOVING_MPS
+        })
     }
 
     /// Whether a runner ahead of runner `k` is seen standing on base `b` itself (within 0.5 m,
@@ -11396,11 +11438,27 @@ impl<'a> Sim<'a> {
         use bb_agents::running::{run_expectancy, run_weight, AdvanceValues};
         let me = &self.r[k];
         let next = from + 1;
+        // With fewer than two out, a runner ahead caught in a rundown is one more out whatever
+        // this runner does: the ball comes to him only after that (`after_rundown`).
+        let gone = if self.runner_outs(k) < 2 {
+            self.r
+                .iter()
+                .find(|o| o.id != me.id && self.as_good_as_out(k, o))
+                .map(|o| o.id)
+        } else {
+            None
+        };
         // The others' bases with this runner at `mine` (0: he is out), and the runs of any
         // runner ahead whom his advance sends home.
         let state = |mine: u8| -> (u8, f64) {
             let (mut bits, mut runs) = (0u8, 0.0);
-            for o in self.r.iter().filter(|o| o.id != me.id && !self.runner_sees_out(k, o) && !o.scored && !(caught && o.start == 0)) {
+            for o in self.r.iter().filter(|o| {
+                o.id != me.id
+                    && !self.runner_sees_out(k, o)
+                    && !o.scored
+                    && !(caught && o.start == 0)
+                    && gone != Some(o.id)
+            }) {
                 let at = o.s / BASE_L;
                 let fwd = o.direction * o.v;
                 let seen = if fwd > SEEN_MOVING_MPS {
@@ -11438,9 +11496,23 @@ impl<'a> Sim<'a> {
             let (bits, runs) = state(mine);
             run_expectancy(bits, outs) + runs
         };
-        let v = AdvanceValues { hold: value(from, outs), safe: value(next, outs) + if next == 4 { 1.0 } else { 0.0 }, out: value(0, outs + 1) };
-        let bat = if self.st.half == bb_rules::Half::Top { 0 } else { 1 };
-        let runs = |side: usize| self.st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
+        let with_him = outs + u8::from(gone.is_some());
+        let v = AdvanceValues {
+            hold: value(from, with_him),
+            safe: value(next, with_him) + if next == 4 { 1.0 } else { 0.0 },
+            out: value(0, with_him + 1),
+        };
+        let bat = if self.st.half == bb_rules::Half::Top {
+            0
+        } else {
+            1
+        };
+        let runs = |side: usize| {
+            self.st.runs_by_inning[side]
+                .iter()
+                .map(|&x| x as i32)
+                .sum::<i32>()
+        };
         v.weighted(run_weight(self.st.inning, runs(bat) - runs(1 - bat)))
     }
 
@@ -11710,6 +11782,7 @@ impl<'a> Sim<'a> {
                 && !o.scored
                 && o.start > start
                 && o.s > s
+                && !self.as_good_as_out(k, o)
                 && ((o.s / BASE_L).floor() as u8) == g
                 && (o.direction * o.v < -SEEN_MOVING_MPS || self.stopping_past(o, g))
         });
@@ -12237,6 +12310,7 @@ impl<'a> Sim<'a> {
                 self.r[k].looked = (usize::MAX, usize::MAX);
             }
             if !awaiting_call {
+                self.watch_rundown_ahead(k);
                 self.runner_relook(k);
                 self.runner_look_before_bag(k);
                 self.runner_look_before_slide(k);
@@ -12667,7 +12741,7 @@ impl<'a> Sim<'a> {
                     let turn_ball = {
                         let p = self.ball_at(self.t).0;
                         m::hypot(p.x, p.y) > INFIELD_BREAK_R
-                    };
+                    } || self.play_at_third_or_home(k);
                     self.runner_decide(k, b);
                     // Coming round second or third on his turn (`ComeIn::Turn`), told no, he
                     // takes it: he cannot stop on the bag. If the ball has beaten what he saw
@@ -13089,8 +13163,14 @@ impl<'a> Sim<'a> {
                 nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
             });
             // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
-            // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86).
-            let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };
+            // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86), except one caught in a
+            // rundown away from the plate.
+            let tag_s = fd.a.tag_apply_s
+                + match (r.goal, r.rundown) {
+                    (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
+                    (4, None) => tag_extra_at(4),
+                    _ => 0.0,
+                };
             if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
                 let reach = self.runner_pos(r) - fd.pos;
                 self.emit(Input::TagContact {
@@ -13152,7 +13232,7 @@ impl<'a> Sim<'a> {
         // rundown is weighed against the rest.
         self.f[by].chase_runner = false;
         let mut rundown = self.rundown_option(by);
-        if let Some((k, _, value)) = rundown.as_mut() {
+        if let Some((k, _, value, sure)) = rundown.as_mut() {
             // The rundown is how he plays that runner, not whether: it takes the value of the
             // best play on him it replaces, so the choice between runners stays as it was.
             // A runner standing still has no play on him in the table (§5.6): he is run down
@@ -13161,7 +13241,13 @@ impl<'a> Sim<'a> {
             // the runner stays caught (review 2026-12-06 P1-1): running at the runner takes him
             // off his base, which ends the carry play it replaced, not the rundown.
             let held = self.f[by].rundown_value.filter(|&(k0, _)| k0 == *k).map_or(0.0, |(_, v)| v);
-            *value = options.iter().filter(|o| o.runner == *k).map(|o| o.value).fold(held, f64::max);
+            // A runner he can run down himself is a sure out: he does not leave him for a throw at
+            // a runner behind, on his way to the next base (2026-12-24, #134).
+            *value = options
+                .iter()
+                .filter(|o| o.runner == *k)
+                .map(|o| o.value)
+                .fold(held.max(*sure), f64::max);
             let k = *k;
             options.retain(|o| o.runner != k);
         }
@@ -13188,7 +13274,7 @@ impl<'a> Sim<'a> {
                 .enumerate()
                 .filter(|(_, o)| playable(o) && !set_aside(o)),
         );
-        if let Some((k, lo, value)) = rundown
+        if let Some((k, lo, value, _)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
             self.f[by].carry_touch = None;
@@ -13480,9 +13566,24 @@ impl<'a> Sim<'a> {
             let keep = matches!(self.ball, Ball::Thrown { .. }) && !on_base && !r.out && !r.scored;
             let was = self.r[k].rundown;
             self.r[k].rundown = seen.or(if keep { self.r[k].rundown } else { None });
+            if was.is_none() && self.r[k].rundown.is_some() {
+                self.r[k].rundown_since = self.t;
+            }
             if rundown_trace() && was.is_some() != self.r[k].rundown.is_some() {
                 let r = &self.r[k];
                 eprintln!("RD {} seed {} play {} runner {} start {} t {:.2} s {:.2} out {} scored {} throws {}", if was.is_none() { "begin" } else { "end" }, self.inp.seed, self.inp.play, r.id, r.start, self.t - self.inp.t_contact, r.s / BASE_L, r.out, r.scored, self.out.released.len());
+                for o in self.r.iter().filter(|o| o.start < r.start && !o.out) {
+                    eprintln!(
+                        "RD   behind him: start {} s {:.2} v {:.1} goal {} waiting {} turned_back {:?} overrun {:?}",
+                        o.start,
+                        o.s / BASE_L,
+                        o.direction * o.v,
+                        o.goal,
+                        o.waiting,
+                        o.turned_back,
+                        o.overrun
+                    );
+                }
             }
         }
     }
@@ -13492,10 +13593,11 @@ impl<'a> Sim<'a> {
     /// his throw to the man covering it, with the tag, against a typical runner's legs from the
     /// runner's visible speed and direction), with the smaller chance `p` above `RACE_MIN_P`:
     /// the runner, the lower base and the option's value, `out_weight` × p². The best such.
-    fn rundown_option(&self, by: usize) -> Option<(usize, u8, f64)> {
+    /// With it, the worth of the out if he can run the runner down himself, else 0.
+    fn rundown_option(&self, by: usize) -> Option<(usize, u8, f64, f64)> {
         let fd = &self.f[by];
         let ready = if fd.dove { fd.ready_at } else { fd.up_at };
-        let mut best: Option<(usize, u8, f64)> = None;
+        let mut best: Option<(usize, u8, f64, f64)> = None;
         for k in 0..self.r.len() {
             // An infielder runs at a runner he believes trapped from wherever he is; anyone else
             // only on the runner's line.
@@ -13541,9 +13643,28 @@ impl<'a> Sim<'a> {
                 continue;
             }
             // Ranked by the base he is seen going to, not the one he means to (review P3-1).
-            let value = self.out_weight(k, visible_target(r, fd.a.throw_choice).unwrap_or(r.goal)) * p * p;
-            if best.is_none_or(|(_, _, v)| value > v) {
-                best = Some((k, lo, value));
+            let weight = self.out_weight(k, visible_target(r, fd.a.throw_choice).unwrap_or(r.goal));
+            let value = weight * p * p;
+            if best.is_none_or(|(_, _, v, _)| value > v) {
+                // With a throw of the rundown in his glove, running at him from either side, he
+                // catches him before the base beyond him. (On a ground ball he has just fielded
+                // the out at first stays his first choice.)
+                let far = if toward > 0.0 { lo + 1 } else { lo };
+                let sure = r.rundown.is_some()
+                    && fd.catch_received_throw
+                    && rundown_chase_catches(
+                        (r.s - s_hold).abs(),
+                        toward * v_fwd,
+                        v_hold,
+                        (far as f64 * BASE_L - r.s).abs(),
+                        (ready - self.t)
+                            .max(self.secured_at + fd.a.tag_apply_s - self.t)
+                            .max(0.0),
+                        fd.a.throw_choice.tag_reach_m,
+                        (fd.a.speed, fd.a.tau_a),
+                        (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+                    );
+                best = Some((k, lo, value, if sure { weight } else { 0.0 }));
             }
         }
         best
@@ -13587,9 +13708,20 @@ impl<'a> Sim<'a> {
         let s_hold = along(fd.pos);
         let toward_runner = if s_hold <= r.s { 1.0 } else { -1.0 };
         let v_hold = toward_runner * ((fd.vel.x * (b.x - a.x) + fd.vel.y * (b.y - a.y)) / BASE_L);
-        let tag_ready = (self.secured_at + fd.a.tag_apply_s + tag_extra_at(far) - self.t).max(0.0);
         let to_base = (far as f64 * BASE_L - r.s).abs();
-        if rundown_chase_catches((r.s - s_hold).abs(), v_toward, v_hold, to_base, tag_ready, fd.a.throw_choice.tag_reach_m, (fd.a.speed, fd.a.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU)) {
+        let tag_ready = (self.secured_at + fd.a.tag_apply_s + rundown_tag_extra(far, to_base)
+            - self.t)
+            .max(0.0);
+        if rundown_chase_catches(
+            (r.s - s_hold).abs(),
+            v_toward,
+            v_hold,
+            to_base,
+            tag_ready,
+            fd.a.throw_choice.tag_reach_m,
+            (fd.a.speed, fd.a.tau_a),
+            (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+        ) {
             return;
         }
         let su = self.set_up_for(by, rp);
@@ -13602,7 +13734,17 @@ impl<'a> Sim<'a> {
         let catch_s = throw_time(THROW_EFFORT * fd.a.arm, (rp - fd.pos).norm());
         let ra = self.f[rec].a;
         let see = RUNNER_CONTACT_REACT_S - RACE_SIGMA_S;
-        if !rundown_throw_outs(gap, v_toward, front, catch_s, ra.tag_apply_s + tag_extra_at(far), ra.throw_choice.tag_reach_m, see, (ra.speed, ra.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU)) {
+        if !rundown_throw_outs(
+            gap,
+            v_toward,
+            front,
+            catch_s,
+            ra.tag_apply_s + rundown_tag_extra(far, front + ra.throw_choice.tag_reach_m),
+            ra.throw_choice.tag_reach_m,
+            see,
+            (ra.speed, ra.tau_a),
+            (TYPICAL_RUNNER_SPEED, RUNNER_TAU),
+        ) {
             return;
         }
         let options = self.holder_options(by);
@@ -14659,6 +14801,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             turn_s: None,
             turn_blocked: false,
             rundown: None,
+            rundown_since: 0.0,
+            rundown_ahead: None,
             early_look: None,
             hard_turn: None,
         })
@@ -15131,6 +15275,7 @@ mod tests {
     mod overthrow_tests;
     mod retouch_tests;
     mod rounding_tests;
+    mod rundown_behind_tests;
     mod shuffle_stop_tests;
     mod throw_effort_tests;
     mod throw_read_tests;

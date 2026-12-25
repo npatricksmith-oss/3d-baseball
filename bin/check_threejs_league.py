@@ -447,6 +447,26 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     return twin.value.json()
 
 
+def go_back(page, capture, click, screenshot, start):
+    """The league kept a copy of itself before its first day. Going back to it makes another league."""
+    with capture("open"):
+        click("Back to Hub")
+    click("Leagues")
+    choice = page.get_by_label("Go back to")
+    choice.select_option(label="Season 1 start · Ballpark")
+    expect(page.get_by_label("Name of the new league")).to_have_value("Ballpark season 1")
+    page.get_by_role("button", name="Go back", exact=True).scroll_into_view_if_needed()
+    screenshot("go-back")
+    with capture("restore") as restored, capture("open") as opened:
+        click("Go back")
+    assert "Ballpark season 1" in restored.value.json()["saves"]
+    again = opened.value.json()
+    assert (again["day"], again["myClub"]) == (0, start["myClub"]) and again["nextGames"] == start["nextGames"]
+    expect(page.locator("#hub-status")).to_have_text("You are at the start of season 1 again, in the new league Ballpark season 1.")
+    screenshot("back-at-the-start")
+    print("Went back to the start of the season as a new league.")
+
+
 def watch_highlights(page, click, screenshot, after, result, plays):
     """The finished game offers its highlights, and the launcher keeps them for later."""
     names = {c["id"]: c["nickname"] for c in after["clubs"]}
@@ -827,6 +847,7 @@ def walkthrough(page, session, saves):
     skip_through(page, screenshot)
     copied = play_ahead(page, capture, click, screenshot, after, result, saves)
     manage_league_game(page, capture, click, screenshot, copied)
+    go_back(page, capture, click, screenshot, before)
     assert not errors, errors
     print("Passed playback, final, statistics, stale retry, Hub, box, exhibition, replay, reload, practice, playing ahead and a managed league game.")
 

@@ -1,6 +1,7 @@
 import { curve, followThrough, motionConfig, phaseLag, spring } from './kinetics.js'
 import { airborne, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
+import { clamp } from './axes.js'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { poseAt } from './tracks.js'
 
@@ -22,13 +23,39 @@ const rad = Math.PI / 180
 // at the shoulder and elbow, so the elbow stays near shoulder height, the
 // forearm lays back and the hand whips through.
 
+// From the first move out of the set, when the hands start up, until the
+// front shoe leaves the dirt.
+const FIRST_MOVE_S = 0.1
+// The usual lift with men on, for a recording that does not say when he
+// started. A throw to a base keeps it too.
+const USUAL_LIFT = -0.98
+const SPLIT = -0.5
+
 // With empty bases both styles rock back. Keep the individual knee lifts.
-function timing(style, stretch) {
-  // With men on he shortens the lift toward a slide step.
-  if (stretch) return { mode: 'stretch', lift: -0.98, top: -0.66, hold: -0.62, knee: 0.42, split: -0.5 }
+// With men on he starts when the recording says he did, so his leg goes up
+// before the runner reads it. The stride after the hands split takes the
+// same time for every pitch. A quick delivery has less time before that,
+// so the knee comes up less and the hips turn and load less: with very
+// little time it is a slide step. `share` is that time against the usual.
+function timing(style, stretch, commit) {
+  if (stretch) {
+    const lift = commit == null ? USUAL_LIFT : clamp(commit + FIRST_MOVE_S, -1.3, SPLIT - 0.12)
+    const span = SPLIT - lift
+    const share = span / (SPLIT - USUAL_LIFT)
+    return {
+      mode: 'stretch', lift, start: lift - FIRST_MOVE_S, top: lift + 0.667 * span,
+      hold: lift + 0.75 * span, knee: 0.42 * Math.min(share, 1.3), split: SPLIT, share: Math.min(share, 1),
+    }
+  }
   const knee = style.delivery === 'rocker' ? 1.32 : 1.11
-  return { mode: 'windup', lift: -1.22, top: -0.82, hold: -0.64, knee, split: -0.55 }
+  return { mode: 'windup', lift: -1.22, start: -1.41, top: -0.82, hold: -0.64, knee, split: -0.55, share: 1 }
 }
+
+// The game stands him 0.15 m in front of the rubber's front edge. His back
+// shoe is this far from the ankle to its side, so it rests along that edge.
+const TO_RUBBER_M = 0.1524
+const SHOE_SIDE_M = 0.046
+const rubberSide = (s) => (SHOE_SIDE_M - TO_RUBBER_M) / s
 
 // From the end of the balance point to the finish, shared by every kind.
 // Pelvis [x, y, z]: y and z in statures.
@@ -97,9 +124,10 @@ const tiltKeys = [
   [0.8, 6, 0],
 ]
 // Front ankle: down from the lift and out low over the ground to the plant.
-const strideKeys = (k) => [
-  [-0.5, 0.24, 0.12, 0.09 + 0.25 * k],
-  [-0.4, 0.16, 0.4, 0.09 + 0.15 * k],
+// The less time the lift had, the less he drew the foot back before it.
+const strideKeys = (k, share) => [
+  [-0.5, lerp(0.1, 0.24, share), lerp(0.33, 0.12, share), 0.09 + 0.25 * k],
+  [-0.4, lerp(0.1, 0.16, share), lerp(0.5, 0.4, share), 0.09 + 0.15 * k],
   [-0.3, 0.08, 0.8, 0.175],
   [-0.22, 0.03, 1.18, 0.14],
   [-0.17, 0.01, 1.42, 0.112],
@@ -107,8 +135,8 @@ const strideKeys = (k) => [
 ]
 // Back ankle: on the rubber until the hips open, dragged forward on its toe,
 // then up behind him as the trunk folds and round to land beside the plant.
-const driveKeys = [
-  [-0.2, 0.02, -0.07, 0.092],
+const driveKeys = (rubber) => [
+  [-0.2, 0.02, rubber, 0.092],
   [-0.14, 0.02, 0.06, 0.125],
   [-0.07, 0.04, 0.3, 0.16],
   [0, 0.06, 0.56, 0.2],
@@ -177,7 +205,9 @@ function comingSet(start, lift) {
 }
 
 // The early keys for each kind of delivery, up to the balance point.
-function early({ mode, lift, top, hold, knee: k }, { come, stop }) {
+function early({ mode, lift, top, hold, knee: k, share }, { come, stop }, rubber) {
+  // Less of the lift's turn and load, back to where the stride starts.
+  const part = (from, to) => from.map((v, i) => lerp(v, to[i], share))
   const windup = mode === 'windup'
   const stretch = !windup
   const set = -2.3
@@ -190,23 +220,24 @@ function early({ mode, lift, top, hold, knee: k }, { come, stop }) {
         [-1.45, 0.01, -0.06, 0.9],
       ]
     : [
-        [come, 0, 0.24, 0.972],
+        [come, 0, 0.205, 0.968],
         [stop, 0, 0.17, 0.97],
       ]
   pelvis.push(
     stretch ? [lift, 0, 0.17, 0.97] : [lift, 0.01, 0.08, 0.9],
-    [top, 0, -0.028, 0.952],
-    [hold, 0, 0.051, 0.928],
+    [top, ...part([0, 0.16, 0.875], [0, -0.028, 0.952])],
+    // The set has almost no balance point, so there he only starts to drift.
+    [hold, ...part([0, 0.16, 0.875], stretch ? [0, 0.01, 0.936] : [0, 0.051, 0.928])],
   )
   const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[come, 86], [stop, 88]]
-  hips.push([lift, 88], [top, 111], [hold, 107])
+  hips.push([lift, 88], [top, ...part([98], [111])], [hold, ...part([98], [107])])
   const chest = windup ? [[set, 0], [-1.55, 0], [-1.28, 86]] : [[come, 84], [stop, 87]]
-  chest.push([lift, 87], [top, 118], [hold, 114])
+  chest.push([lift, 87], [top, ...part([103], [118])], [hold, ...part([103], [114])])
   const tilt = [
     ...(windup ? [[set, 3, 0]] : [[come, 5, 0], [stop, 2, -2]]),
     [lift, 2, -2],
-    [top, 4, -7],
-    [hold, -3, -4],
+    [top, ...part([-4.5, -3.5], [4, -7])],
+    [hold, ...part([-4.5, -3.5], [-3, -4])],
   ]
   const front = windup
     ? [
@@ -217,27 +248,27 @@ function early({ mode, lift, top, hold, knee: k }, { come, stop }) {
         [lift, -0.11, -0.28, 0.092],
       ]
     : [
-        [come, -0.01, 0.56, 0.092],
-        [(come + stop) / 2, -0.01, 0.49, 0.125],
+        [come, -0.01, 0.535, 0.092],
+        [(come + stop) / 2, -0.01, 0.478, 0.125],
         [stop, -0.01, 0.42, 0.092],
         [lift, -0.01, 0.42, 0.092],
       ]
   // The knee comes up to the belt with the shin hanging under it.
   front.push(
-    [lift + 0.16, 0.12, 0.18, 0.09 + 0.18 * k],
-    [top, 0.3 * k, 0.02, 0.09 + 0.414 * k],
-    [hold, 0.29 * k, 0.04, 0.09 + 0.37 * k],
+    [windup ? lift + 0.16 : (lift + top) / 2, ...part([0.05, 0.38], [0.12, 0.18]), 0.09 + 0.18 * k],
+    [top, 0.3 * k, lerp(0.33, 0.02, share), 0.09 + 0.414 * k],
+    [hold, 0.29 * k, lerp(0.33, 0.04, share), 0.09 + 0.37 * k],
   )
   // Back foot: square to the plate in the windup, then turned in front of
   // and along the rubber.
   const back = windup
     ? [
-        [set, 0.14, -0.07, 0.092],
-        [-1.62, 0.14, -0.07, 0.092],
-        [-1.5, 0.08, -0.07, 0.125],
-        [-1.38, 0.03, -0.07, 0.092],
+        [set, 0.14, rubber, 0.092],
+        [-1.62, 0.14, rubber, 0.092],
+        [-1.5, 0.08, rubber, 0.125],
+        [-1.38, 0.03, rubber, 0.092],
       ]
-    : [[set, 0.02, -0.07, 0.092]]
+    : [[set, 0.02, rubber, 0.092]]
   return { pelvis, hips, chest, tilt, front, back }
 }
 
@@ -273,7 +304,7 @@ function limb(shoulder, axes, sideSign, [ab, hz, er, fl], upper, lower) {
 // A throw over starts from the same sign and set as a pitch. Its step at
 // zero comes where the leg lift would, so read the delivery that much
 // earlier and stop just before the hands start up with the knee.
-const LIFT = timing(null, true).lift
+const LIFT = USUAL_LIFT
 const throwOverClock = (t) => Math.min(t + LIFT, LIFT - 0.2)
 
 // The body before the reach to the recorded release point.
@@ -284,9 +315,9 @@ function body(play, actor, t, style, stretch, throwOver) {
   const s = style.stature
   const at = ([x, y, z]) => point(origin, home, hand * x, y * s, z * s)
   const heading = (deg) => home + hand * deg * rad
-  const m = timing(style, stretch)
+  const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
   const sign = comingSet((play.deliveryStart ?? -2.3) + (throwOver ? LIFT : 0), m.lift)
-  const e = early(m, sign)
+  const e = early(m, sign, rubberSide(s))
   const joined = stretch ? ease(t, sign.come, sign.stop) : 1
   const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys]))
   const hips = heading(curve(t, [...e.hips, ...hipKeys])[0])
@@ -298,7 +329,7 @@ function body(play, actor, t, style, stretch, throwOver) {
   const turns = [...e.chest, ...chestKeys]
   const chest = heading(curve(chestTime, turns)[0])
   const shoulderTurn = heading(curve(chestTime - 0.2 * lag * free, turns)[0])
-  const load = spring(t, m.hold, -0.47) * (1 - ease(t, -0.47, -0.25))
+  const load = m.share * spring(t, m.hold, -0.47) * (1 - ease(t, -0.47, -0.25))
   pelvis.z -= 0.021 * s * load
   const [lean, over] = curve(t, [...e.tilt, ...tiltKeys]).map((d) => d * rad)
   const spine = point(
@@ -458,8 +489,8 @@ export function delivery(play, actor, t, style, pose, weight,
 
   const windup = m.mode === 'windup'
   const drop = ease(hand * fieldTurn, 0.615, 1.53)
-  const frontPath = [...e.front, ...strideKeys(m.knee)]
-  const backPath = [...e.back, ...driveKeys]
+  const frontPath = [...e.front, ...strideKeys(m.knee, m.share)]
+  const backPath = [...e.back, ...driveKeys(rubberSide(s))]
   const length = (0.444 + 0.009 * weight) * style.stature
   const legPose = (side, stood) => {
     const back = side === hand
@@ -566,7 +597,7 @@ export function delivery(play, actor, t, style, pose, weight,
   const gather = b.neck.clone().addScaledVector(sh.axes.fwd, 0.25).addScaledVector(forward(home), 0.05)
   // Bring the joined hands up with the knee. Start them down before
   // the split so the throwing arm can swing down into its backswing.
-  const raise = ease(t, m.lift - 0.19, m.top) * (1 - ease(t, m.top, m.split + 0.055))
+  const raise = ease(t, m.start, m.top) * (1 - ease(t, m.top, m.split + 0.055))
   gather.z += s * (windup ? -0.28 + 0.36 * raise : -0.3 + 0.18 * raise)
   const free = ease(t, m.split, m.split + 0.09)
   const upper = 0.35 * s

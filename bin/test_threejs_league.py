@@ -272,11 +272,11 @@ for line in sys.stdin:
         name = "My league_1-2"
         path = str(self.saves / (name + ".bbl"))
         seed = str(2**64 - 1)
-        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": [], "points": []})
         created = self.post({"action": "create", "name": name, "seed": seed})
         self.assertEqual(created["name"], name)
         self.assertTrue(created["revision"])
-        self.assertEqual(self.post({"action": "list"}), {"saves": [name], "histories": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [name], "histories": [], "points": []})
         self.post({"action": "create", "name": name, "seed": seed}, 409)
         self.assertEqual(self.post({"action": "open", "name": name}), created)
         change = {"name": name, "revision": created["revision"]}
@@ -299,7 +299,7 @@ for line in sys.stdin:
         self.post(dict(action="create", name="Other", seed="2"))
         copy = dict(action="copy", name="First", to="First copy")
         self.saves.joinpath(".copy.part").write_text("left by a stopped copy")
-        self.assertEqual(self.post(copy), {"saves": ["First", "First copy", "Other"], "histories": []})
+        self.assertEqual(self.post(copy), {"saves": ["First", "First copy", "Other"], "histories": [], "points": []})
         self.assertEqual(sorted(p.name for p in self.saves.iterdir()), ["First copy.bbl", "First.bbl", "Other.bbl"])
         self.assertEqual(self.post(dict(action="open", name="First")), view)
         calls = self.execute.call_count
@@ -316,6 +316,44 @@ for line in sys.stdin:
         self.assertEqual(len(list(self.saves.iterdir())), 3)
         self.assertIn("Second", self.post(dict(copy, to="Second"))["saves"])
 
+    def test_a_league_can_go_back_to_a_point_that_it_kept(self):
+        view = self.post(dict(action="create", name="First", seed="1"))
+        folder = self.saves / "backups" / "First"
+        folder.mkdir(parents=True)
+        for age, name in enumerate(("season-10-start", "season-9-end", "season-9-start")):
+            point = folder / (name + ".bbl")
+            point.write_text(json.dumps({"day": 0, "myClub": age}))
+            os.utime(point, (1000 - age, 1000 - age))
+        # Half a copy, a stranger's file, a link and a folder are no points.
+        for name in ("new.part", "season-0-end.bbl", "season-2-middle.bbl", "notes.txt"):
+            (folder / name).write_text("{}")
+        (folder / "season-3-end.bbl").symlink_to(folder / "season-9-end.bbl")
+        (folder / "season-4-end.bbl").mkdir()
+        (self.saves / "backups" / "Linked").symlink_to(folder)
+        # A league that was deleted keeps its points.
+        gone = self.saves / "backups" / "Gone"
+        gone.mkdir()
+        (gone / "season-1-start.bbl").write_text(json.dumps(view))
+        points = [{"name": "First", "season": 10, "end": False}, {"name": "First", "season": 9, "end": True},
+                  {"name": "First", "season": 9, "end": False}, {"name": "Gone", "season": 1, "end": False}]
+        self.assertEqual(self.post({"action": "list"}), {"saves": ["First"], "histories": [], "points": points})
+
+        back = dict(points[1], action="restore", to="First again")
+        calls = self.execute.call_count
+        for bad in (dict(back, season=8), dict(back, season="9"), dict(back, season=None), dict(back, end=None),
+                    dict(back, name="Missing"), dict(back, name="../First"), dict(back, name="Linked"),
+                    dict(back, to="First"), dict(back, to="../New"), dict(back, to=None)):
+            self.post(bad, 409)
+        self.assertEqual(self.execute.call_count, calls)
+        self.assertEqual(self.post(back), {"saves": ["First", "First again"], "histories": [], "points": points})
+        self.assertEqual(self.execute.call_args.args[2],
+                         ["copy", str(folder / "season-9-end.bbl"), str(self.saves / ".copy.part")])
+        # The new league is the point, and the league it came from is as it was.
+        self.assertEqual(self.post(dict(action="open", name="First again"))["myClub"], 1)
+        self.assertEqual(self.post(dict(action="open", name="First")), dict(view, points=points))
+        self.assertIn("From Gone", self.post(dict(points[3], action="restore", to="From Gone"))["saves"])
+        self.assertFalse(list(self.saves.glob(".copy*")))
+
     def test_a_history_can_be_made_saved_and_used_again(self):
         def last():
             return self.execute.call_args.args[2]
@@ -323,7 +361,7 @@ for line in sys.stdin:
         path = str(self.saves / "First.bbl")
         self.assertEqual(last(), ["create", path, "1 new"])
         keep = dict(action="keep", name="First", revision=view["revision"], to="Old times")
-        self.assertEqual(self.post(keep), {"saves": ["First"], "histories": ["Old times"]})
+        self.assertEqual(self.post(keep), {"saves": ["First"], "histories": ["Old times"], "points": []})
         # Saving it left the league alone, and never replaces another saved history.
         self.assertEqual(self.post(dict(action="open", name="First")), view)
         for bad in (keep, dict(keep, to="../Old"), dict(keep, to=""), dict(keep, to=None), dict(keep, name="Missing", to="B")):
@@ -527,7 +565,7 @@ for line in sys.stdin:
         for data in [None, [], 1, "create", {}, {"action": "delete"}]:
             self.post(data, 409)
         self.assertEqual(self.post(valid.ljust(1024), **{"Content-Type": "application/json; charset=utf-8"}),
-                         {"saves": [], "histories": []})
+                         {"saves": [], "histories": [], "points": []})
         self.execute.assert_not_called()
 
     def test_reject_invalid_names_seeds_and_club_ids(self):
@@ -576,7 +614,7 @@ for line in sys.stdin:
         (self.saves / "Folder.bbl").mkdir()
         (self.saves / "Link.bbl").symlink_to(self.saves / "Boston.bbl")
         (self.saves / "Unsafe.bbl-shm").symlink_to(self.tmp / "missing")
-        self.assertEqual(self.post({"action": "list"}), {"saves": ["atlanta", "Boston"], "histories": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": ["atlanta", "Boston"], "histories": [], "points": []})
         self.execute.assert_not_called()
 
     def test_simulator_error_releases_lock_and_keeps_local_paths_private(self):
@@ -602,7 +640,7 @@ for line in sys.stdin:
             self.post({"action": "create", "name": "League", "seed": "1"}, 409)
             self.post({"action": "list"}, 409)
         self.execute.assert_not_called()
-        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": []})
+        self.assertEqual(self.post({"action": "list"}), {"saves": [], "histories": [], "points": []})
         self.post({"action": "create", "name": "League", "seed": "1"})
         self.execute.assert_called_once()
 

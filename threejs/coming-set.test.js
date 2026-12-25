@@ -27,7 +27,8 @@ const bend = ({ hip, knee, ankle }) =>
   180 - (hip.clone().sub(knee).angleTo(ankle.clone().sub(knee)) * 180) / Math.PI
 const handsApart = (pose) => pose.arms[0].hand.distanceTo(pose.arms[1].hand)
 const where = ({ play }, t) => ` at ${t.toFixed(2)} s, pitch ${play.index} (${play.summary})`
-const LIFT = -0.98
+// His front shoe leaves the dirt 0.1 s after his first move out of the set.
+const liftOf = (play) => (play.deliveryCommit == null ? -0.98 : play.deliveryCommit + 0.1)
 
 test('the sampled games have pitchers of both hands with men on', () => {
   for (const side of [-1, 1]) assert.ok(pitches.some((p) => p.side === side), 'no pitcher throws from side ' + side)
@@ -48,14 +49,14 @@ test('with men on he looks in for the sign standing tall with his hands apart', 
 
 test('he then brings his hands together, stops and only then lifts his leg', () => {
   for (const p of pitches) {
+    const LIFT = liftOf(p.play)
     const still = p.pose(LIFT - 0.7)
     assert.ok(handsApart(still) < 0.12, 'his hands are apart in the set' + where(p, LIFT - 0.7))
     for (const leg of still.legs) assert.ok(bend(leg) < 30, 'he sinks in the set' + where(p, LIFT - 0.7))
     const wide = p.pose(p.play.deliveryStart)
     const spread = (pose) => pose.legs[0].ankle.distanceTo(pose.legs[1].ankle)
     assert.ok(spread(still) < spread(wide) - 0.05, 'his front foot does not come in' + where(p, LIFT - 0.7))
-    // The hands start up with the knee 0.19 s before the foot leaves the ground.
-    for (let t = LIFT - 0.7; t <= LIFT - 0.2; t += 0.05) {
+    for (let t = LIFT - 0.7; t <= LIFT - 0.1; t += 0.05) {
       const pose = p.pose(t)
       for (const i of [0, 1]) {
         assert.ok(pose.legs[i].ankle.distanceTo(still.legs[i].ankle) < 0.002, 'a foot moves in the set' + where(p, t))
@@ -63,18 +64,22 @@ test('he then brings his hands together, stops and only then lifts his leg', () 
       }
     }
     const front = p.side > 0 ? 0 : 1
-    assert.ok(p.pose(-0.66).legs[front].ankle.z > still.legs[front].ankle.z + 0.15, 'he does not lift his leg' + where(p, -0.66))
+    const top = LIFT + 0.667 * (-0.5 - LIFT)
+    const up = p.pose(top).legs[front].ankle.z - still.legs[front].ankle.z
+    // The less time he has, the lower the knee: from a full lift to a slide step.
+    assert.ok(up > 0.3 * (-0.5 - LIFT), 'he does not lift his leg (' + up.toFixed(2) + ' m)' + where(p, top))
   }
 })
 
 test('he gets from the sign to the leg lift without a jump, in long and short recordings', () => {
   // An old recording has no start time, so the viewer shows the last 2.3 s.
   for (const p of [...pitches, ...pitches.map((q) => {
-    const play = { ...q.play, deliveryStart: undefined }
+    const play = { ...q.play, deliveryStart: undefined, deliveryCommit: undefined }
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     return { ...q, play, pose: (t) => playerPose(play, pitcher, t, 0.45, [], games[0].park.base) }
   })]) {
     const step = 1 / 60
+    const LIFT = liftOf(p.play)
     let last = p.pose(p.play.deliveryStart ?? -2.3)
     for (let t = (p.play.deliveryStart ?? -2.3) + step; t < LIFT; t += step) {
       const pose = p.pose(t)

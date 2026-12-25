@@ -248,6 +248,19 @@ Open **Leagues**. Under **Copy a league**, choose a league, enter a name and pre
 The copy starts from the last saved day, and the two leagues then go their own ways. A copy never
 replaces a league that exists.
 
+### Go back in a league
+
+A league keeps a copy of itself when a season starts (before its first day, and before you make changes
+in a new season) and when it ends (after the last playoff game, before the off-season). It keeps the
+last three. To go back, open **Leagues**. Under **Go back in a league**, choose a point, enter a name and
+press **Go back**. This makes a new league from that point and opens it. The league you have now stays as
+it is. If a copy could not be made, for example because the disk is full, the Hub says so; your league
+itself is saved.
+
+The copies are in `backups/<name of the league>/` in the folder of the leagues. Each is as large as the
+league was then: about 200 MB for each season played, so three of them after ten seasons need about
+6 GB. You can delete that folder at any time.
+
 ### The hundred years before Season 1
 
 Under **Start a season**, choose the **History before Season 1**: a new one, one that you saved, or none.

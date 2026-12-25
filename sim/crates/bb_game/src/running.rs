@@ -11,7 +11,10 @@ use bb_math::{KeyedRng, Purpose, RngKey, Vec3};
 
 pub const STRETCH_S: f64 = 1.10;
 pub const LEAD_PACE: f64 = 2.1;
-pub const WINDUP_S: f64 = 1.65;
+/// From a pitcher's first step to his release with empty bases. Median of nine who stepped
+/// back or to the side before the leg lift, in 2026 MLB clips (range 1.7 to 2.7 s;
+/// threejs/MOTION-REFERENCES.md). It moves no runner: with men on he pitches from the stretch.
+pub const WINDUP_S: f64 = 2.25;
 const AVERAGE_READ_S: f64 = 0.15;
 pub(crate) const FREE_DISENGAGEMENTS: u8 = 2;
 /// Step and release with the glove shoulder already aligned [E].

@@ -141,10 +141,19 @@ pub fn replay(
         markers
             .iter()
             .find(|m| m.kind() == tl::MarkerKind::DeliveryStart)
-            .map(|m| m.t())
+            .map(|m| (m.agent(), m.t()))
     });
+    // With men on he stops first. His step after the stop starts the pitch.
+    let commit = setup.and_then(|(pitcher, start)| {
+        let step = play
+            .markers()?
+            .iter()
+            .find(|m| m.kind() == tl::MarkerKind::FirstStep && m.agent() == pitcher);
+        Some(step.map_or(start, |m| m.t()))
+    });
+    let setup = setup.map(|(_, start)| start);
     json!({
-        "deliveryStart": setup, "homeDecisions": home_decisions,
+        "deliveryStart": setup, "deliveryCommit": commit, "homeDecisions": home_decisions,
         "pivotSlide": slide.map(|s| json!({"at": s.at as f32, "end": s.end as f32,
             "runner": s.runner, "fielder": s.fielder})),
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),

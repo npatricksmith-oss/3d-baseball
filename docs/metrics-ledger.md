@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-24, [a runner slides home on a close play](calibration/2026-12-24-sliding-home.md) (#135, PR #797).** Runs per team-game 3.86 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). 53 slides home in 200 games. No rules warnings. See §3.
 
+**2026-12-24, [the other runners play a rundown](calibration/2026-12-24-runners-behind-a-rundown.md) (#134, PR #793).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90] on main `0326e8c`; all 48,882 batted balls end the same. With PR #785 merged in: 3.86 [3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). No rules warnings. See §3.
+
 **2026-12-24, [a runner counts the out at first when he weighs staying](calibration/2026-12-24-stay-costs-the-out-at-first.md) (#132, PR #785).** Runs per team-game 3.84 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .263 [.253] (MLB .242). Runner on second alone, 0–1 out, infield ground ball: to third 46% → 57% (MLB 64%). Both versions have PR #778. No rules warnings. See §3.
 
 **2026-12-24, [the batter goes to second when the throw to first gets away](calibration/2026-12-24-overthrow-at-first.md) (#133, PR #787).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .263 [.253] (MLB .242). In 600 games, 47 batters get to second or beyond on such a throw, not 41. No rules warnings. See §3.
@@ -371,6 +373,29 @@ A runner going home on a ball in play slides across the plate if the ball could 
 | SB / CS | 366 / 99 → 366 / 99 | 362 / 80 → 362 / 80 |
 
 Every number of the standard run is the same on both sets. 53 slides home in 200 games (`home_slides`): 32 safe, 21 out. First to third, second to home on a single and first to home on a double do not move (300 games). **Open:** a slide on a ball in play costs 0.02 s against running through; the steal model uses a measured 0.12 s.
+
+### 2026-12-24 (the other runners play a rundown, #134, PR #793)
+
+Runners behind a rundown look at it and take a base when they believe that they can; the batter rounds first when the play is at third or home; a tag out on the base line no longer takes the longer time of a tag at the plate ([note](calibration/2026-12-24-runners-behind-a-rundown.md)). 300 games per set. No rules warnings.
+
+On main `0326e8c` against the branch (`rundown_probe`), runs are 3.843 → 3.843 [3.902 → 3.902] and every runner starts and ends in the same place on all 24,417 [24,465] batted balls. The games have almost no rundowns of 2 s or more, so the new rules have no play to work on yet. **Open:** runners from third are put out on too few ground balls (3%, MLB 11%), which is where MLB's long rundowns come from (#490).
+
+The branch with PR #785 merged in (main alone at that commit was not run):
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 | 3.90 |
+| K% | 19.7 | 19.2 |
+| BB% | 11.9 | 11.9 |
+| HR/PA % | 2.32 | 2.37 |
+| Reached on BIP % | 28.7 | 28.0 |
+| GB hit rate | .264 | .253 |
+| LD hit rate | .629 | .622 |
+| FB hit rate | .077 | .070 |
+| PU hit rate | .001 | .003 |
+| PA/team-game | 38.1 | 38.4 |
+| Pitches/game | 282 | 282 |
+| SB / CS | 366 / 99 | 362 / 80 |
 
 ### 2026-12-24 (a runner counts the out at first when he weighs staying, #132, PR #785)
 

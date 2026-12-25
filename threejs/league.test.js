@@ -25,6 +25,7 @@ import {
   leagueDate,
   lineupDraft,
   pitchingDraft,
+  pointText,
   swapPitchers,
   setPenRole,
   nextStarter,
@@ -65,6 +66,11 @@ test('each division keeps the league tiebreak order, even for the same division 
     ['A · East', [clubs[2], clubs[0]]],
     ['B · East', [clubs[1]]],
   ])
+})
+
+test('a point to go back to says where the league stood', () => {
+  assert.equal(pointText({ season: 2, end: false }), 'the start of season 2')
+  assert.equal(pointText({ season: 1, end: true }), 'the end of season 1')
 })
 
 test('editing a lineup keeps nine players in both orders and changes only what was asked', () => {
