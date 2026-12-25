@@ -2,7 +2,7 @@ import { Vector3 as V } from 'three'
 import { DOWN, FRONT, STANCE, batHold, holdBat, inMirror } from './bat-hold.js'
 import { CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { moverMotion, pathThrough, stairRoute, TURN_TIME } from './change-steps.js'
-import { gazeAt, neckTurn } from './crew-look.js'
+import { between, gazeAt, neckTurn } from './crew-look.js'
 import { handOver } from './defense.js'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
 import { angle, clamp, ease, lerp, turn } from './motion.js'
@@ -11,7 +11,7 @@ import { RETURN } from './return-throw.js'
 import { review } from './review.js'
 import { doorwayPoint, sideChangePose, travelTime } from './side-change.js'
 import { playStart, swingBat, swingPose } from './swing.js'
-import { batAt, poseAt } from './tracks.js'
+import { ballAt, batAt, poseAt } from './tracks.js'
 import { umpireSignals, umpireSpot } from './umpires.js'
 
 // A hitter with his bat when he is not hitting (#235): in the on-deck circle,
@@ -345,6 +345,8 @@ export function struckOut(play) {
 const BACK_S = 1.6
 const BACK_STEPS = 120
 const BODY_SHARE = 12 // m of the bat's way for each second of the swing
+// More at the end of it, where his top hand can be off the bat and has to find it again.
+const REGRIP = 2
 function bringBack(play, finish) {
   const tip = (t) => {
     const { position, rotation } = batAt(play.bat, t)
@@ -355,7 +357,7 @@ function bringBack(play, finish) {
   for (let i = 1; i <= BACK_STEPS; i++) {
     const t = lerp(finish, 0, i / BACK_STEPS)
     const next = tip(t)
-    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * finish / BACK_STEPS })
+    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * (1 + REGRIP * ease(t, finish - 0.22, finish - 0.05)) * finish / BACK_STEPS })
     last = next
   }
   return (t) => {
@@ -419,6 +421,70 @@ function planExit(play, park) {
     return holdBat(body, hold, k)
   }
   return { actor, team, mover, from: finish, home, pose }
+}
+
+// ---------------------------------------------------------------- at the plate after a clear foul
+
+// He watches the ball, and is in his stance again as the next pitch begins.
+const GET_SET_S = 1.6
+// It is worth standing up for this long, in seconds.
+const STAND_S = 0.5
+const EYES_M = 1.7
+
+// A hitter who sees that he has hit a clear foul does not run (foul-read.js, #248).
+// He brings the bat back, and if the ball is up long enough he turns to it with
+// the bat down in one hand. Null when he runs.
+const waits = new WeakMap()
+export function foulWait(play, base = 27.432) {
+  if (play.foulStay == null) return null
+  if (!waits.has(play)) waits.set(play, planWait(play, base))
+  return waits.get(play)
+}
+
+function planWait(play, base) {
+  const actor = play.actors.find((a) => a.id === play.foulStay)
+  const { batting } = review(play)
+  if (!actor || !batting || !play.bat?.length) return null
+  const mirror = sideOf(actor)
+  const { contact, finish } = batting
+  const home = finish + RETURN.follow + BACK_S
+  const clock = bringBack(play, finish)
+  const heldBat = (t) => swingBat(play, actor, clock(t))
+  const swinging = (t) => swingPose(play, actor, clock(t), batting, base, true)
+  const up = swinging(home)
+  const spot = spotOf(actor)
+  // Where the ball is, also after the recording has let go of it.
+  const flight = play.followed ?? play
+  const ballEnd = flight.ball.at(-1)[0]
+  const facing = mirror === 1 ? 0 : Math.PI
+  const down = Math.min(play.recordedEnd ?? play.duration, ballEnd)
+  const toBall = angle(ballAt(flight.ball, down).setZ(0).sub(spot))
+  const set = play.duration - GET_SET_S
+  const depart = home + 0.1 + turnTime(turn(facing, toBall, 1) - facing)
+  const stands = set - depart >= STAND_S
+  const hold = stands ? batHold(up, heldBat(home), profile(actor).stature) : null
+  const turning = stands ? turnOver(spot, actor, facing, toBall, depart, mirror, []) : null
+  const back = stands ? turnOver(spot, actor, toBall, facing, play.duration - 0.1, mirror, []) : null
+
+  function body(t) {
+    if (!stands || t < home) return { ...swinging(Math.min(t, home)), carriedBat: heldBat(Math.min(t, home)) }
+    const relaxed = inMirror(standing(actor, spot, toBall, t, []), mirror)
+    const pose = t < depart ? turning.pose(up, relaxed, t) : t < back.from ? relaxed : back.pose(relaxed, up, t)
+    const lowered = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 0.9))
+    const raised = lerp(FRONT * ease(t, set, set + 0.85), STANCE, ease(t, set + 0.7, play.duration - 0.05))
+    return holdBat(pose, hold, t < set ? lowered : Math.max(lowered, raised))
+  }
+  // His eyes are on the ball from the moment he looks up until he gets set again.
+  function pose(t) {
+    const man = body(t)
+    const watching = ease(t, contact + 0.2, contact + 0.55) * (1 - ease(t, play.duration - 1, play.duration - 0.3))
+    if (!watching) return man
+    const { heading, point } = gazeAt(flight, Math.min(t, ballEnd), spot, WATCH)
+    const way = neckTurn(man.chest, mirror === 1 ? heading : Math.PI - heading, NECK)
+    const up = Math.atan2(point.z - EYES_M, Math.max(1.45, Math.hypot(point.x - spot.x, point.y - spot.y)))
+    return { ...man, head: man.head + watching * between(man.head, way), look: lerp(man.look ?? 0, clamp(up, -0.5, 0.8), watching) }
+  }
+  return { actor, from: finish, home, stands, turnAt: depart, pose }
 }
 
 // When the next hitter can go: at once after a strikeout or ball four, when the
