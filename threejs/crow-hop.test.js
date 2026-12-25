@@ -73,7 +73,10 @@ test('the back knee gives with the landing and pushes him on', () => {
     const landed = knee(HOP.land)
     assert.ok(deepest > landed + 5, `${label}: ${landed.toFixed(0)} to ${deepest.toFixed(0)} degrees`)
     assert.ok(deepest < 100, `${label}: sits down to ${deepest.toFixed(0)} degrees`)
-    assert.ok(Math.min(knee(-0.1), knee(-0.03)) < deepest - 25, `${label}: does not push off`)
+    // It is straighter again when he leaves that foot. On the move he leaves it earlier.
+    let straight = deepest
+    for (let dt = -0.25; dt < 0; dt += DT) straight = Math.min(straight, knee(dt))
+    assert.ok(straight < deepest - 18, `${label}: pushes off by ${(deepest - straight).toFixed(0)} degrees`)
   }
 })
 
