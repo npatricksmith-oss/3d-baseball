@@ -10,7 +10,7 @@ plays the matchups in today's game would gain nothing by it**, so #819 should wa
 ## Our game and the major leagues, counted the same way
 
 Our game: every plate appearance of the first 45 days of a new 30-club league (seed 1, main
-`833d3abc`), 675 big-league games, and as a second sample the 675 games of its farm clubs. Major leagues: the
+`833d3abc`), 585 big-league games, and as a second sample the games of its farm clubs on those days. Major leagues: the
 [Retrosheet](https://www.retrosheet.org/game.htm) event files of
 [2022](https://www.retrosheet.org/events/2022eve.zip), [2023](https://www.retrosheet.org/events/2023eve.zip)
 and [2024](https://www.retrosheet.org/events/2024eve.zip). Hitters who never switch, no pitchers at bat. The
@@ -82,7 +82,7 @@ seed were played. The farm games are a second sample of other players in that le
 
 ## What would fix it
 
-In this order, because the second hides the first:
+In this order, because the ball-in-play mistake hides part of the strikeout one:
 
 1. **Fly balls that fall in** (.07 against .13). With that right, ground balls stop being the better
    result, and the hits on balls in play should lean to the other hand.
