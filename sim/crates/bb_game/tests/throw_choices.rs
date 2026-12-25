@@ -35,8 +35,8 @@ const OLD_OF_REACTION_S: f64 = 0.35;
 /// for both batter sides; now Savant's league-average spots, `play::SAVANT_OUTFIELD_RHB` / `_LHB`,
 /// docs/calibration/2026-12-07-short-doubles.md). Every play here was frozen with them, so every
 /// replay starts the outfielders there ([`old_of_spots`]): with the new spots eight of these plays no longer
-/// reach the situation they were frozen for. Most check the infielders' jobs and throws; three
-/// (seed 155 play 23, seed 207 play 66, seed 264 play 109) check an outfielder's set-up or catch
+/// reach the situation they were frozen for. Most check the infielders' jobs and throws; two
+/// (seed 155 play 23, seed 207 play 66) check an outfielder's set-up or catch
 /// as frozen from those spots. The review traced three of the eight (seed 23 play 94, seed 11
 /// play 203, seed 207 play 66): changed premises or one-tick shifts, no fault hidden by the old
 /// spots (docs/reviews/2026-12-08-opus-short-doubles-review.md P3-2).
@@ -408,53 +408,69 @@ fn seed_155_play_23_the_centre_fielder_setting_up_still_catches_the_deep_fly() {
     assert!(!down && who & 0x7F == 8, "fielder {} secured it at {t:.2} s, after it came down: {down}", who & 0x7F);
 }
 
+/// Agent-models §5.5, the set-up behind a fly, and §5.3, going down for one. A sinking liner that
+/// comes down in front of the left fielder can look high and deep to him at first. One liner,
+/// struck at several speeds and angles and turned over the ground in front of him, in several
+/// games: he never goes back for it, and when it comes down within his run he takes it, on the
+/// fly or on its first hop, or lays out for it.
 #[test]
-fn seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_comes_in() {
-    // Agent-models §5.5, the set-up behind a fly: a sinking liner to left, a runner on second,
-    // none out. On `8621f54` his first read had it high and deep, he started for a spot behind
-    // it, and when the read came in he was a step behind and took it on the short hop, 0.06 s
-    // late (approach note §5–§6). The guard: he only ever comes in on it (never deeper than
-    // where he stood), and he is the man who fields it, on the fly or on its first hop.
-    // *Revised 2026-12-05 (catch height, agent-models §5.2; Opus catch-height review P3-1):*
-    // this play is now a hit, not a catch, and this test no longer tells a catch from a hop
-    // here. He used to catch it at his shoetops. Planning the take at his eyes gives him a later deadline early in his run, when
-    // his read still has the ball deep, so he runs in a little slower (at 1.15 s 2.0 against
-    // 2.2 m/s) and is 0.2 m short: he takes it on the short hop 0.08 s after it lands. A ball
-    // this close is a step either way (McLeod & Dienes 1996: fielders run only as fast as the
-    // ball needs).
-    // *Revised 2026-12-25 (going down for a fly, §5.3, #146):* a ball this close he may also
-    // dive for, and miss. So he comes in until it is down, and he takes it or lays out for it.
-    bb_game::live::read_trace::ON.with(|x| x.set(true));
-    bb_game::live::read_trace::take();
-    let (out, _, _) = replay(include_str!("fixtures/a4/264-109.json"));
-    bb_game::live::read_trace::ON.with(|x| x.set(false));
-    let recs = bb_game::live::read_trace::take();
-    let lf: Vec<_> = recs.iter().filter(|r| r.i == 6).collect();
-    let start = lf.first().expect("the left fielder's trace").pos.norm();
-    let t_down = out.facts.iter().find_map(|f| match f {
-        Input::BallTouched {
-            t,
-            what: bb_rules::Touch::Ground { .. },
-        } => Some(*t),
-        _ => None,
-    });
-    let up = lf.iter().filter(|r| t_down.is_none_or(|d| r.t <= d));
-    let deepest = up.map(|r| r.pos.norm()).fold(0.0, f64::max);
+fn the_left_fielder_only_comes_in_on_a_sinking_liner_in_front_of_him() {
+    let (env, field) = (FlightEnv::default_env(), Field::default());
+    let stands = old_of_spots()[0];
+    let (mut in_front, mut reached) = (0, 0);
+    for (seed, k, la) in (1..=4).flat_map(|s| {
+        [1.0, 1.1]
+            .map(|k| [20.0, 24.0, 28.0].map(|la| (s, k, la)))
+            .concat()
+    }) {
+        let struck = steered(&harder(include_str!("fixtures/a4/264-109.json"), k), la);
+        let struck = in_game(&struck, seed);
+        for turn in [-8.0, -5.0, -2.0, 1.0, 4.0] {
+            let text = turned(&struck, turn, None);
+            let v: Value = serde_json::from_str(&text).unwrap();
+            let ball = BallState {
+                r: vec3(&v["ball_r"]),
+                v: vec3(&v["ball_v"]),
+                w: vec3(&v["ball_w"]),
+            };
+            let path = bb_physics::ground::batted_path(&env, &field, ball, 0.0, |_, _| (0.0, 0.0));
+            let (hang, x, y) = path.first_bounce().unwrap();
+            let run = Vec3::new(x, y, 0.0) - stands;
+            if stands.norm() - x.hypot(y) < 7.0 {
+                continue;
+            }
+            bb_game::live::read_trace::ON.with(|x| x.set(true));
+            bb_game::live::read_trace::take();
+            let (out, _, _) = replay(&text);
+            bb_game::live::read_trace::ON.with(|x| x.set(false));
+            let recs = bb_game::live::read_trace::take();
+            let down = v["t_contact"].as_f64().unwrap() + hang;
+            let lf = recs.iter().filter(|r| r.i == 6 && r.t <= down);
+            let deepest = lf.map(|r| r.pos.norm()).fold(0.0, f64::max) - stands.norm();
+            let (t, who, _) = first_secured(&out);
+            let dove = out
+                .dives
+                .iter()
+                .any(|d| d.1 & 0x7F == 7 && d.0 <= down + 0.15);
+            let label = format!("game {seed}, {k} of the speed, {la} degrees up, turned {turn}");
+            in_front += 1;
+            assert!(deepest < 0.3, "{label}: he went back {deepest:.2} m");
+            if run.norm() > 14.0 {
+                continue;
+            }
+            reached += 1;
+            let took = who & 0x7F == 7 && t - down < 0.25;
+            assert!(
+                took || dove,
+                "{label}: fielder {} has it {:.2} s after it comes down",
+                who & 0x7F,
+                t - down
+            );
+        }
+    }
     assert!(
-        deepest < start + 0.3,
-        "he went back {:.2} m from where he stood",
-        deepest - start
-    );
-    let (t, who, _) = first_secured(&out);
-    let took = who & 0x7F == 7 && t_down.is_none_or(|d| t - d < 0.15);
-    let dove = out
-        .dives
-        .iter()
-        .any(|d| d.1 & 0x7F == 7 && t_down.is_none_or(|x| d.0 <= x + 0.15));
-    assert!(
-        took || dove,
-        "fielder {} secured it at {t:.2} s, first down at {t_down:?}",
-        who & 0x7F
+        in_front >= 20 && reached >= 20,
+        "{in_front} in front of him, {reached} within his run"
     );
 }
 

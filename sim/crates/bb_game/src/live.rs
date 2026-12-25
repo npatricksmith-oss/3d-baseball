@@ -3561,8 +3561,10 @@ pub mod read_trace {
     pub fn on() -> bool {
         ON.with(|x| x.get())
     }
-    /// Takes this thread's records (the last play's, if the caller clears between plays).
+    /// Takes this thread's records (the last play's, if the caller clears between plays), and
+    /// drops its bounces, so that a caller who does not read them does not collect them.
     pub fn take() -> Vec<Rec> {
+        take_touches();
         RECS.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
     /// One glove attempt at a batted ball (agent-models §5.4), for probes only.
