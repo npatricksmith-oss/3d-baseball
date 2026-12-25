@@ -227,7 +227,11 @@ impl FielderAttrs {
 
     /// The same fielder once the ball is down: he runs to where he sees it lie or roll.
     pub(crate) fn ball_down(self) -> Self {
-        Self { in_slow: 0.0, back_slow: self.back_slow.min(BACK_SLOW_DOWN_MPS), ..self }
+        Self {
+            in_slow: 0.0,
+            back_slow: self.back_slow.min(BACK_SLOW_DOWN_MPS),
+            ..self
+        }
     }
 
     /// The same fielder with his throwing ratings at these grades (20–80 scale, agent-models

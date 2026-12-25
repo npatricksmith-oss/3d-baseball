@@ -178,20 +178,19 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
     );
     let caught = r.events.iter().any(|e| matches!(e, Event::Catch { .. }));
     let (mut who, mut ts, mut z, mut dove) = (0u16, f64::NAN, f64::NAN, false);
-    if caught {
-        if let Some((t, f)) = r.facts.iter().find_map(|f| match *f {
-            Input::GloveSecured { t, fielder, .. } => Some((t, fielder)),
-            _ => None,
-        }) {
-            (who, ts) = (f & 0x7F, t - CONTACT_S);
-            z = r
-                .ball_track
-                .iter()
-                .rev()
-                .find(|s| s.0 <= t + 1e-9)
-                .map_or(f64::NAN, |s| s.1.z);
-            dove = r.dives.iter().any(|d| d.1 == f && (d.0 - t).abs() < 1e-6);
-        }
+    let secured = r.facts.iter().find_map(|f| match *f {
+        Input::GloveSecured { t, fielder, .. } => Some((t, fielder)),
+        _ => None,
+    });
+    if let Some((t, f)) = secured.filter(|_| caught) {
+        (who, ts) = (f & 0x7F, t - CONTACT_S);
+        z = r
+            .ball_track
+            .iter()
+            .rev()
+            .find(|s| s.0 <= t + 1e-9)
+            .map_or(f64::NAN, |s| s.1.z);
+        dove = r.dives.iter().any(|d| d.1 == f && (d.0 - t).abs() < 1e-6);
     }
     Some(Played {
         id: b.id,

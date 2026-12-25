@@ -1,15 +1,18 @@
 //! Diagnostic (outfielders' catches by how hard they are, #141, 2026-12-25;
 //! docs/calibration/2026-12-25-catch-chance-gate.md): MLB's own balls to the outfield, each with
-//! the run MLB's outfielder had to make, played by the game's fielders. stdin: one line a ball,
-//! `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft` (dir: 0 = centre field,
-//! + = right field; pos 7-9, the responsible outfielder; run: from his spot to where the ball
-//! came down). The launch is moved from the measured one until the game's typical ball of that
-//! launch comes down after `hang_s` at `carry_ft`, and he starts that run away from where it
-//! lands; the other outfielders start at their usual spots. Balls with no such launch are left
-//! out. out:
-//! `id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove`: landing time after contact
-//! and distance from home, whether a wall came first, whether it was caught, by whom, when, how
-//! high, and with a dive. Average fielders, bases empty, none out, four threads.
+//! the run MLB's outfielder had to make, played by the game's fielders.
+//!
+//! stdin: one line a ball, `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft`
+//! (dir: 0 = centre field, positive = right field; pos 7-9, the responsible outfielder; run: from
+//! his spot to where the ball came down). The launch is moved from the measured one until the
+//! game's typical ball of that launch comes down after `hang_s` at `carry_ft`, and he starts that
+//! run away from where it lands; the other outfielders start at their usual spots. Balls with no
+//! such launch are left out.
+//!
+//! out: `id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove`: landing time after contact and
+//! distance from home, whether a wall came first, whether it was caught, by whom, when, how high,
+//! and with a dive. Average fielders, bases empty, none out, four threads.
+//!
 //! `-- [first ball's play number]`. Analysed by `analysis/statcast/outfield_chances.py`.
 use std::io::BufRead;
 
