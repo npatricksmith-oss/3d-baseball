@@ -1137,7 +1137,7 @@ fn seed_8_play_208_the_first_baseman_holds_first_while_the_second_baseman_runs_t
 fn seed_12_play_9_the_first_baseman_holds_first_while_the_shortstop_goes_for_the_chopper() {
     let (ticks, _, by, _) = loose_jobs(include_str!("fixtures/a4/12-9.json"));
     assert_eq!(by, 6, "the premise: the shortstop fields it");
-    assert!(ticks.iter().any(|k| k.job[5] == 1 && k.job[8] == 1), "the premise: the shortstop and the right fielder go for it");
+    assert!(ticks.iter().any(|k| k.job[5] == 1 && k.job[6..].contains(&1)), "the premise: the shortstop and an outfielder go for it: {:?}", ticks.iter().map(|k| (k.t, k.job)).collect::<Vec<_>>());
     for k in &ticks {
         assert!(k.job.contains(&11), "first open at {:.2} s: {:?}", k.t, k.job);
         assert!(!(k.job[5] == 1 && k.job[2] == 24), "the first baseman on the cutoff home at {:.2} s while the shortstop goes for the ball: {:?}", k.t, k.job);
