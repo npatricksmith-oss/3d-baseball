@@ -262,6 +262,9 @@ export function easeDown(play, park, nextPlay) {
       continue
     }
     if (track.length < 2 || busyAfter(play, id, last)) continue
+    // The man who held the runner is on his fielding spot when the pitch is let
+    // go, and stands there for the rest of the recording (#242).
+    if (fielding && last <= 0.01 && duration > 0.3) continue
     const velocity = lastVelocity(track)
     const speed = velocity.length()
     let knots
