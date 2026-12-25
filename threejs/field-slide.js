@@ -154,11 +154,16 @@ const BAG_TOP = 0.09
 // from the bag when he left his feet has no room for the motion and is drawn
 // on them.
 const DIVE_ROOM = 0.5
+// A tag in the air ends the recorded dive there. He still takes this long to
+// get down to the ground, in seconds.
+const DIVE_DOWN_S = 0.3
 const backDives = new WeakMap()
 export function divesBack(play) {
   if (!backDives.has(play)) backDives.set(play, [
     ...(play.dive ? [play.dive] : []),
-    ...(play.divesBack ?? []).filter(({ from, to }) => Math.hypot(to[0] - from[0], to[1] - from[1]) > DIVE_ROOM),
+    ...(play.divesBack ?? [])
+      .filter(({ from, to }) => Math.hypot(to[0] - from[0], to[1] - from[1]) > DIVE_ROOM)
+      .map((dive) => (dive.touch == null ? { ...dive, end: Math.max(dive.end, dive.leave + DIVE_DOWN_S) } : dive)),
   ])
   return backDives.get(play)
 }

@@ -65,13 +65,22 @@ export function scoringDoubles() {
     (p) => /\bdouble to\b/i.test(p.summary) && firstToHome(p).length)
 }
 
+function walksBack(p) {
+  if (!/\bsingle to\b/i.test(p.summary)) return false
+  const { track } = p.actors.find((a) => a.id === p.batter)
+  const [, [x, y]] = track.at(-1)
+  return x > 10 && track.some(([, [a, b]]) => a + b > x + y + 4)
+}
+
 export function overruns(plays) {
-  return matching(plays, 'a single followed by a walk back to first', (p) => {
-    if (!/\bsingle to\b/i.test(p.summary)) return false
-    const { track } = p.actors.find((a) => a.id === p.batter)
-    const [, [x, y]] = track.at(-1)
-    return x > 10 && track.some(([, [a, b]]) => a + b > x + y + 4)
-  })
+  return matching(plays, 'a single followed by a walk back to first', walksBack)
+}
+
+// Hitters who beat out an infield single: they run straight through first at
+// full speed, from both boxes, and walk back.
+export function beatenOut() {
+  return firstWith('an infield single followed by a walk back to first', (p) =>
+    /\bsingle to (the pitcher|first|second|third|short)\b/i.test(p.summary) && walksBack(p), 1, 5)
 }
 
 // Hitters who run through first on a single, stop and walk back. Several

@@ -1,5 +1,5 @@
 import {
-  arrival, firstToHome, firstWith, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
+  arrival, beatenOut, firstToHome, firstWith, matching, reels, scoringDoubles, turnaround, walkBacks,
 } from './movement-fixtures.js'
 import { reel } from './pool-games.js'
 import test from 'node:test'
@@ -92,7 +92,7 @@ test('a runner swings the folded cleat over the shoulder of second', () => {
 
 test('both boxes cross first on a held cleat without redirecting the replay', () => {
   const boxes = new Set()
-  for (const play of [...overruns(plays), ...doubles]) {
+  for (const play of [...beatenOut(), ...doubles]) {
     const { actor, pose, run } = runner(play)
     const at = arrival(actor, new Vector3(d, d))
     const p = pose(at)
