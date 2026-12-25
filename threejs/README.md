@@ -702,6 +702,16 @@ runner who has to beat the ball to the base is left alone.
 A runner who dives back to his base on a ball in play is recorded in
 `divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
 hand on the bag, then up over it.
+The hitter dives and slides like any other runner (`hitterIntoBase` in
+`defense.js`), also after his own hit.
+
+The recording puts the man who covers the base and the runner on the same spot.
+In the viewer's copy the fielder leaves the bag to a runner who dives back
+(`bag-room.js`): he steps to an open side of it, past the bag from the runner if
+he can, and faces the ball. He takes a throw there if it is in reach. He is on
+his recorded spot for a tag, a force or a throw he cannot reach from beside the
+bag. After a tag on a man who dived back he stands up and steps off
+(`afterTag`). How far and how fast he steps are our choices.
 
 The recording ends when the play is over, often with men still on the run.
 `ease-down.js` adds to the viewer's copy: fielders and runners brake over a few
