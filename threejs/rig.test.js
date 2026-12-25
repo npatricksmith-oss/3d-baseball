@@ -224,7 +224,8 @@ test('the imported skeleton follows the replay pose on both sides of the plate a
           const hand = bone('hand' + suffix)
           const reach = hand.distanceTo(p.arms[i].hand)
           if (p.arms[i].ballGrip === 1) assert.ok(reach > 0.126 && reach < 0.129)
-          else assert.ok(reach < (p.arms[i].ballGrip ? 0.129 : 0.11))
+          // A hand on its way off the bat has its place set by the arm itself.
+          else if (!(p.arms[i].finishGrip && p.arms[i].release < 1)) assert.ok(reach < (p.arms[i].ballGrip ? 0.129 : 0.11))
           assert.ok(hand.distanceTo(bone('middle_01' + suffix)) > 0.09)
         }
         for (const joint of skin.skeleton.bones)
@@ -301,6 +302,8 @@ test('the skinned batting gloves wrap around the handle and unwind without a wri
       world.updateMatrixWorld()
       for (const [i, { palm }] of hands.entries()) {
         const { hand, grip } = p.arms[i]
+        // The top hand of some hitters has let go by the end of the swing.
+        if (!grip && t === timing.finish) continue
         let gap = Infinity
         for (let k = 0; k < palm.geometry.attributes.position.count; k++) {
           palm.getVertexPosition(k, v).sub(hand).projectOnPlane(grip)

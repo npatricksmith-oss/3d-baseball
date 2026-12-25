@@ -1,6 +1,6 @@
 # The ball on the ground slows down as on a major-league field (2026-12-25, #136)
 
-**In short.** Hard, low hits kept too much speed on the grass. They got to the outfielders too soon, and too many went past them to the wall. The ground is now as soft as the major-league fields in the Penn State survey, and a ball that rolls or slides near its top speed meets more air. Runs per team-game go 3.86 → 3.72 [3.90 → 3.65] and hits on ground balls .264 → .245 [.253 → .239] (MLB .242). With two outs, a runner on first still scores on a double too often. The cause of that is where doubles land, which is a batting question (#167).
+**In short.** Hard, low hits kept too much speed on the grass. They got to the outfielders too soon, and too many went past them to the wall. The ground is now as soft as the major-league fields in the Penn State survey, and a ball that rolls or slides near its top speed meets more air. Runs per team-game go 3.83 → 3.69 [3.86 → 3.69] and hits on ground balls .264 → .246 [.250 → .239] (MLB .242). With two outs, a runner on first still scores on a double too often. The cause of that is where doubles land, which is a batting question (#167).
 
 ## 1. The issue, and what was already done
 
@@ -57,24 +57,24 @@ The error of each figure is about 3 points. The low balls in the gaps were the c
 
 ## 4. What it does to games
 
-The standard run, before is the ledger row of PR #797. No rules warnings after.
+The standard run. Before is the ledger row of PR #804, and both versions have it. No rules warnings after.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.86 → 3.72 | 3.90 → 3.65 |
-| K% | 19.7 → 19.5 | 19.2 → 19.6 |
-| BB% | 11.9 → 11.6 | 11.9 → 11.9 |
-| HR/PA | 2.32 → 2.32 | 2.37 → 2.30 |
-| Reached on BIP | 28.7 → 27.9 | 28.0 → 27.0 |
-| GB hit (MLB .242) | .264 → .245 | .253 → .239 |
-| LD hit | .629 → .635 | .622 → .613 |
-| FB hit | .077 → .075 | .070 → .072 |
-| PU hit | .001 → .002 | .003 → .001 |
-| GB fielder's choice | .032 → .030 | .035 → .032 |
-| PA/team-game | 38.1 → 38.2 | 38.4 → 37.9 |
-| Pitches/game | 282 → 282 | 282 → 279 |
+| Runs/team-game | 3.83 → 3.69 | 3.86 → 3.69 |
+| K% | 19.8 → 19.6 | 19.3 → 19.5 |
+| BB% | 11.9 → 11.6 | 11.8 → 11.9 |
+| HR/PA | 2.28 → 2.28 | 2.33 → 2.32 |
+| Reached on BIP | 28.7 → 27.9 | 27.9 → 27.0 |
+| GB hit (MLB .242) | .264 → .246 | .250 → .239 |
+| LD hit | .626 → .631 | .621 → .611 |
+| FB hit | .074 → .073 | .070 → .072 |
+| PU hit | .001 → .002 | .001 → .000 |
+| GB fielder's choice | .032 → .031 | .034 → .033 |
+| PA/team-game | 38.0 → 38.1 | 38.5 → 38.0 |
+| Pitches/game | 282 → 281 | 283 → 280 |
 
-Runners and extra bases, `extra_base_rates`, 600 games (seeds 0–599):
+Runners and extra bases, `extra_base_rates`, 600 games (seeds 0–599), both without PR #804:
 
 | Measure | Before | After | MLB |
 | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ The new games gave the viewer tests other plays, and 13 checks failed. Main has 
 
 ## 7. Game tests
 
-Nine game tests looked for a play that the slower ball no longer gives. Six of them now strike the same balls harder, turn them, or read more of them. The test of the outfielder's gather sets its own rolling ball. Two limits are wider: an infielder counts as under control at 3.5 m/s or less (3.1 before), because he charges slower balls more, and the belief table for a throw home may miss by 0.055 s (0.03 before). The belief table for a throw home through a cutoff man is less exact than before: worst 0.051 s (0.020 s before), 0.010 s on average, because its 5-m steps are coarse where a throw bounces.
+Nine game tests looked for a play that the slower ball no longer gives. Six of them now strike the same balls harder, turn them, or read more of them. The test of the outfielder's gather sets its own rolling ball. One limit is wider: the belief table for a throw home may miss by 0.055 s (0.03 before). It is less exact than before through a cutoff man: worst 0.051 s (0.020 s before), 0.010 s on average, because its 5-m steps are coarse where a throw bounces.
 
 One old fault showed there: an outfielder who runs down a ball that dies as he comes (1 to 3 m/s) does not allow for its slowing, so he takes it at a run and not from the gather.
 

@@ -52,9 +52,9 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const ballVisible = !changing && playTime >= play.ball[0][0] && (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
   // A runner returning to a base can outlast a stationary hitter's bat track.
   // A hitter who held up his swing is still bringing the bat back.
-  const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-    ? play.returnThrow && playTime > batting.finish ? hitterReset(batting, playTime) : Math.min(playTime, batting.finish)
-    : playTime
+  const waits = play.pitch && hitter.track.length === 1 && batting && !batting.checked
+  const resets = Boolean(waits && play.returnThrow && playTime > batting.finish)
+  const hitterTime = resets ? hitterReset(batting, playTime) : waits ? Math.min(playTime, batting.finish) : playTime
 
   // The body of one of the play's own actors.
   function poseOf(actor) {
@@ -62,7 +62,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     // A man who has scored walks on while the others wait for the next pitch.
     const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
     if (batting && actor === hitter)
-      return swingPose(play, actor, goesOn ? t : hitterTime, batting, park.base)
+      return swingPose(play, actor, goesOn ? t : hitterTime, batting, park.base, resets && !goesOn)
     if (actor === fielding?.actor) return fielding.pose
     const role = actor.fielding ? actor.id & 127 : 0
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime

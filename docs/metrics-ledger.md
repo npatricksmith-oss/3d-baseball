@@ -29,7 +29,9 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.86 → 3.72 [3.90 → 3.65], K 19.5% [19.6%], BB 11.6% [11.9%], HR/PA 2.32% [2.30%], reached on BIP 27.9% [27.0%], GB hit .264 → .245 [.253 → .239] (MLB .242). First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6). No rules warnings. See §3.
+**2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.83 → 3.69 [3.86 → 3.69], K 19.6% [19.5%], BB 11.6% [11.9%], HR/PA 2.28% [2.32%], reached on BIP 27.9% [27.0%], GB hit .264 → .246 [.250 → .239] (MLB .242). Both versions have PR #804. First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6), all measured before PR #804. No rules warnings. See §3.
+
+**2026-12-25, [players keep the spin of a pop-up as it left the bat](calibration/2026-12-25-pop-up-spin.md) (#137, PR #804).** Runs per team-game 3.86 → 3.83 [3.90 → 3.86], K 19.8% [19.3%], BB 11.9% [11.8%], HR/PA 2.28% [2.33%], reached on BIP 28.7% [27.9%], GB hit .264 [.250] (MLB .242). Fielders' reads of pop-ups of 75° and up, 3 s before they land: 1.19 → 0.38 m off. No rules warnings. See §3.
 
 **2026-12-24, [a runner slides home on a close play](calibration/2026-12-24-sliding-home.md) (#135, PR #797).** Runs per team-game 3.86 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). 53 slides home in 200 games. No rules warnings. See §3.
 
@@ -356,24 +358,45 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (the ball on the ground slows down as on a major-league field, #136, PR #803)
 
-The loss at a bounce is fitted to the major-league fields of the Penn State survey, not to every field in it (0.0092 → 0.0114 s/m on dirt, 0.0173 → 0.0218 on grass), and the air drag on a ball on the ground goes from C_D 0.45 to 0.7 ([note](calibration/2026-12-25-ball-on-the-ground.md)). A ball can no longer go through the ground at the foot of the mound (about one play in 600 games on main). Before is the row of PR #797, 300 games per set. No rules warnings.
+The loss at a bounce is fitted to the major-league fields of the Penn State survey, not to every field in it (0.0092 → 0.0114 s/m on dirt, 0.0173 → 0.0218 on grass), and the air drag on a ball on the ground goes from C_D 0.45 to 0.7 ([note](calibration/2026-12-25-ball-on-the-ground.md)). A ball can no longer go through the ground at the foot of the mound (about one play in 600 games on main). Before is the row of PR #804, and both versions have it; 300 games per set. Without it: runs 3.86 → 3.72 [3.90 → 3.65], GB hit .264 → .245 [.253 → .239]. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.86 → 3.72 | 3.90 → 3.65 |
-| K% | 19.7 → 19.5 | 19.2 → 19.6 |
-| BB% | 11.9 → 11.6 | 11.9 → 11.9 |
-| HR/PA | 2.32 → 2.32 | 2.37 → 2.30 |
-| Reached on BIP | 28.7 → 27.9 | 28.0 → 27.0 |
-| GB hit | .264 → .245 | .253 → .239 |
-| LD hit | .629 → .635 | .622 → .613 |
-| FB hit | .077 → .075 | .070 → .072 |
-| PU hit | .001 → .002 | .003 → .001 |
-| GB fielder's choice | .032 → .030 | .035 → .032 |
-| PA/team-game | 38.1 → 38.2 | 38.4 → 37.9 |
-| Pitches/game | 282 → 282 | 282 → 279 |
+| Runs/team-game | 3.83 → 3.69 | 3.86 → 3.69 |
+| K% | 19.8 → 19.6 | 19.3 → 19.5 |
+| BB% | 11.9 → 11.6 | 11.8 → 11.9 |
+| HR/PA | 2.28 → 2.28 | 2.33 → 2.32 |
+| Reached on BIP | 28.7 → 27.9 | 27.9 → 27.0 |
+| GB hit | .264 → .246 | .250 → .239 |
+| LD hit | .626 → .631 | .621 → .611 |
+| FB hit | .074 → .073 | .070 → .072 |
+| PU hit | .001 → .002 | .001 → .000 |
+| GB fielder's choice | .032 → .031 | .034 → .033 |
+| PA/team-game | 38.0 → 38.1 | 38.5 → 38.0 |
+| Pitches/game | 282 → 281 | 283 → 280 |
 
 Cause of the fall in runs: fewer hits on ground balls (now at MLB's rate) and fewer doubles. Open: doubles and triples are low, and runners from first still score too often on doubles with two outs, because too few batted balls go down the lines (#167).
+
+### 2026-12-25 (the spin of a pop-up that comes back, #137, PR #804)
+
+Players believe a batted ball's backspin is about the axis across the way it left the bat, not across the way it travels now ([note](calibration/2026-12-25-pop-up-spin.md)). Main `cd61ba7` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 → 3.83 | 3.90 → 3.86 |
+| K% | 19.7 → 19.8 | 19.2 → 19.3 |
+| BB% | 11.9 → 11.9 | 11.9 → 11.8 |
+| HR/PA % | 2.32 → 2.28 | 2.37 → 2.33 |
+| Reached on BIP % | 28.7 → 28.7 | 28.0 → 27.9 |
+| GB hit rate | .264 → .264 | .253 → .250 |
+| LD hit rate | .629 → .626 | .622 → .621 |
+| FB hit rate | .077 → .074 | .070 → .070 |
+| PU hit rate | .001 → .001 | .003 → .001 |
+| GB fielder's choice | .032 → .032 | .035 → .034 |
+| PA/team-game | 38.1 → 38.0 | 38.4 → 38.5 |
+| Pitches/game | 282 → 282 | 282 → 283 |
+
+Cause: fielders set out for the right spot a little sooner on flies and pop-ups. The other small shifts come from plays that go another way and change the rest of a game. The home-run rate is not touched by the change itself. Open: side spin and foul pop-ups (#807); the runners' doubt tables were not fitted again.
 
 ### 2026-12-24 (a runner slides home on a close play, #135, PR #797)
 

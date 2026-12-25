@@ -15,46 +15,46 @@ const looks = [
   ['#d89167', '#251c1b', 'beard', 1.03, 1.02, 0.97],
 ]
 
-// Setup values are in metres and radians. One wide, high-handed
-// stance with a flatter barrel, one tall stance and one compact rocker.
-const stances = [
-  {
-    width: 0.32,
-    open: 0.104,
-    sink: 0.075,
-    lift: 0.17,
-    tip: 0.21,
-    rate: 8.3,
-    rake: 0.48,
-    hands: 0.044,
-    tap: 0.26,
-    flare: 0.24,
-  },
-  {
-    width: 0.22,
-    open: -0.034,
-    sink: 0,
-    lift: 0.315,
-    tip: 0.148,
-    rate: 6.6,
-    rake: 0.265,
-    hands: -0.072,
-    tap: 0.035,
-    flare: -0.29,
-  },
-  {
-    width: 0.27,
-    open: 0.035,
-    sink: 0.032,
-    lift: 0.22,
-    tip: 0.128,
-    rate: 10.2,
-    rake: 0.18,
-    hands: -0.044,
-    tap: 0.144,
-    flare: -0.125,
-  },
+// How a hitter stands, strides and finishes. Metres, radians and seconds, but
+// `lean` (his back over the plate) and `coil` (how far he turns away as he
+// loads) are in degrees. Three kinds of stride, in about the shares seen in 27
+// MLB clips: a high kick, a middle one and a short step (MOTION-REFERENCES.md,
+// "Stance, stride and swing").
+const strides = [
+  { share: 0.3, lift: [0.27, 0.34], gather: [0.31, 0.4], stride: [0.46, 0.49], width: [0.21, 0.27], coil: [3, 9] },
+  { share: 0.44, lift: [0.13, 0.22], gather: [0.22, 0.31], stride: [0.45, 0.485], width: [0.24, 0.32], coil: [0, 5] },
+  { share: 0.26, lift: [0.045, 0.085], gather: [0.15, 0.22], stride: [0.44, 0.48], width: [0.3, 0.37], coil: [0, 3] },
 ]
+// The rest does not depend on the stride. These are estimates, kept to what
+// leaves the barrel clear of his helmet.
+const setups = {
+  open: [-0.035, 0.115], // front foot away from the plate
+  closed: [-0.035, 0], // where it lands
+  sink: [0, 0.08],
+  lean: [9, 17],
+  tip: [0.12, 0.21],
+  rate: [6.6, 10.2],
+  rake: [0.18, 0.48],
+  hands: [-0.07, 0.044],
+  tap: [0.035, 0.26],
+  flare: [-0.29, 0.24],
+}
+// About 10 of the 27 took the top hand off the bat after it came round.
+const ONE_HAND = 0.38
+// His own hitting form, the same each time he bats.
+const forms = new Map()
+function hittingForm(id) {
+  if (!forms.has(id)) {
+    const draw = (salt, [low, high] = [0, 1]) => low + (high - low) * share(id, salt)
+    let pick = draw(0x51ed)
+    const kind = strides.find((s) => (pick -= s.share) < 0) ?? strides[1]
+    const form = { oneHand: draw(0x2f1b) < ONE_HAND, letsGo: draw(0x6d2b, [0.15, 0.19]) }
+    for (const [i, key] of ['lift', 'gather', 'stride', 'width', 'coil'].entries()) form[key] = draw(0x1009 * (i + 1), kind[key])
+    for (const [i, key] of Object.keys(setups).entries()) form[key] = draw(0x3d4d * (i + 1), setups[key])
+    forms.set(id, form)
+  }
+  return forms.get(id)
+}
 
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the
 // widths of men from about 15% lighter to 15% heavier for their height.
@@ -89,9 +89,14 @@ function playerIndex(actor) {
 function frameRatio(value, limits, id, fallback, salt, low, high) {
   if (Number.isFinite(value)) return Math.max(limits[0], Math.min(limits[1], value))
   if (id == null) return fallback
+  return low + (high - low) * share(id, salt)
+}
+
+// A number from 0 to 1 that belongs to this ID and salt.
+function share(id, salt) {
   let bits = Math.imul(id ^ salt, 0x9e3779b1)
   bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b) >>> 0
-  return low + (high - low) * (bits / 0x100000000)
+  return bits / 0x100000000
 }
 
 export function profile(actor) {
@@ -114,7 +119,7 @@ export function profile(actor) {
       sleeves: 0,
       guard: false,
       socks: false,
-      stance: stances[0],
+      stance: hittingForm(0),
       delivery: 'high-set',
     }
   }
@@ -145,7 +150,7 @@ export function profile(actor) {
     sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : mod(index, 4),
     guard: manager || bench ? false : mod(index, 3) === 0,
     socks: manager ? false : mod(index, 3) !== 1,
-    stance: stances[mod(index, stances.length)],
+    stance: hittingForm(index),
     // Two pitchers and a quicker move with men on base.
     delivery: team ? 'rocker' : 'high-set',
   }

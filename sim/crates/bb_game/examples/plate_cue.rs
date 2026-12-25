@@ -39,7 +39,7 @@ fn main() {
                 }
                 let (p, v) = path.at(t);
                 let wt = tr.knots.iter().min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs())).unwrap().s.w;
-                let est = if true_spin { position_from_plate(&env, s0.s.r, v, wt, s) } else { { let (benv, w) = believed_flight(&env, v, Some(s)); position_from_plate(&benv, s0.s.r, v, w, s) } };
+                let est = if true_spin { position_from_plate(&env, s0.s.r, v, wt, s) } else { { let (benv, w) = believed_flight(&env, v, Some((s, s0.s.v))); position_from_plate(&benv, s0.s.r, v, w, s) } };
                 acc[k][j].push((est - p).norm());
             }
         }

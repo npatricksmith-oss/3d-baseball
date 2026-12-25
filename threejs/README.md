@@ -464,7 +464,7 @@ everyone else waits.
 **Throw back.** After a taken pitch or a swing and a miss he stands up and
 throws the ball back to the pitcher, then goes down into his stance for the
 next pitch (`return-throw.js`, #191, #234). The pitcher steps back, takes the
-ball and gets into his own setup. The hitter brings the bat back to his stance.
+ball and gets into his own setup. The hitter brings the bat back and steps back into his stance.
 It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
 about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
 at the top of the file. With nobody on, the next pitch waits for the throw,
@@ -578,9 +578,15 @@ side shuffles and steps over the bag.
 
 ## Swing and first steps
 
+Every hitter picks up his front foot before the pitcher lets go and has it
+down again before he swings, on a take as on a swing (`batting-form.js`,
+#231). Some kick high, some only step. Each has his own stance, stride and
+finish, drawn from his player ID (`hittingForm` in `profiles.js`).
 Watch the rear heel turn up as the front leg braces. The hips start to
-open before the chest. Both gloves hold the bat until its last sample. A
-hitter who runs then lets go with his top hand only. His bottom hand brings
+open before the chest. He looks down at the ball through contact. The bottom
+hand holds the bat until its last sample. About 4 hitters in 10 take the top
+hand off once the bat has come round. The others keep both hands on it. A
+hitter who runs then lets go with his top hand, if it is still there. His bottom hand brings
 the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
 estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
 both hands keep the bat until he leaves the box, and he tosses it gently
@@ -1224,6 +1230,11 @@ A new `*.test.js` file is included without a change to the workflow.
   elbow is not above the arm at the end of a swing, and that a man who still
   holds the ball when the recording stops takes it with him. The angles are in
   `body-angles.js`, the sources in `MOTION-REFERENCES.md`.
+- `batting-form.test.js` measures every pitch of games 1 and 2 (#231): hips
+  before shoulders, a front knee that straightens, eyes down through contact,
+  a take that looks like a swing until he decides, the step back into the
+  stance, and a form of his own for each hitter. The ranges are in
+  `MOTION-REFERENCES.md`, "Stance, stride and swing".
 - `pickoff-set.test.js` plays whole games, four at a time, until two of them
   have a throw over, and checks every throw over it finds. The pitcher's
   shoes must be on the mound, he must be side-on and still in the set, and

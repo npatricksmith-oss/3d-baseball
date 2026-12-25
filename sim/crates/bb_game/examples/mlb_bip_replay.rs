@@ -62,7 +62,7 @@ fn main() {
                         let v = Vec3::new(m::sin(a) * m::cos(l), m::cos(a) * m::cos(l), m::sin(l)) * (ev * MPH);
                         // The rest of the typical spin (its drag only) is put along the flight, where it
                         // bends nothing.
-                        let (seen, back) = believed_flight(env, v, Some(0.0));
+                        let (seen, back) = believed_flight(env, v, Some((0.0, v)));
                         let w = back + v.normalized() * seen.unseen_spin;
                         let ball = match full[..] {
                             [a, b, c, d, e, f, g, h, i] => BallState { r: Vec3::new(a, b, c), v: Vec3::new(d, e, f), w: Vec3::new(g, h, i) },

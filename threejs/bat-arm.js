@@ -62,7 +62,7 @@ const cues = [
 ]
 const deg = Math.PI / 180
 const min = [-Infinity, -106 * deg, -68 * deg, -46 * deg, 10 * deg, -0.32]
-const max = [Infinity, 106 * deg, 68 * deg, 42 * deg, 146 * deg, 0.63]
+const max = [Infinity, 106 * deg, 68 * deg, 42 * deg, 146 * deg, 0.57]
 function armCue(t, side) {
   const offset = side > 0 ? 5 : 0
   const x = curve(t, cues).slice(offset, offset + 5).map(angle => angle * deg)
@@ -351,7 +351,24 @@ function plan(keys, i, stature) {
 // The idle waggle needs only 15 samples/s. The transition through
 // impact uses 60. Evaluate the original bat at the exact display time.
 const plans = new WeakMap()
-export function battingArms(track, mirror, timing, t, arms, stature, pose, batYaw = 0) {
+const plansBack = new WeakMap()
+// `back` is a hitter who brings the bat back to his stance: the same bat with
+// other steps under it, so it has a plan of its own. `until` is when he lets
+// the bat go: after a pitch he took he can stand up with it first.
+export function battingArms(track, mirror, timing, t, arms, stature, pose, batYaw = 0, back = false, until = timing.finish) {
+  const angles = curve(t, armPlan(plans, track, mirror, timing, stature, (at) => pose(at, false), -2.4, until))
+  if (back) {
+    const home = curve(t, armPlan(plansBack, track, mirror, timing, stature, (at) => pose(at, true), 0, timing.finish))
+    const u = ease(timing.finish - t, 0, 0.1)
+    for (const i of angles.keys()) angles[i] = lerp(angles[i], home[i], u)
+  }
+  const radial = turnedReference(track, mirror, arms[0].grip, t, batYaw)
+  for (const [i, arm] of arms.entries()) {
+    arm.radial = radial
+    arm.cue = angles.slice(6 * i, 6 * (i + 1))
+  }
+}
+function armPlan(plans, track, mirror, timing, stature, pose, from, until) {
   if (!plans.has(track)) {
     const keys = []
     function sample(t) {
@@ -359,13 +376,13 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose, batYa
       const radial = turnedReference(track, mirror, s.arms[0].grip, t, s.batYaw)
       for (const arm of s.arms) {
         arm.radial = radial
-        arm.dt = t - timing.contact
+        arm.dt = Math.min(t, timing.finish) - timing.contact
       }
       keys.push([t, s])
     }
-    for (let j = 0; j < 36; j++) sample((j - 36) / 15)
-    const count = Math.max(1, Math.ceil(timing.finish * 60))
-    for (let j = 0; j <= count; j++) sample(timing.finish * (j / count))
+    for (let t = from; t < -0.01; t += 1 / 15) sample(t)
+    const count = Math.max(1, Math.ceil(until * 60))
+    for (let j = 0; j <= count; j++) sample(until * (j / count))
     const a = plan(keys, 0, stature),
       b = plan(keys, 1, stature)
     plans.set(
@@ -373,12 +390,7 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose, batYa
       keys.map(([t], i) => [t, ...a[i], ...b[i]]),
     )
   }
-  const angles = curve(t, plans.get(track))
-  const radial = turnedReference(track, mirror, arms[0].grip, t, batYaw)
-  for (const [i, arm] of arms.entries()) {
-    arm.radial = radial
-    arm.cue = angles.slice(6 * i, 6 * (i + 1))
-  }
+  return plans.get(track)
 }
 const up = new V(0, 0, 1)
 const rotation = (axis, pole) => new Quaternion().setFromRotationMatrix(basis(axis, pole))

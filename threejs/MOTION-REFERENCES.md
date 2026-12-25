@@ -326,6 +326,57 @@ Parts of the brief still need changes to the simulation.
   next base is not drawn yet
   ([#492](https://github.com/npatricksmith-oss/3d-baseball/issues/492)).
 
+## Stance, stride and swing
+
+For [#231](https://github.com/npatricksmith-oss/3d-baseball/issues/231) 40
+swings of two games were measured as they are drawn, for both boxes, and
+compared with two lab studies already in
+[docs/research/swing](../docs/research/swing/swing-synthesis.md): Fortenbaugh
+2011 (33 professionals against live pitching) and
+[Welch et al. 1995](https://www.jospt.org/doi/pdf/10.2519/jospt.1995.22.5.193). The bat
+and both hands stay the simulation's. Hips and shoulders: 0° faces the plate
+and 90° the pitcher.
+
+| Measure | Studies | Viewer before | Viewer now |
+| --- | --- | --- | --- |
+| Hips at contact | 77° | 87° | 76° |
+| Shoulders at contact | 75° | 39° | 64° |
+| Most the hips lead the shoulders | 18° to 22°, 0.10 s before contact | 54°, 0.03 s before | 24°, 0.07 s before |
+| Fastest hip turn | 581°/s, 0.07 s before contact | 853°/s, 0.03 s before | 632°/s, 0.05 s before |
+| Fastest shoulder turn | 766°/s, 0.06 s before contact | 1,094°/s, at contact | 850°/s, 0.03 s before |
+| Front knee bend at contact | 15° to 18° | 41° | 22° |
+| Front knee bend 0.08 s after | 11° | not measured | 10° |
+| Head away from the pitcher at contact | 47° | 28° | 46° |
+
+The shoulders used to stay shut and then whip round after the hips, with the
+front leg still bent. The trunk was twisted more than 55° in about 130 pictures
+of each game tested. That no longer happens. What is still off: the shoulders
+are about 10° behind the study at contact, because the hands must stay on the
+simulation's bat, and the head still moves about 15 cm back from the plate and
+in again as the hands come through.
+
+The clips are 27 MLB swings and misses (13 left-handers, 14 right-handers) and
+9 taken strikes of August 15 and 16, 2026, found through the MLB stats API and
+read at 15 frames a second from the center field camera:
+
+- The front foot leaves the ground 0.15 to 0.4 s *before* the pitcher lets go,
+  about 0.25 s in the middle. It lands 0.26 to 0.33 s after. The viewer picked
+  it up 0.1 s after the release.
+- 8 lifted the knee about to the belt, 12 about halfway, and 7 took a short
+  step. Now each hitter has one of these three, in about these shares.
+- 10 took the top hand off the bat, 0.15 to 0.25 s after it crossed the plate.
+  So do about 4 in 10 of the viewer's hitters.
+- All 9 who took the pitch strode just as on a swing. Then they stayed closed,
+  leaned over the plate, followed the ball into the mitt and held still about
+  half a second.
+
+Each hitter's stance, stride, lean, bat angle and finish come from his player
+ID (`hittingForm` in `profiles.js`), so he looks the same all year. The ranges
+of the stance are estimates [E], kept to what leaves the barrel clear of his
+helmet. In the stance he is still almost motionless. He keeps his eyes on the
+spot where he met the ball for 0.08 s [E], from one slow-motion clip
+([research note](../docs/research/swing/13-betts-clip-stance.md)).
+
 ## A pitch he takes, and first base on balls
 
 The owner's recording of December 20 (seed 95791, the fifth pitch, ball
@@ -335,9 +386,11 @@ and he sank into a crouch he never left. On ball four he then twisted as
 if finishing a swing, bent over like a hitter beating out a grounder and
 ran to first with his knees up.
 
-A hitter gathers the same way on every pitch, so a take cannot be told
-from a swing early. On a take he settles back into his stance as his bat
-does, with both feet on the ground, and stays there. Given first base
+A hitter loads and strides the same way on every pitch, so a take cannot be
+told from a swing early. The first correction kept both feet on the ground on a
+take, and that gave it away. Since December 25 (#231) he strides on a take
+too: the foot is down again before the ball gets to him, he holds still, and
+he steps back into his stance as the catcher throws the ball back. Given first base
 (ball four, hit by the pitch), he lets his hands come down, stands up out
 of his stance, walks his first step out of the box and jogs to first
 upright. Nothing of the swing or of the hard start out of the box is
