@@ -324,7 +324,7 @@ Parts of the brief still need changes to the simulation.
   keep following. A real runner has landed by then. From third he
   side-steps, where the brief asks for a walking lead
   ([#487](https://github.com/npatricksmith-oss/3d-baseball/issues/487)).
-- A foul ball ends the recording at the call, so no walk back is drawn
+- A foul ball ends the recording at the call. The walk back is the viewer's own (#121, #248)
   ([#489](https://github.com/npatricksmith-oss/3d-baseball/issues/489)).
 - There is no freeze on a line drive and no contact play from third
   ([#490](https://github.com/npatricksmith-oss/3d-baseball/issues/490)),
@@ -850,6 +850,32 @@ second and third every time, at 4.8 m/s. The curve starts and ends where the rec
 him, at the same times. It is the easiest of up to 36 curves for his legs. In 37 of the 219
 curves the turn stays harder than a real one (more than 1.5 g), because the recorded times
 leave no more room.
+
+## The hitter and the runners on a foul ball (#248)
+
+Sources, looked at on 2026-12-25:
+
+- About 20 MLB highlight clips of foul balls (June to August 2025, from the `content` lists
+  of statsapi.mlb.com), read by eye. On most clear fouls the hitter stays in or beside the
+  box with his bat and watches the ball, for example
+  [Orlando Arcia](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-06/13/7d51b8f8-cb72d689-9dbbcf24-csvm-diamondgcp-asset-4000K.mp4),
+  [Adley Rutschman](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-06/19/83cac45b-9e382e69-e9efe48a-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) and
+  [Drake Baldwin](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-08/03/5ba5c545-707c499c-cc53ac8f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4).
+  A few walk some steps toward first, such as
+  [Aaron Judge](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-07/21/1568e36f-d27f8643-a3e500f6-csvm-diamondgcp-asset-4000K.mp4) and
+  [Matt Vierling](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-07/19/d0330f7b-cb57885f-2247caa8-csvm-diamondgcp-asset-4000K.mp4).
+  One ball close to the line was run out. The clips are not a random sample.
+- Only one clip shows a runner on first well. He stays near the base and goes back to it.
+- Nathan: on an obvious foul the batter does not run to first. On a foul pop fly the runners
+  get back to their base, ready to tag up. On a foul grounder they do not run on.
+
+Not from a source: what counts as clear (7° and 2 m outside the line, half a second ahead of
+the ball), 0.8 s as the latest that he still stays, 0.25 s to react, the speeds on the way
+back (2.8 m/s at a jog, 4.5 m/s under a high foul) and the times of his bat.
+
+In games 1 to 24 there are 797 fouls that nobody catches. On 611 the hitter now stays, on 93
+he slows down on his way, and 93 are near the line. A man who is far from his base can still
+be on his way back when the next pitch comes.
 
 ## The first baseman holds the runner (#242)
 
