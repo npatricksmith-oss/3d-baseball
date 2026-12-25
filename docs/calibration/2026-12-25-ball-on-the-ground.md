@@ -87,7 +87,7 @@ Runners and extra bases, `extra_base_rates`, 600 games (seeds 0–599):
 | Runs a team-game | 3.95 | 3.74 | |
 | Games with a play that did not end | 2 | 0 | |
 
-A slower ball gives the runners on singles more time, and they take the extra base more often, closer to MLB on both. Runners from first now score on a smaller share of doubles, also closer to MLB. The cost: there are fewer doubles and triples, and both are now under MLB (§7).
+A slower ball gives the runners on singles more time, and they take the extra base more often, closer to MLB on both. Runners from first now score on a smaller share of doubles, also closer to MLB. The cost: there are fewer doubles and triples, and both are now under MLB (§8).
 
 ## 5. A ball that went through the ground
 
@@ -101,7 +101,13 @@ The new games gave the viewer tests other plays, and 13 checks failed. Main has 
 - **Tests that needed rare plays** (steals with the runner out, a steal on a strikeout) now read more games until they find one.
 - **Tests that measured the wrong thing**: the shoe on the bag, the lean at first, and the last part of the throwing arm's whip.
 
-## 7. Open
+## 7. Game tests
+
+Nine game tests looked for a play that the slower ball no longer gives. Six of them now strike the same balls harder, turn them, or read more of them. The test of the outfielder's gather sets its own rolling ball. Two limits are wider: an infielder counts as under control at 3.5 m/s or less (3.1 before), because he charges slower balls more, and the belief table for a throw home may miss by 0.055 s (0.03 before). The belief table for a throw home through a cutoff man is less exact than before: worst 0.051 s (0.020 s before), 0.010 s on average, because its 5-m steps are coarse where a throw bounces.
+
+One old fault showed there: an outfielder who runs down a ball that dies as he comes (1 to 3 m/s) does not allow for its slowing, so he takes it at a run and not from the gather.
+
+## 8. Open
 
 - Doubles (1.51 a team-game, MLB about 1.6) and triples are low. Hits into the corners are where the sim is short.
 - Two-out runs from first on doubles, and doubles down the lines: the direction of batted balls (#167).

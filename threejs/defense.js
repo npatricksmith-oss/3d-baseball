@@ -1336,7 +1336,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Only a short man needs the last of this reach: he goes up on the toes of
   // the foot that holds the bag.
   const tiptoe = split && !split.pivot && event.point && anchor
-    ? ease(anchor.distanceTo(event.point) / style.stature, 2.45, 2.65) * (1 - ease(dt, 0.02, 0.2))
+    ? ease(anchor.distanceTo(event.point) / style.stature, 2.45, 2.65) * (1 - ease(dt, 0.08, 0.2))
     : 0
   function legPose(side, step) {
     const own = settle[side > 0 ? 1 : 0]

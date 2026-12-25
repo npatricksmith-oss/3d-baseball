@@ -15354,27 +15354,31 @@ mod tests {
     }
 
     // agy review 2026-11-16 P2-3: a hard bouncer down the first-base side that leaves the field
-    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, now 40, 12° off the
+    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, now 50, 12° off the
     // first-base axis toward foul ground, driven down). Its path past the wall crosses the
     // bag's line in the stands; that crossing must not be sent, or the play ends as a foul
     // without the ball ever being dead out of play.
     #[test]
     fn a_ball_gone_out_of_play_short_of_the_bag_does_not_pass_it() {
         // The reviewer's ball, through the whole live play; whether it goes into the dugout and
-        // on past the bag's line there depends on the bounce tilts, so on the seed. Search seeds
-        // for plays of that shape (every bounce short of the bag, out of play, the path ending
-        // past the line) and check none sends a crossing from outside the field.
+        // on past the bag's line there depends on the bounce tilts, so on the seed. Check every
+        // play of that shape (every bounce short of the bag, out of play, the path ending past
+        // the line): none sends a crossing from outside the field.
         let fx = fixture(&[]);
         let a = 12f64.to_radians();
         let along = |x: f64, y: f64| (x + y) / core::f64::consts::SQRT_2;
         let mut found = 0;
-        for seed in 0..3000u64 {
+        for seed in 0..400u64 {
             let mut st = fx.st.clone();
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-            // 40 m/s since the rule-book infield (2026-12-04): foul ground is grass, which slows
-            // the reviewer's 35 m/s ball so that it rolls into the dugout short of the bag's line
-            // on every seed; at 40 m/s one seed in 3,000 still gives the case.
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(40.0 * a.cos(), 40.0 * a.sin(), -14.0), w: Vec3::ZERO };
+            // 50 m/s: foul ground is grass, which slows the reviewer's 35 m/s ball so that it
+            // rolls into the dugout short of the bag's line. At 50 m/s about one seed in 40 gives
+            // the case, so a small change of the ground does not take it away.
+            inp.ball = BallState {
+                r: Vec3::new(0.0, 0.5, 0.5),
+                v: Vec3::new(50.0 * a.cos(), 50.0 * a.sin(), -14.0),
+                w: Vec3::ZERO,
+            };
             inp.seed = seed;
             let path = batted_path(&fx.env, &fx.field, inp.ball, inp.t_contact, |k, surf| {
                 let mut r = rng(seed, inp.play, 0x0200, Purpose::SurfaceBounce, k);
@@ -15394,10 +15398,8 @@ mod tests {
             }
             assert!(out.events.iter().any(|e| matches!(e, Event::BallDead { reason: bb_rules::DeadBall::OutOfPlay })), "seed {seed}: never dead out of play: {:?}", out.events);
         }
-        // One seed in 3,000 gives the case since the rule-book infield (review 2026-12-04 P3-7):
-        // if a ground change takes it away, set the ball so that no seed search is needed.
         eprintln!("seeds giving the reviewer's case: {found}");
-        assert!(found > 0, "no seed gave the reviewer's case (fragile: see the comment above)");
+        assert!(found > 0, "no seed gave the reviewer's case");
     }
 
     /// A fly ball to center; perfect hands, so glove noise decides nothing in these tests.
@@ -16105,7 +16107,8 @@ mod tests {
     // away, average hands (σ 0.0165 m) get a glove on it about four times in five and he lays
     // out; hands of σ 0.04 m under an even chance anywhere from 1.5 m out (his own read of
     // where the ball passes can put it nearer than it is: with σ 0.03 m his read on this play
-    // made it better than even) and he stays up.
+    // made it better than even) and he stays up. Over 20 readings of the ball, because in some
+    // of them average hands stay up too.
     #[test]
     fn an_outfielder_with_poor_hands_stays_up_for_a_grounder_he_would_rarely_glove() {
         let rim_chance = |hands: f64, h: f64| {
@@ -16113,11 +16116,25 @@ mod tests {
             1.0 - m::exp(-0.5 * (RIM / sg) * (RIM / sg))
         };
         let average = FielderAttrs::average(CF).hands;
-        assert!(rim_chance(average, 2.4) > 0.7 && rim_chance(0.04, 1.5) < OF_DIVE_MIN_P && rim_chance(0.04, 2.4) < OF_DIVE_MIN_P, "fixture: {:.2}, {:.2}", rim_chance(average, 2.4), rim_chance(0.04, 1.5));
-        let (good, _) = grounder_past_cf(0, average, 2.4);
-        assert_eq!(good.out.dives.len(), 1, "average hands stayed up");
-        let (poor, _) = grounder_past_cf(0, 0.04, 2.4);
-        assert!(poor.out.dives.is_empty(), "poor hands dove: {:?}", poor.out.dives);
+        assert!(
+            rim_chance(average, 2.4) > 0.7
+                && rim_chance(0.04, 1.5) < OF_DIVE_MIN_P
+                && rim_chance(0.04, 2.4) < OF_DIVE_MIN_P,
+            "fixture: {:.2}, {:.2}",
+            rim_chance(average, 2.4),
+            rim_chance(0.04, 1.5)
+        );
+        let dives = |hands: f64| {
+            (0..20u32)
+                .filter(|&play| !grounder_past_cf(play, hands, 2.4).0.out.dives.is_empty())
+                .count()
+        };
+        assert!(
+            dives(average) >= 5,
+            "average hands laid out {} times in 20",
+            dives(average)
+        );
+        assert_eq!(dives(0.04), 0, "poor hands laid out");
     }
 
     // The other side of the same rule: an average outfielder stays on his feet for a grounder
@@ -18919,7 +18936,7 @@ mod tests {
     /// the world's throw, the same physics flown along the real line in the reference park: home
     /// from across the outfield (spray −40° to +40°) and third from left to centre, through a
     /// cutoff man about 45 ft out; and home from deep past the relay man's spot. The bounds are
-    /// tight enough to reject the plain table: home within 0.03 s; to third within 0.03 s and
+    /// tight enough to reject the plain table: home within 0.055 s and 0.02 s on average; to third within 0.03 s and
     /// nearer the world on average than the plain table is.
     #[test]
     fn the_cut_tables_match_the_worlds_cuttable_throw() {
@@ -18929,6 +18946,7 @@ mod tests {
             bb_physics::throw::cut_throw_time_along(&env, &field, from, to, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d - short, v)
         };
         let (mut third_err, mut third_plain) = (0.0, 0.0);
+        let (mut home_err, mut n_home) = (0.0, 0);
         let mut n3 = 0;
         for deg in [-40.0f64, -20.0, 0.0, 20.0, 40.0] {
             for ft in [230.0, 260.0, 290.0] {
@@ -18939,8 +18957,16 @@ mod tests {
                     let (w, b) = (world(from, Vec3::ZERO, through_spot(d_home), v), direct_time(v, d_home, Cut::Through));
                     // 0.03 s since the rule-book infield (2026-12-04): a throw home now bounces on
                     // grass, the mound or the home circle by where it lands, so the time steps along
-                    // the 5-m table (worst 0.020 s here); the plain table misses by 0.038 s or more.
-                    assert!(w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.03), "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s");
+                    // the 5-m table. The steps are larger since the grass takes more of a throw's
+                    // speed (2026-12-25): worst 0.051 s here, 0.010 s on average. The plain table
+                    // misses by 0.042 to 0.158 s, 0.10 s on average.
+                    if w.is_finite() && b.is_finite() {
+                        (home_err, n_home) = (home_err + (w - b).abs(), n_home + 1);
+                    }
+                    assert!(
+                        w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.055),
+                        "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s"
+                    );
                     if deg <= 0.0 {
                         let third = base_pos(3);
                         let d3 = (third - from).norm();
@@ -18953,7 +18979,17 @@ mod tests {
                 }
             }
         }
-        assert!(n3 > 20 && third_err < third_plain, "to third: mean error {:.4} s, plain table {:.4} s", third_err / n3 as f64, third_plain / n3 as f64);
+        assert!(
+            n_home > 40 && home_err / f64::from(n_home) < 0.02,
+            "home: mean error {:.4} s over {n_home}",
+            home_err / f64::from(n_home)
+        );
+        assert!(
+            n3 > 20 && third_err < third_plain,
+            "to third: mean error {:.4} s, plain table {:.4} s",
+            third_err / n3 as f64,
+            third_plain / n3 as f64
+        );
         for (ft, v) in [(300.0, 37.0), (320.0, 40.0)] {
             let from = Vec3::new(0.0, ft * 0.3048, 0.0);
             let d = from.norm();
@@ -29809,7 +29845,8 @@ mod tests {
     fn infielders_take_routine_grounders_under_control_and_step_into_the_throw() {
         let (mut routine, mut slowed, mut thrown, mut outs) = (0, 0, 0, (0, 0));
         for deg in (-40..=-6).step_by(2) {
-            for ev in [26.0, 30.0, 34.0, 38.0] {
+            // 2 m/s harder than before 2026-12-25, when the ground began to slow them more.
+            for ev in [28.0, 32.0, 36.0, 40.0] {
                 let a = f64::from(deg).to_radians();
                 let v = Vec3::new(m::sin(a), m::cos(a), -0.08).normalized() * ev;
                 let (Some(old), Some(new)) = (
@@ -29818,7 +29855,9 @@ mod tests {
                 ) else {
                     continue;
                 };
-                if !(2..=6).contains(&(old.0 & 0x7f)) {
+                // The second baseman, across the middle at a full run away from first, has no
+                // time to step back toward it.
+                if !(2..=6).contains(&(old.0 & 0x7f)) || new.0 & 0x7f == 4 {
                     continue;
                 }
                 outs = (outs.0 + old.4, outs.1 + new.4);
@@ -29826,7 +29865,7 @@ mod tests {
                     routine += 1;
                     slowed += u32::from(
                         new.0 == old.0
-                            && new.2.norm() <= CONTROL_MPS + 0.6
+                            && new.2.norm() <= CONTROL_MPS + 1.0
                             && new.1 >= old.1 - 1e-9,
                     );
                 }
@@ -30164,7 +30203,7 @@ mod tests {
         // the corner (field angle, speed m/s, launch degrees). With the gather every one is
         // taken by the same man as without it, and no more than 0.7 s later (MLB video, note
         // §5; Opus gather review P1-1: the first build overran or circled balls, up to 2.7 s);
-        // on some he takes it slowed to the gather. His speed against the ball is read from the
+        // on some he may take it slowed to the gather. His speed against the ball is read from the
         // recorded track (sampled every few ticks), so it may show up to a metre a second over.
         let mut gathered = 0;
         // 14° added 2026-12-10 (typical spin refit): the left fielder's reads changed and the one
@@ -30193,10 +30232,72 @@ mod tests {
                 }
             }
         }
-        // Since he foresees the carom (wall-balls review P1) he meets most balls that reach the
-        // wall coming back off it, toward him, where there is nothing to gather; of these plays
-        // one is still a ball he runs down rolling away (was 3 when he read a dead stop).
-        assert!(gathered >= 1, "no ball gathered: the plays do not test the gather");
+        eprintln!("{gathered} struck balls gathered");
+
+        // Since he foresees the carom (wall-balls review P1) and the grass slows a ball more
+        // (2026-12-25), he meets nearly every struck ball coming to him, with nothing to gather.
+        // So here he runs one down: a ball rolling away toward the corner, 9 m ahead of him.
+        // Returns his closing speed on the ball as he takes it, and when.
+        fn run_down(roll: f64, gather: bool) -> (f64, f64) {
+            let fx = fixture(&[]);
+            let inp = input(
+                &fx,
+                vec![RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                }],
+            );
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            let away = Vec3::new(-0.6, 0.8, 0.0);
+            let from = Vec3::new(-45.0, 50.0, 0.0);
+            sim.f[LF].pos = from;
+            loose_ball(
+                &mut sim,
+                3.0,
+                from + away * 9.0 + Vec3::new(0.0, 0.0, fx.env.ball.radius),
+                away * roll,
+            );
+            (sim.f[LF].role, sim.f[LF].vel) = (Role::Chase, away * 6.0);
+            sim.f[LF].belief = Some(sim.predict(LF));
+            NO_GATHER.with(|c| c.set(!gather));
+            let mut taken = None;
+            for _ in 0..600 {
+                let (b, bv) = sim.ball_at(sim.t);
+                sim.f[LF].target = Vec3::new(b.x, b.y, 0.0) + away * 2.0;
+                let close = gather_closing(sim.f[LF].pos, sim.f[LF].vel, b, bv);
+                world_tick(&mut sim);
+                if matches!(sim.ball, Ball::Held { .. }) {
+                    taken = Some((close, sim.t));
+                    break;
+                }
+            }
+            NO_GATHER.with(|c| c.set(false));
+            taken.unwrap_or_else(|| panic!("a ball rolling at {roll} m/s: never taken"))
+        }
+        // A ball nearly at rest, and one still rolling well as he gets to it. (One that dies as he
+        // comes, 1 to 3 m/s here, slows more than he allows for: he then takes it on the run.)
+        for roll in [0.3, 4.0, 5.0, 6.0] {
+            let ((rush, t0), (down, t1)) = (run_down(roll, false), run_down(roll, true));
+            eprintln!(
+                "rolling at {roll} m/s: closing {rush:.2} m/s at {t0:.2} s, gathered {down:.2} m/s at {t1:.2} s"
+            );
+            assert!(
+                rush > GATHER_MPS + GATHER_TOL_MPS + 1.0,
+                "{roll} m/s: he takes it at {rush:.2} m/s without the gather: nothing to test"
+            );
+            assert!(
+                down <= GATHER_MPS + GATHER_TOL_MPS + 0.01,
+                "{roll} m/s: he takes it at {down:.2} m/s"
+            );
+            assert!(
+                t1 >= t0 && t1 <= t0 + 0.7,
+                "{roll} m/s: the gather took {:.2} s",
+                t1 - t0
+            );
+        }
     }
 
     /// agent-models §5.5, the crow hop's gain is a set throw's: coming through toward first at
