@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #851 · Batters and runners no longer race on when a ball is clearly foul.
 - 2026-12-25 · #848 · Runners in the Three.js viewer keep a foot still on second or third when they stop there, slow down before home on a foul, and no longer pause for a moment as a play ends.
 - 2026-12-25 · #828 · Outfielders find balls hit straight over them or straight in front of them harder to catch, as in MLB, so more flies and line drives fall for hits.
 - 2026-12-25 · #846 · Hitters who are out at first now run through the base, runners go round the bases on a curve, and a man who walks back to first stops on it.
