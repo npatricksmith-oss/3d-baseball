@@ -88,6 +88,28 @@ export function receiving(track, at, incoming, heading) {
   return watched.get(track)?.receive(at, incoming) ?? turn(heading, incoming, 1)
 }
 
+// A runner who stops on a base to tag up turns to the next one as he gets there,
+// at `at`, and not only when he sets off at `leave`. `line` is the way he will
+// run. From straight behind him he turns through `side` (1 is his right), where
+// the ball is.
+export function faceOnward(track, at, leave, line, side) {
+  if (watched.has(track)) return
+  course(track, at)
+  const { keys } = courses.get(track)
+  const before = keys.filter(({ start }) => start < at - 0.05)
+  const from = before.at(-1)?.heading ?? line
+  let heading = turn(from, line, 1)
+  if (Math.abs(heading - from) > 2.4 && Math.sign(from - heading) !== side) heading += 2 * Math.PI * Math.sign(from - heading)
+  const turned = [...before, { start: at, heading, change: heading - from }]
+  for (const { start, heading: way } of keys)
+    if (start > leave + 0.05) {
+      const last = turned.at(-1).heading
+      const next = turn(last, way, 1)
+      turned.push({ start, heading: next, change: next - last })
+    }
+  watched.set(track, withFirst(turned))
+}
+
 const withFirst = (keys) =>
   ({ keys, first: keys.length ? courseAngle(keys, keys[0].start + 0.179, 0.2) : 0 })
 
