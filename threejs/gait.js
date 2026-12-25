@@ -448,7 +448,51 @@ function joinRun(side, run, anchor, breakAt) {
   return steps.concat(run.slice(best.r))
 }
 
-function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false) {
+// The jump of a runner who steals (#243). He stands in his lead until he goes.
+// Then he turns on his right shoe while the left one crosses over, and it
+// comes down past the right one as he starts to drive. Before, his right foot
+// first went back under him, and he took two or three short steps on the spot.
+// JUMP is how far his hips have come when that left shoe lands, and JUMP_STEP
+// how far past the right one it is, both as shares of stature. JUMP_SWING is how
+// long it is in the air and JUMP_TURN how long the right one takes to turn, s.
+// The steps after it get back to their own time over the next JUMP_FADE.
+const JUMP = 0.66
+const JUMP_STEP = 0.5
+const JUMP_SWING = 0.4
+const JUMP_TURN = 0.36
+const JUMP_FADE = 6
+// How high the heels come up as he pushes off the left and then the right, rad.
+const JUMP_HEEL = [0.45, 0.85]
+// He keeps his hips down this long after he has turned to run, in seconds.
+const JUMP_LOW = 1.1
+const BALL_AHEAD = 0.13 // from his ankle to the studs he turns on, m
+function jump(track, steps, plan, rightFirst, stature) {
+  const go = plan.goAt
+  const right = (j) => (j + Number(rightFirst)) % 2 === 1
+  const from = poseAt(track, go).position
+  const end = track.at(-1)[0]
+  let land = go + 0.3
+  while (land < end && poseAt(track, land).position.distanceTo(from) < JUMP * stature) land += 0.01
+  const near = steps.reduce((k, at, j) =>
+    (right(j) || k >= 0 && Math.abs(steps[k] - land) <= Math.abs(at - land) ? k : j), -1)
+  // The last step of his walk out to the lead. He needs time to stand there.
+  const last = steps.findLastIndex((at) => at <= plan.setAt + 0.1)
+  if (land > go + 0.9 || last < 0 || near < last + 2 || go - steps[last] < 0.5) return steps
+  const still = go - 0.03
+  // The left shoe comes to rest last but one, the right one last.
+  const wanted = Math.round((still - steps[last]) / 0.32)
+  const count = Math.max(1, right(last + wanted) ? wanted : wanted - 1 || 2)
+  const beat = (still - steps[last]) / count
+  const next = steps.slice(0, last + 1)
+  for (let i = 1; i <= count; i++) next.push(steps[last] + beat * i)
+  next.push(land)
+  for (let j = near + 1; j < steps.length; j++)
+    next.push(steps[j] + (land - steps[near]) * Math.max(0, 1 - (j - near) / JUMP_FADE))
+  next.jump = last + count + 1
+  return next
+}
+
+function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false, stature = 1) {
   const cached = schedules.get(track)
   if (
     cached?.first === first &&
@@ -515,7 +559,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
   else {
     const stop = (plan.stealing ? stealStart : plan.breakAt) - 0.25
     const shuffled = () => closeUp(timed(stop), track, plan, rightFirst, stop)
-    if (plan.stealing) steps = shuffled()
+    if (plan.stealing) steps = jump(track, shuffled(), plan, rightFirst, stature)
     else {
       const side = timed(Infinity)
       const landing = landWide(track, side, leadUntil, rightFirst)
@@ -528,7 +572,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     }
   }
   if (plan && waitsOnBase(track, base))
-    steps = steps.map((at, j) => at + LEAVE_LATE * Math.max(0, 1 - j / LEAVE_STEPS))
+    for (let j = 0; j < LEAVE_STEPS && j < steps.length; j++) steps[j] += LEAVE_LATE * (1 - j / LEAVE_STEPS)
   if (box)
     BOX_LATE.forEach((late, k) => {
       if (k + 2 < steps.length) steps[k + 1] += late
@@ -671,7 +715,8 @@ export function gait(
     leadUntil == null &&
     !actor.fielding &&
     speedAt(track, Math.min(first + 0.25, track.at(-1)[0] - 0.102)) > 0.8
-  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit)
+  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit, stature)
+  const jumpAt = steps.jump ?? null
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
   const beat = steps[index + 1] - steps[index]
@@ -1014,6 +1059,12 @@ export function gait(
       const extent = (Math.abs(offset.x) + Math.abs(offset.y)) / Math.SQRT2
       if (extent > 0.21) ankle.addScaledVector(offset, 0.21 / extent - 1)
     }
+    // The crossover comes down past the shoe he turned on.
+    if (j === jumpAt) {
+      const past = point(center(steps[j - 1]), plan.along, 0, leadStance(0) * stature + JUMP_STEP * stature, 0)
+      const short = past.sub(ankle).dot(forward(plan.along))
+      if (short > 0) ankle.addScaledVector(forward(plan.along), short)
+    }
     const strike = Math.max(flatStrike, landed)
     return { ankle, toe, hold, lead, speed, strike, flat: flatStrike, push, fast, edge, rise, off, heelStart, driveThrough }
   }
@@ -1035,8 +1086,27 @@ export function gait(
       cached = { seed, stature, opening, cover, x: plant?.x, y: plant?.y, list: [] }
       prints.set(steps, cached)
     }
-    const print = (cached.list[j] ??= planPrint(j, side))
+    const print = (cached.list[j] ??= jumpOff(planPrint(j, side), j))
     return { ...print, ankle: print.ankle.clone() }
+  }
+
+  // The two shoes he goes from stay down until they push off.
+  function jumpOff(print, j) {
+    if (jumpAt == null || j !== jumpAt - 1 && j !== jumpAt - 2) return print
+    const leads = j === jumpAt - 1
+    const up = leads ? steps[jumpAt] - 0.02 : Math.max(steps[jumpAt - 1] + 0.02, steps[jumpAt] - JUMP_SWING)
+    const heel = JUMP_HEEL[Number(leads)]
+    return { ...print, hold: up - steps[j], push: heel, rise: heel, flat: 0, heelStart: leads ? 0 : 0.36 * stature,
+      off: (leads ? 0.36 : 0.5) * stature, turns: leads ? steps[j] : null }
+  }
+
+  // He turns on the studs of the right shoe, with its heel just off the dirt.
+  function onStuds(print, at) {
+    const u = ease(at, print.turns, print.turns + JUMP_TURN)
+    if (!u) return print
+    const toe = turn(print.toe, direction(print.turns + JUMP_TURN + 0.2), u)
+    const ankle = print.ankle.clone().addScaledVector(forward(print.toe), BALL_AHEAD).addScaledVector(forward(toe), -BALL_AHEAD)
+    return { ...print, toe, ankle, lead: print.lead * (1 - u), tilt: 0.1 * ease(u, 0, 0.1) }
   }
 
   // Two side steps `short` metres too close split the correction. The first
@@ -1157,7 +1227,8 @@ export function gait(
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
     const next = steps[initial ? Number(lead) : i + 2]
-    const from = initial ? null : i === index && contact ? contact : spacedPrint(i, side)
+    const planned = initial ? null : i === index && contact ? contact : spacedPrint(i, side)
+    const from = planned?.turns == null ? planned : onStuds(planned, Math.min(t, steps[i] + planned.hold))
     const to = spacedPrint(initial ? Number(lead) : i + 2, side)
     // When dropping back, push off the other toe before the hips
     // turn too far over the supporting leg.
@@ -1183,7 +1254,7 @@ export function gait(
         from.flat * (1 - ease(support, 0, 0.265 + 0.162 * from.fast)) +
         from.push * ease(support, 0.68 - 0.238 * from.fast, 1)
       const reached = from.rise * ease(past, from.heelStart, from.off)
-      const heel = timed + Math.max(0, reached - Math.max(0, timed))
+      const heel = Math.max(timed + Math.max(0, reached - Math.max(0, timed)), from.tilt ?? -Infinity)
       const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(heel))
       ankle.z = soleHeight(heel)
       return { ...from, ankle, heel }
@@ -1235,7 +1306,8 @@ export function gait(
     // low. Fade out before landing so the planned studs still meet the ground.
     // A fixed print on a bag cannot move out with the curve. Give the
     // passing shoe its full clearance around that planted foot.
-    const support = base ? spacedPrint(i + 1, -side) : null
+    const other = base ? spacedPrint(i + 1, -side) : null
+    const support = other?.turns == null ? other : onStuds(other, t)
     const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking) * (1 - (support?.clearance ?? 0))
     const outside = RUNNER_BANK * bank * running
     // Keep more knee lift at full speed than on a home run trot.
@@ -1512,6 +1584,8 @@ export function gait(
     // Where the body faces: to the infield in a lead, up the line once he runs.
     face: plan ? stance + (heading - stance) * (1 - shuffle) : heading,
     lead,
+    // Low out of a steal, for as long as he drives hard.
+    low: jumpAt == null ? 0 : lerp(0.95, 0.5, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
     watch,
     speed,
     runOut,
