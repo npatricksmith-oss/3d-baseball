@@ -18,13 +18,13 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [x] [#319](https://github.com/npatricksmith-oss/3d-baseball/issues/319) League: B5 open: rostered players are about 1.5 years younger than at startup (same cause… (`league`, `sim`)
 - [x] [#320](https://github.com/npatricksmith-oss/3d-baseball/issues/320) League: B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with… (`league`, `sim`)
 - [x] [#321](https://github.com/npatricksmith-oss/3d-baseball/issues/321) Build choices for the trades: accepted as built (owner, 2026-12-24).
-- [ ] [#322](https://github.com/npatricksmith-oss/3d-baseball/issues/322) League: B6 open: CPU clubs trade seldom (3 trades in 30 clubs before opening day, then none) (`league`, `sim`)
+- [x] [#322](https://github.com/npatricksmith-oss/3d-baseball/issues/322) League: B6 open: CPU clubs trade seldom (3 trades in 30 clubs before opening day, then none) (`league`, `sim`)
 - [ ] [#323](https://github.com/npatricksmith-oss/3d-baseball/issues/323) League: B7 left: the automatic lineup, the active 26 and the startup draft still read true… (`league`, `sim`)
 - [x] [#324](https://github.com/npatricksmith-oss/3d-baseball/issues/324) Build choices for the scouting doubt: accepted as built (owner, 2026-12-24).
 - [x] B7 trades between CPU clubs with the fog on (league-spec §12.1 B7 item 5): owner's choices of 2026-12-14, "Look for a better rule first" and then "Make CPU clubs trade more". Between two CPU clubs each club uses 0.15 of the fog care; offers from Nathan get full care as before.
 - [x] Review of B0 to B4 (GitHub issues #8 and #11): corrected 2026-12-14, list in league-spec §12.1 "Review of B0 to B4". Second review by Astra and Neon to follow.
 - [x] Build rules from the review, ruled by the owner 2026-12-14 (same list, items 4, 5 and 7): the gap at 18 is capped by the room above the physical limit (confirmed); a club that the pool cannot fill signs undrafted players of the class (confirmed); a club keeps its schedule slot for life (refused: the pattern came back every five seasons). Built in its place: fixed venue slots (parks reverse each year) and plan slots drawn again for each cycle of five seasons.
-- [ ] [#325](https://github.com/npatricksmith-oss/3d-baseball/issues/325) League: B8 left: a transaction list on the history page, the news and human_settings… (`league`, `sim`)
+- [x] [#325](https://github.com/npatricksmith-oss/3d-baseball/issues/325) League: B8 left: a transaction list on the history page, the news and human_settings… (`league`, `sim`)
 - [x] [#326](https://github.com/npatricksmith-oss/3d-baseball/issues/326) Award and Hall of Fame rules: kept (owner, 2026-12-24), with the spare-player numbers of #330. The Hall of Fame limit is a guess to check after a long league (#327).
 - [x] B9 [read-only Unreal front office](media/league-screens/README.md), including scouting and physical leaders.
 - [x] B9 [Unreal management](media/league-screens/README.md) for 3D playback, sim, roster and lineup moves, trades, draft priorities, settings and saving.

@@ -107,8 +107,18 @@ export function moveProspect(board, index, step) {
   return next
 }
 
-// "Your club picks 12th in each of the 5 rounds."
-export function pickLine({ pick, rounds }) {
-  const end = pick % 100 > 10 && pick % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][pick % 10] ?? 'th'
-  return 'Your club picks ' + pick + end + ' in each of the ' + rounds + ' rounds.'
+// 1st, 2nd, 12th.
+export function ordinal(n) {
+  return n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
+}
+
+// "Your club picks 12th in each of the 5 rounds.", or pick by pick after a trade of picks. Each
+// pick: its round, its turn in the round, and the club that it came from (null: his own).
+export function pickLine({ picks, rounds }) {
+  if (!picks.length) return 'You traded all your picks.'
+  if (picks.length === rounds && picks.every(([, , from]) => from == null)) {
+    return 'Your club picks ' + ordinal(picks[0][1]) + ' in each of the ' + rounds + ' rounds.'
+  }
+  return 'Your picks: ' + picks.map(([round, turn, from]) =>
+    'round ' + round + ', ' + ordinal(turn) + (from == null ? '' : ' (from the ' + from + ')')).join('; ') + '.'
 }

@@ -465,6 +465,11 @@ export function filterNews(news, filter = {}, view = null) {
   return items
 }
 
+// Is this piece of news newer than the last one that he read?
+export function isNew(item, view) {
+  return item.stamp > (view?.newsRead ?? 0)
+}
+
 export function formatWhen(season, day) {
   if (day == null) return 'Season ' + season
   if (day === 0) return 'Season ' + season + ' · Preseason'
@@ -1454,6 +1459,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function newsScreen() {
     content.append(node('h2', 'News'))
+    // What is new keeps its mark while this screen is open. Then he has read it.
+    const fresh = new Set((view.news ?? []).filter((item) => isNew(item, view)))
+    if (fresh.size) {
+      view.newsRead = Math.max(...[...fresh].map((item) => item.stamp))
+      request('seen', { name: view.name, seed: view.seed, stamp: view.newsRead }).catch(() => {}) // It is then new once more.
+    }
     if (!ahead) {
       const papers = node('div')
       papers.className = 'hub-actions'
@@ -1546,7 +1557,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
         ['When', 'Type', 'Story'],
         filtered.map((item) => ({
           mine: view.myClub != null && Array.isArray(item.clubIds) && item.clubIds.includes(view.myClub),
-          values: [formatWhen(item.season, item.day), newsKindLabel(item.kind), item.text],
+          values: [(fresh.has(item) ? 'New · ' : '') + formatWhen(item.season, item.day), newsKindLabel(item.kind), item.text],
         })),
         [0, 1, 2],
       ))
@@ -2649,7 +2660,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Front office', 'Scouting', 'Stats', 'News', 'History']
       if (view.box || sheet) screens.push('Box score')
       for (const title of [...screens, 'Leagues']) {
-        const tab = button(title, () => {
+        const unread = title === 'News' && title !== screen ? (view.news ?? []).filter((item) => isNew(item, view)).length : 0
+        const tab = button(title + (unread ? ' (' + unread + ' new)' : ''), () => {
           if (title !== screen && !mayLeave()) return
           if (title === 'Leagues') return load('list', {}, title)
           show(title)
