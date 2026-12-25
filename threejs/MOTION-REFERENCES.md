@@ -982,3 +982,27 @@ the ball. A man who takes the ball on the base stays on it, as the game has him.
 
 **By eye, with no source:** how long the steps take (0.62 s), how far he goes, how far short the
 glove is, and how fast he turns after the ball.
+
+## A fielder at the wall (#253)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Advanced Drill: Outfielder's Toolbox](https://cdn3.sportngin.com/attachments/document/efa9-2709803/Advanced_Drill_Outfielder_s_Toolbox.pdf), stage 6 | The player jumps, or will "find the fence with the throwing hand before making the catch". | Under a ball in the air his bare hand is on the wall until he needs it for the catch. |
+| [Outfield Article](https://cdn1.sportngin.com/attachments/document/0147/3170/Outfield_Article.pdf), "Catches At the Wall" | "use our glove or throwing hand out to help us get a sense of where the wall/fence is at" | With the wall on the side of his glove, the glove goes to the wall while the ball is still far away. |
+| [Outfield wall drill, BV Sports Academy](https://bvacademy.com/?p=29201) | He is "feeling with his other hand to let him know how close he is", and he knows "when to pull up". | He leans back as the recording slows him down. |
+| [Wall awareness, Baseball Tips](https://baseballtips.com/?p=303033) | He shortens his strides on the warning track. At the wall his throwing arm protects him, and he meets it with his forearm and shoulder, not his head or knees. | He puts his hand out first. His chest or shoulder then meets the padding, and he comes back off it. |
+
+**What was wrong** (counted on 2026-12-25, before PR #872, in games 1 to 60). On balls in play 667
+men came within 1.6 m of a wall, and they touched it about 790 times, at 2.6 m/s in the middle case and
+6.7 m/s at most. The game already slowed them down, and the viewer already drew the jump. But nobody
+leaned back, put a hand on the wall or showed that he hit it.
+
+**What the viewer does.** `wall-play.js` changes only the pose. The free hand leaves the wall in time for
+a two-handed catch, a pickup, a throw or a tag. After a hit against the wall the ball stays in
+the glove until the other hand is free. In a corner the hand stays on the wall that he ran into.
+
+**From the game, not changed.** Where he is and when, how fast he meets the wall, and whether he
+makes the catch. A hit against the wall does not hurt him or make him drop the ball.
+
+**By eye, with no source:** how far he leans, how deep he goes into the padding, how far he comes back
+off it, and the times of the hand.

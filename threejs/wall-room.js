@@ -4,6 +4,7 @@ import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
 import { poseAt } from './tracks.js'
+import { handToTheWall, meetTheWall, wallPlan } from './wall-play.js'
 
 // The recording knows where the walls are, and keeps a fielder's place on
 // the field in front of them. His pose is worked out as if he stood in the
@@ -74,8 +75,10 @@ function fold(from, bend, to, length, sides) {
   }
 }
 
-export function offTheWall(pose, actor, t, park, events) {
+export function offTheWall(pose, actor, t, park, events, play, contact) {
   if (!park || !actor.fielding) return pose
+  const plan = play ? wallPlan(play, actor, park, events, contact) : null
+  meetTheWall(pose, actor, t, park, plan)
   const sides = near(park, poseAt(actor.track, t).position)
   if (!sides.length) return pose
   // He loads for a throw by leaning back over his rear leg. Here he has to
@@ -123,5 +126,6 @@ export function offTheWall(pose, actor, t, park, events) {
     if (shift.lengthSq() || leg.print.distanceTo(before) > 1e-6) solveLeg(leg)
     fold(leg.hip, leg.knee, leg.ankle, leg.length, sides)
   }
+  handToTheWall(pose, actor, t, park, plan, (at, room) => clear(at, sides, room))
   return pose
 }
