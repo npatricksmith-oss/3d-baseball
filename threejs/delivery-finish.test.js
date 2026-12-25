@@ -163,23 +163,24 @@ test('a pitcher with a higher arm leans his trunk farther to his glove side', ()
 
 test('some pitchers swing the back leg right across in front, and all of them walk back', () => {
   const calm = pitches.filter(staysPut)
+  assert.ok(calm.length, 'no pitch after which he has nowhere to go')
   const ids = Array.from({ length: 200 }, (_, i) => 1000 + i)
   const spinners = ids.filter((id) => pitchingForm(id).spinsOff)
   const others = ids.filter((id) => !pitchingForm(id).spinsOff)
   // About 1 in 9 of the MLB pitchers on the clips.
   assert.ok(spinners.length > 10 && spinners.length < 40, `${spinners.length} of ${ids.length} spin off`)
   for (const [men, spins] of [[spinners, true], [others, false]]) {
-    for (const [i, playerId] of men.slice(0, 12).entries()) {
-      const p = calm[(i * 7) % calm.length]
+    for (const [i, p] of calm.entries()) {
+      const playerId = men[i % men.length]
       const pitcher = { ...p.pitcher, playerId }
       const pose = (t) => playerPose(p.play, pitcher, t, 0.45, [])
       const { lands } = profile(pitcher).delivery
       const { legs } = pose(lands + 0.02)
       const past = -across(p, legs[p.back].ankle, legs[p.front].ankle)
-      assert.ok(spins ? past > 0.1 : past < -0.1, `player ${playerId} lands ${past.toFixed(2)} m past his front foot`)
+      assert.ok(spins ? past > 0.1 : past < -0.1, `player ${playerId} lands ${past.toFixed(2)} m past his front foot` + where(p, lands))
       const home = pose(HOME_S).pelvis
       const [x, y] = pitcher.track[0][1]
-      assert.ok(Math.hypot(home.x - x, home.y - y) < 0.15, `player ${playerId} is not back on the rubber`)
+      assert.ok(Math.hypot(home.x - x, home.y - y) < 0.15, `player ${playerId} is not back on the rubber` + where(p, HOME_S))
     }
   }
 })
