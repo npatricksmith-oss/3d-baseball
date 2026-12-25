@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.7%], BB 11.6% [11.7%], HR/PA 2.39% [2.37%], reached on BIP 31.1% [30.4%], GB hit .269 [.271] (MLB .242), FB hit .114 [.103] (MLB .129). Balls in the air left by all three outfielders for 1 s or more: 63 → 0 in 300 games. No rules warnings. See §3.
+
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
 
 **2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
@@ -361,6 +363,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (an outfielder goes for a ball in the air that all three left, #144, PR #850)
+
+The rule that sends one outfielder after a ball all three have left to each other now counts a ball still in the air, and is asked again at the once-a-second re-call ([note](calibration/2026-12-25-left-fly.md)). Before is main with PR #828; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.45 → 4.44 | 4.39 → 4.37 |
+| K% | 19.7 → 19.7 | 19.6 → 19.7 |
+| BB% | 11.6 → 11.6 | 11.7 → 11.7 |
+| HR/PA | 2.39 → 2.39 | 2.38 → 2.37 |
+| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.4 |
+| GB hit | .269 → .269 | .270 → .271 |
+| LD hit | .695 → .694 | .665 → .665 |
+| FB hit | .113 → .114 | .104 → .103 |
+| PU hit | .004 → .004 | .002 → .002 |
+| GB fielder's choice | .031 → .031 | .034 → .034 |
+| PA/team-game | 39.1 → 39.1 | 39.2 → 39.3 |
+| Pitches/game | 289 → 289 | 289 → 290 |
+
+Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 180. Open: 43 choppers in 300 games still look to every outfielder like stopping in the infield (note §4).
 
 ### 2026-12-25 (outfielders run slower straight in and straight back under a fly, #141, PR #828)
 
