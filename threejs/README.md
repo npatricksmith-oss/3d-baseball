@@ -129,6 +129,8 @@ has loaded.
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
     When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
     bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
+    When a new hitter comes up, **Broadcast** follows him from the on-deck circle to the box. After a
+    strikeout it first shows the man who walks off.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
@@ -544,6 +546,28 @@ and so do the highlights. The speeds (`PITCHER_WALK_MPS`, `RELIEVER_JOG_MPS`) ar
 estimates. Warm-up pitches and the manager's walk to the mound are not shown. A new
 fielder or a pinch runner who comes in without a new pitcher still appears at the next
 pitch.
+
+**The next hitter** (`hitter-walk.js`, #235). The recording has a hitter only in the box.
+The viewer adds the rest:
+
+- The man who hits next waits in the on-deck circle with both hands on his bat and his eyes
+  on the ball. He gets out of the circle if the play comes to him. The pitches that follow
+  tell who he is. At the end of a half, or in a live game, the batting order does.
+- When it is his turn he takes the bat in his bottom hand, barrel low and ahead of him, and
+  walks to the plate by a way that is clear of the others. He has the barrel up in front of his
+  chest before he is near the catcher. Then he sets his back foot, his front foot and his grip,
+  and ends in the stance in which the next pitch starts. The bat keeps clear of his legs and
+  of the catcher all the way (`bat-hold.js`).
+- After a strikeout the hitter brings his bat back, stands a moment and walks slowly to his
+  dugout with it. After the third out he walks a little faster.
+
+The break is about 10 s long, and the cue is **Next hitter**; **Enter** skips it. It is there
+only when the viewer shows every pitch, not in the highlights. After ball four or a strikeout he
+starts as soon as the box is empty. The walk needs player ids. No source gave the speeds
+(`WALK_UP_MPS`, `STRUCK_OUT_MPS`) and times: they are estimates. In a view that is not
+**Broadcast**, the others stand up straight from the end of the play when the break starts,
+and a man who has not reached his dugout is gone when the next pitch starts. A bat that was
+dropped stays on the ground until then.
 
 On every other tag (`body-tag.js`), a runner caught between bases, coming home
 or sliding in on a ball in play, the glove stops where it meets the drawn
@@ -1063,9 +1087,9 @@ Between half-innings (`side-change.js`), players and both base coaches walk or
 jog off and onto the field on the replay clock (inspectable with the **Change
 sides** cue). The leadoff
 hitter waits in the dugout until a quarter-second after both his own fielding
-figure and the outgoing catcher reach the dugout before walking from the on-deck
-circle with his bat, and any incoming fielder (including the incoming catcher)
-who was batting or on base waits until his exit clears the dugout first—so no
+figure and the outgoing catcher reach the dugout. Then he comes out with his bat and walks
+by the on-deck circle to the plate (#692), and the man after him goes to the circle. Any incoming fielder (including the incoming catcher)
+who was batting, on base or on deck waits until his exit clears the dugout first—so no
 player is ever duplicated across the field or benches.
 
 During **Change sides**, watch a fielder slow to take the dugout steps.

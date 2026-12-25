@@ -1,6 +1,7 @@
 // Between innings the viewer owns the path. Integrate the speed ramps
 // analytically so the body, step clock and animation all cover the same
 // distance, including a short trip that never reaches a cruise.
+import { CatmullRomCurve3 } from 'three'
 import { angle, clamp, ease, forward, lerp, point, turn } from './motion.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { PIT_STEPS, STEP_RISE, STEP_RUN, PIT_DEEP } from './dugouts.js'
@@ -10,9 +11,11 @@ export const TURN_TIME = 0.58
 
 // The door sits inside the pit. Allow time for each tread, even
 // for an outfielder who will cover the grass at a run.
-export function stairRoute(from, to, d, speed, entering) {
-  const length = from.distanceTo(to)
-  const slope = Math.abs(to.clone().sub(from).normalize().dot(d.out))
+// `path` is his way there if it is not a straight line. Its end at the door is straight.
+export function stairRoute(from, to, d, speed, entering, path) {
+  const length = path?.length ?? from.distanceTo(to)
+  const slope = Math.abs(path ? forward(path.at(entering ? 0.5 : length - 0.5).course).dot(d.out)
+    : to.clone().sub(from).normalize().dot(d.out))
   if (length < 5 || slope < 0.08) return null
   const stairs = Math.min(length * 0.45, 1.86 / slope)
   const walk = Math.min(1.45, 0.92 / slope)
@@ -41,20 +44,15 @@ function sample(segments, t) {
   return { distance, speed: 0, drive: 0 }
 }
 
-// A way with one bend, for a man who has to go around somebody. `bend` is how
-// far, in metres, the bend pulls him to the right of the straight line.
-export function bentPath(from, to, bend) {
-  const straight = angle(to.clone().sub(from))
-  const corner = point(from.clone().lerp(to, 0.5).setZ(0), straight, bend, 0, 0)
-  const at = (u) => from.clone().multiplyScalar((1 - u) ** 2)
-    .addScaledVector(corner, 2 * u * (1 - u)).addScaledVector(to, u ** 2).setZ(0)
+// Walk along a curve at an even pace. `at` gives the place and `way` the direction, both for 0 to 1.
+function paced(at, way, steps, straight) {
   const marks = [{ distance: 0, position: at(0) }]
-  for (let i = 1; i <= 80; i++) {
-    const position = at(i / 80)
+  for (let i = 1; i <= steps; i++) {
+    const position = at(i / steps)
     const last = marks[i - 1]
     marks.push({ position, distance: last.distance + position.distanceTo(last.position) })
   }
-  const length = marks[80].distance
+  const length = marks[steps].distance
   return {
     length,
     at(distance) {
@@ -62,11 +60,27 @@ export function bentPath(from, to, bend) {
       const i = Math.max(1, marks.findIndex((m) => m.distance >= d))
       const [a, b] = [marks[i - 1], marks[i]]
       const u = (d - a.distance) / (b.distance - a.distance)
-      const v = (i - 1 + u) / 80
-      const way = corner.clone().sub(from).multiplyScalar(1 - v).add(to.clone().sub(corner).multiplyScalar(v))
-      return { position: a.position.clone().lerp(b.position, u), course: turn(straight, angle(way), 1) }
+      return { position: a.position.clone().lerp(b.position, u), course: turn(straight, angle(way((i - 1 + u) / steps)), 1) }
     },
   }
+}
+
+// A way with one bend, for a man who has to go around somebody. `bend` is how
+// far, in metres, the bend pulls him to the right of the straight line.
+export function bentPath(from, to, bend) {
+  const straight = angle(to.clone().sub(from))
+  const corner = point(from.clone().lerp(to, 0.5).setZ(0), straight, bend, 0, 0)
+  const at = (u) => from.clone().multiplyScalar((1 - u) ** 2)
+    .addScaledVector(corner, 2 * u * (1 - u)).addScaledVector(to, u ** 2).setZ(0)
+  const way = (u) => corner.clone().sub(from).multiplyScalar(1 - u).add(to.clone().sub(corner).multiplyScalar(u))
+  return paced(at, way, 80, straight)
+}
+
+// A smooth way through these places, one after the other.
+export function pathThrough(places) {
+  const curve = new CatmullRomCurve3(places.map((p) => p.clone().setZ(0)), false, 'centripetal')
+  return paced((u) => curve.getPoint(u), (u) => curve.getTangent(u), 40 * (places.length - 1),
+    angle(places.at(-1).clone().sub(places[0])))
 }
 
 // Where a man is, and which way he goes, this far along his way.
@@ -127,9 +141,21 @@ function footfalls(mover, specs, stature, course) {
   const length = path?.length ?? from.distanceTo(to)
   const step = stature * lerp(0.66, 1.54, ease(speed, 1.55, 6.4))
   const anchors = [0, length]
-  // A bent way stays on the field, clear of the stairs.
-  for (const d of path ? [] : specs) {
+  for (const d of specs) {
     if (!d) continue
+    if (path) {
+      // Where he comes to the middle of each tread.
+      const outAt = (distance) => {
+        const from = path.at(distance).position.sub(d.plateOrigin)
+        const along = from.dot(d.awayAlong)
+        return along > 0 && along < d.length ? from.dot(d.out) : NaN
+      }
+      for (let at = 0.2; at < length - 0.18; at += 0.02) {
+        const [a, b] = [outAt(at - 0.02), outAt(at)].map((out) => out / STEP_RUN - 0.5)
+        if (Math.floor(a) !== Math.floor(b) && Math.min(a, b) > -1.5 && Math.max(a, b) < PIT_STEPS) anchors.push(at)
+      }
+      continue
+    }
     const start = from.clone().sub(d.plateOrigin).dot(d.out)
     const slope = forward(course).dot(d.out)
     if (Math.abs(slope) < 0.001) continue
