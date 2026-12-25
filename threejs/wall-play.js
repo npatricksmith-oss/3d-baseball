@@ -131,8 +131,9 @@ function stopsAt(park, track, from) {
 // An arm does not go far across his chest: 0 with the wall on the other side of
 // him, 1 when he can reach it with that hand. He turns in a few frames, so take
 // the mean over a short time, and the arm starts to come away before that.
-const ACROSS = [0.75, 1.25]
+const ACROSS = [0.5, 1]
 const BACK = [2.4, 2.9]
+const GLOVE_BACK = [1.6, 2.1] // nor does the glove go far behind him
 const TURNS_S = 0.24
 const TURN_HZ = 20
 function reachable(play, actor, park, events, contact) {
@@ -152,7 +153,8 @@ function reachable(play, actor, park, events, contact) {
     for (let k = Math.ceil((t - TURNS_S) * TURN_HZ); k <= (t + TURNS_S) * TURN_HZ; k++) {
       const share = 1 - ease(Math.abs(t - k / TURN_HZ), 0, TURNS_S)
       const off = glove ? at(k) : -at(k)
-      sum += share * (1 - ease(off, ...ACROSS) * (1 - ease(off, ...BACK)))
+      const across = ease(off, ...ACROSS)
+      sum += share * (1 - (glove ? Math.max(across, ease(-off, ...GLOVE_BACK)) : across * (1 - ease(off, ...BACK))))
       all += share
     }
     return sum / all
@@ -294,7 +296,9 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   // side of this arm.
   const round = turn(0, angle(way) - pose.chest, 1) * side
   const behind = ease(Math.abs(round), 1.5, 2.6)
-  const aside = out.clone().addScaledVector(way, -out.dot(way))
+  // His hand goes out in front of its shoulder, or ahead of him on a wall beside him.
+  const aside = out.clone().addScaledVector(forward(pose.chest), 0.9)
+  aside.addScaledVector(way, -aside.dot(way))
   // To his side, but not into the wall.
   const wide = out.clone().addScaledVector(way, -Math.max(0, out.dot(way)))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
@@ -311,23 +315,34 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   keep.clear(arm.hand, room)
   // The elbow hangs under his arm, or is out to the side with the wall behind him.
   // On the way there and back it goes round the side away from the wall.
-  const pole = wide.clone().multiplyScalar(lerp(0.6, 1, behind)).addScaledVector(forward(pose.chest), lerp(-0.5, -0.15, behind)).setZ(lerp(-0.5, -0.3, behind)).normalize()
-  guide.lerp(pole, w).addScaledVector(way, -1.2 * swing * (1 - ease(wall.gap, 0.4, 1.2)))
+  const beside = Math.max(0, out.dot(way)) ** 2
+  const pole = out.clone().multiplyScalar(lerp(0.6, 1, behind) * (1 - beside)).addScaledVector(forward(pose.chest), lerp(-0.5, -0.15, behind)).setZ(lerp(-0.5, -0.3, behind)).normalize()
+  guide.lerp(pole, w).addScaledVector(way.clone().setZ(3), -0.35 * swing * (1 - ease(wall.gap, 0.4, 1.2)))
   arm.elbow = joint(arm.shoulder, arm.hand, guide, 0.343 * stature)
   keep.swing(arm, ease(w, 0, 0.4))
   delete arm.guide
   if (!mitt) arm.open = lerp(arm.open ?? 0.35, 1, w)
   if (arm.ballGrip) arm.ballGrip *= 1 - w
-  // Fingers up on a wall in front of him, out to the side on one behind him.
-  const fingers = new V(0, 0, 1).lerp(aside.lengthSq() > 1e-6 ? aside.clone().normalize() : new V(0, 0, 1), 0.25 + 0.6 * behind).normalize()
+  // The fingers go on along the line of the forearm, or up if it points at the wall.
+  const fingers = arm.hand.clone().sub(arm.elbow).normalize().setZ(0.35 + (arm.hand.z - arm.elbow.z) / (0.27 * stature))
+  fingers.addScaledVector(way, -fingers.dot(way)).normalize()
   const back = way.clone().negate()
   const frame = new Matrix4().makeBasis(back, fingers.clone().cross(back), fingers)
-  if (mitt) {
-    const { roll, hinge, deviation = 0, turn: swung = 0 } = pose.glove
-    const swing = swung * (1 - w)
-    Object.assign(pose.glove, wristFor(pose, arm, side, stature, frame, { roll, hinge, deviation }, swing, w), { turn: swing })
-    return
+  const from = mitt ? pose.glove : arm
+  const swung = mitt ? (from.turn ?? 0) * (1 - w) : 0
+  const wrist = { roll: from.roll ?? 0, hinge: from.hinge ?? 0, deviation: from.deviation ?? 0 }
+  const flat = inReach(wristFor(pose, arm, side, stature, frame, wrist, swung))
+  for (const key of ['roll', 'hinge', 'deviation']) from[key] = lerp(wrist[key], flat[key], w)
+  if (mitt) from.turn = swung
+}
+
+// The nearest a wrist goes to these angles (MOTION-REFERENCES.md, "Arms and trunk").
+function inReach({ roll, hinge, deviation }) {
+  // The same hold, with the hand not bent back to front.
+  if (Math.abs(deviation) > Math.PI / 2) {
+    roll -= Math.sign(roll) * Math.PI
+    hinge = (hinge < 0 ? -1 : 1) * Math.PI - hinge
+    deviation -= Math.sign(deviation) * Math.PI
   }
-  const wrist = { roll: arm.roll ?? 0, hinge: arm.hinge ?? 0, deviation: arm.deviation ?? 0 }
-  Object.assign(arm, wristFor(pose, arm, side, stature, frame, wrist, 0, w))
+  return { roll: clamp(roll, -1.5, 1.6), hinge: clamp(hinge, -1.15, 1.2), deviation: clamp(deviation, -0.6, 0.6) }
 }
