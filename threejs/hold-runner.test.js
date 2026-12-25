@@ -28,8 +28,6 @@ for (let seed = 1; seed <= 48 && (overs < 3 || seed < 9); seed += 4) {
       if (bases[0] == null || off > 1) return
       const throwOver = recorded.pitch.call === 'Pickoff'
       over ||= throwOver
-      // Every throw over, and one pitch in five.
-      if (!throwOver && i % 5) return
       const play = stagedPlay(recorded, park, plays[i + 1])
       const info = review(play)
       const actor = play.actors.find((a) => a.id === man.id)
