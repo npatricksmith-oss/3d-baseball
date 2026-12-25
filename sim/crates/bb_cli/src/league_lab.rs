@@ -38,6 +38,13 @@ enum LeagueCmd {
     Status(FileArgs),
     /// Check a save without migrating it or repairing its statistics.
     Verify(FileArgs),
+    /// List the restore points of a save, or go back to one as a new save (league-spec §9.4
+    /// item 6). The save itself stays as it is.
+    Restore(RestoreArgs),
+    /// Write a table of a season as CSV, for a spreadsheet (league-spec §9.10 item 3).
+    Export(ExportArgs),
+    /// Write the event log of one game to a `.bbev` file (data-formats §4.1).
+    ExportLog(ExportLogArgs),
     /// Print one club's scouting reports on the players of a club (league-spec §8; build
     /// step B7): each grade with its range, and the potential.
     Scout(ScoutArgs),
@@ -86,6 +93,53 @@ pub struct AdvanceArgs {
 pub struct FileArgs {
     #[arg(long)]
     file: std::path::PathBuf,
+}
+
+#[derive(Args)]
+pub struct RestoreArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// The point to go back to, by the name in the list (`season-2-start`).
+    #[arg(long, requires = "to")]
+    point: Option<String>,
+    /// The new save to make from it (`.bbl`).
+    #[arg(long, requires = "point")]
+    to: Option<std::path::PathBuf>,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum TableArg {
+    Batting,
+    Pitching,
+    Games,
+    Transactions,
+    Players,
+}
+
+#[derive(Args)]
+pub struct ExportArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// The season (default: the season in progress).
+    #[arg(long)]
+    season: Option<i32>,
+    #[arg(long, value_enum)]
+    table: TableArg,
+    /// The new file to write (default: print the table).
+    #[arg(long)]
+    out: Option<std::path::PathBuf>,
+}
+
+#[derive(Args)]
+pub struct ExportLogArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// The game's id (see `league export --table games`).
+    #[arg(long)]
+    game_id: u32,
+    /// The new file to write (default: `game-<id>.bbev`).
+    #[arg(long)]
+    out: Option<std::path::PathBuf>,
 }
 
 #[derive(Args)]
@@ -191,6 +245,9 @@ pub fn run(a: LeagueArgs) {
         LeagueCmd::Advance(x) => advance(x),
         LeagueCmd::Status(x) => status(x),
         LeagueCmd::Verify(x) => verify(x),
+        LeagueCmd::Restore(x) => finish(restore(x)),
+        LeagueCmd::Export(x) => finish(export(x)),
+        LeagueCmd::ExportLog(x) => finish(export_log(x)),
         LeagueCmd::Scout(x) => scout(x),
         LeagueCmd::History(x) => history(x),
     }
@@ -734,6 +791,12 @@ fn advance(a: AdvanceArgs) {
     let cfg = bb_league::offseason::OffConfig::default();
     let mut left = a.days.unwrap_or(u32::MAX);
     let (mut played, mut finished) = (0usize, 0u32);
+    // Each day and each offseason forgets the fault of the one before.
+    let tell = |save: &bb_league::save::Save| {
+        if let Some(e) = save.restore_fault() {
+            println!("no restore point: {e}");
+        }
+    };
     loop {
         if l.season_over() {
             // No day to play: the offseason is not run either ("--days 0" changes nothing).
@@ -747,6 +810,7 @@ fn advance(a: AdvanceArgs) {
                     println!("season {}: {trades} trades", s.season);
                     println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len() + rep.undrafted.len());
                     println!("{}", money_line(&l, &rep));
+                    tell(&save);
                 }
                 Err(e) => return println!("{e}"),
             }
@@ -758,6 +822,7 @@ fn advance(a: AdvanceArgs) {
                 Ok(true) => {
                     left -= 1;
                     played += l.games.len() + l.farm.games.len() - before;
+                    tell(&save);
                 }
                 Ok(false) => break,
                 Err(e) => return println!("{e}"),
@@ -838,6 +903,89 @@ fn verify(a: FileArgs) {
         }
         Err(e) => println!("{e}"),
     }
+}
+
+/// Say what went wrong where a table that is printed cannot swallow it, and fail.
+fn finish(done: Result<(), String>) {
+    if let Err(e) = done {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+fn restore(a: RestoreArgs) -> Result<(), String> {
+    use bb_league::save::Save;
+    let points = bb_league::restore::points(&a.file);
+    let (Some(name), Some(to)) = (a.point, a.to) else {
+        if points.is_empty() {
+            println!(
+                "no restore points yet: a league makes one at the start and at the end of each season"
+            );
+        }
+        for p in points {
+            println!("{:<16} {}", p.name(), p.path.display());
+        }
+        return Ok(());
+    };
+    let point = points.iter().find(|p| p.name() == name);
+    let point = point.ok_or(format!("no restore point {name}"))?;
+    let (save, _) = Save::open_read_only(&point.path).map_err(|e| e.to_string())?;
+    save.copy_to(&to).map_err(|e| e.to_string())?;
+    // Read the copy back before anyone relies on it.
+    let (_, l) = Save::open(&to).map_err(|e| e.to_string())?;
+    println!(
+        "made {}: season {}, league day {}",
+        to.display(),
+        l.season,
+        l.day
+    );
+    Ok(())
+}
+
+/// Write a file that is not there yet.
+fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let file = std::fs::File::create_new(path);
+    let written = file.and_then(|mut f| f.write_all(bytes));
+    written.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn export(a: ExportArgs) -> Result<(), String> {
+    use bb_league::export::{Table, csv};
+    let (save, l) = bb_league::save::Save::open_read_only(&a.file).map_err(|e| e.to_string())?;
+    let season = a.season.unwrap_or(l.season);
+    if !(1..=l.season).contains(&season) {
+        return Err(format!("the league has seasons 1 to {}", l.season));
+    }
+    let table = match a.table {
+        TableArg::Batting => Table::Batting,
+        TableArg::Pitching => Table::Pitching,
+        TableArg::Games => Table::Games,
+        TableArg::Transactions => Table::Transactions,
+        TableArg::Players => Table::Players,
+    };
+    let text = csv(&save, &l, season, table).map_err(|e| e.to_string())?;
+    let Some(out) = a.out else {
+        print!("{text}");
+        return Ok(());
+    };
+    write_new(&out, text.as_bytes())?;
+    println!("made {}: {} rows", out.display(), text.lines().count() - 1);
+    Ok(())
+}
+
+fn export_log(a: ExportLogArgs) -> Result<(), String> {
+    let (save, _) = bb_league::save::Save::open_read_only(&a.file).map_err(|e| e.to_string())?;
+    let season = bb_league::schedule::game_season(a.game_id);
+    let log = save
+        .game_log(season, a.game_id)
+        .map_err(|e| e.to_string())?;
+    let log = log.ok_or(format!("no game {} in this save", a.game_id))?;
+    let name = || format!("game-{}.bbev", a.game_id).into();
+    let out = a.out.unwrap_or_else(name);
+    write_new(&out, &log)?;
+    println!("made {}: {} bytes", out.display(), log.len());
+    Ok(())
 }
 
 #[cfg(test)]

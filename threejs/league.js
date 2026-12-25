@@ -55,6 +55,11 @@ export function leagueDate(day) {
   }
 }
 
+// Where a league stood when it kept a copy of itself.
+export function pointText({ season, end }) {
+  return end ? 'the end of season ' + season : 'the start of season ' + season
+}
+
 // One club's season by month: every day, with the club's game on it or null.
 export function clubCalendar(view, club) {
   const games = new Map()
@@ -748,7 +753,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const content = el('hub-content')
   const status = el('hub-status')
   const launch = el('league')
-  let view, club, teams, saves, histories = [], pending = false
+  let view, club, teams, saves, histories = [], points = [], pending = false
   let watching = false
   let managed = null // The live game on screen: a practice game or My club's league game.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
@@ -856,6 +861,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       for (const kept of [books, reports, page]) if (kept?.revision === previous.revision) kept.revision = view.revision
     if (previous?.name !== view.name || previous.season !== view.season || previous.myClub !== view.myClub) calendar = {}
     else if (previous.day !== view.day && !ahead) calendar = { club: calendar.club } // Open at the new day.
+    points = view.points ?? points
     teams = new Map(view.clubs.map((team) => [team.id, team]))
     club = teams.get(view.myClub)
   }
@@ -950,10 +956,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
       : action === 'box' ? 'Opening the box score…'
       : action === 'copy' ? 'Copying the league…'
+      : action === 'restore' ? 'Going back to ' + pointText(fields) + '…'
       : 'Opening league… The first build can take a few minutes.'
     try {
-      if (action === 'list' || action === 'copy') {
-        ({ saves, histories = [] } = await request(action, fields))
+      if (['list', 'copy', 'restore'].includes(action)) {
+        ({ saves, histories = [], points = [] } = await request(action, fields))
+        if (action === 'restore') accept(await request('open', { name: fields.to }))
       } else if (action === 'box') {
         const { teams: box } = await request(action, fields)
         sheet = { game: view.schedule.find((g) => g.id === fields.game), box }
@@ -987,7 +995,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       } else show(next)
       status.textContent = done
     } catch (error) {
-      if (action === 'copy') show('Leagues')
+      if (action === 'copy' || action === 'restore') show('Leagues')
       else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose', 'manager'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
@@ -1104,7 +1112,34 @@ export function leagueMenu(pause, watch, backToExhibition) {
         { done: 'Saved a copy as ' + to.value.trim() + '.' }))
       grid.append(copy)
     }
+    if (points.length) goBack(grid)
     content.append(grid)
+  }
+
+  // Every league keeps a copy of itself at the start and at the end of its last seasons.
+  function goBack(grid) {
+    const form = node('form')
+    form.append(node('h2', 'Go back in a league'), node('div', 'A league keeps a copy of itself when a season starts and when it ends, the last three. Going back makes a new league from that day. The league you have now stays as it is.'))
+    const from = field(form, 'Go back to', node('select'))
+    for (const [i, point] of points.entries()) {
+      const mine = point.name === view?.name && !points.slice(0, i).some((p) => p.name === point.name)
+      // The season first: a long line is cut at its end.
+      from.add(new Option('Season ' + point.season + (point.end ? ' end · ' : ' start · ') + point.name, i, false, mine))
+    }
+    const to = field(form, 'Name of the new league', node('input'))
+    to.maxLength = 40
+    to.required = true
+    const suggest = () => {
+      const { name, season, end } = points[from.value]
+      to.value = name.slice(0, 25).trim() + ' season ' + season + (end ? ' end' : '')
+    }
+    from.onchange = suggest
+    suggest()
+    submit(form, 'Go back', () => {
+      const point = points[from.value], name = to.value.trim()
+      load('restore', { ...point, to: name }, 'Hub', { done: 'You are at ' + pointText(point) + ' again, in the new league ' + name + '.' })
+    })
+    grid.append(form)
   }
 
   function fixtures(title, games) {
