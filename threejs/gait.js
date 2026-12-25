@@ -624,7 +624,7 @@ export function gait(
   first,
   {
     mirror = 1, base, pitch, duration, leadUntil, playIndex = 0, cover,
-    stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant,
+    stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant, down = false,
   } = {},
 ) {
   const track = approachTrack(actor, base, pitch)
@@ -1102,8 +1102,9 @@ export function gait(
 
   // He stops on a base with a foot already on it. Only the other foot still
   // steps up beside it. A second step on the spot would drag it over the bag.
+  // A man who slid or dived onto it (`down`) gets up in his own way.
   function keepBase(print, j, side) {
-    if (j < 2 || cover || print.lead || velocity(steps[j]) > 0.25) return print
+    if (j < 2 || cover || down || print.lead || velocity(steps[j]) > 0.25) return print
     const spot = center(steps[j])
     if (bagDistance(spot, base) > 0.1 || center(steps[j] + 0.3).distanceTo(spot) > 0.03) return print
     const { ankle, toe } = spacedPrint(j - 2, side)

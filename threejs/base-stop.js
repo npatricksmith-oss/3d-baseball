@@ -52,18 +52,19 @@ function runThrough(track, k) {
 }
 
 // A foul is still in the air as he gets home from third, and the recording stops
-// him dead on the plate. He slows down on the way there. If the play ends before
-// he has stopped, ease-down.js takes him on from there and walks him back (#247).
+// him dead on the plate. He slows down on the way there, harder if the play is
+// nearly over. If it ends before he has stopped, ease-down.js takes him on from
+// there. After it he walks back (#247).
 function brakeHome(track, k, bat) {
   const [end] = track.at(-1)
-  const slower = brakeOnto(track, k, bat, false)
+  const slower = brakeOnto(track, k, bat, true, true)
   const cut = slower.findIndex(([t]) => t >= end)
   if (slower === track || cut < 0) return slower
   const { position, yaw } = poseAt(slower, end)
   return [...slower.slice(0, cut), [end, position.toArray(), yaw]]
 }
 
-function brakeOnto(track, k, most, foul) {
+function brakeOnto(track, k, most, foul, home = false) {
   const stop = track[k][0]
   let go = k
   while (go + 1 < track.length && gap(track[k], track[go + 1]) < 0.01) go++
@@ -89,8 +90,8 @@ function brakeOnto(track, k, most, foul) {
     if (start < most) return track
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
-    if (start + time > free && stays) return runThrough(track, k)
-    if (start + time > free || start + time <= stop) return track
+    if (start + time > free && stays && !home) return runThrough(track, k)
+    if (start + time > free && !home || start + time <= stop) return track
     const knots = slowed(track, from, k, start, time, left)
     const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
     return [...track.slice(0, from + 1), ...knots, ...rest]

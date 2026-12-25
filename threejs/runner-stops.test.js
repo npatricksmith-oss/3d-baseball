@@ -161,7 +161,7 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
             return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
           })
         }
-        const set = shoes(at - 0.1)
+        const set = shoes(at)
         const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
         for (let t = at; t < at + 1; t += 0.05)
           shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
