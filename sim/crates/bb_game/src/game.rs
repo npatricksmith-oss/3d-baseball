@@ -870,7 +870,9 @@ impl Game {
                 viz.contests.push(crate::running::Contest {
                     runner: id, base: from + 1, thrower: fid(1), cover: fid(cover),
                     t_start: race.t_break, jump_s: race.t_break - plan.delivery.commit, transfer_s: race.exchange_s, t_release: race.t_release, t_touch: race.t_touch, t_tag: race.t_tag,
-                    wild: !race.t_tag.is_finite(), out_of_play: race.out_of_play, ball: race.ball.clone(), ..Default::default()
+                    wild: !race.t_tag.is_finite(), out_of_play: race.out_of_play, ball: race.ball.clone(),
+                    head_first: race.head_first,
+                    ..Default::default()
                 });
                 if race.out_of_play {
                     let ev = bb_rules::running_overthrow(st);

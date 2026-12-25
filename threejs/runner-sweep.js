@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { Euler, Group, Matrix4, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bagPenetration } from './cleat.js'
+import { stealSlide } from './field-slide.js'
 import { playerRig } from './rig.js'
 import { wholeGame } from './replay-fixtures.js'
 import { playStart } from './swing.js'
@@ -149,6 +150,20 @@ function movement(play, actor, base) {
     wideDouble: batter && to === 2 && Math.hypot(x, y - 2 * d) > 0.28,
     overrun: batter && to === 1 && actor.track.some(([, [x, y]]) => x > d + 1 && y > d + 1),
   }
+}
+
+// A man who steals head first touches the bag with his hand, not a shoe.
+// The open hand is laid on top of the 9 cm bag, inside its edge. Tagged out
+// just short of it, he touches nothing.
+function handTouch(play, actor, base) {
+  const slide = stealSlide(play, actor)
+  if (!slide?.headFirst) return null
+  const bag = slide.from ? 3 : 2
+  if (!slide.touched) return { bag, on: !play.pitch.after.bases.includes(actor.id) }
+  const { timing, events } = current.review(play)
+  const { arms } = current.playerPose(play, actor, slide.end, timing?.contact ?? events[0].at, events, base)
+  const on = arms.some(({ hand }) => Math.hypot(hand.x - slide.spot.x, hand.y - slide.spot.y) < 0.23 && hand.z < 0.16)
+  return { bag, on }
 }
 
 function measure(view, play, actor, base, route) {
@@ -398,7 +413,9 @@ export function checkClips(t, source, clips, base, checked) {
       include(baseline, before)
       const required = requiredBags(play, actor, base)
       total.required += required.size
-      for (const bag of required)
+      const hand = handTouch(play, actor, base)
+      if (hand) assert.ok(hand.on, `${label} has no hand on base ${hand.bag}`)
+      for (const bag of required) if (bag !== hand?.bag)
         assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
       assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
       // The fastest a foot rises or falls in one 120 Hz frame. A sprinter's
@@ -408,6 +425,7 @@ export function checkClips(t, source, clips, base, checked) {
       assert.ok(now.vertical < 0.08, `${label} vertical step ${now.vertical} m`)
       for (const key of ['bags60', 'bags'])
         for (const bag of before[key]) {
+          if (bag === hand?.bag) continue
           // A recording can stop with a foot still coming down onto a bag
           // the runner does not have to touch: a hitter running out a foul,
           // say. Whether the studs have met it on that very last frame is

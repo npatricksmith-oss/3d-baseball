@@ -45,9 +45,9 @@ impl Move {
 
 /// A player of the club as its general manager sees him.
 #[derive(Clone, Copy)]
-struct Man {
+pub(crate) struct Man {
     /// What the automatic lineup goes by: his grades alone.
-    rated: Rated,
+    pub(crate) rated: Rated,
     /// What his grades are worth at each place in the field.
     at: [f64; 8],
     age: i32,
@@ -56,21 +56,21 @@ struct Man {
 }
 
 impl Man {
-    fn id(&self) -> PlayerId {
+    pub(crate) fn id(&self) -> PlayerId {
         self.rated.id
     }
 
-    fn pitches(&self) -> bool {
+    pub(crate) fn pitches(&self) -> bool {
         self.rated.role.is_pitcher()
     }
 
-    fn value(&self) -> f64 {
+    pub(crate) fn value(&self) -> f64 {
         self.rated.value + self.results
     }
 }
 
 /// The club's players as `lens` shows them to its general manager.
-fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &ValueModel) -> Vec<Man> {
+pub(crate) fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &ValueModel) -> Vec<Man> {
     let man = |id: &PlayerId| {
         let view = lens.view(club, *id);
         let p = view.player;
@@ -93,16 +93,16 @@ fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &ValueModel) -> V
 }
 
 /// What 26 players are to their club.
-struct Side {
+pub(crate) struct Side {
     /// The jobs with nobody for them.
-    holes: usize,
+    pub(crate) holes: usize,
     /// What the players do in their jobs, in Value runs a season.
-    worth: f64,
+    pub(crate) worth: f64,
     jobs: Jobs,
 }
 
 /// `None`: these players cannot field a side.
-fn side(men: &[Man], model: &ValueModel, cfg: &GmConfig) -> Option<Side> {
+pub(crate) fn side(men: &[Man], model: &ValueModel, cfg: &GmConfig) -> Option<Side> {
     let rated: Vec<Rated> = men.iter().map(|m| m.rated).collect();
     let jobs = auto_jobs(&rated)?;
     let count = |role: Role| men.iter().filter(|m| m.rated.role == role).count();

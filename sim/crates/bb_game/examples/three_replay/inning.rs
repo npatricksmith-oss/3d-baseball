@@ -266,6 +266,10 @@ fn pitch_replay(
         step.viz.pivot_slide,
     );
     p["slides"] = slides(step);
+    let head_first = head_first(step);
+    if !head_first.is_empty() {
+        p["headFirst"] = json!(head_first);
+    }
     let name = |id| game.rosters.player(id).unwrap().full_name();
     let rec = &step.record;
     // The landing estimate in rec.call can be reversed on the field.

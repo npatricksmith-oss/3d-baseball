@@ -13,6 +13,7 @@ pub mod gamelog;
 pub mod generate;
 pub mod gm;
 pub mod honors;
+pub mod ledger;
 pub mod live_game;
 pub mod moves;
 pub mod names;

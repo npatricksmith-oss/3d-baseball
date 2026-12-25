@@ -110,6 +110,16 @@ pub struct GmConfig {
     pub prospect_age: i32,
     /// How much of a bench player's Value counts there.
     pub bench_share: f64,
+    /// Free agents in the season ([`crate::signing`]): the club must gain this many Value runs
+    /// in what is left of the season.
+    pub sign_gain: f64,
+    /// He looks at this many free agents of each role, the best ones for him.
+    pub sign_look: usize,
+    /// The most that may stay on the cap for the player he releases.
+    pub sign_dead: Money,
+    /// He picks his mode again at the first week's end after this share of the season (§7.3
+    /// item 1), so that a month of trades is left before the deadline.
+    pub plan_share: f64,
 }
 
 impl Default for GmConfig {
@@ -133,6 +143,10 @@ impl Default for GmConfig {
             prospect_gain: 2.0,
             prospect_age: 22,
             bench_share: 0.5,
+            sign_gain: 2.0,
+            sign_look: 3,
+            sign_dead: 100,
+            plan_share: 0.6,
         }
     }
 }
@@ -278,24 +292,68 @@ pub fn need(value: f64, role: Role, at_role: &[f64], cfg: &GmConfig) -> f64 {
     }
 }
 
-/// §7.3 item 1: each club's mode from its roster's Value against its league. A club's
-/// strength is the sum of its 26 best scores (Value above the role's level). The best
-/// `mode_share` of a league are Contenders and the worst are Rebuilders.
+/// §7.3 item 1: each club's mode from its roster's Value against its league.
 pub fn pick_modes(lens: &Lens, clubs: &[Vec<PlayerId>], leagues: &[u8], market: &Market, model: &ValueModel, cfg: &GmConfig) -> Vec<Mode> {
-    let strength: Vec<f64> = clubs
-        .iter()
-        .map(|club| {
-            let mut s: Vec<f64> = club.iter().map(|id| lens.view(PUBLIC, *id).value(model) - market.levels[lens.player(*id).role.index()]).collect();
-            s.sort_by(|a, b| b.total_cmp(a));
-            s.iter().take(26).sum()
-        })
-        .collect();
-    let mut modes = vec![Mode::Balanced; clubs.len()];
+    modes_by(&strengths(lens, clubs, market, model), leagues, cfg)
+}
+
+/// A club's strength: the sum of its 26 best scores (Value above the role's level).
+pub fn strengths(
+    lens: &Lens,
+    clubs: &[Vec<PlayerId>],
+    market: &Market,
+    model: &ValueModel,
+) -> Vec<f64> {
+    let score = |id: &PlayerId| {
+        lens.view(PUBLIC, *id).value(model) - market.levels[lens.player(*id).role.index()]
+    };
+    let strength = |club: &Vec<PlayerId>| {
+        let mut s: Vec<f64> = club.iter().map(score).collect();
+        s.sort_by(|a, b| b.total_cmp(a));
+        s.iter().take(26).sum()
+    };
+    clubs.iter().map(strength).collect()
+}
+
+/// How far each club is from the middle of its league, in standard deviations of the league's
+/// clubs: 0 for all of them when they are equal.
+fn against_league(x: &[f64], leagues: &[u8]) -> Vec<f64> {
+    let off = |t: usize| {
+        let mates = || (0..x.len()).filter(|u| leagues[*u] == leagues[t]);
+        let n = mates().count() as f64;
+        let mean = mates().map(|u| x[u]).sum::<f64>() / n;
+        let sd = (mates().map(|u| (x[u] - mean).powi(2)).sum::<f64>() / n).sqrt();
+        if sd > 0.0 { (x[t] - mean) / sd } else { 0.0 }
+    };
+    (0..x.len()).map(off).collect()
+}
+
+/// Each club's mode during a season of which `share` has been played: its record (`win_pct`)
+/// counts for that share, and its roster's strength for the rest.
+pub fn modes_in_season(
+    strength: &[f64],
+    win_pct: &[f64],
+    share: f64,
+    leagues: &[u8],
+    cfg: &GmConfig,
+) -> Vec<Mode> {
+    let (roster, record) = (
+        against_league(strength, leagues),
+        against_league(win_pct, leagues),
+    );
+    let both = roster.iter().zip(&record);
+    let stands: Vec<f64> = both.map(|(r, w)| share * w + (1.0 - share) * r).collect();
+    modes_by(&stands, leagues, cfg)
+}
+
+/// The best `mode_share` of each league are Contenders and the worst are Rebuilders.
+fn modes_by(strength: &[f64], leagues: &[u8], cfg: &GmConfig) -> Vec<Mode> {
+    let mut modes = vec![Mode::Balanced; strength.len()];
     let mut ids: Vec<u8> = leagues.to_vec();
     ids.sort_unstable();
     ids.dedup();
     for lg in ids {
-        let mut members: Vec<TeamId> = (0..clubs.len() as TeamId).filter(|t| leagues[*t as usize] == lg).collect();
+        let mut members: Vec<TeamId> = (0..strength.len() as TeamId).filter(|t| leagues[*t as usize] == lg).collect();
         members.sort_by(|a, b| strength[*b as usize].total_cmp(&strength[*a as usize]).then(a.cmp(b)));
         let k = (members.len() as f64 * cfg.mode_share).floor() as usize;
         for t in members.iter().take(k) {
@@ -381,6 +439,13 @@ mod tests {
         assert_eq!(need(0.5, Role::C, &[4.0, 3.0, 2.0, 1.0], &cfg), 0.6);
         assert_eq!(need(0.5, Role::C, &[4.0, 3.0], &cfg), 1.0);
         assert_eq!(need(0.5, Role::C, &[], &cfg), 1.15);
+
+        // During a season the record counts for the share that has been played.
+        let (strength, pct) = ([3.0, 2.0, 1.0, 9.0, 8.0, 7.0], [0.4, 0.5, 0.6, 0.6, 0.5, 0.4]);
+        let at = |share| modes_in_season(&strength, &pct, share, &[0, 0, 0, 1, 1, 1], &cfg);
+        let (c, b, r) = (Mode::Contender, Mode::Balanced, Mode::Rebuilder);
+        assert_eq!(at(0.1), [c, b, r, c, b, r]);
+        assert_eq!(at(0.9), [r, b, c, c, b, r]);
 
         // Modes: a third of each league are contenders and a third rebuilders.
         let leagues: Vec<u8> = (0..30).map(|t| (t / 15) as u8).collect();
