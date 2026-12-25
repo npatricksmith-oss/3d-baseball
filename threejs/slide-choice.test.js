@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
 import { playerPose } from './defense.js'
-import { slideIn, stealSlide } from './field-slide.js'
+import { HEAD_FIRST_UP_S, slideIn, stealSlide } from './field-slide.js'
 import { stagedPlay } from './moment.js'
 import { across, angle } from './motion.js'
 import { profile } from './profiles.js'
@@ -179,10 +179,10 @@ test('he is flat with a hand on the base, and no part of him jumps on the way do
   }
 })
 
-test('the picture stays with him until he is up', () => {
-  for (const { play, slide, label, pose } of live) {
-    if (play.duration < slide.up + 0.1) continue
-    assert.ok(pose(slide.up + 0.1).pelvis.z > 0.7, `${label}: still down`)
+test('the picture stays with him until he is up, on a steal too', () => {
+  for (const { play, slide, label, pose } of [...live, ...steals]) {
+    const up = slide.up ?? slide.end + HEAD_FIRST_UP_S
+    assert.ok(play.duration >= up + 0.1, `${label}: the picture ends ${up - play.duration} s before he is up`)
+    assert.ok(pose(up + 0.1).pelvis.z > 0.7, `${label}: still down`)
   }
-  assert.ok(live.some(({ play, slide }) => play.duration > slide.up + 0.1), 'every one is cut off')
 })
