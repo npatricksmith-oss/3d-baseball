@@ -6,6 +6,9 @@
 # (same month, fielder, batter's side, speed and result, nearest direction).
 # Table: the sideways distance at which infielders reach half the balls, by the time the ball takes to get to their depth.
 # MLB: Savant's own distance (to 1 ft) from his spot to the intercept. Sim: from the nearest usual spot, square to the ball's line.
+# Savant's points are the corners of 15 ft squares, the one nearest third base and farthest from home: +7.5 ft in x and -7.5 ft in y
+# give the centre (2026-12-25; with it the mean start spots agree with Savant's positioning page, and the fewest balls get through at them).
+# Last table: the sim's rates for the sim's balls, weighted to the majors' mix of speed (5 mph) and distance to go (1 m, the probe's need_m).
 # Savant gives no ball times, so an MLB ball gets the mean time of the sim's balls with the same speed and launch.
 # Usage: python3 -I analysis/statcast/infield_range.py <oaa dir> <ground-ball dir> <probe dir>...
 import csv,glob,json,math,sys
@@ -31,11 +34,11 @@ def mlb(oaa,gb):
             for e in{round(float(r['launch_speed'])),int(float(r['launch_speed'])+.5)}:
                 for p in P.get((int(r['game_date'][5:7]),r['fielder_%d'%pos],r['stand'],e,res),()):
                     if id(p) in used or p['target_id']!=str(pos): continue
-                    a=math.degrees(math.atan2(p['intercept_point_x'],p['intercept_point_y']))
+                    a=math.degrees(math.atan2(p['intercept_point_x']+7.5,p['intercept_point_y']-7.5))
                     if abs(a-sp)<15 and (best is None or abs(a-sp)<best[0]): best=(abs(a-sp),p,a,pos)
         if best:
             used.add(id(best[1])); p=best[1]
-            sx,sy=p['intercept_fielder_starting_position_x']*FT,p['intercept_fielder_starting_position_y']*FT
+            sx,sy=(p['intercept_fielder_starting_position_x']+7.5)*FT,(p['intercept_fielder_starting_position_y']-7.5)*FT
             out.append(dict(ev=float(r['launch_speed']),la=float(r['launch_angle']),sp=best[2],hc=sp,pos=best[3],side=r['stand'],res=res,ok=res=='out',
                 through=hit and r['hit_location'] in('7','8','9'),r=math.hypot(sx,sy),a=math.degrees(math.atan2(sx,sy)),
                 off=math.hypot(sx,sy)*math.sin(math.radians(best[2]-math.degrees(math.atan2(sx,sy)))),dist=p['intercept_point_distance_for_fielder'],esr=p['adj_estimated_success_rate'],on1=bool(r['on_1b']),outs=int(r['outs_when_up']),loc=r['hit_location']))
@@ -53,6 +56,14 @@ def sim(d):
             if fp==1: continue   # the pitcher's balls are not an infielder's chance in Savant's file either
             out.append(dict(ev=float(r['ev']),la=float(r['la']),sp=sp,pos=pos,side=r['side'],ok=int(r['outs_made'])>0,through=hit and fp>=7,off=off,r=q,on1=bool(on1),outs=int(r['outs']),
                 stop=3<=fp<=6,t45=float(r['t_through'])))
+    return out
+def same(d):
+    """Balls that get through, and batters not put out, at the same speed and distance to go."""
+    out=[]
+    for f in glob.glob(d+'/g_*.csv'):
+        for r in csv.DictReader(open(f)):
+            if r['first_pos'] in('1','2'): continue
+            out.append(dict(ev=float(r['ev']),d=float(r['need_m']),through=r['result'].startswith('hit') and int(r['first_pos'])>=7,safe=int(r['outs_made'])==0))
     return out
 def half(L):
     """Distance at which half the balls are reached: a logistic curve in distance, best of a grid (0.05 m steps)."""
@@ -81,3 +92,13 @@ if __name__=='__main__':
         for lo,hi in((1.0,1.15),(1.15,1.25),(1.25,1.35),(1.35,1.45),(1.45,1.6),(1.6,1.8)):
             c=[[(d,s) for d,t,s,l in D if lo<=t<hi and ok(l)] for D in [A]+B]
             print(f'  {lo:.2f}-{hi:.2f} s','MLB / sim: ',' | '.join(f'{half(L):5.2f} m ({len(L)})' if len(L)>40 else '    -' for L in c))
+    cell=lambda ev,d:(int(ev//5),min(10,int(d)))
+    print('through / batter not out, at the same speed and distance to go (his own balls in brackets)')
+    for d in sys.argv[3:]:
+        S=same(d); T=defaultdict(lambda:[0,0,0])
+        for b in S:
+            t=T[cell(b['ev'],b['d'])]; t[0]+=1; t[1]+=b['through']; t[2]+=b['safe']
+        for lo,hi in((0,130),(0,80),(80,90),(90,100),(100,130)):
+            K=[b for b in M if lo<=b['ev']<hi and T[cell(b['ev'],b['dist']*FT)][0]>=5]; O=[b for b in S if lo<=b['ev']<hi]
+            sim=[sum(T[c][j]/T[c][0] for c in(cell(b['ev'],b['dist']*FT) for b in K))/len(K) for j in(1,2)]
+            print(f'  {d} {lo}-{hi} mph: MLB {sum(b["through"] for b in K)/len(K):.3f} / {sum(not b["ok"] for b in K)/len(K):.3f}, sim {sim[0]:.3f} / {sim[1]:.3f} ({sum(b["through"] for b in O)/len(O):.3f} / {sum(b["safe"] for b in O)/len(O):.3f}), {len(K)} balls')

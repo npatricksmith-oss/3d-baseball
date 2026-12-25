@@ -21,6 +21,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod come_in;
+mod dive_reach;
 mod expected_throw;
 mod holder;
 mod keep_after;
@@ -49,9 +50,8 @@ pub const REACH_M: f64 = REACH;
 /// How far past [`REACH`] a dive gets the glove, m [E, sourced]: how far the body's centre
 /// of mass travels sideways in a dive from a set stance. Six goalkeepers diving at a ball
 /// 3.5 m to the side moved it 1.36–1.54 m on average (Monteiro et al. 2022, Sci Rep
-/// 12:18493, mediolateral displacement by rule and by side, the paper's text). Most dives in
-/// the game are forward on the run, where this does not apply (Opus review 2026-12-07
-/// P2-1; reach-and-dive note §5). Note §2.
+/// 12:18493, mediolateral displacement by rule and by side, the paper's text). On the run a
+/// dive gains less (`dive_reach`). Note §2.
 const DIVE: f64 = 1.5;
 const DIVE_MAX_Z: f64 = 1.2;
 pub const DIVE_GETUP_S: f64 = 1.5;
@@ -59,11 +59,7 @@ pub const DIVE_GETUP_S: f64 = 1.5;
 /// this long, then lies there, s [E, sourced]. Monteiro et al. 2022: the goalkeepers' centre
 /// of mass went 1.44–1.68 m from the low point of the push to the top of the dive at 2.84–3.18
 /// m/s on average, 0.51–0.53 s. (It was 0.3 s, unsourced, until 2026-12-07.) The source is a
-/// dive from a set stance to the side. About two dives in three in the game are by a
-/// fielder running at 5–6 m/s at a ball nearly straight ahead; for those it does not apply:
-/// a real diver on the run gets about his standing reach ahead of his centre of mass (0.96 m
-/// in head-first slides, Ficklin et al. 2016) and his push adds little forward speed (Opus
-/// review 2026-12-07 P2-1; reach-and-dive note §5). Note §2.
+/// dive from a set stance to the side; on the run see `dive_reach`. Note §2.
 pub const DIVE_LUNGE_S: f64 = 0.5;
 /// How fast a man down from a dive that did not secure the ball scrambles on hands and knees
 /// to the loose ball before he is up, m/s [E, sourced]: the maximum hands-and-knees crawling
@@ -79,6 +75,17 @@ pub const SCRAMBLE_MPS: f64 = 1.47;
 /// J Gerontol 45:M192; the age norm as the clinical references give it). Note §2.
 const STRETCH: f64 = 0.4;
 const STRETCH_COST_S: f64 = 0.3;
+/// The farthest a man on his feet gets his hand to a ball on the ground, m from his body's
+/// centre [E, sourced]: fingertip to the floor, from the middle of the foot he stands on, in the
+/// best of the three forward directions 0.795 m for 29 men of 1.80 m (Eriksrud et al. 2017, J
+/// Funct Morphol Kinesiol 2:28, Table 1), so 0.82 m at a big-league 1.86 m. (133 men of 1.78 m:
+/// 0.801 m, so 0.84 m; Eriksrud et al. 2019, Front Psychol 10:756, Table 2.)
+/// docs/calibration/2026-12-25-infield-reach.md.
+const FLOOR_REACH: f64 = 0.82;
+/// From this height up he reaches [`REACH`] and [`STRETCH`] in full, m: the shoulder of a man of
+/// 1.86 m (0.818 of his height, Drillis & Contini 1966), where the functional-reach test holds
+/// the arm. Between the floor and there his reach grows evenly [E].
+const FULL_REACH_Z: f64 = 1.52;
 /// How much harder the glove is to place the further he is laid out: added to the glove σ
 /// multiplier at full extension [E, unsourced] (agent-models §5.4). No measurement of a
 /// hand's error at full stretch was found. With it right fielders catch 68% of the flies they
@@ -5073,6 +5080,19 @@ fn glove_sigma_mult(view: f64, horiz: f64, take: Take) -> f64 {
     1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + balance
 }
 
+/// How far a man on his feet can get his glove to a ball at height `z`, m (his stretch included):
+/// from [`FLOOR_REACH`] on the ground to [`REACH`] + [`STRETCH`] at his shoulder.
+fn feet_reach(z: f64) -> f64 {
+    FLOOR_REACH + (REACH + STRETCH - FLOOR_REACH) * (z / FULL_REACH_Z).clamp(0.0, 1.0)
+}
+
+/// A ball `h` m from his body at height `z`, as far out for a man on his feet as one this far
+/// off at his shoulder: within [`REACH`] he takes it in his stride, within [`REACH`] +
+/// [`STRETCH`] with a stretch.
+fn as_at_shoulder(h: f64, z: f64) -> f64 {
+    h * (REACH + STRETCH) / feet_reach(z)
+}
+
 /// How the glove gets to the ball (agent-models §5.3–5.4): within his reach, on his feet
 /// leaning past it (`STRETCH`), or off his feet (`DIVE`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6903,7 +6923,13 @@ impl<'a> Sim<'a> {
         // The wall he must slow for is part of the plan (Gemini play-area recheck P2-1).
         let gap = |t: f64, b: Vec3| run_gap(self.inp.field, fd, b, (t - start - wall_delay(self.inp.field, fd, b, REACH * 0.7)).max(0.0), REACH * 0.7);
         // The dive's extra reach over the standing plan.
+        // (The most it can be, from a stand: running, the dive takes the place of his last
+        // steps, `dive_reach::planned_gap`.)
         let dive_extra = REACH + 0.6 * DIVE - REACH * 0.7;
+        let dive_gap = |t: f64, b: Vec3| {
+            let run_s = t - start - wall_delay(self.inp.field, fd, b, REACH * 0.7);
+            dive_reach::planned_gap(self.inp.field, fd, b, run_s, 0.6 * DIVE_LUNGE_S)
+        };
         const STEP: f64 = 0.12;
         const SUB: u32 = 6;
         let mut t = self.t + 0.05;
@@ -6965,7 +6991,7 @@ impl<'a> Sim<'a> {
                     }
                     high = high.or(here);
                 }
-                if dive.is_none() && b.z <= DIVE_MAX_Z && g - dive_extra <= 0.0 {
+                if dive.is_none() && b.z <= DIVE_MAX_Z && dive_gap(t, b) <= 0.0 {
                     dive = here;
                 }
             }
@@ -10044,9 +10070,17 @@ impl<'a> Sim<'a> {
             let down = fd.dove && self.t < fd.ready_at;
             // Stretched out from the bag he takes the throw as soon as it is within his
             // reach from the bag, not where it passes closest to him.
+            // A batted or loose ball is farther off for a man on his feet the lower it is.
+            let near = |h: f64, p: Vec3| {
+                if receiver.is_some() || down {
+                    h <= reach
+                } else {
+                    as_at_shoulder(h, p.z) <= reach
+                }
+            };
             let stretch_take = receiver == Some(i)
                 && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= stretch_at_height(ext, b.z));
-            let standing = stretch_take || (horiz <= reach && b.z <= if down { DIVE_MAX_Z } else { zmax });
+            let standing = stretch_take || (near(horiz, b) && b.z <= if down { DIVE_MAX_Z } else { zmax });
             // The glove meets the ball where it passes closest (the capture instant,
             // agent-models §5.4), not where it first enters reach. Wait a tick only if the
             // next tick's contact is certain to be there and better: the ball touches nothing
@@ -10074,7 +10108,7 @@ impl<'a> Sim<'a> {
                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
                 // (Still down then, he is held to a low ball then too: Codex dive review #2.)
                 let zmax_next = if fd.dove && t1 < fd.ready_at { DIVE_MAX_Z } else { zmax_at(bn) };
-                if !boundary && hn < horiz && hn <= reach && bn.z <= zmax_next && bn.z >= 0.0 {
+                if !boundary && hn < horiz && near(hn, bn) && bn.z <= zmax_next && bn.z >= 0.0 {
                     continue;
                 }
             }
@@ -10086,19 +10120,31 @@ impl<'a> Sim<'a> {
             // passes closest, as standing. Only a chaser, only a batted or loose ball, and
             // nobody lunges at a slow or resting ball: they walk up and field it.
             let can_go = |t: f64| t.max(self.inp.t_contact + if i == 0 { PITCHER_RECOVER_S } else { fd.a.reaction });
-            let ext_at = |t: f64| DIVE * ((t - can_go(fd.must_dive_since)) / DIVE_LUNGE_S).clamp(0.0, 1.0);
-            let how = |t: f64, h: f64, p: Vec3, zmax: f64| {
+            // `to`: the ball from his body, on the ground; `vel`: how he runs then.
+            let how = |t: f64, to: Vec3, vel: Vec3, p: Vec3, zmax: f64| {
+                let h = m::hypot(to.x, to.y);
                 if p.z < 0.0 {
                     None
-                } else if h <= REACH + STRETCH && p.z <= zmax {
+                } else if h <= feet_reach(p.z) && p.z <= zmax {
                     Some(false)
-                } else if h <= REACH + ext_at(t) && p.z <= DIVE_MAX_Z {
+                } else if p.z <= DIVE_MAX_Z
+                    && dive_reach::reaches(to, p.z, vel, t - can_go(fd.must_dive_since))
+                {
                     Some(true)
                 } else {
                     None
                 }
             };
-            let extending = if !standing && !down && receiver.is_none() && fd.role == Role::Chase && bv.norm() > LUNGE_MIN_MPS { how(self.t, horiz, b, zmax) } else { None };
+            let extending = if !standing
+                && !down
+                && receiver.is_none()
+                && fd.role == Role::Chase
+                && bv.norm() > LUNGE_MIN_MPS
+            {
+                how(self.t, b - fd.pos, fd.vel, b, zmax)
+            } else {
+                None
+            };
             if let Some(dive) = extending {
                 // An outfielder weighs a dive first: a ball that gets by him rolls to the
                 // wall. He knows his own hands, and judges the ball by his own read of it
@@ -10126,10 +10172,10 @@ impl<'a> Sim<'a> {
                     Ball::Free { path, .. } => path.bounces.iter().any(|x| within(x.0)) || path.walls.iter().any(|x| within(x.0)) || path.t_end() <= t1,
                     _ => true,
                 };
-                let (pn, _) = fielder_step(fd, self.t, self.inp.t_contact);
+                let (pn, vn) = fielder_step(fd, self.t, self.inp.t_contact);
                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
                 // Closer next tick, and still his to go for then: wait for it.
-                if !boundary && hn < horiz && how(t1, hn, bn, zmax_at(bn)).is_some() {
+                if !boundary && hn < horiz && how(t1, bn - pn, vn, bn, zmax_at(bn)).is_some() {
                     continue;
                 }
                 // A stretch must gain him something too: not for a ball he can pick up on
@@ -10146,7 +10192,12 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
+            let out = if receiver.is_some() || down || extending == Some(true) {
+                horiz
+            } else {
+                as_at_shoulder(horiz, b.z)
+            };
+            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = sg * m::hypot(ex, ez);
@@ -10335,9 +10386,9 @@ impl<'a> Sim<'a> {
         let field = self.inp.field;
         let (stand, dive) = self.intercept_scan(i, p);
         // His own path ahead as his movement runs it, against the ball by his read: (t, where
-        // he is, the ball, its velocity), while the ball is within [`DIVE_READ_M`] of him or
+        // he is, the ball, its velocity, his own), while the ball is within [`DIVE_READ_M`] of him or
         // still coming closer.
-        let mut ahead: Vec<(f64, Vec3, Vec3, Vec3)> = Vec::new();
+        let mut ahead: Vec<(f64, Vec3, Vec3, Vec3, Vec3)> = Vec::new();
         {
             let mut body = fd.clone();
             let (mut t, mut prev) = (self.t, f64::INFINITY);
@@ -10347,13 +10398,13 @@ impl<'a> Sim<'a> {
                 if h > DIVE_READ_M && h > prev {
                     break;
                 }
-                ahead.push((t, body.pos, b, v));
+                ahead.push((t, body.pos, b, v, body.vel));
                 prev = h;
                 (body.pos, body.vel) = fielder_step(&body, t, self.inp.t_contact);
                 t += DT;
             }
         }
-        let h_of = |e: &(f64, Vec3, Vec3, Vec3)| m::hypot(e.2.x - e.1.x, e.2.y - e.1.y);
+        let h_of = |e: &(f64, Vec3, Vec3, Vec3, Vec3)| m::hypot(e.2.x - e.1.x, e.2.y - e.1.y);
         // Still up, and his read has it pass within the capture's envelope before it comes
         // down: a dive for a catch in the air (second review P2-1). Only a dive he can make
         // nowhere but after the bounce (a short hop) is a dive at a ball on the ground.
@@ -10362,7 +10413,11 @@ impl<'a> Sim<'a> {
         let off_wall = matches!(&self.ball, Ball::Free { path, .. } if path.walls.first().is_some_and(|w| w.0 <= self.t));
         if self.ball_still_up() && !off_wall {
             let fb = p.first_bounce().map_or(f64::INFINITY, |x| x.0).min(p.walls.first().map_or(f64::INFINITY, |w| w.0));
-            if ahead.iter().any(|e| e.0 < fb && e.2.z <= DIVE_MAX_Z && h_of(e) <= REACH + DIVE) {
+            if ahead.iter().any(|e| {
+                e.0 < fb
+                    && e.2.z <= DIVE_MAX_Z
+                    && dive_reach::reaches(e.2 - e.1, e.2.z, e.4, DIVE_LUNGE_S)
+            }) {
                 return self.dive_gains(i, DIVE_GETUP_S);
             }
         }
@@ -10372,9 +10427,13 @@ impl<'a> Sim<'a> {
         // counts it) while the ball is fast enough to lunge at ([`LUNGE_MIN_MPS`]), low enough
         // and not past a wall; each from where he will be then.
         let since = fd.must_dive_since.min(self.t).max(self.inp.t_contact + if i == 0 { PITCHER_RECOVER_S } else { fd.a.reaction });
-        let reach_at = |t: f64| REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
         // The first approach within reach, at its closest (where the capture lays out).
-        let can = |e: &(f64, Vec3, Vec3, Vec3)| e.3.norm() > LUNGE_MIN_MPS && e.2.z <= DIVE_MAX_Z && beyond_reach_over_wall(field, e.2) <= 0.0 && h_of(e) <= reach_at(e.0);
+        let can = |e: &(f64, Vec3, Vec3, Vec3, Vec3)| {
+            e.3.norm() > LUNGE_MIN_MPS
+                && e.2.z <= DIVE_MAX_Z
+                && beyond_reach_over_wall(field, e.2) <= 0.0
+                && dive_reach::reaches(e.2 - e.1, e.2.z, e.4, e.0 - since)
+        };
         let pass = ahead.iter().position(can).map(|k0| {
             let mut k = k0;
             while k + 1 < ahead.len() && can(&ahead[k + 1]) && h_of(&ahead[k + 1]) < h_of(&ahead[k]) {
@@ -15386,6 +15445,7 @@ mod tests {
     mod doubled_off_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod infield_reach_tests;
     mod keep_after_tests;
     mod liner_freeze_tests;
     mod out_at_first_tests;
@@ -15811,7 +15871,7 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 2.0, Vec3::new(0.0, 79.05, 1.0), Vec3::new(0.0, 1.0, 0.0));
+        loose_ball(&mut sim, 2.0, Vec3::new(0.0, 79.2, 1.0), Vec3::new(0.0, 1.0, 0.0));
         sim.f[CF].vel = Vec3::new(0.0, 1.0, 0.0) * 8.0;
         sim.f[CF].target = Vec3::new(0.0, 110.0, 0.0);
         world_tick(&mut sim);
@@ -15932,17 +15992,24 @@ mod tests {
         (sim, transfer)
     }
 
+    /// How far from him a ball rolling on the grass passes that asks as much of his reach on his
+    /// feet as one `at_shoulder` m away at the height of his shoulder ([`feet_reach`]).
+    fn on_the_grass(at_shoulder: f64) -> f64 {
+        at_shoulder * feet_reach(0.04) / feet_reach(FULL_REACH_Z)
+    }
+
     fn secured_at(sim: &Sim) -> Option<f64> {
         sim.out.facts.iter().find_map(|f| if let Input::GloveSecured { t, .. } = f { Some(*t) } else { None })
     }
 
     // Owner backlog A5 (2026-11-13): fielders dove 22 times a game, mostly for balls a real
-    // fielder takes with a stretch. A ball passing 1.3 m away (reach is 1.0 m, a stretch
-    // 0.4 m more) is taken on his feet: no dive, and he can throw after his transfer plus
-    // the 0.3 s it takes to get his balance back, not after a 1.5 s get-up.
+    // fielder takes with a stretch. A ball just inside a stretch (1.3 of its 1.4 m for a ball at
+    // his shoulder, 0.78 m for this one on the grass) is taken on his feet: no dive, and he can
+    // throw after his transfer plus the 0.3 s it takes to get his balance back, not after a
+    // 1.5 s get-up.
     #[test]
     fn a_ball_just_past_reach_is_taken_with_a_stretch_not_a_dive() {
-        let (sim, transfer) = crossing_ball(CF, 1.3, 0.15, 1.5, true);
+        let (sim, transfer) = crossing_ball(CF, on_the_grass(1.3), 0.15, 1.5, true);
         let t = secured_at(&sim).expect("he never got it");
         assert!(sim.out.dives.is_empty(), "he dove: {:?}", sim.out.dives);
         assert!((sim.f[CF].ready_at - (t + transfer + 0.3)).abs() < 1e-9, "secured {t:.3}, ready {:.3}, transfer {transfer:.2}", sim.f[CF].ready_at);
@@ -15996,7 +16063,7 @@ mod tests {
     }
 
     // The owner's saved play 71 (seed 51001), constructed: a hard grounder rolling past an
-    // average outfielder 2.3 m away, out of reach on his feet (1.4 m with a stretch) and with
+    // average outfielder 2.2 m away, out of reach on his feet (0.8 m on the grass) and with
     // the lunge time to lay out. A clean catch there is about one in three, but a glove on
     // it (a catch or a knock-down that stays near him) about four in five, and on the
     // ground a knock-down stops it: he lays out (agent-models §5.3, 2026-11-23; before, he
@@ -16035,7 +16102,7 @@ mod tests {
         let hands = FielderAttrs::average(CF).hands;
         let (mut dove, mut kept) = (0, 0);
         for play in 0..20u32 {
-            let (sim, unplayed) = grounder_past_cf(play, hands, 2.3);
+            let (sim, unplayed) = grounder_past_cf(play, hands, 2.2);
             let Some(&(_, _, from, _)) = sim.out.dives.first() else { continue };
             dove += 1;
             // Kept by him: in his glove, or knocked down and lying within 8 m of where he left
@@ -16046,7 +16113,8 @@ mod tests {
         }
         // Measured 12 dives and 11 kept (the one miss rolls on). With the 0.3 s lunge it was 17
         // and 16: a 1.3 m layout now takes 0.43 s, so on the plays where his first reads are
-        // slow to say "only a dive gets this" the ball is by before he can lay out.
+        // slow to say "only a dive gets this" the ball is by before he can lay out. (At 2.3 m
+        // until 2026-12-25; laid out from low down his arm gets there a little later, so 2.2 m.)
         assert!(dove >= 10 && kept >= 9, "dove {dove} and kept it by him {kept} of 20");
     }
 
@@ -16100,7 +16168,7 @@ mod tests {
     }
 
     /// The centre fielder (average) at rest at (0, 80), and a grounder at `speed` toward the
-    /// wall passing 2.2 m to his side, 0.5 s before it is level with him; his read made and
+    /// wall passing 2.0 m to his side, 0.5 s before it is level with him; his read made and
     /// planned 0.05 s later, with no read error (since 2026-11-24 he reads a ball this low by
     /// the ground cue, and the fixture should not hang on his draws).
     fn grounder_beside_cf(speed: f64) -> Sim<'static> {
@@ -16111,7 +16179,7 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(2.2, 80.0 - speed * 0.5, 0.04), Vec3::new(0.0, speed, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(2.0, 80.0 - speed * 0.5, 0.04), Vec3::new(0.0, speed, 0.0));
         sim.f[CF].err = [0.0; 4];
         sim.f[CF].role = Role::Chase;
         sim.f[CF].belief = Some(sim.predict(CF));
@@ -16138,16 +16206,19 @@ mod tests {
     // 2026-12-13, outfielders 1 ft/s slower going straight back (agent-models §5.3): he chases
     // this ball going back, so mid 8.2 → 8.1 m/s (at 8.2 the standing take, 2.17 s, is at the
     // window's far edge).
+    // 2026-12-25, a dive on the run and a low ball on his feet reach less far (`dive_reach`,
+    // `feet_reach`): the ball passes 2.0 m from him, not 2.2, so that he still has a dive at it
+    // as it goes by; near 7.8, mid 8.3 m/s.
     #[test]
     fn a_dive_at_a_ground_ball_pays_only_when_its_expected_cost_beats_his_standing_take() {
-        let near = grounder_beside_cf(8.0);
+        let near = grounder_beside_cf(7.8);
         let p = near.f[CF].belief.clone().unwrap();
         let (stand, dive) = near.intercept_scan(CF, &p);
         let ts = stand.expect("fixture: a standing take").0 - near.t;
         assert!(dive.is_some() && ts > DIVE_GETUP_S && ts < 2.7, "fixture: standing take {ts:.2} s away, beyond the get-up");
         assert!(near.dive_gains(CF, DIVE_GETUP_S), "fixture: the get-up alone lets him go");
         assert!(!near.dive_pays(CF), "he dove at a ball he would have on his feet {ts:.2} s from now");
-        let mid = grounder_beside_cf(8.1);
+        let mid = grounder_beside_cf(8.3);
         let p = mid.f[CF].belief.clone().unwrap();
         let (stand, dive) = mid.intercept_scan(CF, &p);
         let (ts, td) = (stand.expect("fixture: a standing take").0 - mid.t, dive.expect("fixture: a dive point").0 - mid.t);
@@ -16220,7 +16291,7 @@ mod tests {
         assert!(caught(REACH + STRETCH, Take::Stretch) <= caught(REACH + STRETCH, Take::Dive) + 1e-12);
     }
 
-    // The ground side of `OF_DIVE_MIN_P` (review P3-1): at a 20 m/s grounder passing 2.4 m
+    // The ground side of `OF_DIVE_MIN_P` (review P3-1): at a 20 m/s grounder passing 2.2 m
     // away, average hands (σ 0.0165 m) get a glove on it about four times in five and he lays
     // out; hands of σ 0.04 m under an even chance anywhere from 1.5 m out (his own read of
     // where the ball passes can put it nearer than it is: with σ 0.03 m his read on this play
@@ -16234,16 +16305,16 @@ mod tests {
         };
         let average = FielderAttrs::average(CF).hands;
         assert!(
-            rim_chance(average, 2.4) > 0.7
+            rim_chance(average, 2.2) > 0.7
                 && rim_chance(0.04, 1.5) < OF_DIVE_MIN_P
-                && rim_chance(0.04, 2.4) < OF_DIVE_MIN_P,
+                && rim_chance(0.04, 2.2) < OF_DIVE_MIN_P,
             "fixture: {:.2}, {:.2}",
-            rim_chance(average, 2.4),
+            rim_chance(average, 2.2),
             rim_chance(0.04, 1.5)
         );
         let dives = |hands: f64| {
             (0..20u32)
-                .filter(|&play| !grounder_past_cf(play, hands, 2.4).0.out.dives.is_empty())
+                .filter(|&play| !grounder_past_cf(play, hands, 2.2).0.out.dives.is_empty())
                 .count()
         };
         assert!(
@@ -16255,13 +16326,13 @@ mod tests {
     }
 
     // The other side of the same rule: an average outfielder stays on his feet for a grounder
-    // he can take with a stretch (1.3 m), one beyond any dive (2.8 m: reach 1.0 m and a
+    // he can take with a stretch (0.78 m on the grass), one beyond any dive (2.8 m: reach 1.0 m and a
     // 1.5 m layout), and one passing 2.2 m away seen too late to lay out 1.2 m (0.15 s
     // ahead, against the 0.4 s it takes).
     #[test]
     fn an_outfielder_stays_up_for_a_grounder_he_can_take_on_his_feet_or_cannot_reach() {
-        let (stretch, _) = crossing_ball(CF, 1.3, 0.5, 1.5, false);
-        assert!(stretch.out.dives.is_empty() && secured_at(&stretch).is_some(), "1.3 m: {:?}", stretch.out.dives);
+        let (stretch, _) = crossing_ball(CF, on_the_grass(1.3), 0.5, 1.5, false);
+        assert!(stretch.out.dives.is_empty() && secured_at(&stretch).is_some(), "within a stretch: {:?}", stretch.out.dives);
         let (far, _) = crossing_ball(CF, 2.8, 0.5, 1.5, false);
         assert!(far.out.dives.is_empty() && far.out.first_handling.is_none(), "2.8 m: {:?}", far.out.dives);
         let (late, _) = crossing_ball(CF, 2.2, 0.15, 1.5, false);
@@ -23741,7 +23812,9 @@ mod tests {
             RunnerIn { id: R1, base: 1, speed: 8.2, tau_s: RUNNER_TAU },
             RunnerIn { id: R3, base: 3, speed: 8.2, tau_s: RUNNER_TAU },
         ]);
-        inp.ball = BallState { r: Vec3::new(-0.0359, 0.3957, 0.6093), v: Vec3::new(-16.0722, 29.3924, 27.8471), w: Vec3::new(541.262, -294.806, 194.151) };
+        // (2.5% slower since 2026-12-25: a dive on the run gains the left fielder less, and he
+        // caught the ball as it was struck on 23 of 40.)
+        inp.ball = BallState { r: Vec3::new(-0.0359, 0.3957, 0.6093), v: Vec3::new(-16.0722, 29.3924, 27.8471) * 0.975, w: Vec3::new(541.262, -294.806, 194.151) };
         let (mut caught, mut scored) = (0, 0);
         for seed in 0..40u64 {
             inp.seed = seed;
@@ -24109,7 +24182,9 @@ mod tests {
     // fielder's range and expects a dive at any time: 17 → 23 of 514 over 600 keys
     // (docs/calibration/2026-12-24-fly-misjudged.md). Since #596 the fielder throws straight
     // to the base he left: 13 → 22 of 514, so the same limit is checked on more catches
-    // (docs/calibration/2026-12-22-double-off-after-a-catch.md).
+    // (docs/calibration/2026-12-22-double-off-after-a-catch.md). 2026-12-25, a dive on the run
+    // gains less (docs/calibration/2026-12-25-infield-reach.md): he caught the short one on 58
+    // of 144, so it goes from 41.04 to 41.3 m/s and lands 0.8 m nearer him (112 of 144).
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -24117,7 +24192,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.04, 16.0, -11.5), (47.49, 18.0, 16.9)] {
+        for (speed, la_deg, beyond) in [(41.3, 16.0, -11.5), (47.49, 18.0, 16.9)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
@@ -27696,15 +27771,15 @@ mod tests {
     }
 
     // agent-models §5.3: "A stretch on his feet, up to STRETCH 0.4 m further" and "Whether it
-    // gains him anything is his own judgment". A ball passing 1.3 m away (reach 1.0 + 0.4)
-    // is stretched for. Having started to wait for the closest tick, a fielder whose read
+    // gains him anything is his own judgment". A ball just inside a stretch on the grass
+    // (`on_the_grass`) is stretched for. Having started to wait for the closest tick, a fielder whose read
     // then says he has the ball on his feet no longer stretches (it would gain him nothing):
     // the ball goes by. Without the change of mind he stretches (the control).
     #[test]
     fn a_stretch_is_dropped_when_his_read_changes_during_the_wait() {
-        let kept = crossing_with_mind_change(1.3, 0.15, None, 1.4, 3.0, false);
+        let kept = crossing_with_mind_change(on_the_grass(1.3), 0.15, None, 0.93, 3.0, false);
         assert!(secured_at(&kept).is_some() && kept.out.dives.is_empty(), "control: no stretch");
-        let changed = crossing_with_mind_change(1.3, 0.15, None, 1.4, 3.0, true);
+        let changed = crossing_with_mind_change(on_the_grass(1.3), 0.15, None, 0.93, 3.0, true);
         // He does not stretch as it goes by (a stretch costs 0.3 s, a dive's get-up 1.5 s). The
         // ball, now past his stretch, is then reached by a dive a few ticks later (his dive
         // read from before the change still stood): the glove closes after the control's.
@@ -27731,11 +27806,11 @@ mod tests {
     }
 
     // agent-models §5.4: a stretch outside the pocket and rim is a miss ("the ball continues").
-    // Hands this poor (σ 1 m a side) miss a 1.3 m stretch every time: nothing is secured,
+    // Hands this poor (σ 1 m a side) miss a stretch every time: nothing is secured,
     // no dive is made, he does not go down (`dove` stays false) and the ball is still loose.
     #[test]
     fn a_missed_stretch_leaves_the_ball_loose_and_the_fielder_on_his_feet() {
-        let sim = crossing_with_mind_change(1.3, 0.15, Some(1.0), 1e9, 3.0, false);
+        let sim = crossing_with_mind_change(on_the_grass(1.3), 0.15, Some(1.0), 1e9, 3.0, false);
         assert!(secured_at(&sim).is_none(), "poor hands secured it");
         assert!(sim.out.dives.is_empty() && !sim.f[CF].dove);
         assert!(matches!(sim.ball, Ball::Free { .. }));
@@ -27815,7 +27890,7 @@ mod tests {
     }
 
     /// The center fielder at (0, 80) with an exact read (his belief is the world's own path)
-    /// of a fly passing him 1.3 m away at 20 m/s, 1.5 s in, when it is `z0` m up at 0.15 s
+    /// of a fly passing him 1.3/1.4 of a stretch away at 20 m/s, 1.5 s in, when it is `z0` m up at 0.15 s
     /// before closest approach. Runs 0.8 s of world ticks.
     fn stretch_for_a_fly(z0: f64) -> Sim<'static> {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
@@ -27823,7 +27898,7 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-3.0, 78.7, z0), Vec3::new(20.0, 0.0, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(-3.0, 80.0 - 1.3 * feet_reach(z0 - 0.11) / feet_reach(FULL_REACH_Z), z0), Vec3::new(20.0, 0.0, 0.0));
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         let exact = path.clone();
         sim.f[CF].role = Role::Chase;
