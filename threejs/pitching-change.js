@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { bentPath, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
+import { SETTLE_S, WALK_UP_MPS, boxClear, deckPlace, onDeck, sendBack, sendToCircle, sendToPlate, strikeoutMover } from './hitter-walk.js'
 import { momentAt } from './moment.js'
 import { angle, clamp, ease } from './motion.js'
 import { gateOf } from './pen-gate.js'
@@ -32,6 +33,8 @@ export const PASS_M = 1.1
 const GATE_S = 0.8
 // The new pitcher comes through the gate this long after the old one has turned to go.
 const CALL_S = 6.2
+// The next hitter leaves the circle this long after the play.
+const NEXT_HITTER_S = 0.4
 const DT = 0.2
 
 const HOME = new V()
@@ -54,9 +57,29 @@ export function isPitchingChange(prev, next) {
     team(before) === team(after) && before.playerId !== after.playerId
 }
 
+const hitterOf = (play) => play?.actors?.find((a) => !a.fielding && a.id === play.batter)
+
+// Another man of the same club hits next, and he was not on the field (#235).
+export function isNextHitter(prev, next) {
+  if (!prev || !next || prev.pitch?.lineScore || isSideChange(prev, next) || isPitchingChange(prev, next)) return false
+  const [before, after] = [hitterOf(prev), hitterOf(next)]
+  return before?.playerId != null && after?.playerId != null && team(before) === team(after) &&
+    prev.actors.every((a) => a.playerId !== after.playerId)
+}
+
 // What the players do between these two plays, if there is more to show than the usual pause.
-export const breakPlan = (prev, next, park) =>
-  sideChangePlan(prev, next, park) ?? pitchingChangePlan(prev, next, park)
+// `deck` and `following` are the men on deck in the first and the second (hitter-walk.js).
+// With `hitters` a new hitter walks to the plate too, not before `since`.
+export const breakPlan = (prev, next, park, { hitters = false, ...men } = {}) =>
+  sideChangePlan(prev, next, park, men) ??
+  (isPitchingChange(prev, next) || hitters && isNextHitter(prev, next) ? changePlan(prev, next, park, men) : null)
+
+// The break after play `index` as the viewer shows it: `play` is its staged copy.
+export const breakAfter = (plays, index, play, park, options) => breakPlan(play, plays[index + 1], park, {
+  deck: onDeck(plays, index, play, park),
+  following: onDeck(plays, index + 1, plays[index + 1], park),
+  ...options,
+})
 
 const onField = (m, t) => !(m.hideBeforeDepart && t < m.depart) && !(!m.stayAfterArrive && t >= m.arrive)
 
@@ -77,8 +100,12 @@ function crowding(mover, others) {
 }
 
 // `prev` is the play as the viewer shows it (stagedPlay).
-export function pitchingChangePlan(prev, next, park) {
-  if (!isPitchingChange(prev, next)) return null
+export const pitchingChangePlan = (prev, next, park, men) =>
+  isPitchingChange(prev, next) ? changePlan(prev, next, park, men) : null
+
+function changePlan(prev, next, park, { deck = null, following = null, since: waited = 0 } = {}) {
+  const relieved = isPitchingChange(prev, next)
+  const since = relieved ? 0 : waited
   const base = park?.base ?? 27.432
   const specs = dugoutSpecs(park)
   const [before, after] = [review(prev), review(next)]
@@ -142,23 +169,30 @@ export function pitchingChangePlan(prev, next, park) {
   for (const { actor, from, to, distance } of stays) {
     const hitter = actor.id === next.batter
     const kind = actor.fielding ? 'shift-fielder' : hitter ? 'shift-batter' : 'shift-runner'
-    const speed = clamp(distance / 9, WALK_MPS, 6)
+    const speed = clamp(distance / (relieved ? 9 : 6), WALK_MPS, 6)
     send(WAITS.flatMap((wait) => (distance < 1 ? [0] : distance < 6 ? SHORT_BENDS : BENDS).map((bend) => () =>
-      man(kind, actor, from, to, speed, 0.3 + (position(actor) % 4) * 0.12 + wait, {
+      man(kind, actor, from, to, speed, since + 0.3 + (position(actor) % 4) * 0.12 + wait, {
         bend, finalFacing: facingFor(actor, to), carryBat: hitter,
       }))))
   }
 
   // A new hitter waits on deck. When he goes to the plate is known only at the end.
   const hitter = next.actors.find((a) => !a.fielding && a.id === next.batter)
-  const onDeck = hitter && !prev.actors.some((a) => same(a, hitter))
-  const circle = onDeck && onDeckCircle(team(hitter), park)
-  if (onDeck) movers.push(man('stay-batter', hitter, circle, circle, BATTER_WALK_MPS, 0))
+  const fresh = hitter && !prev.actors.some((a) => same(a, hitter))
+  const ready = deck && same(deck.actor, hitter) ? deck : null
+  const circle = fresh && (ready ? deckPlace(ready) : onDeckCircle(team(hitter), park))
+  if (fresh) movers.push(man('stay-batter', hitter, circle, circle, BATTER_WALK_MPS, 0))
+  // Another man hits for the one who waited there.
+  if (deck && !ready && !next.actors.some((a) => same(a, deck.actor)))
+    movers.push(sendBack({ deck, movers, depart: since + 0.4, ahead: prev.duration, park }))
 
   // The men who leave the field. The old pitcher does not hurry.
-  const old = pitcherOf(prev)
+  const old = relieved ? pitcherOf(prev) : null
+  // A man who struck out is on his way with his bat already.
+  const out = strikeoutMover(prev, park)
+  if (out) movers.push(out)
   for (const actor of prev.actors) {
-    if (next.actors.some((a) => same(a, actor))) continue
+    if (actor === out?.actor || next.actors.some((a) => same(a, actor))) continue
     const dugout = specs[team(actor)]
     const from = endOf(actor)
     const away = from.distanceTo(dugout.door)
@@ -166,12 +200,12 @@ export function pitchingChangePlan(prev, next, park) {
       : clamp(away / 8, 2.6, SIDE_CHANGE_JOG_MPS)
     send(WAITS.flatMap((wait) => DOORS.map((spread) => () =>
       man(actor.fielding ? 'exit-fielder' : 'exit-runner', actor, from, doorwayPoint(dugout, from, spread), speed,
-        (actor === old ? 0.8 : 0.1) + wait, { dugout, finalFacing: dugout.faceHeading }))))
+        since + (actor === old ? 0.8 : 0.1) + wait, { dugout, finalFacing: dugout.faceHeading }))))
   }
 
   // The men who come in: the new pitcher through the bullpen gate if the park
   // has one, and a pinch runner or a new fielder from the dugout.
-  const relief = pitcherOf(next)
+  const relief = relieved ? pitcherOf(next) : null
   let gate = null
   for (const actor of next.actors) {
     if (actor.id === next.batter || prev.actors.some((a) => same(a, actor))) continue
@@ -182,25 +216,30 @@ export function pitchingChangePlan(prev, next, park) {
     const door = actor === relief ? gateOf(park, team(actor)) : null
     const mover = door
       ? send(WAITS.flatMap((wait) => BENDS.map((bend) => () =>
-        man(kind, actor, door.inside, to, RELIEVER_JOG_MPS, CALL_S + wait, { bend, finalFacing }))))
+        man(kind, actor, door.inside, to, RELIEVER_JOG_MPS, since + CALL_S + wait, { bend, finalFacing }))))
       : send(WAITS.flatMap((wait) => DOORS.map((spread) => () =>
-        man(kind, actor, doorwayPoint(dugout, to, spread), to, SIDE_CHANGE_JOG_MPS, 1 + wait, { dugout, finalFacing }))))
+        man(kind, actor, doorwayPoint(dugout, to, spread), to, SIDE_CHANGE_JOG_MPS, since + 1 + wait, { dugout, finalFacing }))))
     if (door) gate = { side: door.side, at: mover.depart }
   }
 
-  // The new hitter is at the plate when the new pitcher is ready.
-  if (onDeck) {
+  // The new hitter is at the plate when the new pitcher is ready. With the same
+  // pitcher he goes as soon as the last hitter is out of his way.
+  let walkUp = null
+  if (fresh) {
     movers.splice(movers.findIndex((m) => m.kind === 'stay-batter'), 1)
-    const to = startOf(hitter)
-    const walk = travelTime(circle.distanceTo(to), BATTER_WALK_MPS)
-    const latest = Math.max(...movers.map((m) => m.arrive))
-    send(WAITS.map((wait) => () =>
-      man('enter-batter', hitter, circle, to, BATTER_WALK_MPS, Math.max(1, latest - walk - 1) + wait, {
-        finalFacing: facingFor(hitter, to), carryBat: true, hideBeforeDepart: false,
-      })))
+    const walk = travelTime(circle.distanceTo(startOf(hitter)), WALK_UP_MPS)
+    const latest = Math.max(...movers.filter((m) => m !== out).map((m) => m.arrive))
+    const depart = relieved ? Math.max(since + 1, latest - walk - 1) : since || Math.min(NEXT_HITTER_S, Math.max(boxClear(prev, park), playStart(prev)))
+    walkUp = sendToPlate({ actor: hitter, next, deck: ready, movers, depart, ahead: prev.duration, park })
+    walkUp.settle = SETTLE_S
+    movers.push(walkUp)
+    if (following && !prev.actors.some((a) => same(a, following.actor)))
+      movers.push(sendToCircle({ deck: following, movers, depart: Math.max(0, depart + 1.2), park }))
   }
 
-  const duration = Math.max(...movers.map((m) => m.arrive + (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15)))
+  // The next pitch does not wait for the man on deck, or for one who is almost in his dugout.
+  const waits = movers.filter((m) => m !== out && m.kind !== 'enter-deck' && (relieved || m.kind !== 'exit-runner'))
+  const duration = Math.max(...waits.map((m) => m.arrive + (m.settle ?? (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15))))
   return {
     duration,
     umpires: umpireBreakPlan(prev, next, before.events, movers, duration, base),
@@ -208,7 +247,9 @@ export function pitchingChangePlan(prev, next, park) {
     base,
     movers,
     gate,
-    pitchers: { old: movers.find((m) => same(m.actor, old)), relief: movers.find((m) => same(m.actor, relief)) },
+    pitchers: relieved && { old: movers.find((m) => same(m.actor, old)), relief: movers.find((m) => same(m.actor, relief)) },
+    walkUp,
+    struck: out,
   }
 }
 

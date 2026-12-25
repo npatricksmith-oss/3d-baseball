@@ -9,7 +9,8 @@ import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
-import { sideChangePose, sideChangeState } from './side-change.js'
+import { deckPose } from './hitter-walk.js'
+import { breakPose, sideChangeState } from './side-change.js'
 import { momentAt } from './moment.js'
 import { drawPenGates } from './pen-gate.js'
 import { gateOpen } from './pitching-change.js'
@@ -167,6 +168,15 @@ function createScene(renderer, canvas, data, athlete) {
       ])
   })
   wood.rotation.y = Math.PI / 2
+  // One for each man who has his bat with him: at the plate, on deck, on his way.
+  const bats = [bat]
+  function drawBat({ position, rotation }) {
+    let free = bats.find((b) => !b.visible)
+    if (!free) world.add(free = bat.clone()), bats.push(free)
+    free.position.copy(position)
+    free.quaternion.copy(rotation)
+    free.visible = true
+  }
   // A camera-facing ribbon behind the ball in flight: ball-wide at the
   // ball, narrowing and fading to nothing over the last TRAIL_SPAN s.
   const trailCount = 20
@@ -199,7 +209,7 @@ function createScene(renderer, canvas, data, athlete) {
   const crew = umpires()
   // Reserve contact shadow slots for active players, coaches, umpires, and side-change walks.
   const count = Math.max(30, ...data.plays.map((p) => p.actors.length))
-  const shadows = contactShadows(world, count + 2 + crew.length)
+  const shadows = contactShadows(world, count + 3 + crew.length)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
   const closeFrustum = new T.Frustum()
@@ -243,7 +253,7 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf, mask, withoutMask } =
+    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
       momentAt(play, t, info, data.park, changing)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
@@ -252,22 +262,20 @@ function createScene(renderer, canvas, data, athlete) {
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = ballVisible
-    const drop = !changing && batting && batDrop(play, hitter, batting, data.park.base)
+    // A bat on the ground stays there while the next hitter comes up.
+    const drop = (!changing || sideChange.walkUp) && batting && batDrop(play, hitter, batting, data.park.base)
     const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = !changing && batting && hbpInfo(play, hitter, batting)
     const mirror = Math.sign(hitter.track[0][1][0]) || 1
-    const drawnBat = changing
+    const drawnBat = walksOff || changing && !(drop && playTime > drop.at)
       ? null
       : drop && playTime > drop.at
         ? batPose(drop, playTime)
         : drop?.kind === 'swing' && playTime > batting.finish
           ? carriedBat(play, hitter, playTime, batting, data.park.base)
           : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
-    bat.visible = !!drawnBat
-    if (drawnBat) {
-      bat.position.copy(drawnBat.position)
-      bat.quaternion.copy(drawnBat.rotation)
-    }
+    for (const each of bats) each.visible = false
+    if (drawnBat) drawBat(drawnBat)
     const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
@@ -291,6 +299,7 @@ function createScene(renderer, canvas, data, athlete) {
       shot.mode === 'broadcast-high' ||
       shot.mode === 'broadcast-change' ||
       shot.mode === 'broadcast-pitcher' ||
+      shot.mode === 'broadcast-batter' ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     // Straight down, the camera is hundreds of metres up: no haze at all.
@@ -325,17 +334,13 @@ function createScene(renderer, canvas, data, athlete) {
     function drawActor(actor, pose) {
       fitMound(pose, data.park, playTime)
       // The hitter keeps the guard on his shin until the next pitch.
-      pose.batting = !actor.fielding && actor.id === play.batter
+      pose.batting = !actor.fielding && (actor.id === play.batter || Boolean(pose.carriedBat))
       if (pose.heldBall) {
         ball.position.copy(pose.heldBall)
         ball.position.z += pose.moundLift
         ball.visible = true
       }
-      if (pose.carriedBat) {
-        bat.position.copy(pose.carriedBat.position)
-        bat.quaternion.copy(pose.carriedBat.rotation)
-        bat.visible = true
-      }
+      if (pose.carriedBat) drawBat(pose.carriedBat)
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z + pose.moundLift, -hip.y)
       const inMain = frustum.intersectsSphere(bounds)
@@ -367,7 +372,7 @@ function createScene(renderer, canvas, data, athlete) {
       const changeT = t - play.duration
       const state = sideChangeState(sideChange, changeT)
       for (const mover of state.active) {
-        const pose = sideChangePose(mover, changeT, sideChange)
+        const pose = breakPose(mover, changeT, sideChange)
         const bareHeaded = mask && mover.actor.fielding && mover.actor.id === mask.catcher.id && mover.actor.playerId === mask.catcher.playerId
         drawActor(mover.actor, bareHeaded ? withoutMask(pose) : pose)
       }
@@ -378,7 +383,14 @@ function createScene(renderer, canvas, data, athlete) {
         drawActor(actor, dugoutPose(play, actor, t, sequence, signals))
       }
     } else {
-      const benchCrew = activeBenchCrew(roster, play, data.park)
+      // The man on deck. He may set off before the play is over.
+      const deck = extra?.deck
+      const early = sideChange?.walkUp?.pose && sideChange.walkUp.depart < 0
+      if (deck) drawActor(deck.actor, early ? sideChange.walkUp.pose(t - play.duration) : deckPose(deck, t))
+      const benchCrew = activeBenchCrew(roster, play, data.park, deck && {
+        onFieldIds: [...play.actors, deck.actor].map((a) => a.id),
+        onFieldPlayerIds: [...play.actors, deck.actor].flatMap((a) => a.playerId ?? []),
+      })
       for (const actor of [...play.actors, thirdCoach(play), firstCoach(play), ...crew, ...benchCrew]) {
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
