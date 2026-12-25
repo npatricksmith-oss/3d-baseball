@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #841 · A runner who goes back to tag up on a fly ball now gets set on his base, low with one foot on it, and watches the ball until the catch.
 - 2026-12-25 · #843 · A runner who dives back to first on a throw over no longer lifts his foot with a jerk.
 - 2026-12-25 · #810 · Fielders no longer reach too far for hard, low ground balls, so more of them get through the infield for hits, as in the major leagues.
 - 2026-12-25 · #838 · Fielders step out of the runner's way as they tag him instead of passing through him, and hold the ball up ready to throw when they chase a runner in a rundown.
