@@ -7,6 +7,7 @@ import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { across, course, fitToBase } from './motion.js'
+import { fitMound } from './mound.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -448,7 +449,10 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
       const upper = elbow.clone().sub(bone('upperarm'))
       const lower = bone('hand').sub(elbow)
       const down = p.pelvis.clone().sub(p.neck)
-      const leg = p.legs[lead]
+      // His knee on the mound, as he is drawn: this foot lands below the rubber.
+      const onMound = pose(t)
+      fitMound(onMound, park, t)
+      const leg = onMound.legs[lead]
       const thigh = leg.knee.clone().sub(leg.hip)
       const shin = leg.ankle.clone().sub(leg.knee)
       return {
@@ -473,8 +477,10 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     // rotating the shoulder backwards and pointing the elbow at home.
     assert.ok(drop.out > 0.18)
     assert.ok(drop.arm.wrist.z < drop.elbow.z - 0.12)
-    assert.ok(stride.frontKnee > 32 && stride.frontKnee < 60)
-    assert.ok(through.frontKnee > 15 && through.frontKnee < stride.frontKnee - 4)
+    // American professionals: 45 ± 10 as the foot lands, 38 ± 13 at release
+    // (Oi et al. 2019). Any one pitcher is within twice that spread.
+    assert.ok(stride.frontKnee > 25 && stride.frontKnee < 65)
+    assert.ok(through.frontKnee > 12 && through.frontKnee < stride.frontKnee - 4)
     assert.ok(laidBack.out > 0.19)
     assert.ok(laidBack.elevation > 80 && laidBack.elevation < 109)
     assert.ok(through.elevation < 132)
@@ -488,7 +494,8 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
     const kick = finish.p.legs[1 - lead].ankle
     assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
-    assert.ok(Math.abs(pose(0.55).legs[1 - lead].ankle.z - 0.092) < 1e-6)
+    // Down by 0.53 s with somewhere to go, by 0.72 s without.
+    assert.ok(Math.abs(pose(0.74).legs[1 - lead].ankle.z - 0.092) < 1e-6)
   }
 })
 

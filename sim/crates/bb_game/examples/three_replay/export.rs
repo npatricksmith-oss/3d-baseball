@@ -163,17 +163,22 @@ pub fn replay(
     })
 }
 
-/// Runners' slides into second or third on a live play: when each left his feet, touched
+/// Runners' slides into second, third or home on a live play: when each left his feet, touched
 /// the bag with his foot, came to a stop and was up again. A slide cut short by an out or
-/// the end of the play has no touch.
+/// the end of the play has no touch. A slide home goes on past the plate: `to` is where it
+/// ends, which can be after the play has.
 pub fn slides(step: &PitchStep) -> Value {
     step.viz
         .runner_slides
         .iter()
         .map(|s| {
-            json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
+            let mut slide = json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
                 "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
-                "end": s.t_end as f32, "up": s.t_up as f32})
+                "end": s.t_end as f32, "up": s.t_up as f32});
+            if s.base == 4 && s.t_touch.is_finite() {
+                slide["to"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
+            }
+            slide
         })
         .collect()
 }

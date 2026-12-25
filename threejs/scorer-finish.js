@@ -9,7 +9,8 @@ import { umpireSignals, umpireSpot } from './umpires.js'
 // The recording stops a runner dead on home plate. In the viewer he runs
 // through it, slows to a walk and goes to his own dugout: the home club
 // toward first base, the visitors in a long arc behind the plate umpire
-// toward third (Nathan, #641). Only the viewer's copy changes.
+// toward third (Nathan, #641). One who slid across the plate (#135) finishes
+// his slide, gets up and walks from there. Only the viewer's copy changes.
 export const SCORER_WALK_MPS = 1.65
 export const SCORER_ROOM_M = 0.9
 const BRAKE = 4 // m/s2, as client/ brakes a scorer past home
@@ -29,7 +30,11 @@ const VEER = [0, -0.35, 0.35]
 const LAST_WAIT_S = 2.4
 const AT_HOME = 0.05
 
-const reachedHome = ({ track }) => {
+// His slide across the plate, if he slid home safely.
+const slideHome = (play, id) => play.slides?.find((s) => s.runner === id && s.base === 4 && s.at != null)
+
+const reachedHome = (play, { id, track }) => {
+  if (slideHome(play, id)) return true
   const [x, y] = track.at(-1)[1]
   return Math.hypot(x, y) < 0.3 && track.some(([, [a, b]]) => Math.hypot(a, b) > 10)
 }
@@ -44,12 +49,12 @@ export function scorers(play) {
   if (!before || !after) return []
   const side = before.top ? 0 : 1
   const runs = after.score[side] - before.score[side]
-  const there = play.actors.filter((a) => !a.fielding && a.track.length > 1 && reachedHome(a))
+  const there = play.actors.filter((a) => !a.fielding && a.track.length > 1 && reachedHome(play, a))
   // The run that ends a game leaves the bases as they were before the play.
   const off = there.filter((a) => !after.bases.includes(a.id))
   const home = off.length < runs ? there : off
   // Everyone who got there scored, unless there are fewer runs than men.
-  return home.length <= runs ? home : home.filter((a) => !metAtHome(play, a, arrival(a.track)[0]))
+  return home.length <= runs ? home : home.filter((a) => !metAtHome(play, a, slideHome(play, a.id)?.at ?? arrival(a.track)[0]))
 }
 
 const arrival = (track) => {
@@ -58,9 +63,28 @@ const arrival = (track) => {
   return track[i]
 }
 
+// The end of his slide across the plate. The play can end before it does:
+// the dirt slows him evenly to the place where the simulation has him stop.
+function slidOut(slide, track) {
+  const to = new V(...slide.to)
+  const keep = track.filter(([t]) => t <= slide.end)
+  const [t0, xyz, yaw] = keep.at(-1)
+  const from = new V(...xyz)
+  const left = slide.end - t0
+  const steps = Math.ceil(left / DT)
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps
+    keep.push([t0 + u * left, from.clone().lerp(to, u * (2 - u)).toArray(), yaw])
+  }
+  keep.push([slide.up, to.toArray(), yaw])
+  return { keep, at: slide.up, from: to, heading: angle(to), speed: 0, yaw, gone: to.length() }
+}
+
 // Where the recording lets go of him: his last knot before the plate at a
 // walk or faster. A tag that comes later holds him on the plate until then.
 function letGo(play, { id, track }) {
+  const slide = slideHome(play, id)
+  if (slide) return slidOut(slide, track)
   const tagged = Math.max(-Infinity, ...(play.catches ?? []).flatMap((c) => c.tags ?? [])
     .filter((tag) => tag.runner === id).map((tag) => tag.at))
   const there = track.indexOf(arrival(track))
@@ -80,11 +104,10 @@ function letGo(play, { id, track }) {
   return null
 }
 
-function route({ from, heading, speed, at, yaw }, to, straight, radius, runOn, veer, end) {
+function route({ from, heading, speed, at, yaw, gone = -from.length() }, to, straight, radius, runOn, veer, end) {
   const p = from.clone()
   const knots = []
   let way = heading
-  let gone = -from.length()
   for (let t = at + DT; t <= end + 1e-9; t += DT) {
     const left = p.distanceTo(to)
     if (left < 0.05) break
