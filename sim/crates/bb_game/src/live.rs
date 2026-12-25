@@ -7232,7 +7232,10 @@ impl<'a> Sim<'a> {
             let ball_at = t_take + self.f[i].a.transfer + throw + tag;
             phi((runner_at - ball_at) / RACE_SIGMA_S) > RACE_MIN_P
         };
-        [(heading + 1).min(4), heading].into_iter().find(|&b| b >= 2 && play(b)).unwrap_or_else(|| self.no_play_base(i))
+        [(heading + 1).min(4), heading]
+            .into_iter()
+            .find(|&b| b >= 2 && play(b))
+            .unwrap_or_else(|| self.no_play_base(i))
     }
 
     /// The base outfielder `i` throws toward with no play on a runner, as things stand: the one
@@ -30328,10 +30331,24 @@ mod tests {
     fn an_outfielder_coming_to_the_ball_allows_for_the_tag() {
         const CF: usize = 7;
         let base_for = |loaded: bool, in_hand: f64| {
-            let on: &[(AgentId, u8)] = if loaded { &[(0x0011, 1), (0x0012, 2), (0x0013, 3)] } else { &[(0x0013, 3)] };
+            let on: &[(AgentId, u8)] = if loaded {
+                &[(0x0011, 1), (0x0012, 2), (0x0013, 3)]
+            } else {
+                &[(0x0013, 3)]
+            };
             let fx = fixture(on);
-            let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
-            runners.extend(on.iter().map(|&(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }));
+            let mut runners = vec![RunnerIn {
+                id: fx.st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }];
+            runners.extend(on.iter().map(|&(id, base)| RunnerIn {
+                id,
+                base,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }));
             let inp = input(&fx, runners);
             let mut st = fx.st.clone();
             let mut sim = new_sim(&inp, &mut st);
@@ -30349,7 +30366,11 @@ mod tests {
         };
         assert_eq!(base_for(true, 0.3), 4, "a force at home needs no tag");
         assert_ne!(base_for(false, 0.3), 4, "0.3 s is too little to tag him");
-        assert_eq!(base_for(false, 1.0), 4, "with a second in hand he has a play at home");
+        assert_eq!(
+            base_for(false, 1.0),
+            4,
+            "with a second in hand he has a play at home"
+        );
     }
 
     /// agent-models §5.2 (Opus approach review P3-2): the runner from second has turned round and
@@ -30361,7 +30382,23 @@ mod tests {
         const R: AgentId = 0x0007;
         let base_for = |direction: f64| {
             let fx = fixture(&[(R, 2)]);
-            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let inp = input(
+                &fx,
+                vec![
+                    RunnerIn {
+                        id: fx.st.batter,
+                        base: 0,
+                        speed: 8.2,
+                        tau_s: bb_agents::running::LEAGUE_TAU_S,
+                    },
+                    RunnerIn {
+                        id: R,
+                        base: 2,
+                        speed: 8.2,
+                        tau_s: bb_agents::running::LEAGUE_TAU_S,
+                    },
+                ],
+            );
             let mut st = fx.st.clone();
             let mut sim = new_sim(&inp, &mut st);
             sim.t = 3.0;
@@ -30373,8 +30410,15 @@ mod tests {
             sim.f[CF].pos = at;
             sim.outfield_round_base(CF, sim.t + 0.2, at)
         };
-        assert!(base_for(1.0) > 2, "he is going to third: a throw ahead of him");
-        assert_eq!(base_for(-1.0), 2, "he is going back: the batter is the runner to stop");
+        assert!(
+            base_for(1.0) > 2,
+            "he is going to third: a throw ahead of him"
+        );
+        assert_eq!(
+            base_for(-1.0),
+            2,
+            "he is going back: the batter is the runner to stop"
+        );
     }
 
     /// agent-models §5.2, §5.6: with no play on a runner the outfielder throws to the cutoff man
@@ -30386,7 +30430,23 @@ mod tests {
         const RF: usize = 8;
         const R: AgentId = 0x0007;
         let fx = fixture(&[(R, 2)]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+                RunnerIn {
+                    id: R,
+                    base: 2,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+            ],
+        );
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
@@ -30399,7 +30459,10 @@ mod tests {
         let threw = (0..300).find_map(|_| {
             sim.holder_act();
             sim.t += DT;
-            sim.out.scorer_throws.last().map(|f| (f.base, f.attempted_out))
+            sim.out
+                .scorer_throws
+                .last()
+                .map(|f| (f.base, f.attempted_out))
         });
         assert_eq!(threw, Some((planned, false)), "the plan and the throw");
         assert_eq!(planned, 4, "the cutoff man is lined up for home");
@@ -30412,7 +30475,15 @@ mod tests {
     fn from_the_wall_an_outfielder_plans_for_the_relay() {
         const CF: usize = 7;
         let fx = fixture(&[]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: fx.st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }],
+        );
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.5;
@@ -30421,7 +30492,10 @@ mod tests {
         let at = Vec3::new(20.0, 116.0, 0.0);
         sim.f[CF].pos = at;
         let one_throw = throw_time(THROW_EFFORT * sim.f[CF].a.arm, (base_pos(3) - at).norm());
-        assert!(one_throw.is_infinite(), "one throw gets there in {one_throw:.2} s");
+        assert!(
+            one_throw.is_infinite(),
+            "one throw gets there in {one_throw:.2} s"
+        );
         assert_eq!(sim.outfield_round_base(CF, sim.t + 0.1, at), 3);
     }
 
@@ -30561,7 +30635,15 @@ mod tests {
     #[test]
     fn the_crow_hop_gain_goes_with_the_set_throw() {
         let fx = fixture(&[]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: fx.st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }],
+        );
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         held_at(&mut sim, 5, Vec3::new(-8.0, 38.0, 0.0));
@@ -30570,9 +30652,21 @@ mod tests {
         let arm = THROW_EFFORT * sim.f[5].a.arm;
         let gain = |hurry: f64| sim.throw_speed(5, base_pos(1), hurry) - arm;
         // Wagner et al.: 1.07 m/s of throw for each m/s of run-up past the stand's 3 m/s.
-        assert!((gain(0.0) - 2.14).abs() < 0.02, "a set throw gains {:.2} m/s", gain(0.0));
-        assert!(gain(1.0).abs() < 1e-9, "an arm-only throw gains {:.2} m/s", gain(1.0));
-        assert!((0.25..0.75).contains(&(gain(0.5) / gain(0.0))), "half hurried he gains {:.2} m/s", gain(0.5));
+        assert!(
+            (gain(0.0) - 2.14).abs() < 0.02,
+            "a set throw gains {:.2} m/s",
+            gain(0.0)
+        );
+        assert!(
+            gain(1.0).abs() < 1e-9,
+            "an arm-only throw gains {:.2} m/s",
+            gain(1.0)
+        );
+        assert!(
+            (0.25..0.75).contains(&(gain(0.5) / gain(0.0))),
+            "half hurried he gains {:.2} m/s",
+            gain(0.5)
+        );
     }
 
     /// agent-models §5.5, the set-up behind a fly: with a runner on third and none out, a centre
