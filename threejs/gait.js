@@ -712,8 +712,15 @@ export function gait(
     return mirror === 1 ? a : Math.PI - a
   }
   const heading = direction(t)
+  // How fast he turns, in rad/s. His course counts the whole turn. Taken the short way
+  // round, a turn back of more than half a circle would throw his weight to the other
+  // side in one frame.
+  const turningAt = (at) => {
+    const [from, to] = [direction(at - 0.24), direction(at + 0.24)]
+    return ((cover ? turn(from, to, 1) : to) - from) / 0.48
+  }
   // Physical bank lean into a curve scales with centripetal acceleration v * omega / g.
-  const omega = (turn(direction(t - 0.24), direction(t + 0.24), 1) - direction(t - 0.24)) / 0.48
+  const omega = turningAt(t)
   const bankAngle = Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)
   const bank = clamp(0.44 * Math.sin(bankAngle), -0.24, 0.24)
   // A batter who is running out a ball he has hit, not one who has taken
@@ -910,8 +917,7 @@ export function gait(
     const line = slow * straighten * ease(settling, 0.4, 0.97)
     // On a banked curve, shift off-bag footprints slightly toward the outside
     // so the whole body leans from the cleat into the turn rather than hinging at the waist.
-    const omegaAt =
-      (turn(direction(mid - 0.24), direction(mid + 0.24), 1) - direction(mid - 0.24)) / 0.48
+    const omegaAt = turningAt(mid)
     const bankAt = clamp(
       0.44 * Math.sin(Math.atan2(settling * omegaAt, 9.81) * ease(settling, 1.4, 3.8)),
       -0.24,

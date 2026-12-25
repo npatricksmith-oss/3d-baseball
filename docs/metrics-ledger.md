@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.44 → 4.45 [4.37 → 4.36], K 19.6% [19.5%], BB 11.5% [11.8%], HR/PA 2.34% [2.36%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.104] (MLB .129). Both versions have PR #833. Balls to the outfield left by all three outfielders for 1 s or more: 79 → 0 in 300 games. No rules warnings. See §3.
 
+**2026-12-25, [a fielder expects a hard ground ball to skid before it rolls, and sees the mound](calibration/2026-12-25-bounce-read.md) (#143, PR #845).** Runs per team-game 4.44 → 4.44 [4.37 → 4.40], K 19.6% [19.6%], BB 11.6% [11.9%], HR/PA 2.29% [2.35%], reached on BIP 31.0% [30.5%], GB hit .269 [.268] (MLB .242), FB hit .115 [.103] (MLB .129). Before is PR #833. Two seconds after the bounce an outfielder's error on a ground ball falls from 1.9 m to 1.05 m along his line of sight. No rules warnings. See §3.
+
 **2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
@@ -386,6 +388,27 @@ The rule that sends one outfielder after a ball all three have left to each othe
 | Pitches/game | 289 → 289 | 288 → 288 |
 
 Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 190.
+
+### 2026-12-25 (how a fielder reads a ball after it bounces, #143, PR #845)
+
+A fielder's track of the ball slides before it rolls, for as long as the spin he believes in says; the spin he cannot see at a bounce is counted for each axis; the ball bounces on the mound, not on flat ground ([note](calibration/2026-12-25-bounce-read.md)). Before is the row of PR #833; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.44 → 4.44 | 4.37 → 4.40 |
+| K% | 19.7 → 19.6 | 19.5 → 19.6 |
+| BB% | 11.5 → 11.6 | 11.8 → 11.9 |
+| HR/PA | 2.33 → 2.29 | 2.37 → 2.35 |
+| Reached on BIP | 31.1 → 31.0 | 30.4 → 30.5 |
+| GB hit | .272 → .269 | .269 → .268 |
+| LD hit | .691 → .693 | .662 → .668 |
+| FB hit | .110 → .115 | .106 → .103 |
+| PU hit | .004 → .003 | .004 → .004 |
+| GB fielder's choice | .031 → .031 | .034 → .033 |
+| PA/team-game | 39.2 → 39.3 | 39.0 → 39.1 |
+| Pitches/game | 289 → 290 | 288 → 288 |
+
+Cause: none of the moves is larger than the spread between the sets. On 24,318 MLB balls with the same random draws, the batter reached on 9,569 instead of 9,550. The fielder's error was largest late, when the ball was close or another man fielded it, so he gets to the ball at the same time. Open: an outfielder 60–80 m away who backs up a hard ground ball is still too sure of it 3 s into the roll, in a few cases.
 
 ### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
 
