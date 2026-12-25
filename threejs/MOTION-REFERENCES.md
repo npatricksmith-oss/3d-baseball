@@ -332,7 +332,8 @@ For [#231](https://github.com/npatricksmith-oss/3d-baseball/issues/231) 40
 swings of two games were measured as they are drawn, for both boxes, and
 compared with two lab studies already in
 [docs/research/swing](../docs/research/swing/swing-synthesis.md): Fortenbaugh
-2011 (33 professionals against live pitching) and Welch et al. 1995. The bat
+2011 (33 professionals against live pitching) and
+[Welch et al. 1995](https://www.jospt.org/doi/pdf/10.2519/jospt.1995.22.5.193). The bat
 and both hands stay the simulation's. Hips and shoulders: 0° faces the plate
 and 90° the pitcher.
 
