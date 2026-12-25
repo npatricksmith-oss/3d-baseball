@@ -30,7 +30,7 @@ import { isSideChange } from './side-change.js'
 import { breakPlan, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
 import { showSpeed, speedForKey } from './playback-speed.js'
@@ -861,7 +861,7 @@ async function start(initial = null) {
     homer = homeRunFor(play, data)
     sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
-    startTime = play.deliveryStart ?? setupStart
+    startTime = playStart(play)
     maxTime = sideChange ? play.duration + sideChange.duration
       : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
     time.min = startTime

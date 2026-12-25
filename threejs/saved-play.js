@@ -373,11 +373,15 @@ function makePlay(save, line, players, before) {
   const touched = line.markers.filter((m) => ['Bounce', 'WallHit', 'Catch'].includes(m.kind))
     .map((m) => m.t).sort((a, b) => a - b)
   const wave = marker('FirstBaseCall')
+  const start = marker('DeliveryStart')
   const [back, short] = [divesBack(line), missedDives(line)]
   return {
     index: line.index, summary: line.summary, batter: line.batter, speed: line.speed,
     duration: Math.max(line.duration, line.bat.at(-1)?.[0] ?? 0),
-    deliveryStart: marker('DeliveryStart')?.t ?? null,
+    deliveryStart: start?.t ?? null,
+    // With men on he stops first. His step after the stop starts the pitch.
+    deliveryCommit: (line.markers.find((m) => m.kind === 'FirstStep' && m.agent === start?.agent)
+      ?? start)?.t ?? null,
     homeDecisions: line.signs.filter((s) => [1, 2].includes(s.coach) && [1, 2].includes(s.option))
       .map((s) => ({ at: s.at, runner: s.runner, go: s.coach === 2, runnerGo: s.option === 2 })),
     ball, ballSpin: ballSpin(line.ball, touched), bat: line.bat, catches: had,
