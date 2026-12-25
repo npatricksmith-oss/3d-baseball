@@ -5,6 +5,7 @@
 //! position and of the velocity: RMS, his own σ (RMS), mean and median of error²/σ².
 use bb_game::live::read_trace;
 use bb_math::Vec3;
+use bb_physics::ground::Segment;
 use std::collections::BTreeMap;
 
 type Table = BTreeMap<String, [Vec<(f64, f64)>; 6]>;
@@ -21,6 +22,11 @@ fn game(seed: u64, out: &mut Table) {
         let Some((tb, _, _)) = path.first_bounce() else {
             continue;
         };
+        // The path and the trace run on the pitch's clock.
+        let Some(Segment::Flight { tr, .. }) = path.segments.first() else {
+            continue;
+        };
+        let contact = tr.first().t;
         let la = step.record.batted.map_or(0.0, |b| b.1.to_degrees());
         let kind = if la < 10.0 {
             "GB"
@@ -29,7 +35,7 @@ fn game(seed: u64, out: &mut Table) {
         } else {
             "FB"
         };
-        let air = match tb {
+        let air = match tb - contact {
             x if x < 0.25 => "0.0-0.25 s",
             x if x < 0.4 => "0.25-0.4 s",
             x if x < 0.6 => "0.4-0.6 s",
@@ -45,11 +51,12 @@ fn game(seed: u64, out: &mut Table) {
             if r.phase != 1 || r.t > tb || r.est.is_none() {
                 continue;
             }
-            for (k, at) in [0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.5, 2.0]
+            for (k, at) in [0.17, 0.25, 0.35, 0.5, 0.75, 1.0, 1.5, 2.0]
                 .into_iter()
                 .enumerate()
             {
-                if r.t >= at && r.t < at + 0.03 && done.insert((r.i, k)) {
+                let age = r.t - contact;
+                if age >= at && age < at + 0.03 && done.insert((r.i, k)) {
                     rows.push((format!("{kind} at {at:.2}"), r.clone()));
                 }
             }
