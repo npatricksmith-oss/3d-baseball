@@ -1254,6 +1254,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
       pelvis.copy(caught.pelvis)
       neck.copy(caught.neck)
+      // Stretched down the lane at first, he sways to the infield side as the hitter comes by.
+      if (split.infield) {
+        const inside = pelvis.clone().sub(event.bag).dot(split.infield)
+        const sway = (1 - split.short) * Math.max(0, 0.22 - inside) * ease(dt, 0, 0.09)
+        pelvis.addScaledVector(split.infield, sway)
+        neck.addScaledVector(split.infield, 0.6 * sway)
+      }
     }
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.

@@ -35,18 +35,18 @@ The sizes (four pitches, 16 pitches an inning, the four batters before the pitch
 
 ## Whole games, before and after
 
-300 games for each seed set, `sim-cli games`, main `75a77d35` and this change on top of it.
+300 games for each seed set, `sim-cli games`, main `e082f311` and this change on top of it (`2c2476b3`).
 
 | Measure | Seed 0 | Seed 1000 |
 |:---|:---|:---|
-| Runs a team-game | 3.70 → 3.72 | 3.68 → 3.71 |
-| K% | 19.6 → 19.9 | 19.6 → 19.4 |
+| Runs a team-game | 3.70 → 3.64 | 3.68 → 3.70 |
+| K% | 19.6 → 19.9 | 19.6 → 19.5 |
 | BB% | 11.7 → 11.7 | 11.9 → 11.9 |
-| HR/PA | 2.28 → 2.29 | 2.30 → 2.43 |
-| Reached on balls in play | 27.8 → 27.5 | 27.1 → 27.2 |
-| Pitchers a team-game | 4.62 → 4.64 | 4.58 → 4.50 |
-| Starter's innings | 5.51 → 5.56 | 5.50 → 5.54 |
-| Starter's pitches | 85.7 → 86.7 | 85.3 → 86.0 |
+| HR/PA | 2.28 → 2.28 | 2.30 → 2.46 |
+| Reached on balls in play | 27.8 → 27.5 | 27.1 → 27.1 |
+| Pitchers a team-game | 4.62 → 4.57 | 4.58 → 4.48 |
+| Starter's innings | 5.51 → 5.57 | 5.50 → 5.55 |
+| Starter's pitches | 85.7 → 86.8 | 85.3 → 86.0 |
 
 No rules warnings. The starter stays about one pitch longer. The other shifts are within the
 difference between the two sets.
@@ -73,10 +73,12 @@ up to six warm-up pitches, "Cold" those who lacked more.
   than a manager who trusts his starters. Both columns stay inside the range of the 30 clubs of 2024
   (75.1 to 91.9 pitches, 3.97 to 4.68 pitchers).
 - Runs are a little higher in every row (0.02 to 0.30), but the rows are the same 60 games, not eight
-  separate samples. The 600 games above show 0.02 and 0.03.
+  separate samples. The 600 games above show −0.06 and +0.02.
 - Pinch hitters, pinch runners, field changes, walks and steal tries move by no more than the luck of
   120 team-games. Nothing in this change touches them. They differ from the 2026-12-24 table because
   the game itself changed since: that is why main was run again.
+- The table was made before two late fixes, for extra innings and for games without a designated
+  hitter. League games have one, so only their few extra innings could differ.
 - **A cold arm is rare.** About one team-game in five has a reliever who is a few pitches short, most
   often for the quick hook, and about one in 40 has a cold one. No source says how often that happens
   in the major leagues.

@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.70 → 3.72 [3.68 → 3.71], K 19.9% [19.4%], BB 11.7% [11.9%], HR/PA 2.29% [2.43%], reached on BIP 27.5% [27.2%], GB hit .245 → .244 [.240 → .238] (MLB .242). Pitchers a team-game 4.62 → 4.64 [4.58 → 4.50], starter's pitches 85.7 → 86.7 [85.3 → 86.0]. Both versions have PR #815. No rules warnings. See §3.
+**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.70 → 3.64 [3.68 → 3.70], K 19.9% [19.5%], BB 11.7% [11.9%], HR/PA 2.28% [2.46%], reached on BIP 27.5% [27.1%], GB hit .245 → .243 [.240 → .238] (MLB .242). Pitchers a team-game 4.62 → 4.57 [4.58 → 4.48], starter's pitches 85.7 → 86.8 [85.3 → 86.0]. Both versions have PR #815. No rules warnings. See §3.
 
 **2026-12-25, [outfielders plan for the base they will throw to](calibration/2026-12-25-outfielders-planned-base.md) (#140, #156, PR #815).** Runs per team-game 3.69 → 3.70 [3.69 → 3.68], K 19.6% [19.6%], BB 11.7% [11.9%], HR/PA 2.28% [2.30%], reached on BIP 27.8% [27.1%], GB hit .245 [.240] (MLB .242). No rules warnings. See §3.
 
@@ -362,23 +362,23 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
 
-The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `75a77d35` against the change on top of it, so both have PR #815; 300 games per set. No rules warnings.
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `e082f311` against the change on top of it (`2c2476b3`), so both have PR #815; 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 3.70 → 3.72 | 3.68 → 3.71 |
-| K% | 19.6 → 19.9 | 19.6 → 19.4 |
+| Runs/team-game | 3.70 → 3.64 | 3.68 → 3.70 |
+| K% | 19.6 → 19.9 | 19.6 → 19.5 |
 | BB% | 11.7 → 11.7 | 11.9 → 11.9 |
-| HR/PA | 2.28 → 2.29 | 2.30 → 2.43 |
-| Reached on BIP | 27.8 → 27.5 | 27.1 → 27.2 |
-| GB hit | .245 → .244 | .240 → .238 |
-| LD hit | .632 → .627 | .612 → .616 |
-| FB hit | .073 → .071 | .072 → .075 |
+| HR/PA | 2.28 → 2.28 | 2.30 → 2.46 |
+| Reached on BIP | 27.8 → 27.5 | 27.1 → 27.1 |
+| GB hit | .245 → .243 | .240 → .238 |
+| LD hit | .632 → .630 | .612 → .614 |
+| FB hit | .073 → .072 | .072 → .073 |
 | PU hit | .002 → .002 | .000 → .000 |
-| Pitchers/team-game | 4.62 → 4.64 | 4.58 → 4.50 |
-| Starter's pitches | 85.7 → 86.7 | 85.3 → 86.0 |
-| PA/team-game | 38.2 → 38.2 | 38.0 → 37.6 |
-| Pitches/game | 282 → 281 | 280 → 277 |
+| Pitchers/team-game | 4.62 → 4.57 | 4.58 → 4.48 |
+| Starter's pitches | 85.7 → 86.8 | 85.3 → 86.0 |
+| PA/team-game | 38.2 → 38.0 | 38.0 → 37.7 |
+| Pitches/game | 282 → 281 | 280 → 278 |
 
 Cause: a starter stays about a pitch longer, until a man is loose. The other shifts are no larger than the difference between the sets.
 
