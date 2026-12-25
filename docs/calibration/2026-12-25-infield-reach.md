@@ -70,7 +70,7 @@ Short liners (3.2–3.6 s after the pitch) are now caught 2–3 ft short of MLB,
 - The runners' guess of whether a ball will be caught is fitted to Statcast, so it keeps its own dive. A trial that changed it too broke that fit.
 - The fielder's plan on his feet still aims to have the ball within 0.7 m at every height.
 
-Two older faults showed on the new plays and are corrected here. After a missed dive the first and third basemen gave the cutoff job back and forth every 0.3 s; now a man who is out stays out until he knows that the other is out too, and then the man for that outfielder keeps the job (`stays_home`). A runner who got up to sliding speed only on his last step "slid" when he was already on the bag. The numbers in §4 are from before these two; both are rare.
+Three older faults showed on the new plays and are corrected here. In a rundown, a receiver too far away for a throw made the race calculation go on for ever, and the game stopped (`rundown_throw_outs`). After a missed dive the first and third basemen gave the cutoff job back and forth every 0.3 s; now a man who is out stays out until he knows that the other is out too, and then the man for that outfielder keeps the job (`stays_home`). A runner who got up to sliding speed only on his last step "slid" when he was already on the bag. The numbers in §4 are from before these three; all are rare. On the code with the last two corrected, runs are 4.05 [4.05] and ground-ball hits .262 [.269].
 
 ## 6. Open
 
