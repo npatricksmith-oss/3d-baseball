@@ -21,8 +21,8 @@ const games = await gamesUntil([1, 2, 3], [steal(true), steal(false)])
 const lane = new Vector3(1, 1, 0).normalize()
 const rates = [30, 60, 120]
 
-test('close forces carry through first and obvious outs ease off without rocking back', t => {
-  let races = 0, early = 0, plants = 0
+test('a man who is out at first runs through it, and one far away eases off, without rocking back', t => {
+  let races = 0, beaten = 0, early = 0, plants = 0
   for (const { plays, park: { base } } of games) for (const raw of plays) {
     const { before, after } = raw.pitch
     if (after.outs <= before.outs || after.bases.includes(raw.batter)) continue
@@ -43,7 +43,14 @@ test('close forces carry through first and obvious outs ease off without rocking
       if (arrival - e.at < 0.46) {
         races++
         assert.ok(center(arrival + 0.05).dot(lane) > base + 0.035 * speed)
-      } else if (arrival - e.at > 0.75) {
+      } else if (arrival - e.at < 1.5) {
+        // Beaten by more than a step, he slows down a little but does not stop short (#246).
+        const crossing = batter.track.find(([, p]) => new Vector3(...p).dot(lane) >= base)?.[0]
+        beaten++
+        assert.ok(crossing < arrival + 0.6, 'he runs through first')
+        assert.ok(center(crossing + 0.1).distanceTo(center(crossing)) > 0.045 * speed, 'at a run')
+        assert.ok(center(batter.track.at(-1)[0]).dot(lane) > base + 1, 'and stops past it')
+      } else if (arrival - e.at > 1.7) {
         early++
         assert.ok(center(e.at + 0.65).dot(lane) < base)
         assert.ok(center(e.at + 0.65).distanceTo(center(e.at + 0.55)) < 0.7 * speed * 0.1)
@@ -84,8 +91,8 @@ test('close forces carry through first and obvious outs ease off without rocking
       }
     }
   }
-  t.diagnostic(JSON.stringify({ races, early, plants }))
-  assert.ok(races && early && plants)
+  t.diagnostic(JSON.stringify({ races, beaten, early, plants }))
+  assert.ok(races && beaten && early && plants)
 })
 
 test('steals slide to the recorded stop and the receiver clears the lead leg after the tag', t => {
