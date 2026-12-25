@@ -2184,8 +2184,8 @@ impl Slide {
 
     /// The slide of a ball at level velocity `vh` (σ `sv` along it) with spin `w` as it comes
     /// to roll at `t`.
-    /// The slip falls at (1 + 1/k)·μ·g, so a slip less than none (more topspin than rolling
-    /// needs) ends before `t`.
+    /// The slip falls at (1 + 1/k)·μ·g and by the air's drag (`slide_time`, the world's law), so
+    /// a slip less than none (more topspin than rolling needs) ends before `t`.
     fn new(
         env: &FlightEnv,
         surf: &bb_physics::ground::Surface,
@@ -2202,8 +2202,13 @@ impl Slide {
         let k = ball.inertia() / (ball.mass * ball.radius * ball.radius);
         let decel = surf.mu * bb_math::units::G;
         let rate = (1.0 + 1.0 / k) * decel;
+        let lasts = if slip > 0.0 {
+            bb_physics::ground::slide_time(env, vh.norm(), slip, surf)
+        } else {
+            slip / rate
+        };
         Slide {
-            end: t + slip / rate,
+            end: t + lasts,
             sd: m::hypot(rpm(SLIDE_SPIN_RPM) * ball.radius, sv) / rate,
             decel,
         }
@@ -2437,12 +2442,13 @@ impl Track {
             (out(v, w + unit[0] * dw, (0.0, 0.0)) - out(v, w - unit[0] * dw, (0.0, 0.0))) * (0.5 / dw),
             (out(v, w + unit[1] * dw, (0.0, 0.0)) - out(v, w - unit[1] * dw, (0.0, 0.0))) * (0.5 / dw),
         ];
-        // The transform: level position kept, height set, velocity through the law, the
-        // learned extra spin and drag dropped (their post-bounce priors are put back below),
-        // his error kept.
+        // The transform: level position kept, height the ground's there, velocity through the
+        // law, the learned extra spin and drag dropped (their post-bounce priors are put back
+        // below), his error kept.
         let mut f = [[0.0; TN]; TN];
         f[0][0] = 1.0;
         f[1][1] = 1.0;
+        [f[2][0], f[2][1]] = [grade.x, grade.y];
         for ax in 0..3 {
             for c in 0..3 {
                 f[3 + ax][3 + c] = comps(jv[c])[ax];
