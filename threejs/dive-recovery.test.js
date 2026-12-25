@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { playerPose } from './defense.js'
 import { missedDives } from './events.js'
 import { soleHeight } from './legs.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
 import { turn } from './motion.js'
@@ -119,10 +120,12 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
   t.diagnostic(`${count} diving recoveries checked, ${missed} of them missed dives; longest low sweep ${longest.toFixed(2)} m`)
 })
 
-test('up from a missed dive he turns into his next play, and the glove meets the ball', (t) => {
+test('up from a missed dive he turns into his next play, and the glove meets the ball', async (t) => {
   let count = 0
-  for (const seed of [4, 9, 14]) {
-    const { park, plays } = exportGame(seed)
+  // Few dives miss, and fewer of those men get the ball afterwards.
+  const again = ({ plays }) => plays.some((p) => missedDives(p).some((d) =>
+    review(p).events.some((e) => e.actor === d.actor && e.at > d.at)))
+  for (const { seed, park, plays } of await gamesUntil([4, 9, 14], [again])) {
     for (const play of plays) {
       if (!missedDives(play).length) continue
       const { timing, events } = review(play)
