@@ -1,4 +1,4 @@
-import { firstWith } from './movement-fixtures.js'
+import { firstWith, staysDown } from './movement-fixtures.js'
 import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -26,7 +26,10 @@ const relays = matching('a 5-4-3 relay', (c) =>
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const flies = matching('a caught fly and return', (c) =>
   c.length === 2 && c[0].caughtInAir && c[0].throwAt != null)
-const stops = firstWith('a sliding pickup', ({ catches: [c] }) => c?.diving && !c.caughtInAir)
+// Not a ball that he knocked down with his dive and then picks up as he gets up:
+// that one he holds for a moment only (fielder-dive.test.js).
+const stops = firstWith('a sliding pickup', (p) =>
+  p.catches[0]?.diving && !p.catches[0].caughtInAir && staysDown(review(p).events[0]))
 const d = 27.432 / Math.SQRT2
 const heldAtFirst = (c, p) => c?.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0]
 const stretches = [

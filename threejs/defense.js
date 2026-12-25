@@ -897,8 +897,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lastBall = play.ball.at(-1)[0]
   if (event && !event.reachOnly && event.throwAt == null && t > Math.max(lastBall, event.at))
     ball.add(root).sub(poseAt(actor.track, Math.max(lastBall, event.at)).position)
-  // Beside a base he is not where the recording has him (bag-room.js). The ball
-  // he holds is with him, but he takes it and lets it go where it was recorded.
+  // Beside a base, or out of a runner's lane, he is not where the recording has him
+  // (bag-room.js, tag-room.js). The ball he holds is with him, but he takes it and
+  // lets it go where it was recorded.
   if (actor.own && event && !event.reachOnly && t > event.at && !(t > event.throwAt)) {
     const held = Math.min(t, Math.max(lastBall, event.at))
     const share = ease(t, event.at, event.at + 0.25) *
