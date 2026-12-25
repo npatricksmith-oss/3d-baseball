@@ -1009,36 +1009,39 @@ pub(crate) mod tests {
     /// no worth (§7.6 item 2, on one preseason with no games).
     #[test]
     fn cpu_clubs_trade_and_a_greedy_trader_gains_little() {
-        let mut w = world(7, 12);
+        // Clubs trade seldom, and some small leagues have no trade: look at several.
         let mut made = 0;
-        for _ in 0..3 {
-            let mut open = vec![true; 12];
-            for t in 0..12u16 {
-                if !open[t as usize] {
-                    continue;
-                }
-                let o = w.floor().cpu_trade(t, &open);
-                if let Some(o) = o {
-                    {
-                        let f = w.floor();
-                        assert_eq!((f.answer(o.a, &o), f.answer(o.b, &o)), (Verdict::Yes, Verdict::Yes));
-                        for (t, out, inc) in [(o.a, &o.a_gives, &o.b_gives), (o.b, &o.b_gives, &o.a_gives)] {
-                            let s = f.side(t, out, inc);
-                            assert!(s.get >= s.give + f.cfg.margin * s.give.abs() && s.get >= s.own);
-                        }
+        for seed in 7..=12 {
+            let mut w = world(seed, 12);
+            for _ in 0..3 {
+                let mut open = vec![true; 12];
+                for t in 0..12u16 {
+                    if !open[t as usize] {
+                        continue;
                     }
-                    open[o.a as usize] = false;
-                    open[o.b as usize] = false;
-                    swap(&mut w.clubs, &o);
-                    made += 1;
+                    let o = w.floor().cpu_trade(t, &open);
+                    if let Some(o) = o {
+                        {
+                            let f = w.floor();
+                            assert_eq!((f.answer(o.a, &o), f.answer(o.b, &o)), (Verdict::Yes, Verdict::Yes));
+                            for (t, out, inc) in [(o.a, &o.a_gives, &o.b_gives), (o.b, &o.b_gives, &o.a_gives)] {
+                                let s = f.side(t, out, inc);
+                                assert!(s.get >= s.give + f.cfg.margin * s.give.abs() && s.get >= s.own);
+                            }
+                        }
+                        open[o.a as usize] = false;
+                        open[o.b as usize] = false;
+                        swap(&mut w.clubs, &o);
+                        made += 1;
+                    }
                 }
+            }
+            for (t, club) in w.clubs.iter().enumerate() {
+                assert_eq!(club.len(), 46);
+                assert!(w.books.payroll(t as TeamId, club, 1) <= w.money.cap);
             }
         }
         assert!(made > 0, "the CPU clubs made no trade");
-        for (t, club) in w.clubs.iter().enumerate() {
-            assert_eq!(club.len(), 46);
-            assert!(w.books.payroll(t as TeamId, club, 1) <= w.money.cap);
-        }
         // The greedy trader is club 0.
         let mut l = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
         let (trades, surplus, moved) = greedy_weeks(&mut l, 3, true);
@@ -1328,16 +1331,25 @@ pub(crate) mod tests {
         let mut w = world(8, 30);
         w.gms.iter_mut().for_each(|g| *g = Gm { personality: Personality::Balanced, mode: Mode::Balanced });
         let (a, b) = (0 as TeamId, 1 as TeamId);
-        // Club a's weakest veteran gets a long contract at the most a contract pays.
+        // Club a's weakest veteran who is paid less than that gets a long contract at $8M.
+        let much = 8 * crate::money::MILLION;
         let weak = {
             let f = w.floor();
-            *w.clubs[a as usize].iter().filter(|id| !w.books.contracts[*id].rookie && w.people[*id].player.age(1) < 28).min_by(|x, y| f.worth(a, **x).total_cmp(&f.worth(a, **y))).unwrap()
+            let fits = |id: &&PlayerId| {
+                let c = &w.books.contracts[*id];
+                !c.rookie && c.salary < much && w.people[*id].player.age(1) < 28
+            };
+            *w.clubs[a as usize]
+                .iter()
+                .filter(fits)
+                .min_by(|x, y| f.worth(a, **x).total_cmp(&f.worth(a, **y)))
+                .unwrap()
         };
         let old = w.books.contracts[&weak];
-        w.books.contracts.insert(weak, crate::money::Contract::new(8 * crate::money::MILLION, 1, 4));
+        w.books.contracts.insert(weak, crate::money::Contract::new(much, 1, 4));
         // Keep club a legal: take the raise off its best-paid player.
         let top = *w.clubs[a as usize].iter().max_by_key(|id| w.books.contracts[*id].salary).unwrap();
-        w.books.contracts.get_mut(&top).unwrap().salary -= 8 * crate::money::MILLION - old.salary;
+        w.books.contracts.get_mut(&top).unwrap().salary -= much - old.salary;
         let f = w.floor();
         assert!(f.worth(b, weak) < 0.0 && f.plain(b, weak) < 0.0);
         // Club b will not take him for its cheapest player of his kind.

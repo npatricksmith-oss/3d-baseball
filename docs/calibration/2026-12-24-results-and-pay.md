@@ -5,6 +5,10 @@ season, a club moves its number about 67% of the way from the grades to the resu
 hitter, 25% for a starter and 18% for a reliever, at most 6 runs (before: 7%, 2% and 3%). The reason is measured: the grades leave out a large part of what
 a player does, and most of that part is fielding.
 
+**Changed on 2026-12-25 (#317):** the Value weights are measured now and count fielding by position.
+The hitters' number fell from 8.5 to 4.5, and the weight of a full season from about 67% to 49%.
+See [the new note](2026-12-25-value-weights.md). The numbers below are from before that change.
+
 ## The question
 
 A club has two sources for a player: its scouts' grades and his results. `EvidenceConfig::model_sd`
