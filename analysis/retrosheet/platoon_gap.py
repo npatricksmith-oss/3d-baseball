@@ -19,8 +19,8 @@ import random
 import re
 import sys
 
-# K, BB (with intentional), HBP, 1B, 2B, 3B, HR, AB, SF, PA
-STATS = 10
+# K, BB (with intentional), HBP, 1B, 2B, 3B, HR, AB, SF, IBB, PA
+STATS = 11
 WOBA = dict(bb=0.69, hbp=0.72, h1=0.88, h2=1.25, h3=1.58, hr=2.03)  # FanGraphs' usual scale
 
 
@@ -29,14 +29,14 @@ def line(event):
     head = event.split(".")[0]
     basic, *mods = head.split("/")
     r = [0] * STATS
-    r[9] = 1
+    r[-1] = 1
     if re.match(r"(NP|SB|CS|PO|WP|PB|BK|DI|OA|FLE)", basic):
         return None
     if re.match(r"K", basic):
         r[0] = r[7] = 1
     elif re.match(r"(W|IW|I)(?!P)", basic):
         r[1] = 1
-        r[-1] = 1
+        r[9] = int(basic.startswith("I"))
     elif basic.startswith("HP"):
         r[2] = 1
     elif basic.startswith("HR") or re.match(r"H\d?$", basic):
@@ -98,12 +98,14 @@ def read_league(level, files):
 
 
 def rates(c):
-    k, bb, hbp, h1, h2, h3, hr, ab, sf, pa = c
+    k, bb, hbp, h1, h2, h3, hr, ab, sf, ibb, pa = c
     hits = h1 + h2 + h3 + hr
     balls = ab - k - hr + sf
-    woba = (WOBA["bb"] * bb + WOBA["hbp"] * hbp + WOBA["h1"] * h1 + WOBA["h2"] * h2
-            + WOBA["h3"] * h3 + WOBA["hr"] * hr) / pa
-    obp, slg = (hits + bb + hbp) / pa, (h1 + 2 * h2 + 3 * h3 + 4 * hr) / max(ab, 1)
+    # As in bb_stats::rates: an intentional walk is not in wOBA at all, and bunts and interference
+    # are in neither wOBA nor on-base percentage.
+    woba = (WOBA["bb"] * (bb - ibb) + WOBA["hbp"] * hbp + WOBA["h1"] * h1 + WOBA["h2"] * h2
+            + WOBA["h3"] * h3 + WOBA["hr"] * hr) / max(ab + bb - ibb + sf + hbp, 1)
+    obp, slg = (hits + bb + hbp) / max(ab + bb + hbp + sf, 1), (h1 + 2 * h2 + 3 * h3 + 4 * hr) / max(ab, 1)
     return dict(K=100 * k / pa, BB=100 * bb / pa, HR=100 * hr / pa, AVG=hits / max(ab, 1),
                 BABIP=(hits - hr) / max(balls, 1), OPS=obp + slg, wOBA=woba)
 

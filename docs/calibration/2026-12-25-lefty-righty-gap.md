@@ -1,47 +1,53 @@
 # The lefty/righty gap, measured again
 
 **In short.** A big-league hitter does clearly better against a pitcher of the other hand. In our
-game he gains nothing (#818). Two mistakes hide each other: against his own hand he strikes out about
-twice as much more often as he should, but he also gets more hits when he does put the ball in play,
-which is backwards. Walks don't change with the hand at all, and they should. So the November lead
-("twice the real size") is still true for strikeouts and wrong for the whole gap. **A manager who
-plays the matchups in today's game would gain nothing by it**, so #819 should wait for the fix below (#831).
+game he gains almost nothing (#818): 3 points of wOBA, give or take 3, where the majors have 29. Mistakes hide
+each other. Against his own hand he strikes out more often, as he should, but by two and a half times the
+real amount. He also gets more hits when he does put the ball in play, which is backwards, and walks
+don't lean to the other hand as they should. So the November lead ("twice the real size") is still true for
+strikeouts and wrong for the whole gap. **A manager who plays the matchups in today's game would gain
+almost nothing by it**, so #819 should wait for the fix below (#831).
 
 ## Our game and the major leagues, counted the same way
 
-Our game: every plate appearance of the first 45 days of a new 30-club league (seed 1, main
-`833d3abc`), 585 big-league games, and as a second sample the games of its farm clubs on those days. Major leagues: the
+Our game: every plate appearance of the first 45 days, about 600 games, of three new 30-club leagues on
+the normal 162-game schedule (seeds 1 to 3, main `9f6ecc18`), and as a second sample the games of their
+farm clubs. Major leagues: the
 [Retrosheet](https://www.retrosheet.org/game.htm) event files of
 [2022](https://www.retrosheet.org/events/2022eve.zip), [2023](https://www.retrosheet.org/events/2023eve.zip)
 and [2024](https://www.retrosheet.org/events/2024eve.zip). Hitters who never switch, no pitchers at bat. The
-counting and the hitting weights (FanGraphs' usual ones for wOBA) are the same for all three.
+counting and the hitting weights (FanGraphs' usual ones) are the same for all three, and wOBA and OPS are
+defined as in `bb_stats::rates`.
 
 Each number is **other hand minus same hand**, so a plus is what the hitter gains. Each hitter is
 compared with himself, and left- and right-handed hitters count equally, so it does not matter who
 plays against whom. After ± is one standard error from resampling the hitters.
 
-| Other hand minus same hand | Majors 2022–2024 | Our league | Our farm clubs |
+| Other hand minus same hand | Majors 2022–2024 | Our leagues | Our farm clubs |
 |:---|:---|:---|:---|
-| Plate appearances | 488,835 | 37,576 | 44,055 |
-| Strikeouts, points of K% | −1.7 ± 0.2 | **−3.7 ± 0.5** | −3.7 ± 0.5 |
-| Walks, points of BB% | +1.6 ± 0.1 | **+0.3 ± 0.3** | −0.5 ± 0.4 |
-| Home runs, points of HR/PA | +0.76 ± 0.06 | **−0.17 ± 0.23** | +0.12 ± 0.15 |
-| Hits on balls in play (BABIP) | +.007 ± .002 | **−.024 ± .007** | −.013 ± .007 |
-| OPS | +.077 ± .005 | **−.015 ± .017** | +.006 ± .013 |
-| wOBA | +.030 ± .002 | **−.006 ± .007** | +.002 ± .005 |
+| Plate appearances | 488,835 | 116,889 | 47,032 |
+| Strikeouts, points of K% | −1.7 ± 0.2 | **−4.4 ± 0.3** | −5.0 ± 0.5 |
+| Walks, points of BB% | +1.6 ± 0.1 | **−0.9 ± 0.2** | −0.5 ± 0.4 |
+| Home runs, points of HR/PA | +0.76 ± 0.06 | **+0.19 ± 0.11** | +0.34 ± 0.16 |
+| Hits on balls in play (BABIP) | +.007 ± .002 | **−.015 ± .004** | −.018 ± .008 |
+| OPS | +.077 ± .005 | **+.009 ± .008** | +.026 ± .014 |
+| wOBA | +.029 ± .002 | **+.003 ± .003** | +.008 ± .005 |
 
-The whole gap is the wOBA row. Ours is about five standard errors below the real one in each of the two
-samples. The project's own target is +.015 to +.045 (calibration-targets §5.2), and the
+The whole gap is the wOBA row. Ours is about seven standard errors below the real one, and four at the
+farm clubs. The project's own target is +.015 to +.045 (calibration-targets §5.2), and the
 major-league number falls in the middle of it.
+
+One league is not enough to see this. League by league the wOBA gap is +.010, −.004 and +.002, and at
+the farm clubs +.029, −.007 and +.002, each ± .006 to .010. The strikeout gap is 3.9 to 5.8 points in all six.
 
 The four pairings as they come, with nothing evened out:
 
 | Pitcher / hitter | Majors: PA | K% | BB% | HR% | BABIP | wOBA | Ours: PA | K% | BB% | HR% | BABIP | wOBA |
 |:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|
-| R / R | 215,490 | 23.1 | 7.3 | 3.0 | .292 | .305 | 16,524 | 24.2 | 8.0 | 3.2 | .298 | .310 |
-| L / L | 39,840 | 23.8 | 8.0 | 2.3 | .291 | .293 | 3,985 | 25.3 | 7.5 | 3.4 | .268 | .292 |
-| R / L | 142,670 | 22.2 | 9.6 | 3.2 | .292 | .322 | 10,402 | 21.0 | 7.6 | 2.8 | .267 | .292 |
-| L / R | 90,835 | 22.4 | 8.5 | 3.2 | .301 | .322 | 6,665 | 21.4 | 8.4 | 3.3 | .254 | .294 |
+| R / R | 215,490 | 23.1 | 7.3 | 3.0 | .292 | .306 | 54,245 | 24.1 | 8.4 | 3.2 | .293 | .308 |
+| L / L | 39,840 | 23.8 | 8.0 | 2.3 | .291 | .294 | 11,070 | 24.4 | 9.1 | 3.0 | .273 | .293 |
+| R / L | 142,670 | 22.2 | 9.6 | 3.2 | .292 | .321 | 30,874 | 20.1 | 7.9 | 3.0 | .259 | .293 |
+| L / R | 90,835 | 22.4 | 8.5 | 3.2 | .301 | .322 | 20,700 | 19.5 | 8.0 | 3.5 | .275 | .314 |
 
 **How good are the comparisons?** The November note compared our games with a
 [published table](https://mlbanalytic.com/articles/platoon-splits-explained.html) of 2000–2025 that
@@ -49,8 +55,8 @@ counts players and matchups differently ([sources](2026-11-14-sources.md)). That
 with the advantage and 20.1% without, walks 9.7% and 7.4%, and OPS 56 points apart. Our own count
 of 2022–2024 agrees with it (raw gaps: K −0.9, walks +1.7, OPS +47 points), and is now the better
 yardstick because the method is the same on both sides. What it does not do: it uses the event files as published,
-and it does not adjust for how good the left-handed and right-handed pitchers a hitter faced were. One league and one
-seed were played. The farm games are a second sample of other players in that league.
+and it does not adjust for how good the left-handed and right-handed pitchers a hitter faced were.
+The errors count only which hitters are in the sample, not which pitchers, so they are a little too small.
 
 ## What causes it
 
@@ -78,7 +84,8 @@ seed were played. The farm games are a second sample of other players in that le
    reason the sign is wrong. It follows from the two tables and was not tested by itself.
 3. **Walks.** The pitcher picks his pitch by the count alone (`bb_game::pa::choose_pitch_told`) and
    throws the same mix, to mirrored spots, whichever side the batter stands on. Nothing makes him more
-   careful with a hitter of the other hand, so walks can't differ.
+   careful with a hitter of the other hand. With average players walks don't differ. In the leagues
+   they even lean slightly the wrong way, and why is not traced.
 
 ## What would fix it
 
@@ -86,7 +93,7 @@ In this order, because the ball-in-play mistake hides part of the strikeout one:
 
 1. **Fly balls that fall in** (.07 against .13). With that right, ground balls stop being the better
    result, and the hits on balls in play should lean to the other hand.
-2. **Strikeouts:** halve what sideways movement costs a batter from his own side, starting with his error about
+2. **Strikeouts:** cut what sideways movement costs a batter from his own side by more than half, starting with his error about
    how the ball moves (`ModelError`), and check fastballs from the same side first. Aim for 1.5 to 2 points.
 3. **Walks:** a pitch mix and targets that depend on the batter's side, from major-league usage.
 
@@ -97,8 +104,8 @@ After each step, run the two commands below again. The gap is right when wOBA is
 
 ```bash
 python3 -I analysis/retrosheet/platoon_gap.py <folder with the 2022 files> <2023> <2024>
-cd sim && cargo run --release --locked -p bb_league --example platoon_gap -- 45 1 > gap.csv   # about 35 minutes on 4 cores
-python3 -I ../analysis/retrosheet/platoon_gap.py big gap.csv
+cd sim && cargo run --release --locked -p bb_league --example platoon_gap -- 45 1 > gap1.csv   # about 35 minutes on 4 cores, for each seed
+python3 -I ../analysis/retrosheet/platoon_gap.py big gap1.csv gap2.csv gap3.csv
 ```
 
 The information used here was obtained free of charge from and is copyrighted by Retrosheet.

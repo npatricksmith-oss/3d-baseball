@@ -17,8 +17,9 @@ fn main() {
     let days: u16 = args.next().map_or(40, |a| a.parse().expect("days"));
     let seed: u64 = args.next().map_or(1, |a| a.parse().expect("seed"));
     let clubs: u16 = args.next().map_or(30, |a| a.parse().expect("clubs"));
-    // Thirty clubs always get a full schedule. The league stops after `days` of it.
-    let mut league = League::new(seed, clubs, days).expect("a league");
+    // Thirty clubs with 162 games are the normal league, with its divisions and schedule. Only its
+    // first `days` are played.
+    let mut league = League::new(seed, clubs, 162).expect("a league");
     let hands: Vec<_> = league
         .people
         .values()
@@ -30,7 +31,7 @@ fn main() {
         }
         eprintln!("day {day}");
     }
-    println!("level,batter,bats,throws,k,bb,hbp,h1,h2,h3,hr,ab,sf,pa");
+    println!("level,batter,bats,throws,k,bb,hbp,h1,h2,h3,hr,ab,sf,ibb,pa");
     for (name, level) in [("big", Level::Big), ("farm", Level::Farm)] {
         let book = &league.book.now[level as usize];
         for &(id, bats) in &hands {
@@ -44,8 +45,8 @@ fn main() {
                 if l.pa > 0 {
                     let singles = l.h - l.d2 - l.d3 - l.hr;
                     println!(
-                        "{name},{seed}-{id},{bats},{throws},{},{},{},{singles},{},{},{},{},{},{}",
-                        l.k, l.bb, l.hbp, l.d2, l.d3, l.hr, l.ab, l.sf, l.pa
+                        "{name},{seed}-{id},{bats},{throws},{},{},{},{singles},{},{},{},{},{},{},{}",
+                        l.k, l.bb, l.hbp, l.d2, l.d3, l.hr, l.ab, l.sf, l.ibb, l.pa
                     );
                 }
             }
