@@ -677,12 +677,12 @@ mod tests {
         // A catcher: 30 stolen bases at 0.2 runs and 20 caught at -0.45 are 3 runs saved.
         c.lw[EV_SB] = 0.2;
         c.lw[EV_CS] = -0.45;
-        let f = FldLine {
+        let catcher = FldLine {
             sb: 30,
             cs: 20,
             ..Default::default()
         };
-        assert!(close(steals_against_runs(&f, &c), 3.0, 1e-9));
+        assert!(close(steals_against_runs(&catcher, &c), 3.0, 1e-9));
         let w = batter_war(&b, &[(6, f)], &c);
         assert!(close(w.fielding, 7.5, 1e-9));
         // Position: +7.5 runs for 4,374 outs at shortstop; he had 4,050.

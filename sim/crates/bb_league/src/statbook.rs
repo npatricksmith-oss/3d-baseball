@@ -494,7 +494,8 @@ impl EvidenceRow {
 /// What a player's fielding lines are worth: his range runs at each position and, for a
 /// catcher, the steals against him.
 fn field_total(fld: &[(u8, FldLine)], c: &Constants) -> f64 {
-    fld.iter().map(|(p, f)| rates::range_runs(f, *p, c) + rates::steals_against_runs(f, c)).sum()
+    let runs = |f, p| rates::range_runs(f, p, c) + rates::steals_against_runs(f, c);
+    fld.iter().map(|(p, f)| runs(f, *p)).sum()
 }
 
 /// The variance of the run value of one plate appearance in this league: how much one trip
