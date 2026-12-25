@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [errors are no longer hits](calibration/2026-12-25-putouts-assists-errors.md) (#331, PR #869).** Play is the same in all 600 games; only the rulings changed. GB hit .275 → .243 [.268 → .235] (MLB .242), LD hit .700 → .696 [.680 → .672], FB hit .122 → .120 [.109 → .106] (MLB .129). Errors 95 a club and season (MLB 84), fielding percentage .984 (MLB .985), unearned runs 7.3% (MLB 8.1%). **Do not compare a hit rate across this row:** before it, an error counted as a hit. Runs, K%, BB%, HR/PA and reached on BIP compare as before. See §3.
+
 **2026-12-25, [outfielders go down for a fly at a full run](calibration/2026-12-25-fly-dives.md) (#146, PR #858).** Runs per team-game 4.40 → 4.65 [4.41 → 4.50], K 19.6% [19.4%], BB 11.6% [11.9%], HR/PA 2.37% [2.35%], reached on BIP 31.6% [30.7%], GB hit .275 [.268] (MLB .242), FB hit .122 [.109] (MLB .129). Both versions have PR #850. Flies outfielders catch with a dive: 0.03 → 0.24 a game (MLB at least 0.27, and 0.20 with a slide); they hold 55% of those they dive for (MLB 54%). All dives 1.3 → 2.0 a game. No rules warnings. See §3.
 
 **2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.41 → 4.40 [4.43 → 4.41], K 19.6% [19.5%], BB 11.5% [11.9%], HR/PA 2.26% [2.34%], reached on BIP 30.9% [30.6%], GB hit .270 [.270] (MLB .242), FB hit .114 [.102] (MLB .129). Both versions have PR #845. Balls to the outfield left by all three outfielders for 1 s or more: 75 → 0 in 300 games. No rules warnings. See §3.
@@ -369,6 +371,20 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (putouts, assists and errors, #331, PR #869)
+
+The log names who made each out and each misplay, and the scorer charges errors ([note](calibration/2026-12-25-putouts-assists-errors.md)). Before is the row of PR #858; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs, K%, BB%, HR/PA, reached on BIP, pitches, steals | the same | the same |
+| GB hit | .275 → .243 | .268 → .235 |
+| LD hit | .700 → .696 | .680 → .672 |
+| FB hit | .122 → .120 | .109 → .106 |
+| GB fielder's choice | .031 → .030 | .033 → .031 |
+
+Cause: a batter who reached on an error had a hit before. The digest of every game changes, because the log has more in it. Open: throwing errors are 1.9 times MLB's, and fumbles under half.
 
 ### 2026-12-25 (outfielders go down for a fly at a full run, #146, PR #858)
 
