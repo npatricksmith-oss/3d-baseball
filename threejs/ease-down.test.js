@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { deadBallAt, easeDown } from './ease-down.js'
+import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { playerPose } from './defense.js'
 import { divesBack } from './field-slide.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
@@ -68,6 +68,33 @@ test('nobody stops dead when the recording ends, after a third out or a foul', (
   }
   assert.ok(outs > 20 && fouls > 100, 'the games need men on the run at third outs and fouls')
   ctx.diagnostic(`${before} men on the run at the end, ${outs} at third outs, ${fouls} at fouls`)
+})
+
+// The last sample of a recording that ends between two others has everyone where
+// he was a moment before (#247).
+test('men on the run do not pause as the recording ends', (ctx) => {
+  let found = 0, paused = 0
+  for (const { park, plays } of games) for (const [i, raw] of plays.entries()) {
+    if (!raw.pitch) continue
+    const ran = keepRunning(raw, park.base)
+    const play = easeDown(finishRunners(ran, park.base), park, plays[i + 1])
+    for (const [n, actor] of raw.actors.entries()) {
+      if (ran.actors[n] === actor) continue
+      paused++
+      const track = play.actors[n].track
+      const [[t0, a], [t1, b]] = actor.track.slice(-3)
+      const speed = Math.hypot(b[0] - a[0], b[1] - a[1]) / (t1 - t0)
+      assert.ok(ran.actors[n].track.every((knot, k) => knot === actor.track[k]), 'only the last sample goes')
+      if (speed < 4 || track.at(-1)[0] < t1 + 0.2) continue
+      found++
+      for (let t = t1; t < t1 + 0.12; t += 0.02) {
+        const now = poseAt(track, t).position.distanceTo(poseAt(track, t + 0.02).position) / 0.02
+        assert.ok(now > speed - 2.2, `${raw.summary}: ${actor.id} drops from ${speed.toFixed(1)} to ${now.toFixed(1)} m/s at the end of the recording`)
+      }
+    }
+  }
+  assert.ok(found > 100, 'need men on the run as a recording ends: ' + found)
+  ctx.diagnostic(`${paused} men paused, ${found} at a run`)
 })
 
 test('the recorded part of every route stays as it was', () => {

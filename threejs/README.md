@@ -730,7 +730,13 @@ slows down over his last few steps and gets there a little later
 (`base-stop.js`). He keeps to his path and to the time he next moves. If the
 recording of him ends there, he finishes his stop on the bag. If a foul ends the
 play as he gets there, he runs over the bag, slows down and walks back. A
-runner who has to beat the ball to the base is left alone.
+runner who has to beat the ball to the base is left alone. A runner from third
+who gets home while a foul is still in the air slows down on his way to the
+plate (#247).
+
+A runner who stops on a base comes onto it with one foot. That foot stays where
+it came down, and the other one steps up beside it (`keepBase` in `gait.js`,
+#247). If he then turns to tag up or goes back to his lead, he moves his feet.
 
 A runner who dives back to his base on a ball in play is recorded in
 `divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
@@ -753,7 +759,9 @@ sides or the next pitch. After a foul there are three seconds (`FOUL_BREAK_S`):
 the ball falls, hops and rolls on, the umpire keeps his arms up, and the batter
 and runners turn and walk back. The braking and the ball's hops are estimates.
 `play.recordedEnd` is when the recording stopped. The simulator's part of every
-route is unchanged.
+route is unchanged, but for one sample. A recording that ends between two samples
+repeats the last place of everyone, so men on the run seemed to stop for a moment.
+`keepRunning` leaves that sample out (#247).
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
