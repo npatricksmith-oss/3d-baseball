@@ -741,8 +741,19 @@ impl League {
 
     /// A new league with the fog's numbers given (league-spec §8 item 7: the fog off is a
     /// league option, set when the league is made).
-    pub fn with_fog(league_seed: u64, clubs: u16, games: u16, fog: crate::scout::FogConfig) -> Result<League, ScheduleError> {
-        Self::with_startup(league_seed, clubs, games, fog, &BootConfig::for_teams(clubs))
+    pub fn with_fog(
+        league_seed: u64,
+        clubs: u16,
+        games: u16,
+        fog: crate::scout::FogConfig,
+    ) -> Result<League, ScheduleError> {
+        Self::with_startup(
+            league_seed,
+            clubs,
+            games,
+            fog,
+            &BootConfig::for_teams(clubs),
+        )
     }
 
     /// A new league with the numbers of its startup history given too.
