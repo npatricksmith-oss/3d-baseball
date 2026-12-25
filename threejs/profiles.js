@@ -56,6 +56,55 @@ function hittingForm(id) {
   return forms.get(id)
 }
 
+// How a pitcher works: his windup, leg lift, hands, stride and finish. Drawn
+// from 53 MLB pitchers on video with the bases empty (MOTION-REFERENCES.md,
+// "A motion of his own"). `lift` and `top` are seconds from the release:
+// the front foot leaves the dirt, and the knee is at its highest.
+const legLifts = [
+  // The knee comes up to the belt, to the chest, or the shin swings out too.
+  { share: 0.4, knee: [1.02, 1.2], kick: [0, 0.05] },
+  { share: 0.34, knee: [1.3, 1.58], kick: [0, 0.07] },
+  { share: 0.26, knee: [1.22, 1.52], kick: [0.2, 0.34] },
+]
+const ROCKER = 0.3 // steps back first; the others lift from a side-on set
+const TO_FACE = 0.36 // hands go up in front of the face
+const SPINS_OFF = 0.12 // back leg swings right across in front of him
+const workings = {
+  top: [-0.88, -0.68],
+  climb: [0.3, 0.44], // from foot off the dirt to the top
+  pace: [1, 1.25], // of the steps before the lift
+  // The rest are estimates, in statures and degrees.
+  width: [0.32, 0.42], // front foot in the set
+  setHands: [-0.34, -0.22],
+  coil: [-9, 8],
+  stride: [0.965, 1.035],
+  closed: [-0.035, 0.05],
+  bent: [42, 50], // front knee as that foot lands
+  side: [-4, 4], // trunk over to the glove side, beside what his arm slot needs
+  lead: [-7, 7], // glove arm
+  kickUp: [1.02, 1.14], // back foot after the pitch
+  lands: [0.65, 0.82], // and when it is down
+}
+const motions = new Map()
+export function pitchingForm(id) {
+  if (!motions.has(id)) {
+    const draw = (salt, [low, high] = [0, 1]) => low + (high - low) * share(id, salt)
+    let pick = draw(0x4c1f)
+    const leg = legLifts.find((l) => (pick -= l.share) < 0) ?? legLifts[0]
+    const form = {
+      windup: draw(0x7a35) < ROCKER ? 'rocker' : 'side',
+      spinsOff: draw(0x1e6b) < SPINS_OFF,
+      knee: draw(0x5b27, leg.knee),
+      kick: draw(0x6e91, leg.kick),
+    }
+    for (const [i, key] of Object.keys(workings).entries()) form[key] = draw(0x2b3d * (i + 1), workings[key])
+    form.lift = form.top - form.climb
+    form.raise = draw(0x35c9, draw(0x7e0b) < TO_FACE ? [0.02, 0.1] : [-0.15, -0.05])
+    motions.set(id, form)
+  }
+  return motions.get(id)
+}
+
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the
 // widths of men from about 15% lighter to 15% heavier for their height.
 // The exporter's limits (three_replay/body.rs) are the same.
@@ -120,7 +169,7 @@ export function profile(actor) {
       guard: false,
       socks: false,
       stance: hittingForm(0),
-      delivery: 'high-set',
+      delivery: pitchingForm(0),
     }
   }
   const slot = actor.id & 127
@@ -151,8 +200,7 @@ export function profile(actor) {
     guard: manager || bench ? false : mod(index, 3) === 0,
     socks: manager ? false : mod(index, 3) !== 1,
     stance: hittingForm(index),
-    // Two pitchers and a quicker move with men on base.
-    delivery: team ? 'rocker' : 'high-set',
+    delivery: pitchingForm(index),
   }
 }
 

@@ -497,8 +497,9 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
     const kick = finish.p.legs[1 - lead].ankle
     assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
-    // Down by 0.53 s with somewhere to go, by 0.72 s without.
-    assert.ok(Math.abs(pose(0.74).legs[1 - lead].ankle.z - 0.092) < 1e-6)
+    // Down by 0.53 s with somewhere to go, in his own time without.
+    const down = profile(actor).delivery.lands + 0.02
+    assert.ok(Math.abs(pose(down).legs[1 - lead].ankle.z - 0.092) < 1e-6)
   }
 })
 
