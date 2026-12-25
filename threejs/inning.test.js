@@ -1,7 +1,8 @@
 import { catcherQuiet, playerPose } from './defense.js'
 import { kneels } from './catcher.js'
 import { fieldPlays } from './pool-games.js'
-import { inning, wholeGame } from './pool-games.js'
+import { exportReplay, inning, wholeGame } from './pool-games.js'
+import { easeDown } from './ease-down.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { segmentDistance } from './arms.js'
@@ -217,7 +218,10 @@ test('smooth pickups, tags and throws through every possession in the sample inn
   let tags = 0
   let throws = 0
   for (const [seed, number] of possessionInnings) {
-    for (const play of inning(seed, number)) {
+    // As the scene draws them: a man still running with the ball when the
+    // recording stops slows down over a few steps.
+    const { plays: recorded, park } = exportReplay(seed, number)
+    for (const play of recorded.map((p, i) => easeDown(p, park, recorded[i + 1]))) {
       const { events, timing, ballEnd } = review(play)
       for (const event of events) {
         if (event.reachOnly || event.at >= ballEnd) continue
@@ -409,7 +413,8 @@ test('First step follows the final fair ruling and skips caught and uncaught fou
 function inTheDirt(play) {
   const [, [, y, z]] = play.ball.at(-1)
   const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
-  return z < 0.04 && y > poseAt(catcher.track, play.ball.at(-1)[0]).position.y + 0.5
+  // A throw to second that got away also ends on the ground, in the outfield.
+  return z < 0.04 && y < 5 && y > poseAt(catcher.track, play.ball.at(-1)[0]).position.y + 0.5
 }
 
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {

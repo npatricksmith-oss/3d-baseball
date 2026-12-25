@@ -5,6 +5,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { CATCH, catchForm } from './catch-form.js'
 import { playerPose } from './defense.js'
 import { angle, bagOffset, fitToBase, forward, turn } from './motion.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
@@ -148,16 +149,17 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
   t.diagnostic(`${found.length} stretches, ${far} at full reach`)
 })
 
-test('a replay saved without throwing hands still draws every man at a bag', () => {
-  const { park, plays } = wholeGame(5)
+test('a replay saved without throwing hands still draws every man at a bag', async () => {
   let near = 0
-  for (const saved of plays) {
+  const nearFirst = (e) => e.base === 1 && e.stretchDistance > 0.25 && e.stretchDistance < 1.1
+  const games = await gamesUntil([5], [({ plays }) => plays.some((p) => p.pitch?.contact != null && review(p).events.some(nearFirst))])
+  for (const { park, saved } of games.flatMap(({ park, plays }) => plays.map((saved) => ({ park, saved })))) {
     const play = { ...saved, actors: saved.actors.map(({ throwingSide, ...actor }) => actor) }
     const { timing, events } = review(play)
     if (!timing) continue
     for (const event of events) {
       if (!event.bag || event.throwingSide != null) continue
-      if (event.base === 1 && event.stretchDistance > 0.25 && event.stretchDistance < 1.1) near++
+      if (nearFirst(event)) near++
       const pose = playerPose(play, event.actor, event.at, timing.contact, events, park.base)
       const joints = [pose.pelvis, pose.neck, ...pose.legs.map((leg) => leg.ankle), ...pose.arms.map((arm) => arm.hand)]
       assert.ok(joints.every((p) => Number.isFinite(p.x + p.y + p.z)), `play ${play.index}`)

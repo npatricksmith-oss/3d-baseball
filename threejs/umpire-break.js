@@ -55,8 +55,11 @@ export function umpireBreakPlan(play, nextPlay, events, movers, duration, base =
       if (s.umpire === role && s.at <= play.duration) depart = Math.max(depart, s.at + s.duration - play.duration)
     }
     while (depart < 2.5 && umpireSpot(role, play, play.duration + depart, events, signals, base).moving) depart += 0.1
+    // From here on he stands where he is until he leaves. A step that the play
+    // still had planned for him no longer counts, or he would jump to its end.
+    const done = depart
+    const from = umpireSpot(role, play, play.duration + done, events, signals, base).position
     depart += TURN_S
-    const from = umpireSpot(role, play, play.duration + depart, events, signals, base).position
     const home = umpireSpot(role, nextPlay, -Infinity, [], [], base).position
     const returned = duration - READY_S - TURN_S
 
@@ -79,6 +82,7 @@ export function umpireBreakPlan(play, nextPlay, events, movers, duration, base =
       const plan = {
         role,
         duration,
+        done,
         out: { from, to: wait, depart: leave, arrive: Math.min(leave + time(from), arrived - time(home) - 2 * TURN_S), finalFacing: facing },
         back: {
           from: wait,

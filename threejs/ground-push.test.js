@@ -71,6 +71,8 @@ test('a man who stretches for a throw or covers a steal stands on legs of his ow
       const { timing, events } = review(play)
       for (const event of events) {
         const { actor, at } = event
+        // Draw him first, as the scene does: his feet are planned from where he looks.
+        playerPose(play, actor, at, timing?.contact ?? events[0].at, events, base)
         const cover = stealCover(play, actor, event, base)
         if (!cover && !receivingStance(event)) continue
         if (cover) {

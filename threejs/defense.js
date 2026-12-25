@@ -3,7 +3,7 @@ import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.j
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
   across,
   angle,
@@ -134,8 +134,10 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     heading = lerp(heading, receive, square)
     if (event.throwAt != null)
       heading = lerp(heading, aim, ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08))
-    // Watch a stationary throw all the way in before turning away.
-    const distance = root.distanceTo(poseAt(actor.track, end + 0.21).position)
+    // Watch a stationary throw all the way in before turning away. Count the
+    // ground he has covered, not how far off he is: a loop can bring him back
+    // to the spot, and he would spin round to the target again.
+    const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
     const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
     // With the ball in hand and time before the tag, turn to the runner.
@@ -400,6 +402,9 @@ function afterForce(event) {
   return walkOffs.get(event)
 }
 
+// How far a shin leans over a flat shoe before the heel has to leave the dirt.
+const ANKLE_FLEX = 0.7
+
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
@@ -453,6 +458,9 @@ export function handOver(from, to, k, way) {
       leg.print.z += 0.13 * lift
     }
     leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
+    // The heel comes up as the shin leans over the shoe. A flat one would bend the ankle too far.
+    const shin = leg.knee.clone().sub(leg.ankle)
+    leg.heel = Math.max(leg.heel, Math.atan2(shin.dot(forward(leg.toe)), shin.z) - ANKLE_FLEX)
     return leg
   })
   return pose

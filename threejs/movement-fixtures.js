@@ -61,8 +61,8 @@ export function firstToHome(play) {
 }
 
 export function scoringDoubles() {
-  return matching(reels(28), 'a double scoring a runner from first',
-    (p) => /\bdouble to\b/i.test(p.summary) && firstToHome(p).length)
+  return firstWith('a double scoring a runner from first',
+    (p) => /\bdouble to\b/i.test(p.summary) && firstToHome(p).length, 28, 1)
 }
 
 function walksBack(p) {

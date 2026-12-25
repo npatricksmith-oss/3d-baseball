@@ -987,7 +987,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
     const plan = breakPlan[role]
     const end = plan.out.from
     watched = umpireBreakAt(plan, t - play.duration, angle(ballPos.clone().sub(end)))
-    if (watched.settled > 0) spotInfo = watched
+    if (t - play.duration >= plan.done) spotInfo = watched
     ballPos.lerp(readyLook, watched.settled)
   }
   const spot = spotInfo.position
