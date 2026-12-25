@@ -260,6 +260,8 @@ pub struct Contest {
     pub pickoff: bool,
     pub uncaught_third: bool,
     pub wild: bool,
+    /// He slides in head first (a steal only, `steal::StealRace::head_first`).
+    pub head_first: bool,
     pub ball: Vec<(f64, Vec3)>,
 }
 

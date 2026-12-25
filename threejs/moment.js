@@ -9,6 +9,7 @@ import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
 import { stopOnBases } from './base-stop.js'
+import { chooseSlides } from './slide-choice.js'
 import { swingPose } from './swing.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
@@ -22,7 +23,7 @@ import { offTheWall } from './wall-room.js'
 // slows down, walks off or gets the ball back, and he comes to a stop on a
 // base over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const finished = finishRunners(stopOnBases(recorded, park.base), park.base)
+  const finished = finishRunners(stopOnBases(chooseSlides(recorded), park.base), park.base)
   const staged = returnThrow(finishScorers(easeDown(finished, park, next), park, next), next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
