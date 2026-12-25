@@ -104,8 +104,9 @@ fn an_infielder_lays_out_for_a_ball_just_past_his_glove() {
 
 #[test]
 fn he_sometimes_gets_a_ball_at_the_end_of_his_reach() {
-    let (_, dove, got) = tally(-0.2);
-    eprintln!("0.2 m inside: dove {dove}, got it {got} of 30");
+    // Just inside his dive, but too far for his feet (nearer than this he sometimes stays up).
+    let (_, dove, got) = tally(-0.1);
+    eprintln!("0.1 m inside: dove {dove}, got it {got} of 30");
     assert!(dove >= 20, "dove {dove}");
     assert!(
         got >= 1 && got < dove,

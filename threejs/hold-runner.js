@@ -32,8 +32,9 @@ const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
 const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
 const HOP_M = 0.1
 const LOW_M = 0.07
-// He gives up the target for the ball over this time before he catches it.
-const CATCH = [-0.6, -0.1]
+// He gives up the target for the ball over this time before he catches it. In
+// less time the mitt has to rush down to a low throw on the far side of the bag.
+const CATCH = [-0.6, 0]
 
 const plans = new WeakMap()
 // How this man holds the runner on this play, or null.
