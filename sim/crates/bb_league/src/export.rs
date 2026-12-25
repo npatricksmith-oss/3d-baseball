@@ -2,11 +2,12 @@
 //! changes a save: open it with [`Save::open_read_only`].
 //!
 //! The columns are what everyone in the league can see. A player's true ratings are not here
-//! (§8). The save has no list of transactions yet (#325), so that table has what the save does
-//! keep: the trades, with the cuts and signings that came with them, the call-ups, and the players who joined
-//! or left the league.
+//! (§8). The transactions are the trades, with the cuts and signings that came with them, the
+//! signings, cuts, renewals and draft picks, the call-ups, and the players who joined or left
+//! the league. A save from before 2026-12-25 has no list of its earlier signings and cuts.
 
 use crate::codec::Dec;
+use crate::ledger::Kind as Deal;
 use crate::money::{MILLION, Money};
 use crate::player::{Player, PlayerId, TeamId};
 use crate::save::{Save, SaveError};
@@ -316,6 +317,19 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
         for (to, id) in &t.signed {
             row(day.clone(), "signed", *id, free(), club(*to));
         }
+    }
+    for x in save.ledger(season)? {
+        // It counts from its day, so it was made after the day before.
+        let day = x.day.saturating_sub(1).to_string();
+        let own = || club(x.club);
+        let (what, from, to) = match x.kind {
+            Deal::Signed => ("signed", free(), own()),
+            Deal::Released => ("cut", own(), free()),
+            Deal::Kept => ("kept", own(), own()),
+            Deal::LetGo => ("let go", own(), free()),
+            Deal::Drafted => ("drafted", String::new(), own()),
+        };
+        row(day, what, x.player, from, to);
     }
     let farm = |t: TeamId| format!("{} farm", club(t));
     for m in save.moves(season)? {

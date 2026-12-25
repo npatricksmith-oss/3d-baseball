@@ -39,6 +39,7 @@ import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
+import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -400,6 +401,34 @@ function afterForce(event) {
   return walkOffs.get(event)
 }
 
+// The man who has tagged a runner diving back stands up and steps off, to the
+// side of the bag he is already on, so that the runner can get up (#240).
+const TAG_OFF_S = [0.04, 0.6]
+const TAG_OFF_M = 1.05
+const stepOffs = new WeakMap()
+function afterTag(play, event, stanceAt, base) {
+  const tag = event?.throwAt == null && event?.tags?.at(-1)
+  if (!tag) return null
+  if (!stepOffs.has(event)) {
+    const dive = divesBack(play).find((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
+    let change = null
+    if (dive) {
+      const [start, end] = TAG_OFF_S.map((s) => tag.at + s)
+      const d = base / Math.SQRT2
+      const to = new V(...dive.to).setZ(0)
+      const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d)].sort((a, b) => a.distanceTo(to) - b.distanceTo(to))[0]
+      const body = new V(...dive.from).sub(new V(...dive.to)).setZ(0).normalize()
+      const off = stanceAt(start).pelvis.clone().sub(bag).setZ(0).normalize()
+      // Never on the side the runner lies on.
+      off.addScaledVector(body, -Math.max(0, off.dot(body) + 0.2)).setLength(TAG_OFF_M)
+      const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true, hold: null }
+      change = { next: null, start, end, actor, hold: true }
+    }
+    stepOffs.set(event, change)
+  }
+  return stepOffs.get(event)
+}
+
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
@@ -513,6 +542,12 @@ export function playerPose(play, actor, t, contact, events, base) {
   const missed = [...missedDives(play), ...poppedCatches(play)].filter((e) => e.actor === actor)
   if (missed.length && Array.isArray(events))
     events = [...events, ...missed].sort((a, b) => a.at - b.at)
+  // The first baseman who holds the runner has his own way off the bag.
+  const holding = holdsRunner(play, actor, base)
+  if (holding) {
+    events = inHold(holding, events)
+    actor = holding.stand
+  }
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
@@ -520,12 +555,14 @@ export function playerPose(play, actor, t, contact, events, base) {
     : eventFor(actor, events, t)
   relayPlan(actor, events)
   if (actor.fielding && (actor.id & 127) !== 2) keepSight(play, actor, contact, events)
-  const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
+  const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding
+    ? afterForce(event) ?? afterTag(play, event, (at) => playPose(play, actor, at, contact, event, base), base) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
-  const to = playPose(play, actor, t, contact, change.next, base)
+  const then = change.actor ?? actor
+  const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
-  const [a, b] = [event, change.next].map((e) => playPose(play, actor, change.start, contact, e, base).hips)
-  return handOver(playPose(play, actor, t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
+  const [a, b] = [playPose(play, actor, change.start, contact, event, base), playPose(play, then, change.start, contact, change.next, base)].map((e) => e.hips)
+  return handOver(playPose(play, actor, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
 }
 
 // A foot braced for a throw or held on a bag stays where it is, so his
@@ -561,9 +598,9 @@ function braceShift(play, actor, t, contact, event, base, stepsAt, caught = null
 }
 
 // His pose as he takes off for a dive back, carried along with him.
-function leaveFeet(pose, play, actor, dive, t, contact, base) {
-  const off = poseFor(play, actor, dive.leave, contact, null, base)
-  const gone = poseAt(actor.track, t).position.sub(poseAt(actor.track, dive.leave).position)
+function leaveFeet(pose, actor, leave, t, takeOff) {
+  const off = takeOff(leave)
+  const gone = poseAt(actor.track, t).position.sub(poseAt(actor.track, leave).position)
   for (const key of ['pelvis', 'neck']) pose[key].copy(off[key]).add(gone)
   for (const key of ['hips', 'chest', 'head', 'look', 'hipPitch', 'stride']) if (off[key] != null) pose[key] = off[key]
   for (const [i, arm] of off.arms.entries()) {
@@ -576,30 +613,16 @@ function leaveFeet(pose, play, actor, dive, t, contact, base) {
   }
 }
 
-// His body on one defensive play, or on none.
-function playPose(play, actor, t, contact, event, base) {
-  const stepsAt = (time) => pickupSteps(
-    event,
-    time,
-    (at, rhythm) => poseFor(play, actor, at, contact, event, base, null, rhythm),
-    receivingStance(relayEvent(event)),
-    base,
-  )
-  const steps = stepsAt(t)
-  // Stepping through a throw he keeps his shoes where they stood at the
-  // catch, so where he stood then counts in how far he has to sink.
-  const caught = event && receivingStance(relayEvent(event))?.stepThrough
-    ? braceShift(play, actor, event.at, contact, event, base, stepsAt)
-    : null
-  const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
-  const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
+// Draw a runner down on his way into a base, over his running pose: a slide,
+// or a dive back. `takeOff(at)` is the pose he left his feet in.
+export function intoBase(pose, play, actor, t, takeOff) {
   const slideTagAt = ({ start }) => play.catches.flatMap((c) => c.tags ?? [])
     .find((e) => e.runner === actor.id && e.at >= start)?.at
   const drawSlide = (slide) => {
     if (!slide.headFirst) return feetFirst(pose, actor, slide, t, profile(actor))
     // He dives out of a full stride, like a runner going back to his base.
     const flat = slide.at ?? slide.end
-    if (t > slide.start && t < flat) leaveFeet(pose, play, actor, { leave: slide.start }, t, contact, base)
+    if (t > slide.start && t < flat) leaveFeet(pose, actor, slide.start, t, takeOff)
     headFirst(pose, actor, { ...slide, at: flat }, t, profile(actor))
   }
   if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
@@ -618,13 +641,57 @@ function playPose(play, actor, t, contact, event, base) {
     if (dive.runner !== actor.id) continue
     // The recording stops his body as his hand gets to the bag. He leaves his
     // feet from a full stride, not from the braking step before a stop.
-    if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, play, actor, dive, t, contact, base)
-    const tag = play.catches.flatMap((c) => c.tags ?? [])
-      .find((e) => e.runner === actor.id && e.at >= dive.leave && e.at <= dive.up)
-    diveBack(pose, dive, tag?.at, t, profile(actor))
+    if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, actor, dive.leave, t, takeOff)
+    diveBack(pose, dive, tagOn(play, dive)?.at, t, profile(actor))
   }
+}
+
+const tagOn = (play, dive) => play.catches.flatMap((c) => c.tags ?? [])
+  .find((e) => e.runner === dive.runner && e.at >= dive.leave && e.at <= dive.up)
+
+// The hitter is drawn as a right-handed one, and turned over from side to side
+// if he bats left (swing.js). Turn the play over for him too.
+const over = ([x, ...rest]) => [-x, ...rest]
+const turnedOver = new WeakMap()
+export function hitterIntoBase(pose, play, actor, t, takeOff) {
+  const down = play.slides?.some((e) => e.runner === actor.id) || divesBack(play).some((e) => e.runner === actor.id)
+  if (!down) return pose
+  if (pose.mirror < 0) {
+    if (!turnedOver.has(actor)) turnedOver.set(actor, {
+      actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
+      play: {
+        ...play,
+        slides: play.slides?.map((e) => (e.away ? { ...e, away: -e.away } : e)),
+        divesBack: play.divesBack?.map((e) => ({ ...e, from: over(e.from), to: over(e.to) })),
+      },
+    })
+    ;({ actor, play } = turnedOver.get(actor))
+  }
+  intoBase(pose, play, actor, t, takeOff)
+  return pose
+}
+
+// His body on one defensive play, or on none.
+function playPose(play, actor, t, contact, event, base) {
+  const stepsAt = (time) => pickupSteps(
+    event,
+    time,
+    (at, rhythm) => poseFor(play, actor, at, contact, event, base, null, rhythm),
+    receivingStance(relayEvent(event)),
+    base,
+  )
+  const steps = stepsAt(t)
+  // Stepping through a throw he keeps his shoes where they stood at the
+  // catch, so where he stood then counts in how far he has to sink.
+  const caught = event && receivingStance(relayEvent(event))?.stepThrough
+    ? braceShift(play, actor, event.at, contact, event, base, stepsAt)
+    : null
+  const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
+  let pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
+  intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
+  if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(
@@ -698,7 +765,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const cover =
     split ??
     stealCover(play, actor, event, base) ??
-    (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
+    (!event && base && !actor.beside && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
   const brace = cover && !split ? cover.brace(t) : 0
   const style = profile(actor)
   // Step open with the foot on the side of the play, then drive
@@ -899,7 +966,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    0.126 * toss + leadSquat * ready + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
+    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow

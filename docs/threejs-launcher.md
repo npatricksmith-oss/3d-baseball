@@ -217,6 +217,14 @@ scouts know your own players best. The game never shows the true ratings.
   the cost before you confirm.
 
 The trade window closes about three quarters of the way through the season. The screen shows the last day.
+It opens again after the playoffs, until you make the first choice of your off-season or start the next
+season. A player whose contract is over cannot be traded then.
+
+Another club can offer you a trade, at most once a week. To get offers, open **Scouting**, then
+**Assistant and difficulty**, and choose **I trade, and other clubs send me offers** under **Trades**.
+The Hub tells you about an offer. Open **Front office**, then **Trades**, and press **Take the trade** or
+**Refuse**. An offer stands for a week. Your assistant says what he thinks of it, but his scouts
+can be wrong.
 
 ### Run your own off-season
 
@@ -348,6 +356,12 @@ The computer clubs do this job each day. They call up a farm player when he is c
 man they have, or when a trade left a hole. **History** lists all call-ups of the season. Your club
 waits for you, unless you choose **My assistant does it each day** under **Scouting**, **Assistant and
 difficulty**, **Call-ups**. The Hub then tells you about his moves for a week.
+
+Once a week a computer club can also sign a free agent who is clearly better than a man it has, and
+release a player for him. Before the trade deadline each computer general manager looks at his record
+and chooses again if he builds for this season or for later. Your club signs only the players you sign.
+**History** lists all **Signings and releases** of the season, with the money. Choose **My club** or
+**All clubs**. A player's card shows his own.
 
 ### Manage your league games
 

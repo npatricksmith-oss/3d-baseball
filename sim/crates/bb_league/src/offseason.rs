@@ -45,6 +45,7 @@ use crate::develop::{DevConfig, Growth, develop, public_projection, scheduled};
 use crate::farm::{Farm, farm_lineups_seen};
 use crate::generate::{GenConfig, generate};
 use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
+use crate::ledger::{Entry, Kind};
 use crate::scout::{Exposure, FogConfig, Lens, PUBLIC, View};
 use crate::lineup::{auto_active_seen, auto_lineup_seen};
 use crate::money::{Books, ClubView, Contract, Market, Money, MoneyConfig};
@@ -140,6 +141,8 @@ pub struct OffseasonReport {
     pub released: Vec<(TeamId, PlayerId)>,
     /// O5: club, player and the round (from 0) he signed in.
     pub fa_signed: Vec<(TeamId, PlayerId, u8)>,
+    /// All of these moves with their terms, in order, on day 0 of the season to come.
+    pub ledger: Vec<Entry>,
     /// The dead money the cut-down made.
     pub dead_money: Money,
     /// O1: how each player who is still in the league changed.
@@ -602,13 +605,18 @@ pub fn turn_over(
             };
             match years {
                 Some(years) if kind_fits(people, &clubs[t], p.player.role.is_pitcher(), cfg) => {
-                    front.books.sign(id, Contract::new(ask, next, years)).expect("his contract ended");
+                    let contract = Contract::new(ask, next, years);
+                    front.books.sign(id, contract).expect("his contract ended");
+                    rep.ledger
+                        .push(Entry::contract(0, t as TeamId, id, Kind::Kept, &contract));
                     clubs[t].push(id);
                     rep.resigned.push((t as TeamId, id));
                 }
                 _ => {
                     pool.push(id);
                     rep.released.push((t as TeamId, id));
+                    rep.ledger
+                        .push(Entry::leaves(0, t as TeamId, id, Kind::LetGo, 0));
                 }
             }
         }
@@ -644,8 +652,11 @@ pub fn turn_over(
     for (t, id) in picks {
         people.insert(id, class.remove(&id).expect("on the board"));
         clubs[t as usize].push(id);
-        front.books.sign(id, Contract::rookie(next, money)).expect("a new player");
+        let contract = Contract::rookie(next, money);
+        front.books.sign(id, contract).expect("a new player");
         rep.drafted.push((t, id));
+        rep.ledger
+            .push(Entry::contract(0, t, id, Kind::Drafted, &contract));
     }
 
     // O5: free agency (§6.6). Each round every club may offer; then the players are resolved
@@ -805,7 +816,10 @@ pub fn turn_over(
                 })
                 .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)));
             if let Some((_, _, t, salary, years)) = best {
-                front.books.sign(id, Contract::new(salary, next, years)).expect("a free agent");
+                let contract = Contract::new(salary, next, years);
+                front.books.sign(id, contract).expect("a free agent");
+                rep.ledger
+                    .push(Entry::contract(0, t, id, Kind::Signed, &contract));
                 clubs[t as usize].push(id);
                 pool.retain(|x| *x != id);
                 rep.fa_signed.push((t, id, round as u8));
@@ -870,6 +884,8 @@ pub fn turn_over(
             last_club.insert(id, t as TeamId);
             rep.dead_money += dead;
             rep.cut.push((t as TeamId, id));
+            rep.ledger
+                .push(Entry::leaves(0, t as TeamId, id, Kind::Released, dead));
         }
         // Each general manager cuts by his own worth of his players.
         let mine: BTreeMap<PlayerId, f64> = club.iter().map(|id| (*id, front.gms[t].worth(&lens.view(t as TeamId, *id), &desk))).collect();
@@ -907,8 +923,14 @@ pub fn turn_over(
             club.retain(|x| *x != id);
             pool.push(id);
             last_club.insert(id, t as TeamId);
-            rep.dead_money += front.books.cut(t as TeamId, id, next).expect("a rostered player has a contract");
+            let dead = front
+                .books
+                .cut(t as TeamId, id, next)
+                .expect("a rostered player has a contract");
+            rep.dead_money += dead;
             rep.cut.push((t as TeamId, id));
+            rep.ledger
+                .push(Entry::leaves(0, t as TeamId, id, Kind::Released, dead));
         }
     }
     pool.sort_by(|a, b| score[b].total_cmp(&score[a]).then(a.cmp(b)));
@@ -954,9 +976,12 @@ pub fn turn_over(
             let id = pool[at];
             let salary = last_ask(id);
             pool.remove(at);
-            front.books.sign(id, Contract::new(salary, next, 1)).expect("a free agent");
+            let contract = Contract::new(salary, next, 1);
+            front.books.sign(id, contract).expect("a free agent");
             club.push(id);
             rep.signed.push((*t, id));
+            rep.ledger
+                .push(Entry::contract(0, *t, id, Kind::Signed, &contract));
             any = true;
         }
         if !any {
@@ -1000,9 +1025,12 @@ pub fn turn_over(
             }
             let (id, _) = left.remove(at);
             people.insert(id, class.remove(&id).expect("in the class"));
-            front.books.sign(id, Contract::rookie(next, money)).expect("a new player");
+            let contract = Contract::rookie(next, money);
+            front.books.sign(id, contract).expect("a new player");
             club.push(id);
             rep.undrafted.push((*t, id));
+            rep.ledger
+                .push(Entry::contract(0, *t, id, Kind::Signed, &contract));
             any = true;
         }
         if !any {
@@ -1028,6 +1056,9 @@ pub struct Office {
     pub auto_draft: bool,
     /// The assistant makes the club's call-ups too.
     pub auto_moves: bool,
+    /// The other clubs send him no trade offers. (They send none either while his assistant
+    /// makes the trades: he answers them himself.)
+    pub no_offers: bool,
     pub priority: Vec<PlayerId>,
     /// The owner's own choices of the coming winter.
     pub winter: WinterPlan,
@@ -1093,7 +1124,7 @@ impl League {
         };
         let (big_starts, farm_starts) = (starts(&self.games), starts(&self.farm.games));
         let mut out = BTreeMap::new();
-        for (t, club) in self.clubs.iter().enumerate() {
+        for (t, club) in self.clubs_in_season().iter().enumerate() {
             let games = |r: &ClubRecord| (r.w + r.l) as f64;
             let levels = [
                 (&self.stats, &big_starts, games(&self.records[t])),
@@ -1195,6 +1226,7 @@ impl League {
         let model = self.stat_model();
         let summary = self.summary();
         let shares = self.shares();
+        let played_for = self.clubs_in_season();
         let order = self.draft_order();
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
@@ -1254,6 +1286,13 @@ impl League {
             return Ok(rep);
         }
         rep.development.retain(|id, _| self.people.contains_key(id));
+        for (t, club) in played_for.iter().enumerate() {
+            for id in club {
+                if let Some(growth) = rep.development.get_mut(id) {
+                    growth.team = Some(t as TeamId);
+                }
+            }
+        }
         self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
@@ -1329,7 +1368,9 @@ impl League {
         self.day_logs.clear();
         self.trades.clear();
         self.day_trades.clear();
+        self.offers.clear();
         self.moves.clear();
+        self.ledger = rep.ledger.clone();
         Ok(rep)
     }
 }

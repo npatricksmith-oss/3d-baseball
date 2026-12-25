@@ -322,8 +322,13 @@ pub struct League {
     /// (for the save to take; not part of the league's state).
     pub trades: Vec<crate::trade::TradeRecord>,
     pub day_trades: Vec<crate::trade::TradeRecord>,
+    /// The trades that other clubs offered to `my_club` this season, in order.
+    pub offers: Vec<crate::trade::OfferToMe>,
     /// The call-ups of this season, in order.
     pub moves: Vec<crate::moves::Move>,
+    /// Who signed, was released, kept, let go or drafted in the winter before this season and
+    /// since, in order.
+    pub ledger: Vec<crate::ledger::Entry>,
     /// The club that a person runs: the computer does not make its call-ups. A save keeps it
     /// ([`crate::save::Save::my_club`]).
     pub my_club: Option<TeamId>,
@@ -351,7 +356,7 @@ pub struct League {
 
 /// A game to play.
 #[derive(Clone, Copy, Debug)]
-struct Job {
+pub(crate) struct Job {
     game_id: u32,
     day: u16,
     home: TeamId,
@@ -885,7 +890,9 @@ impl League {
             trade_cfg: crate::trade::TradeConfig::default(),
             trades: Vec::new(),
             day_trades: Vec::new(),
+            offers: Vec::new(),
             moves: Vec::new(),
+            ledger: Vec::new(),
             my_club: None,
             farm,
             return_day: BTreeMap::new(),
@@ -1360,12 +1367,48 @@ impl League {
         Ok(true)
     }
 
+    /// The week's end on which the general managers pick their modes again (§7.3 item 1). None:
+    /// the season is too short for one before the deadline.
+    pub fn plan_day(&self) -> Option<u16> {
+        let (days, week) = (self.schedule.days, self.trade_cfg.week_days.max(1));
+        let day = (f64::from(days) * self.gm_cfg.plan_share).ceil() as u16;
+        let day = day.next_multiple_of(week);
+        (day > 0 && day <= self.trade_cfg.deadline(days)).then_some(day)
+    }
+
+    /// Each general manager picks his mode from his club's record and roster (§7.3 item 1).
+    pub(crate) fn pick_plans(&mut self) {
+        let model = self.stat_model();
+        let strength = {
+            let lens = self.lens();
+            let market =
+                crate::money::Market::new(&lens, self.teams.len() as u16, &model, &self.money);
+            crate::gm::strengths(&lens, &self.clubs, &market, &model)
+        };
+        let pct: Vec<f64> = self.records.iter().map(ClubRecord::pct).collect();
+        let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
+        let share = f64::from(self.day) / f64::from(self.schedule.days.max(1));
+        let modes = crate::gm::modes_in_season(&strength, &pct, share, &leagues, &self.gm_cfg);
+        for (gm, mode) in self.gms.iter_mut().zip(modes) {
+            gm.mode = mode;
+        }
+    }
+
     /// Everything of a regular-season day that comes before its games.
-    fn regular_morning(&mut self) -> Vec<Job> {
+    pub(crate) fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
-        // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6).
-        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) && self.trade_window_open() {
-            self.cpu_trades();
+        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) {
+            // A month before the deadline each club looks at where it stands.
+            if self.plan_day() == Some(self.day) {
+                self.pick_plans();
+            }
+            // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6),
+            // and all season they look at the free agents (§6.6 item 4).
+            if self.trade_window_open() {
+                self.cpu_trades();
+                self.week_offer();
+            }
+            self.cpu_signings();
         }
         self.cpu_moves();
         // The day's big-league games, then its farm games: one batch, merged in id order.
@@ -1575,6 +1618,11 @@ impl League {
             if last_stage {
                 let c = p.series[p.round_start].winner();
                 self.playoffs.as_mut().unwrap().champion = c;
+                // Trades are open again (league-spec §7.4 item 2).
+                if self.trade_window_open() {
+                    self.cpu_trades();
+                    self.week_offer();
+                }
             }
         }
         Ok(true)
@@ -1730,8 +1778,11 @@ impl League {
         self.books.encode(&mut e);
         e.u32(self.trades.len() as u32);
         self.trades.iter().for_each(|t| t.encode(&mut e));
+        self.offers.iter().for_each(|x| x.encode(&mut e));
         e.u32(self.moves.len() as u32);
         self.moves.iter().for_each(|m| m.encode(&mut e));
+        e.u32(self.ledger.len() as u32);
+        self.ledger.iter().for_each(|x| x.encode(&mut e));
         for g in &self.gms {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);

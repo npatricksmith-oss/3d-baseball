@@ -368,7 +368,8 @@ checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
     const { events, cues, batting } = review(play)
     assert.ok(!batting)
     assert.ok(play.deliveryStart < -2.4)
-    assert.equal(cues[0].t, play.deliveryStart)
+    // The picture starts with the sign, before the set that the recording starts with.
+    assert.ok(cues[0].t < play.deliveryStart - 1)
     assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
     const release = play.ball[0][0]
     assert.equal(cues[2].t, release)

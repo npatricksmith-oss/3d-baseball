@@ -493,8 +493,10 @@ It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
 about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
 at the top of the file. With nobody on, the next pitch waits for the throw,
 about 1.5 s longer than before. With men on, it fits in the time the runners
-take to go back. There is no throw back after a third out, a steal, a ball in
-the dirt or a hit batter. The recording is unchanged.
+take to go back. He throws it back too when he lets a man steal without a
+throw. There is no throw back after a third out, a ball in the dirt or a hit
+batter. After a steal that he threw on, it comes back from the base (below).
+The recording is unchanged.
 
 **Pop-ups.** He takes his mask off for a ball that stays up for at least
 2.6 s and comes down within 25 m (82 ft) of the plate (`mask.js`, #233). His
@@ -523,6 +525,17 @@ animates the glove and ball together between the catch and the tag,
 including on a rundown. On a long tag the fielder steps toward the
 runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
 inning 1, pitch 17 (index 16).
+
+**A steal from start to finish** (#243). The runner stands still in his lead.
+When he goes, he turns on his right foot, the left foot crosses over it, and he
+stays low for his first steps (`jump` in `gait.js`). The base umpire calls him
+safe or out just after the touch and the tag, not before. Then the play goes on
+until the runner is on his feet (`steal-finish.js`). The man who made the tag
+throws the ball to the pitcher, who has turned around for it. A runner who is
+out walks toward his dugout. After the third out both teams go in at once. The
+next pitch waits for all this, about 3 s after most steals. If nobody throws
+(defensive indifference) the runner slows down and goes in standing up. The
+times after the tag are estimates, in `TOSS` at the top of the file.
 
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The game decides if he goes in head first (`headFirst` in
@@ -702,6 +715,16 @@ runner who has to beat the ball to the base is left alone.
 A runner who dives back to his base on a ball in play is recorded in
 `divesBack`. He is drawn like a runner who dives back on a pickoff: laid out,
 hand on the bag, then up over it.
+The hitter dives and slides like any other runner (`hitterIntoBase` in
+`defense.js`), also after his own hit.
+
+The recording puts the man who covers the base and the runner on the same spot.
+In the viewer's copy the fielder leaves the bag to a runner who dives back
+(`bag-room.js`): he steps to an open side of it, past the bag from the runner if
+he can, and faces the ball. He takes a throw there if it is in reach. He is on
+his recorded spot for a tag, a force or a throw he cannot reach from beside the
+bag. After a tag on a man who dived back he stands up and steps off
+(`afterTag`). How far and how fast he steps are our choices.
 
 The recording ends when the play is over, often with men still on the run.
 `ease-down.js` adds to the viewer's copy: fielders and runners brake over a few
@@ -781,7 +804,11 @@ A runner on base holds his lead in a low, wide stance with his chest to
 the infield, his arms hanging in front of his thighs and his eyes on the
 pitcher. Each base has its own look: lowest and square from first, taller
 and turned toward home from second, turned partly down the line from
-third. From second he first looks over his shoulder for the shortstop. As
+third. From second he first looks over his shoulder for the shortstop. He
+stays on the bag while the pitcher looks in for the sign and comes set, and
+walks out only once the pitcher has stopped. How far he goes is his own
+choice in the game: a close, normal or big lead, from his speed, his nerve,
+the outs and the score. From third both shoes stay in foul ground. As
 the pitch is thrown he side-steps toward the next base without bouncing or
 crossing his feet, and his front foot lands as the pitch arrives. On a
 take or a swing and miss, a runner coming back toward his base rises out
@@ -790,6 +817,18 @@ swing and shifts his weight with each step, keeping his chest toward the
 infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
+
+When a runner on first can steal second, the first baseman holds him at the bag
+(`hold-runner.js`). His right shoe is against the bag and he faces the pitcher.
+He stands easy during the sign. As the pitcher comes set he bends his knees and
+holds his open mitt out as a target. When the pitch goes home he takes two side
+hops to his fielding spot with his face to the hitter, and is still before the
+ball arrives. On a throw over both shoes stay where they are while he catches the
+ball and tags. The runner stands tall on the bag until he goes, so that the two
+men have room. The game records no look or step-off by the pitcher without a throw,
+so none is shown. The
+[motion notes](./MOTION-REFERENCES.md#the-first-baseman-holds-the-runner-242)
+say what is a source and what is an estimate.
 
 On a hit he crosses over and runs only once the ball is off the bat. A runner
 who stops between two bases to watch a fly ball waits with his feet apart
@@ -812,11 +851,12 @@ shin out, and some bring the hands up in front of the face. A pitcher with a
 high arm leans farther to his glove side than one who throws from low. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
-his hands meet. He stops for about a second. Then he starts when the
-recording says he does (`deliveryCommit`), and his front foot leaves the
+his hands meet. He stops when the recording says he does (`deliveryStart`), and
+the runners leave their bases just after that. He stays still for about three
+seconds. Then he starts when the recording says so (`deliveryCommit`), and his front foot leaves the
 dirt 0.1 to 0.2 s later. A pitcher with a fast runner behind him starts
 later and lifts the knee less. The play opens before the first step of a
-windup and at the full stop with men on (`playStart` in `swing.js`). The
+windup, and as he looks in for the sign with men on (`playStart` in `swing.js`). The
 back shoe rests along the front edge of the rubber until the stride.
 
 A pickoff starts with the same sign and set. At **Step** he turns with a low
@@ -1303,12 +1343,20 @@ A new `*.test.js` file is included without a change to the workflow.
   shoes must be on the mound, he must be side-on and still in the set, and
   his hand must be at the recorded release when the ball goes. It repeats the
   checks for a left-hander and for a mirrored throw to third.
+- `hold-runner.test.js` plays whole games until three have a throw over, and
+  checks the first baseman on every throw over and on every pitch with a held
+  runner. His right shoe is against the bag and stays there, the open mitt faces the
+  pitcher, he goes to his spot with his chest toward the hitter, he catches and tags
+  without a step, he moves without jumps, and he does not touch the runner.
 - `lead.test.js` finds every runner who holds a lead in whole games 1–3
   and checks his stance at each base, where he looks, the level side
   shuffle and the front foot landing as the pitch arrives, the return
   after a taken pitch with his chest to the infield, the turn up the line
   only after the ball is hit, and the waiting stance of a runner who stops
-  between two bases. On returns after takes and misses it checks the rise,
+  between two bases. No runner may lift a shoe off his base before the
+  pitcher has come set. The shoes of a runner on third stay in foul ground.
+  A runner on a pitch that is hit must be drawn as on the same pitch taken,
+  up to his last step before the ball arrives. On returns after takes and misses it checks the rise,
   head turn, waist rotation, arm swing, variation in the steps and posture,
   and that rewinding gives the same pose.
 - `checked-swing.test.js` follows eight saved swings the hitter started

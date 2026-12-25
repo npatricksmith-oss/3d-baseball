@@ -297,8 +297,17 @@ walked back to his base with his back to the infield.
 | Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
 
+**The jump on a steal (#243).** From the steal of second in the table at the
+top: his body leans hard and each of his first steps lands under or behind his
+hips. The viewer turns him on his right foot and crosses the left one over it.
+Until 2026-12-25 his right foot first went back under him, he took two or three
+short steps on the spot, and he stood up about 10 cm. Not from a source: how
+far he has come when the left foot lands (0.66 of his height), how far past the
+right foot it is (0.5), and how long he stays low (about a second). When he
+goes and how fast he runs are the recording's.
+
 The simulation sets the return path and when the runner reaches his
-primary lead. From third he crosses into fair ground on the way back
+primary lead. On the way back to third he comes inside the foul line
 ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
 The viewer varies the line of footfalls by up to 9.5 cm to either side
 of the usual prints. It leaves the recorded hip position on the field
@@ -581,12 +590,16 @@ In the set both hands are together at the chest.
 [Dan Blewett](https://www.youtube.com/watch?v=mZ9GTYIULfQ) describes the same
 order: hands apart and feet wider for the sign, then one motion to the set.
 
-The hands and front foot move from 1.75 to 1.10 s before the leg lift, and he
-is still from then until the hands start up with the knee. A recording with
-less than 2.6 s before the lift keeps the order in less time. The recording
-marks only one moment, `deliveryStart`, which the simulator calls the full
-stop. The viewer shows the look in and the move to the set after that moment.
-Leads, steals and release times do not change.
+The recording marks one moment, `deliveryStart`, which the simulator calls the
+full stop. The runners leave their bases 0.12 s after it. The viewer has the
+pitcher stop at that moment ([#241](https://github.com/npatricksmith-oss/3d-baseball/issues/241)):
+his hands and front foot move in the 0.65 s before it, after 1.1 s for the
+sign, and he is still from then until the hands start up with the knee. The
+recording has nothing before the stop, so with men on the picture starts
+1.75 s earlier than the recording, with everyone else waiting in his place.
+Until 2026-12-25 the sign and the move to the set were drawn after the
+recorded stop, about 1.9 s too late, and every runner was on his way before
+the pitcher was set. Leads, steals and release times do not change.
 
 The leg lift starts when the recording says the pitcher starts
 ([#229](https://github.com/npatricksmith-oss/3d-baseball/issues/229)). The
@@ -791,3 +804,21 @@ Not shown: the feet-first hook slide with a reach of the hand, and the swim
 move. In both, the hand gets to the base after the feet have gone by, which is
 later than the touch that the simulation recorded. A runner who steals goes
 straight in, because the fielder's tag is set to his recorded route.
+
+## The first baseman holds the runner (#242)
+
+Nathan flagged the old stance in
+[#437](https://github.com/npatricksmith-oss/3d-baseball/issues/437): he stood upright at
+the bag with his hands at his sides, faced the plate, and then walked off with his side
+to the hitter. The recording gives his spot at the bag, the moment he leaves it (when
+the pitcher commits to the plate), and his fielding spot.
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Wikipedia, First baseman](https://en.wikipedia.org/wiki/First_baseman) | With a runner on first he "stands with their right foot touching the base to prepare for a pickoff attempt". | The right shoe is against the side of the bag that faces home, for right- and left-handed throwers. |
+| [Baseball Monkey, How to play first base](https://www.baseballmonkey.com/learn/how-to-play-first-base) | Stay on the base for the throw over, in a "quick, watchful stance". | Knees bent from the pitcher's set until he goes. |
+| Coaching pages that we saw only as search summaries, because the pages did not open ([Pro Tips](https://www.dickssportinggoods.com/protips/sports-and-activities/baseball/baseball-infielder-tips-runner-first-base)) | The mitt is up as a target. He shuffles off to his right in front of the runner when the pitcher commits to the plate. | The open mitt points at the pitcher. He takes two hops to his right. |
+
+Sources do not all agree: one page puts the left foot on the bag. These are estimates by
+eye, with no source: how far apart his feet are, how low he sits, how far out the mitt is,
+the two hops and their times, and how much room he leaves the runner before the lead.

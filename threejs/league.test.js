@@ -49,6 +49,7 @@ import {
   timeLeft,
   toCsv,
   callUpRows,
+  contractMoveRows,
   transactionRows,
   savedUniforms,
   uniformsFor,
@@ -294,6 +295,8 @@ test('history and news row helpers handle empty values, preseason trades, and si
       ],
     },
   ])
+  const late = { ...view.transactions[0], day: 40, afterSeason: true }
+  assert.equal(transactionRows({ ...view, transactions: [late] })[0].values[0], 'Season 2 · After the playoffs')
   const callUps = [{ season: 2, day: 5, club: 1, clubName: 'Philadelphia Bellringers',
     up: { id: 14, name: 'Farm Player' }, down: { id: 15, name: 'Bench Player' } }]
   assert.deepEqual(callUpRows({ ...view, callUps }), [
@@ -303,6 +306,15 @@ test('history and news row helpers handle empty values, preseason trades, and si
   const [up, down] = [14, 15].map((id) => playerCardData({ ...view, callUps }, id))
   assert.deepEqual([up.name, up.transactions[0].summary], ['Farm Player', 'Called up by Philadelphia Bellringers'])
   assert.deepEqual([down.name, down.transactions[0].summary], ['Bench Player', 'Sent down by Philadelphia Bellringers'])
+  const player = { id: 16, name: 'New Man' }
+  const deal = (kind, terms) => ({ season: 2, day: 8, club: 0, clubName: 'Boston Lanterns', player, kind, terms })
+  const contractMoves = [deal('signed', '$0.5M for one season'), deal('let go', '')]
+  assert.deepEqual(contractMoveRows({ ...view, contractMoves }).map((row) => [row.mine, ...row.values.slice(2)]), [
+    [true, 'Signed', 'New Man', '$0.5M for one season'], [true, 'Let go', 'New Man', '—'],
+  ])
+  assert.deepEqual(contractMoveRows(view), [])
+  assert.deepEqual(playerCardData({ ...view, contractMoves }, 16).transactions.map((t) => t.summary),
+    ['Signed by Boston Lanterns ($0.5M for one season)', 'Let go by Boston Lanterns'])
   assert.deepEqual(championRows([{ season: 1, clubId: 0, club: 'Boston Lanterns', w: 95, l: 67, games: 162 }], 0), [
     { mine: true, values: ['Season 1', 'Boston Lanterns', '95–67', 162] },
   ])

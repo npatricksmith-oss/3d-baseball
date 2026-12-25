@@ -14,6 +14,8 @@ import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 export const SIGNAL_DURATION = 1.5
 export const FAIR_NEAR_LINE_DEG = 4
 export const UMPIRE_CALL_LAG = 0.15
+// A runner tagged this long after he got to the base was safe already.
+const LATE_TAG_S = 1
 export const UMPIRE_ROLES = ['plate', 'first', 'second', 'third']
 export const UMPIRE_TITLES = [
   'Plate umpire',
@@ -557,6 +559,7 @@ function computeSignals(play, events, base) {
       const { base: b } = nearestBase(pos, bags)
       const bag = bags[b]
       const umpire = b === 4 ? 0 : b
+      const seen = b === 4 ? 0 : UMPIRE_CALL_LAG
       const endedOnBase = afterSet.has(tag.runner)
       const homeAt = homeCrossings.get(tag.runner)
       let isOut = false
@@ -576,7 +579,7 @@ function computeSignals(play, events, base) {
 
       if (isOut && outsRecorded < Math.max(fieldingOuts, 1)) {
         add({
-          at: Math.min(tag.at, duration),
+          at: Math.min(tag.at + seen, duration),
           duration: SIGNAL_DURATION,
           umpire,
           kind: 'out',
@@ -591,8 +594,10 @@ function computeSignals(play, events, base) {
           b === 4
             ? homeAt ?? tag.at
             : (r ? trackReachesBase(r.track, bag, contact ?? 0) : null) ?? tag.at
+        // With the ball there he waits for the tag before he calls it (#243).
+        const madeAt = b < 4 && tag.at - touchAt < LATE_TAG_S ? Math.max(touchAt, tag.at) : touchAt
         add({
-          at: Math.min(touchAt, duration),
+          at: Math.min(madeAt + seen, duration),
           duration: SIGNAL_DURATION,
           umpire,
           kind: 'safe',
