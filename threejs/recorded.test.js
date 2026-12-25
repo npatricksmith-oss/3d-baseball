@@ -1,4 +1,4 @@
-import { rareFielding } from './replay-fixtures.js'
+import { fullDive, rareFielding } from './replay-fixtures.js'
 import { exportReplay, savedPlays, wholeGame } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,7 +24,7 @@ function recordedPlays() {
   samples = reels.flatMap(({ plays, park }) =>
     plays.filter((p) => !p.pitch || p.pitch.call === 'InPlay').map((p) => analyze(p, park)),
   )
-  for (const p of [...savedPlays.feeds, ...rareFielding.divingCatches]) samples.push(analyze(p, inning.park))
+  for (const p of [...savedPlays.feeds, ...rareFielding.divingCatches, fullDive]) samples.push(analyze(p, inning.park))
   return samples
 }
 
@@ -207,7 +207,9 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
     assert.ok(down < 0.45, 'he hangs in the air after a high catch')
   }
   assert.ok(down > 0.2)
-  assert.ok(kneeBend(lead(pose(e, e.at + down))) > 0.76)
+  // He can touch down on a long leg. It gives as his weight comes onto it.
+  const give = [0, 0.03, 0.06, 0.09].map((later) => kneeBend(lead(pose(e, e.at + down + later))))
+  assert.ok(Math.max(...give) > 0.76, 'he lands on a stiff leg')
   let previous
   for (let i = -21; i <= 23; i++) {
     const p = pose(e, e.at + i / 60)

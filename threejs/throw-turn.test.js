@@ -31,9 +31,11 @@ for (const { park, plays } of await wholeGames([3, 5])) {
       const lead = hand > 0 ? 0 : 1
       const label = `play ${play.index} fielder ${actor.id}`
       // His own way toward the target over the step. He can be going away from it.
-      const travel = poseAt(actor.track, throwAt).position
-        .sub(poseAt(actor.track, throwAt - 0.4).position).dot(toward)
-      throws.push({ e, speed, pace, pose, closed, toward, travel, lead, label })
+      const moved = poseAt(actor.track, throwAt).position
+        .sub(poseAt(actor.track, throwAt - 0.4).position)
+      const travel = moved.dot(toward)
+      const sideways = moved.addScaledVector(toward, -travel).length()
+      throws.push({ e, speed, pace, pose, closed, toward, travel, sideways, lead, label })
     }
   }
 }
@@ -59,13 +61,16 @@ test('a fielder turns side-on, then his hips open before his chest', () => {
 
 test('he steps at the target with his lead foot', () => {
   let steps = 0
-  for (const { pose, toward, travel, lead, label } of throws) {
-    if (travel < -0.05) continue
+  for (const { speed, pose, toward, travel, sideways, lead, label } of throws) {
+    // Going away from the target, or running across the line to it (2.5 m/s or
+    // more), he throws off his running stride.
+    if (travel < -0.05 || sideways > 1) continue
     steps++
     const along = (dt) => pose(dt).legs[lead].ankle.dot(toward)
     const start = Math.min(...[-0.35, -0.3, -0.25, -0.2].map(along))
     const { legs } = pose(-0.03)
-    assert.ok(along(-0.03) - start > 0.4, `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
+    // A soft feed takes a shorter step.
+    assert.ok(along(-0.03) - start > (speed > 25 ? 0.4 : 0.35), `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
     const spread = legs[lead].ankle.clone().sub(pose(-0.14).legs[1 - lead].ankle).dot(toward)
     assert.ok(spread > 0.75, `${label}: feet only ${spread.toFixed(2)} m apart`)

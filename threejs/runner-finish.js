@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { ease } from './axes.js'
+import { poseAt } from './tracks.js'
 
 // A retired runner's last sample can precede the out by one recording
 // interval. Match the actual play on him, never the later umpire signal.
@@ -17,32 +18,92 @@ function retirement(play, id, last) {
 }
 
 // A force ends the recorded route, sometimes one sample before the catch.
-// Carry that last velocity through the decision. With two strides or less
-// left, run the line through first. On an obvious out start shortening
-// steps sooner and turn away from the lane while coming down to a walk.
-function finishFirst(route, origin, velocity, at, base, yaw) {
+// He still runs through first, as he does when he is safe: nobody stops from
+// a run in the last few metres, and he hopes for a bad throw (Nathan, 3647/156,
+// #246). In 22 MLB clips of routine ground outs every hitter did, up to about
+// 1.5 s after the catch (MOTION-REFERENCES.md). When the ball beats him by more
+// than a step he eases off on the way and loses up to EASED of his speed.
+// One who is farther away than THROUGH_S shortens his steps before the base and
+// turns away from the lane while he comes down to a walk.
+const THROUGH_S = 1.6
+const EASED = 0.4
+const PAST_BRAKE = 4 // m/s2, as the simulation slows a safe man past first (OVERRUN_DECEL)
+// The man who took the ball can still stand on the base, and steps off to the
+// inside. The runner then goes by in foul ground, on the first of these lines
+// that leaves him room (metres from the base line).
+const PAST = [0, 0.2, 0.55, 0.9]
+const PAST_ROOM_M = 0.75
+const PAST_SLOPE = 0.24 // he bears off the line no more sharply than this
+function finishFirst(route, origin, velocity, at, base, yaw, fielders) {
   const speed = velocity.length()
   const direction = velocity.clone().normalize()
   const foul = new Vector3(direction.y, -direction.x, 0)
-  const remaining = (base - (origin.x + origin.y) / Math.SQRT2) / speed
+  const left = base - (origin.x + origin.y) / Math.SQRT2
   const last = route.at(-1)[0]
-  const race = 1 - ease(remaining - (at - last), 0.48, 0.67)
-  const coast = Math.max(at - last, race * remaining)
-  const walk = Math.min(1.65, speed)
-  const brake = Math.max(0.4, (speed - walk) / (7.4 - 2 * race))
-  const p = origin.clone().addScaledVector(velocity, coast)
-  if (coast > 0) route.push([last + coast, p.toArray(), yaw])
+  const beaten = left / speed - (at - last)
+  const through = beaten < THROUGH_S
+  const dt = 0.04
+  const p = origin.clone()
+  let t = last
+  let pace = speed
+  if (through && left > 0) {
+    // At his speed until the catch, then evenly down to his pace at the base.
+    const steady = Math.min(left, speed * Math.max(0, at - last))
+    const crossing = speed * (1 - EASED * ease(beaten, 0.45, 1.5))
+    if (steady > 0) {
+      t += steady / speed
+      route.push([t, p.addScaledVector(velocity, steady / speed).toArray(), yaw])
+    }
+    const time = (2 * (left - steady)) / (speed + crossing)
+    const start = p.clone()
+    const steps = Math.ceil(time / dt)
+    for (let i = 1; i <= steps; i++) {
+      const u = (i / steps) * time
+      route.push([t + u, p.copy(start).addScaledVector(direction, speed * u + ((crossing - speed) * u * u) / (2 * time)).toArray(), yaw])
+    }
+    t += time
+    pace = crossing
+  } else if (!through) {
+    const coast = Math.max(0, at - last)
+    if (coast > 0) route.push([t += coast, p.addScaledVector(velocity, coast).toArray(), yaw])
+  }
+  const walk = Math.min(1.65, pace)
+  const brake = Math.max(0.4, (pace - walk) / (through ? PAST_BRAKE : 7.4))
   // Integrate the speed along the turn so the sideways step never
   // adds a burst of speed. Carry a full walking stride past the cut.
-  const dt = 0.04
   for (let i = 1; i * dt < brake + 1.55; i++) {
-    const t = (i - 0.5) * dt
-    const pace = speed + (walk - speed) * ease(t, 0, brake)
-    const turn = (0.85 - 0.38 * race) * ease(t, 0.29, brake + 0.58)
-    p.addScaledVector(direction, dt * pace * Math.cos(turn))
-    p.addScaledVector(foul, dt * pace * Math.sin(turn))
-    route.push([last + coast + i * dt, p.toArray(), yaw])
+    const s = (i - 0.5) * dt
+    const now = pace + (walk - pace) * ease(s, 0, brake)
+    const turn = (through ? 0.47 : 0.85) * ease(s, 0.29, brake + 0.58)
+    p.addScaledVector(direction, dt * now * Math.cos(turn))
+    p.addScaledVector(foul, dt * now * Math.sin(turn))
+    route.push([t + i * dt, p.toArray(), yaw])
   }
+  if (!through) return
+  const from = route.findLastIndex(([when]) => when <= last) + 1
+  const beside = (side) => route.slice(from).map(([when, xyz, turned]) => {
+    const spot = new Vector3(...xyz)
+    const off = side * ease(spot.clone().sub(origin).dot(direction), 0, Math.max(0.01, left - 0.4))
+    return [when, spot.addScaledVector(foul, off).toArray(), turned]
+  })
+  let best
+  for (const side of PAST) {
+    if (side > PAST_SLOPE * left) continue
+    const way = beside(side)
+    // How much nearer than that he comes to each man, all added up.
+    let close = 0
+    for (const { track } of fielders) {
+      let room = PAST_ROOM_M
+      for (const [when, [x, y]] of way) {
+        const man = poseAt(track, when).position
+        room = Math.min(room, Math.hypot(man.x - x, man.y - y))
+      }
+      close += PAST_ROOM_M - room
+    }
+    if (!best || close < best.close - 0.01) best = { way, close }
+    if (close === 0) break
+  }
+  route.splice(from, Infinity, ...best.way)
 }
 
 // Extend only the viewer's copy. Keep simulated close slides (including
@@ -86,7 +147,7 @@ export function finishRunners(play, base) {
         route.push([start + u * braking, p.toArray(), yaw])
       }
     } else if (out.base === 1) {
-      finishFirst(route, origin, velocity, out.at, base, yaw)
+      finishFirst(route, origin, velocity, out.at, base, yaw, play.actors.filter((a) => a.fielding))
       return { ...actor, track: route, runOut: out.at }
     } else {
       // Coast through the call and brake over several steps.

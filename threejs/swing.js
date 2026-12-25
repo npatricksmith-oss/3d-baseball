@@ -3,6 +3,7 @@ import { BOTTOM_GRIP, carryArm } from './bat-carry.js'
 import { battingArms } from './bat-arm.js'
 import { loading, strideClock, trunkTurn } from './batting-form.js'
 import { batReleaseTime, bodyClock, broughtBack, CHECK, CHECK_S, leaves, swingClock } from './bat-drop.js'
+import { goesDown } from './field-slide.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
@@ -356,6 +357,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const afoot = stays ? Math.min(now, finish) : now
   const run = gait(actor, afoot, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
     mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant,
+    down: goesDown(play, actor),
   })
   const { root, heading, pace, bank, bob } = run
   const setup = 1 - ease(t, -0.5, 0)
