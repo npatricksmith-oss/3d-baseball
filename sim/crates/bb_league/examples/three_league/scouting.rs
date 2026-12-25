@@ -187,11 +187,17 @@ pub fn office(league: &League, club: TeamId) -> Value {
     let plan = league.offices.get(&club).cloned().unwrap_or_default();
     let level = Difficulty::ALL.into_iter().find(|d| d.fog() == league.fog);
     let order = league.draft_order();
+    let turn = |t: TeamId| order.iter().position(|x| *x == t).map(|n| n + 1);
+    // Each pick that he holds: its round, its turn in the round, and whose it was.
+    let mut picks = league.picks_of(club);
+    picks.sort_by_key(|p| (p.round, turn(p.club)));
+    let from = |t: TeamId| (t != club).then(|| league.teams[t as usize].name());
+    let picks = picks.iter().map(|p| json!([p.round + 1, turn(p.club), from(p.club)]));
     json!({
         "board": plan.priority, "autoDraft": plan.auto_draft, "autoTrades": !plan.manual_trades,
         "autoMoves": plan.auto_moves, "offers": !plan.no_offers,
         "scouting": level.map(Difficulty::name),
-        "pick": order.iter().position(|t| *t == club).map(|n| n + 1),
+        "picks": picks.collect::<Vec<_>>(),
         "rounds": OffConfig::default().draft_rounds
     })
 }

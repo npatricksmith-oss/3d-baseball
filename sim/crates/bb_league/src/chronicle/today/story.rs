@@ -264,6 +264,7 @@ pub(super) fn of_day(season: &Season, day: u16, games: &[Game]) -> Vec<Story> {
     let traded = season.trades.iter().enumerate();
     // A trade is made after the games of its day, or before the season: the next paper has it.
     let last = season.rows.iter().map(|r| r.day).rfind(|d| *d < day);
+    // A trade for draft picks alone has no man for the paper to write about on one side.
     for (at, t) in traded.filter(|(_, t)| t.day < day && last.is_none_or(|d| d <= t.day)) {
         let Some(&star) = t
             .offer

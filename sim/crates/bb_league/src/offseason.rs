@@ -50,6 +50,7 @@ use crate::scout::{Exposure, FogConfig, Lens, PUBLIC, View};
 use crate::lineup::{auto_active_seen, auto_lineup_seen};
 use crate::money::{Books, ClubView, Contract, Market, Money, MoneyConfig};
 use crate::names::NameSet;
+use crate::picks::Pick;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
 use crate::schedule::{ScheduleError, full_season, small_season};
@@ -201,6 +202,8 @@ pub struct Awaiting {
 /// what the season just played showed.
 pub struct Front<'a> {
     pub offices: &'a BTreeMap<TeamId, Office>,
+    /// The picks of this draft that a trade moved, and who makes them.
+    pub picks: &'a BTreeMap<Pick, TeamId>,
     pub books: &'a mut Books,
     pub gms: &'a mut [Gm],
     /// Each club's share of games won in the season just played (none: no games).
@@ -426,6 +429,7 @@ pub fn turn_over(
     let mut rep = OffseasonReport::default();
     let next = season + 1;
     let teams = clubs.len();
+    let front_picks = front.picks;
 
     // O1: development. Ages go up.
     let club_of: BTreeMap<PlayerId, TeamId> = clubs
@@ -485,7 +489,19 @@ pub fn turn_over(
         g.mode = m;
     }
     let desk = Desk { market: &market, generator, model, money, cfg: front.gm_cfg, season: next };
-    let (places, draft_places) = (cfg.club_size as u32, cfg.club_size as u32 + cfg.draft_rounds);
+    let places = cfg.club_size as u32;
+    // Who makes each pick, and the contracts a club may hold from the draft to the last cuts.
+    let holder = |round: u8, club: TeamId| front_picks.get(&Pick { round, club }).copied().unwrap_or(club);
+    let mut picks_held = vec![0; teams];
+    for round in 0..cfg.draft_rounds as u8 {
+        for club in 0..teams as TeamId {
+            picks_held[holder(round, club) as usize] += 1;
+        }
+    }
+    let draft_places: Vec<u32> = picks_held
+        .iter()
+        .map(|n| places + cfg.draft_rounds.max(*n))
+        .collect();
     let view = |people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], t: usize, id: PlayerId, last_club: &BTreeMap<PlayerId, TeamId>| {
         let p = &people[&id];
         let mine = p.value(model);
@@ -518,7 +534,7 @@ pub fn turn_over(
                 (*id, ask, money.max_years(p.age(next)))
             })
             .collect();
-        let room = front.books.room(t, &staying, next, draft_places, &own);
+        let room = front.books.room(t, &staying, next, draft_places[c], &own);
         clubs[c] = staying;
         rep.awaiting = Some(Awaiting {
             step: WinterStep::Contracts,
@@ -565,7 +581,7 @@ pub fn turn_over(
                                 next,
                                 *y,
                                 places,
-                                draft_places,
+                                draft_places[t],
                                 &own,
                             )
                             .is_ok()
@@ -597,7 +613,7 @@ pub fn turn_over(
                                 next,
                                 *y,
                                 places,
-                                draft_places,
+                                draft_places[t],
                                 &budget,
                             )
                             .is_ok()
@@ -640,11 +656,12 @@ pub fn turn_over(
         }
         let mut taken: BTreeSet<PlayerId> = BTreeSet::new();
         let mut picks = Vec::new();
-        'draft: for _ in 0..cfg.draft_rounds {
-            for t in draft_order {
-                let Some(id) = boards[*t as usize].iter().copied().find(|id| !taken.contains(id)) else { break 'draft };
+        'draft: for round in 0..cfg.draft_rounds as u8 {
+            for turn in draft_order {
+                let t = holder(round, *turn);
+                let Some(id) = boards[t as usize].iter().copied().find(|id| !taken.contains(id)) else { break 'draft };
                 taken.insert(id);
-                picks.push((*t, id));
+                picks.push((t, id));
             }
         }
         picks
@@ -707,7 +724,7 @@ pub fn turn_over(
                                 *salary,
                                 next,
                                 *years,
-                                draft_places,
+                                draft_places[t],
                                 places,
                                 &own,
                             )
@@ -750,7 +767,7 @@ pub fn turn_over(
                 if roles[p.player.role.index()] || !kind_fits(people, &held, p.player.role.is_pitcher(), cfg) {
                     continue;
                 }
-                let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg) && trial.can_add(t as TeamId, &held, salary, next, *y, draft_places, places, &budget).is_ok());
+                let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg) && trial.can_add(t as TeamId, &held, salary, next, *y, draft_places[t], places, &budget).is_ok());
                 if let Some(years) = years {
                     trial.sign(id, Contract::new(salary, next, years)).expect("a free agent");
                     held.push(id);
@@ -784,7 +801,7 @@ pub fn turn_over(
                             *salary,
                             next,
                             *years,
-                            draft_places,
+                            draft_places[*t as usize],
                             places,
                             &if planned(*t as usize).is_some() {
                                 own
@@ -1253,8 +1270,10 @@ impl League {
             *x = x.plus(e);
         }
         let exposure = std::mem::take(&mut self.exposure);
+        let moved_picks = self.moved_picks();
         let mut front = Front {
             offices: &self.offices,
+            picks: &moved_picks,
             books: &mut self.books,
             gms: &mut self.gms,
             win_pct: &win_pct,
@@ -1468,6 +1487,7 @@ mod tests {
             }
             let mut front = Front {
                 offices: &BTreeMap::new(),
+                picks: &BTreeMap::new(),
                 books,
                 gms: &mut gms,
                 win_pct: &win_pct,
@@ -1865,6 +1885,7 @@ mod tests {
         for season in 1..=seasons {
             let mut front = Front {
                 offices: &BTreeMap::new(),
+                picks: &BTreeMap::new(),
                 books: &mut books,
                 gms: &mut gms,
                 win_pct: &win_pct,
@@ -1958,6 +1979,7 @@ mod tests {
                 (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
             let mut front = Front {
                 offices: &BTreeMap::new(),
+                picks: &BTreeMap::new(),
                 books: &mut books,
                 gms: &mut gms,
                 win_pct: &win_pct,
@@ -2028,6 +2050,7 @@ mod tests {
             b: 0,
             a_gives: cheapest_hitters(1, 2),
             b_gives: cheapest_hitters(0, 1),
+            ..crate::trade::Offer::default()
         };
         let rec = l.trade(&o).expect("a legal two-for-one trade");
         let cut = rec

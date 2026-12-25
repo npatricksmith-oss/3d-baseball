@@ -18,6 +18,7 @@ use bb_league::{
     live_game::LiveGame,
     moves::Move,
     offseason::OffConfig,
+    picks::Pick,
     player::TeamId,
     role::Role,
     runner::all_threads,
@@ -245,17 +246,13 @@ fn calendar(league: &League) -> Vec<Value> {
 /// week, the trade deadline when it is a week away or less, and where the club stands once the
 /// regular season is over.
 fn alerts(league: &League, club: TeamId) -> Vec<String> {
-    let names = |ids: &[u32]| {
-        let names: Vec<_> = ids.iter().map(|id| league.name_of(*id)).collect();
-        names.join(", ")
-    };
     let mut out = Vec::new();
     if let Some(x) = league.open_offer() {
         out.push(format!(
             "The {} offer you a trade: {} for {}. Answer it in Front office, Trades.",
             club_name(league, x.offer.a),
-            names(&x.offer.a_gives),
-            names(&x.offer.b_gives)
+            league.goods(x.offer.a, &x.offer.a_gives, &x.offer.a_picks),
+            league.goods(club, &x.offer.b_gives, &x.offer.b_picks)
         ));
     }
     for trade in league.trades.iter().rev() {
@@ -263,10 +260,12 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
         if league.day > trade.day + 7 || (offer.a != club && offer.b != club) {
             continue;
         }
+        let a = league.goods(offer.a, &offer.a_gives, &offer.a_picks);
+        let b = league.goods(offer.b, &offer.b_gives, &offer.b_picks);
         let (gave, got, other) = if offer.a == club {
-            (&offer.a_gives, &offer.b_gives, offer.b)
+            (a, b, offer.b)
         } else {
-            (&offer.b_gives, &offer.a_gives, offer.a)
+            (b, a, offer.a)
         };
         let reset = if league.season_over() {
             ""
@@ -274,10 +273,8 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
             " The trade set your lineups and pitching staff back to automatic."
         };
         out.push(format!(
-            "Your front office traded {} to the {} for {}.{reset}",
-            names(gave),
+            "Your front office traded {gave} to the {} for {got}.{reset}",
             club_name(league, other),
-            names(got)
         ));
     }
     if league.offices.get(&club).is_some_and(|o| o.auto_moves) {
@@ -473,6 +470,15 @@ fn season_champion(league: &League) -> Value {
     })
 }
 
+/// When a piece of news became known, as a number that grows: the season, then the number of the
+/// trade in it. After those come the champion, the trades after the playoffs, and what the
+/// off-season decides. The launcher keeps the last one that was read.
+fn news_stamp(season: i32, step: usize) -> i64 {
+    i64::from(season) * 10_000 + step as i64
+}
+const CHAMPION_NEWS: usize = 9_000;
+const WINTER_NEWS: usize = 9_900;
+
 fn news_items(league: &League) -> Vec<Value> {
     let mut items = Vec::new();
     if let Some((winner, series)) = finished_championship(league) {
@@ -507,19 +513,15 @@ fn news_items(league: &League) -> Vec<Value> {
             "kind": "champion",
             "season": league.season,
             "day": league.day,
+            "stamp": news_stamp(league.season, CHAMPION_NEWS),
             "text": text,
             "clubIds": club_ids,
             "divisions": divisions,
             "leagues": leagues
         }));
     }
-    for r in league.trades.iter().rev() {
-        let names = |ids: &[u32]| {
-            ids.iter()
-                .map(|id| league.name_of(*id))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
+    for (i, r) in league.trades.iter().enumerate().rev() {
+        let after = if league.made_after_season(r) { CHAMPION_NEWS } else { 0 };
         let when = if r.day == 0 {
             format!("Season {}, preseason", league.season)
         } else if league.made_after_season(r) {
@@ -532,12 +534,13 @@ fn news_items(league: &League) -> Vec<Value> {
             "kind": "trade",
             "season": league.season,
             "day": r.day,
+            "stamp": news_stamp(league.season, after + i + 1),
             "text": format!(
                 "{when}: the {} send {} to the {} for {}.",
                 club_name(league, r.offer.a),
-                names(&r.offer.a_gives),
+                league.goods(r.offer.a, &r.offer.a_gives, &r.offer.a_picks),
                 club_name(league, r.offer.b),
-                names(&r.offer.b_gives)
+                league.goods(r.offer.b, &r.offer.b_gives, &r.offer.b_picks)
             ),
             "clubIds": club_ids,
             "divisions": divisions,
@@ -551,6 +554,7 @@ fn news_items(league: &League) -> Vec<Value> {
                 "kind": "champion",
                 "season": last.season,
                 "day": Value::Null,
+                "stamp": news_stamp(last.season, CHAMPION_NEWS),
                 "text": format!(
                     "Season {}: the {} are the champions.",
                     last.season,
@@ -577,6 +581,7 @@ fn news_items(league: &League) -> Vec<Value> {
                 "kind": "award",
                 "season": a.season,
                 "day": Value::Null,
+                "stamp": news_stamp(a.season, WINTER_NEWS),
                 "text": format!(
                     "Season {}: {} of the {} wins the {} ({lg}).",
                     a.season,
@@ -601,6 +606,7 @@ fn news_items(league: &League) -> Vec<Value> {
                 "kind": "hall",
                 "season": h.inducted,
                 "day": Value::Null,
+                "stamp": news_stamp(h.inducted, WINTER_NEWS),
                 "text": format!(
                     "Season {}: {} retires and enters the Hall of Fame after {} {unit}.",
                     h.inducted,
@@ -614,6 +620,13 @@ fn news_items(league: &League) -> Vec<Value> {
         }
     }
     items
+}
+
+/// What a club gave in a trade: its players, and its picks by name only.
+fn goods_refs(league: &League, giver: TeamId, ids: &[u32], picks: &[Pick]) -> Vec<Value> {
+    let mut goods = player_refs(league, ids);
+    goods.extend(picks.iter().map(|p| json!({ "name": league.pick_name(giver, *p) })));
+    goods
 }
 
 fn transactions(league: &League) -> Vec<Value> {
@@ -630,8 +643,8 @@ fn transactions(league: &League) -> Vec<Value> {
                 "clubB": r.offer.b,
                 "clubAName": club_name(league, r.offer.a),
                 "clubBName": club_name(league, r.offer.b),
-                "aGives": player_refs(league, &r.offer.a_gives),
-                "bGives": player_refs(league, &r.offer.b_gives),
+                "aGives": goods_refs(league, r.offer.a, &r.offer.a_gives, &r.offer.a_picks),
+                "bGives": goods_refs(league, r.offer.b, &r.offer.b_gives, &r.offer.b_picks),
                 "cut": roster_moves(league, &r.cut),
                 "signed": roster_moves(league, &r.signed)
             })
@@ -752,6 +765,8 @@ fn history_view(league: &League) -> Value {
                 AwardKind::Pitcher => "pitcher",
                 AwardKind::Rookie => "rookie",
                 AwardKind::GoldGlove => "goldGlove",
+                AwardKind::FarmPlayer => "farmPlayer",
+                AwardKind::FarmPitcher => "farmPitcher",
             };
             let position = if a.kind == AwardKind::GoldGlove && a.role.is_pitcher() {
                 "P"
@@ -916,6 +931,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
     let next = (!league.season_over()).then(|| league.next_day());
     let my_club = my_club.filter(|id| ids.contains(id));
     json!({
+        "seed": league.seeds.league_seed.to_string(),
         "season": league.season, "day": league.day, "nextDay": next,
         "complete": league.season_over(), "champion": season_champion(league), "myClub": my_club,
         "clubs": clubs, "standings": standings,
@@ -3519,6 +3535,7 @@ fn news_transactions_and_history_export_public_scoped_fields() {
             b: 2,
             a_gives: vec![p3],
             b_gives: vec![p2],
+            ..Offer::default()
         },
         cut: Vec::new(),
         signed: Vec::new(),
@@ -3530,6 +3547,7 @@ fn news_transactions_and_history_export_public_scoped_fields() {
             b: 1,
             a_gives: vec![p0],
             b_gives: vec![p1],
+            ..Offer::default()
         },
         cut: vec![(0, p3)],
         signed: vec![(1, p2)],

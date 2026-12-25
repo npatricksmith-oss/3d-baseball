@@ -7,7 +7,7 @@ use bb_league::{
     offseason::{OffConfig, worth_of},
     save::SaveError,
     scout::Lens,
-    trade::{Offer, Verdict},
+    trade::{Item, Offer, Verdict},
     value::ValueModel,
 };
 use serde::Deserialize;
@@ -209,7 +209,8 @@ impl BbLeague {
                     .floor()
                     .shop(viewer, id)
                     .into_iter()
-                    .map(|(o, _)| json!({"partner":o.b,"id":o.b_gives[0]}))
+                    // This Hub shows players only, not draft picks.
+                    .filter_map(|(o, _)| Some(json!({"partner":o.b,"id":o.b_gives.first()?})))
                     .collect();
                 let count = offers.len();
                 feedback["offers"] = Value::Array(offers);
@@ -229,6 +230,7 @@ impl BbLeague {
                     b: partner,
                     a_gives: give,
                     b_gives: get,
+                    ..Offer::default()
                 };
                 if commit {
                     saved(db.trade(l, &o))?.map_err(|e| e.sentence())?;
@@ -260,7 +262,7 @@ impl BbLeague {
                     }
                     feedback["yes"] = json!(answer == Verdict::Yes);
                     if answer != Verdict::Yes
-                        && let Some(id) = floor.what_would_it_take(viewer, &o)
+                        && let Some(Item::Player(id)) = floor.what_would_it_take(viewer, &o)
                     {
                         feedback["add"] = json!(id);
                     }

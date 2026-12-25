@@ -47,6 +47,7 @@ use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::ledger::{Entry, Kind};
+use crate::picks::Pick;
 use crate::lineup::Lineup;
 use crate::live_game::LiveGame;
 use crate::moves::Move;
@@ -720,16 +721,28 @@ fn read_winter(
     }))
 }
 
-fn ids_text(ids: &[PlayerId]) -> String {
-    ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
+/// One side of a trade: its players, then its draft picks (`p` and [`Pick::code`]). A trade of
+/// players only is written as it was before clubs could trade picks.
+fn goods_text(ids: &[PlayerId], picks: &[Pick]) -> String {
+    let picks = picks.iter().map(|p| format!("p{}", p.code()));
+    let ids = ids.iter().map(|id| id.to_string());
+    ids.chain(picks).collect::<Vec<_>>().join(",")
 }
 
 fn pairs_text(v: &[(TeamId, PlayerId)]) -> String {
     v.iter().map(|(t, id)| format!("{t}:{id}")).collect::<Vec<_>>().join(",")
 }
 
-fn ids_from(text: &str) -> Result<Vec<PlayerId>, SaveError> {
-    text.split(',').filter(|x| !x.is_empty()).map(|x| x.parse().map_err(|_| SaveError::Damaged(format!("trade list {text}")))).collect()
+fn goods_from(text: &str) -> Result<(Vec<PlayerId>, Vec<Pick>), SaveError> {
+    let bad = || SaveError::Damaged(format!("trade list {text}"));
+    let (mut ids, mut picks) = (Vec::new(), Vec::new());
+    for x in text.split(',').filter(|x| !x.is_empty()) {
+        match x.strip_prefix('p') {
+            Some(code) => picks.push(Pick::from_code(code).ok_or_else(bad)?),
+            None => ids.push(x.parse().map_err(|_| bad())?),
+        }
+    }
+    Ok((ids, picks))
 }
 
 fn pairs_from(text: &str) -> Result<Vec<(TeamId, PlayerId)>, SaveError> {
@@ -847,7 +860,7 @@ fn read_ledger(conn: &Connection, season: i32) -> Result<Vec<Entry>, SaveError> 
 fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::trade::TradeRecord) -> Result<(), SaveError> {
     tx.execute(
         "INSERT OR REPLACE INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![season, ord as i64, t.day, t.offer.a, t.offer.b, ids_text(&t.offer.a_gives), ids_text(&t.offer.b_gives), pairs_text(&t.cut), pairs_text(&t.signed)],
+        params![season, ord as i64, t.day, t.offer.a, t.offer.b, goods_text(&t.offer.a_gives, &t.offer.a_picks), goods_text(&t.offer.b_gives, &t.offer.b_picks), pairs_text(&t.cut), pairs_text(&t.signed)],
     )?;
     Ok(())
 }
@@ -868,8 +881,8 @@ fn write_offers(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveE
                 x.day,
                 o.a,
                 o.b,
-                ids_text(&o.a_gives),
-                ids_text(&o.b_gives),
+                goods_text(&o.a_gives, &o.a_picks),
+                goods_text(&o.b_gives, &o.b_picks),
                 x.answer as u8
             ],
         )?;
@@ -892,13 +905,17 @@ fn read_offers(conn: &Connection, season: i32) -> Result<Vec<OfferToMe>, SaveErr
             2 => Answer::No,
             x => return Err(SaveError::Damaged(format!("answer {x} to a trade offer"))),
         };
+        let (a_gives, a_picks) = goods_from(&r.get::<_, String>(3)?)?;
+        let (b_gives, b_picks) = goods_from(&r.get::<_, String>(4)?)?;
         out.push(OfferToMe {
             day: r.get(0)?,
             offer: crate::trade::Offer {
                 a: r.get(1)?,
                 b: r.get(2)?,
-                a_gives: ids_from(&r.get::<_, String>(3)?)?,
-                b_gives: ids_from(&r.get::<_, String>(4)?)?,
+                a_gives,
+                b_gives,
+                a_picks,
+                b_picks,
             },
             answer,
         });
@@ -912,7 +929,8 @@ fn read_trades(conn: &Connection, season: i32) -> Result<Vec<crate::trade::Trade
     let rows = q.query_map(params![season], |r| Ok((r.get::<_, u16>(0)?, r.get::<_, TeamId>(1)?, r.get::<_, TeamId>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)))?;
     for row in rows {
         let (day, a, b, ag, bg, cut, signed) = row?;
-        out.push(crate::trade::TradeRecord { day, offer: crate::trade::Offer { a, b, a_gives: ids_from(&ag)?, b_gives: ids_from(&bg)? }, cut: pairs_from(&cut)?, signed: pairs_from(&signed)? });
+        let ((a_gives, a_picks), (b_gives, b_picks)) = (goods_from(&ag)?, goods_from(&bg)?);
+        out.push(crate::trade::TradeRecord { day, offer: crate::trade::Offer { a, b, a_gives, b_gives, a_picks, b_picks }, cut: pairs_from(&cut)?, signed: pairs_from(&signed)? });
     }
     Ok(out)
 }
@@ -3789,7 +3807,7 @@ mod tests {
 
         // A trade: its row cannot be written.
         let (ca, cb) = (league.clubs[0].clone(), league.clubs[1].clone());
-        let offer = ca.iter().flat_map(|i| cb.iter().map(move |k| (*i, *k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![i], b_gives: vec![k] }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok()).expect("no one-for-one trade that club 1 accepts");
+        let offer = ca.iter().flat_map(|i| cb.iter().map(move |k| (*i, *k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![i], b_gives: vec![k], ..Default::default() }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok()).expect("no one-for-one trade that club 1 accepts");
         let before = snap(&save, &league);
         break_writes(&save, "trade");
         assert!(matches!(save.trade(&mut league, &offer), Err(SaveError::Sqlite(_))));
@@ -3996,6 +4014,53 @@ mod tests {
     /// in the day runner, and a two-for-one trade made by hand with its cut and its
     /// signing. The file is closed and opened; what was rebuilt is what was in memory.
     #[test]
+    fn traded_picks_are_saved() {
+        use crate::trade::Offer;
+        let pick = |round, club| Pick { round, club };
+        for (ids, picks, text) in [
+            (vec![12, 45], vec![], "12,45"),
+            (vec![12], vec![pick(0, 3)], "12,p3-0"),
+            (vec![], vec![pick(4, 29), pick(1, 0)], "p29-4,p0-1"),
+            (vec![], vec![], ""),
+        ] {
+            assert_eq!(goods_text(&ids, &picks), text);
+            assert_eq!(goods_from(text).unwrap(), (ids, picks));
+        }
+        for bad in ["p", "p3", "p3-", "px-1", "12;p3-0", "3-0"] {
+            assert!(matches!(goods_from(bad), Err(SaveError::Damaged(_))), "{bad}");
+        }
+
+        let path = temp("picks");
+        let mut league = League::with_fog(5, 4, 6, crate::scout::FogConfig::off()).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        // The other club gives a man of little worth for a first-round pick.
+        let offer = {
+            let floor = league.floor();
+            let men = league.clubs[1].iter().map(|id| Offer {
+                a: 0,
+                b: 1,
+                a_picks: vec![pick(0, 0)],
+                b_gives: vec![*id],
+                ..Offer::default()
+            });
+            men.into_iter()
+                .find(|o| floor.answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok())
+                .expect("nobody of club 1 is for sale for a pick")
+        };
+        save.trade(&mut league, &offer).unwrap().unwrap();
+        save.close().unwrap();
+        let (save, back) = Save::open(&path).unwrap();
+        assert_eq!((back.trades.last().unwrap(), back.digest()), (league.trades.last().unwrap(), league.digest()));
+        assert_eq!(back.moved_picks(), BTreeMap::from([(pick(0, 0), 1)]));
+        assert_eq!((back.picks_of(0).len(), back.picks_of(1).len()), (4, 6));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let table = crate::export::csv(&save, &back, 1, crate::export::Table::Transactions).unwrap();
+        let (a, b) = (&back.teams[0].abbr, &back.teams[1].abbr);
+        let row = format!("1,0,trade,,{a} 1st-round pick,{a},{b}");
+        assert!(table.lines().any(|l| l == row), "{table}");
+    }
+
+    #[test]
     fn trades_are_saved() {
         let path = temp("trade");
         let mut league = crate::trade::tests::trading_league();
@@ -4028,6 +4093,7 @@ mod tests {
                             b: b as TeamId,
                             a_gives: vec![mine[i], mine[k]],
                             b_gives: vec![*one],
+                            ..crate::trade::Offer::default()
                         })
                     })
                 })
@@ -4201,6 +4267,7 @@ mod tests {
                     b: 3,
                     a_gives: vec![a_id],
                     b_gives: vec![b_id],
+                    ..Offer::default()
                 })
             })
             .filter_map(|o| match league.floor().answer(3, &o) {
@@ -4683,6 +4750,7 @@ mod tests {
                     b: 1,
                     a_gives: vec![a],
                     b_gives: vec![b],
+                    ..Offer::default()
                 })
                 .find(|o| {
                     floor.answer(1, o) == crate::trade::Verdict::Yes

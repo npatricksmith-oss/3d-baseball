@@ -386,6 +386,7 @@ fn settle(
         let (mut pool_next, mut id_next) = (pool.clone(), *next_id);
         let mut front = Front {
             offices: &BTreeMap::new(),
+            picks: &BTreeMap::new(),
             books,
             gms: &mut gms,
             win_pct: &vec![None; teams as usize],

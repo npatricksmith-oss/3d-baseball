@@ -17,7 +17,9 @@
 //! Awards, in each league: Most Valuable Player (best score), Pitcher of the Year (best
 //! pitcher), Rookie of the Year (best score of a player who had less than a quarter of a
 //! full big-league season before this one), and a Gold Glove at each of the nine positions
-//! (most range runs of a regular there).
+//! (most range runs of a regular there). The farm league (§3.2) has two: Farm Player and Farm
+//! Pitcher of the Year, by the same score from the farm games, among the players of each
+//! league's clubs.
 //!
 //! The Hall of Fame takes a player when he leaves the league if his career score reaches
 //! the bar. News is derived: nothing of it is stored (§9.2).
@@ -68,10 +70,20 @@ pub enum AwardKind {
     Rookie = 2,
     /// One for each position: the award's `role` says which.
     GoldGlove = 3,
+    /// The best season in the farm league, and the best of its pitchers.
+    FarmPlayer = 4,
+    FarmPitcher = 5,
 }
 
 impl AwardKind {
-    pub const ALL: [AwardKind; 4] = [AwardKind::Mvp, AwardKind::Pitcher, AwardKind::Rookie, AwardKind::GoldGlove];
+    pub const ALL: [AwardKind; 6] = [
+        AwardKind::Mvp,
+        AwardKind::Pitcher,
+        AwardKind::Rookie,
+        AwardKind::GoldGlove,
+        AwardKind::FarmPlayer,
+        AwardKind::FarmPitcher,
+    ];
 
     pub fn from_code(c: u8) -> Option<Self> {
         Self::ALL.get(c as usize).copied()
@@ -83,6 +95,8 @@ impl AwardKind {
             AwardKind::Pitcher => "Pitcher of the Year",
             AwardKind::Rookie => "Rookie of the Year",
             AwardKind::GoldGlove => "Gold Glove",
+            AwardKind::FarmPlayer => "Farm Player of the Year",
+            AwardKind::FarmPitcher => "Farm Pitcher of the Year",
         }
     }
 }
@@ -341,6 +355,38 @@ pub fn decide(
     (lines, awards)
 }
 
+/// The awards of the farm league, in each league. `book` holds the farm games of the season.
+/// The score is as for the other awards, against the farm league's own average.
+pub fn farm_awards(
+    season: i32,
+    book: &Book,
+    people: &BTreeMap<PlayerId, Person>,
+    clubs: &[Vec<PlayerId>],
+    league_of: &[u8],
+) -> Vec<Award> {
+    let score = scores(book, &book.constants());
+    let leagues: BTreeSet<u8> = league_of.iter().copied().collect();
+    let kinds = [(AwardKind::FarmPlayer, false), (AwardKind::FarmPitcher, true)];
+    let mut awards = Vec::new();
+    for league in leagues {
+        for (kind, pitchers) in kinds {
+            let men = clubs.iter().enumerate().filter(|(t, _)| league_of[*t] == league);
+            let men = men.flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)));
+            let best = men
+                .filter(|(id, _)| people.contains_key(id))
+                .filter(|(id, _)| !pitchers || people[id].player.role.is_pitcher())
+                .filter_map(|(id, team)| Some((*score.get(&id)?, id, team)))
+                // A tie goes to the lower id.
+                .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+            if let Some((score, player, team)) = best {
+                let (role, score) = (people[&player].player.role, tenths(score));
+                awards.push(Award { season, league, kind, role, player, team, score });
+            }
+        }
+    }
+    awards
+}
+
 /// One line of the record book.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
@@ -357,12 +403,13 @@ impl League {
     /// (§2.3 O1). Call before the playing time of the season is put on the players' records.
     pub(crate) fn close_season_honors(&mut self) {
         let league_of: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
+        let clubs = self.clubs_in_season();
         let (lines, awards) = decide(
             self.season,
             &self.stats,
             &self.book.now[Level::Big as usize],
             &self.people,
-            &self.clubs_in_season(),
+            &clubs,
             &league_of,
             &self.exposure,
             self.games_each as u32,
@@ -372,6 +419,9 @@ impl League {
             self.career.entry(id).or_default().push(line);
         }
         self.awards.extend(awards);
+        let farm = &self.book.now[Level::Farm as usize];
+        let farm = farm_awards(self.season, farm, &self.people, &clubs, &league_of);
+        self.awards.extend(farm);
     }
 
     /// The Hall of Fame bar of this league, in tenths of a run: the config's bar for
@@ -463,7 +513,6 @@ impl League {
             }
         }
         for r in self.trades.iter().filter(|r| wanted(&[r.offer.a, r.offer.b])) {
-            let names = |ids: &[PlayerId]| ids.iter().map(|id| self.name_of(*id)).collect::<Vec<_>>().join(", ");
             let when = if self.made_after_season(r) {
                 "after the playoffs".to_string()
             } else {
@@ -473,9 +522,9 @@ impl League {
                 "Season {}, {when}: the {} send {} to the {} for {}.",
                 self.season,
                 team(r.offer.a),
-                names(&r.offer.a_gives),
+                self.goods(r.offer.a, &r.offer.a_gives, &r.offer.a_picks),
                 team(r.offer.b),
-                names(&r.offer.b_gives)
+                self.goods(r.offer.b, &r.offer.b_gives, &r.offer.b_picks)
             ));
         }
         out
@@ -766,6 +815,37 @@ mod tests {
         assert_eq!(l.alumni[&900_003].age(10), None);
         assert_eq!(l.name_of(900_003), "Farm Player");
         assert!(l.records().iter().any(|r| r.title.starts_with("career score") && r.name == "Great Player" && r.value == 260.0));
+    }
+
+    /// The farm league's two awards in each league go to the best of its clubs' men by the same
+    /// score, and to nobody when no farm game was played.
+    #[test]
+    fn the_farm_league_has_its_own_awards() {
+        let l = League::new(2, 4, 81).unwrap();
+        let league_of = [0u8, 0, 1, 1];
+        let of = |book: &Book| farm_awards(1, book, &l.people, &l.clubs, &league_of);
+        assert!(of(&Book::default()).is_empty());
+        let mut book = Book::default();
+        for id in l.clubs.iter().flatten() {
+            let role = l.people[id].player.role;
+            if role.is_pitcher() {
+                pitcher(&mut book, *id, 20, 300, 30 + id % 17, 10 + id % 5);
+            } else {
+                hitter(&mut book, *id, role.position(), 300, 60 + id % 17, 5 + id % 7, 150);
+            }
+        }
+        let score = scores(&book, &book.constants());
+        let awards = of(&book);
+        assert_eq!(awards.len(), 4);
+        for a in &awards {
+            let club = &l.clubs[a.team as usize];
+            assert!(club.contains(&a.player) && league_of[a.team as usize] == a.league);
+            let pitchers = a.kind == AwardKind::FarmPitcher;
+            let rivals = (0..4).filter(|t| league_of[*t] == a.league).flat_map(|t| &l.clubs[t]);
+            let rivals = rivals.filter(|id| !pitchers || l.people[*id].player.role.is_pitcher());
+            let best = rivals.map(|id| score[id]).max_by(f64::total_cmp).unwrap();
+            assert_eq!(a.score, tenths(best));
+        }
     }
 
     /// Two leagues: each league has its own twelve awards, and an award of a league goes to

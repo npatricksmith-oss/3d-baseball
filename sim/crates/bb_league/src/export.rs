@@ -14,6 +14,7 @@ use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::League;
 use crate::statbook::{Book, Kind, Level, STATS, bat_value, pit_value};
+use crate::trade::Item;
 use bb_observe::{Bats, Hand};
 use bb_stats::line::{BatLine, FldLine, PitLine};
 use rusqlite::params;
@@ -275,13 +276,17 @@ fn games(save: &Save, league: &League, season: i32) -> Result<String, SaveError>
 
 fn transactions(save: &Save, league: &League, season: i32) -> Result<String, SaveError> {
     let mut out = Csv::new("season,after_day,type,player_id,player,from,to");
-    let mut row = |day: String, what: &str, id: PlayerId, from: String, to: String| {
-        let name = league.name_of(id);
+    // A draft pick has no player number.
+    let mut row = |day: String, what: &str, who: Item, from: String, to: String| {
+        let (id, name) = match who {
+            Item::Player(id) => (id.to_string(), league.name_of(id)),
+            Item::Pick(p) => (String::new(), format!("{} {}", abbr(league, p.club), p.name())),
+        };
         out.row([
             season.to_string(),
             day,
             what.to_string(),
-            id.to_string(),
+            id,
             name,
             from,
             to,
@@ -298,7 +303,7 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
         row(
             "0".into(),
             "joined the league",
-            man.player.id,
+            Item::Player(man.player.id),
             String::new(),
             String::new(),
         );
@@ -306,16 +311,18 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
     for t in save.trades(season)? {
         let day = t.day.to_string();
         let (a, b) = (t.offer.a, t.offer.b);
-        for (ids, from, to) in [(&t.offer.a_gives, a, b), (&t.offer.b_gives, b, a)] {
-            for id in ids {
-                row(day.clone(), "trade", *id, club(from), club(to));
+        let o = &t.offer;
+        for (ids, picks, from, to) in [(&o.a_gives, &o.a_picks, a, b), (&o.b_gives, &o.b_picks, b, a)] {
+            let ids = ids.iter().map(|id| Item::Player(*id));
+            for good in ids.chain(picks.iter().map(|p| Item::Pick(*p))) {
+                row(day.clone(), "trade", good, club(from), club(to));
             }
         }
         for (from, id) in &t.cut {
-            row(day.clone(), "cut", *id, club(*from), free());
+            row(day.clone(), "cut", Item::Player(*id), club(*from), free());
         }
         for (to, id) in &t.signed {
-            row(day.clone(), "signed", *id, free(), club(*to));
+            row(day.clone(), "signed", Item::Player(*id), free(), club(*to));
         }
     }
     for x in save.ledger(season)? {
@@ -329,21 +336,21 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
             Deal::LetGo => ("let go", own(), free()),
             Deal::Drafted => ("drafted", String::new(), own()),
         };
-        row(day, what, x.player, from, to);
+        row(day, what, Item::Player(x.player), from, to);
     }
     let farm = |t: TeamId| format!("{} farm", club(t));
     for m in save.moves(season)? {
         // It counts from its day, so it was made after the day before.
         let day = m.day.saturating_sub(1).to_string();
-        row(day.clone(), "called up", m.up, farm(m.club), club(m.club));
-        row(day, "sent down", m.down, club(m.club), farm(m.club));
+        row(day.clone(), "called up", Item::Player(m.up), farm(m.club), club(m.club));
+        row(day, "sent down", Item::Player(m.down), club(m.club), farm(m.club));
     }
     for man in men.iter().filter(|m| m.left == Some(season)) {
         let last = "end".to_string();
         row(
             last,
             "left the league",
-            man.player.id,
+            Item::Player(man.player.id),
             String::new(),
             String::new(),
         );

@@ -10,6 +10,7 @@ use super::quotes::{Talk, quote, said};
 use super::story::{Kind, Story, innings};
 use super::{Block, Season, WEEK, date, mix, year};
 use crate::honors::{Award, AwardKind, SeasonLine};
+use crate::picks::Pick;
 use crate::player::{PlayerId, TeamId};
 use crate::season::League;
 use crate::teams::{DIVISION_NAMES, LEAGUE_NAMES};
@@ -52,6 +53,19 @@ impl<'s> Desk<'s> {
     /// A player with a link to his card.
     pub fn man(&self, id: PlayerId) -> String {
         format!("[[card{id}|{}]]", self.league.name_of(id))
+    }
+
+    /// What club `giver` gave in a trade: its men, then its draft picks.
+    fn goods(&self, giver: TeamId, ids: &[PlayerId], picks: &[Pick]) -> String {
+        let picks = picks.iter().map(|p| {
+            if p.club == giver {
+                format!("a {}", p.name())
+            } else {
+                format!("the {} of the {}", p.name(), self.club(p.club))
+            }
+        });
+        let men = ids.iter().map(|id| self.man(*id));
+        list(&men.chain(picks).collect::<Vec<_>>())
     }
 
     pub fn family(&self, id: PlayerId) -> String {
@@ -193,10 +207,8 @@ impl<'s> Desk<'s> {
         put("divh", capital(&self.division(s.a)));
         if s.kind == Kind::Trade {
             let offer = &self.season.trades[s.at].offer;
-            let names =
-                |ids: &[PlayerId]| list(&ids.iter().map(|i| self.man(*i)).collect::<Vec<_>>());
-            put("gives", names(&offer.a_gives));
-            put("gets", names(&offer.b_gives));
+            put("gives", self.goods(offer.a, &offer.a_gives, &offer.a_picks));
+            put("gets", self.goods(offer.b, &offer.b_gives, &offer.b_picks));
             put("b.l", self.family(offer.b_gives[0]));
             return f;
         }
@@ -616,14 +628,12 @@ impl<'s> Desk<'s> {
     fn brief(&self, games: &[Game], s: &Story) -> String {
         if s.kind == Kind::Trade {
             let offer = &self.season.trades[s.at].offer;
-            let names =
-                |ids: &[PlayerId]| list(&ids.iter().map(|i| self.man(*i)).collect::<Vec<_>>());
             return format!(
                 "The {} sent {} to the {} for {}.",
                 self.club(s.a),
-                names(&offer.a_gives),
+                self.goods(offer.a, &offer.a_gives, &offer.a_picks),
                 self.club(s.b),
-                names(&offer.b_gives)
+                self.goods(offer.b, &offer.b_gives, &offer.b_picks)
             );
         }
         let g = &games[s.at];

@@ -23,6 +23,8 @@ class Stopped(LeagueError):
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
 POINT = re.compile(r"season-([1-9][0-9]{0,4})-(start|end)\.bbl")
+PICK = re.compile(r"[0-9]{1,2}-[0-9]")  # A draft pick in a trade: the club whose turn it is, and the round from 0.
+NEWS = "news.json"  # How far the news of each league has been read, beside the leagues.
 HISTORY = ".history"  # A saved league history, in the folder of the leagues.
 
 
@@ -301,6 +303,41 @@ def check_name(name):
     return name
 
 
+def news_read(folder):
+    """How far the news of each league has been read. It is no part of a league: a save does not
+    change when he reads, and a lost file only makes old news new."""
+    try:
+        file = os.open(NEWS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with open(file, encoding="ascii") as opened:
+            read = json.load(opened)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    good = type(read) is dict and all(type(stamp) is int for stamp in read.values())
+    return read if good else {}
+
+
+def read_news(folder, data):
+    """He has read the news of a league up to this one."""
+    name, stamp, seed = check_name(data.get("name")), data.get("stamp"), data.get("seed")
+    if type(stamp) is not int or not 0 < stamp < 2**53 or type(seed) is not str or not re.fullmatch(r"[0-9]{1,20}", seed):
+        raise LeagueError("Unknown news.")
+    # The seed too: a new league can get the name of an old one.
+    key, read = name + " " + seed, news_read(folder)
+    if stamp > read.get(key, 0):
+        part = ".%s.%s.part" % (NEWS, secrets.token_hex(8))
+        try:
+            file = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+            with open(file, "w", encoding="ascii") as opened:
+                json.dump({**read, key: stamp}, opened)
+            os.replace(part, NEWS, src_dir_fd=folder, dst_dir_fd=folder)
+        finally:
+            try:
+                os.unlink(part, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+    return {}
+
+
 def execute(root, env, args, jobs):
     result = jobs.run(simulator(root, args), root, env)
     if args[0] == "replay":
@@ -357,10 +394,20 @@ def player_ids(ids, count):
             and len(set(ids)) == count)
 
 
+def is_side(side):
+    """What a club gives in a trade: up to three different players and draft picks."""
+    if type(side) is not list or len(side) > 3:
+        return False
+    picks = [good for good in side if type(good) is str]
+    players = [good for good in side if type(good) is not str]
+    return (player_ids(players, len(players)) and all(PICK.fullmatch(pick) for pick in picks)
+            and len(set(picks)) == len(picks))
+
+
 def is_deal(deal):
-    """Another club, the players it gets and the players it gives, up to three each way."""
+    """Another club, what it gets and what it gives."""
     return (type(deal) is list and len(deal) == 3 and type(deal[0]) is int and deal[0] in range(30)
-            and all(type(side) is list and len(side) <= 3 and player_ids(side, len(side)) for side in deal[1:])
+            and all(is_side(side) for side in deal[1:])
             and bool(deal[1] or deal[2]))
 
 
@@ -391,7 +438,7 @@ def front_card(data, question):
     if key is None:
         return {}
     if not good(data.get(key)):
-        raise LeagueError("Choose players of this league and their terms.")
+        raise LeagueError("Choose players or picks of this league and their terms.")
     return {key: data[key]}
 
 
@@ -427,12 +474,14 @@ def request(saves, root, env, data, jobs):
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager", "answer",
-            "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", *QUESTIONS,
+            "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", "seen", *QUESTIONS,
             *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
     with directory(saves) as folder:
+        if action == "seen":
+            return read_news(folder, data)  # It waits for nothing: days may be playing.
         try:
             # Also serialize two launcher windows or processes.
             fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -563,7 +612,9 @@ def request(saves, root, env, data, jobs):
         if action in ("replay", "box"):
             return view
         # The day can have begun or ended a season.
-        return {**view, "name": name, "revision": revision(folder, filename), "points": restore_points(folder)}
+        read = news_read(folder).get("%s %s" % (name, view.get("seed")), 0)
+        return {**view, "name": name, "revision": revision(folder, filename), "points": restore_points(folder),
+                "newsRead": read}
 
 
 def respond(handler, saves, root, env):

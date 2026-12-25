@@ -12,7 +12,8 @@ use bb_league::{
     scout::Lens,
     season::League,
     signing::SignError,
-    trade::{Offer, Reject, Verdict},
+    picks::Pick,
+    trade::{Item, Offer, Reject, Verdict},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,8 +68,8 @@ fn offer(league: &League, club: TeamId) -> Option<Value> {
     let offer = &league.open_offer().filter(|x| x.offer.b == club)?.offer;
     let mut out = effects(league, club, offer).ok()?;
     out["club"] = json!(offer.a);
-    out["get"] = json!(offer.a_gives);
-    out["give"] = json!(offer.b_gives);
+    out["get"] = json!(goods(&offer.a_gives, &offer.a_picks));
+    out["give"] = json!(goods(&offer.b_gives, &offer.b_picks));
     out["advice"] = json!(match league.advice(offer) {
         Verdict::Yes => "Your assistant would take it.",
         Verdict::Close(_) =>
@@ -115,24 +116,62 @@ pub fn market(league: &League, club: TeamId) -> Value {
             row
         })
         .collect();
+    let floor = league.floor();
+    let picks = (0..league.teams.len() as TeamId).flat_map(|t| {
+        let held = floor.picks(t).into_iter();
+        held.map(move |p| (t, p))
+    });
+    let picks = picks.map(|(holder, pick)| {
+        json!({
+            "id": pick.code(), "club": holder, "name": league.pick_label(holder, pick),
+            "turn": floor.turn(pick), "known": league.season_over()
+        })
+    });
     json!({
         "season": first_season(league), "cap": league.money.cap,
+        "picks": picks.collect::<Vec<_>>(),
         "offer": offer(league, club), "tradeOpen": league.trade_window_open(),
         "deadline": league.trade_cfg.deadline(league.schedule.days),
         "clubs": clubs, "players": players, "free": free
     })
 }
 
-/// Another club, and the players each side gives.
-pub type Deal = (TeamId, Vec<PlayerId>, Vec<PlayerId>);
+/// Something in a trade as the screen writes it: a player's number, or the code of a pick
+/// ("3-0", [`Pick::code`]).
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Good {
+    Player(PlayerId),
+    Pick(String),
+}
 
-fn offered(club: TeamId, (b, a_gives, b_gives): Deal) -> Offer {
-    Offer {
+/// Another club, and what each side gives.
+pub type Deal = (TeamId, Vec<Good>, Vec<Good>);
+
+fn offered(club: TeamId, (b, mine, theirs): Deal) -> Result<Offer, String> {
+    let mut offer = Offer {
         a: club,
         b,
-        a_gives,
-        b_gives,
+        ..Offer::default()
+    };
+    for (from, goods) in [(club, mine), (b, theirs)] {
+        for good in goods {
+            let item = match good {
+                Good::Player(id) => Item::Player(id),
+                Good::Pick(code) => {
+                    Item::Pick(Pick::from_code(&code).ok_or("Choose a pick of the next draft.")?)
+                }
+            };
+            offer = offer.with(from, item);
+        }
     }
+    Ok(offer)
+}
+
+/// One side of a trade for the screen, written as [`Good`]s.
+fn goods(players: &[PlayerId], picks: &[Pick]) -> Vec<Value> {
+    let picks = picks.iter().map(|p| json!(p.code()));
+    players.iter().map(|id| json!(id)).chain(picks).collect()
 }
 
 /// What a trade does to both clubs, seen from club `mine`.
@@ -154,10 +193,10 @@ fn effects(league: &League, mine: TeamId, offer: &Offer) -> Result<Value, Reject
 }
 
 /// The other general manager's answer to an offer: yes, close or no, and why. For a yes, what
-/// else the trade does to both clubs. For the others, the one more player of mine that would
+/// else the trade does to both clubs. For the others, the one more player or pick of mine that would
 /// make it a yes.
 pub fn deal(league: &League, club: TeamId, deal: Deal) -> Result<Value, String> {
-    let offer = offered(club, deal);
+    let offer = offered(club, deal)?;
     if !league.trade_window_open() {
         return Err("The trade window is closed.".into());
     }
@@ -179,7 +218,10 @@ pub fn deal(league: &League, club: TeamId, deal: Deal) -> Result<Value, String> 
     out["reason"] = json!(reason.map(|r| r.sentence()));
     if answer != Verdict::Yes {
         let add = floor.what_would_it_take(club, &offer);
-        out["add"] = json!(add.map(|id| player_refs(league, &[id]).remove(0)));
+        out["add"] = json!(add.map(|item| match item {
+            Item::Player(id) => player_refs(league, &[id]).remove(0),
+            Item::Pick(p) => json!({ "id": p.code(), "name": league.pick_name(club, p) }),
+        }));
     }
     Ok(out)
 }
@@ -195,13 +237,13 @@ pub fn shop(league: &League, club: TeamId, player: PlayerId) -> Result<Value, St
     let offers = league.floor().shop(club, player);
     let offers = offers
         .iter()
-        .map(|(o, _)| json!({ "club": o.b, "get": o.b_gives }));
+        .map(|(o, _)| json!({ "club": o.b, "get": goods(&o.b_gives, &o.b_picks) }));
     Ok(json!({ "player": player, "offers": offers.collect::<Vec<_>>() }))
 }
 
 pub fn trade(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> Result<(), String> {
     let deal: Deal = serde_json::from_str(card).map_err(|_| "Unreadable trade.")?;
-    save.trade(league, &offered(club, deal))
+    save.trade(league, &offered(club, deal)?)
         .map_err(|e| e.to_string())?
         .map(|_| ())
         .map_err(|r| r.sentence().into())
@@ -676,6 +718,7 @@ mod tests {
                     b: 1,
                     a_gives: get.clone(),
                     b_gives: vec![give],
+                    ..Offer::default()
                 },
                 answer: Answer::None,
             });

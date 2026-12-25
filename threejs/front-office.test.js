@@ -48,7 +48,15 @@ test('every manager has a style in words', () => {
   assert.deepEqual(table.rows.filter((r) => r.mine).map((r) => r.values[0]), ['Club 1'])
 })
 
-test('a side of a trade holds three players at most', () => {
+test('a pick of the draft shows its turn in the round', () => {
+  const pick = { id: '3-0', club: 1, name: '1st-round pick', turn: 12, known: false }
+  assert.equal(front.describe(pick), '1st-round pick · about 12th')
+  assert.equal(front.describe({ ...pick, known: true }), '1st-round pick · 12th')
+  assert.deepEqual(front.tradable([pick], 3), [pick])
+  assert.deepEqual(front.toggle([1, '3-0'], '3-0'), [1])
+})
+
+test('a side of a trade holds three at most', () => {
   assert.deepEqual(front.toggle([1, 2], 3), [1, 2, 3])
   assert.deepEqual(front.toggle([1, 2, 3], 4), [1, 2, 3])
   assert.deepEqual(front.toggle([1, 2, 3], 2), [1, 3])
@@ -64,8 +72,8 @@ test('a refusal has a reason and says what would change it', () => {
   assert.deepEqual(front.verdict({ answer: 'yes' }, 1), ['Yes. We have a deal.'])
   const no = { answer: 'close', reason: 'We are over the cap.', add: { id: 3, name: 'Al Fox' } }
   assert.deepEqual(front.verdict(no, 1), ['Close. We are over the cap.', 'They would say yes if you add Al Fox.'])
-  assert.match(front.verdict({ ...no, answer: 'no', add: null }, 1)[1], /^Nobody/)
-  assert.match(front.verdict({ ...no, add: null }, 3)[1], /three players already/)
+  assert.match(front.verdict({ ...no, answer: 'no', add: null }, 1)[1], /^Nothing more/)
+  assert.match(front.verdict({ ...no, add: null }, 3)[1], /three already/)
   const after = { cut: [{ name: 'Al Fox' }], signed: [], payroll: [9000] }
   assert.equal(front.consequences(after, 10000, true).length, 2)
   assert.match(front.consequences(after, 10000, true)[0], /^You release Al Fox/)

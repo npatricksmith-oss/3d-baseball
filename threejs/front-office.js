@@ -2,10 +2,10 @@
 // signing a free agent during the season, and your own choices in the off-season. The simulator
 // makes every decision of the other clubs and has the last word on every rule. Money arrives in
 // units of $10,000.
-import { grade } from './scouting.js'
+import { grade, ordinal } from './scouting.js'
 
 const DASH = '—'
-export const SIDE = 3 // The most players one club may give in a trade.
+export const SIDE = 3 // The most that one club may give in a trade: players and picks.
 
 export const STYLES = {
   Balanced: 'Has no strong taste.',
@@ -105,14 +105,16 @@ export function capRows(first, cap, { payroll, dead }) {
   return payroll.map((paid, i) => ({ values: ['Season ' + (first + i), money(paid - dead[i]), money(dead[i]), money(cap - paid)] }))
 }
 
+// A player, or a pick of the next draft with its turn in the round.
 export function describe(player) {
+  if (player.turn) return player.name + ' · ' + (player.known ? '' : 'about ') + ordinal(player.turn)
   return [player.name, player.position, player.age, grade(player.overall?.slice(0, 1)), money(player.salary),
     player.last == null ? 'not debuted' : 'to season ' + player.last].join(' · ')
 }
 
 // ---- Trades ----
 
-// Put a player on one side of the deal, or take him off it.
+// Put a player or a pick on one side of the deal, or take it off.
 export function toggle(side, id) {
   if (side.includes(id)) return side.filter((other) => other !== id)
   return side.length < SIDE ? [...side, id] : side
@@ -123,8 +125,8 @@ export function verdict({ answer, reason, add }, giving) {
   if (answer === 'yes') return ['Yes. We have a deal.']
   const first = answer === 'close' ? 'Close. ' : 'No. '
   const more = add ? 'They would say yes if you add ' + add.name + '.'
-    : giving >= SIDE ? 'You give three players already, so you cannot add one.'
-    : 'Nobody on your club would make this a yes.'
+    : giving >= SIDE ? 'You give three already, so you cannot add one.'
+    : 'Nothing more from your club would make this a yes.'
   return [first + reason, more]
 }
 
@@ -230,7 +232,7 @@ export function frontOffice(hub) {
     fault = false
   }
 
-  const byId = () => new Map([...market.players, ...market.free].map((p) => [p.id, p]))
+  const byId = () => new Map([...market.players, ...market.free, ...market.picks].map((p) => [p.id, p]))
   const own = () => market.players.filter((p) => p.club === hub.view().myClub).sort((a, b) => b.salary - a.salary)
 
   const redraw = (focus) => hub.redraw(focus)
@@ -405,8 +407,8 @@ export function frontOffice(hub) {
       return el('li', '', node('div', describe(p)), off)
     }))
     const free = players.filter((p) => !deal[key].includes(p.id))
-    const add = choose(title, key, [[chosen.length < SIDE ? 'Add a player' : 'Three players is the most', null], ...free.map((p) => [describe(p), p.id])], null, (value) => {
-      newDeal({ [key]: toggle(deal[key], Number(value)) })
+    const add = choose(title, key, [[chosen.length < SIDE ? 'Add a player or a pick' : 'Three is the most', null], ...free.map((p) => [describe(p), p.id])], null, (value) => {
+      newDeal({ [key]: toggle(deal[key], free.find((p) => String(p.id) === value).id) })
       redraw(key)
     })
     add.querySelector('select').disabled = chosen.length >= SIDE
@@ -444,6 +446,7 @@ export function frontOffice(hub) {
     if (deal.shop && !on(deal.shop, view.myClub)) newDeal({ shop: null, offers: null })
 
     const mine = tradable(own(), market.season)
+    const picksOf = (team) => market.picks.filter((p) => p.club === team)
     if (market.offer) hub.content.append(offered(name))
     const shop = el('section', 'front-box', node('h2', 'Shop a player'),
       choose('Which of your players would you trade? The other clubs then make their offers.', 'shop',
@@ -455,7 +458,7 @@ export function frontOffice(hub) {
           newDeal({ club: offer.club, give: [id], get: offer.get })
           ask()
         }))))
-      else shop.append(emptyNote('No club offers a player for ' + players.get(id).name + ' alone. A high salary can be the reason.'))
+      else shop.append(emptyNote('No club offers anything for ' + players.get(id).name + ' alone. A high salary can be the reason.'))
     }
 
     const form = el('section', 'front-box', node('h2', 'Offer a trade'), choose('The other club', 'partner',
@@ -467,13 +470,13 @@ export function frontOffice(hub) {
         redraw('partner')
       }))
     const theirs = tradable(market.players.filter((p) => p.club === deal.club), market.season).sort((a, b) => b.salary - a.salary)
-    form.append(el('div', 'hub-grid', side('You give', 'give', mine), side('You get', 'get', theirs)))
+    form.append(el('div', 'hub-grid', side('You give', 'give', [...mine, ...picksOf(view.myClub)]), side('You get', 'get', [...theirs, ...picksOf(deal.club)])))
     const send = marked(primary('Ask their general manager', ask), 'ask')
     send.disabled = !deal.give.length && !deal.get.length || Boolean(deal.answer)
     form.append(actions(send))
     if (deal.answer) form.append(answered(name))
     hub.content.append(shop, form, caption((view.complete ? 'Trades are open until your off-season starts. A player whose contract is over cannot be traded. ' : 'Trades are open through day ' + market.deadline + '. ') +
-      (view.office.autoTrades ? 'Your front office answers the other clubs for you. To get their offers yourself, change Trades under Scouting. ' : '') + 'Your scouts see their players less clearly than your own, and their general manager sees yours less clearly. The first number after a player’s age is his Overall.'))
+      (view.office.autoTrades ? 'Your front office answers the other clubs for you. To get their offers yourself, change Trades under Scouting. ' : '') + 'Your scouts see their players less clearly than your own, and their general manager sees yours less clearly. The first number after a player’s age is his Overall. The picks are for the next draft, and each shows its turn in the round' + (view.complete ? '.' : ' as things stand.')))
   }
 
   function answered(name) {
@@ -491,7 +494,7 @@ export function frontOffice(hub) {
     const lines = [...consequences(answer.mine, market.cap, true), ...consequences(answer.theirs, market.cap, false)]
     box.append(el('ul', '', ...lines.map((line) => node('li', line))), actions(primary('Make the trade', () => {
       const players = byId()
-      const names = (ids) => ids.map((id) => players.get(id).name).join(', ') || 'nobody'
+      const names = (ids) => ids.map((id) => players.get(id).name).join(', ') || 'nothing'
       if (!confirm('Trade ' + names(give) + ' to ' + name(other) + ' for ' + names(get) + '?' + (hub.view().complete ? '' : ' Your lineups and pitching staff go back to automatic.'))) return
       const done = 'Trade made with ' + name(other) + '.' + (hub.view().complete ? '' : ' Look at your lineups and pitching staff.')
       commit('trade', { deal: [other, give, get] }, done)
