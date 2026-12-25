@@ -1470,6 +1470,13 @@ fn a_deep_ball_with_the_first_baseman_and_shortstop_out_has_second_covered() {
 fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: u8) {
     let (out, ticks) = replay_jobs(text);
     let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
+    let checked = base_covered_while_out(&ticks, t_throw, label, men, base);
+    assert!(checked > 10, "{label}: the premise, both out for a while before the throw ({checked} ticks)");
+}
+
+/// The check of [`check_base_covered_while_out`] on the ticks of a play whose first throw is at
+/// `t_throw`. Returns how many ticks it looked at.
+fn base_covered_while_out(ticks: &[bb_game::live::job_trace::Tick], t_throw: f64, label: &str, men: [usize; 2], base: u8) -> usize {
     let both = |k: &bb_game::live::job_trace::Tick| men.iter().all(|&i| (20..30).contains(&k.job[i]));
     let mut since = None;
     let mut checked = 0;
@@ -1480,7 +1487,7 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
             assert!(k.job.contains(&(10 + base)), "{label}: base {base} open at {:.2} s, both out since {t0:.2} s: {:?}", k.t, k.job);
         }
     }
-    assert!(checked > 10, "{label}: the premise, both out for a while before the throw ({checked} ticks)");
+    checked
 }
 
 /// Item 5 of the relay hand-overs job (agent-models §5.7, "The coverage table and the cutoff
@@ -1491,31 +1498,49 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
 /// fielder runs down: seed 107 play 40 (two out; the pitcher on third and back behind home three
 /// times, third open at 0.95, 1.40 and 2.42 s) and seed 109 play 209 (none out; the shortstop comes
 /// back to third at the re-call at 1.42 s, and the pitcher, on third from 1.27 s, went back behind
-/// home there, on third again at 1.57 s and back at 1.72 s). On 107/40 third is covered while both
-/// are out; on both, before the throw, the pitcher does not go back to a job and leave it again
-/// (A, B, A, B). Fails without the change (seed 107 play 40, third open at 1.40 s).
+/// home there, on third again at 1.57 s and back at 1.72 s). Both balls are turned and struck
+/// softer and harder in steps, and every ball that gives the situation is checked: whenever both
+/// men are out third is covered, and a pitcher who covers third does not go back to a job and
+/// leave it again (A, B, A, B) before the throw.
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
     let _old_if = old_if_start();
-    // Re-pinned 2026-12-11 (spin-state flight tracking): 107-40 turned −16° down the left-field
-    // line falls in past LF so the outfielder throws and 3B + SS go out as before.
-    let p107 = turned(include_str!("fixtures/a4/107-40.json"), -16.0, None);
-    // 109-209 is struck 7% harder since 2026-12-25 (#141): with the outfielder a little later to
-    // it, as played the pitcher has no time on third; so struck he holds it for 1.4 s.
-    check_base_covered_while_out(&p107, "seed 107 play 40", [4, 5], 3);
-    for (label, text) in [("seed 107 play 40", p107.as_str()), ("seed 109 play 209", &harder(include_str!("fixtures/a4/109-209.json"), 1.07))] {
-        let (out, ticks) = replay_jobs(text);
-        let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
-        let mut seq: Vec<(f64, u8)> = Vec::new();
-        for k in ticks.iter().filter(|k| k.t < t_throw) {
-            if seq.last().is_none_or(|l| l.1 != k.job[0]) {
-                seq.push((k.t, k.job[0]));
+    for (name, text) in [
+        ("seed 107 play 40", include_str!("fixtures/a4/107-40.json")),
+        ("seed 109 play 209", include_str!("fixtures/a4/109-209.json")),
+    ] {
+        let mut kept = 0;
+        for turn in [-20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0] {
+            for pace in [0.92, 0.96, 1.0, 1.04, 1.08, 1.12, 1.16] {
+                let label = format!("{name} turned {turn}°, {pace} times as hard");
+                let (out, ticks) = replay_jobs(&turned(&harder(text, pace), turn, None));
+                let Some(&(t_throw, _)) = out.released.first() else {
+                    continue;
+                };
+                let both_out = base_covered_while_out(&ticks, t_throw, &label, [4, 5], 3);
+                let mut seq: Vec<(f64, u8)> = Vec::new();
+                for k in ticks.iter().filter(|k| k.t < t_throw) {
+                    if seq.last().is_none_or(|l| l.1 != k.job[0]) {
+                        seq.push((k.t, k.job[0]));
+                    }
+                }
+                if !seq.iter().any(|s| s.1 == 13) {
+                    continue;
+                }
+                kept += usize::from(both_out > 50);
+                for w in seq.windows(4) {
+                    assert!(
+                        !(w[0].1 == w[2].1 && w[1].1 == w[3].1),
+                        "{label}: the pitcher flips between jobs {} and {} from {:.2} s: {seq:?}",
+                        w[0].1,
+                        w[1].1,
+                        w[0].0
+                    );
+                }
             }
         }
-        assert!(seq.iter().any(|s| s.1 == 13), "{label}: the premise, the pitcher covers third: {seq:?}");
-        for w in seq.windows(4) {
-            assert!(!(w[0].1 == w[2].1 && w[1].1 == w[3].1), "{label}: the pitcher flips between jobs {} and {} from {:.2} s: {seq:?}", w[0].1, w[1].1, w[0].0);
-        }
+        // Long enough for a once-a-second re-call while both are out.
+        assert!(kept > 0, "{name}: no ball has the pitcher on third with both men out for 1 s");
     }
 }
 
@@ -1526,13 +1551,11 @@ fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
 /// - Seed 11 play 203 (frozen from `445ef2c`): none out, a runner on third, a ball over the
 ///   centre fielder that first comes down at 113 m: a deep ball, and a middle infielder is out as
 ///   its relay man home while it is up, as before; no corner man on the cutoff home.
-/// - Seeds 155 play 23 and 264 play 109 (the deep fly to left-centre and the sinking liner to
-///   left, a runner on second and none out; the first caught, the second taken on its first
-///   hop since 2026-12-05): second, the runner's base to tag up at, and third, the base he would
-///   go to, are covered at every tick from the first call until the ball is secured or first
-///   comes down. (The liner struck 4% harder since 2026-12-25, #141: an outfielder comes in more
-///   slowly under a ball in the air, and as played it now falls well in front of him, a single
-///   with a single's jobs.)
+/// - Every ball that an outfielder catches on the fly, a runner on second and none out: second, the
+///   runner's base to tag up at, and third, the base he would go to, are never open for longer
+///   than it takes a teammate to know a new call (`CALL_HEARD_S`, 0.3 s, and a few ticks), from
+///   the first call to the catch. The balls are the deep fly to left-centre of seed 155 play 23
+///   and the sinking liner to left of seed 264 play 109, turned and struck softer and harder.
 #[test]
 fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     let (ticks, _, by, out) = loose_jobs(include_str!("fixtures/a4/2-117.json"));
@@ -1549,13 +1572,36 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     for k in ticks.iter().filter(|k| k.t < t_down) {
         assert!(k.job[2] != 24 && k.job[4] != 24, "seed 11 play 203: a corner man on the cutoff home at {:.2} s: {:?}", k.t, k.job);
     }
-    for (label, text) in [("seed 155 play 23", include_str!("fixtures/a4/155-23.json")), ("seed 264 play 109", &harder(include_str!("fixtures/a4/264-109.json"), 1.04))] {
-        let (ticks, _, by, out) = loose_jobs(text);
-        assert!(by >= 7, "{label}: the premise, an outfielder fields it");
-        let end = first_down(&out).map_or(f64::INFINITY, |d| d.0);
-        for k in ticks.iter().filter(|k| k.t < end) {
-            assert!(k.job.contains(&12) && k.job.contains(&13), "{label}: second or third open at {:.2} s: {:?}", k.t, k.job);
+    for (name, text) in [
+        ("seed 155 play 23", include_str!("fixtures/a4/155-23.json")),
+        ("seed 264 play 109", include_str!("fixtures/a4/264-109.json")),
+    ] {
+        let mut caught = 0;
+        for turn in [-6.0, -3.0, 0.0, 3.0, 6.0] {
+            for pace in [0.92, 0.96, 1.0, 1.04, 1.08, 1.12] {
+                let (ticks, _, by, out) = loose_jobs(&turned(&harder(text, pace), turn, None));
+                if by < 7 || first_down(&out).is_some() {
+                    continue;
+                }
+                caught += 1;
+                for base in [12, 13] {
+                    let mut covered = ticks[0].t;
+                    for k in &ticks {
+                        if k.job.contains(&base) {
+                            covered = k.t;
+                        }
+                        assert!(
+                            k.t - covered < 0.36,
+                            "{name} turned {turn}°, {pace} times as hard: base {} open from {covered:.2} to {:.2} s: {:?}",
+                            base - 10,
+                            k.t,
+                            k.job
+                        );
+                    }
+                }
+            }
         }
+        assert!(caught > 0, "{name}: no outfielder catches a ball");
     }
 }
 
