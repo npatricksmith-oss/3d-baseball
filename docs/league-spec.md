@@ -43,7 +43,7 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 
 ### 1.2 Version 1 and later
 
-Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, then draft-pick trades (only after the greedy-trader test passes with picks, L11; exit condition of B8), injuries (D18), an All-Star game.
+Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, injuries (D18), an All-Star game. Draft-pick trades (L11) are built (#325).
 
 **PLAN update.** Decisions L1 to L28 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
 
@@ -378,14 +378,14 @@ The starting league is the year after a history nobody watched, built with the s
 
 ### 7.4 Trades in version 1 (L11)
 
-1. Players only, up to 3 per side. No picks, cash or retention. Afterward both clubs must be under the cap and at no more than 46 contracts. Rookie clocks travel with the player.
+1. Players and picks of the next draft, up to 3 per side. No cash or retention. Afterward both clubs must be under the cap and at no more than 46 contracts. Rookie clocks travel with the player.
 2. Open from preseason to the deadline, and from the end of the playoffs to the next preseason.
 3. Three aids on a two-column screen:
    1. A **verdict** from the other GM: No, Close (within 10% of acceptable) or Yes, with a one-sentence reason.
    2. **"What would it take?"**: the smallest addition from your tradable players that makes it Yes, or "nothing you own would do it".
    3. **"Shop Player"**: 2 to 4 real offers for one player from the other 29 clubs.
 4. **Rejection reasons**, a short fixed list: not enough value, no cap room, no roster spot or role shape (section 3.1), already deep at that position, would take on a bad contract, outside the window, already answered this week.
-5. **Draft picks are not tradable in version 1.** They may be added only after the greedy-trader test of section 7.6 passes with picks enabled (L11).
+5. **Picks of the next draft are tradable** (L11; built 2026-12-25, #325, after the greedy-trader test of section 7.6 passed with picks). Picks of later drafts are not. See §12.1, B6, *Draft picks in trades*.
 6. CPU clubs trade with each other, each weighing at most 3 ideas a week [E]. One offer a week to Nathan at most (a switch turns it off). (Both built; see §12.1, B6.)
 
 ### 7.5 Anti-exploit rules
@@ -457,7 +457,7 @@ No table holds a wall-clock value or a build stamp except `meta`, `schema_migrat
 12. `game_result`, `game_log`: score and digest; the compressed event-log container.
 13. `live_game`: at most one row, the live checkpoint. `day_commit`: day, digest, chain digest.
 14. `gm_state`, `value_model`: CPU GM mode and counters; fitted Value weights by season.
-15. `award`, `hall_of_fame`, `news`, `human_settings`: history, items shown, Nathan's team and switches.
+15. `award`, `hall_of_fame`: history. There is no `news` or `human_settings` table: news is worked out from the league, the launcher keeps how far Nathan has read it (`news.json` beside the leagues), his team is in `meta`, and his switches are in `league_config`.
 16. `belief_table`: blob and hash per season. `cache_*`: rebuildable stats, standings, scouting views. `save_log`: wall-clock record of saves.
 
 ### 9.4 When saving happens
@@ -759,7 +759,7 @@ Not built in B5: the source-scan test of 7.2 came with the fog (B7); the 50-seas
 
 Module `trade`. Save table `trade`.
 
-1. **Rules (7.4 item 1).** Players only, at most three a side. After the trade each club has at most 46 contracts, can still fill the role shape (at least 21 pitchers and 21 hitters), and is under the cap in every season of the contracts it takes, with each free place filled at the least salary. Contracts and rookie clocks go with the players.
+1. **Rules (7.4 item 1).** At most three players a side (since 2026-12-25 also draft picks, see below). After the trade each club has at most 46 contracts, can still fill the role shape (at least 21 pitchers and 21 hitters), and is under the cap in every season of the contracts it takes, with each free place filled at the least salary. Contracts and rookie clocks go with the players.
    - *Build rule [C]:* a club that gets more players than it sends cuts down to 46 at once (half the contract stays as dead money, 6.4). A club that sends more than it gets signs a free agent at once, at his present ask, for the season. Without this rule no two-for-one trade is legal, because every club holds 46 contracts.
 2. **A player's worth in a trade (7.1 item 4).** The market price of his Value in each season his contract still runs (public aging curve), less his salary. The present season counts for the share of it still to play. A bad contract has negative worth.
 3. **How a club judges a trade (7.5).**
@@ -788,7 +788,7 @@ B6 results (2026-12-14):
 - Three seasons of an 8-club, 30-game league from a save (seed 3): 762 games with the farm league, two offseasons, the save verifies. One trade in the third season.
 - Tests: 4 trade tests and one save test (trades are saved, reloaded, and the reloaded league plays the same next day). All 59 league tests pass.
 
-**B6 open (owner):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
+**B6 open (owner), closed 2026-12-25 (#322; see *Draft picks in trades* below):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
 
 **B6, the last parts (2026-12-25, #320).** Code in `bb_league::trade`.
 
@@ -817,6 +817,23 @@ B6 results (2026-12-14):
 - **The greedy trader over ten seasons with real games** (one league, 8 clubs, 14 games, seed 21): he gained true worth in 3 of 10 seasons and lost $1.0M a season on average. His win rate was .464. He passes the surplus half. (He was above .540 in three seasons, but with 14 games a season that is luck.)
 - **Fifty seasons of computer clubs with real games** (8 clubs, 10 games a season, seed 47; 3,885 games with the farm league and the playoffs). `verify` finds no fault. Every payroll was under the cap: the highest was $98.4M, and the median went from $79M in the first ten seasons to $75M in the last ten. The players' mean age stayed between 26.4 and 27.3, the mean top fastball between 42.2 and 42.4 m/s, and runs a team a game were 3.58 in the first ten seasons and 3.66 in the last ten. So the talent is level. The best ten-season win rate was .640, but ten seasons are only 100 games here, so luck alone moves it by about .050. The runs with 162 games above show better how long a club stays strong.
 - Not built: the reason "already answered this week" (7.4 item 4). The answer to an offer does not change during a day, so he gains nothing by asking again.
+
+**Draft picks in trades (2026-12-25, #325, L11).** Code in `bb_league::picks` and `bb_league::trade`.
+
+- **What can be traded.** A pick is a club's turn in one of the five rounds of the next draft, the one after this season. A side can give up to three things: players, picks or both. The club that holds a pick makes it, at the turn of the club that it came from. *Build rule [C]:* a club holds at most ten picks for one draft, and must have the cap room for a least salary for each drafted player.
+- **What is saved.** Nothing new. The picks are in the trade's row (`p3-0` is the first-round pick of club 3), and who holds a pick follows from the trades of the season. Old saves open as before, and a trade of players only has the same digest as before.
+- **What a pick is worth.** The draft class is known during the season (5.1), so a pick is worth a prospect, over the seasons of his rookie deal. Each club reads the prospects through its own scouts, toward the high end of the range for a pick that it gives and toward the low end for a pick that it gets, with the care that it has for players (7.5 item 4). Before the season ends nobody knows the order, so a pick counts as the mean of the turns that its club can still get, from the club's strength and its record (`pick_reach` 0.35 of the clubs, each way [E]).
+  - *Build rule [C]:* in a trade with Nathan's club, **a pick that a club gives** counts as the best prospect who can still be left at that turn, when the clubs before it choose by the public view (`pick_ask`). **A pick that it gets** counts as if every club had its reports: at turn 20 it expects its number 20. Two computer clubs count both picks in this second way.
+  - Measured in twelve 30-club leagues (`trade::tests::measure_picks`), the prospects of the public list have this true worth: turns 1 to 10 are worth $28.1M, 11 to 20 $15.5M, 21 to 30 $9.4M, 31 to 40 $5.7M, 51 to 60 $3.0M, 91 to 100 $0.9M. The public view gives nearly the same numbers.
+  - *Rejected:* one public price for each turn. The greedy trader then bought cheap late picks, and drafted good players that the public list has too low.
+  - *Rejected:* the best prospect who can still be left, also for a pick that a club gets. It then counted one such player for each pick, and paid too much for late picks.
+- **A club that pays with a pick is more careful** (`TradeConfig::pick_care` 0.15, *build rule [C]*) about the players that it gets. The player that a club wants for a pick is the one whom its scouts overrate the most. In a trade of two players both clubs make that mistake, and it evens out. The mistake does not go away: in two 30-club leagues, three seasons each, clubs gave $113M of picks for $67M of players (true worth) in 19 trades. One bad trade made $15M of the difference. In all it is $0.3M a club and season. With the same care for the pick itself, computer clubs made nearly no pick trades.
+- **Which clubs offer picks.** A club that wants to win now also weighs its best pick each week. Every club can offer a pick for a player of another club. Computer clubs do not trade a pick for a pick.
+- **The greedy trader with picks (7.6 item 2), with made-up results.** Eight 12-club leagues, 36 games, eight seasons each, with the scouting of his own club. **He passes.** He gained true worth in 28 of 64 seasons, lost $0.4M a season on average, and won .496. In the same leagues before picks he gained in 26 of 64 seasons, lost $0.9M a season, and won .468.
+  - He was above .540 in 21 seasons (15 before picks). In 36 games that is mostly luck, so this run does not test that half of the rule.
+  - How the test counts a pick: he drafts the best player on his own board at his turn, after the other clubs took theirs from their own boards.
+- **The number of trades (#322).** 30 clubs, 162 games, three seasons with made-up results. Seed 7: 11, 22 and 26 trades. Seed 8: 3, 18 and 35. Up to six a season have a pick. Before picks the same leagues had 11, 17 and 22, and 2, 16 and 21. Most of the change of #322 thus came with #316, #317 and #320. The first season stays low, because the startup draft has just given each club the players that it likes. Every payroll was legal.
+- On the screens: the trade form, Shop a player, the weekly offer, the news, the newspapers, the list of moves, the CSV table and the line with Nathan's draft turns all name the picks. The older Unreal Hub shows players only.
 
 **B7, built in part.**
 
@@ -879,7 +896,7 @@ Built 2026-12-22 (#323): the automatic lineup, the active 26, farm lineups, spli
 | `0.05` (built now) | 4.5 / season (S7: `6, 7`; S8: `5, 0`) | 22 / 36 (61%) | -$7.0M | +$16.0M | `5, 4, 7 (+2)` |
 | `0.00` (no care, seed 7 only) | 33.0 / season (`40, 26`, does not stop) | 79 / 132 (60%) | -$13.7M | +$51.6M | `11, 8, 11 (+6)` |
 
-In `measure_trades` across seeds 7 and 8 (4 preseason weeks), the greedy human trader made `0` trades and gained `+$0.00M` at `0.15`, `0.10`, `0.07`, and `0.05` (both knowing the truth and using his own scouting). Pushing care below `0.05` causes clubs to churn on scouting noise, so reaching MLB-like volume (~15–25 trades/season) stays open in #322 (mid-season GM `Mode` updates from standings and/or in-season stat evidence in trade valuations).
+In `measure_trades` across seeds 7 and 8 (4 preseason weeks), the greedy human trader made `0` trades and gained `+$0.00M` at `0.15`, `0.10`, `0.07`, and `0.05` (both knowing the truth and using his own scouting). Pushing care below `0.05` causes clubs to churn on scouting noise, so reaching MLB-like volume (~15–25 trades/season) stayed open in #322. The changes of #316, #317 and #320 (daily call-ups, new plans in midseason, trades after the playoffs) then reached it.
 
 **B8, built in part.**
 
@@ -906,7 +923,12 @@ B8 results (2026-12-14, with the first formula):
 - Three seasons of a 30-club, 30-game league from a save (seed 5; one league of 30 clubs, the shape of every league that does not play 162 games): 2,771 games, the save verifies, twelve awards each season. Most Valuable Players +26.9, +32.0 and +27.4 runs; Pitchers of the Year +22.8, +23.3 and +22.4. The best fielding runs at a position in 30 games are +2 to +23 (very noisy in a season this short). A league of two leagues with games is not played yet (a 162-game season is about 20 minutes); the awards of two leagues are tested without games.
 - Tests: the score formula (hitters, pitchers and fielders each sum to their credit); the fielding lines of a real game; the awards and career lines after a season with games; the Hall of Fame bar; the history after a reload; a changed award row is found by `verify`; the `league history` text; each of two leagues has its own twelve awards, for players of its own clubs.
 
-Not built in B8: the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; draft-pick trades (L11: only after the greedy-trader test passes with picks).
+**B8, the last parts (2026-12-25, #325).**
+
+- **Awards for the farm league.** Each league has a Farm Player and a Farm Pitcher of the Year, by the same score as the other awards, from the farm games of its clubs' farm teams. They are decided with the other awards. They do not count for the Hall of Fame. A season that was finished before has none.
+- **New news.** The News tab shows how many items Nathan has not read, and each of them is marked "New" until he leaves the screen. The launcher keeps this in `news.json` beside the leagues, so that a save does not change when he reads. A copy of a league starts with everything new.
+- The table `human_settings` is not needed: see 9.3 item 15.
+- Draft-pick trades: see B6.
 
 **B9, first read-only pass (2026-12-15).** [Opening the screens, screenshots and data flow](media/league-screens/README.md).
 

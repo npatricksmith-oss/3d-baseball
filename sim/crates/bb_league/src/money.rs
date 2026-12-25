@@ -105,6 +105,12 @@ impl Default for MoneyConfig {
 }
 
 impl MoneyConfig {
+    /// The contracts a club may hold from the draft to the last cuts, when it has `picks` picks:
+    /// 51, or more when it has more than its own five.
+    pub fn draft_places(&self, picks: usize) -> u32 {
+        self.offseason_contracts.max(self.contracts + picks as u32)
+    }
+
     /// Round to $0.1M and keep inside the least and the most a contract pays.
     pub fn salary(&self, x: f64) -> Money {
         (((x / STEP as f64).round() as Money) * STEP).clamp(self.min_salary, self.max_salary)

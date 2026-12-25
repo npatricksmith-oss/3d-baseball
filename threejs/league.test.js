@@ -15,6 +15,7 @@ import {
   discoverLeagues,
   divisions,
   filterNews,
+  isNew,
   formatSignedRuns,
   formatStatValue,
   formatTradePlayers,
@@ -245,6 +246,12 @@ test('news filters cleanly by all, league, division, and club without colliding 
   assert.deepEqual(filterNews(news, { scope: 'league', league: 'Frontier League' }, noClub), [news[0]])
   assert.deepEqual(filterNews(news, { scope: 'league' }, noClub), [])
   assert.deepEqual(filterNews(undefined, { scope: 'all' }, noClub), [])
+})
+
+test('news is new until it was read', () => {
+  assert.equal(isNew({ stamp: 10003 }, { newsRead: 10002 }), true)
+  assert.equal(isNew({ stamp: 10003 }, { newsRead: 10003 }), false)
+  assert.equal(isNew({ stamp: 10003 }, {}), true)
 })
 
 test('history and news row helpers handle empty values, preseason trades, and signed runs', () => {
