@@ -11,7 +11,8 @@ export function divingStop(event, t, root, heading, side, stature, ball) {
   const dt = t - event.at
   const weight =
     ease(dt, -0.483, -0.021) *
-    (event.riseAt ? 1 - ease(t, event.riseAt - 0.31, event.riseAt + 0.02) : 1)
+    // He has the ball before he starts up, however soon the rise is recorded.
+    (event.riseAt ? 1 - ease(t, Math.max(event.riseAt - 0.31, event.at + 0.03), Math.max(event.riseAt + 0.02, event.at + 0.25)) : 1)
   if (!weight) return null
   const long = ease(event.offset, 1.65, 2.25)
   const short = 1 - ease(event.offset, 0.69, 1.43)

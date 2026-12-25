@@ -132,7 +132,8 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
     const ahead = event.point.clone().sub(event.bag).dot(forward(event.form.from))
     if (ahead > 0.6) assert.ok(step.length() > 0.35, name + ' no stride')
     const trunk = pose.neck.clone().sub(pose.pelvis)
-    if (ahead > -0.5) assert.ok(trunk.dot(forward(event.form.from)) > -0.3 * trunk.z, name + ' leans back')
+    // He may lean sideways to a wide throw. He then faces the ball, not the thrower.
+    if (ahead > -0.5) assert.ok(trunk.dot(forward(angle(event.facing))) > -0.3 * trunk.z, name + ' leans back')
     if (event.stretchDistance <= CATCH.stretch) continue
     far++
     // He stays taller over a shorter step for a throw above his shoulders.
