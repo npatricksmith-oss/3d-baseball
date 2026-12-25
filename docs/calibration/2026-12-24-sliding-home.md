@@ -15,6 +15,8 @@
 
 Where he must leave his feet, 0.42 s short of the plate, he asks when the ball could be there. He asks again each time the ball is picked up or thrown. If a fielder holds it, he pictures the quicker of a throw and a run straight to the plate. If the ball could be there before him, or less than 0.5 s after him, he slides. He does not count on the time that the tag takes ("when in doubt slide"). He does not slide while the batted ball is still in the air.
 
+The catcher still goes after a man who slides home until his foot touches the plate. The first version of this change broke that: the rundown rules left out every sliding runner, so a catcher about to tag him threw to first and let him score. An older test found it (`the_catcher_tags_a_runner_coming_home_instead_of_throwing_to_first`), and it was one play in the 200 games of §4.
+
 The slide has the same numbers as at second and third. No new number was added. One thing is different: no bag stops him. The run counts when his foot touches the plate, and he slides on past it to a stop. The model is in agent-models §6.2, "Sliding home".
 
 Tests: two in `live/tests/come_in_tests.rs`, slides home in `tests/runner_arrival.rs` (40 whole games), `threejs/slide-home.test.js` and `threejs/slide-and-coach.test.js`.
@@ -25,7 +27,7 @@ Tests: two in `live/tests/come_in_tests.rs`, slides home in `tests/runner_arriva
 
 | Ball at the plate | Safe on his feet | Safe, sliding | Out on his feet | Out, sliding |
 | --- | --- | --- | --- | --- |
-| Over 0.5 s before him | 1 | 2 | 4 | 15 |
+| Over 0.5 s before him | 1 | 1 | 4 | 16 |
 | Up to 0.5 s before him | 0 | 4 | 0 | 1 |
 | Up to 0.5 s after him | 0 | 0 | 18 | 4 |
 | Later, or never | 1,303 | 27 | 0 | 0 |
@@ -40,4 +42,5 @@ On main `5ed48ca4` and on the branch, in 300 games: first to third on a single 2
 ## 5. Open
 
 - **What a slide costs.** A slide on a ball in play takes about 0.02 s longer than running through, at second, third and home. On a steal the game uses 0.12 s for a feet-first slide (`SLIDE_EXTRA_S`). Two studies agree with the larger number: feet first took 3.40 s against 3.28 s for running through, and 0.09 s of that was in the last 10 m ([Ficklin, Dapena and Brunfeldt 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC6188574/)); over the last 7.62 m, a planned feet-first slide took 1.23 s and an unplanned one 1.09 s, against 1.07 s for running through ([ISBS 2015](https://ojs.ub.uni-konstanz.de/cpa/article/view/6561/5924)). Losing speed at about 9 m/s² and not 6 would give the first study's cost. It would change plays at all three bases, so it needs its own measurement.
+- **A fielder running at a man who slides into second or third** still leaves him when the slide starts, as before this change. How often that costs an out was not measured.
 - **Which way he slides.** He always goes feet first and straight over the plate. He does not slide head first, or to the side away from the tag.

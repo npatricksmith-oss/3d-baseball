@@ -365,12 +365,12 @@ A runner going home on a ball in play slides across the plate if the ball could 
 | LD hit rate | .629 → .629 | .622 → .622 |
 | FB hit rate | .077 → .077 | .070 → .070 |
 | PU hit rate | .001 → .001 | .003 → .003 |
-| GB fielder's choice | .032 → .031 | .035 → .035 |
+| GB fielder's choice | .032 → .032 | .035 → .035 |
 | PA/team-game | 38.1 → 38.1 | 38.4 → 38.4 |
 | Pitches/game | 282 → 282 | 282 → 282 |
-| SB / CS | 366 / 99 → 368 / 99 | 362 / 80 → 362 / 80 |
+| SB / CS | 366 / 99 → 366 / 99 | 362 / 80 → 362 / 80 |
 
-53 slides home in 200 games (`home_slides`): 33 safe, 20 out. First to third, second to home on a single and first to home on a double do not move (300 games). **Open:** a slide on a ball in play costs 0.02 s against running through; the steal model uses a measured 0.12 s.
+Every number of the standard run is the same on both sets. 53 slides home in 200 games (`home_slides`): 32 safe, 21 out. First to third, second to home on a single and first to home on a double do not move (300 games). **Open:** a slide on a ball in play costs 0.02 s against running through; the steal model uses a measured 0.12 s.
 
 ### 2026-12-24 (a runner counts the out at first when he weighs staying, #132, PR #785)
 
