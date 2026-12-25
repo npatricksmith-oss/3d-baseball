@@ -1,0 +1,222 @@
+import { Vector3 as V } from 'three'
+import { across, angle, clamp, ease, faceOnward, forward, lerp, point, turn } from './motion.js'
+import { divesBack } from './field-slide.js'
+import { soleHeight, studShift } from './legs.js'
+import { approachTrack, ballAt, poseAt } from './tracks.js'
+
+// A runner who goes back to his base on a fly ball gets set to tag up (#492,
+// #245): one foot on the base, the other a stride toward the next one, low,
+// his body open to the ball and his eyes on it until the catch. The recording
+// says when he gets there and when he goes. It puts him on the middle of the
+// base and has no stance. Which foot and which way he opens come from the
+// coaching guides in MOTION-REFERENCES.md. The measures in metres (at standard
+// stature) and seconds are estimates.
+export const TAG_UP = Object.freeze({
+  // He needs this long on the base, and this long before the ball comes down.
+  wait: 0.45,
+  air: 0.3,
+  // The ankle of the foot on the base from the middle of it, and of the other
+  // foot, along the way he will run, and how far each is to its own side.
+  back: 0.02,
+  stride: 0.52,
+  beside: [0.08, 0.15],
+  // His hips stand between his feet, this far ahead of the recorded spot.
+  ahead: 0.19,
+  // How far his hips drop, and how far his neck is ahead of them.
+  sink: 0.125,
+  lean: 0.2,
+  // He gets all the way down as the ball comes down.
+  early: 0.55,
+})
+// How far his hips and chest open toward the side of the foot on the base,
+// and toward the other side, in radians. His neck and eyes do the rest.
+const OPEN = 1.15
+const CROSS = 0.75
+// The most that a recorded path starts to the right of the next base, rad.
+const OUTSIDE = 0.37
+
+const PASS = 0.3 // between the ankles as one shoe goes past the other, m
+const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
+
+const plans = new WeakMap()
+const next = (base) => {
+  const d = base / Math.SQRT2
+  return [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0), new V()]
+}
+
+// When the ball is caught or comes down.
+function downAt(play, contact) {
+  const first = play.catches?.find((c) => c.at > contact)
+  const end = Math.min(first?.at ?? Infinity, play.ball.at(-1)[0])
+  for (let t = contact + 0.1; t < end; t += 0.02) if (ballAt(play.ball, t).z < 0.12) return t
+  return end
+}
+
+export function tagUp(play, actor, contact, base) {
+  if (actor.fielding || !base || actor.id === play.batter || play.pitch?.call !== 'InPlay' || !play.ball?.length) return null
+  const track = approachTrack(actor, base, play.pitch)
+  if (!plans.has(track)) {
+    const plan = findStay(play, actor, track, contact, base)
+    plans.set(track, plan)
+    if (plan) faceOnward(track, plan.from + 0.1, plan.leave, plan.line, plan.side)
+  }
+  return plans.get(track)
+}
+
+function findStay(play, actor, track, contact, base) {
+  const end = track.at(-1)[0]
+  const down = downAt(play, contact)
+  const at = (t) => poseAt(track, t).position.setZ(0)
+  const speed = (t) => at(t + 0.05).distanceTo(at(t - 0.05)) / 0.1
+  // Only the base he led from: with two out a man can run on to the next one.
+  const bags = next(base)
+  const start = at(track[0][0])
+  const i = bags.findIndex((bag) => bag.distanceTo(start) < 1)
+  if (i < 0 || i > 2) return null
+  let from = null
+  for (let t = contact + 0.1; t < Math.min(end, down - TAG_UP.air) && from == null; t += 0.01)
+    if (at(t).distanceTo(bags[i]) < 0.12 && speed(t) < 0.4) from = t
+  if (from == null) return null
+  const spot = at(from)
+  // He may stay until his recording ends.
+  let leave = from
+  while (leave < end && at(leave).distanceTo(spot) < 0.04) leave += 0.01
+  if (leave >= end) leave = Infinity
+  if (leave - from < TAG_UP.wait) return null
+  if (divesBack(play).some((e) => e.runner === actor.id && e.up > from - 0.3 && e.leave < down)) return null
+  // The way he will run. He stands along it.
+  const straight = angle(bags[i + 1].clone().sub(bags[i]))
+  let gone = leave
+  while (gone < leave + 2 && at(gone).distanceTo(bags[i]) < 1.2) gone += 0.02
+  const line = straight + (leave < Infinity ? clamp(turn(0, angle(at(gone).sub(bags[i])) - straight, 1), 0, OUTSIDE) : OUTSIDE / 2)
+  // Which way round to the ball from the way he will run, -pi to pi, + is right.
+  const ball = turn(0, angle(ballAt(play.ball, down).sub(bags[i])) - line, 1)
+  // The foot on the base is the left one. It is the right one on a ball to his
+  // right at third, down the left-field line, and at first.
+  const side = (i === 2 && ball > 0.35) || i === 0 ? 1 : -1
+  // He opens to the side of that foot, unless the other way is much nearer.
+  const near = side * ball > 0 ? Math.abs(ball) : 2 * Math.PI - Math.abs(ball)
+  const way = near - OPEN <= 2 * Math.PI - near - CROSS ? side : -side
+  const round = way === side ? near : 2 * Math.PI - near
+  const open = way * Math.min(0.6 * round, way === side ? OPEN : CROSS)
+  return { from, leave, down, line, side: way, foot: side, open, bag: bags[i], track, quick: clamp((leave - from) / 0.75, 0.6, 1) }
+}
+
+// How far he is into the stance: 0 to 1, and out of it again as he goes.
+const inStance = ({ from, leave, quick }, t) =>
+  ease(t, from - 0.1, from + 0.45 * quick) * (1 - ease(t, leave, leave + 0.55))
+// How far his body is turned to the ball.
+const opened = (plan, t) => plan.open *
+  ease(t, plan.from - 0.05, plan.from + 0.5 * plan.quick) * (1 - ease(t, plan.leave - 0.05, plan.leave + 0.3))
+
+// Where his body points, for his eyes. `course` is the way he runs.
+export const tagFacing = (plan, course) => (t) => course(t) + opened(plan, t)
+
+// Draw the stance into `run`, the running pose of gait.js at `t`. `gaitAt`
+// gives that pose at another moment.
+export function getSet(run, plan, t, stature, gaitAt) {
+  const { from, leave, down, line, foot, bag, quick } = plan
+  if (t < from - 0.3 || t > leave + 1.5) return
+  const body = inStance(plan, t)
+  // On a long wait he gets down just before the catch. If he does not go then,
+  // he stands up.
+  const ready = lerp(TAG_UP.early, 1, ease(t, Math.min(down, leave) - 0.9, Math.min(down, leave) - 0.35)) *
+    (1 - ease(t, down + 0.3, Math.max(down + 0.3, Math.min(leave, down + 1.1))) * Number(leave > down + 0.8))
+  run.set = body * ready
+  run.setFoot = foot
+  run.shuffle *= 1 - body
+  run.brake *= 1 - body
+  run.watch *= 1 - body
+  // Out of his lead he turns from the infield to the next base.
+  run.face = lerp(run.face, run.heading, body) + opened(plan, t)
+  run.root = run.root.clone().addScaledVector(forward(line), TAG_UP.ahead * stature * body)
+
+  // Where each shoe stands in the stance.
+  const own = (side) => {
+    const back = side === foot
+    return {
+      ankle: point(bag, line, side * TAG_UP.beside[Number(!back)] * stature, (back ? TAG_UP.back : TAG_UP.stride) * stature, 0.092),
+      toe: line + (back ? 0.55 * plan.open + side * 0.12 : 0.25 * plan.open + side * 0.1),
+    }
+  }
+  // The steps are planned once. A man is drawn with one stature.
+  plan.exit ??= new Map()
+  if (Number.isFinite(leave) && !plan.exit.has(stature)) plan.exit.set(stature, wayOut(plan, own, gaitAt, stature))
+  const out = plan.exit.get(stature)
+  const step = run.foot
+  run.foot = (side) => {
+    const back = side === foot
+    // The foot on the base first, then the stride.
+    const start = from + (back ? -0.06 : 0.2) * quick
+    const land = start + (back ? 0.32 : 0.36) * quick
+    const go = out?.[back ? 'back' : 'front']
+    if (t <= start || (go && t >= go.land)) return step(side)
+    const print = own(side)
+    const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, step(side), (t - go.lift) / (go.land - go.lift))
+      : t < land ? swing(step(side), planted(print), (t - start) / (land - start), 0.13)
+      : planted(print, go?.heel, t, go)
+    // The back shoe goes past the front one, and then the front one past it.
+    if (go && t > go.lift) {
+      const u = (t - go.lift) / (go.land - go.lift)
+      const other = back ? planted(own(-side), out.front.heel, t, out.front).ankle : out.back.print?.ankle
+      if (other) goRound(shoe.ankle, other, line, side, u)
+    } else if (!back && t < land) goRound(shoe.ankle, planted(own(-side)).ankle, line, side, (t - start) / (land - start))
+    return shoe
+  }
+}
+
+// Off the ground with the heel up, through under the hips and onto the next
+// print. Over the last part it joins the step of the run.
+function drive(from, print, step, u) {
+  if (!print) return swing(from, step, u, 0.16)
+  const heel = lerp(from.heel, 0, ease(u, 0.3, 0.95)) + 0.4 * Math.sin(Math.PI * u) ** 2
+  const clear = DRIVE_LIFT * Math.sin(Math.PI * Math.min(1, u + 0.12 * u * (1 - u)))
+  const ankle = from.ankle.clone().lerp(print.ankle, lerp(u, ease(u, 0, 1), 0.8)).setZ(soleHeight(heel) + clear)
+  return swing({ ankle, toe: turn(from.toe, print.toe, ease(u, 0.1, 0.9)), heel, clear }, step, ease(u, 0.6, 1), 0)
+}
+
+// Swing a shoe past the other one on its own side of it.
+function goRound(ankle, other, line, side, u) {
+  const off = ankle.clone().sub(other)
+  const beside = side * off.dot(across(line))
+  const near = 1 - ease(Math.abs(off.dot(forward(line))), 0.2, 0.9)
+  ankle.addScaledVector(across(line), side * Math.max(0, PASS - beside) * near * ease(u, 0, 0.25) * (1 - ease(u, 0.75, 1)))
+}
+
+// He drives off the foot on the base. It comes through and lands past the other
+// one, which pushes off behind him. From there on he runs as recorded.
+function wayOut(plan, own, gaitAt, stature) {
+  const { leave, foot, line, bag, track } = plan
+  const along = (p) => p.clone().sub(bag).dot(forward(line))
+  const { steps, stepSide, print } = gaitAt(leave)
+  const landing = (side, after, past) =>
+    steps.findIndex((at, j) => j < steps.length - 2 && stepSide(j) === side && at > after && along(print(j, side).ankle) > past)
+  const front = along(own(-foot).ankle)
+  const first = landing(foot, leave + 0.26, front - 0.05)
+  if (first < 0) return { back: { lift: leave, land: leave + 0.4, heel: 0 }, front: { lift: leave + 0.1, land: leave + 0.5, heel: 0 } }
+  const second = steps.findIndex((at, j) => j > first && stepSide(j) === -foot)
+  const reaches = (far) => {
+    let t = leave
+    while (t < leave + 2 && along(poseAt(track, t).position) < far) t += 0.01
+    return t
+  }
+  const back = { lift: Math.max(leave + 0.02, Math.min(reaches(0.32 * stature), steps[first] - 0.3)), land: steps[first], heel: 0.75, print: print(first, foot) }
+  const lift = clamp(reaches(front + 0.5 * stature), steps[first] - 0.1, steps[second] - 0.2)
+  return { back, front: { lift, land: steps[second], heel: 0.85, print: print(second, -foot) } }
+}
+
+// A shoe on the ground. Its heel comes up as he pushes off.
+function planted({ ankle, toe }, push = 0, t = 0, go = null) {
+  const heel = go ? push * ease(t, go.lift - 0.2, go.lift + 0.02) : 0
+  return { ankle: ankle.clone().addScaledVector(forward(toe), studShift(heel)).setZ(soleHeight(heel)), toe, heel, clear: 0 }
+}
+
+function swing(from, to, u, height) {
+  const travel = ease(u, 0, 1)
+  const lift = Math.sin(Math.PI * clamp(u, 0, 1)) ** 2 * height * ease(from.ankle.distanceTo(to.ankle), 0.02, 0.25)
+  const heel = lerp(from.heel, to.heel, travel)
+  const ankle = from.ankle.clone().lerp(to.ankle, travel)
+  const clear = Math.max(lift, lerp(from.clear ?? 0, to.clear ?? 0, travel))
+  ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
+  return { ankle, toe: turn(from.toe, to.toe, travel), heel, clear }
+}

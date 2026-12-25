@@ -27,6 +27,7 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
+import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, divesBack, feetFirst, headFirst, slideIn, stealSlide } from './field-slide.js'
@@ -792,6 +793,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const returning = rhythm?.returning ?? 0
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
+  // It also turns him to the next base, so it comes before his steps.
+  const tagging = actor.fielding ? null : tagUp(play, actor, contact, base)
   const run = actor.fielding
     ? gait(runner, t, first, { cover, stature: style.stature, opening, rightFirst })
     : gait(actor, t, actor.track[0][0] - 0.37, {
@@ -802,6 +805,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         playIndex: play.index,
         stature: style.stature,
       })
+  if (tagging) getSet(run, tagging, t, style.stature, (at) => gait(actor, at, actor.track[0][0] - 0.37, {
+    base, pitch: play.pitch, duration: play.duration, leadUntil: contact, playIndex: play.index, stature: style.stature,
+  }))
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
   if (rhythm) matchFieldSteps(run, rhythm)
@@ -966,7 +972,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
+    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -1075,7 +1081,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const back = event ? lookBack(event) : null
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
   const eyes = eyesAt(play, actor, t, contact, base,
-    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact) : null, cover)
+    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact)
+      : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   const upperTurn = (beat, delay) =>

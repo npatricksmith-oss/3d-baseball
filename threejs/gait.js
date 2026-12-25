@@ -15,6 +15,7 @@ import {
 } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { cleatRise } from './cleat.js'
+import { TAG_UP } from './tag-up.js'
 import { locomotion } from './locomotion.js'
 import { phaseLag, weightShift } from './kinetics.js'
 import { approachTrack, groundDistance, poseAt } from './tracks.js'
@@ -1602,6 +1603,8 @@ export function gait(
     brake,
     foot,
     shuffle,
+    // The times of his steps, the shoe of each one and where it lands.
+    steps, stepSide: (j) => ((j + Number(rightFirst)) % 2 ? 1 : -1), print: spacedPrint,
   }
 }
 
@@ -1641,6 +1644,8 @@ export function runningArm(shoulder, heading, side, run, style) {
   const back = run.lead?.back ?? 0
   const reach = side * swing * (effort + 0.123 * run.walk + 0.19 * back)
   const front = Math.max(0, side * wristBeat) * effort
+  // Set to tag up, the arm on the side of his back foot is in front (tag-up.js).
+  const set = run.set ?? 0
   // Carry an easy jog with a folded elbow, a narrower backswing and
   // a loose wrist. Keep the arm drive on a hard break and let the
   // elbows come out again for balance on the way into a stop.
@@ -1673,7 +1678,8 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.075 * sprintDrive +
     0.24 * shuffle - 0.12 * back +
     0.155 * run.walk - 0.114 * jog - 0.12 * jog * reach +
-    (0.79 + 0.025 * sprintDrive + flare) * reach
+    (0.79 + 0.025 * sprintDrive + flare) * reach +
+    (side === run.setFoot ? 0.24 : -0.36) * set
   const fore =
     -0.14 * pump * (1 - wristBeat ** 2) +
     carry * (0.72 * side * swing - 0.14) +
@@ -1685,7 +1691,8 @@ export function runningArm(shoulder, heading, side, run, style) {
     // bent. They come up as he moves, ready to drive or to brake.
     (LEAD_ELBOW + LEAD_ELBOW_MOVING * ease(speed, 0.8, 2.8)) * shuffle +
     back * (0.19 * side * wristBeat - 0.39) +
-    0.432 * check
+    0.432 * check +
+    1.15 * set
   // Behind the hip the hand swings a little wide of the seat.
   const behind = Math.max(0, -side * wristBeat) * sprintDrive
   // At speed the upper arm drives back past the ribs. The hand
@@ -1737,7 +1744,7 @@ export function runningTorso(heading, run, stature) {
   // up through the push. A trunk held at one angle reads as a plank.
   const nod = (0.014 * sprint + 0.009 * run.walk) * (1 - shuffle) * run.nod
   const lean = clamp(
-    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + nod) * stature,
+    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + TAG_UP.lean * (run.set ?? 0) + nod) * stature,
     -0.22 * stature,
     0.38 * stature,
   )

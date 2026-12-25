@@ -330,10 +330,30 @@ Parts of the brief still need changes to the simulation.
   ([#490](https://github.com/npatricksmith-oss/3d-baseball/issues/490)),
   and no wild pitch or passed ball
   ([#491](https://github.com/npatricksmith-oss/3d-baseball/issues/491)).
-- A runner who goes back to tag up stands on the bag as he arrived, and
-  turns to go when the ball is caught. The low sprinter's stance facing the
-  next base is not drawn yet
-  ([#492](https://github.com/npatricksmith-oss/3d-baseball/issues/492)).
+
+### Tagging up on a fly ball (#245, #492)
+
+Before 2026-12-25 a runner who went back to his base stood straight on it, the
+way he arrived, often with his back to the next base. He turned only as he set
+off. `tag-up.js` now draws the owner's brief (issue
+[#492](https://github.com/npatricksmith-oss/3d-baseball/issues/492)) and these
+coaching guides. All of them are for youth and school teams. No film of a major
+league runner was measured.
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Hopkins Area Little League coach's guide](https://cdn1.sportngin.com/attachments/document/0027/8428/HALL_Coaches_Reference_Guide_to_Baseball_Fundamentals.pdf), "Tagging up (which way to face)" | At third the left foot is on the bag and the right foot on the line, and he faces the catch. At second he faces the left-field fence on balls to left and center, and the first-base dugout on balls to right. From first he rarely tags. | He opens his hips and chest to the ball, up to 66 degrees to the side of the foot on the base and 43 to the other side. Head and eyes do the rest. |
+| [Base running tag ups and situations](https://cdn2.sportngin.com/attachments/document/0011/2204/Base-running_Tag_Ups.pdf) | At third the left foot is the one he pushes off, with his hips lined up to home. On a ball down the left-field line it is the right foot. | The same. |
+| [Elite Athlete Consulting, Tagging at 2](https://www.eliteathleteconsulting.com/tagging-at-2) | On a ball to right field: left foot on the base, hips a little open, a look over the left shoulder. He pushes off with the left foot and stays low as he squares to third. | The left foot at second on every ball, as in the owner's brief. |
+| [Third base tag up drill](https://www.newdiamondsports.com/drills/third-base-tag-up-drill) | A foot on the edge of the base, body turned to see the ball, ready to sprint. "Push off the base low and hard, like a sprinter's start." | His hips drop and he leans toward the next base. The foot on the base comes through first. |
+
+No source gave these, so they are estimates: the right foot on the base at
+first, how far apart his feet are (0.5 of a metre), how far his hips drop (12.5
+cm, about half of that until a second before the catch), and the time he takes
+to get set (about half a second). The recording has him on the middle of the
+base, so his hips are drawn up to 19 cm ahead of it. When he gets there and
+when he goes are the recording's. He gets set only if the ball is still in the
+air for 0.3 s and he is on the base for 0.45 s.
 
 ## Stance, stride and swing
 
