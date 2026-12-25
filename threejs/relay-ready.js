@@ -70,7 +70,7 @@ export function toThrower(plan, t) {
 export function relayHands(plan, t) {
   const dt = t - plan.event.at
   return {
-    weight: ease(t, plan.start, plan.up) * (1 - ease(dt, ...CATCH)) * (1 - ease(t, plan.go - 0.1, plan.go + LEAVE)),
+    weight: ease(t, plan.start, plan.up) * (1 - ease(dt, ...CATCH)) * (1 - ease(t, Math.max(plan.go - 0.1, plan.throwAt), plan.go + LEAVE)),
     drop: plan.sign ? ease(t, plan.throwAt + DROP[0], plan.throwAt + DROP[1]) : 1,
   }
 }
