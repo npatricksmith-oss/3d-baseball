@@ -20,7 +20,7 @@ fn game(seed: u64) -> Vec<(String, f64, f64)> {
         };
         let wall = path.walls.first().map_or(f64::INFINITY, |w| w.0);
         for r in read_trace::take() {
-            if r.role != 1 || r.t < tb || (r.t * 60.0).round() as u64 % 6 != 0 {
+            if r.role != 1 || r.t < tb || !((r.t * 60.0).round() as u64).is_multiple_of(6) {
                 continue;
             }
             let Some(est) = r.est else { continue };
