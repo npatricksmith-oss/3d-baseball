@@ -514,7 +514,7 @@ export function transactionRows(view) {
     return {
       mine: view?.myClub != null && (tx.clubA === view.myClub || tx.clubB === view.myClub),
       values: [
-        formatWhen(tx.season, tx.day),
+        tx.afterSeason ? 'Season ' + tx.season + ' · After the playoffs' : formatWhen(tx.season, tx.day),
         (tx.clubAName ?? labelA) + ' ↔ ' + (tx.clubBName ?? labelB),
         labelA + ' sends ' + formatTradePlayers(tx.aGives) + ' for ' + formatTradePlayers(tx.bGives),
         moves.length ? moves.join('; ') : '—',
@@ -782,7 +782,7 @@ export function gameLabels(teams, result) {
 
 // What changes a league. All of it waits while a game that he manages is in progress.
 const CHANGES = ['day', 'watch', 'season', 'club', 'lineup', 'pitching', 'move', 'automatic', 'office', 'manager',
-  'trade', 'contract', 'choose', 'history']
+  'trade', 'answer', 'contract', 'choose', 'history']
 
 export function leagueMenu(pause, watch, backToExhibition) {
   const el = (id) => document.getElementById(id)
@@ -988,7 +988,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     pending = true
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch' || action === 'finish'
-    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'contract', 'manager'].includes(action) ? 'Saving your club…'
+    status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'answer', 'contract', 'manager'].includes(action) ? 'Saving your club…'
       : action === 'choose' ? 'Saving your choices…' : advancing
       ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : action === 'season' ? 'Running the off-season and saving season ' + fields.season + '…'
@@ -1034,7 +1034,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       status.textContent = done
     } catch (error) {
       if (action === 'copy' || action === 'restore') show('Leagues')
-      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'contract', 'choose', 'manager'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
+      else if (view) show(draft || ['move', 'automatic', 'office', 'trade', 'answer', 'contract', 'choose', 'manager'].includes(action) ? screen : action === 'box' ? 'Schedule' : 'Hub')
       failed(error, fields.name)
     } finally {
       pending = false
@@ -1840,8 +1840,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
     const draft = pick('Draft', [['Follow my board first, then my scouts', 'no'], ['My assistant makes every pick', 'yes']],
       office.autoDraft ? 'yes' : 'no', 'When your board is empty or used up, your scouts’ list decides.')
-    const trades = pick('Trades', [['My front office may trade', 'yes'], ['No trades for my club', 'no']],
-      office.autoTrades ? 'yes' : 'no', 'With no trades, your players stay until you change this.')
+    const trades = pick('Trades', [['My front office trades for me', 'yes'], ['I trade, and other clubs send me offers', 'offers'], ['I trade, and I want no offers', 'no']],
+      office.autoTrades ? 'yes' : office.offers ? 'offers' : 'no', 'At most one offer comes each week. You answer it in Front office, Trades.')
     const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
       office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
@@ -1849,7 +1849,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       'This changes what the scouts of every club see, not how good the players are.')
     submit(form, 'Save', () => load('office', {
       ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
-      autoMoves: moves.value === 'yes', scouting: level.value || null,
+      autoMoves: moves.value === 'yes', offers: trades.value === 'offers' || trades.value === 'yes' && office.offers, scouting: level.value || null,
     }, 'Scouting', { done: 'Saved.' }))
     const rest = node('section')
     rest.append(node('h2', 'Lineups and pitching'),
@@ -1898,7 +1898,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       const save = button('Save draft board', () => load('office', {
-        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, autoMoves: office.autoMoves, scouting: null,
+        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, autoMoves: office.autoMoves, offers: office.offers, scouting: null,
       }, 'Scouting', { done: 'Saved your draft board.' }))
       save.className = 'primary'
       actions.append(save, button('Undo changes', () => { draft = null; redraw() }))

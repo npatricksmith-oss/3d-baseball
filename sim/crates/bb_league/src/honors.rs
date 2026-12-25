@@ -362,7 +362,7 @@ impl League {
             &self.stats,
             &self.book.now[Level::Big as usize],
             &self.people,
-            &self.clubs,
+            &self.clubs_in_season(),
             &league_of,
             &self.exposure,
             self.games_each as u32,
@@ -464,7 +464,8 @@ impl League {
         }
         for r in self.trades.iter().filter(|r| wanted(&[r.offer.a, r.offer.b])) {
             let names = |ids: &[PlayerId]| ids.iter().map(|id| self.name_of(*id)).collect::<Vec<_>>().join(", ");
-            out.push(format!("Season {}, day {}: the {} send {} to the {} for {}.", self.season, r.day, team(r.offer.a), names(&r.offer.a_gives), team(r.offer.b), names(&r.offer.b_gives)));
+            let when = if self.made_after_season(r) { "after the playoffs".to_string() } else { format!("day {}", r.day) };
+            out.push(format!("Season {}, {when}: the {} send {} to the {} for {}.", self.season, team(r.offer.a), names(&r.offer.a_gives), team(r.offer.b), names(&r.offer.b_gives)));
         }
         out
     }

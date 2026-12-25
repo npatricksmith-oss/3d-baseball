@@ -12,7 +12,7 @@ use bb_league::{
     scout::Lens,
     season::League,
     signing::SignError,
-    trade::{Offer, Verdict},
+    trade::{Offer, Reject, Verdict},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +56,27 @@ fn charges(league: &League, club: TeamId, first: i32) -> Value {
     })
 }
 
+/// The first season that money and contracts are shown for: this one, or the next one when the
+/// season is over.
+fn first_season(league: &League) -> i32 {
+    league.season + i32::from(league.season_over())
+}
+
+/// The trade that another club offers to `club`, what it does to both, and what my assistant says.
+fn offer(league: &League, club: TeamId) -> Option<Value> {
+    let offer = &league.open_offer().filter(|x| x.offer.b == club)?.offer;
+    let mut out = effects(league, club, offer).ok()?;
+    out["club"] = json!(offer.a);
+    out["get"] = json!(offer.a_gives);
+    out["give"] = json!(offer.b_gives);
+    out["advice"] = json!(match league.advice(offer) {
+        Verdict::Yes => "Your assistant would take it.",
+        Verdict::Close(_) => "Your assistant says that it is close, but he would want a little more.",
+        Verdict::No(_) => "Your assistant would refuse it.",
+    });
+    Some(out)
+}
+
 /// Every contract and free agent, every club's cap and its general manager's style.
 pub fn market(league: &League, club: TeamId) -> Value {
     let lens = scouting::scouts(league);
@@ -65,7 +86,7 @@ pub fn market(league: &League, club: TeamId) -> Value {
         .iter()
         .map(|team| {
             let gm = league.gms[team.id as usize];
-            let mut row = charges(league, team.id, league.season);
+            let mut row = charges(league, team.id, first_season(league));
             row["id"] = json!(team.id);
             row["style"] = json!(gm.personality.name());
             row["mode"] = json!(gm.mode.name());
@@ -94,8 +115,8 @@ pub fn market(league: &League, club: TeamId) -> Value {
         })
         .collect();
     json!({
-        "season": league.season, "cap": league.money.cap,
-        "tradeOpen": league.trade_window_open(),
+        "season": first_season(league), "cap": league.money.cap,
+        "offer": offer(league, club), "tradeOpen": league.trade_window_open(),
         "deadline": league.trade_cfg.deadline(league.schedule.days),
         "clubs": clubs, "players": players, "free": free
     })
@@ -113,32 +134,39 @@ fn offered(club: TeamId, (b, a_gives, b_gives): Deal) -> Offer {
     }
 }
 
+/// What a trade does to both clubs, seen from club `mine`.
+fn effects(league: &League, mine: TeamId, offer: &Offer) -> Result<Value, Reject> {
+    let mut after = league.clone();
+    let record = after.trade(offer)?;
+    let of = |moves: &[(TeamId, PlayerId)], t: TeamId| {
+        let ids = moves.iter().filter(|m| m.0 == t).map(|m| m.1);
+        player_refs(league, &ids.collect::<Vec<_>>())
+    };
+    let side = |t: TeamId| {
+        let mut out = charges(&after, t, first_season(league));
+        out["cut"] = json!(of(&record.cut, t));
+        out["signed"] = json!(of(&record.signed, t));
+        out
+    };
+    let other = if offer.a == mine { offer.b } else { offer.a };
+    Ok(json!({ "mine": side(mine), "theirs": side(other) }))
+}
+
 /// The other general manager's answer to an offer: yes, close or no, and why. For a yes, what
 /// else the trade does to both clubs. For the others, the one more player of mine that would
 /// make it a yes.
 pub fn deal(league: &League, club: TeamId, deal: Deal) -> Result<Value, String> {
     let offer = offered(club, deal);
     if !league.trade_window_open() {
-        return Err("The trade window is closed until next season.".into());
+        return Err("The trade window is closed.".into());
     }
     let floor = league.floor();
     let mut answer = floor.answer(offer.b, &offer);
     let mut out = json!({});
     if answer == Verdict::Yes {
-        let mut after = league.clone();
-        match after.trade(&offer) {
+        match effects(league, club, &offer) {
             Err(reason) => answer = Verdict::No(reason),
-            Ok(record) => {
-                let of = |moves: &[(TeamId, PlayerId)], t: TeamId| {
-                    let ids = moves.iter().filter(|m| m.0 == t).map(|m| m.1);
-                    player_refs(league, &ids.collect::<Vec<_>>())
-                };
-                for (key, t) in [("mine", offer.a), ("theirs", offer.b)] {
-                    out[key] = charges(&after, t, league.season);
-                    out[key]["cut"] = json!(of(&record.cut, t));
-                    out[key]["signed"] = json!(of(&record.signed, t));
-                }
-            }
+            Ok(both) => out = both,
         }
     }
     let (word, reason) = match answer {
@@ -158,7 +186,7 @@ pub fn deal(league: &League, club: TeamId, deal: Deal) -> Result<Value, String> 
 /// The best offers of the other clubs for one of my players.
 pub fn shop(league: &League, club: TeamId, player: PlayerId) -> Result<Value, String> {
     if !league.trade_window_open() {
-        return Err("The trade window is closed until next season.".into());
+        return Err("The trade window is closed.".into());
     }
     if !league.clubs[club as usize].contains(&player) {
         return Err("Choose a player of your club.".into());
@@ -175,6 +203,20 @@ pub fn trade(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> 
     save.trade(league, &offered(club, deal))
         .map_err(|e| e.to_string())?
         .map(|_| ())
+        .map_err(|r| r.sentence().into())
+}
+
+/// My answer to the trade that another club offers: `true` or `false`.
+pub fn answer(
+    save: &mut Save,
+    league: &mut League,
+    _club: TeamId,
+    card: &str,
+) -> Result<(), String> {
+    let yes: bool = serde_json::from_str(card).map_err(|_| "Unreadable answer.")?;
+    save.answer_offer(league, yes)
+        .map_err(|e| e.to_string())?
+        .ok_or("That offer is over.")?
         .map_err(|r| r.sentence().into())
 }
 

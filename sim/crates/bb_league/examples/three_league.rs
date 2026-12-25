@@ -250,6 +250,14 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
         names.join(", ")
     };
     let mut out = Vec::new();
+    if let Some(x) = league.open_offer() {
+        out.push(format!(
+            "The {} offer you a trade: {} for {}. Answer it in Front office, Trades.",
+            club_name(league, x.offer.a),
+            names(&x.offer.a_gives),
+            names(&x.offer.b_gives)
+        ));
+    }
     for trade in league.trades.iter().rev() {
         let offer = &trade.offer;
         if league.day > trade.day + 7 || (offer.a != club && offer.b != club) {
@@ -260,8 +268,13 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
         } else {
             (&offer.b_gives, &offer.a_gives, offer.a)
         };
+        let reset = if league.season_over() {
+            ""
+        } else {
+            " The trade set your lineups and pitching staff back to automatic."
+        };
         out.push(format!(
-            "Your front office traded {} to the {} for {}. The trade set your lineups and pitching staff back to automatic.",
+            "Your front office traded {} to the {} for {}.{reset}",
             names(gave),
             club_name(league, other),
             names(got)
@@ -509,6 +522,8 @@ fn news_items(league: &League) -> Vec<Value> {
         };
         let when = if r.day == 0 {
             format!("Season {}, preseason", league.season)
+        } else if league.made_after_season(r) {
+            format!("Season {}, after the playoffs", league.season)
         } else {
             format!("Season {}, day {}", league.season, r.day)
         };
@@ -610,6 +625,7 @@ fn transactions(league: &League) -> Vec<Value> {
             json!({
                 "season": league.season,
                 "day": r.day,
+                "afterSeason": league.made_after_season(r),
                 "clubA": r.offer.a,
                 "clubB": r.offer.b,
                 "clubAName": club_name(league, r.offer.a),
@@ -1756,7 +1772,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, answer <file> <true|false>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1907,10 +1923,11 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             scouting::order(&mut save, &mut league, club, card)?;
             (save, league)
         }
-        ("trade" | "contract" | "choose", Some(card)) => {
+        ("trade" | "answer" | "contract" | "choose", Some(card)) => {
             let (mut save, mut league, club) = open_my_club(path)?;
             let act = match command {
                 "trade" => front::trade,
+                "answer" => front::answer,
                 "contract" => front::sign,
                 _ => front::choose,
             };

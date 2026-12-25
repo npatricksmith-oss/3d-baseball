@@ -322,6 +322,8 @@ pub struct League {
     /// (for the save to take; not part of the league's state).
     pub trades: Vec<crate::trade::TradeRecord>,
     pub day_trades: Vec<crate::trade::TradeRecord>,
+    /// The trades that other clubs offered to `my_club` this season, in order.
+    pub offers: Vec<crate::trade::OfferToMe>,
     /// The call-ups of this season, in order.
     pub moves: Vec<crate::moves::Move>,
     /// Who signed, was released, kept, let go or drafted in the winter before this season and
@@ -354,7 +356,7 @@ pub struct League {
 
 /// A game to play.
 #[derive(Clone, Copy, Debug)]
-struct Job {
+pub(crate) struct Job {
     game_id: u32,
     day: u16,
     home: TeamId,
@@ -888,6 +890,7 @@ impl League {
             trade_cfg: crate::trade::TradeConfig::default(),
             trades: Vec::new(),
             day_trades: Vec::new(),
+            offers: Vec::new(),
             moves: Vec::new(),
             ledger: Vec::new(),
             my_club: None,
@@ -1392,7 +1395,7 @@ impl League {
     }
 
     /// Everything of a regular-season day that comes before its games.
-    fn regular_morning(&mut self) -> Vec<Job> {
+    pub(crate) fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
         if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) {
             // A month before the deadline each club looks at where it stands.
@@ -1403,6 +1406,7 @@ impl League {
             // and all season they look at the free agents (§6.6 item 4).
             if self.trade_window_open() {
                 self.cpu_trades();
+                self.week_offer();
             }
             self.cpu_signings();
         }
@@ -1614,6 +1618,11 @@ impl League {
             if last_stage {
                 let c = p.series[p.round_start].winner();
                 self.playoffs.as_mut().unwrap().champion = c;
+                // Trades are open again (league-spec §7.4 item 2).
+                if self.trade_window_open() {
+                    self.cpu_trades();
+                    self.week_offer();
+                }
             }
         }
         Ok(true)
@@ -1769,6 +1778,7 @@ impl League {
         self.books.encode(&mut e);
         e.u32(self.trades.len() as u32);
         self.trades.iter().for_each(|t| t.encode(&mut e));
+        self.offers.iter().for_each(|x| x.encode(&mut e));
         e.u32(self.moves.len() as u32);
         self.moves.iter().for_each(|m| m.encode(&mut e));
         e.u32(self.ledger.len() as u32);
