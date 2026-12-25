@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { HOP, hopThrows } from './crow-hop.js'
+import { playerPose } from './defense.js'
+import { angle, forward } from './motion.js'
+import { momentAt, stagedPlay } from './moment.js'
+import { wholeGames } from './replay-fixtures.js'
+import { review } from './review.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// Every throw by an outfielder on his feet in six games (#251).
+const throws = []
+for (const { park, plays } of await wholeGames([1, 2, 3, 4, 6, 8])) {
+  for (const recorded of plays) {
+    if (!recorded.catches?.some((c) => (c.id & 127) >= 7 && c.throwAt != null)) continue
+    const play = stagedPlay(recorded, park)
+    const info = review(play)
+    const { timing, events } = info
+    if (!timing) continue
+    for (const e of events) {
+      const { actor, throwAt } = e
+      if ((actor.id & 127) < 7 || throwAt == null || !e.target || e.diving || e.riseAt) continue
+      const hand = actor.throwingSide ?? e.throwingSide ?? 1
+      const was = recorded.actors.find((a) => a.id === actor.id)
+      throws.push({
+        e, actor, was, recorded, play, park, info, throwAt, hop: e.hop,
+        before: review(recorded).events.find((o) => o.actor.id === actor.id && Math.abs(o.at - e.at) < 0.001).throwAt,
+        toward: forward(angle(e.target)),
+        back: hand > 0 ? 1 : 0,
+        pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
+        label: `play ${recorded.index} fielder ${actor.id & 127}`,
+      })
+    }
+  }
+}
+const hops = throws.filter((t) => t.hop)
+const bend = ({ hip, knee, ankle }) =>
+  180 - hip.clone().sub(knee).angleTo(ankle.clone().sub(knee)) * (180 / Math.PI)
+const DT = 1 / 120
+
+test('most outfielders with time take a hop, and a man going away from his target does not', (ctx) => {
+  ctx.diagnostic(`${hops.length} hops in ${throws.length} throws`)
+  assert.ok(hops.length > 40, `only ${hops.length}`)
+  for (const { hop, was, before, toward, label } of throws) {
+    const at = before - 0.5
+    const pace = poseAt(was.track, at + 0.05).position.sub(poseAt(was.track, at - 0.05).position).dot(toward) * 10
+    if (pace < -1) assert.ok(!hop, label)
+  }
+})
+
+test('both shoes are off the grass in the hop and he lands in front of where he took off', () => {
+  let short = 0
+  for (const { pose, back, toward, label } of hops) {
+    let air = 0
+    for (let dt = HOP.push - 0.05; dt < HOP.land + 0.05; dt += DT)
+      if (pose(dt).legs.every(({ ankle }) => ankle.z > 0.1)) air += DT
+    assert.ok(air > 0.07 && air < 0.23, `${label}: in the air for ${air.toFixed(3)} s`)
+    const off = pose(HOP.push - 0.03).legs[1 - back].ankle
+    const on = pose(HOP.land + 0.03).legs[back].ankle
+    const past = on.clone().sub(off).dot(toward)
+    assert.ok(past > 0.03, `${label}: lands ${past.toFixed(2)} m on`)
+    if (past < 0.2) short++
+  }
+  // A few have no room for more before the throw.
+  assert.ok(short < 0.1 * hops.length, `${short} short hops`)
+})
+
+test('the back knee gives with the landing and pushes him on', () => {
+  for (const { pose, back, label } of hops) {
+    const knee = (dt) => bend(pose(dt).legs[back])
+    let deepest = 0
+    for (let dt = HOP.land; dt < -0.12; dt += DT) deepest = Math.max(deepest, knee(dt))
+    const landed = knee(HOP.land)
+    assert.ok(deepest > landed + 5, `${label}: ${landed.toFixed(0)} to ${deepest.toFixed(0)} degrees`)
+    assert.ok(deepest < 100, `${label}: sits down to ${deepest.toFixed(0)} degrees`)
+    assert.ok(Math.min(knee(-0.1), knee(-0.03)) < deepest - 25, `${label}: does not push off`)
+  }
+})
+
+test('he goes at his target from the hop to the release', () => {
+  let sways = 0
+  for (const { pose, toward, label } of hops) {
+    const along = (dt) => pose(dt).pelvis.dot(toward)
+    let farthest = along(HOP.push)
+    let back = 0
+    for (let dt = HOP.push; dt <= 0.1; dt += DT) {
+      const now = along(dt)
+      back = Math.max(back, farthest - now)
+      farthest = Math.max(farthest, now)
+    }
+    // His hips can sway back over the leg he lands on.
+    assert.ok(back < 0.15, `${label}: goes back ${back.toFixed(2)} m`)
+    if (back > 0.05) sways++
+    const gone = along(0) - along(HOP.push)
+    assert.ok(gone > 0.4, `${label}: goes ${gone.toFixed(2)} m`)
+  }
+  assert.ok(sways < 0.15 * hops.length, `${sways} go back`)
+})
+
+test('the ball keeps its recorded flight and leaves his hand on it', () => {
+  for (const { play, recorded, throwAt, before, info, park, e, actor, was, label } of hops) {
+    assert.ok(throwAt >= before && throwAt - before < 0.075, `${label}: ${(throwAt - before).toFixed(3)} s later`)
+    for (let t = throwAt; t < throwAt + 1; t += 0.01)
+      assert.ok(ballAt(play.ball, t).distanceTo(ballAt(recorded.ball, t)) < 0.002, `${label}: off its flight`)
+    const held = momentAt(play, throwAt - 0.001, info, park).ball
+    assert.ok(held.distanceTo(ballAt(play.ball, throwAt)) < 0.1, `${label}: jumps out of his hand`)
+    // He takes the ball where the recording has him.
+    assert.ok(poseAt(actor.track, e.at).position.distanceTo(poseAt(was.track, e.at).position) < 1e-6, label)
+  }
+})
+
+test('his shoes and hips move no faster than a man can move them', () => {
+  for (const { pose, label } of hops) {
+    let last
+    // From when he has come up from the ball.
+    for (let dt = -0.6; dt <= 0.7; dt += DT) {
+      const p = pose(dt)
+      if (last) {
+        for (const i of [0, 1]) {
+          const pace = p.legs[i].ankle.distanceTo(last.legs[i].ankle) / DT
+          assert.ok(pace < 16, `${label}: a shoe at ${pace.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
+        }
+        const hips = p.pelvis.distanceTo(last.pelvis) / DT
+        assert.ok(hips < 7, `${label}: hips at ${hips.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
+      }
+      last = p
+    }
+  }
+})
+
+test('a play without an outfield throw is left as it was', () => {
+  const play = { catches: [], actors: [], ball: [] }
+  assert.equal(hopThrows(play), play)
+})

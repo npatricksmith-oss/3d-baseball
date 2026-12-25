@@ -36,6 +36,8 @@ import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
 import { fieldingEvents, poppedCatches } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
+import { HOP_RISE } from './crow-hop.js'
+import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
@@ -531,8 +533,10 @@ const sights = new WeakSet()
 function keepSight(play, actor, contact, events) {
   const { track } = actor
   if (sights.has(track)) return
-  sights.add(track)
   const plays = Array.isArray(events) ? events : events ? [events] : []
+  // The catcher stays down for a pitch. He watches a ball in play like the others.
+  if ((actor.id & 127) === 2 && (!play.pitch || play.pitch.contact == null || play.pitch.call === 'Foul' || plays[0]?.receive)) return
+  sights.add(track)
   const own = plays.find((e) => e.actor === actor)
   const until = (own ?? plays.at(-1))?.at ?? play.duration ?? Infinity
   const ready = angle(new V(...track[0][1]).negate())
@@ -546,7 +550,9 @@ function keepSight(play, actor, contact, events) {
   const throws = plays.filter((e) => e.actor === actor && e.throwAt != null && e.target && !e.receive)
     .map((e) => ({ heading: angle(e.target), start: e.throwAt, thrown: true }))
   const plan = relayPlan(actor, plays)
-  const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, throwAt: plan.throwAt, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
+  const passed = plan ? null : cutPlan(play, actor, plays)
+  const relay = plan ? { from: plan.stop - ARRIVE, stop: plan.stop, throwAt: plan.throwAt, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
+    : passed?.pass != null ? { from: passed.stop - ARRIVE, stop: passed.stop, throwAt: passed.throwAt, sight, lets: true } : null
   watchBall(track, ready, sight, until, taking, contact, relay,
     { pitcher: (actor.id & 127) === 1, until: own ? until : play.duration ?? until }, throws)
 }
@@ -554,7 +560,7 @@ function keepSight(play, actor, contact, events) {
 // He dives for a ball: the dive is drawn over the pose he runs in with and the
 // one he gets up into (fielder-dive.js).
 function divePose(play, actor, t, contact, events, base, dives) {
-  if ((actor.id & 127) !== 2) keepSight(play, actor, contact, events)
+  keepSight(play, actor, contact, events)
   const standing = (at) => upright(play, actor, at, contact, eventsAt(dives, at, events), base)
   const pose = standing(t)
   const dive = diveAt(dives, t)
@@ -595,7 +601,8 @@ function upright(play, actor, t, contact, events, base) {
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
   relayPlan(actor, events)
-  if (actor.fielding && (actor.id & 127) !== 2) keepSight(play, actor, contact, events)
+  cutPlan(play, actor, events)
+  if (actor.fielding) keepSight(play, actor, contact, events)
   const change = (popped.length ? afterPop(event, events) : null) ?? (actor.fielding
     ? afterForce(event) ?? afterTag(play, event, (at) => playPose(play, actor, at, contact, event, base), base) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
@@ -937,7 +944,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   // Out for an outfielder's throw he shows both hands (relay-ready.js).
   const signal = plannedRelay(event)
-  const signs = signal ? relayHands(signal, t) : null
+  const cut = signal ? null : plannedCut(actor)
+  const signs = signal ? relayHands(signal, t) : cut ? cutHands(cut, t) : null
   if (signs) ready = Math.max(ready, 0.3 * signs.weight * signs.drop)
   // Carry the belt and shoulders with each step back from the lead.
   const stepTurn = 0.55 * run.walk + 0.45 * (run.lead?.back ?? 0)
@@ -1187,7 +1195,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const held = flip || event.pickoff || event.bag || event.touches?.length || event.diving
     const set = held ? 0 : 1 - ease(speed, 0.75, 3.9)
     const gathered =
-      THROW_SHIFT * style.stature * set * ease(dt, 0, 0.12) *
+      THROW_SHIFT * style.stature * set * (event.hop ? 0.35 : 1) * ease(dt, 0, 0.12) *
       ease(release, -0.4, -0.26) * (1 - ease(release, -0.22, -0.035))
     const toward = forward(outgoing)
     pelvis.addScaledVector(toward, -gathered)
@@ -1224,6 +1232,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const sinkIn = 0.048 * scoop.approach + 0.084 * scoop.gather * ease(dt, 0.17, 0.295)
   pelvis.z -= sinkIn
   neck.z -= sinkIn
+  if (event?.hop) {
+    const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
+    pelvis.z += rise
+    neck.z += rise
+  }
   if (slide) {
     // Leave space between the thigh and the chest for the pocket.
     pelvis.addScaledVector(across(heading), throwingSide * 0.059 * slide)
@@ -1809,7 +1822,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // together in front of his chest.
       const up = facing(neck, side * 0.37, 0.12, 0.45 * style.stature)
       const down = glove ? facing(neck, side * 0.2, 0.37, -0.15) : facing(neck, side * 0.17, 0.34, -0.2)
-      hand.lerp(up.lerp(down, drop), weight)
+      // Both to the throwing shoulder, as if he was going to throw (cut-call.js).
+      if (signs.fake) down.lerp(facing(neck, throwingSide * (glove ? 0.12 : 0.27), glove ? 0.27 : 0.2, -0.08), signs.fake)
+      up.lerp(down, drop)
+      if (signs.point && side === signs.side) {
+        const way = pointing(signs.to, shoulders, side)
+        up.lerp(shoulderAt(side).addScaledVector(forward(way), 0.54 * style.stature).setZ(neck.z), signs.point)
+      }
+      hand.lerp(up, weight)
       // Round the outside of the shoulder on the way up, and out in front of
       // the face on the way down.
       const rising = Math.sin(Math.PI * weight) * (1 - drop)
