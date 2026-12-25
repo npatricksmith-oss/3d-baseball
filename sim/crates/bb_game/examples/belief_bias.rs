@@ -49,7 +49,7 @@ fn main() {
                 let axis = Vec3::new(h.y, -h.x, 0.0);
                 let back = axis * s.w.dot(axis);
                 let b = fly(&env, BallState { w: back, ..s });
-                let (benv, bw) = believed_flight(&env, s.v, Some(kn.t - t0));
+                let (benv, bw) = believed_flight(&env, s.v, Some((kn.t - t0, tr.knots[0].s.v)));
                 let c = fly(&benv, BallState { w: bw, ..s });
                 if j == 1 {
                     let since = kn.t - t0; let rpm = core::f64::consts::PI / 30.0;

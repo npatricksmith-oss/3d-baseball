@@ -797,7 +797,7 @@ fn seen_interval(first: &SeenLook, now: f64, v: Vec3, cov: Mat3) -> Option<(Mat3
     if dt <= 1e-6 {
         return None;
     }
-    let (env, w) = believed_flight(reference_env(), first.v, Some(first.since));
+    let (env, w) = believed_flight(reference_env(), first.v, Some((first.since, first.v)));
     let still = FlightEnv { aero: bb_physics::AeroParams { magnus: false, ..env.aero }, ..env };
     let mut free = BallState { r: Vec3::ZERO, v: first.v, w };
     let mut j = Vec3::ZERO;
@@ -878,9 +878,9 @@ impl ContactLook {
     /// first flight.
     fn seen_axis(self) -> Option<Vec3> {
         let now = self.contact_since?;
-        self.seen?;
+        let first = self.seen?;
         let (normal, rhs) = self.fit_sums()?;
-        let typical = believed_flight(reference_env(), self.motion.1, Some(now)).1.normalized();
+        let typical = believed_flight(reference_env(), self.motion.1, Some((now, first.v))).1.normalized();
         let w = (normal + Mat3::scale(1.0)).inverse()? * (rhs + typical);
         (w.norm() > 1e-6).then(|| w.normalized())
     }
@@ -898,7 +898,7 @@ impl ContactLook {
         let env = reference_env();
         let (los, sp, sv) = self.scales(self.motion);
         let (mut r, v) = noisy_ball_motion(self.motion, los, sp, sv, err);
-        let (env, w) = believed_flight(env, v, self.contact_since);
+        let (env, w) = believed_flight(env, v, self.contact_since.map(|s| (s, self.seen.map_or(v, |first| first.v))));
         if let Some(s) = self.contact_since.filter(|&s| s > 0.0) {
             let (gain, _, _) = plate_weighing(los, sp, sv, s);
             r += gain * (position_from_plate(&env, RUNNER_PLATE_PRIOR, v, w, s) - r);
@@ -2117,6 +2117,10 @@ struct Track {
     roll_field: Option<bb_physics::ground::Field>,
     /// After a bounce: the spin he believes the bounce left it with (his own bounce law).
     w: Vec3,
+    /// The way the ball left the bat, as his first look's velocity had it (its level part): the
+    /// spin off the bat keeps its axis across that line for the whole flight, also when a high
+    /// pop-up comes back toward the plate (`believed_flight`). Unused after a bounce.
+    way: Vec3,
 }
 
 /// The phase of a free ball a fielder's track follows (agent-models §5.1, across the bounces):
@@ -2139,8 +2143,8 @@ fn comps(v: Vec3) -> [f64; 3] {
 /// (`Phase::First` or `Phase::Hop`, agent-models §5.1). As the fielder learns the extra spin
 /// `dw`, its magnitude replaces the anonymous `unseen_spin` drag allowance rather than
 /// double-counting it, and `dcd` adjusts the drag coefficient linearly along the velocity.
-fn flight_spin_env(env: &FlightEnv, v: Vec3, dw: Vec3, dcd: f64, phase: Phase, since: f64, hop_w: Vec3) -> (FlightEnv, Vec3) {
-    let (env1, w_base) = believed_flight(env, v, (phase == Phase::First).then_some(since));
+fn flight_spin_env(env: &FlightEnv, v: Vec3, dw: Vec3, dcd: f64, phase: Phase, since: f64, way: Vec3, hop_w: Vec3) -> (FlightEnv, Vec3) {
+    let (env1, w_base) = believed_flight(env, v, (phase == Phase::First).then_some((since, way)));
     let w_base = if phase == Phase::Hop { hop_w } else { w_base };
     let unseen_spin = m::sqrt((env1.unseen_spin * env1.unseen_spin - dw.dot(dw)).max(0.0));
     let aero = bb_physics::ball::AeroParams { cd0: (env1.aero.cd0 + dcd).max(0.05), ..env1.aero };
@@ -2173,7 +2177,7 @@ fn drag_accel_jac(env: &FlightEnv, v: Vec3) -> Vec3 {
 impl Track {
     /// A new estimate: the ball's state `x` with covariance blocks `pb` (3×3 blocks of r, v and
     /// dw), and his persistent error unknown, one σ on each of its four components, independent
-    /// of the ball.
+    /// of the ball. He takes the way it left the bat from this first velocity.
     fn new(ball: u64, t: f64, x: [Vec3; 3], pb: [[Mat3; 3]; 3]) -> Track {
         let mut p = [[0.0; TN]; TN];
         for (bi, row) in pb.iter().enumerate() {
@@ -2188,7 +2192,7 @@ impl Track {
         for k in 0..4 {
             p[TB + k][TB + k] = 1.0;
         }
-        Track { ball, t, x, dcd: 0.0, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_field: None, w: Vec3::ZERO }
+        Track { ball, t, x, dcd: 0.0, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_field: None, w: Vec3::ZERO, way: x[1] }
     }
 
     /// A rolling ball (agent-models §5.1): its height is the ball's radius and its vertical
@@ -2255,7 +2259,7 @@ impl Track {
         // The spin he believes it meets the ground with: the first flight's typical spin plus
         // any learned extra spin, or what his own bounce law left it with plus any learned extra
         // spin.
-        let w = (if first { believed_flight(env, v, Some(self.t - t_contact)).1 } else { self.w }) + self.x[2];
+        let w = (if first { believed_flight(env, v, Some((self.t - t_contact, self.way))).1 } else { self.w }) + self.x[2];
         let surf = field.surface_at(r.x, r.y);
         let on = Vec3::new(r.x, r.y, radius);
         let out = |v: Vec3, w: Vec3, tilt: (f64, f64)| bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, tilt).v;
@@ -2346,7 +2350,7 @@ impl Track {
         while t - tr.t > 1e-9 {
             let h = (t - tr.t).min(AGENT_DT);
             let [r, v, dw] = tr.x;
-            let (env1, w) = flight_spin_env(env, v, dw, tr.dcd, tr.phase, tr.t - t_contact, tr.w);
+            let (env1, w) = flight_spin_env(env, v, dw, tr.dcd, tr.phase, tr.t - t_contact, tr.way, tr.w);
             let st = env1.step(&BallState { r, v, w }, h);
             let decay = match env1.aero.tau100 {
                 Some(tau) => (1.0 - h * (v - env1.wind).norm() / (tau * 44.704)).max(0.0),
@@ -4065,19 +4069,29 @@ pub fn spin_table(t: &[[f64; 5]; 9], la: f64, ev: f64) -> f64 {
 /// (`FlightEnv::unseen_spin`). Straight off the bat: the typical spin (`SPIN_BACK_RPM`,
 /// `SPIN_REST_RPM`) at the launch angle and exit speed he estimates, decayed since contact as
 /// his own physics decays it. The launch is the one from which his own physics, with that
-/// launch's typical spin, has the ball going `ve` now, `off_bat_since` seconds after contact
+/// launch's typical spin, has the ball going `ve` now, that long after contact
 /// ([`believed_launch`]; 2026-12-04, docs/calibration/2026-12-04-two-out-wall-doubles.md:
 /// one back-flight from the first guess (v_h, v_z + g·s), as until then, put a liner read in
 /// its last second at about 9° whatever its true launch, believed it had almost no backspin,
 /// and had it come down a metre short). After a bounce or a deflection, a little topspin and
 /// no allowance.
-pub fn believed_flight(env: &FlightEnv, ve: Vec3, off_bat_since: Option<f64>) -> (FlightEnv, Vec3) {
+///
+/// `off_bat`: for a ball still on its first flight, the seconds since contact and the way it
+/// left the bat, as he saw it (any vector; its level direction counts). The typical backspin is
+/// about the level axis across *that* line: a spinning ball keeps its axis, whichever way its
+/// path turns. An observer who has not seen it leave passes `ve`. Until 2026-12-25 the axis was
+/// taken across `ve` always. A high pop-up's level travel bends and turns back toward the plate
+/// (McBeath, Nathan, Bahill & Baldwin 2008), so its backspin was believed to bend with it and
+/// at last to be topspin, and it was read up to 8 m short (issue #137,
+/// docs/calibration/2026-12-25-pop-up-spin.md).
+pub fn believed_flight(env: &FlightEnv, ve: Vec3, off_bat: Option<(f64, Vec3)>) -> (FlightEnv, Vec3) {
     let rpm = core::f64::consts::PI / 30.0;
-    let h = Vec3::new(ve.x, ve.y, 0.0).normalized();
-    let axis = Vec3::new(h.y, -h.x, 0.0);
-    let Some(since) = off_bat_since else {
-        return (*env, axis * (-600.0 * rpm));
+    let across = |h: Vec3| Vec3::new(h.y, -h.x, 0.0);
+    let Some((since, way)) = off_bat else {
+        return (*env, across(level_way(ve)) * (-600.0 * rpm));
     };
+    let h = level_way(way);
+    let axis = across(h);
     let typical = |la: f64, ev: f64, decay: f64| {
         let (back, rest) = (spin_table(&SPIN_BACK_RPM, la, ev), spin_table(&SPIN_REST_RPM, la, ev));
         (FlightEnv { unseen_spin: rest * rpm * decay, ..*env }, axis * (back * rpm * decay))
@@ -4085,23 +4099,28 @@ pub fn believed_flight(env: &FlightEnv, ve: Vec3, off_bat_since: Option<f64>) ->
     if since <= 0.0 {
         return typical(m::atan2(ve.z, m::hypot(ve.x, ve.y)), ve.norm(), 1.0);
     }
-    let (la, ev, decay) = believed_launch(env, ve, since);
+    let (la, ev, decay) = believed_launch(env, ve, since, h);
     typical(la, ev, decay)
+}
+
+/// The level direction of `v` (a unit vector).
+fn level_way(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, v.y, 0.0).normalized()
 }
 
 /// The launch an observer believes a ball he reads going `ve` now, `since` seconds after
 /// contact, left the bat with (agent-models §5.1, *the believed launch*): the launch angle
 /// (rad) and exit speed (m/s) from which his own physics, with the typical spin of that
-/// launch, has the ball going `ve` now, and how far that spin has decayed since (a fraction).
+/// launch, has a ball that left along the level unit vector `h` going `ve` now, and how far that spin has decayed since (a fraction).
 /// Found in [`LaunchTable`] where it covers `env` and the ball; elsewhere by repeating the
 /// back-flight ([`believed_launch_by_back_flight`]).
-fn believed_launch(env: &FlightEnv, ve: Vec3, since: f64) -> (f64, f64, f64) {
+fn believed_launch(env: &FlightEnv, ve: Vec3, since: f64, h: Vec3) -> (f64, f64, f64) {
     if let Some(t) = launch_table(env)
-        && let Some(found) = t.solve(m::hypot(ve.x, ve.y), ve.z, since)
+        && let Some(found) = t.solve(ve.dot(h), ve.z, since)
     {
         return found;
     }
-    believed_launch_by_back_flight(env, ve, since)
+    believed_launch_by_back_flight(env, ve, since, h)
 }
 
 /// [`believed_launch`] without the table: from a first guess (the gravity drop added back),
@@ -4110,9 +4129,8 @@ fn believed_launch(env: &FlightEnv, ve: Vec3, since: f64) -> (f64, f64, f64) {
 /// alone swings between a launch too steep and one too flat: a steep guess carries a large
 /// drag allowance, which flies the ball back too fast and too flat).
 /// `BACK_FLIGHT_ROUNDS` rounds [E, numerical: the launch settles within 0.1° in four].
-fn believed_launch_by_back_flight(env: &FlightEnv, ve: Vec3, since: f64) -> (f64, f64, f64) {
+fn believed_launch_by_back_flight(env: &FlightEnv, ve: Vec3, since: f64, h: Vec3) -> (f64, f64, f64) {
     let rpm = core::f64::consts::PI / 30.0;
-    let h = Vec3::new(ve.x, ve.y, 0.0).normalized();
     let axis = Vec3::new(h.y, -h.x, 0.0);
     let spin = |v: Vec3, decay: f64| {
         let (la, ev) = (m::atan2(v.z, m::hypot(v.x, v.y)), v.norm());
@@ -4147,8 +4165,8 @@ fn launch_decay(env: &FlightEnv, ve: Vec3, since: f64) -> f64 {
 /// from contact with his own physics and the typical spin of that launch (as it is flown at
 /// contact: `SPIN_BACK_RPM` as backspin, `SPIN_REST_RPM` as unseen spin), its level and
 /// vertical velocity and how far its spin has decayed, every `AGENT_DT`. Solving it backward
-/// for a velocity seen `since` after contact (its level part taken as along the launch's
-/// direction, the way he takes the spin's axis from it) gives the launch from which his own model of
+/// for a velocity seen `since` after contact (its level part along the launch's direction,
+/// negative once the ball is coming back) gives the launch from which his own model of
 /// the ball reaches what he sees: the same physics forward that his read then flies forward,
 /// so the read is not biased by how the launch was found. Still air only (the velocity map
 /// is the same in every level direction); `believed_launch` falls back to the back-flight
@@ -4234,11 +4252,29 @@ impl LaunchTable {
         (i, x - i as f64)
     }
 
+    /// The grid's steep launch (45° and up) whose ball goes nearest to (`vh`, `vz`) at `since`:
+    /// where [`LaunchTable::solve`] starts for a ball coming back toward the plate.
+    fn nearest_steep(&self, vh: f64, vz: f64, since: f64) -> (f64, f64) {
+        let k = ((since / AGENT_DT).round() as usize).min(LT_NT - 1);
+        let i0 = ((45.0 - LT_LA0_DEG) / LT_LA_STEP_DEG) as usize;
+        let mut best = (f64::INFINITY, 0, 0);
+        for i in i0..LT_NLA {
+            for j in 0..LT_NEV {
+                let x = self.v[(i * LT_NEV + j) * LT_NT + k];
+                let d = m::hypot(x[0] - vh, x[1] - vz);
+                if d < best.0 {
+                    best = (d, i, j);
+                }
+            }
+        }
+        (best.1 as f64, best.2 as f64)
+    }
+
     /// The launch (angle rad, speed m/s) and spin decay from which his own physics has the
-    /// ball at level velocity `vh` along the launch's direction (he takes that direction from
-    /// the ball's level travel now, so `vh` ≥ 0; a launch whose level travel has turned back
-    /// toward the plate is not matched) and vertical velocity `vz`, `since` s after contact: Newton's
-    /// method on the interpolated table from the first guess (the gravity drop added back).
+    /// ball at level velocity `vh` along the launch's direction (negative: the ball is coming
+    /// back toward the plate) and vertical velocity `vz`, `since` s after contact: Newton's
+    /// method on the interpolated table from the first guess (the gravity drop added back; for a
+    /// ball coming back, which no such guess can launch forward, [`LaunchTable::nearest_steep`]).
     /// None outside the table or when it does not settle (`believed_launch` then falls back).
     fn solve(&self, vh: f64, vz: f64, since: f64) -> Option<(f64, f64, f64)> {
         if !(since > 0.0 && since <= AGENT_DT * (LT_NT - 1) as f64) {
@@ -4247,7 +4283,7 @@ impl LaunchTable {
         let to_a = |la: f64| (la.to_degrees() - LT_LA0_DEG) / LT_LA_STEP_DEG;
         let to_b = |ev: f64| (ev / bb_math::units::MPH - LT_EV0_MPH) / LT_EV_STEP_MPH;
         let gz = vz + bb_math::units::G * since;
-        let (mut a, mut b) = (to_a(m::atan2(gz, vh)), to_b(m::hypot(vh, gz)));
+        let (mut a, mut b) = if vh >= 0.0 { (to_a(m::atan2(gz, vh)), to_b(m::hypot(vh, gz))) } else { self.nearest_steep(vh, vz, since) };
         let (amax, bmax) = ((LT_NLA - 1) as f64, (LT_NEV - 1) as f64);
         for _ in 0..LT_NEWTON_ROUNDS {
             a = a.clamp(0.0, amax);
@@ -4286,8 +4322,8 @@ const LT_TOL_MPS: f64 = 1e-7;
 const LT_ACCEPT_MPS: f64 = 0.01;
 
 /// The spin part of [`believed_flight`].
-pub fn believed_spin(env: &FlightEnv, ve: Vec3, off_bat_since: Option<f64>) -> Vec3 {
-    believed_flight(env, ve, off_bat_since).1
+pub fn believed_spin(env: &FlightEnv, ve: Vec3, off_bat: Option<(f64, Vec3)>) -> Vec3 {
+    believed_flight(env, ve, off_bat).1
 }
 
 /// A ball going `ve` now with spin `w`, flown backward `s` seconds with the observer's own
@@ -4500,8 +4536,7 @@ pub fn read_prediction_g(env: &FlightEnv, field: &Field, truth: (Vec3, Vec3), t:
         sd = 1.0 / m::sqrt(1.0 / (sd * sd) + 1.0 / (sg * sg));
     }
     let (mut pe, ve) = noisy_ball_motion_depth(truth, los, sp, sd, sv, err);
-    let off_bat_since = off_bat.map(|(s, _)| s);
-    let (env, w) = believed_flight(env, ve, off_bat_since);
+    let (env, w) = believed_flight(env, ve, off_bat.map(|(s, _)| (s, ve)));
     if let Some((s, p0)) = off_bat
         && s > 0.0
     {
@@ -5646,7 +5681,7 @@ impl<'a> Sim<'a> {
         let track = self.track_now(i);
         let r = if let Some(tr) = &track {
             // His running estimate, flown on with his own physics (agent-models §5.1).
-            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.dcd, tr.phase, roll_less(tr.v(), tr.x[2]), tr.w)
+            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.dcd, tr.phase, roll_less(tr.v(), tr.x[2]), tr.way, tr.w)
         } else {
             let view = (self.t - self.inp.t_contact - fd.a.reaction).max(0.0);
             let ground = self.ground_seen().map(|(since, at, z)| GroundCue { since, at, z, decl_sigma: fd.a.ground_decl_sigma });
@@ -5714,7 +5749,7 @@ impl<'a> Sim<'a> {
     /// model is missing. Never from below the ground (agent-models §5.1). A rolling ball rolls
     /// on from where he believes it is, slowing by the world's rolling law less `roll_less`
     /// along it (`bb_physics::ground::roll_from`).
-    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, dcd: f64, phase: Phase, roll_less: f64, spin: Vec3) -> BallPath {
+    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, dcd: f64, phase: Phase, roll_less: f64, way: Vec3, spin: Vec3) -> BallPath {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
             let vh = Vec3::new(v.x, v.y, 0.0);
@@ -5741,7 +5776,7 @@ impl<'a> Sim<'a> {
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }
-        let (env, w) = flight_spin_env(self.inp.env, v, a, dcd, phase, self.t - self.inp.t_contact, spin);
+        let (env, w) = flight_spin_env(self.inp.env, v, a, dcd, phase, self.t - self.inp.t_contact, way, spin);
         let (r, v) = on_or_above_ground((r, v), false, radius);
         believed_path(&env, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
@@ -5892,7 +5927,7 @@ impl<'a> Sim<'a> {
                 // A first flight's first look: velocity as seen, position where a ball going
                 // that fast must be, having left the plate `since` ago (the plate cue).
                 (None, Some((since, p0))) => {
-                    let (env0, w0) = believed_flight(env, zv, Some(since));
+                    let (env0, w0) = believed_flight(env, zv, Some((since, zv)));
                     let (re, ve) = (position_from_plate(&env0, p0, zv, w0, since), zv);
                     let c = TRACK_CONTACT_M * TRACK_CONTACT_M;
                     let g = spin_accel_jac(&env0, ve, w0);
@@ -5992,7 +6027,7 @@ impl<'a> Sim<'a> {
                 return Vec3::new(r.x, r.y, 0.0);
             }
             let radius = env.ball.radius;
-            let (env, w) = flight_spin_env(env, v, acc, dcd, tr.phase, t - t_contact, tr.w);
+            let (env, w) = flight_spin_env(env, v, acc, dcd, tr.phase, t - t_contact, tr.way, tr.w);
             let (r, v) = on_or_above_ground((r, v), false, radius);
             let p = believed_path_to_first_bounce(&env, field, BallState { r, v, w }, t, AGENT_DT);
             Self::landing_point(&p)
@@ -7503,11 +7538,11 @@ impl<'a> Sim<'a> {
     }
 
     /// The loose ball as every fielder can work it out alike: its position and velocity now,
-    /// the typical spin for how it is moving (`believed_flight`), run on with the fielders' own
+    /// the typical spin for how it is moving and how it left the bat (`believed_flight`), run on with the fielders' own
     /// physics and no bounce scatter, as a read with no error is (`read_prediction`).
     fn public_path(&self) -> BallPath {
         let (b, v) = self.ball_at(self.t);
-        let (env, w) = believed_flight(self.inp.env, v, self.off_bat().map(|x| x.0));
+        let (env, w) = believed_flight(self.inp.env, v, self.off_bat().map(|x| (x.0, self.inp.ball.v)));
         believed_path(&env, self.inp.field, BallState { r: b, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 
@@ -19643,7 +19678,7 @@ mod tests {
     /// read with no error lands where it does and it does not curve sideways. Where the belief
     /// allows no unseen spin, its own spin.
     fn typical_ball(env: &FlightEnv, r: Vec3, v: Vec3) -> BallState {
-        let (benv, w) = believed_flight(env, v, Some(0.0));
+        let (benv, w) = believed_flight(env, v, Some((0.0, v)));
         if benv.unseen_spin == 0.0 {
             return BallState { r, v, w };
         }
@@ -19776,7 +19811,7 @@ mod tests {
                 }
                 let back = position_from_plate(&env, p0, st.v, st.w, s);
                 assert!((back - st.r).norm() < 1e-3, "v {v:?} at {s} s: {back:?} against {:?}", st.r);
-                let (benv, w) = believed_flight(&env, st.v, Some(s));
+                let (benv, w) = believed_flight(&env, st.v, Some((s, v)));
                 let typical = position_from_plate(&benv, p0, st.v, w, s);
                 let floor = PLATE_SPIN_M * s * m::sqrt(s);
                 assert!((typical - st.r).norm() < 4.0 * floor, "typical spin at {s} s misses by {:.2} m", (typical - st.r).norm());
@@ -19956,7 +19991,7 @@ mod tests {
                 let h = Vec3::new(s0.v.x, s0.v.y, 0.0).normalized();
                 let axis = Vec3::new(h.y, -h.x, 0.0);
                 let back = s0.w.dot(axis) * 30.0 / core::f64::consts::PI;
-                let (benv, w) = believed_flight(&env, s0.v, Some(0.0));
+                let (benv, w) = believed_flight(&env, s0.v, Some((0.0, s0.v)));
                 let miss = open_air_carry(&benv, BallState { w, ..s0 }) - open_air_carry(&env, s0);
                 cells[((deg - 10.0) / 10.0) as usize][(((mph - 70.0) / 10.0) as usize).min(3)].push((back, miss));
             }
@@ -20562,7 +20597,7 @@ mod tests {
         let d0 = sim.track_doubt(&bare, from);
         let los = Vec3::new(b.x - from.x, b.y - from.y, 0.0).normalized();
         let land = |dw: Vec3, dcd: f64| {
-            let p = sim.fly_estimate(b, bv, dw, dcd, Phase::First, 0.0, Vec3::ZERO);
+            let p = sim.fly_estimate(b, bv, dw, dcd, Phase::First, 0.0, bv, Vec3::ZERO);
             let (_, x, y) = p.first_bounce().unwrap();
             Vec3::new(x, y, 0.0).dot(los)
         };
@@ -31231,17 +31266,21 @@ mod tests {
     // liner read 2 s out came back at about 9°. The two high pop-ups (59°/113 mph, 64°/104 mph)
     // are read while their level travel is still away from the plate: with the level speed kept
     // unsigned the map also matched a launch about 24° steeper whose travel had turned back
-    // (review 2026-12-04 P2-1; 59°/113 mph came back at 82.5°).
+    // (review 2026-12-04 P2-1; 59°/113 mph came back at 82.5°). The last three have turned back by
+    // 3 s: the way he saw them leave tells him so (issue #137).
     #[test]
     fn the_believed_launch_is_the_one_his_own_physics_flies_from() {
         let env = *reference_env();
         let rpm = core::f64::consts::PI / 30.0;
-        for &(la_deg, mph) in &[(8.0, 97.0), (15.8, 95.0), (17.0, 101.3), (22.1, 88.0), (29.0, 104.0), (43.0, 91.0), (61.0, 77.0), (59.0, 113.0), (64.0, 104.0)] {
+        for &(la_deg, mph) in &[(8.0, 97.0), (15.8, 95.0), (17.0, 101.3), (22.1, 88.0), (29.0, 104.0), (43.0, 91.0), (61.0, 77.0), (59.0, 113.0), (64.0, 104.0), (80.0, 75.0), (77.0, 90.0), (84.0, 85.0)] {
             let (la, ev) = (f64::to_radians(la_deg), mph * bb_math::units::MPH);
             let (back, rest) = (spin_table(&SPIN_BACK_RPM, la, ev), spin_table(&SPIN_REST_RPM, la, ev));
             let benv = FlightEnv { unseen_spin: rest * rpm, ..env };
             let mut st = BallState { r: Vec3::ZERO, v: Vec3::new(ev * m::cos(la) * 0.3, ev * m::cos(la) * m::sqrt(0.91), ev * m::sin(la)), w: Vec3::ZERO };
-            let h = Vec3::new(st.v.x, st.v.y, 0.0).normalized();
+            let h = level_way(st.v);
+            // As a ball starts back, launches near one another reach nearly the same velocity:
+            // 80°/75 mph and 80.5°/74 mph at 1 s. Either lands in the same place.
+            let near = if la_deg > 75.0 { 1.0 } else { 0.5 };
             st.w = Vec3::new(h.y, -h.x, 0.0) * (back * rpm);
             let mut t: f64 = 0.0;
             while t < 3.0 - 1e-9 {
@@ -31251,15 +31290,74 @@ mod tests {
                     if st.r.z < 0.5 {
                         continue;
                     }
-                    let (la2, ev2, decay) = believed_launch(&env, st.v, t);
-                    assert!((la2 - la).abs().to_degrees() < 0.5, "{la_deg}° {mph} mph at {t:.0} s: believed {:.2}°", la2.to_degrees());
-                    assert!((ev2 - ev).abs() / bb_math::units::MPH < 1.0, "{la_deg}° {mph} mph at {t:.0} s: believed {:.1} mph", ev2 / bb_math::units::MPH);
+                    let (la2, ev2, decay) = believed_launch(&env, st.v, t, h);
+                    assert!((la2 - la).abs().to_degrees() < near, "{la_deg}° {mph} mph at {t:.0} s: believed {:.2}°", la2.to_degrees());
+                    assert!((ev2 - ev).abs() / bb_math::units::MPH < 2.0 * near, "{la_deg}° {mph} mph at {t:.0} s: believed {:.1} mph", ev2 / bb_math::units::MPH);
                     // The spin left is what his physics left the ball, within 2%.
                     if back.abs() > 300.0 {
                         let left = st.w.norm() / (back.abs() * rpm);
                         assert!((decay - left).abs() < 0.02 * left, "{la_deg}° at {t:.0} s: decay {decay:.3} against {left:.3}");
                     }
                 }
+            }
+        }
+    }
+
+    // Issue #137: a high pop-up's backspin turns its level travel back toward the plate, and its
+    // spin axis does not turn with it. Pop-ups flown by the world with the typical backspin of
+    // their launch, each read with no error at every tenth of a second: with the way it left the
+    // bat he places the landing within half a metre throughout, also once it is coming back. With
+    // the axis across the way it travels now (the belief before) he is metres short then. A
+    // read keeps the way it left from his first look (`Track::way`), so his later looks fly it so.
+    #[test]
+    fn a_pop_up_that_comes_back_is_still_read_with_the_spin_it_left_with() {
+        let env = *reference_env();
+        let rpm = core::f64::consts::PI / 30.0;
+        let land = |env: &FlightEnv, mut st: BallState| {
+            while st.r.z > env.ball.radius {
+                st = env.step(&st, 0.01);
+            }
+            Vec3::new(st.r.x, st.r.y, 0.0)
+        };
+        for &(la_deg, mph) in &[(80.0, 75.0), (82.0, 65.0), (84.0, 85.0)] {
+            for az in [-35.0f64, 0.0, 20.0] {
+                let (la, ev, az) = (f64::to_radians(la_deg), mph * bb_math::units::MPH, az.to_radians());
+                let h = Vec3::new(m::sin(az), m::cos(az), 0.0);
+                let v0 = h * (ev * m::cos(la)) + Vec3::new(0.0, 0.0, ev * m::sin(la));
+                // The unseen spin's drag is his allowance; the world's ball here has none to
+                // hide, so it flies with it as he does.
+                let world = FlightEnv { unseen_spin: spin_table(&SPIN_REST_RPM, la, ev) * rpm, ..env };
+                let w0 = Vec3::new(h.y, -h.x, 0.0) * (spin_table(&SPIN_BACK_RPM, la, ev) * rpm);
+                let mut st = BallState { r: Vec3::new(0.0, 0.5, 0.9), v: v0, w: w0 };
+                let truth = land(&world, st);
+                let (mut t, mut back, mut worst_old) = (0.0, 0, 0.0f64);
+                loop {
+                    for _ in 0..10 {
+                        st = world.step(&st, 0.01);
+                    }
+                    t += 0.1;
+                    if st.r.z < 1.0 {
+                        break;
+                    }
+                    let miss = |way: Vec3| {
+                        let (benv, w) = believed_flight(&env, st.v, Some((t, way)));
+                        land(&benv, BallState { w, ..st }) - truth
+                    };
+                    let now = miss(v0).norm();
+                    assert!(now < 0.5, "{la_deg}° {mph} mph at {t:.1} s: {now:.2} m off");
+                    if st.v.dot(h) < 0.0 {
+                        back += 1;
+                        worst_old = worst_old.max(-miss(st.v).dot(h));
+                    }
+                }
+                assert!(back > 0, "{la_deg}° {mph} mph never came back");
+                // A track started at contact and run on without another look follows it.
+                let bare = Track::new(0, 0.0, [Vec3::new(0.0, 0.5, 0.9), v0, Vec3::ZERO], [[Mat3::ZERO; 3]; 3]);
+                let tr = bare.run_to(&env, 3.0, 0.0);
+                let (benv, w) = flight_spin_env(&env, tr.v(), tr.x[2], tr.dcd, tr.phase, 3.0, tr.way, tr.w);
+                let off = (land(&benv, BallState { r: tr.r(), v: tr.v(), w }) - truth).norm();
+                assert!(off < 0.5, "{la_deg}° {mph} mph: his track lands {off:.2} m off");
+                assert!(worst_old > 4.0, "{la_deg}° {mph} mph: the old belief was only {worst_old:.2} m short");
             }
         }
     }
@@ -31278,8 +31376,8 @@ mod tests {
             for _ in 0..200 {
                 st = benv.step(&st, 0.01);
             }
-            let table = believed_launch(&env, st.v, 2.0);
-            let back_flight = believed_launch_by_back_flight(&env, st.v, 2.0);
+            let table = believed_launch(&env, st.v, 2.0, level_way(st.v));
+            let back_flight = believed_launch_by_back_flight(&env, st.v, 2.0, level_way(st.v));
             assert!((table.0 - back_flight.0).abs().to_degrees() < 1.0, "{la_deg}°: map {:.2}° back-flight {:.2}°", table.0.to_degrees(), back_flight.0.to_degrees());
             assert!((table.2 - back_flight.2).abs() < 0.02, "{la_deg}°: decay {:.3} against {:.3}", table.2, back_flight.2);
             // With moving air the map is not used.
@@ -31310,7 +31408,7 @@ mod tests {
                 for _ in 0..200 {
                     st = env.step(&st, 0.01);
                 }
-                let (la_new, _, _) = believed_launch(&env, st.v, 2.0);
+                let (la_new, _, _) = believed_launch(&env, st.v, 2.0, level_way(st.v));
                 let guess = Vec3::new(st.v.x, st.v.y, st.v.z + bb_math::units::G * 2.0);
                 let (gla, gev) = (m::atan2(guess.z, m::hypot(guess.x, guess.y)), guess.norm());
                 let w0 = Vec3::new(spin_table(&SPIN_BACK_RPM, gla, gev) * rpm, 0.0, 0.0);
