@@ -726,6 +726,19 @@ fn harder(text: &str, k: f64) -> String {
     v.to_string()
 }
 
+/// The fixture's ball turned and struck softer and harder in steps, each with what was done to it.
+/// A test that needs a situation looks for it in all of these, not in one ball.
+fn varied<const T: usize, const P: usize>(text: &str, turns: [f64; T], paces: [f64; P]) -> impl Iterator<Item = (String, String)> + '_ {
+    turns.into_iter().flat_map(move |turn| {
+        paces.into_iter().map(move |pace| {
+            (
+                format!("turned {turn}°, {pace} times as hard"),
+                turned(&harder(text, pace), turn, None),
+            )
+        })
+    })
+}
+
 /// The fixture's contact and situation in another game: other players' hands, reading errors
 /// and bobbles.
 fn in_game(text: &str, seed: u64) -> String {
@@ -1196,8 +1209,10 @@ fn first_down(out: &LiveOutput) -> Option<(f64, f64)> {
 /// A line drive or blooper that falls in front of an outfielder with a runner in scoring
 /// position (agent-models §5.7, "A ball in the air that will come down in front of an
 /// outfielder"): the infielders take the single's jobs while it is up. While it is up no middle
-/// infielder is out on a relay (it is not a deep ball), and the corner man is out on the cutoff
-/// home before it comes down; at the catch, the standard arrangement (`check_risp_arrangement`);
+/// infielder is out on a relay (it is not a deep ball) for longer than it takes him to know that
+/// the corner man has the cutoff (`CALL_HEARD_S`, 0.3 s: he and the corner man can start for it
+/// at once when he gives up on the ball), and the corner man is out on the cutoff home before it
+/// comes down; at the catch, the standard arrangement (`check_risp_arrangement`);
 /// and once everyone can know that no infielder is going for the ball (`CALL_HEARD_S` after the
 /// last one stopped, and after the first call), no middle infielder or corner man stands with no
 /// job for more than that 0.3 s at a stretch.
@@ -1206,8 +1221,19 @@ fn check_risp_air_single(text: &str, label: &str, down_from: f64, down_to: f64) 
     assert!(by >= 7, "{label}: the premise, an outfielder fields it (by {by})");
     let (t_down, d) = first_down(&out).expect("the premise: it falls in");
     assert!((down_from..down_to).contains(&d), "{label}: the premise, first down at {d:.1} m");
+    let mut out_since: Option<f64> = None;
     for k in ticks.iter().filter(|k| k.t < t_down) {
-        assert!(!(20..30).contains(&k.job[3]) && !(20..30).contains(&k.job[5]), "{label}: a middle infielder on a relay at {:.2} s, while it is up: {:?}", k.t, k.job);
+        if [3, 5].iter().any(|&i| (20..30).contains(&k.job[i])) {
+            let t0 = *out_since.get_or_insert(k.t);
+            assert!(
+                k.t - t0 <= 0.31,
+                "{label}: a middle infielder on a relay from {t0:.2} to {:.2} s, while it is up: {:?}",
+                k.t,
+                k.job
+            );
+        } else {
+            out_since = None;
+        }
     }
     assert!(ticks.iter().any(|k| k.t < t_down && (k.job[2] == 24 || k.job[4] == 24)), "{label}: no corner man on the cutoff home before it came down at {t_down:.2} s");
     check_risp_arrangement(&ticks, label, by);
@@ -1449,32 +1475,67 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
     // the liner or the third baseman is already the relay man at the pickup, so it no longer
     // has the premise and is left out; the other two plays keep it.)
-    for (label, text) in [
+    // Both balls are turned and struck softer and harder, and every ball with the premise is
+    // checked: which of them has it moves with every change of the outfielders' reads.
+    for (name, text) in [
         ("seed 23 play 94", include_str!("fixtures/a4/23-94.json")),
         ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")),
     ] {
-        relay_keeps_the_job(label, text);
+        let turns = [-8.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0];
+        let kept = varied(text, turns, [0.98, 1.02, 1.06, 1.1, 1.14])
+            .filter(|(how, text)| relay_keeps_the_job(&format!("{name} {how}"), text))
+            .count();
+        assert!(
+            kept >= 3,
+            "{name}: a middle infielder on the relay home at the pickup of only {kept} balls"
+        );
     }
 }
 
 /// The relay man home at the outfielder's pickup keeps the job until the throw, and nobody
 /// else goes out on a cutoff (`the_relay_man_keeps_the_job_through_the_outfielders_pickup`).
-fn relay_keeps_the_job(label: &str, text: &str) {
-    {
-        let (out, ticks) = replay_jobs(text);
-        let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
-        assert!(by & 0x7f >= 7, "{label}: the premise, an outfielder fields it");
-        let (_, d) = first_down(&out).expect("the premise: it falls in");
-        assert!((47.4..80.0).contains(&d), "{label}: the premise, first down in the shallow outfield ({d:.1} m)");
-        let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
-        let at = ticks.iter().rev().find(|k| k.t < t_fielded - 1e-9).expect("a tick before the pickup");
-        let relay = [3, 5].into_iter().find(|&i| at.job[i] == 24).unwrap_or_else(|| panic!("{label}: the premise, a middle infielder on the relay home as the outfielder picks it up: {:?}", at.job));
-        let double_cut = at.job[2] == 24;
-        for k in ticks.iter().filter(|k| k.t >= t_fielded - 1e-9 && k.t < t_throw) {
-            assert_eq!(k.job[relay], 24, "{label}: fielder {} off the relay at {:.2} s, after the pickup at {t_fielded:.2} s: {:?}", relay + 1, k.t, k.job);
-            assert!((0..6).all(|i| i == relay || (i == 2 && double_cut) || !(20..30).contains(&k.job[i])), "{label}: another man out on a cutoff at {:.2} s, after the pickup at {t_fielded:.2} s: {:?}", k.t, k.job);
-        }
+/// False when the ball does not give the situation.
+fn relay_keeps_the_job(label: &str, text: &str) -> bool {
+    let (out, ticks) = replay_jobs(text);
+    let Some(&(t_fielded, by)) = out.secured.first() else {
+        return false;
+    };
+    let shallow = first_down(&out).is_some_and(|(_, d)| (47.4..80.0).contains(&d));
+    let Some(&(t_throw, _)) = out.released.first().filter(|_| by & 0x7f >= 7 && shallow) else {
+        return false;
+    };
+    let at = ticks.iter().rev().find(|k| k.t < t_fielded - 1e-9);
+    let at = at.expect("a tick before the pickup");
+    let Some(relay) = [3, 5].into_iter().find(|&i| at.job[i] == 24) else {
+        return false;
+    };
+    // With the lead runner home before the throw the relay is for another base.
+    let mut runners = out.actors[10..].iter().flat_map(|a| &a.1);
+    if runners.any(|(t, p)| *t < t_throw && p.x.hypot(p.y) < 1.0) {
+        return false;
     }
+    let double_cut = at.job[2] == 24;
+    for k in ticks
+        .iter()
+        .filter(|k| k.t >= t_fielded - 1e-9 && k.t < t_throw)
+    {
+        assert_eq!(
+            k.job[relay],
+            24,
+            "{label}: fielder {} off the relay at {:.2} s, after the pickup at {t_fielded:.2} s: {:?}",
+            relay + 1,
+            k.t,
+            k.job
+        );
+        let others = (0..6).filter(|&i| i != relay && !(i == 2 && double_cut));
+        assert!(
+            others.into_iter().all(|i| !(20..30).contains(&k.job[i])),
+            "{label}: another man out on a cutoff at {:.2} s, after the pickup at {t_fielded:.2} s: {:?}",
+            k.t,
+            k.job
+        );
+    }
+    true
 }
 
 /// Opus liner-single re-review P3-1 (agent-models §5.7, the coverage table with the first baseman
@@ -1753,40 +1814,50 @@ fn check_deep_call(label: &str, text: &str) {
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
     let _old = old_of_start();
-    // Turned −1° since the typical spin's refit (2026-12-10): as played the second baseman
-    // covers first at the release, so first is not empty (likewise at turns 1° to 6°; −1°, −2°,
-    // −4° and −6° keep the premise).
-    let text = turned(include_str!("fixtures/a4/23-94.json"), -1.0, None);
-    double_cut_passed(&text);
+    // Turned and struck softer and harder since 2026-12-25 (#147), and every ball with the
+    // premise is checked: with one ball, each change of the outfielders' reads moved it.
+    let text = include_str!("fixtures/a4/23-94.json");
+    let turns = [-8.0, -6.0, -4.0, -2.0, 0.0, 2.0];
+    let passed = varied(text, turns, [0.96, 1.0, 1.04, 1.08])
+        .filter(|(how, text)| double_cut_passed(how, text))
+        .count();
+    assert!(
+        passed >= 3,
+        "a throw to second goes by the double cut on only {passed} balls"
+    );
 }
 
 /// The play's premise (an outfielder's throw to second past the first baseman out on the
-/// double cut) and the check: from the release until the catch he is on his way back to first.
-fn double_cut_passed(text: &str) {
+/// double cut, a middle infielder the relay man ahead of him, nobody on first), false without it,
+/// and the check: from the release until the catch he is on his way back to first.
+fn double_cut_passed(label: &str, text: &str) -> bool {
     let (out, ticks) = replay_jobs(text);
-    let &(t_throw, by) = out.released.first().expect("the premise: a throw");
-    assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
-    let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
-    assert_eq!(before.job[2], 24, "the premise: the first baseman out on the double cut at the release: {:?}", before.job);
-    assert!(!before.job.contains(&11), "the premise: nobody covers first at the release: {:?}", before.job);
-    assert!(before.job[3] == 24 || before.job[5] == 24, "the premise: a middle infielder is the relay man ahead of him (a double cut): {:?}", before.job);
-    let (t_caught, x, y) = out
-        .facts
-        .iter()
-        .find_map(|f| match *f {
-            Input::GloveSecured { t, x, y, .. } if t > t_throw => Some((t, x, y)),
-            _ => None,
-        })
-        .expect("the throw is taken");
-    assert!((Vec3::new(x, y, 0.0) - bb_game::play::base_pos(2)).norm() < 5.0, "the premise: the throw is taken at second, at ({x:.1}, {y:.1})");
+    let Some(&(t_throw, by)) = out.released.first() else {
+        return false;
+    };
+    let before = ticks.iter().rev().find(|k| k.t < t_throw);
+    let job = before.expect("a tick before the release").job;
+    if by & 0x7f < 7 || job[2] != 24 || job.contains(&11) || (job[3] != 24 && job[5] != 24) {
+        return false;
+    }
+    let Some((t_caught, at)) = out.facts.iter().find_map(|f| match *f {
+        Input::GloveSecured { t, x, y, .. } if t > t_throw => Some((t, Vec3::new(x, y, 0.0))),
+        _ => None,
+    }) else {
+        return false;
+    };
+    if (at - bb_game::play::base_pos(2)).norm() >= 5.0 {
+        return false;
+    }
     let first = bb_game::play::base_pos(1);
     let flight: Vec<_> = ticks.iter().filter(|k| k.t >= t_throw && k.t < t_caught).collect();
-    assert!(flight.len() > 10, "the premise: a throw in the air ({} ticks)", flight.len());
+    assert!(flight.len() > 10, "{label}: a throw in the air ({} ticks)", flight.len());
     for k in &flight {
-        assert_eq!(k.job[2], 11, "at {:.2} s, the throw to second in the air since {t_throw:.2} s, the first baseman is not on his way back to first: {:?}", k.t, k.job);
+        assert_eq!(k.job[2], 11, "{label}: at {:.2} s, the throw to second in the air since {t_throw:.2} s, the first baseman is not on his way back to first: {:?}", k.t, k.job);
     }
     let (d0, d1) = ((flight[0].pos[2] - first).norm(), (flight[flight.len() - 1].pos[2] - first).norm());
-    assert!(d1 < d0, "the first baseman {d0:.1} m from first at the release and {d1:.1} m when the ball is taken at second");
+    assert!(d1 < d0, "{label}: the first baseman {d0:.1} m from first at the release and {d1:.1} m when the ball is taken at second");
+    true
 }
 
 /// The double cut in real games (agent-models §5.7; owner Q35 (c): "the third baseman stays at
