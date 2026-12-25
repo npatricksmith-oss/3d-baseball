@@ -470,7 +470,7 @@ pub fn winter(league: &League, club: TeamId) -> Result<Value, String> {
         "least": league.money.min_salary, "most": league.money.max_salary,
         "cap": league.money.cap, "charges": charges(&after, club, next),
         "maxKind": cfg.max_kind(), "minKind": cfg.min_kind,
-        "places": if step == 0 || step > rounds { league.money.contracts } else { league.money.offseason_contracts },
+        "places": if step == 0 || step > rounds { league.money.contracts } else { league.money.draft_places(league.picks_of(club).len()) },
         "asks": asks, "roster": roster, "signings": signings, "offers": offers,
         "retired": player_refs(league, &retired),
         "kept": mine(&rep.resigned), "left": mine(&rep.released), "drafted": mine(&rep.drafted),
@@ -625,6 +625,15 @@ mod tests {
         let mut league = League::new(11, 2, 1).unwrap();
         let mut save = Save::create(&dir.join("league.bbl"), &league).unwrap();
         while save.advance_day(&mut league, 4).unwrap() {}
+        // Two more picks, so that the club can hold 53 players until the last cuts.
+        let picks = [0, 1].map(|round| Pick { round, club: 1 }).to_vec();
+        let gift = Offer {
+            a: 1,
+            b: 0,
+            a_picks: picks,
+            ..Offer::default()
+        };
+        save.trade(&mut league, &gift).unwrap().unwrap();
         let rounds = league.money.fa_rounds as usize;
         let cheapest = |view: &Value| {
             let asks = list(view, "asks").iter();
@@ -668,6 +677,8 @@ mod tests {
 
         let view = winter(&league, 0).unwrap();
         assert_eq!(view["step"], 1);
+        assert_eq!(view["places"], 53);
+        assert_eq!(list(&view, "drafted").len(), 7);
         assert_eq!(
             list(&view, "kept").iter().map(id).collect::<Vec<_>>(),
             [kept]
