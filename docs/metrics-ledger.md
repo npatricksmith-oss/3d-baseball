@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [players keep the spin of a pop-up as it left the bat](calibration/2026-12-25-pop-up-spin.md) (#137, PR #804).** Runs per team-game 3.86 → 3.83 [3.90 → 3.86], K 19.8% [19.3%], BB 11.9% [11.8%], HR/PA 2.28% [2.33%], reached on BIP 28.7% [27.9%], GB hit .264 [.250] (MLB .242). Fielders' reads of pop-ups of 75° and up, 3 s before they land: 1.19 → 0.38 m off. No rules warnings. See §3.
+
 **2026-12-24, [a runner slides home on a close play](calibration/2026-12-24-sliding-home.md) (#135, PR #797).** Runs per team-game 3.86 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). 53 slides home in 200 games. No rules warnings. See §3.
 
 **2026-12-24, [the other runners play a rundown](calibration/2026-12-24-runners-behind-a-rundown.md) (#134, PR #793).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90] on main `0326e8c`; all 48,882 batted balls end the same. With PR #785 merged in: 3.86 [3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). No rules warnings. See §3.
@@ -351,6 +353,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (the spin of a pop-up that comes back, #137, PR #804)
+
+Players believe a batted ball's backspin is about the axis across the way it left the bat, not across the way it travels now ([note](calibration/2026-12-25-pop-up-spin.md)). Main `cd61ba7` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 → 3.83 | 3.90 → 3.86 |
+| K% | 19.7 → 19.8 | 19.2 → 19.3 |
+| BB% | 11.9 → 11.9 | 11.9 → 11.8 |
+| HR/PA % | 2.32 → 2.28 | 2.37 → 2.33 |
+| Reached on BIP % | 28.7 → 28.7 | 28.0 → 27.9 |
+| GB hit rate | .264 → .264 | .253 → .250 |
+| LD hit rate | .629 → .626 | .622 → .621 |
+| FB hit rate | .077 → .074 | .070 → .070 |
+| PU hit rate | .001 → .001 | .003 → .001 |
+| GB fielder's choice | .032 → .032 | .035 → .034 |
+| PA/team-game | 38.1 → 38.0 | 38.4 → 38.5 |
+| Pitches/game | 282 → 282 | 282 → 283 |
+
+Cause: fielders set out for the right spot a little sooner on flies and pop-ups. The other small shifts come from plays that go another way and change the rest of a game. The home-run rate is not touched by the change itself. Open: side spin and foul pop-ups (#807); the runners' doubt tables were not fitted again.
 
 ### 2026-12-24 (a runner slides home on a close play, #135, PR #797)
 

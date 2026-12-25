@@ -741,7 +741,29 @@ impl League {
 
     /// A new league with the fog's numbers given (league-spec §8 item 7: the fog off is a
     /// league option, set when the league is made).
-    pub fn with_fog(league_seed: u64, clubs: u16, games: u16, fog: crate::scout::FogConfig) -> Result<League, ScheduleError> {
+    pub fn with_fog(
+        league_seed: u64,
+        clubs: u16,
+        games: u16,
+        fog: crate::scout::FogConfig,
+    ) -> Result<League, ScheduleError> {
+        Self::with_startup(
+            league_seed,
+            clubs,
+            games,
+            fog,
+            &BootConfig::for_teams(clubs),
+        )
+    }
+
+    /// A new league with the numbers of its startup history given too.
+    pub fn with_startup(
+        league_seed: u64,
+        clubs: u16,
+        games: u16,
+        fog: crate::scout::FogConfig,
+        boot: &BootConfig,
+    ) -> Result<League, ScheduleError> {
         // The club list has 30 names, and a season's games must fit the game ids of one level.
         if clubs > MOST_CLUBS {
             return Err(ScheduleError::TooManyClubs { most: MOST_CLUBS });
@@ -763,7 +785,7 @@ impl League {
             &seeds,
             clubs,
             season,
-            &BootConfig::for_teams(clubs),
+            boot,
             &GenConfig::default(),
             &DevConfig::default(),
             &model,
