@@ -1023,7 +1023,9 @@ impl League {
                     .collect()
             }
             // The games do not say who made each out.
-            Kind::Fld if matches!(key, "putouts" | "assists" | "errors") && !c.credited => Vec::new(),
+            Kind::Fld if matches!(key, "putouts" | "assists" | "errors") && !c.credited => {
+                Vec::new()
+            }
             Kind::Fld => {
                 let mut by: BTreeMap<(PlayerId, u8), FldLine> = BTreeMap::new();
                 for ((id, _, pos), f) in &book.fld {
@@ -1085,7 +1087,12 @@ impl League {
             babip: rates::babip(&c.bat),
             whip: rates::whip(&c.pit),
             der: der(&c.pit),
-            fielding: c.credited.then(|| (f64::from(fielding.errors) / team_games, rates::fielding_pct(&fielding))),
+            fielding: c.credited.then(|| {
+                (
+                    f64::from(fielding.errors) / team_games,
+                    rates::fielding_pct(&fielding),
+                )
+            }),
             constants: c,
         })
     }
@@ -1228,7 +1235,19 @@ pub const POSITION_CODES: [&str; 11] = ["", "P", "C", "1B", "2B", "3B", "SS", "L
 /// AVG, OBP, SLG, K%, BB%, BABIP, home runs a team a game. ERA is not in that table: 4.05 is
 /// 92% of 4.4 runs [E]. Errors and fielding percentage: the mean of the same three seasons [S:
 /// statsapi.mlb.com, team fielding].
-pub const MLB_REFERENCE: [(&str, f64); 11] = [("runs a team a game", 4.4), ("AVG", 0.243), ("OBP", 0.312), ("SLG", 0.400), ("K%", 22.5), ("BB%", 8.3), ("BABIP", 0.291), ("home runs a team a game", 1.1), ("ERA", 4.05), ("errors a team a game", 0.52), ("fielding percentage", 0.985)];
+pub const MLB_REFERENCE: [(&str, f64); 11] = [
+    ("runs a team a game", 4.4),
+    ("AVG", 0.243),
+    ("OBP", 0.312),
+    ("SLG", 0.400),
+    ("K%", 22.5),
+    ("BB%", 8.3),
+    ("BABIP", 0.291),
+    ("home runs a team a game", 1.1),
+    ("ERA", 4.05),
+    ("errors a team a game", 0.52),
+    ("fielding percentage", 0.985),
+];
 
 #[cfg(test)]
 mod tests {
@@ -1475,7 +1494,9 @@ mod tests {
         let c = book.constants();
         let sum = |of: fn(&FldLine) -> u32| book.fld.values().map(of).sum::<u32>();
         assert!(c.credited && sum(|f| f.putouts) == c.pit.outs);
-        let most = l.stat_leaders(season, Level::Big, "putouts", 1, true).unwrap();
+        let most = l
+            .stat_leaders(season, Level::Big, "putouts", 1, true)
+            .unwrap();
         assert!(most[0].value > 0.0);
         let teams = l.stat_teams(season, Level::Big).unwrap();
         assert_eq!(teams.len(), 4);
@@ -1484,8 +1505,15 @@ mod tests {
         let o = l.stat_overview(season, Level::Big).unwrap();
         assert_eq!(o.games, 12);
         let (errors, percentage) = o.fielding.unwrap();
-        assert!((errors * 24.0 - f64::from(sum(|f| f.errors))).abs() < 1e-9 && percentage > 0.9 && percentage <= 1.0);
-        assert!((o.runs_per_team_game - teams.iter().map(|t| t.bat.r).sum::<u32>() as f64 / 24.0).abs() < 1e-12);
+        assert!(
+            (errors * 24.0 - f64::from(sum(|f| f.errors))).abs() < 1e-9
+                && percentage > 0.9
+                && percentage <= 1.0
+        );
+        assert!(
+            (o.runs_per_team_game - teams.iter().map(|t| t.bat.r).sum::<u32>() as f64 / 24.0).abs()
+                < 1e-12
+        );
         // A career page, before and after the season is closed: the same line, as the season
         // in progress and then as a finished one.
         let hitter = l.lineups[0].order[0];

@@ -28,7 +28,10 @@ impl RunCharges {
     /// keep their places. Do this before processing any runs on the same play.
     fn replace_on_choice(&mut self, play: ev::PlayRecord<'_>, ruling: Option<scorer::PlayRuling>) {
         let outs = play.events().into_iter().flat_map(|events| events.iter());
-        let outs: Vec<u16> = outs.filter_map(|e| e.body_as_runner_out()).map(|o| o.runner()).collect();
+        let outs: Vec<u16> = outs
+            .filter_map(|e| e.body_as_runner_out())
+            .map(|o| o.runner())
+            .collect();
         self.replace_on_choice_of(&outs, ruling);
     }
 

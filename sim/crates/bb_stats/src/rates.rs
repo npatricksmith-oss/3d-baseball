@@ -257,7 +257,31 @@ impl Constants {
         let repl_pa = WAR_PER_GAME * WAR_HITTER_SHARE / PA_PER_GAME * rpw;
         let credited = pit.outs > 0 && fld.iter().map(|f| f.putouts).sum::<u32>() == pit.outs;
         let repl_out = WAR_PER_GAME * (1.0 - WAR_HITTER_SHARE) / 54.0 * rpw;
-        Constants { bat: *bat, pit: *pit, avg: avg(bat), obp, slg: slg(bat), r_pa: div(runs, pa), r_out: div(runs, outs), ra9, era, re, lw, woba_w, woba_scale, woba: obp, fip_c, rpw, play_runs, sb_rate, range, repl_pa, repl_out, league_adj_pa: 0.0, credited }
+        Constants {
+            bat: *bat,
+            pit: *pit,
+            avg: avg(bat),
+            obp,
+            slg: slg(bat),
+            r_pa: div(runs, pa),
+            r_out: div(runs, outs),
+            ra9,
+            era,
+            re,
+            lw,
+            woba_w,
+            woba_scale,
+            woba: obp,
+            fip_c,
+            rpw,
+            play_runs,
+            sb_rate,
+            range,
+            repl_pa,
+            repl_out,
+            league_adj_pa: 0.0,
+            credited,
+        }
     }
 }
 

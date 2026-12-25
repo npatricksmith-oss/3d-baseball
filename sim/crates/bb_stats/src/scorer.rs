@@ -117,7 +117,11 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // Errors ruled from the misplays in the log (9.12). A log from before they were recorded has
     // only the errors stored in it (steals and pickoffs).
     let errors = crate::errors::fielding_errors(play);
-    let lost_out = |id: u16| errors.iter().find(|e| e.lost_out.is_some_and(|x| x.0 == id));
+    let lost_out = |id: u16| {
+        errors
+            .iter()
+            .find(|e| e.lost_out.is_some_and(|x| x.0 == id))
+    };
 
     let batter_out_ev = events.iter().find_map(|e| {
         e.body_as_runner_out()
@@ -474,12 +478,13 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // A runner on third ordinarily scores on a hit before two outs, unless
     // the log shows the defense actually had a play on him at home.
     let aided_by_error = |id| {
-        errors.iter().any(|e| e.helped(id)) || events.iter().any(|e| {
-            e.body_as_runner_advanced()
-                .is_some_and(|a| a.runner() == id && a.cause() == ev::AdvanceCause::Error)
-                || e.body_as_scorer_ruling()
-                    .is_some_and(|r| r.runner() == id && r.kind() == ev::RulingKind::Error)
-        })
+        errors.iter().any(|e| e.helped(id))
+            || events.iter().any(|e| {
+                e.body_as_runner_advanced()
+                    .is_some_and(|a| a.runner() == id && a.cause() == ev::AdvanceCause::Error)
+                    || e.body_as_scorer_ruling()
+                        .is_some_and(|r| r.runner() == id && r.kind() == ev::RulingKind::Error)
+            })
     };
     let scores_anyway = |id| {
         outs_before < 2

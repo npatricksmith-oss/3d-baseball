@@ -50,7 +50,7 @@ One club, 162 games. The game: 240 games (seeds 1000–1239), `errors_probe 240 
 
 ## 5. What it shows about the fielders
 
-None of this is corrected here. It is work for the physics, and the counts give it a target.
+None of this is corrected here. It is work for the physics ([#873](https://github.com/npatricksmith-oss/3d-baseball/issues/873)).
 
 - **Throws.** 77 throwing errors against 41. The third baseman and the shortstop make most of them. In the plays looked at, about half were throws 1 to 2.5 m off the mark that the first baseman caught in time, but off the bag.
 - **Fumbles.** 19 against 43. An infielder on his feet misses about 0.7% of ground balls (4 of 457 in 25 games).

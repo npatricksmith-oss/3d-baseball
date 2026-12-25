@@ -780,21 +780,28 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 && let (Some((games, bytes)), Some(sum)) = (&env, &sum)
             {
                 use CacheFormat::{V2, Versioned};
-                [CURRENT, V2, Versioned(10), Versioned(9), Versioned(8), Versioned(7)]
-                    .into_iter()
-                    .find(|&format| {
-                        sum.as_slice()
-                            == checksum(
-                                format,
-                                season,
-                                level as u8,
-                                *games,
-                                bytes,
-                                have.iter()
-                                    .map(|(&(id, team), row)| (id, team, row.as_slice())),
-                            )
-                    })
-                    .unwrap_or(CURRENT)
+                [
+                    CURRENT,
+                    V2,
+                    Versioned(10),
+                    Versioned(9),
+                    Versioned(8),
+                    Versioned(7),
+                ]
+                .into_iter()
+                .find(|&format| {
+                    sum.as_slice()
+                        == checksum(
+                            format,
+                            season,
+                            level as u8,
+                            *games,
+                            bytes,
+                            have.iter()
+                                .map(|(&(id, team), row)| (id, team, row.as_slice())),
+                        )
+                })
+                .unwrap_or(CURRENT)
             } else {
                 CURRENT
             };

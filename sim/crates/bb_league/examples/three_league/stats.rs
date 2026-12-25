@@ -753,7 +753,9 @@ mod tests {
         }
         // These games are from before the log said who made each out: no figure, not a zero.
         for row in rows("fielding") {
-            assert!(row["putouts"].is_null() && row["errors"].is_null() && row["fieldingPct"].is_null());
+            assert!(
+                row["putouts"].is_null() && row["errors"].is_null() && row["fieldingPct"].is_null()
+            );
         }
         assert_eq!(total(clubs, "w"), all["games"].as_u64().unwrap());
         assert_eq!(total(clubs, "w"), total(clubs, "l"));

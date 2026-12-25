@@ -66,7 +66,11 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str, fresh: bool) {
         if fresh {
             assert_eq!(sum(|l| l.putouts), p.outs, "{what}: putouts");
         }
-        assert_eq!(sum(|l| l.errors), b.teams[1 - side].errors, "{what}: errors");
+        assert_eq!(
+            sum(|l| l.errors),
+            b.teams[1 - side].errors,
+            "{what}: errors"
+        );
         // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
         // bases empty and men on add up to the total, and so do the two sides of the plate.
         for x in &g.sides[1 - side].pitchers {

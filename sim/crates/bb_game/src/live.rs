@@ -28,6 +28,7 @@ mod ground_cue;
 mod holder;
 mod keep_after;
 mod misplay;
+pub mod runner_trace;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
@@ -10614,7 +10615,13 @@ impl<'a> Sim<'a> {
                 read_trace::CAPS.with(|r| r.borrow_mut().push(cap));
             }
             if d > POCKET {
-                self.note_muff(i, (b, bv), out / reach, down || extending.is_some(), d <= RIM);
+                self.note_muff(
+                    i,
+                    (b, bv),
+                    out / reach,
+                    down || extending.is_some(),
+                    d <= RIM,
+                );
             }
             // The job he was visibly doing as he took it (a cutoff man out on his relay spot):
             // what a runner can see of a reception, never the throw's private route.
@@ -14890,8 +14897,23 @@ impl<'a> Sim<'a> {
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
         self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
-        let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
-        self.out.scorer_throws.push(ScorerThrowFact { thrower: fd.id, t: self.t, origin: r0, target: tgt, base: b, attempted_out: false, batter_goal, runner: 0, goals: self.runner_goals() });
+        let batter_goal = self
+            .r
+            .iter()
+            .find(|r| r.start == 0)
+            .map(|r| r.goal)
+            .unwrap_or(0);
+        self.out.scorer_throws.push(ScorerThrowFact {
+            thrower: fd.id,
+            t: self.t,
+            origin: r0,
+            target: tgt,
+            base: b,
+            attempted_out: false,
+            batter_goal,
+            runner: 0,
+            goals: self.runner_goals(),
+        });
         // The rules engine needs the release for a throw that goes out of play (rules-spec §7.2);
         // fielders 0–5 are P, C, 1B, 2B, 3B, SS.
         let t_rel = self.t.max(self.last_fact_t);

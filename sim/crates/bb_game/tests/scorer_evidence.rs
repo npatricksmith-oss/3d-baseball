@@ -54,16 +54,28 @@ fn every_out_names_who_made_it() {
     for seed in [0, 1, 7, 42] {
         let result = bb_game::game::simulate_game(seed);
         for play in log::read(&result.log).unwrap().plays {
-            for out in play.events().unwrap().iter().filter_map(|e| e.body_as_runner_out()) {
+            for out in play
+                .events()
+                .unwrap()
+                .iter()
+                .filter_map(|e| e.body_as_runner_out())
+            {
                 outs += 1;
                 let fields = |agent: u16| (1..=9).contains(&(agent & 127));
                 assert!(fields(out.putout()), "seed {seed}: no putout");
-                let mut assists: Vec<u16> = out.assists().map(|a| a.iter().collect()).unwrap_or_default();
+                let mut assists: Vec<u16> = out
+                    .assists()
+                    .map(|a| a.iter().collect())
+                    .unwrap_or_default();
                 let all = assists.len();
                 assert!(assists.iter().all(|a| fields(*a)), "seed {seed}");
                 assists.sort_unstable();
                 assists.dedup();
-                assert_eq!(assists.len(), all, "seed {seed}: one assist for each man on one out");
+                assert_eq!(
+                    assists.len(),
+                    all,
+                    "seed {seed}: one assist for each man on one out"
+                );
                 helped += usize::from(all > 0);
                 if out.kind() == bb_schema::ev::OutKind::Strikeout {
                     strikeouts += 1;
