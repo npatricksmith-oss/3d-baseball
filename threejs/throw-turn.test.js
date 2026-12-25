@@ -69,8 +69,9 @@ test('he steps at the target with his lead foot', () => {
     const along = (dt) => pose(dt).legs[lead].ankle.dot(toward)
     const start = Math.min(...[-0.35, -0.3, -0.25, -0.2].map(along))
     const { legs } = pose(-0.03)
-    // A soft feed takes a shorter step.
-    assert.ok(along(-0.03) - start > (speed > 25 ? 0.4 : 0.35), `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
+    // The softer the throw, the shorter the step.
+    const least = Math.min(0.4, Math.max(0.35, 0.35 + (speed - 25) * 0.05 / 3))
+    assert.ok(along(-0.03) - start > least, `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
     const spread = legs[lead].ankle.clone().sub(pose(-0.14).legs[1 - lead].ankle).dot(toward)
     assert.ok(spread > 0.75, `${label}: feet only ${spread.toFixed(2)} m apart`)

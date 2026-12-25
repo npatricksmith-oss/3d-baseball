@@ -1,6 +1,6 @@
 # How a fielder reads a ball after it bounces (2026-12-25, #143)
 
-**Result.** A fielder who watches a ball bounce now expects a hard ground ball to skid before it rolls, knows how little he can see of a ball's spin, and sees the mound. Two seconds after the bounce an outfielder's error on a ground ball, along his line of sight, falls from 1.9 m to 1.05 m, and an infielder's from 0.37 m to 0.29 m. Both are now about as sure of the ball as they should be. Games change little: runs per team-game 4.44 → 4.44 [4.37 → 4.40].
+**Result.** A fielder who watches a ball bounce now expects a hard ground ball to skid before it rolls, knows how little he can see of a ball's spin, and sees the mound. Two seconds after the bounce an outfielder's error on a ground ball, along his line of sight, falls from 1.9 m to 1.05 m, and an infielder's from 0.37 m to 0.30 m. Both are now about as sure of the ball as they should be. Games change little: runs per team-game 4.44 → 4.41 [4.37 → 4.43].
 
 Issue #143 is the list that the [bounce-track review](../reviews/2026-11-21-opus-bounce-track-review.md) left open. Spec: agent-models §5.1, *Across the bounces*. Code: `Track::bounce`, `Slide` and `Track::roll_to` in `live.rs`.
 
@@ -11,7 +11,7 @@ Measured on the head of PR #833 (`3da01acb`), 60 games, seeds 0–59, average fi
 | Item | State |
 | --- | --- |
 | P3-1: the spin a fielder cannot see at a bounce, 1,000 rpm, has no source | Sourced (§2) |
-| P3-1: then count again how often a look does not fit his estimate | 249 → 71 in the same 60 games (§2 to §4) |
+| P3-1: then count again how often a look does not fit his estimate | 249 → 88 in the same 60 games (§2 to §4) |
 | P3-3: outfielders too sure after the bounce | Cause found: the slide (§3) |
 | P3-4: the drift of a roll acts across it too | Tried, no effect, left (§5) |
 | A ball at rest at the wall read beyond the wall | Already right: 0.01 m off at most, 203 reads |
@@ -40,11 +40,11 @@ Since 2026-12-09 a ball that comes to roll still slipping slides first and slows
 
 | Time from the start of the roll | Rolls at once | Slides, before | Slides, now |
 | --- | --- | --- | --- |
-| 0.2 s | 1.0 | 4.8 (0.52 m/s) | 0.9 |
-| 0.4 s | 0.9 | 9.7 (0.64 m/s) | 0.8 (0.19 m/s) |
-| 1.0 s | 1.1 | 6.1 (0.35 m/s) | 1.0 (0.19 m/s) |
-| 1.5 s | 1.0 | 15.0 (0.50 m/s) | 1.2 (0.17 m/s) |
-| 2.0 s | 1.0 | 9.7 (0.38 m/s) | 1.4 (0.15 m/s) |
+| 0.2 s | 1.0 | 4.8 (0.52 m/s) | 0.8 (0.25 m/s) |
+| 0.4 s | 0.9 | 9.7 (0.64 m/s) | 0.8 (0.20 m/s) |
+| 1.0 s | 1.1 | 6.1 (0.35 m/s) | 0.7 (0.16 m/s) |
+| 1.5 s | 1.0 | 15.0 (0.50 m/s) | 0.9 (0.13 m/s) |
+| 2.0 s | 1.0 | 9.7 (0.38 m/s) | 0.9 (0.12 m/s) |
 
 Balls that roll at once were read honestly all the time. The whole fault is the slide. While the ball slid he had it 0.6–0.7 m/s too fast. He learned that as extra slowing, kept it when the slide had ended, and then had the ball 0.4 m/s too slow.
 
@@ -52,11 +52,13 @@ Balls that roll at once were read honestly all the time. The whole fault is the 
 
 *Built first:* a sharp end to the slide with the spin alone (500 rpm) as its doubt. Outfielders 60–80 m away who had the slide too long then learned that the ball slows less than it does; their error²/σ² 3 s into the roll was 12.
 
+*Then:* the open end above, but with the time of the slide from the ground's friction alone. The air slows a fast ball too, so its slip is gone sooner: a ball without spin at 30 m/s on grass slides 1.4 s, not 1.9 s. The review of the pull request found this. An outfielder's error²/σ² 3 s into the roll of a sliding ball was still 4.6 (mean; median 0.4). His slide now ends by the world's own law (`ground::slide_time`), and it is 1.05. On the 60 other games it goes from 2.1 to 1.0.
+
 **Not changed.** Reads without a track (the snapshot read, runners, a path foreseen while the ball is still in the air) do not expect a slide. They carry no belief of the spin after a bounce.
 
 ## 4. The mound
 
-The ground has had a mound since the park was built, but a fielder's track took it for flat ground: a ball that bounced on it was believed up to 25 cm lower, and its hop missed the slope. A moment after the bounce his error²/σ² for the height was 4.8 on ground balls. With the ground's height and slope at the place where he believes the ball is, it is 1.0.
+The ground has had a mound since the park was built, but a fielder's track took it for flat ground: a ball that bounced on it was believed up to 25 cm lower, and its hop missed the slope. A moment after the bounce his error²/σ² for the height was 4.8 on ground balls. With the ground's height and slope at the place where he believes the ball is, it is 1.0. He does not know exactly where on the slope the ball is, so he does not know its height exactly, and his track keeps that doubt (also from the review).
 
 This was not on the list. The measurement showed it.
 
@@ -64,7 +66,7 @@ This was not on the list. The measurement showed it.
 
 **The drift across the roll (P3-4).** With the drift along the roll only, no number in the table of §6 moves by more than 0.05. The allowance across the roll stays.
 
-**What is left.** An outfielder is still 5–15% too sure of where the ball is along his line of sight (error²/σ² 1.1–1.3), as he is before the bounce (1.1). From 60–80 m, a man who backs up a hard ground ball is far too sure in a few cases 3 s into the roll (median error²/σ² 0.4, mean 4.6 on 165 reads).
+**What is left.** An outfielder is still 5–15% too sure of where the ball is along his line of sight (error²/σ² 1.1–1.3), as he is before the bounce (1.1).
 
 ## 6. Before and after
 
@@ -74,21 +76,21 @@ Error²/σ² along the line of sight (RMS error), all balls, 60 games:
 | --- | --- | --- | --- | --- |
 | −0.05 s (in the air) | 1.13 (1.12 m) | 1.12 (1.12 m) | 1.05 (0.30 m) | 1.05 (0.30 m) |
 | +0.05 s | 1.03 (0.98 m) | 1.01 (0.98 m) | 1.03 (0.27 m) | 0.97 (0.27 m) |
-| +1 s | 1.77 (1.31 m) | 1.22 (1.10 m) | 1.68 (0.33 m) | 1.11 (0.31 m) |
-| +2 s | 2.88 (1.78 m) | 1.30 (1.11 m) | 2.04 (0.39 m) | 1.15 (0.34 m) |
+| +1 s | 1.77 (1.31 m) | 1.23 (1.10 m) | 1.68 (0.33 m) | 1.12 (0.31 m) |
+| +2 s | 2.88 (1.78 m) | 1.30 (1.10 m) | 2.04 (0.39 m) | 1.18 (0.34 m) |
 
-The constants were chosen on these seeds. On 60 other games (seeds 300–359) the new version gives, at +1 s and +2 s, 1.30 and 1.39 for outfielders and 1.11 and 1.13 for infielders; for the speed of a sliding ball (the table of §3) it gives 0.8–1.1. So the result holds on games that did not choose it. There, 109 looks did not fit the estimate.
+The constants were chosen on these seeds. On 60 other games (seeds 300–359) the new version gives, at +1 s and +2 s, 1.31 and 1.39 for outfielders and 1.12 and 1.13 for infielders; for the speed of a sliding ball (the table of §3) it gives 0.7–0.9. So the result holds on games that did not choose it. There, 112 looks did not fit the estimate.
 
 **The same MLB balls.** 24,318 balls in play (Savant, 1–20 May and 1–20 June 2024, no bunts), played by the game's fielders with a runner on first and one out (`examples/mlb_bip_replay.rs 1 1`). Each ball has the same random draws in both versions.
 
 | | Before | After |
 | --- | --- | --- |
-| Batter reached | 9,550 | 9,569 |
-| Doubles | 1,219 | 1,201 |
-| Triples | 81 | 89 |
-| Runner from first to third or home | 3,856 | 3,820 |
-| Runner from first put out | 5,202 | 5,227 |
-| Outfield pickup of a ground ball | | 0.003 s sooner |
+| Batter reached | 9,550 | 9,555 |
+| Doubles | 1,219 | 1,202 |
+| Triples | 81 | 88 |
+| Runner from first to third or home | 3,856 | 3,824 |
+| Runner from first put out | 5,202 | 5,230 |
+| Outfield pickup of a ground ball | | 0.004 s sooner |
 
 One play in ten changes, nearly all by hundredths of a second. The outfielder gets to the ball at the same time because he already ran to about the right place: his error was largest late, when the ball was close or he was not the one who fielded it.
 
@@ -96,10 +98,10 @@ One play in ten changes, nearly all by hundredths of a second. The outfielder ge
 
 | Measure | Before | After |
 | --- | --- | --- |
-| Runs per team-game | 4.44 [4.37] | 4.44 [4.40] |
-| Reached on balls in play | 31.1% [30.4%] | 31.0% [30.5%] |
-| Ground-ball hits | .272 [.269] | .269 [.268] |
-| Line-drive hits | .691 [.662] | .693 [.668] |
-| Fly-ball hits | .110 [.106] | .115 [.103] |
+| Runs per team-game | 4.44 [4.37] | 4.41 [4.43] |
+| Reached on balls in play | 31.1% [30.4%] | 30.9% [30.6%] |
+| Ground-ball hits | .272 [.269] | .270 [.269] |
+| Line-drive hits | .691 [.662] | .692 [.669] |
+| Fly-ball hits | .110 [.106] | .115 [.104] |
 
 All of it is inside the spread between two sets of games. No rules warnings.
