@@ -159,8 +159,10 @@ pub struct OffseasonReport {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WinterPlan {
     /// O3: the players it keeps, each at his ask, and for how many seasons. The others whose
-    /// contracts ended go to the market. None: not chosen yet.
+    /// contracts ended go to the market. None: not chosen yet, or left to his assistant.
     pub keep: Option<BTreeMap<PlayerId, u8>>,
+    /// O3 is over, and his assistant chose who stays ([`Office::auto_contracts`]).
+    pub assistant_kept: bool,
     /// O5: its offers in each round so far, a salary and a number of seasons.
     pub offers: Vec<BTreeMap<PlayerId, (Money, u8)>>,
     /// O6: the players he cuts, to 46 or fewer. If they are too few, his general manager cuts
@@ -169,6 +171,11 @@ pub struct WinterPlan {
 }
 
 impl WinterPlan {
+    /// The first step (O3) is over, and with it the trades and the orders for this winter.
+    pub fn begun(&self) -> bool {
+        self.keep.is_some() || self.assistant_kept
+    }
+
     /// The players the owner got himself. The cut-down spares them while it can.
     fn wants(&self, id: PlayerId) -> bool {
         self.keep.as_ref().is_some_and(|k| k.contains_key(&id))
@@ -520,10 +527,12 @@ pub fn turn_over(
     let mut last_club: BTreeMap<PlayerId, TeamId> = BTreeMap::new();
     let offices = front.offices;
     let plan = |t: usize| offices.get(&(t as TeamId)).map(|o| &o.winter);
+    // Does the owner leave this job to his assistant?
+    let leaves = |t: TeamId, job: fn(&Office) -> bool| offices.get(&t).is_some_and(job);
     let own = own_budget(money, front.gm_cfg);
     if let Some(t) = front
         .pause
-        .filter(|t| plan(*t as usize).is_none_or(|p| p.keep.is_none()))
+        .filter(|t| plan(*t as usize).is_none_or(|p| !p.begun()))
     {
         let c = t as usize;
         let (mut leaving, staying): (Vec<PlayerId>, Vec<PlayerId>) =
@@ -700,7 +709,9 @@ pub fn turn_over(
             let ask = money.dropped(market.ask(id, money), round);
             money.club_ask(ask, people[&id].player.traits, &sees)
         };
-        if let Some(t) = front.pause.filter(|t| planned(*t as usize).is_none()) {
+        let unchosen =
+            |t: &TeamId| planned(*t as usize).is_none() && !leaves(*t, |o| o.auto_signings);
+        if let Some(t) = front.pause.filter(unchosen) {
             let c = t as usize;
             let terms = |id: &PlayerId| {
                 let most = money.max_years(people[id].player.age(next));
@@ -871,7 +882,9 @@ pub fn turn_over(
 
     // O6: the cut-down, then the short clubs sign from the pool (the pool's order is by the
     // public view).
-    let unchosen = |t: &TeamId| plan(*t as usize).is_none_or(|p| p.cuts.is_none());
+    let unchosen = |t: &TeamId| {
+        plan(*t as usize).is_none_or(|p| p.cuts.is_none()) && !leaves(*t, |o| o.auto_cuts)
+    };
     if let Some(t) = front.pause.filter(unchosen) {
         rep.awaiting = Some(Awaiting {
             step: WinterStep::Cuts,
@@ -1101,6 +1114,14 @@ pub struct Office {
     /// The other clubs send him no trade offers. (They send none either while his assistant
     /// makes the trades: he answers them himself.)
     pub no_offers: bool,
+    /// The assistant makes the owner's choices of the winter too (league-spec §3.4 jobs 3, 5
+    /// and 7), when the owner goes through it himself: who stays of the players whose
+    /// contracts ended,
+    pub auto_contracts: bool,
+    /// the offers to free agents,
+    pub auto_signings: bool,
+    /// and the last cuts.
+    pub auto_cuts: bool,
     pub priority: Vec<PlayerId>,
     /// The owner's own choices of the coming winter.
     pub winter: WinterPlan,
@@ -2107,6 +2128,56 @@ mod tests {
         assert!(l.winter(0, &OffConfig::default()).is_err());
         l.play_out(4).unwrap();
         l
+    }
+
+    /// The three jobs of the winter are separate switches: the winter stops only at the choices
+    /// that the owner kept, and with all three at his assistant's he gets the club of the plain
+    /// offseason.
+    #[test]
+    fn the_assistant_takes_each_job_of_the_winter() {
+        let cfg = OffConfig::default();
+        let start = finished();
+        let mut plain = start.clone();
+        plain.offseason(&cfg).unwrap();
+        let rounds = start.money.fa_rounds;
+        for jobs in 0..8 {
+            let [contracts, signings, cuts] = [1, 2, 4].map(|job| jobs & job != 0);
+            let mut l = start.clone();
+            *l.offices.entry(0).or_default() = Office {
+                auto_contracts: contracts,
+                auto_signings: signings,
+                auto_cuts: cuts,
+                ..Office::default()
+            };
+            let mut steps = Vec::new();
+            let after = loop {
+                let (after, rep) = l.winter(0, &cfg).unwrap();
+                let Some(now) = rep.awaiting else {
+                    assert!(rep.refused.is_empty());
+                    break after;
+                };
+                steps.push(now.step);
+                assert!(steps.len() < 10, "{jobs}: the winter stands still");
+                let plan = &mut l.offices.get_mut(&0).unwrap().winter;
+                match now.step {
+                    WinterStep::Contracts if contracts => plan.assistant_kept = true,
+                    WinterStep::Contracts => plan.keep = Some(BTreeMap::new()),
+                    WinterStep::FreeAgents(_) => plan.offers.push(BTreeMap::new()),
+                    WinterStep::Cuts => plan.cuts = Some(BTreeSet::new()),
+                }
+            };
+            // The first step stays, also when it is the assistant's: it closes the trades.
+            let mut expected = vec![WinterStep::Contracts];
+            if !signings {
+                expected.extend((0..rounds).map(WinterStep::FreeAgents));
+            }
+            expected.extend((!cuts).then_some(WinterStep::Cuts));
+            assert_eq!(steps, expected);
+            if contracts && signings {
+                // An empty choice of cuts leaves them all to the front office too.
+                assert_eq!((&after.clubs, &after.books), (&plain.clubs, &plain.books));
+            }
+        }
     }
 
     /// League-spec §3.4 jobs 3 and 5: the winter stops at each choice of the owner, an earlier

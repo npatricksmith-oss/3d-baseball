@@ -932,3 +932,29 @@ The simulation gives the routes, the catches, the throws and the time of the tag
 from a source: how far the fielder steps aside (as little as keeps the two bodies apart,
 at most 1 m), how fast he does it (3.6 m/s at most), the 0.2 m between the two when they
 stand still afterwards, and how long the hand takes to go up (0.28 s).
+
+## An outfielder's throw home (#251)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Dugout Captain, the crow hop](https://dugoutcaptain.com/?p=312) | The throwing foot goes up and over the front foot, and the hips and shoulders turn side-on. | He pushes off the front foot. The back foot goes over in front of it, lands across the line of the throw, and he strides from there. |
+| [Inside Pitch, ABCA, July/August 2020](https://abca.org/magazine/2020-4-July_August/The_Hot_Corner_Execution_of_the_Cutoff_and_Relay_System.aspx) | The outfielder throws through the cutoff man, not to him. The catcher usually starts the call. A cutoff man who lets the ball go acts as if he cuts it: he slaps his glove and makes a throwing motion. Fielders point to the base. | The catcher holds both hands up, calls just before the ball is cut, and points to the base where it goes on to. The man who lets it go brings both hands to his throwing shoulder and turns to watch the ball. |
+
+**What was wrong** (counted on 2026-12-25, before PR #845). In 96 of 110 outfield throws (games 1, 2, 3, 4, 6 and 8) the recording has
+the outfielder stand still from the catch to the release. The viewer had no room for a hop, so
+he stepped in place and then back. The catcher had his back to the ball for 0.3 s or more in 62
+of 144 balls in play (games 1 to 3).
+
+**What the viewer does.** `crow-hop.js` changes the viewer's copy of the play. The outfielder goes
+up to 1.15 m toward his target by the release, and up to 1.8 m in all. The ball leaves his hand up to 0.075 s
+later, at the point where its recorded flight passes. After that the flight is the recorded one.
+75 of the 110 throws have a hop. There is none on a hurried throw, on a throw from less than 60 m
+from home, or for a man who was going away from his target. `cut-call.js` draws the catcher and the
+man who lets the ball go.
+
+**From the game, not changed.** The cutoff man decides by himself, so the catcher's call has no
+effect on the play. In 27 games one throw reached the catcher and 16 were cut near home, two of
+them with a throw on to third.
+
+**By eye, with no source:** the height of the hop, its 0.15 s in the air, how much the back knee
+gives, the distance he goes, and the times of the hands and of the call.

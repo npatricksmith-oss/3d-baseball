@@ -196,6 +196,15 @@ export function offerRows({ offers, signings }, myClub) {
   })
 }
 
+// What the status line says when a step has been saved.
+export function stepDone({ step, rounds, assistant }, last) {
+  const cuts = assistant.cuts ? 'Your club for next season is ready.' : 'The last cuts are next.'
+  if (step > rounds) return 'Your club for next season is ready.'
+  if (step && !last && step < rounds) return 'Round ' + step + ' is over.'
+  if (step) return 'Free agency is over. ' + cuts
+  return 'The draft is over. ' + (assistant.signings ? 'Your assistant made the offers to free agents. ' + cuts : 'Free agency starts.')
+}
+
 // ---- The screen ----
 
 // `hub` lends the Hub's own pieces: how to draw, how to ask the league and how to save.
@@ -566,10 +575,10 @@ export function frontOffice(hub) {
     if (answer.refused.length) return hub.say('The rules do not allow this: ' + answer.refused.map((p) => p.name).join(', ') + '.')
     const names = chosen.map((p) => p.name).join(', ')
     const cuts = winter.step > winter.rounds
-    const question = cuts ? (names ? 'Release ' + names + '?' : 'Release nobody?') : winter.step ? (names ? 'Send your offers to ' + names + '?' : 'Make no offer in this round?') + (last ? ' You make no offers in the rounds after it.' : '')
+    const question = !winter.step && winter.assistant.contracts ? 'Go on with the choices of your assistant?' : cuts ? (names ? 'Release ' + names + '?' : 'Release nobody?') : winter.step ? (names ? 'Send your offers to ' + names + '?' : 'Make no offer in this round?') + (last ? ' You make no offers in the rounds after it.' : '')
       : names ? 'Keep ' + names + '? The others become free agents.' : 'Let all of these players go?'
     if (!confirm(question + ' You cannot change this later.')) return
-    commit('choose', { choice }, cuts ? 'Your club for next season is ready.' : last ? 'Free agency is over.' : winter.step ? 'Round ' + winter.step + ' is over.' : 'Contracts signed. The draft is over and free agency starts.')
+    commit('choose', { choice }, stepDone(winter, last))
   }
 
   function offSeason() {
@@ -582,10 +591,11 @@ export function frontOffice(hub) {
       return item
     }))
     hub.content.append(steps)
-    if (!step) hub.content.append(caption('Players have aged and the old ones have retired. Now you choose who stays and whom you sign. If you do not want to choose, your front office does it all, or the rest of it.'))
+    if (!step) hub.content.append(caption('Players have aged and the old ones have retired. ' + (winter.assistant.contracts ? '' : 'Now you choose who stays and whom you sign. ') + 'If you do not want to choose, your front office does it all, or the rest of it. To leave one of these jobs to your assistant every winter, use Scouting, Assistant and difficulty.'))
     results()
     if (done) hub.content.append(node('h2', 'Your club for season ' + winter.season))
     else if (step > winter.rounds) lastCuts()
+    else if (!step && winter.assistant.contracts) assistantKeeps()
     else offers()
     const { charges, roster } = winter
     hub.content.append(node('h2', done ? 'Contracts' : 'Under contract for season ' + winter.season + ' · ' + roster.length + ' players'),
@@ -606,10 +616,20 @@ export function frontOffice(hub) {
     if (lines.length) hub.content.append(el('ul', 'hub-alerts', ...lines.map(([label, players]) => node('li', label + ': ' + players.map((p) => p.name).join(', ') + '.'))))
     if (offers.length) hub.content.append(node('h2', 'Your offers'),
       el('div', 'hub-table-wrap', table(['Round', 'Player', 'Your offer', 'Result'], offerRows(winter, hub.view().myClub), [0, 1, 2, 3])))
-    const others = step > winter.rounds + 1 ? [] : signings.filter((s) => s.round === step - 1 && s.club !== hub.view().myClub)
-    if (others.length) hub.content.append(node('h2', 'Signed by other clubs in round ' + (step - 1)),
+    const all = winter.assistant.signings // He has seen none of the rounds.
+    const others = step > winter.rounds + 1 ? [] : signings.filter((s) => (all || s.round === step - 1) && s.club !== hub.view().myClub)
+    if (others.length) hub.content.append(node('h2', 'Signed by other clubs' + (all ? '' : ' in round ' + (step - 1))),
       tableOf('signings', { ...playerTable([['Player', (s) => text(s.name), true], ['Pos', (s) => text(s.position), true], ['Club', (s) => text(s.clubName), true],
         ['Salary', (s) => cash(s.salary)], ['Seasons', (s) => text(s.years ?? DASH)]], others), start: 3 }))
+  }
+
+  // The contracts that ended are his assistant's job: who stays, and a button to go on.
+  function assistantKeeps() {
+    hub.content.append(node('h2', STEPS[0]), caption('You gave this job to your assistant. These are his choices. You can take the job back under Scouting, Assistant and difficulty, until you go on.'))
+    const made = playerTable([...WHO, ['Was paid', (p) => cash(p.was)], ['Asks', (p) => cash(p.ask)], ['His choice', (p) => p.advice ? ['Stays', 0, 'Stays'] : ['Goes to the free agents', 1, 'Goes'], true]], winter.asks)
+    if (winter.asks.length) hub.content.append(tableOf('assistant-keeps', { ...made, start: made.headers.indexOf('Asks') }))
+    else hub.content.append(emptyNote('None of your contracts ended.'))
+    hub.content.append(actions(marked(primary('Go on', () => save()), 'send')))
   }
 
   // Who goes when the club holds too many players.
