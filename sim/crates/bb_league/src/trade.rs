@@ -1329,16 +1329,25 @@ pub(crate) mod tests {
         let mut w = world(8, 30);
         w.gms.iter_mut().for_each(|g| *g = Gm { personality: Personality::Balanced, mode: Mode::Balanced });
         let (a, b) = (0 as TeamId, 1 as TeamId);
-        // Club a's weakest veteran gets a long contract at the most a contract pays.
+        // Club a's weakest veteran who is paid less than that gets a long contract at $8M.
+        let much = 8 * crate::money::MILLION;
         let weak = {
             let f = w.floor();
-            *w.clubs[a as usize].iter().filter(|id| !w.books.contracts[*id].rookie && w.people[*id].player.age(1) < 28).min_by(|x, y| f.worth(a, **x).total_cmp(&f.worth(a, **y))).unwrap()
+            let fits = |id: &&PlayerId| {
+                let c = &w.books.contracts[*id];
+                !c.rookie && c.salary < much && w.people[*id].player.age(1) < 28
+            };
+            *w.clubs[a as usize]
+                .iter()
+                .filter(fits)
+                .min_by(|x, y| f.worth(a, **x).total_cmp(&f.worth(a, **y)))
+                .unwrap()
         };
         let old = w.books.contracts[&weak];
-        w.books.contracts.insert(weak, crate::money::Contract::new(8 * crate::money::MILLION, 1, 4));
+        w.books.contracts.insert(weak, crate::money::Contract::new(much, 1, 4));
         // Keep club a legal: take the raise off its best-paid player.
         let top = *w.clubs[a as usize].iter().max_by_key(|id| w.books.contracts[*id].salary).unwrap();
-        w.books.contracts.get_mut(&top).unwrap().salary -= 8 * crate::money::MILLION - old.salary;
+        w.books.contracts.get_mut(&top).unwrap().salary -= much - old.salary;
         let f = w.floor();
         assert!(f.worth(b, weak) < 0.0 && f.plain(b, weak) < 0.0);
         // Club b will not take him for its cheapest player of his kind.

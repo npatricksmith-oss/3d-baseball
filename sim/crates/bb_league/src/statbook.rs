@@ -1266,9 +1266,21 @@ mod tests {
         let order = &control.lineups[0];
         let id = order.vs_left[8];
         let book = &mut league.book.now[Level::Big as usize];
-        let sample = PLATOON_REGRESS_PA as u32;
-        book.bat_split.insert((id, 0, SPLIT_PA + PaSplit::VsLeft as u8),
-            BatLine { pa: sample, ab: sample, h: sample, hr: sample, ..Default::default() });
+        // Against left-handers the last man hit only homers and the others made only outs, so
+        // often that the results outweigh any grades.
+        let sample = 50 * PLATOON_REGRESS_PA as u32;
+        for man in order.vs_left {
+            let hits = if man == id { sample } else { 0 };
+            let line = BatLine {
+                pa: sample,
+                ab: sample,
+                h: hits,
+                hr: hits,
+                ..Default::default()
+            };
+            let split = SPLIT_PA + PaSplit::VsLeft as u8;
+            book.bat_split.insert((man, 0, split), line);
+        }
 
         league.offseason(&cfg).unwrap();
         assert_eq!(league.lineups[0].vs_left[0], id);
