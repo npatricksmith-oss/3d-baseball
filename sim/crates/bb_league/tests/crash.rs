@@ -204,6 +204,8 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
     let mut now = 0;
     // The steps that a kill undid, and how often the step was in the file already.
     let mut lost = BTreeSet::new();
+    // Whether a kill came after an offseason was saved and before its restore point (#830).
+    let mut missed = false;
     // The steps that a child was aimed at.
     let mut tried = BTreeSet::new();
     let (mut kills, mut after, mut stuck) = (0, 0, 0);
@@ -228,7 +230,12 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
             AIMED.contains(&what) && !lost.contains(&what) && !tried.contains(&i) && from(i) >= now
         });
         let aimed = aim.filter(|&i| from(i) == now);
+        // After a kill has undone the offseason, the next child gets room to save it, but not for
+        // the restore point, which is a copy of the whole league.
+        let next = states.get(now + 1).map(|s| s.what);
+        let late = !missed && next == Some(Step::Offseason) && lost.contains(&Step::Offseason);
         let (room, steps) = match (aimed, aim) {
+            _ if late => (bytes(now + 1) + OPENING * f64::from(1 + stuck), 1),
             (Some(i), _) => (
                 (now + 1..i).map(bytes).sum::<f64>() + bytes(i) / 2.0,
                 i - now,
@@ -259,7 +266,7 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
             now += 1;
         }
         if child.status.success() {
-            if aim.is_none() {
+            if steps == usize::MAX {
                 break;
             }
             stuck = 0;
@@ -275,6 +282,7 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
         assert!(found == now || found == now + 1, "{found} after {now}");
         if found > now {
             after += 1;
+            missed |= next == Some(Step::Offseason) && now == began;
         } else if text.contains(OPENED) {
             lost.extend(states.get(now + 1).map(|s| s.what));
         }
@@ -298,7 +306,7 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
         assert!(lost.contains(&step), "no kill undid {step:?}");
     }
     assert!(
-        after > 0,
-        "no kill came between a commit and its restore point"
+        missed,
+        "no kill came between the offseason and its restore point"
     );
 }
