@@ -6,7 +6,7 @@ import { framing, resolveView, shotAt } from './camera.js'
 import { walls } from './ease-down.js'
 import { missedDives } from './events.js'
 import { START_ORBIT, orbitBy } from './fielder-camera.js'
-import { exportReplay, reel } from './pool-games.js'
+import { exportReplay, reel, wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerPose } from './defense.js'
@@ -20,7 +20,11 @@ const reels = [
   exportReplay(1, 1),
   exportReplay(6, 1),
 ]
-const all = reels.flatMap(({ plays, park }) => plays.map((play) => ({ play, park, ...review(play) })))
+const dove = ({ play, events }) => events.some((e) => e.diving) || missedDives(play).length > 0
+const seen = ({ plays, park }) => plays.map((play) => ({ play, park, ...review(play) }))
+const all = reels.flatMap(seen)
+// Dives are rare: read whole games until one has some.
+for (let seed = 1; !all.some(dove) && seed <= 40; seed++) all.push(...seen(wholeGame(seed)).filter(dove))
 const role = (actor) => actor.id & 127
 
 function lens({ position, target, fov }, aspect) {
@@ -49,7 +53,7 @@ test('the close-up keeps the whole fielder in the picture, close, on every play'
   for (const { play, park, timing, events } of all) {
     plays++
     const contact = timing?.contact ?? events[0]?.at ?? play.ball.at(-1)[0]
-    if (events.some((e) => e.diving) || missedDives(play).length) dives++
+    if (dove({ play, events })) dives++
     for (const aspect of [16 / 9, 0.6])
       for (let t = 0; t <= play.duration; t += 0.2) {
         const shot = shotAt('fielder', t, timing, events, play)
