@@ -7081,7 +7081,8 @@ impl<'a> Sim<'a> {
                 cands.push(i);
             }
         }
-        if let Some(i) = self.outfielder_to_reconsider().filter(|i| !cands.contains(i)) {
+        let left = self.outfielder_to_reconsider();
+        if let Some(i) = left.filter(|i| !cands.contains(i)) {
             cands.push(i);
         }
         self.assign_among(cands);
