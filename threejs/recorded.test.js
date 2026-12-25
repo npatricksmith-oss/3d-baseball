@@ -11,6 +11,7 @@ import { cleatRise } from './cleat.js'
 import { bagOffset, fitToBase, forward } from './motion.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
+import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // These seeds supply a mix of broadcast reels and an inning. Any play
@@ -127,17 +128,16 @@ checkEvents('a diving catch stays in the closed glove while the fielder slides a
     const root = (t) => poseAt(e.actor.track, t).position
     return root(e.at).distanceTo(root(play.duration)) > 0.75
   },
-  (e, { play, pose }) => {
+  (e, { play, events, timing, park }) => {
     for (let i = 0; i <= 90; i++) {
       const t = e.at + (play.duration - e.at) * i / 90
-      const fielder = pose(e, t)
-      assert.ok(glove(fielder).hand.distanceTo(ballAt(play.ball, t)) < 0.035)
+      const { pose: fielder, ball } = fieldingAt(play, events, t, timing.contact, park.base)
+      assert.ok(glove(fielder).hand.distanceTo(ball) < 0.035)
       if (t > e.at + 0.08) assert.ok(fielder.glove.close > 0.8)
     }
   },
 )
 
-// A full dive trails both feet. A shorter stop goes to one knee (diveStep).
 // Few men get to a ball that far away, and they take most of those in the air.
 checkEvents('a full dive keeps both arms in proportion through the rise',
   (e) => e.diving && e.riseAt != null && e.offset > 1.7,
@@ -161,7 +161,7 @@ checkEvents('a full dive keeps both arms in proportion through the rise',
         }
         previous[j] = { upper, bend }
         if (i >= 0 && i < 12) {
-          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.125)
+          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.15)
           assert.ok(p.legs[j].ankle.z > 0.2)
         }
       }

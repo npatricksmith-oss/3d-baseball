@@ -5,8 +5,9 @@ import { shoulderCap, solveArm } from './arms.js'
 import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
-import { Group, Matrix4, Vector3 as V } from 'three'
-import { across, forward } from './motion.js'
+import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { across, sideOf } from './axes.js'
+import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { cloth, kits, pinColor, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
@@ -18,11 +19,11 @@ const ivory = '#f8f7ed'
 
 // Keep stripes and pads facing the same way as the joint. The local Z
 // axis runs along the bone. Width is independent of the solved length.
-function align(mesh, from, to, angle, length, width = 1) {
+function align(mesh, from, to, side, length, width = 1) {
   const z = to.clone().sub(from)
   mesh.scale.set(width, width, z.length() / length)
   z.normalize()
-  const x = across(angle).cross(z).normalize()
+  const x = side.clone().cross(z).normalize()
   const y = z.clone().cross(x)
   mesh.position.copy(from)
   mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
@@ -98,8 +99,8 @@ function legModel(rig, style, kit, side, catcher, hitter) {
   const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
   return ({ hip, knee, ankle, toe, heel, bank }, waist, batting) => {
-    align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
-    align(shin, ankle, knee, toe, 0.45, style.build * 0.96)
+    align(thigh, knee, hip, across(toe), 0.45, style.build * 0.96)
+    align(shin, ankle, knee, across(toe), 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
     // frame preserves the volume of the knee when the heel folds up.
     calf.position.copy(knee)
@@ -228,8 +229,8 @@ function armModel(rig, style, kit, side, hitter, keypad) {
       : null
   const sleeveWidth = sleeveScale(style.build, style.body)
   return (p, arm, cap, wrist) => {
-    align(upper, arm.elbow, cap, p.chest, 0.34, sleeveWidth)
-    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, sleeveWidth)
+    align(upper, arm.elbow, cap, sideOf(p, p.chest), 0.34, sleeveWidth)
+    if (fore) align(fore, wrist, arm.elbow, sideOf(p, p.chest), 0.31, sleeveWidth)
   }
 }
 
@@ -289,7 +290,8 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     })
     if (glove) glove(p, p.arms[gloveArm])
     const belt = p.legs[1].hip.clone().sub(p.legs[0].hip)
-    const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y))
+    // (In a dive the roll of the whole body has that.)
+    const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y)) * (1 - (p.prone ?? 0))
     // Carry some of the runner's forward lean through the pelvis. Both
     // levels of detail and the tucked uniform follow the same pitch.
     const hipPitch = p.hipPitch ?? 0.15 * (p.stride ?? 0)
@@ -326,12 +328,14 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm) {
     waist.position.copy(p.pelvis)
     waist.position.z += 0.035 * Math.min(1.4, hipPitch / 0.15) * style.stature
     waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
+    if (p.roll) waist.quaternion.premultiply(
+      new Quaternion().setFromAxisAngle(p.neck.clone().sub(p.pelvis).normalize(), p.roll))
     const girth = style.build * style.body.waist
     waist.scale.set(girth, girth * 0.96, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
-    align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
+    align(body, p.pelvis, p.neck, sideOf(p, p.chest), 0.52, style.build)
     // Inhale through the ribs without pulling on the belt or changing
     // the grip. The panels still meet the solved shoulder caps below.
     const { breath } = restMotion(style.number ?? style.face, t)
