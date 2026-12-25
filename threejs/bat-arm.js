@@ -294,7 +294,8 @@ function plan(keys, i, stature) {
         }
       }
       const error = cap.clone().sub(p.cap)
-      fit.point(at, d.cap, error, w(0.021))
+      // Late in the swing his hands are far round. The shoulder stays with his body.
+      fit.point(at, d.cap, error, w(lerp(0.021, 0.016, ease(arm.dt, 0.1, 0.2))))
       obstacles(fit, at, p, d, row)
       // Also regularize the shoulder offset and the three arm axes
       // during the fast crossing, when a stationary wrist can hide a
