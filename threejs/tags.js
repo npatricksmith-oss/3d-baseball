@@ -2,6 +2,7 @@ import { canGather, gatherBall } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
+import { carryHigh } from './chase.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
@@ -33,7 +34,11 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   sweep(play, event, t, pose, base, contact, events)
   const glove = pose.arms[pose.gloveArm].hand
   if (throwAt == null) return { actor, pose, ball: glove }
-  if (canGather(event)) return { actor, pose, ball: gatherBall(pose, event, t) }
+  if (canGather(event)) {
+    const ball = gatherBall(pose, event, t)
+    carryHigh(pose, play, event, t, base)
+    return { actor, pose, ball }
+  }
 
   // Gather after the last tag. On a quick throw leave enough time for
   // the bare hand to wind up and meet the recorded release point.
@@ -47,6 +52,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
     arm.hand.lerp(glove, weight)
     arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * profile(actor).stature)
   }
+  carryHigh(pose, play, event, t, base)
   return { actor, pose, ball: t < transfer ? glove : arm.hand }
 }
 
