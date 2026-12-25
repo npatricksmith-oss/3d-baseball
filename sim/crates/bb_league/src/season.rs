@@ -426,7 +426,7 @@ pub const MIN_STARTER_GAP: u16 = 4;
 pub type Lines = (Vec<(PlayerId, BatStat)>, Vec<(PlayerId, PitchStat)>, Vec<(PlayerId, u8, FieldStat)>);
 
 /// Version byte for a stored `cache_game_derived` row.
-const DERIVED_ROW_VERSION: u8 = 1;
+const DERIVED_ROW_VERSION: u8 = 2;
 
 /// Per-game derived facts not held in `cache_stat_*`: weather, pitcher outings for arm-load
 /// tracking, and award-style fielding lines (`honors::fielding_from_log`).
@@ -495,6 +495,9 @@ impl DerivedGame {
                 e.u16(w.elevation_ft as u16);
                 e.u8(w.rain as u8);
                 e.u32(w.density_mg_m3);
+                e.u16(w.first_pitch_min);
+                e.u16(w.league_day);
+                e.u8(w.sunny as u8);
             }
         }
         e.u32(self.outings.len() as u32);
@@ -516,7 +519,9 @@ impl DerivedGame {
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut d = Dec::new(bytes);
-        if d.u8()? != DERIVED_ROW_VERSION {
+        // Version 1 had no first pitch, day or sun.
+        let version = d.u8()?;
+        if !(1..=DERIVED_ROW_VERSION).contains(&version) {
             return Err(DecodeError("a derived game row has an unknown version"));
         }
         let weather = match d.u8()? {
@@ -538,6 +543,14 @@ impl DerivedGame {
                     _ => return Err(DecodeError("invalid rain flag")),
                 };
                 let density_mg_m3 = d.u32()?;
+                let (first_pitch_min, league_day, sunny) = match version {
+                    1 => (0, 0, false),
+                    _ => (d.u16()?, d.u16()?, match d.u8()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(DecodeError("invalid sun flag")),
+                    }),
+                };
                 Some(bb_stats::GameWeather {
                     park_index,
                     wind_mph,
@@ -546,6 +559,9 @@ impl DerivedGame {
                     humidity_pct,
                     elevation_ft,
                     rain,
+                    first_pitch_min,
+                    league_day,
+                    sunny,
                     density_mg_m3,
                 })
             }
@@ -1005,6 +1021,7 @@ impl League {
         let weather = g.weather.map(|w| Conditions {
             wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
             elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
+            first_pitch_min: w.first_pitch_min, league_day: w.league_day, sunny: w.sunny,
         }).unwrap_or_default();
         // A saved game without a named park used the original reference field
         // and hop detection, even if its local weather was at altitude.

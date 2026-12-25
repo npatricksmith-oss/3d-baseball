@@ -377,7 +377,9 @@ pub fn park(game: &Game) -> Value {
         "foulWalls": foul_walls(field), "elevationFt": weather.elevation_ft,
         "weather": {
             "tempF": weather.temp_f, "rain": weather.rain,
-            "windMph": weather.wind_mph, "towardDeg": weather.toward_deg
+            "windMph": weather.wind_mph, "towardDeg": weather.toward_deg,
+            // Minutes after midnight by the park's clock; 0 when not known.
+            "firstPitchMin": weather.first_pitch_min, "sunny": weather.sunny
         },
         "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,

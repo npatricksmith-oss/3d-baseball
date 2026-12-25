@@ -30,6 +30,7 @@ mod overthrow;
 mod pivot_slide;
 mod rounding;
 mod rundown_behind;
+mod sun_glare;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
@@ -3006,6 +3007,8 @@ impl Fielder {
 
 #[derive(Clone, Debug)]
 struct Fielder {
+    /// What the sun has hidden from him (agent-models §5.1, "Lost in the sun").
+    glare: sun_glare::Glare,
     cut_load_s: f64,
     slipped: bool,
     id: AgentId,
@@ -3395,6 +3398,9 @@ pub struct LiveInput<'a> {
     /// (`play::home_positions_for`). `None` in games; set only by frozen-play replays that
     /// were frozen with the old spots (tests/throw_choices.rs).
     pub of_home: Option<[Vec3; 3]>,
+    /// The way to the sun (a unit vector) when it shines on the field (`crate::sun`). `None` at
+    /// night, under cloud or in lab set-ups.
+    pub sun: Option<Vec3>,
 }
 
 /// Physical throw facts retained for the scorer, not passed to an agent.
@@ -3461,6 +3467,9 @@ pub struct LiveOutput {
     pub dives: Vec<(f64, AgentId, Vec3, Vec3)>,
     /// Every runner's dive back to a bag, in time order (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<RunnerDive>,
+    /// The first fielder who missed a ball in the air because he lost it in the sun, and when
+    /// (agent-models §5.1, "Lost in the sun").
+    pub lost_in_sun: Option<(f64, AgentId)>,
     /// Every runner's slide into the base ahead, in time order (agent-models §6.2, "Coming
     /// into a base").
     pub runner_slides: Vec<RunnerSlide>,
@@ -6204,6 +6213,7 @@ impl<'a> Sim<'a> {
         if !matches!(self.ball, Ball::Free { .. }) {
             return;
         }
+        self.sun_looks();
         let off = self.off_bat();
         let (t, t_c, ball) = (self.t, self.inp.t_contact, self.ball_gen);
         let (env, field) = (self.inp.env, self.inp.field);
@@ -6235,7 +6245,7 @@ impl<'a> Sim<'a> {
                 cur = (!ended).then_some(tr);
             }
             if let Some(tr) = cur
-                && t < tr.next_look - 1e-9
+                && (t < tr.next_look - 1e-9 || fd.glare.lost.is_some())
             {
                 self.f[i].track = Some(tr);
                 continue;
@@ -10592,10 +10602,12 @@ impl<'a> Sim<'a> {
             } else {
                 as_at_shoulder(horiz, b.z)
             };
-            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
+            let (view, off) = self.glove_sight(i);
+            let sg = fd.a.hands * glove_sigma_mult(view, out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
-            let d = sg * m::hypot(ex, ez);
+            let (gx, gz) = (sg * ex + off[0], sg * ez + off[1]);
+            let d = m::hypot(gx, gz);
             if read_trace::on() {
                 let thrown = matches!(self.ball, Ball::Thrown { .. });
                 let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown };
@@ -10617,6 +10629,10 @@ impl<'a> Sim<'a> {
                 fd.lunge = Some((self.t, fd.pos, land));
                 let (id, from) = (fd.id, fd.pos);
                 self.out.dives.push((self.t, id, from, land));
+            }
+            // Without the sun he would have had it.
+            if d > POCKET && sg * m::hypot(ex, ez) <= POCKET && self.out.lost_in_sun.is_none() {
+                self.out.lost_in_sun = Some((self.t, fd.id));
             }
             if d <= RIM && self.out.first_handling.is_none() {
                 self.out.first_handling = Some((self.t, fd.id));
@@ -10720,7 +10736,7 @@ impl<'a> Sim<'a> {
             } else if d <= RIM {
                 // The same collision for a fly, a grounder and a throw. The miss
                 // is measured across the incoming path, independent of field axes.
-                let nv = glove_deflection(bv, ex, ez, d);
+                let nv = glove_deflection(bv, gx, gz, d);
                 fd.blocked_until = self.t + 0.5;
                 // A batted ball off a glove is fair or foul by where it was touched (OBR "Fair
                 // Ball"; codex wall-catch review P2: it was judged by where it went next).
@@ -15294,6 +15310,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 approach: None,
                 gather: None,
                 gather_away: None,
+                glare: Default::default(),
                 setup: 0,
                 catch_received_throw: false,
                 catch_shown_relay: false,
@@ -15420,6 +15437,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             effort: Vec::new(),
             dives: Vec::new(),
             runner_dives: Vec::new(),
+            lost_in_sun: None,
             runner_slides: Vec::new(),
             calls: Vec::new(),
         },
@@ -15514,6 +15532,7 @@ impl<'a> Sim<'a> {
                     effort: o.effort.clone(),
                     dives: o.dives.clone(),
                     runner_dives: o.runner_dives.clone(),
+                    lost_in_sun: o.lost_in_sun,
                     runner_slides: o.runner_slides.clone(),
                     calls: o.calls.clone(),
                 }
@@ -16046,7 +16065,7 @@ mod tests {
             play: 3,
             record: false,
             runner_start: Default::default(),
-            tag_up: Default::default(), advance: Default::default(), of_home: None,
+            tag_up: Default::default(), advance: Default::default(), of_home: None, sun: None,
         }
     }
 

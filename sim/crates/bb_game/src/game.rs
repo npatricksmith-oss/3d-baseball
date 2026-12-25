@@ -240,6 +240,8 @@ pub struct PlayViz {
     pub dives: Vec<(f64, u16, bb_math::Vec3, bb_math::Vec3)>,
     /// Runners' dives back to a bag (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<crate::live::RunnerDive>,
+    /// The fielder who lost the ball in the sun, and when.
+    pub lost_in_sun: Option<(f64, u16)>,
     /// Runners' slides into the base ahead (agent-models §6.2, "Coming into a base").
     pub runner_slides: Vec<crate::live::RunnerSlide>,
     /// The batter's physical attributes and stance style for this pitch (PLAN D23),
@@ -960,6 +962,7 @@ impl Game {
                     tag_up: Default::default(),
                     advance,
                     of_home: None,
+                    sun: weather.sun(self.park_index, play),
                 },
                 st,
             );
@@ -1019,6 +1022,7 @@ impl Game {
                 viz.hurry = out.hurry.clone();
                 viz.dives = out.dives.clone();
                 viz.runner_dives = out.runner_dives.clone();
+                viz.lost_in_sun = out.lost_in_sun;
                 viz.runner_slides = out.runner_slides.clone();
             }
             // Balls out of play, by what they were (lab diagnostic).
