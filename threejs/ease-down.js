@@ -22,6 +22,7 @@ const AROUND = [0, 1.2, -1.2, 2.4, -2.4, 4, -4]
 const BRAKE_RAMP_S = 0.2
 const WALL_ROOM_M = 0.6
 const MOVING_MPS = 0.5
+const RUNNING_MPS = 2
 const DT = 0.05
 const G = 9.81
 
@@ -170,9 +171,44 @@ const busyAfter = (play, id, at) => play.catches?.some((c) => c.id === id &&
   [c.at, c.throwAt, ...(c.touches ?? []).map((e) => e.at), ...(c.tags ?? []).map((e) => e.at)]
     .some((t) => t > at + 0.02))
 
+// The last sample of a recording that ends between two others has everyone where
+// he was a moment before. Men on the run then stand still, or slow to half their
+// speed, for up to a tenth of a second and speed up again as they ease down.
+// Leave out a last sample that asks for a harder stop than legs make (#247).
+const SAMPLE_S = 0.1
+const HARD = 14 // m/s2
+const lagsAtEnd = (track) => {
+  if (track.length < 4) return false
+  const [[t0, a], [t1, b], [t2, c]] = track.slice(-3)
+  if (t1 <= t0 || t2 <= t1 || t2 - t1 > SAMPLE_S + 0.002) return false
+  const speed = Math.hypot(b[0] - a[0], b[1] - a[1]) / (t1 - t0)
+  const last = Math.hypot(c[0] - b[0], c[1] - b[1]) / (t2 - t1)
+  return speed > RUNNING_MPS && (speed - last) / ((t2 - t0) / 2) > HARD
+}
+
+export function keepRunning(play, base) {
+  if (!play.pitch || !play.actors) return play
+  const d = base / Math.SQRT2
+  const stops = [[0, 0], [d, d], [0, 2 * d], [-d, d]]
+  // A man who slid or dived, or who has got to a base, may be at rest.
+  const down = new Set([...divesBack(play), ...(play.slides ?? [])].map((e) => e.runner))
+  down.add(play.pivotSlide?.runner)
+  let changed = false
+  const actors = play.actors.map((actor) => {
+    const { id, track } = actor
+    if (down.has(id) || !lagsAtEnd(track) || stealSlide(play, actor)) return actor
+    const [at] = track.at(-2)
+    const [x, y] = track.at(-1)[1]
+    if (stops.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) || busyAfter(play, id, at - 0.03)) return actor
+    changed = true
+    return { ...actor, track: track.slice(0, -1) }
+  })
+  return changed ? { ...play, actors } : play
+}
+
 export function easeDown(play, park, nextPlay) {
   const { pitch, duration } = play
-  if (!pitch || !play.actors) return play
+  if (!play.actors) return play
   const foul = isFoul(play)
   // In a live game the next pitch is not there yet. A foul still has its three seconds.
   const wait = foul ? FOUL_BREAK_S

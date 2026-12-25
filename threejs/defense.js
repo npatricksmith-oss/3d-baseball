@@ -3,7 +3,7 @@ import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.j
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
   across,
   angle,
@@ -27,9 +27,10 @@ const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
+import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
-import { divingStop, diveStep, diveBack, divesBack, feetFirst, headFirst, slideIn, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
@@ -135,8 +136,10 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     heading = lerp(heading, receive, square)
     if (event.throwAt != null)
       heading = lerp(heading, aim, ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08))
-    // Watch a stationary throw all the way in before turning away.
-    const distance = root.distanceTo(poseAt(actor.track, end + 0.21).position)
+    // Watch a stationary throw all the way in before turning away. Count the
+    // ground he has covered, not how far off he is: a loop can bring him back
+    // to the spot, and he would spin round to the target again.
+    const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
     const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
     // With the ball in hand and time before the tag, turn to the runner.
@@ -429,6 +432,9 @@ function afterTag(play, event, stanceAt, base) {
   return stepOffs.get(event)
 }
 
+// How far a shin leans over a flat shoe before the heel has to leave the dirt.
+const ANKLE_FLEX = 0.7
+
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
@@ -482,6 +488,9 @@ export function handOver(from, to, k, way) {
       leg.print.z += 0.13 * lift
     }
     leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
+    // The heel comes up as the shin leans over the shoe. A flat one would bend the ankle too far.
+    const shin = leg.knee.clone().sub(leg.ankle)
+    leg.heel = Math.max(leg.heel, Math.atan2(shin.dot(forward(leg.toe)), shin.z) - ANKLE_FLEX)
     return leg
   })
   return pose
@@ -654,8 +663,7 @@ const tagOn = (play, dive) => play.catches.flatMap((c) => c.tags ?? [])
 const over = ([x, ...rest]) => [-x, ...rest]
 const turnedOver = new WeakMap()
 export function hitterIntoBase(pose, play, actor, t, takeOff) {
-  const down = play.slides?.some((e) => e.runner === actor.id) || divesBack(play).some((e) => e.runner === actor.id)
-  if (!down) return pose
+  if (!goesDown(play, actor)) return pose
   if (pose.mirror < 0) {
     if (!turnedOver.has(actor)) turnedOver.set(actor, {
       actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
@@ -792,6 +800,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const returning = rhythm?.returning ?? 0
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
+  // It also turns him to the next base, so it comes before his steps.
+  const tagging = actor.fielding ? null : tagUp(play, actor, contact, base)
+  const down = !actor.fielding && goesDown(play, actor)
   const run = actor.fielding
     ? gait(runner, t, first, { cover, stature: style.stature, opening, rightFirst })
     : gait(actor, t, actor.track[0][0] - 0.37, {
@@ -801,7 +812,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         leadUntil: contact,
         playIndex: play.index,
         stature: style.stature,
+        down,
       })
+  if (tagging) getSet(run, tagging, t, style.stature, (at) => gait(actor, at, actor.track[0][0] - 0.37, {
+    base, pitch: play.pitch, duration: play.duration, leadUntil: contact, playIndex: play.index, stature: style.stature, down,
+  }))
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
   if (rhythm) matchFieldSteps(run, rhythm)
@@ -974,7 +989,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
+    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -1083,7 +1098,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const back = event ? lookBack(event) : null
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
   const eyes = eyesAt(play, actor, t, contact, base,
-    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact) : null, cover)
+    actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact)
+      : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   const upperTurn = (beat, delay) =>

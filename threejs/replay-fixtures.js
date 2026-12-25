@@ -67,3 +67,7 @@ export const rareFielding = JSON.parse(brotliDecompressSync(readFileSync('fixtur
 // A runner diving back to first who is tagged before he gets there, from whole
 // game 44 at `284a710d`. More than eighty games in a row can go by without one.
 export const pickedOff = JSON.parse(brotliDecompressSync(readFileSync('fixtures/picked-off-284a710d.json.br')))
+
+// A center fielder lays out flat for a fly 1.9 m from him, from whole game 22
+// of average players at `741956f1`. Forty-eight games in a row can go by without one.
+export const fullDive = JSON.parse(brotliDecompressSync(readFileSync('fixtures/full-dive-741956f1.json.br')))

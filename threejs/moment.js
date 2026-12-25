@@ -3,11 +3,12 @@ import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
-import { deadBallAt, easeDown } from './ease-down.js'
+import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { strikeoutWalk } from './hitter-walk.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
+import { roundBases } from './bag-turn.js'
 import { finishScorers } from './scorer-finish.js'
 import { finishSteals, tossAt } from './steal-finish.js'
 import { stopOnBases } from './base-stop.js'
@@ -24,10 +25,11 @@ import { offTheWall } from './wall-room.js'
 // recorded-positions.test.js compares it with the game's own reading (#215).
 
 // The recording as the viewer shows it. After a man's own recording ends he
-// slows down, walks off or gets the ball back, and he comes to a stop on a
-// base over a few steps. `next` is the pitch after this one, if there is one.
+// slows down, walks off or gets the ball back. He goes round a base on a curve
+// and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const finished = finishRunners(stopOnBases(chooseSlides(recorded), park.base), park.base)
+  const onCurves = roundBases(chooseSlides(keepRunning(recorded, park.base)), park.base)
+  const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
   const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)

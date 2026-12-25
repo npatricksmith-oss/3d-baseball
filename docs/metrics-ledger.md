@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.05 → 4.24 [4.05 → 4.01], K 19.4% [19.7%], BB 11.8% [12.1%], HR/PA 2.36% [2.29%], reached on BIP 29.8% [28.7%], GB hit .262 → .267 [.269 → .261] (MLB .242). Pitchers a team-game 4.68 → 4.68 [4.69 → 4.66], starter's pitches 85.4 → 86.4 [84.9 → 85.6]. Both versions have PR #810. No rules warnings. See §3.
 
+**2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
+
 **2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
 
 **2026-12-25, [outfielders plan for the base they will throw to](calibration/2026-12-25-outfielders-planned-base.md) (#140, #156, PR #815).** Runs per team-game 3.69 → 3.70 [3.69 → 3.68], K 19.6% [19.6%], BB 11.7% [11.9%], HR/PA 2.28% [2.30%], reached on BIP 27.8% [27.1%], GB hit .245 [.240] (MLB .242). No rules warnings. See §3.
@@ -383,6 +385,27 @@ The computer's relievers no longer enter ready: he must get them throwing in tim
 | Pitches/game | 286 → 289 | 284 → 285 |
 
 Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, in both sets. Runs before PR #810, the same change on main `9e5db65b`: 3.70 → 3.64 [3.68 → 3.70]. The +0.19 in the first set is not explained by itself; the four sets average +0.03.
+
+### 2026-12-25 (outfielders run slower straight in and straight back under a fly, #141, PR #828)
+
+While the ball is in the air an outfielder loses 1.1 m/s of top speed straight in and 2.9 m/s straight back (it was 0.3 m/s back only), fitted to 8,105 of MLB's own balls of 2024 played by the game's outfielders ([note](calibration/2026-12-25-catch-chance-gate.md)). Before is main with PR #810 and PR #815; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.05 → 4.45 | 4.05 → 4.39 |
+| K% | 19.5 → 19.7 | 19.6 → 19.6 |
+| BB% | 11.7 → 11.6 | 12.0 → 11.7 |
+| HR/PA | 2.31 → 2.39 | 2.25 → 2.38 |
+| Reached on BIP | 29.4 → 31.1 | 29.1 → 30.4 |
+| GB hit | .262 → .269 | .269 → .270 |
+| LD hit | .659 → .695 | .633 → .665 |
+| FB hit | .075 → .113 | .076 → .104 |
+| PU hit | .004 → .004 | .001 → .002 |
+| GB fielder's choice | .031 → .031 | .034 → .034 |
+| PA/team-game | 38.8 → 39.1 | 38.6 → 39.2 |
+| Pitches/game | 286 → 289 | 284 → 289 |
+
+Cause: flies and liners straight over an outfielder or in front of him now fall as often as in MLB. Open: his jump in the first 3 s is 31.5 ft (it was 33.3, MLB 33.5).
 
 ### 2026-12-25 (fielders reach less far for a ball on the ground, and with a dive on the run, #139, PR #810)
 
