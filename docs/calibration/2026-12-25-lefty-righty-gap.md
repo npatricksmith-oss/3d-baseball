@@ -5,7 +5,7 @@ game he gains nothing (#818). Two mistakes hide each other: against his own hand
 twice as much more often as he should, but he also gets more hits when he does put the ball in play,
 which is backwards. Walks don't change with the hand at all, and they should. So the November lead
 ("twice the real size") is still true for strikeouts and wrong for the whole gap. **A manager who
-plays the matchups in today's game would gain nothing by it**, so #819 should wait for the fix below.
+plays the matchups in today's game would gain nothing by it**, so #819 should wait for the fix below (#831).
 
 ## Our game and the major leagues, counted the same way
 
