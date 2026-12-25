@@ -474,8 +474,48 @@ fn carom_or_hold(mut ns: BallState, t: f64, last: f64) -> BallState {
 /// there with no bounce tilts: an observer's prediction with his own physics, which knows
 /// the wall as the world's path does (Opus wall-balls review P1-1).
 pub fn roll_path(env: &FlightEnv, field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, dt: f64) -> BallPath {
+    slide_path(env, field, r0, vh, 0.0, 0.0, less, t, dt)
+}
+
+/// [`roll_path`] of a ball the observer believes still slides for `slide` more seconds,
+/// slowing at `decel` and the air's drag on a sliding ball ([`skid`]), before it rolls. As in
+/// [`skid`], a slide that would leave the field is left out.
+#[allow(clippy::too_many_arguments)]
+pub fn slide_path(
+    env: &FlightEnv,
+    field: &Field,
+    r0: Vec3,
+    vh: Vec3,
+    decel: f64,
+    slide: f64,
+    less: f64,
+    t: f64,
+    dt: f64,
+) -> BallPath {
     let r = env.ball.radius;
-    let mut segments = roll_from(field, r0, vh, less, t, r, roll_air(env));
+    let (sp, dir) = (vh.norm(), vh.normalized());
+    let mut segments = Vec::new();
+    let (mut r0, mut vh, mut t) = (r0, vh, t);
+    if slide > 0.0 {
+        let air = slide_air(env);
+        let (t_rest, at) = roll_motion(sp, decel, 0.0, air);
+        let t_s = slide.min(t_rest);
+        let (d, v) = at(t_s);
+        if stays_in(field, r0, dir, d, r) {
+            segments.push(Segment::Roll {
+                raised: !field.legacy_hops,
+                t0: t,
+                r0,
+                v0: vh,
+                decel,
+                drag: 0.0,
+                air,
+                t_stop: t + t_s,
+            });
+            (r0, vh, t) = (r0 + dir * d, dir * v, t + t_s);
+        }
+    }
+    segments.extend(roll_from(field, r0, vh, less, t, r, roll_air(env)));
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
     if let Some((st, tw)) = roll_into_wall(field, &segments, r)
@@ -655,7 +695,18 @@ pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -
     bounce_on(env, s, surf, tilt, Vec3::ZERO)
 }
 
-fn bounce_on(
+/// The slope of the ground a ball in state `s` lands on: the mound's, none off it
+/// ([`terrain::grade_met`]).
+pub fn grade_at(field: &Field, s: BallState) -> Vec3 {
+    if field.legacy_hops {
+        Vec3::ZERO
+    } else {
+        terrain::grade_met(s)
+    }
+}
+
+/// [`bounce`] off ground with the slope `grade` ([`grade_at`]).
+pub fn bounce_on(
     env: &FlightEnv,
     s: BallState,
     surf: &Surface,
@@ -976,12 +1027,8 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
     };
     let (d, v) = at(t_s);
     // Stay in the field all the way along the slide.
-    let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
-    for i in 1..=n {
-        let p = r0 + dir * (d * i as f64 / n as f64);
-        if field.ball_clearance(p.x, p.y, rad).dist < 0.0 {
-            return None;
-        }
+    if !stays_in(field, r0, dir, d, rad) {
+        return None;
     }
     let seg = Segment::Roll {
         raised: !field.legacy_hops,
@@ -994,6 +1041,15 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
         t_stop: t + t_s,
     };
     Some((seg, r0 + dir * d, dir * v, t + t_s))
+}
+
+/// Whether a ball of radius `r` stays in the field all along `d` metres from `r0` along `dir`.
+fn stays_in(field: &Field, r0: Vec3, dir: Vec3, d: f64, r: f64) -> bool {
+    let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
+    (1..=n).all(|i| {
+        let p = r0 + dir * (d * i as f64 / n as f64);
+        field.ball_clearance(p.x, p.y, r).dist >= 0.0
+    })
 }
 
 /// Fly a fair/foul batted ball over the field: flights, bounces, wall caroms, and the final
@@ -1012,7 +1068,8 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
 /// same physics, except that he does not foresee the slide of a ball that reaches the ground
 /// still slipping (physics-spec §9.2, skid to roll). The slip cannot be seen; he expects the
 /// ball to roll on at the speed he sees and corrects from his next looks, as before the slide
-/// was built (agent-models §5.1).
+/// was built (agent-models §5.1). A fielder's track of a ball he
+/// saw bounce has a belief of its spin, so it expects the slide ([`slide_path`]).
 pub fn believed_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
     path_dt(env, field, s0, t0, dt, false, false, tilts)
 }
@@ -1067,11 +1124,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 if to_first_bounce {
                     return BallPath { segments: segs, bounces, walls };
                 }
-                let grade = if field.legacy_hops {
-                    Vec3::ZERO
-                } else {
-                    terrain::grade_met(last.s)
-                };
+                let grade = grade_at(field, last.s);
                 let mut nb = bounce_on(env, last.s, &surf, tilts(k, &surf), grade);
                 if !field.legacy_hops {
                     nb.r.z = r + terrain::height(nb.r.x, nb.r.y);

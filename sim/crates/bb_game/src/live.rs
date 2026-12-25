@@ -1476,6 +1476,7 @@ const SPIN_PRIOR_RADPS: f64 = SPIN_PRIOR_RPM * core::f64::consts::PI / 30.0;
 /// (rad/s)²/s): the true spin decays smoothly with `tau100`, while `believed_flight`'s base
 /// spin shifts slightly as the velocity estimate settles; 15% of the prior over 6 s [E].
 const SPIN_DRIFT: f64 = (0.15 * SPIN_PRIOR_RADPS) * (0.15 * SPIN_PRIOR_RADPS) / 6.0;
+const SQRT_PI: f64 = 1.772_453_850_905_516;
 /// Finite-difference step for the spin-to-acceleration Jacobian ∂a/∂ω, rad/s [E, numerical].
 const SPIN_JAC_RADPS: f64 = 1.0;
 /// Prior σ of the extra drag coefficient ΔC_D in flight (agent-models §5.1): spin-dependent
@@ -1490,10 +1491,17 @@ const TRACK_CONTACT_M: f64 = 0.3;
 /// moment he sees it touch the ground, m [E, numerical: the height is the ground's; the σ only
 /// keeps the update well conditioned].
 const BOUNCE_Z_M: f64 = 0.01;
-/// A seen bounce: the σ of the spin he cannot see about each level axis as the ball meets the
-/// ground, rpm [E, unsourced: about half a liner's typical backspin; checked by the honesty
-/// measurement of docs/calibration/2026-11-21-bounce-track.md].
-const BOUNCE_SPIN_RPM: f64 = 1000.0;
+/// A seen bounce: the σ of the spin he cannot see as the ball meets the ground, rpm, about the
+/// level axis along its way (gyro and side spin) and about the one across it (its topspin or
+/// backspin); off its first flight, then off a hop. Sourced from the world: what the spin he
+/// believes in misses the ball's by, RMS over ground balls, liners and flies in 60 games
+/// (`examples/bounce_read_probe.rs`; docs/calibration/2026-12-25-bounce-read.md).
+const BOUNCE_SPIN_RPM: [[f64; 2]; 2] = [[1550.0, 500.0], [750.0, 500.0]];
+/// The same for the spin a bounce leaves the ball with: along its way, across it, vertical.
+const BOUNCED_SPIN_RPM: [f64; 3] = [800.0, 500.0, 1450.0];
+/// The same across its way as it comes to roll, for ground balls alone (nearly all of those
+/// that slide for long): how long it slides hangs on it ([`Slide`]).
+const SLIDE_SPIN_RPM: f64 = 600.0;
 /// A rolling ball (agent-models §5.1): how far its slowing may be off the rolling law he
 /// believes, as an extra level acceleration he learns from his looks: its prior σ per level
 /// axis, m/s² [E, unsourced: grass's μ_r less dirt's times g, 0.6 m/s², the difference a
@@ -2131,6 +2139,8 @@ struct Track {
     /// Rolling: the field whose surfaces' rolling law he believes it slows by (the world's law,
     /// physics-spec §9.2: μ_r·g + drag·v of the surface under it).
     roll_field: Option<bb_physics::ground::Field>,
+    /// Rolling: the slide he believes comes first ([`Slide`]).
+    slide: Slide,
     /// After a bounce: the spin he believes the bounce left it with (his own bounce law).
     w: Vec3,
     /// The way the ball left the bat, as his first look's velocity had it (its level part): the
@@ -2149,6 +2159,94 @@ enum Phase {
     Hop,
     /// Rolling on the ground: its height and vertical velocity known.
     Roll,
+}
+
+/// A ball that comes to roll still slipping slides first (physics-spec §9.2, skid to roll). A
+/// fielder cannot see the slip. He believes the one his own bounce law left the ball with
+/// (agent-models §5.1, rolling).
+#[derive(Clone, Copy, Debug)]
+struct Slide {
+    /// When he believes it stops sliding: before now for a ball he believes rolls.
+    end: f64,
+    /// The σ of that time, s: from the spin he cannot see (`SLIDE_SPIN_RPM`) and his read of
+    /// its speed.
+    sd: f64,
+    /// How fast a sliding ball slows on the surface it slides on, m/s² (its air drag besides).
+    decel: f64,
+}
+
+impl Slide {
+    const NONE: Slide = Slide {
+        end: f64::NEG_INFINITY,
+        sd: 0.0,
+        decel: 0.0,
+    };
+
+    /// The slide of a ball at level velocity `vh` (σ `sv` along it) with spin `w` as it comes
+    /// to roll at `t`.
+    /// The slip falls at (1 + 1/k)·μ·g, so a slip less than none (more topspin than rolling
+    /// needs) ends before `t`.
+    fn new(
+        env: &FlightEnv,
+        surf: &bb_physics::ground::Surface,
+        vh: Vec3,
+        sv: f64,
+        w: Vec3,
+        t: f64,
+    ) -> Slide {
+        let ball = &env.ball;
+        if vh.norm() <= bb_physics::ground::REST_SPEED {
+            return Slide::NONE;
+        }
+        let slip = (vh + w.cross(Vec3::new(0.0, 0.0, -ball.radius))).dot(vh.normalized());
+        let k = ball.inertia() / (ball.mass * ball.radius * ball.radius);
+        let decel = surf.mu * bb_math::units::G;
+        let rate = (1.0 + 1.0 / k) * decel;
+        Slide {
+            end: t + slip / rate,
+            sd: m::hypot(rpm(SLIDE_SPIN_RPM) * ball.radius, sv) / rate,
+            decel,
+        }
+    }
+
+    /// The chance, as he believes it, that the ball still slides at `t`.
+    fn chance(&self, t: f64) -> f64 {
+        if self.sd > 0.0 {
+            phi((self.end - t) / self.sd)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Revolutions a minute in rad/s.
+const fn rpm(x: f64) -> f64 {
+    x * core::f64::consts::PI / 30.0
+}
+
+/// The covariance of a spin whose σ about the level axis along `v`, about the level axis
+/// across it and about the vertical are `sd` (rpm).
+fn spin_cov(v: Vec3, sd: [f64; 3]) -> Mat3 {
+    let h = Vec3::new(v.x, v.y, 0.0);
+    let h = if h.norm() > 0.0 {
+        h.normalized()
+    } else {
+        Vec3::new(1.0, 0.0, 0.0)
+    };
+    let c = Vec3::new(-h.y, h.x, 0.0);
+    let q = sd.map(|x| rpm(x) * rpm(x));
+    Mat3::outer(h, h) * q[0] + Mat3::outer(c, c) * q[1] + Mat3::outer(Vec3::Z, Vec3::Z) * q[2]
+}
+
+/// The height of the centre of a ball on the ground where a fielder believes it is: he sees
+/// the mound.
+fn ground_z(field: &Field, r: Vec3, radius: f64) -> f64 {
+    radius
+        + if field.legacy_hops {
+            0.0
+        } else {
+            bb_physics::ground::terrain::height(r.x, r.y)
+        }
 }
 
 fn comps(v: Vec3) -> [f64; 3] {
@@ -2226,6 +2324,7 @@ impl Track {
             next_look: t,
             phase: Phase::First,
             roll_field: None,
+            slide: Slide::NONE,
             w: Vec3::ZERO,
             way: x[1],
         }
@@ -2240,7 +2339,9 @@ impl Track {
     /// A rolling ball (agent-models §5.1): its height is the ball's radius and its vertical
     /// velocity zero, both known; so are the vertical part of the learned acceleration and ΔC_D.
     fn pin_ground(&mut self, radius: f64) {
-        self.x[0].z = radius;
+        self.x[0].z = self
+            .roll_field
+            .map_or(radius, |f| ground_z(&f, self.x[0], radius));
         self.x[1].z = 0.0;
         self.x[2].z = 0.0;
         self.dcd = 0.0;
@@ -2270,7 +2371,8 @@ impl Track {
     /// bounces): the height at the touch is the ground's (a measurement), then the bounce as he
     /// believes it goes (his bounce law on the surface under his estimate, the spin he believes
     /// it has, no tilt), its covariance through the law's Jacobian in the incoming velocity
-    /// plus what he cannot foresee of a bounce (the surface's tilt σ, `BOUNCE_SPIN_RPM`); the
+    /// plus what he cannot foresee of a bounce (the surface's tilt σ, `BOUNCE_SPIN_RPM`); he sees
+    /// the mound's height and slope; the
     /// extra spin `Δω` and extra drag `ΔC_D` back at their hop priors (or rolling deceleration
     /// prior with `ΔC_D = 0` if rolling); his persistent error carried; the spin his law leaves
     /// it with kept for the next bounce (`w`). `first`: the ball's first bounce (it comes off its
@@ -2278,10 +2380,21 @@ impl Track {
     /// here, and the rolling law is set (`roll_field`).
     fn bounce(&mut self, env: &FlightEnv, field: &Field, t_contact: f64, first: bool, rolls: bool) {
         let radius = env.ball.radius;
-        // (1) On the ground at the touch: a measurement of the height.
-        let s = self.p[2][2] + BOUNCE_Z_M * BOUNCE_Z_M;
-        let innov = radius - self.x[0].z;
-        let k: [f64; TN] = core::array::from_fn(|i| self.p[i][2] / s);
+        // (1) On the ground at the touch: a measurement of the height above the ground there
+        // (`h`: the ground rises along `grade` on the mound).
+        let grade = bb_physics::ground::grade_at(
+            field,
+            BallState {
+                r: self.x[0],
+                v: self.x[1],
+                w: Vec3::ZERO,
+            },
+        );
+        let h = [-grade.x, -grade.y, 1.0];
+        let col: [f64; TN] = core::array::from_fn(|i| (0..3).map(|j| self.p[i][j] * h[j]).sum());
+        let s = (0..3).map(|j| h[j] * col[j]).sum::<f64>() + BOUNCE_Z_M * BOUNCE_Z_M;
+        let innov = ground_z(field, self.x[0], radius) - self.x[0].z;
+        let k: [f64; TN] = core::array::from_fn(|i| col[i] / s);
         for (bi, xv) in self.x.iter_mut().enumerate() {
             *xv = *xv + Vec3::new(k[3 * bi], k[3 * bi + 1], k[3 * bi + 2]) * innov;
         }
@@ -2289,7 +2402,6 @@ impl Track {
         for (j, bv) in self.b.iter_mut().enumerate() {
             *bv += k[TB + j] * innov;
         }
-        let col: [f64; TN] = core::array::from_fn(|i| self.p[i][2]);
         for i in 0..TN {
             for j in 0..TN {
                 self.p[i][j] -= k[i] * col[j];
@@ -2307,8 +2419,10 @@ impl Track {
             self.w
         }) + self.x[2];
         let surf = field.surface_at(r.x, r.y);
-        let on = Vec3::new(r.x, r.y, radius);
-        let out = |v: Vec3, w: Vec3, tilt: (f64, f64)| bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, tilt).v;
+        let on = Vec3::new(r.x, r.y, ground_z(field, r, radius));
+        let out = |v: Vec3, w: Vec3, tilt: (f64, f64)| {
+            bb_physics::ground::bounce_on(env, BallState { r: on, v, w }, &surf, tilt, grade).v
+        };
         let v_out = out(v, w, (0.0, 0.0));
         let dv = 1e-3;
         let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
@@ -2339,28 +2453,65 @@ impl Track {
         }
         let fp: [[f64; TN]; TN] = core::array::from_fn(|i| core::array::from_fn(|j| (0..TN).map(|m_| f[i][m_] * self.p[m_][j]).sum()));
         let mut np: [[f64; TN]; TN] = core::array::from_fn(|i| core::array::from_fn(|j| (0..TN).map(|m_| fp[i][m_] * f[j][m_]).sum()));
-        let sw = BOUNCE_SPIN_RPM * core::f64::consts::PI / 30.0;
+        let [along, across] = BOUNCE_SPIN_RPM[if first { 0 } else { 1 }];
+        let qw = spin_cov(v, [along, across, 0.0]);
         for ax in 0..3 {
             for bx in 0..3 {
-                let q = surf.roughness * surf.roughness * (comps(jt[0])[ax] * comps(jt[0])[bx] + comps(jt[1])[ax] * comps(jt[1])[bx])
-                    + sw * sw * (comps(jw[0])[ax] * comps(jw[0])[bx] + comps(jw[1])[ax] * comps(jw[1])[bx]);
+                let mut q = surf.roughness
+                    * surf.roughness
+                    * (comps(jt[0])[ax] * comps(jt[0])[bx] + comps(jt[1])[ax] * comps(jt[1])[bx]);
+                for c in 0..2 {
+                    for d in 0..2 {
+                        q += comps(jw[c])[ax] * qw.r[c][d] * comps(jw[d])[bx];
+                    }
+                }
                 np[3 + ax][3 + bx] += q;
             }
         }
-        for k in 6..9 {
-            np[k][k] = sw * sw;
+        let after = spin_cov(v_out, BOUNCED_SPIN_RPM);
+        for ax in 0..3 {
+            for bx in 0..3 {
+                np[6 + ax][6 + bx] = after.r[ax][bx];
+            }
         }
         np[TD][TD] = if rolls { 0.0 } else { (0.5 * CD_PRIOR) * (0.5 * CD_PRIOR) };
         sym_n(&mut np);
         self.p = np;
         self.x = [on, v_out, Vec3::ZERO];
         self.dcd = 0.0;
-        self.w = bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, (0.0, 0.0)).w;
+        self.w =
+            bb_physics::ground::bounce_on(env, BallState { r: on, v, w }, &surf, (0.0, 0.0), grade)
+                .w;
         self.phase = if rolls { Phase::Roll } else { Phase::Hop };
         if rolls {
             // The world's rolling law: μ_r·g + drag·v of the surface under it and the air's drag
             // (physics-spec §9.2).
             self.roll_field = Some(*field);
+            let h = comps(Vec3::new(v_out.x, v_out.y, 0.0).normalized());
+            let sv = m::sqrt(
+                (0..2)
+                    .map(|a| {
+                        (0..2)
+                            .map(|b| h[a] * self.p[3 + a][3 + b] * h[b])
+                            .sum::<f64>()
+                    })
+                    .sum::<f64>()
+                    .max(0.0),
+            );
+            self.slide = Slide::new(
+                env,
+                &surf,
+                Vec3::new(v_out.x, v_out.y, 0.0),
+                sv,
+                self.w,
+                self.t,
+            );
+            for k in 6..9 {
+                for j in 0..TN {
+                    self.p[k][j] = 0.0;
+                    self.p[j][k] = 0.0;
+                }
+            }
             for k in 6..8 {
                 self.p[k][k] = ROLL_SLOW_PRIOR * ROLL_SLOW_PRIOR;
             }
@@ -2466,42 +2617,56 @@ impl Track {
     }
 
     /// A rolling ball's estimate run on to `t` (agent-models §5.1, rolling): slowing along its
-    /// way by the world's rolling law (μ_r·g + drag·v of the surface under it and the air's
+    /// way between the slide's rate and the roll's by the chance that it still slides
+    /// ([`Slide`]); the roll's is the world's rolling law (μ_r·g + drag·v of the surface under it and the air's
     /// drag, physics-spec §9.2; he does not foresee a stop at the wall), less the learned extra acceleration along it ([`roll_slowing`]), until it stops; no
     /// gravity. P by the step's Jacobian in the level position, velocity and learned
     /// acceleration (central differences: a ball that stops within a step no longer moves with
     /// them), the learned acceleration drifting as white noise of intensity `ROLL_DRIFT`.
     fn roll_to(&self, env: &FlightEnv, t: f64) -> Track {
-        let air = bb_physics::ground::roll_air(env);
+        let (air, slide_air) = (
+            bb_physics::ground::roll_air(env),
+            bb_physics::ground::slide_air(env),
+        );
         // The level state: x, y, vx, vy, ax, ay.
         const IX: [usize; 6] = [0, 1, 3, 4, 6, 7];
         let mut tr = *self;
-        // One step of the roll.
-        let open = |s: [f64; 6], h: f64| -> [f64; 6] {
+        let field = self.roll_field.unwrap_or_default();
+        // One step of the roll (or the slide).
+        let slide = self.slide;
+        let open = |s: [f64; 6], h: f64, still: f64| -> [f64; 6] {
             let (v, a) = (Vec3::new(s[2], s[3], 0.0), Vec3::new(s[4], s[5], 0.0));
             let sp = v.norm();
             if sp <= 0.0 {
                 return s;
             }
-            let surf = tr.roll_field.map_or(bb_physics::ground::GRASS, |f| f.surface_at(s[0], s[1]));
-            let decel = roll_slowing(surf.mu_r * bb_math::units::G, v, a);
-            let go = h.min(bb_physics::ground::roll_stop_time(sp, decel, surf.drag, air));
+            let surf = field.surface_at(s[0], s[1]);
+            // Between the slide's slowing and the roll's by the chance that it still slides.
+            let mix = |sliding: f64, rolling: f64| still * sliding + (1.0 - still) * rolling;
+            let (law, drag, air) = (
+                mix(slide.decel, surf.mu_r * bb_math::units::G),
+                mix(0.0, surf.drag),
+                mix(slide_air, air),
+            );
+            let decel = roll_slowing(law, v, a);
+            let go = h.min(bb_physics::ground::roll_stop_time(sp, decel, drag, air));
             let dir = v * (1.0 / sp);
-            let (d, vs) = bb_physics::ground::roll_at(sp, decel, surf.drag, air, go);
+            let (d, vs) = bb_physics::ground::roll_at(sp, decel, drag, air, go);
             let vn = dir * vs;
             [s[0] + dir.x * d, s[1] + dir.y * d, vn.x, vn.y, s[4], s[5]]
         };
         while t - tr.t > 1e-9 {
             let h = (t - tr.t).min(AGENT_DT);
+            let still = slide.chance(tr.t + 0.5 * h);
             let s0: [f64; 6] = core::array::from_fn(|k| comps(tr.x[IX[k] / 3])[IX[k] % 3]);
-            let s1 = open(s0, h);
+            let s1 = open(s0, h, still);
             let mut f = [[0.0; 6]; 6];
             for c in 0..6 {
                 let d = 1e-4;
                 let (mut sp, mut sm) = (s0, s0);
                 sp[c] += d;
                 sm[c] -= d;
-                let (gp, gm) = (open(sp, h), open(sm, h));
+                let (gp, gm) = (open(sp, h, still), open(sm, h, still));
                 for (row, fr) in f.iter_mut().enumerate() {
                     fr[c] = (gp[row] - gm[row]) / (2.0 * d);
                 }
@@ -2538,8 +2703,26 @@ impl Track {
                     }
                 }
             }
+            // It may slide less or longer than he believes. While that is open, its slowing is
+            // off by the slide's less the roll's; over the whole of it his speed's σ grows by
+            // that times the σ of the slide's end.
+            let v0 = tr.x[1];
+            if still * (1.0 - still) > 1e-6 && v0.norm() > 0.0 {
+                let sp = v0.norm();
+                let mu_r = field.surface_at(s0[0], s0[1]).mu_r;
+                let gap =
+                    slide.decel + slide_air * sp * sp - (mu_r * bb_math::units::G + air * sp * sp);
+                let q = still * (1.0 - still) * gap * gap * SQRT_PI * slide.sd * h;
+                let dir = v0 * (1.0 / sp);
+                for (ax, dx) in [dir.x, dir.y].into_iter().enumerate() {
+                    for (bx, dy) in [dir.x, dir.y].into_iter().enumerate() {
+                        np[3 + ax][3 + bx] += q * dx * dy;
+                    }
+                }
+            }
             sym_n(&mut np);
             tr.p = np;
+            tr.x[0].z = ground_z(&field, tr.x[0], env.ball.radius);
             tr.t += h;
         }
         tr
@@ -2620,9 +2803,9 @@ impl Track {
         let level = if self.phase == Phase::Roll { 2 } else { 3 };
         let base = if vel { 3 } else { 0 };
         let a_prior = match self.phase {
-            Phase::Roll => ROLL_SLOW_PRIOR,
-            Phase::Hop => BOUNCE_SPIN_RPM * core::f64::consts::PI / 30.0,
-            Phase::First => SPIN_PRIOR_RADPS,
+            Phase::Roll => Mat3::scale(ROLL_SLOW_PRIOR * ROLL_SLOW_PRIOR),
+            Phase::Hop => spin_cov(if vel { z } else { self.x[1] }, BOUNCED_SPIN_RPM),
+            Phase::First => Mat3::scale(SPIN_PRIOR_RADPS * SPIN_PRIOR_RADPS),
         };
         let cd_prior = match self.phase {
             Phase::Roll => 0.0,
@@ -2637,7 +2820,9 @@ impl Track {
         }
         for ax in 0..level {
             self.p[base + ax][base + ax] = e2;
-            self.p[6 + ax][6 + ax] = a_prior * a_prior;
+            for bx in 0..level {
+                self.p[6 + ax][6 + bx] = a_prior.r[ax][bx];
+            }
         }
         self.p[TD][TD] = cd_prior * cd_prior;
         // A velocity that was wrong has carried his position wrong since his last look, by as
@@ -3333,6 +3518,34 @@ pub mod read_trace {
         /// His track's velocity and learned extra acceleration (zero untracked).
         pub est_v: Vec3,
         pub est_a: Vec3,
+        /// His track's σ along his level line of sight, across it and up: of the position (m),
+        /// then of the velocity (m/s). NaN untracked.
+        pub sd: [f64; 6],
+        /// The ball's true velocity (world truth, for the trace's reader only).
+        pub ball_v: Vec3,
+    }
+    /// One bounce as a fielder's track takes it (agent-models §5.1, across the bounces), beside
+    /// the world's, for probes only.
+    #[derive(Clone, Debug)]
+    pub struct Touch {
+        pub t: f64,
+        pub i: usize,
+        /// The ball's first bounce; it rolls from here.
+        pub first: bool,
+        pub rolls: bool,
+        /// Velocity and spin coming in, then going out: the ball's, and what he believes. The
+        /// ball's own spin is not known (NaN) once it rolls.
+        pub truth: [Vec3; 4],
+        pub belief: [Vec3; 4],
+    }
+    thread_local! {
+        pub static TOUCHES: RefCell<Vec<Touch>> = const { RefCell::new(Vec::new()) };
+        /// Looks his estimate could not explain (`TRACK_GATE`): on hops, on rolling balls.
+        pub static LET_GO: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+    }
+    /// Takes this thread's bounces.
+    pub fn take_touches() -> Vec<Touch> {
+        TOUCHES.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
     thread_local! {
         pub static ON: Cell<bool> = const { Cell::new(false) };
@@ -5772,6 +5985,7 @@ impl<'a> Sim<'a> {
                 roll_less(tr.v(), tr.x[2]),
                 tr.way,
                 tr.w,
+                tr.slide,
             )
         } else {
             let view = (self.t - self.inp.t_contact - fd.a.reaction).max(0.0);
@@ -5838,8 +6052,8 @@ impl<'a> Sim<'a> {
     /// spin he believes for it in its phase (as the snapshot read is flown) plus the extra
     /// spin `a` (Δω, rad/s) and extra drag coefficient `dcd` (ΔC_D) he has learned his flight
     /// model is missing. Never from below the ground (agent-models §5.1). A rolling ball rolls
-    /// on from where he believes it is, slowing by the world's rolling law less `roll_less`
-    /// along it (`bb_physics::ground::roll_from`).
+    /// on from where he believes it is, after what is left of the slide he believes in, slowing
+    /// by the world's laws less `roll_less` along it (`bb_physics::ground::slide_path`).
     fn fly_estimate(
         &self,
         r: Vec3,
@@ -5850,6 +6064,7 @@ impl<'a> Sim<'a> {
         roll_less: f64,
         way: Vec3,
         spin: Vec3,
+        slide: Slide,
     ) -> BallPath {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
@@ -5857,7 +6072,17 @@ impl<'a> Sim<'a> {
             // He knows the wall as in every other read of the ball (physics-spec §9.5): a roll
             // that reaches it comes off it (Opus wall-balls review P1-1).
             if vh.norm() > 0.0 {
-                let mut p = bb_physics::ground::roll_path(self.inp.env, self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, AGENT_DT);
+                let mut p = bb_physics::ground::slide_path(
+                    self.inp.env,
+                    self.inp.field,
+                    Vec3::new(r.x, r.y, radius),
+                    vh,
+                    (slide.decel - roll_less).max(0.1 * slide.decel),
+                    slide.end - self.t,
+                    roll_less,
+                    self.t,
+                    AGENT_DT,
+                );
                 p.bounces.insert(0, (self.t, r.x, r.y));
                 return p;
             }
@@ -5892,6 +6117,49 @@ impl<'a> Sim<'a> {
         let mut ev: Vec<(f64, bool)> = path.bounces.iter().filter(|b| within(b.0)).map(|b| (b.0, false)).chain(path.walls.iter().filter(|w| within(w.0)).map(|w| (w.0, true))).collect();
         ev.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         ev
+    }
+
+    /// A bounce in fielder `i`'s track beside the world's (`read_trace::Touch`).
+    fn trace_touch(&self, i: usize, te: f64, first: bool, before: &Track, after: &Track) {
+        let Ball::Free { path, .. } = &self.ball else {
+            return;
+        };
+        let flights = || {
+            path.segments.iter().filter_map(|s| match s {
+                bb_physics::ground::Segment::Flight { tr, .. } => Some(tr),
+                _ => None,
+            })
+        };
+        let Some(knot) = flights()
+            .map(|tr| tr.last())
+            .find(|k| (k.t - te).abs() < 1e-6)
+        else {
+            return;
+        };
+        let out = flights()
+            .find(|tr| (tr.knots[0].t - te).abs() < 1e-6)
+            .map_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN), |tr| {
+                tr.knots[0].s.w
+            });
+        let w = if first {
+            believed_flight(
+                self.inp.env,
+                before.v(),
+                Some((te - self.inp.t_contact, before.way)),
+            )
+            .1
+        } else {
+            before.w
+        } + before.x[2];
+        let rec = read_trace::Touch {
+            t: te,
+            i,
+            first,
+            rolls: after.phase == Phase::Roll,
+            truth: [knot.s.v, knot.s.w, path.at(te + 1e-6).1, out],
+            belief: [before.v(), w, after.v(), after.w],
+        };
+        read_trace::TOUCHES.with(|r| r.borrow_mut().push(rec));
     }
 
     /// Whether the free ball is seen rolling just after time `t` (agent-models §5.1: whether it
@@ -5952,7 +6220,11 @@ impl<'a> Sim<'a> {
                     }
                     let first = tr.phase == Phase::First;
                     tr = tr.run_to(env, te, t_c);
+                    let before = tr;
                     tr.bounce(env, field, t_c, first, self.rolling_after(te));
+                    if read_trace::on() {
+                        self.trace_touch(i, te, first, &before, &tr);
+                    }
                 }
                 cur = (!ended).then_some(tr);
             }
@@ -6015,6 +6287,13 @@ impl<'a> Sim<'a> {
                     let mut ok = true;
                     for (look, z) in [(&lp, zp), (&lv, zv)] {
                         if let Err(e2) = tr.see(look, z) {
+                            if read_trace::on() {
+                                read_trace::LET_GO.with(|n| {
+                                    let mut c = n.get();
+                                    c[usize::from(tr.phase == Phase::Roll)] += 1;
+                                    n.set(c);
+                                });
+                            }
                             tr.let_go(look.vel, e2, z);
                             ok &= tr.see(look, z).is_ok();
                         }
@@ -15447,35 +15726,79 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             sim.publish();
         }
         if read_trace::on() && matches!(sim.ball, Ball::Free { .. }) {
-            let recs: Vec<read_trace::Rec> = sim.f.iter().enumerate().map(|(i, fd)| {
-                let tr = sim.track_now(i);
-                let est = tr.map(|tr| tr.r()).or_else(|| fd.belief.as_ref().map(|p| p.at(sim.t).0));
-                let sd_los = tr.map_or(f64::NAN, |tr| {
-                    let l = Vec3::new(tr.r().x - fd.pos.x, tr.r().y - fd.pos.y, 0.0).normalized();
-                    let l = [l.x, l.y, 0.0];
-                    m::sqrt((0..3).map(|a| (0..3).map(|c| l[a] * tr.p[a][c] * l[c]).sum::<f64>()).sum::<f64>().max(0.0))
-                });
-                let phase = tr.map_or(0, |tr| match tr.phase { Phase::First => 1, Phase::Hop => 2, Phase::Roll => 3 });
-                read_trace::Rec {
-                t: sim.t,
-                i,
-                role: match fd.role { Role::Idle => 0, Role::Chase => 1, Role::Cover(_) => 2, Role::Relay(_) => 3, Role::Backup => 4 },
-                pos: fd.pos,
-                vel: fd.vel,
-                land: fd.belief.as_ref().and_then(|p| p.first_bounce()),
-                read_at: fd.read_at,
-                target: fd.target,
-                call: fd.call,
-                peel: fd.peel.is_some(),
-                must_dive_since: fd.must_dive_since,
-                dove: fd.dove,
-                phase,
-                est,
-                sd_los,
-                ball: sim.ball_at(sim.t).0,
-                est_v: tr.map_or(Vec3::ZERO, |tr| tr.v()),
-                est_a: tr.map_or(Vec3::ZERO, |tr| tr.x[2]),
-            }}).collect();
+            let recs: Vec<read_trace::Rec> = sim
+                .f
+                .iter()
+                .enumerate()
+                .map(|(i, fd)| {
+                    let tr = sim.track_now(i);
+                    let est = tr
+                        .map(|tr| tr.r())
+                        .or_else(|| fd.belief.as_ref().map(|p| p.at(sim.t).0));
+                    let sd_los = tr.map_or(f64::NAN, |tr| {
+                        let l =
+                            Vec3::new(tr.r().x - fd.pos.x, tr.r().y - fd.pos.y, 0.0).normalized();
+                        let l = [l.x, l.y, 0.0];
+                        m::sqrt(
+                            (0..3)
+                                .map(|a| (0..3).map(|c| l[a] * tr.p[a][c] * l[c]).sum::<f64>())
+                                .sum::<f64>()
+                                .max(0.0),
+                        )
+                    });
+                    let phase = tr.map_or(0, |tr| match tr.phase {
+                        Phase::First => 1,
+                        Phase::Hop => 2,
+                        Phase::Roll => 3,
+                    });
+                    read_trace::Rec {
+                        t: sim.t,
+                        i,
+                        role: match fd.role {
+                            Role::Idle => 0,
+                            Role::Chase => 1,
+                            Role::Cover(_) => 2,
+                            Role::Relay(_) => 3,
+                            Role::Backup => 4,
+                        },
+                        pos: fd.pos,
+                        vel: fd.vel,
+                        land: fd.belief.as_ref().and_then(|p| p.first_bounce()),
+                        read_at: fd.read_at,
+                        target: fd.target,
+                        call: fd.call,
+                        peel: fd.peel.is_some(),
+                        must_dive_since: fd.must_dive_since,
+                        dove: fd.dove,
+                        phase,
+                        est,
+                        sd_los,
+                        ball: sim.ball_at(sim.t).0,
+                        est_v: tr.map_or(Vec3::ZERO, |tr| tr.v()),
+                        est_a: tr.map_or(Vec3::ZERO, |tr| tr.x[2]),
+                        sd: tr.map_or([f64::NAN; 6], |tr| {
+                            let l = Vec3::new(tr.r().x - fd.pos.x, tr.r().y - fd.pos.y, 0.0)
+                                .normalized();
+                            let ax =
+                                [l, Vec3::new(-l.y, l.x, 0.0), Vec3::new(0.0, 0.0, 1.0)].map(comps);
+                            core::array::from_fn(|k| {
+                                let (o, l) = (3 * (k / 3), ax[k % 3]);
+                                m::sqrt(
+                                    (0..3)
+                                        .map(|a| {
+                                            (0..3)
+                                                .map(|c| l[a] * tr.p[o + a][o + c] * l[c])
+                                                .sum::<f64>()
+                                        })
+                                        .sum::<f64>()
+                                        .max(0.0),
+                                )
+                            })
+                        }),
+                        ball_v: sim.ball_at(sim.t).1,
+                    }
+                })
+                .collect();
             read_trace::RECS.with(|r| r.borrow_mut().extend(recs));
         }
         if job_trace::on() && assigned {
@@ -15535,6 +15858,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 #[cfg(test)]
 mod tests {
     mod beside_fielder_tests;
+    mod bounce_read_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod expected_throw_tests;
@@ -20890,7 +21214,17 @@ mod tests {
         let d0 = sim.track_doubt(&bare, from);
         let los = Vec3::new(b.x - from.x, b.y - from.y, 0.0).normalized();
         let land = |dw: Vec3, dcd: f64| {
-            let p = sim.fly_estimate(b, bv, dw, dcd, Phase::First, 0.0, bv, Vec3::ZERO);
+            let p = sim.fly_estimate(
+                b,
+                bv,
+                dw,
+                dcd,
+                Phase::First,
+                0.0,
+                bv,
+                Vec3::ZERO,
+                Slide::NONE,
+            );
             let (_, x, y) = p.first_bounce().unwrap();
             Vec3::new(x, y, 0.0).dot(los)
         };
