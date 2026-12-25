@@ -758,16 +758,19 @@ impl League {
             games,
             fog,
             &BootConfig::for_teams(clubs),
+            &ValueModel::first(),
         )
     }
 
-    /// A new league with the numbers of its startup history given too.
+    /// A new league with the numbers of its startup history given too, and the Value model that
+    /// its startup history, draft and first lineups go by.
     pub fn with_startup(
         league_seed: u64,
         clubs: u16,
         games: u16,
         fog: crate::scout::FogConfig,
         boot: &BootConfig,
+        model: &ValueModel,
     ) -> Result<League, ScheduleError> {
         // The club list has 30 names, and a season's games must fit the game ids of one level.
         if clubs > MOST_CLUBS {
@@ -777,7 +780,6 @@ impl League {
             return Err(ScheduleError::TooManyGames { games: clubs as u32 * games as u32 / 2, most: REGULAR_N_MAX });
         }
         let seeds = Seeds::new(league_seed);
-        let model = ValueModel::first();
         let season = 1;
         let (teams, schedule) = if clubs == 30 && games == 162 {
             let t = default_teams();
@@ -793,7 +795,7 @@ impl League {
             boot,
             &GenConfig::default(),
             &DevConfig::default(),
-            &model,
+            model,
             fog,
         );
         let club_ids: Vec<Vec<PlayerId>> = s
@@ -816,7 +818,7 @@ impl League {
             .iter()
             .enumerate()
             .map(|(t, c)| {
-                auto_lineup_seen(&pre_lens, t as TeamId, c, &model)
+                auto_lineup_seen(&pre_lens, t as TeamId, c, model)
                     .expect("a startup club has a lineup")
             })
             .collect();
@@ -824,7 +826,7 @@ impl League {
             .iter()
             .zip(&pre_lineups)
             .enumerate()
-            .map(|(t, (c, l))| auto_active_seen(&pre_lens, t as TeamId, c, l, &model, season))
+            .map(|(t, (c, l))| auto_active_seen(&pre_lens, t as TeamId, c, l, model, season))
             .collect();
         let n = clubs as usize;
         let exposure = crate::scout::startup_exposure(&s.people, &active, season);
@@ -842,7 +844,7 @@ impl League {
             .iter()
             .enumerate()
             .map(|(t, a)| {
-                auto_lineup_seen(&opening_lens, t as TeamId, a, &model)
+                auto_lineup_seen(&opening_lens, t as TeamId, a, model)
                     .expect("an active roster has a lineup")
             })
             .collect();
@@ -850,7 +852,7 @@ impl League {
             &seeds,
             season,
             schedule.days,
-            crate::farm::farm_lineups_seen(&opening_lens, &club_ids, &active, &model)
+            crate::farm::farm_lineups_seen(&opening_lens, &club_ids, &active, model)
                 .expect("a startup club has a farm side"),
         )?;
         let money = crate::money::MoneyConfig::default();
@@ -860,7 +862,7 @@ impl League {
             &club_ids,
             &active,
             season,
-            &model,
+            model,
             &money,
         );
         let gms = crate::gm::personalities(seeds.stream(), clubs)

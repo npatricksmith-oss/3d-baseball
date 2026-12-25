@@ -110,7 +110,7 @@ A club is left over in four division rounds (it meets the four clubs of its riva
 2. **Regular season.** Each league day Nathan manages his game or uses Sim Today, Sim to Next Series, or Sim to a date. Other games run headless in parallel (PLAN §4.2). Trade deadline: league day 138 of about 185 (game 121) [E].
 3. **Playoffs** (section 2.4).
 4. **Offseason, six steps in order.** When Nathan makes the choices himself, each of his choices is saved when he makes it, and the whole winter is saved in one transaction at the end (section 12.1, B9):
-   1. **O1** in this order: refit Value weights from the season just played (section 7.1), apply development (L9; ages go up), decide awards.
+   1. **O1** in this order: apply development (L9; ages go up), decide awards.
    2. **O2** retirements.
    3. **O3** re-sign: contracts ending this season expire (section 6.5).
    4. **O4** draft, 5 rounds (section 5.1).
@@ -346,9 +346,12 @@ The starting league is the year after a history nobody watched, built with the s
 
 ### 7.1 One Value number
 
-1. **Value is fitted from the sim's own results.** Nobody can know in advance what a point of bat speed is worth against a point of vision. First weights come from the sensitivity tool (PLAN §13.3). At **O1, before development is applied,** they are refit by regressing run value from the season's games on the attributes players had during it, and stored as the new `value_model` before any O3 ask is priced. An attribute the sim ignores gets no weight, so a dead attribute earns no salary.
+1. **Value is fitted from the sim's own results.** Nobody can know in advance what a point of bat speed is worth against a point of vision. The weights are measured: 3,130 games of three leagues, run value against the exact grades the players had ([the note](calibration/2026-12-25-value-weights.md)). A hitter has a bat, legs and a glove **at his position**: the same skill counts more at shortstop than at first base. An attribute the sim ignores gets no weight, so a dead attribute earns no salary.
+   - *Build rule [C], 2026-12-25 (#317):* the weights are **not** refit in each league at O1, as this section first said. A fit to one league predicts another league no better than the fit to all of them, and the game is the same in every league. They are measured again when a change to the game changes what a skill is worth.
+   - *Build rule [C], 2026-12-25 (#317):* a hitter's runs count 0.32 in his Value. In plain runs our hitters differ about three times more than our pitchers, and no pitcher would be among the 375 best paid. With 0.32 the pitchers keep about the part of all asking prices that they had (31%, before 28%).
+   - The two clubs of a practice game still go by the first weights (`ValueModel::practice`), because a saved play opens its game again from its seed.
 2. Value includes a position adjustment (a hitting shortstop beats a hitting first baseman). Park fit is later.
-3. Weights are league-wide facts stored by season (`value_model`), the same for every club. A GM applies them to a player only through a scouting view.
+3. Weights are league-wide facts, the same for every club. A GM applies them to a player only through a scouting view.
 4. **Trade worth** = projected Value over remaining years, in dollars, minus salary, using public aging curves (never the player's own blueprint). A bad contract has negative worth.
 
 ### 7.2 Fair play for CPU GMs
@@ -605,7 +608,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Random streams | `stream`, `bb_math::rng` | purposes 256 to 267; `derive(parent, child)` |
 | Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
-| Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
+| Value (7.1) | `value` | weights measured 2026-12-25; `Discipline` counts to 50 only |
 | Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
 | Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
@@ -667,7 +670,7 @@ B3 tests and results (2026-12-14):
 - *Two seasons of a 4-club league with games*, and the same from a save file that is closed and opened after the offseason: the league in the file equals the league in memory and plays the same next day.
 - *Five seasons of an 8-club, 20-game league from a save file* (`league new`, `advance --seasons 5`, `verify`; seed 3): 470 games on 166 days and four offseasons; `verify` finds no fault. Runs a team a game by season: 3.39, 3.79, 3.56, 3.38, 3.41 (80 games a season, so the movement is sample noise). Logs: 160 kB a game raw, 58 kB stored (2.8 to 1); the file is 28.6 MB. At that size the 2,430 big-league games add about 140 MB a season, and the 3,363 games a year of 9.11 (with the farm league) about 195 MB: above 9.11's 110 to 170 MB, because a log is 160 kB, not 100 kB.
 
-Built since: the awards (#326), the ages at startup (#315) and Nathan's own last cuts (B9). Twenty short seasons with games ran on 2026-12-25 ([note](calibration/2026-12-25-league-startup-ages.md)). Not built in B3: the O1 refit of Value weights (#317); 50 full seasons with games (#320, #327).
+Built since: the awards (#326), the ages at startup (#315) and Nathan's own last cuts (B9). Twenty short seasons with games ran on 2026-12-25 ([note](calibration/2026-12-25-league-startup-ages.md)). Not built in B3: 50 full seasons with games (#320, #327).
 
 **B4, built in part.**
 
@@ -695,7 +698,7 @@ B4 results (2026-12-14): with real playing time for hitters the 50-offseason tes
 - Nathan's club is left alone, unless he gives the job to his assistant (`Office::auto_moves`, 3.4 job 2; off at first). The assistant keeps the orders that Nathan set.
 - Every call-up, a person's or the computer's, is a row of `roster_move` and a part of the digest of the day it counts from. A save from before this has no such table until its first call-up, and still passes `verify`.
 
-Measured (2026-12-25) in five leagues of 30 clubs, each for one season with made-up daily results in place of games (each man's true Value, luck, and the part of his play that grades do not show). Four of them used the Value weights of PR 798. With a gain of 4, a club makes 1.3 to 2.1 moves a season, most of them on opening day, where they correct the simple choice of `auto_active`. Of all moves, 75 to 89% make the club truly better, and the club's players are worth 11 to 16 Value runs a season more at the end. Nobody was called up three times. A gain of 3 gives more moves and the same total; 6 gives fewer and a little less. There are far fewer moves than in MLB because nobody is hurt (no injuries yet). A morning takes about 25 ms for 30 clubs.
+Measured (2026-12-25) in five leagues of 30 clubs, each for one season with made-up daily results in place of games (each man's true Value, luck, and the part of his play that grades do not show). Four of them used the Value weights of 2026-12-25 (7.1). With a gain of 4, a club makes 1.3 to 2.1 moves a season, most of them on opening day, where they correct the simple choice of `auto_active`. Of all moves, 75 to 89% make the club truly better, and the club's players are worth 11 to 16 Value runs a season more at the end. Nobody was called up three times. A gain of 3 gives more moves and the same total; 6 gives fewer and a little less. There are far fewer moves than in MLB because nobody is hurt (no injuries yet). A morning takes about 25 ms for 30 clubs.
 
 Not built in B4: alignment in the standing orders (the game has no shifts yet, #295), watching or managing a farm game (B9), the measured time of a season with farm games.
 
@@ -725,7 +728,7 @@ B5 results (2026-12-14):
 
 **B5, player ages: closed 2026-12-25 (#319).** The rostered players became about 1.5 years younger than at startup (26.4 to 27.1 against 28.3). With real offseasons at the end of the history (5.6 item 1) the league starts at 26.7, and the mean of years 10 to 50 is 26.5 (seed 12, 30 clubs, no games; [note](calibration/2026-12-25-league-startup-ages.md)).
 
-Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the mode pick at the deadline; the daily call-up job was built 2026-12-25, see B4); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+Not built in B5: moves inside a season (cuts, signings from the pool, the mode pick at the deadline; the daily call-up job was built 2026-12-25, see B4); Nathan's own re-sign and free-agent turns (built 2026-12-24, see B9); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
 **B6, built in part.**
 
@@ -852,7 +855,7 @@ B8 results (2026-12-14, with the first formula):
 - Three seasons of a 30-club, 30-game league from a save (seed 5; one league of 30 clubs, the shape of every league that does not play 162 games): 2,771 games, the save verifies, twelve awards each season. Most Valuable Players +26.9, +32.0 and +27.4 runs; Pitchers of the Year +22.8, +23.3 and +22.4. The best fielding runs at a position in 30 games are +2 to +23 (very noisy in a season this short). A league of two leagues with games is not played yet (a 162-game season is about 20 minutes); the awards of two leagues are tested without games.
 - Tests: the score formula (hitters, pitchers and fielders each sum to their credit); the fielding lines of a real game; the awards and career lines after a season with games; the Hall of Fame bar; the history after a reload; a changed award row is found by `verify`; the `league history` text; each of two leagues has its own twelve awards, for players of its own clubs.
 
-Not built in B8: a `transaction` list on the history page (only trades are kept; the B5 item); the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; the O1 refit of the Value weights; draft-pick trades (L11: only after the greedy-trader test passes with picks).
+Not built in B8: a `transaction` list on the history page (only trades are kept; the B5 item); the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; draft-pick trades (L11: only after the greedy-trader test passes with picks).
 
 **B9, first read-only pass (2026-12-15).** [Opening the screens, screenshots and data flow](media/league-screens/README.md).
 
@@ -865,7 +868,7 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 **B9, scouting in the Three.js League Hub (2026-12-24, #291).**
 
 - The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
-- *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. Potential is the same mean at the player's peak. It is left out when no skill can still grow.
+- *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. The skills of the glove count by the player's position (2026-12-25, #317). Potential is the same mean at the player's peak. It is left out when no skill can still grow.
 - Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
 - The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office, unless Nathan makes the winter's choices himself (next item).
 

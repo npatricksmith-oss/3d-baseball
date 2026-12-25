@@ -499,6 +499,17 @@ function pitcherShot({ pitchers: { old, relief }, specs }, since) {
   }
 }
 
+// The next hitter on his way from the circle, from the end of the dugout he faces when he
+// is in the box (#235). After a strikeout it starts on the man who walks off and turns to
+// the next one as they pass.
+const WALK_OFF_S = 0.8
+const PAN_S = 1.6
+function batterShot({ walkUp, struck, specs }, since) {
+  const at = moverMotion(walkUp, since).position
+  if (struck) at.lerp(moverMotion(struck, since).position, 1 - ease(since - struck.depart, WALK_OFF_S, WALK_OFF_S + PAN_S))
+  return { mode: 'broadcast-batter', index: 0, dugout: specs[walkUp.to.x < 0 ? 1 : 0], at }
+}
+
 // Stay on a man this long after he crosses the plate before a cut to a base.
 const PLATE_HOLD_S = 0.35
 
@@ -513,7 +524,8 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
   if (sideChange && play && t > play.duration)
-    return sideChange.pitchers ? pitcherShot(sideChange, t - play.duration)
+    return sideChange.walkUp && !sideChange.pitchers ? batterShot(sideChange, t - play.duration)
+      : sideChange.pitchers ? pitcherShot(sideChange, t - play.duration)
       : { mode: 'broadcast-change', index: changeCamera(play) }
 
   // Broadcast: dynamic MLB TV director switching between real ballpark camera positions.
@@ -1149,6 +1161,16 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     target.copy(at).setZ(0.75)
     const height = index ? 5.5 : 4.2
     const wide = 2 * Math.atan(height / 2 / position.distanceTo(target)) * 180 / Math.PI
+    return { position, target, fov: Math.min(50, wide * fit) }
+  }
+
+  // --- 1A'''. Broadcast: the next hitter walks to the plate ---
+  if (mode === 'broadcast-batter') {
+    const { at, dugout } = shot
+    position.copy(dugout.mid).addScaledVector(dugout.awayAlong, dugout.length / 2 + 2)
+      .addScaledVector(dugout.face, 2.5).setZ(2.6)
+    target.copy(at).setZ(0.95)
+    const wide = 2 * Math.atan(2.1 / position.distanceTo(target)) * 180 / Math.PI
     return { position, target, fov: Math.min(50, wide * fit) }
   }
 

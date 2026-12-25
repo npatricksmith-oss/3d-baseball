@@ -3,10 +3,13 @@
 // and MLB clips: MOTION-REFERENCES.md, "Stance, stride and swing".
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { leaves } from './bat-drop.js'
 import { soleHeight } from './legs.js'
+import { struckOut } from './hitter-walk.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
+import { RETURN } from './return-throw.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 
@@ -66,6 +69,18 @@ test('his hips turn before his shoulders, and both are open at contact', () => {
   assert.ok(mean(at.after) < 20, 'the front knee just after contact ' + mean(at.after))
 })
 
+test('after a miss he finishes with both feet down and does not start for first', () => {
+  const misses = swings.filter(({ play, hitter }) => play.pitch.call === 'SwingingStrike' && leaves(hitter.track) == null)
+  assert.ok(misses.length > 10, 'only ' + misses.length + ' misses')
+  for (const { play, info, park, hitter, batting: { contact, finish }, where } of misses) {
+    const pose = (t) => momentAt(play, t, info, park).poseOf(hitter)
+    const planted = pose(contact + 0.1).legs.map(({ ankle }) => ankle.clone())
+    for (let t = contact + 0.1; t < finish + RETURN.follow; t += 0.02)
+      for (const [i, { ankle }] of pose(t).legs.entries())
+        assert.ok(ankle.distanceTo(planted[i]) < 0.05, `his ${i ? 'front' : 'back'} foot leaves its spot at ${t.toFixed(2)} s: ${where}`)
+  }
+})
+
 test('his eyes go down to the ball and stay there through contact', () => {
   for (const { pose, batting: { contact, finish }, where } of swings) {
     const before = pose(contact - 0.2).look
@@ -101,7 +116,8 @@ test('a take and a swing look the same until he decides', () => {
 test('after a pitch he did not hit he goes back to his stance without a jump', () => {
   let seen = 0
   for (const { play, info, park, hitter, where } of pitches) {
-    if (!play.returnThrow || hitter.track.length > 1) continue
+    // After strike three he walks off (hitter-walk.test.js).
+    if (!play.returnThrow || hitter.track.length > 1 || struckOut(play)) continue
     seen++
     const at = (t) => momentAt(play, t, info, park).poseOf(hitter)
     const start = at(-0.6)

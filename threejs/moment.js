@@ -4,6 +4,7 @@ import { playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
 import { deadBallAt, easeDown } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
+import { strikeoutWalk } from './hitter-walk.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
@@ -66,7 +67,10 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // He takes his mask off under a pop-up, and it stays where it falls.
   const withoutMask = (pose) =>
     takeMaskOff(pose, mask, t, (at) => playerPose(play, mask.catcher, at, contact, events, park.base))
+  // A man who struck out walks off with his bat, for as long as the picture runs.
+  const struck = changing ? null : strikeoutWalk(play, park)
   function bodyOf(actor) {
+    if (struck && actor.id === struck.actor.id && t > struck.from) return struck.pose(t)
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
     // A man who has scored walks on while the others wait for the next pitch.
     const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
@@ -77,5 +81,5 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events)
   }
-  return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, poseOf, mask, withoutMask }
+  return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

@@ -310,7 +310,8 @@ test('sideChangePlan keeps outgoing/incoming pitchers distinct, preserves inferr
   const mixedCatcher = mixedPlan.movers.find((m) => m.kind === 'exit-fielder' && (m.actor.id & 127) === 2)
   const mixedThird = mixedPlan.movers.find((m) => m.kind === 'exit-fielder' && (m.actor.id & 127) === 5)
   assert.ok(mixedThird.arrive > mixedCatcher.arrive, 'fixture needs third baseman arriving after catcher')
-  assert.ok(mixedBatter.depart < mixedThird.arrive, 'unrelated null-id batter should not wait on playerId 500')
+  // He may still let a man pass who is in his way (#235).
+  assert.ok(mixedBatter && mixedPlan.walkUpAt < mixedThird.arrive, 'unrelated null-id batter should not wait on playerId 500')
 
   // Forward and reverse sweep: zero duplicate playerIds across field and both benches.
   const roster = dugoutRoster([prevPlay, nextPlay])
