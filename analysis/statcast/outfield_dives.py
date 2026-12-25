@@ -99,7 +99,7 @@ def compare(balls, hows, games):
             x = [r for r in rows if lo <= float(ball[r['id']]['est']) < hi]
             mlb = [way[r['id']] for r in x if ball[r['id']]['caught'] == '1']
             got = [r for r in x if r['caught'] == '1']
-            dove, tried = sum(r['dove'] == '1' for r in got), sum(r['of_dive'] == '1' for r in x)
+            dove, tried = sum(r['dove'] == '1' for r in got), sum(r.get('of_dive') == '1' for r in x)
             c, m, g = collections.Counter(mlb), max(1, len(mlb)), max(1, len(got))
             print('%.2f-%.2f %6d | %.3f %.3f %.3f %.3f | %.3f %.3f | %.3f %.2f' % (
                 lo, hi, len(x), len(mlb) / max(1, len(x)), c['dive'] / m, c['slide'] / m, c[''] / m,
