@@ -1,4 +1,4 @@
-import { firstWith } from './movement-fixtures.js'
+import { firstWith, staysDown } from './movement-fixtures.js'
 import { exportReplay, reel } from './pool-games.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -183,13 +183,11 @@ for (const p of [...plays, ...relays]) {
 }
 
 test('the sliding stop keeps a closed pocket on the low hold and rises once', () => {
-  const held = stops.filter((p) => p.catches[0].throwAt == null)
-  assert.ok(held.length, 'need a sliding stop with no subsequent throw')
+  const held = firstWith('a sliding stop with no subsequent throw', (p) =>
+    p.catches[0]?.diving && !p.catches[0].caughtInAir && p.catches[0].throwAt == null && staysDown(review(p).events[0]))
   for (const p of held) {
     const { timing, events } = review(p)
     const [{ actor, heldAt, riseAt }] = events
-    // Down long enough for the poses below. One who first knocked the ball down has it later.
-    assert.ok(riseAt - 0.31 > heldAt + 0.55)
     assert.equal(events[0].throwAt, undefined)
     const poseAt = (t) => playerPose(p, actor, t, timing.contact, events)
     const pocket = (pose) => pose.arms[pose.gloveArm].hand

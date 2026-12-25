@@ -19,7 +19,7 @@ const REST_S = 0.12
 const DT = 0.05
 // A man who walks back to his base slows down over his last steps (m/s2).
 const WALK_BRAKE = 2.2
-const WALKING_MPS = 0.6
+const WALKING_MPS = 0.3
 
 const gap = (a, b) => Math.hypot(b[1][0] - a[1][0], b[1][1] - a[1][1])
 const pace = (a, b) => (b[0] > a[0] ? gap(a, b) / (b[0] - a[0]) : 0)
