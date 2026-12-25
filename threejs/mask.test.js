@@ -43,7 +43,7 @@ test('he takes his mask off for a pop-up he can catch near the plate', () => {
 
 test('he keeps it on for every other ball', () => {
   assert.ok(others.length)
-  for (const { play, contact, pose, name } of others.filter((_, i) => i % 5 === 0))
+  for (const { play, contact, pose, name } of others)
     for (const t of [contact - 0.3, contact + 1.4, play.duration]) assert.equal(pose(t).mask, undefined, name)
 })
 
