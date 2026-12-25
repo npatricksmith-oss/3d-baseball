@@ -538,6 +538,77 @@ mod tests {
         }
     }
 
+    /// A game between clubs, with a designated hitter, in the top half of `inning`, the visitors
+    /// ahead by `lead`.
+    fn top_of(inning: u8, lead: u8, style: crate::style::Style) -> Game {
+        let mut spec = crate::spec::average_spec(3);
+        for team in &mut spec.teams {
+            team.manager = Some(style);
+        }
+        let mut g = Game::from_spec(3, false, &spec).unwrap();
+        g.st.inning = inning;
+        for runs in &mut g.st.runs_by_inning {
+            runs.resize(usize::from(inning), 0);
+        }
+        g.st.runs_by_inning[0][0] = lead;
+        g
+    }
+
+    /// A manager may leave a tired starter in, but he has somebody up by then, whatever his style.
+    #[test]
+    fn every_style_has_a_man_up_behind_a_tired_starter() {
+        for style in crate::style::Style::ALL {
+            for (inning, lead) in [(6, 0), (9, 0), (9, 1), (10, 1), (12, 2)] {
+                for side in 0..2 {
+                    let mut g = top_of(inning, lead, style);
+                    let arm = &mut g.staffs[side].arm;
+                    arm.effort = 0.97 * arm.stamina;
+                    assert_eq!(g.mound_view(side).condition, "Tired");
+                    g.managers_call();
+                    let changed = g.staffs[side].work.len() > 1;
+                    assert!(changed || g.pen_busy(side), "{style:?} {inning} {side}");
+                }
+            }
+        }
+    }
+
+    /// A person warmed up a man who needs rest and hands his club over. The computer holds him
+    /// to the rules by which it chooses anybody else.
+    #[test]
+    fn a_ready_man_who_needs_rest_does_not_come_in_before_rested_ones() {
+        for tired_men in 1..=PEN_MOUNDS {
+            for ready in [true, false] {
+                let mut g = top_of(6, 0, crate::style::Style::Balanced);
+                g.person_manages(1);
+                let men: Vec<_> = g.pen_view(1).iter().map(|p| p.id).collect();
+                let men = &men[men.len() - tired_men..];
+                for &id in men {
+                    let m = g.staffs[1].member(id).unwrap();
+                    let p = &mut g.staffs[1].members[m].spec;
+                    p.load.residual = 1.25 * p.stamina;
+                    p.load.pitches[0] = 70;
+                    g.order_warm_up(1, id, true).unwrap();
+                }
+                if ready {
+                    g.pens[1].pass(READY_S);
+                }
+                g.computer_manages(1);
+                let work = &mut g.staffs[1].work[0];
+                (work.pitches, work.batters) = (91, 24);
+                g.staffs[1].arm.effort = 0.8 * g.staffs[1].arm.stamina;
+                assert!(crate::manager::should_pull(&g, 1));
+                g.managers_call();
+                assert_eq!(g.staffs[1].work.len(), 1, "he waits for a rested man");
+                let rested = |id| !men.contains(&id) && g.warmth(1, id).throwing;
+                assert!(g.busy_arms(1).into_iter().any(rested), "and gets one up");
+                while g.staffs[1].work.len() == 1 && !g.finished() {
+                    g.step_action();
+                }
+                assert!(!men.contains(&g.staffs[1].on_mound().player_id));
+            }
+        }
+    }
+
     /// Without a designated hitter, and with one rested reliever left whatever his role, the
     /// computer bats for its pitcher only when that man will be ready to follow him.
     #[test]

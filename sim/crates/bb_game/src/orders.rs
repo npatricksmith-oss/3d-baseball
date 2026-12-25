@@ -191,8 +191,6 @@ impl Game {
                     let pen = self.pen_view(side);
                     let throwing = pen.iter().find(|p| p.warmth.throwing).map(|p| p.id);
                     let best = crate::manager::entering(self, side).filter(|&id| wait(id) == 0);
-                    let ready = pen.iter().find(|p| p.warmth.wait == 0).map(|p| p.id);
-                    let best = best.or(ready);
                     match (best, throwing) {
                         (Some(id), _) => format!("Bring in {}.", name(id)?),
                         (None, Some(id)) => format!("Bring in {} when he is ready.", name(id)?),

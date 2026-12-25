@@ -73,13 +73,13 @@ fn measure(r: &GameResult) -> [f64; MEASURES.len()] {
     m[11] = f64::from(r.runs[0] + r.runs[1]);
     m[12] = f64::from(r.bb);
     m[13] = 2.0 * r.warnings.len() as f64;
-    // Relievers who came in lacking a warm-up pitch, and lacking half of them.
+    // Relievers who came in lacking up to six warm-up pitches, and lacking more.
     let lack = |n: f64| {
         let relievers = r.pitchers.iter().flat_map(|staff| &staff[1..]);
         relievers.filter(|w| w.entered_cold > n).count() as f64
     };
-    m[14] = lack(0.0);
     m[15] = lack(6.0);
+    m[14] = lack(0.0) - m[15];
     let all = r.pitchers.iter().flatten().map(|w| w.pitches);
     m[16] = 2.0 * f64::from(all.max().unwrap_or(0));
     m

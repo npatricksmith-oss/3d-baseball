@@ -470,7 +470,8 @@ fn relief_needed(g: &Game, side: usize) -> Option<u8> {
         ..w.clone()
     };
     let soon = if w.starter {
-        starter_done(g, side, &trouble, fatigue)
+        // A manager can leave a tired starter in, but never with nobody up behind him.
+        fatigue >= PULL_FATIGUE || starter_done(g, side, &trouble, fatigue)
     } else {
         fatigue >= RELIEF_FATIGUE
             || trouble.runs >= RELIEF_RUNS
@@ -560,17 +561,42 @@ fn tend_pen(g: &mut Game, side: usize) {
         has == need || (ordinary(has) && ordinary(need))
     };
     let busy = g.busy_arms(side);
-    if !busy.iter().any(|&id| suits(id)) {
-        // Refused while two others throw. He asks again before the next pitch.
+    let fit = |id| may_come_in(g, side, id, wanted);
+    if busy.iter().any(|&id| suits(id) && fit(id)) {
+        return;
+    }
+    let unfit = busy
+        .iter()
+        .copied()
+        .find(|&id| !fit(id) && g.warmth(side, id).throwing);
+    if g.order_warm_up(side, wanted, true).is_err()
+        && let Some(id) = unfit
+    {
+        // Both mounds are taken, one by a man who needs rest: somebody else had him throw.
+        let _ = g.order_warm_up(side, id, false);
         let _ = g.order_warm_up(side, wanted, true);
     }
+    // Refused while two others throw. He asks again before the next pitch.
+}
+
+/// Would the manager use `id`, who is warm or warming up, when his choice is `wanted`? The rest a
+/// reliever needs counts as in that choice: a man without it, or a spare starter, only when the
+/// choice itself has come down to one.
+fn may_come_in(g: &Game, side: usize, id: PlayerId, wanted: PlayerId) -> bool {
+    let staff = &g.staffs[side];
+    let is_rested = |id| {
+        let m = staff.member(id).map(|m| &staff.members[m]);
+        m.is_some_and(|m| m.job != Job::Pen(PenRole::Spare) && rested(&m.spec))
+    };
+    let spare = |id| role(g, side, id) == PenRole::Spare;
+    id == wanted || is_rested(id) || (!is_rested(wanted) && (spare(wanted) || !spare(id)))
 }
 
 /// The reliever who comes in if there is a change now: the man for the spot if he is loose, or
 /// else a man who is, or the one who is nearest to it.
 pub(crate) fn entering(g: &Game, side: usize) -> Option<PlayerId> {
     let wanted = reliever_for_now(g, side)?;
-    Some(loosest_for(g, side, wanted, g.st.inning))
+    Some(loosest_for(g, side, wanted, g.st.inning, false))
 }
 
 /// Any rested reliever, when nobody has the role for the spot.
@@ -581,11 +607,13 @@ fn last_resort(g: &Game, side: usize) -> Option<PlayerId> {
 /// The reliever who takes the open place of a pitcher who was batted for, in `inning`.
 fn follower(g: &Game, side: usize, inning: u8) -> Option<PlayerId> {
     let wanted = choose_reliever_in(g, side, inning).or_else(|| last_resort(g, side))?;
-    Some(loosest_for(g, side, wanted, inning))
+    // A person's own man goes in for him, rested or not.
+    Some(loosest_for(g, side, wanted, inning, g.person[side]))
 }
 
-/// `wanted` if he is loose, or else the loosest man, in `inning`.
-fn loosest_for(g: &Game, side: usize, wanted: PlayerId, inning: u8) -> PlayerId {
+/// `wanted` if he is loose, or else the loosest man, in `inning`. With `anybody`, also a man whom
+/// the manager himself would rest.
+fn loosest_for(g: &Game, side: usize, wanted: PlayerId, inning: u8, anybody: bool) -> PlayerId {
     if g.lacks(side, wanted) <= NEARLY_LOOSE {
         return wanted;
     }
@@ -595,6 +623,7 @@ fn loosest_for(g: &Game, side: usize, wanted: PlayerId, inning: u8) -> PlayerId 
         order.iter().position(|&x| x == r).unwrap_or(order.len())
     };
     let mut arms = g.busy_arms(side);
+    arms.retain(|&id| anybody || may_come_in(g, side, id, wanted));
     arms.push(wanted);
     arms.into_iter()
         .min_by(|&a, &b| {
