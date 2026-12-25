@@ -67,14 +67,16 @@ export function loading({ up, down }, t, back = false) {
 }
 
 // Hips, shoulders and lean, in radians, for a hitter in this stance.
-export function trunkTurn(clock, { take, finish }, t, stance, { load, stride }, back) {
+// `brought` is how far one who held up his swing has the bat back, 0 to 1.
+export function trunkTurn(clock, { take, checked, finish }, t, stance, { load, stride }, back, brought = 0) {
   const at = t - clock.plate
   const set = [8 + stance.open / rad, -2 + 0.5 * stance.open / rad, stance.lean, 2]
   let swing = curve(at, TURN)
+  // A hitter who leaves the pitch alone stays closed and follows it into the
+  // mitt with his chest over the plate.
+  const hold = [-6, -17, 27, 0]
   if (take) {
-    // He starts to open as on a swing, sees it is not his pitch and stays
-    // closed. He follows the ball into the mitt with his chest over the plate.
-    const hold = [-6, -17, 27, 0]
+    // He starts to open as on a swing, sees it is not his pitch and holds.
     const quit = back ? 1 : ease(at, -0.17, -0.08)
     swing = curve(Math.min(at, -0.1), TURN).map((v, i) => lerp(v, hold[i], quit))
   }
@@ -82,8 +84,9 @@ export function trunkTurn(clock, { take, finish }, t, stance, { load, stride }, 
   // On his way back to his stance he does not wind up again. Only his
   // shoulders give a little, or the front arm would not reach the bat.
   const ended = finish - clock.plate
-  const coil = stance.coil * load * (1 - ease(back ? ended : at, -0.2, -0.06))
-  if (back && !take) {
+  const coil = stance.coil * load * (1 - ease(back && !checked ? ended : at, -0.2, -0.06)) * (1 - brought)
+  if (checked && back) swing = swing.map((v, i) => lerp(v, hold[i], brought))
+  else if (back && !take) {
     const stopped = curve(ended, TURN)
     swing = swing.map((v, i) => i < 2 ? Math.max(v, Math.min(set[i] - 14 * i, stopped[i])) : v)
   }

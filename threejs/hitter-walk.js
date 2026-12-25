@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
 import { DOWN, FRONT, STANCE, batHold, holdBat, inMirror } from './bat-hold.js'
-import { CHECK_BACK, CHECK_HOLD, leaves, swingClock } from './bat-drop.js'
+import { CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { moverMotion, pathThrough, stairRoute, TURN_TIME } from './change-steps.js'
 import { gazeAt, neckTurn } from './crew-look.js'
 import { handOver } from './defense.js'
@@ -387,7 +387,7 @@ function planExit(play, park) {
   const mirror = sideOf(actor)
   const { finish, checked } = batting
   // A hitter who held up his swing brings his bat back by himself.
-  const home = finish + (checked ? CHECK_HOLD + CHECK_BACK : RETURN.follow + BACK_S)
+  const home = finish + (checked ? CHECK_S : RETURN.follow + BACK_S)
   const back = checked ? null : bringBack(play, finish)
   const clock = (t) => (checked || t <= finish ? t : back(t))
   const heldBat = (t) => swingBat(play, actor, checked ? swingClock(batting, t) : clock(t))
