@@ -763,7 +763,8 @@ he can, and faces the ball. He takes a throw there if it is in reach, and
 his spot. If he takes it right over the runner, the runner keeps his hand on the
 bag until the fielder has straightened up, and then gets up. The fielder is never
 more than 1.45 m from where the recording has him: if he has to leave, he is off
-sooner. He is on
+sooner. `bag-room.js` then checks the two bodies as they are drawn and tries the
+next best spots if they come too near each other. He is on
 his recorded spot for a tag, a force or a throw he cannot reach from beside the
 bag. After a tag on a man who dived back he stands up and steps off
 (`afterTag`). How far and how fast he steps are our choices.

@@ -1,5 +1,7 @@
 import { Vector3 as V } from 'three'
+import { segmentDistance } from './arms.js'
 import { ease, forward } from './axes.js'
+import { bodyCapsules } from './body-tag.js'
 import { catchForm, lineUp, stepToBall } from './catch-form.js'
 import { reception } from './events.js'
 import { divesBack, riseAt, stealSlide } from './field-slide.js'
@@ -15,6 +17,7 @@ import { ballAt, poseAt } from './tracks.js'
 const AT_BAG_M = 0.45 // the fielder stands on it, or as good as
 const ON_BAG_M = 0.4 // so does the runner
 const ACROSS_M = 0.7 // from the middle of a man who lies on it
+const NEAR_M = 1.6 // from the bag, for a man who waits beside it
 const STANDING_MPS = 1.5
 export const BAG_ROOM_M = 0.85 // from the middle of a man who stands to the middle of another
 const STEPS_M = [0.8, 0.95, 1.15, 1.4] // how far off the middle of the bag he goes
@@ -27,9 +30,13 @@ const STEP_MPS = 1.35 // slower than this he keeps his face to the ball (motion.
 const HASTE_MPS = 2.4 // with a runner on his way in there is less time
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
 const OVER_M = 0.8 // a ball this near a runner on his stomach is taken over him
+const SOON_S = 0.5 // and he waits for one that comes this soon after he would be up
 const STRAIGHT_S = 0.45 // after the ball is in his glove
 const RISING_M = 0.2 // his knees and feet swing out that much as he gets up
 const BEFORE_S = 0.6 // he is back on his spot this long before he takes a ball
+const CHOICES = 8 // spots he tries
+const APART_M = 0.2 // from one to the next
+const CLEAR_M = 0 // between two drawn bodies. The capsules are a little wider
 const RELEASED_S = 0.2
 const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
@@ -79,7 +86,7 @@ function stayDown(play) {
   const later = (e) => {
     const runner = play.actors.find((a) => a.id === e.runner)
     const [body] = lying(play, runner).filter(({ dive, from }) => dive && from === e.leave)
-    const over = duties(play, null, () => true).filter(({ ball, catching: { at } }) => ball && at > e.leave && at < e.up &&
+    const over = duties(play, null, () => true).filter(({ ball, catching: { at } }) => ball && at > e.leave && at < e.up + SOON_S &&
       alongside(body, new V(...e.to).setZ(0), ballAt(play.ball, at).setZ(0)) < OVER_M)
     const wait = Math.max(0, ...over.map(({ catching: { at } }) => at + STRAIGHT_S - riseAt(e)))
     // Unless he is off again by then, or the play is over.
@@ -98,10 +105,52 @@ function stayDown(play) {
 const alongside = ({ way, length }, root, spot) =>
   root.clone().addScaledVector(way, Math.min(length, Math.max(0, spot.clone().sub(root).dot(way)))).distanceTo(spot)
 
-// `recorded` is the play before the viewer changed any track.
-export function leaveRoom(staged, park, recorded = staged) {
+// The least room between a runner who dived back, from when he is down until he
+// is up, and the men beside his bag, as they are drawn.
+function roomDrawn(play, poses) {
+  let least = Infinity
+  for (const e of divesBack(play)) {
+    const tag = (play.catches ?? []).flatMap((c) => c.tags ?? []).find((g) => g.runner === e.runner)
+    const bag = new V(...e.to).setZ(0)
+    const runner = play.actors.find((a) => a.id === e.runner)
+    const men = play.actors.filter((a) => a.beside && flat(a.track, e.end).distanceTo(bag) < NEAR_M)
+    if (!men.length) continue
+    // His glove is on the runner at a tag. From then on he goes.
+    for (let t = tag ? tag.at + 0.6 : e.end; t <= Math.min(e.up + 1, play.duration); t += DT) {
+      const pose = poses(t)
+      const him = solid(pose(runner))
+      for (const man of men) for (const [a, b, c] of solid(pose(man))) for (const [p, q, d] of him)
+        least = Math.min(least, segmentDistance(a, b, p, q) - c - d)
+    }
+  }
+  return least
+}
+// A hitter who bats left is drawn turned over from side to side.
+const solid = (pose) => bodyCapsules(pose).map(([a, b, radius]) =>
+  [...[a, b].map((point) => (pose.mirror < 0 ? point.clone().setX(-point.x) : point)), radius])
+
+// `recorded` is the play before the viewer changed any track. `posesOf(play)`
+// gives, for a time, the body of each man as he is drawn. The spots are chosen
+// by where the men stand. When two bodies are drawn too near each other all the
+// same, he tries the next best spots, and the runner gets up at once.
+export function leaveRoom(staged, park, recorded, posesOf) {
   if (!staged.pitch || !staged.actors || !staged.catches?.length || !park?.base) return staged
-  const play = stayDown(staged)
+  const waits = stayDown(staged)
+  const first = stepOff(waits, park, recorded, 0)
+  if (!divesBack(first).length) return first
+  let best = { room: roomDrawn(first, posesOf(first)), play: first }
+  for (let choice = 0; choice < CHOICES && best.room < CLEAR_M; choice++)
+    for (const from of waits === staged ? [staged] : [waits, staged]) {
+      if (from === waits && !choice) continue
+      const play = stepOff(from, park, recorded, choice)
+      const room = roomDrawn(play, posesOf(play))
+      if (room > best.room) best = { room, play }
+    }
+  return best.play
+}
+
+// Each man on the best spot for him, or on his next best ones for a `choice` above 0.
+function stepOff(play, park, recorded, choice) {
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
   const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0])) + 0.5
@@ -139,8 +188,8 @@ export function leaveRoom(staged, park, recorded = staged) {
         if (beside && !dives.has(runner.id)) continue
         for (let t = 0, from = null; t <= end + DT; t += DT) {
           const at = flat(fielder.track, t)
-          // Off the bag, he can still walk across a man who lies there after a dive.
-          const across = from != null && downAt(mine, t)?.dive && toBody(mine, at, t) < ACROSS_M
+          // Off the bag, he can still be in the way of a man who lies there after a dive.
+          const across = downAt(mine, t)?.dive && at.distanceTo(bag) < NEAR_M && toBody(mine, at, t) < ACROSS_M
           const both = t <= end && (at.distanceTo(bag) < AT_BAG_M || across) && here(t)
           if (both) from ??= t
           else if (from != null) {
@@ -187,7 +236,7 @@ export function leaveRoom(staged, park, recorded = staged) {
       const held = busy.filter(({ ball }) => !ball)
       const before = Math.max(0, ...held.filter((e) => e.to <= a + 1e-6).map((e) => e.to), steps.at(-1)?.home ?? 0)
       const after = Math.min(Infinity, ...held.filter((e) => e.from >= b - 1e-6).map((e) => e.from))
-      let best = null
+      const found = []
       for (const far of STEPS_M) for (let k = 0; k < WAYS; k++) {
         const angle = (2 * Math.PI * k) / WAYS
         const off = new V(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(far)
@@ -206,8 +255,14 @@ export function leaveRoom(staged, park, recorded = staged) {
           const place = (t) => moved(flat(track, t), step, t)
           if (taken.some((t) => place(t).distanceTo(ballAt(play.ball, t).setZ(0)) > REACH_M)) continue
           if (strays(track, own, step)) continue
-          const takes = beside.map(({ catching: { at } }) => ({ at, by: goToBall(play, actor, place(at), at) }))
-          const body = (t) => takes.reduce((p, { at, by }) => p.addScaledVector(by, stepToBall(t - at)), place(t))
+          const takes = beside.map(({ catching: { at, throwAt } }) => ({
+            at, by: goToBall(play, actor, place(at), at),
+            throwAt, back: throwAt != null && loadUp(play, place(throwAt), throwAt),
+          }))
+          const body = (t) => takes.reduce((p, { at, by, throwAt, back }) => {
+            p.addScaledVector(by, stepToBall(t - at))
+            return back ? p.addScaledVector(back, ease(t - throwAt, -0.45, -0.25) * (1 - ease(t - throwAt, -0.05, 0.25))) : p
+          }, place(t))
           let room = Infinity
           let passing = BAG_ROOM_M
           for (let t = step.out; t <= Math.min(step.home, end); t += 2 * DT) {
@@ -221,10 +276,15 @@ export function leaveRoom(staged, park, recorded = staged) {
           const aim = lies ? lies.clone().negate() : new V(0, d, 0).sub(bag).normalize()
           const score = (Math.min(room, BAG_ROOM_M) + passing) * 4 + (0.35 * off.dot(aim)) / far -
             0.5 * (far + Math.abs(around)) - 0.2 * Math.abs(wait)
-          if (!best || score > best.score) best = { score, step }
+          found.push({ score, step })
         }
       }
-      return best?.step
+      // The next choice is on a spot of its own.
+      found.sort((a, b) => b.score - a.score)
+      const spots = []
+      for (const { step } of found)
+        if (spots.length <= choice && spots.every(({ spot }) => spot.distanceTo(step.spot) > APART_M)) spots.push(step)
+      return spots[Math.min(choice, spots.length - 1)]
     }
     const beside = new Set()
     for (const stay of stays) {
@@ -272,6 +332,13 @@ function goToBall(play, actor, spot, at) {
   const across = lineUp({ ...event, form }) ?? new V()
   const front = forward(form.facing)
   return across.addScaledVector(front, -0.88 * Math.min(0.8, Math.max(0, 0.365 - form.offset.dot(front))))
+}
+
+// For a throw he first gathers over his back leg, away from where he throws (defense.js).
+function loadUp(play, spot, at) {
+  const hand = ballAt(play.ball, at)
+  const way = ballAt(play.ball, at + 0.1).sub(hand).setZ(0).normalize()
+  return way.multiplyScalar(-0.81 * Math.min(0.88, Math.max(0, 0.8 - hand.sub(spot).dot(way))))
 }
 
 // The recording may walk him off the bag while he still waits beside it.
