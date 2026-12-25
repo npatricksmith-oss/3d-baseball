@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #834 · Runners now stay on the base until the pitcher has come set, and only then walk out to their lead.
 - 2026-12-25 · #832 · Hitters now slide and dive back on screen like other runners, and the fielder at the bag stays out of the way of a runner who gets up from a dive.
 - 2026-12-25 · #827 · Computer-run clubs now sign free agents during the season, choose again before the trade deadline if they build for this year or for later, and the League Hub lists every signing and release.
 - 2026-12-25 · #826 · Runners now slide in different ways: head first or feet first, with either leg in front, and around a tag.
