@@ -230,6 +230,17 @@ function reach(pose, actor, point, weight, tag) {
   if (tag) tagStance(pose, tag, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
+  // His hips go along once his back is as long as it gets.
+  const spine = pose.neck.clone().sub(pose.pelvis)
+  const over = spine.length() - 0.57 * stature
+  if (!tag && over > 0) {
+    const shift = spine.setLength(over)
+    pose.pelvis.add(shift)
+    for (const leg of pose.legs) {
+      leg.hip.add(shift)
+      solveLeg(leg)
+    }
+  }
   const other = pose.arms[1 - pose.gloveArm]
   other.shoulder.add(lean)
   other.hand.add(lean)

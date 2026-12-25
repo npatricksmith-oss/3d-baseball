@@ -519,3 +519,26 @@ moves his feet (the ball is 40° or more round, and he has at least a second).
 
 The two stride rates below 5 m/s come from summaries of the first paper and
 from figure 1 of the second, not from its full table.
+
+## Arms and trunk (#228)
+
+`upper-body.test.js` measures both arms and the trunk of every man, frame by
+frame. `body-angles.js` says how each angle is counted.
+
+| Source | What it says | In the check |
+| --- | --- | --- |
+| [Elbow and forearm, 352 healthy adults, 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6555111) | Bends to 146°. The palm turns 80° down and 87° up. | Elbow at most 147°. Palm 95° down to 100° up, and past that for at most 0.2% of the time. |
+| [Physiopedia, normal ranges](https://www.physio-pedia.com/Range_of_Motion_Normative_Values) | The wrist bends 60° to the palm or its back, and 20° to either side. | 75° and 70°, and 43° to the thumb and 47° to the little finger. See below. |
+| [Boone and Azen 1979](https://doi.org/10.2106/00004623-197961050-00017), 109 men and boys | A standard set of active joint ranges. Only the abstract was read. | Not used for a number. |
+| [Manzi et al. 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9284251), 322 professional pitchers | The shoulder lies back to 165 ± 10° in the delivery. | Shoulder roll is measured but has no limit, because a shoulder does this only in a throw. |
+
+The sideways range of the wrist is about twice the published one. The drawn
+hand holds the bat square across the palm, and a real grip lies across the
+fingers at a slant. `bat-arm.js` had this range before, and a smaller one
+pulls the shoulders off the body in the swing (tried: 30° and 38°).
+
+Not from a source: how long the arms, the trunk and the shoulder blade may
+draw longer or shorter than the man's own (10%), how deep a hand may press
+into the shirt or a leg, and the share of time allowed past each range. They
+were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
+keep to them too.

@@ -654,6 +654,18 @@ function throughCut(actor) {
   return continuations.get(actor)
 }
 
+// A back bends, so belt to neck can be a little shorter than when he stands,
+// but it hardly stretches. Shares of stature: 0.51 is standing. First his hips
+// follow his neck. Once they are set over his feet, his neck comes to them.
+function hipsFollow(pelvis, neck, stature) {
+  const spine = neck.clone().sub(pelvis)
+  pelvis.copy(neck).sub(spine.setLength(clamp(spine.length(), 0.463 * stature, 0.59 * stature)))
+}
+function neckFollows(pelvis, neck, stature, long) {
+  const spine = neck.clone().sub(pelvis)
+  neck.copy(pelvis).add(spine.setLength(clamp(spine.length(), 0.474 * stature, long * stature)))
+}
+
 // A fielder's first step lands this long after contact at the soonest, so that
 // his shoe does not leave the ground before the ball is hit (#164).
 const FIRST_STEP_S = 0.2
@@ -744,6 +756,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     brace,
   )
   const ball = t <= 0 ? new V(...play.ball[0][1]) : ballAt(play.ball, t)
+  // The man who keeps it can slow down past the end of the recording
+  // (ease-down.js). The ball goes with him. Left where the recording stopped,
+  // it would draw both his arms out behind him.
+  const lastBall = play.ball.at(-1)[0]
+  if (event && !event.reachOnly && event.throwAt == null && t > Math.max(lastBall, event.at))
+    ball.add(root).sub(poseAt(actor.track, Math.max(lastBall, event.at)).position)
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
@@ -1114,11 +1132,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // round in front of him, so that the arm passes clear of his chin.
       const offArm = pocket.clone().sub(neck)
       shoulderFront = 0.09 * ease(offArm.dot(across(chest)) * throwingSide, 0.25, 0.45) * ease(offArm.z, -0.25, 0) * field * (1 - leave)
-      const spine = neck.clone().sub(pelvis)
-      if (spine.length() < 0.463 * style.stature)
-        pelvis.copy(neck).sub(spine.setLength(0.463 * style.stature))
-      if (spine.length() > 0.59 * style.stature)
-        pelvis.copy(neck).sub(spine.setLength(0.59 * style.stature))
+      hipsFollow(pelvis, neck, style.stature)
+      neckFollows(pelvis, neck, style.stature, 0.57)
     }
   }
   // Let the chest start forward as the lead foot braces. Keep the
@@ -1162,8 +1177,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pelvis.addScaledVector(split.infield, room)
       neck.addScaledVector(split.infield, 0.8 * room)
     }
-    const span = neck.clone().sub(pelvis)
-    if (span.length() > 0.59 * style.stature) pelvis.copy(neck).sub(span.setLength(0.59 * style.stature))
+    hipsFollow(pelvis, neck, style.stature)
   }
   if (inSet) {
     // He turns over his back foot first. Only then do the hips travel, so
@@ -1545,6 +1559,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     legs = stand()
   }
+  neckFollows(pelvis, neck, style.stature, 0.57)
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
