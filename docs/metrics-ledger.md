@@ -29,7 +29,9 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.7%], BB 11.6% [11.7%], HR/PA 2.39% [2.37%], reached on BIP 31.1% [30.4%], GB hit .269 [.271] (MLB .242), FB hit .114 [.103] (MLB .129). Balls in the air left by all three outfielders for 1 s or more: 63 → 0 in 300 games. No rules warnings. See §3.
+**2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.44 → 4.45 [4.37 → 4.36], K 19.6% [19.5%], BB 11.5% [11.8%], HR/PA 2.34% [2.36%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.104] (MLB .129). Both versions have PR #833. Balls to the outfield left by all three outfielders for 1 s or more: 79 → 0 in 300 games. No rules warnings. See §3.
+
+**2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
 
@@ -366,24 +368,45 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (an outfielder goes for a ball in the air that all three left, #144, PR #850)
 
-The rule that sends one outfielder after a ball all three have left to each other now counts a ball still in the air, and is asked again at the once-a-second re-call ([note](calibration/2026-12-25-left-fly.md)). Before is main with PR #828; 300 games per set. No rules warnings.
+The rule that sends one outfielder after a ball all three have left to each other now counts a ball still in the air, and is asked again at the once-a-second re-call ([note](calibration/2026-12-25-left-fly.md)). Before is the row of PR #833; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.44 → 4.45 | 4.37 → 4.36 |
+| K% | 19.7 → 19.6 | 19.5 → 19.5 |
+| BB% | 11.5 → 11.5 | 11.8 → 11.8 |
+| HR/PA | 2.33 → 2.34 | 2.37 → 2.36 |
+| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.4 |
+| GB hit | .272 → .272 | .269 → .269 |
+| LD hit | .691 → .691 | .662 → .662 |
+| FB hit | .110 → .110 | .106 → .104 |
+| PU hit | .004 → .004 | .004 → .004 |
+| GB fielder's choice | .031 → .031 | .034 → .034 |
+| PA/team-game | 39.2 → 39.2 | 39.0 → 39.0 |
+| Pitches/game | 289 → 289 | 288 → 288 |
+
+Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 190.
+
+### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
+
+Runners and the third-base coach place a ball that has been on the ground by the 3′ angle that fielders already used; everybody with that cue has it to the side too, and off a wall ([note](calibration/2026-12-25-balls-seen-against-the-field.md)). Before is the row of PR #828; 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
 | Runs/team-game | 4.45 → 4.44 | 4.39 → 4.37 |
-| K% | 19.7 → 19.7 | 19.6 → 19.7 |
-| BB% | 11.6 → 11.6 | 11.7 → 11.7 |
-| HR/PA | 2.39 → 2.39 | 2.38 → 2.37 |
+| K% | 19.7 → 19.7 | 19.6 → 19.5 |
+| BB% | 11.6 → 11.5 | 11.7 → 11.8 |
+| HR/PA | 2.39 → 2.33 | 2.38 → 2.37 |
 | Reached on BIP | 31.1 → 31.1 | 30.4 → 30.4 |
-| GB hit | .269 → .269 | .270 → .271 |
-| LD hit | .695 → .694 | .665 → .665 |
-| FB hit | .113 → .114 | .104 → .103 |
-| PU hit | .004 → .004 | .002 → .002 |
+| GB hit | .269 → .272 | .270 → .269 |
+| LD hit | .695 → .691 | .665 → .662 |
+| FB hit | .113 → .110 | .104 → .106 |
+| PU hit | .004 → .004 | .002 → .004 |
 | GB fielder's choice | .031 → .031 | .034 → .034 |
-| PA/team-game | 39.1 → 39.1 | 39.2 → 39.3 |
-| Pitches/game | 289 → 289 | 289 → 290 |
+| PA/team-game | 39.1 → 39.2 | 39.2 → 39.0 |
+| Pitches/game | 289 → 289 | 289 → 288 |
 
-Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 180. Open: 43 choppers in 300 games still look to every outfielder like stopping in the infield (note §4).
+Cause: none of the moves is larger than the spread between the sets. On 12,113 MLB balls with the same random draws, the runner on first took third or home on 1,596 instead of 1,627, because he no longer goes on a ball he wrongly puts far from the fielder. Open: first to third stays too low (28.7%, MLB 31.7%, before this change); the read of the ball is not the cause.
 
 ### 2026-12-25 (outfielders run slower straight in and straight back under a fly, #141, PR #828)
 
