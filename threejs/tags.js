@@ -3,7 +3,7 @@ import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
 import { carryHigh } from './chase.js'
-import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
+import { across, angle, clamp, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
 import { offTheWall } from './wall-room.js'
@@ -244,10 +244,11 @@ function reach(pose, actor, point, weight, tag) {
   if (tag) tagStance(pose, tag, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
-  // His hips go along once his back is as long as it gets.
+  // His hips go along once his back is as long as it gets, and drop out of
+  // the way when he bends down onto them for a low ball.
   const spine = pose.neck.clone().sub(pose.pelvis)
-  const over = spine.length() - 0.57 * stature
-  if (!tag && over > 0) {
+  const over = spine.length() - clamp(spine.length(), 0.474 * stature, 0.57 * stature)
+  if (!tag && over) {
     const shift = spine.setLength(over)
     pose.pelvis.add(shift)
     for (const leg of pose.legs) {

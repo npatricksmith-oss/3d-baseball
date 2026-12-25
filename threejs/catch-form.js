@@ -102,6 +102,9 @@ export function lineUp(event) {
   return out.multiplyScalar(stepAcross(wide))
 }
 
+// How much of that step he has taken, `dt` seconds after the catch.
+export const stepToBall = (dt) => ease(dt, -0.82, -0.08) * (1 - ease(dt, 0.08, 0.62))
+
 // When he has reached the spot. A fielder waiting under a fly turns to
 // the ball as he pulls up, not in the last second before the catch.
 export function arrival(event) {
