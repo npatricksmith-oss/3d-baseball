@@ -46,9 +46,9 @@ use crate::chronicle::{History, HistoryError};
 use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
+use crate::ledger::{Entry, Kind};
 use crate::lineup::Lineup;
 use crate::live_game::LiveGame;
-use crate::ledger::{Entry, Kind};
 use crate::moves::Move;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
 use crate::player::{Enc, PlayerId, TeamId};
@@ -1000,7 +1000,8 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE, LEDGER].contains(&part) {
+    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE, LEDGER].contains(&part)
+    {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
         e.i32(season);
@@ -3287,9 +3288,11 @@ mod tests {
                 // The last word on a player who is on a club is a contract with that club.
                 let last = league.ledger.iter().rev().find(|x| x.player == *id);
                 let k = league.books.contracts[id];
-                assert!(last.is_none_or(|x| {
-                    (x.club, x.money, x.years) == (club, k.salary, k.years)
-                }));
+                assert!(
+                    last.is_none_or(|x| {
+                        (x.club, x.money, x.years) == (club, k.salary, k.years)
+                    })
+                );
             }
         }
         assert!(save.advance_day(&mut league, threads).unwrap());
