@@ -46,10 +46,14 @@ impl Ball {
             run: (num(6)? * FT, num(7)? * FT),
             hang_s: num(8)?,
             carry: num(9)? * FT,
-            sun: f.get(10).filter(|x| **x == "sun").and(num(11).zip(num(12))).map(|(up, to)| {
-                let (up, to) = (up * DEG, to * DEG);
-                Vec3::new(m::sin(to) * m::cos(up), m::cos(to) * m::cos(up), m::sin(up))
-            }),
+            sun: f
+                .get(10)
+                .filter(|x| **x == "sun")
+                .and(num(11).zip(num(12)))
+                .map(|(up, to)| {
+                    let (up, to) = (up * DEG, to * DEG);
+                    Vec3::new(m::sin(to) * m::cos(up), m::cos(to) * m::cos(up), m::sin(up))
+                }),
         })
     }
 }
