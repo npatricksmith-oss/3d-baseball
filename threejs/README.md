@@ -951,8 +951,18 @@ flight and the glove meets the ball both times (`poppedCatches` in `events.js`).
 
 An infielder with time to spare slows into a routine grounder, takes it with
 both hands and steps toward the base as he throws. On a slow roller or a close
-play he still charges it. After a dive that missed, he turns into his next play
-as he gets up, and has the glove down before the ball gets there.
+play he still charges it.
+
+A fielder who dives leaves his feet, meets the ball laid out, slides on his chest
+and kicks his heels up as he lands (`fielder-dive.js`). He keeps his chest to a
+ball that crosses in front of him, so he goes down on one side or the other. Then
+he gets onto his hands and knees, puts one foot under himself and stands up before he
+throws. When the ball gets by him, the glove comes down short of it or too late.
+When he only knocks it down, he goes after it on his hands and knees and picks it
+up there. The recording has the time the glove is at the ball, where he stops
+and when he is up. The shape in between is drawn by eye, not measured. `missedDives`
+lists each dive that did not hold the ball. Its `glove` is his own spot when the ball
+was in reach without a step.
 
 Over his last steps a fielder turns his chest to where the ball came from,
 steps across to get behind it and bends his knees. The rules for how he
@@ -980,8 +990,8 @@ when the recorded play moves him off it. The recorded play also decides
 where he stands and how fast he arrives, so a fielder who runs through a
 grounder in the replay still runs through it here.
 
-On a high diving catch, the fielder raises his chest at the hips to bring
-the ball within reach of his glove.
+On a high diving catch, his whole body is off the ground as the glove gets to
+the ball, and then he drops.
 On 7, the fly comes in at chest level in the replay. The outfielder
 catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
@@ -1332,6 +1342,8 @@ A new `*.test.js` file is included without a change to the workflow.
   nor catcher (nor any `playerId`) is ever duplicated across the field or bench.
 - `recorded.test.js` scans the reels and an inning for the actions it checks.
   For example, it tests each short force at first and each full diving stop.
+- `fielder-dive.test.js` reads every dive in whole games until it has a caught
+  ball, a ball knocked down and picked up, and a ball that went by.
   It uses the recorded touch and catch times, and reports missing examples.
   The runner sweep checks every home run in each game. A separate test
   groups saved running clips by the route taken, including tag-ups and
