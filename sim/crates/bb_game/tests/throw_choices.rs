@@ -432,16 +432,30 @@ fn seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_com
     let lf: Vec<_> = recs.iter().filter(|r| r.i == 6).collect();
     let start = lf.first().expect("the left fielder's trace").pos.norm();
     let t_down = out.facts.iter().find_map(|f| match f {
-        Input::BallTouched { t, what: bb_rules::Touch::Ground { .. } } => Some(*t),
+        Input::BallTouched {
+            t,
+            what: bb_rules::Touch::Ground { .. },
+        } => Some(*t),
         _ => None,
     });
     let up = lf.iter().filter(|r| t_down.is_none_or(|d| r.t <= d));
     let deepest = up.map(|r| r.pos.norm()).fold(0.0, f64::max);
-    assert!(deepest < start + 0.3, "he went back {:.2} m from where he stood", deepest - start);
+    assert!(
+        deepest < start + 0.3,
+        "he went back {:.2} m from where he stood",
+        deepest - start
+    );
     let (t, who, _) = first_secured(&out);
     let took = who & 0x7F == 7 && t_down.is_none_or(|d| t - d < 0.15);
-    let dove = out.dives.iter().any(|d| d.1 & 0x7F == 7 && t_down.is_none_or(|x| d.0 <= x + 0.15));
-    assert!(took || dove, "fielder {} secured it at {t:.2} s, first down at {t_down:?}", who & 0x7F);
+    let dove = out
+        .dives
+        .iter()
+        .any(|d| d.1 & 0x7F == 7 && t_down.is_none_or(|x| d.0 <= x + 0.15));
+    assert!(
+        took || dove,
+        "fielder {} secured it at {t:.2} s, first down at {t_down:?}",
+        who & 0x7F
+    );
 }
 
 /// The first glove possession, in seconds after contact, and by whom.
