@@ -15,6 +15,7 @@ use bb_league::{
     game_spec::player_spec,
     honors::AwardKind,
     live_game::LiveGame,
+    moves::Move,
     offseason::OffConfig,
     player::TeamId,
     role::Role,
@@ -264,6 +265,17 @@ fn alerts(league: &League, club: TeamId) -> Vec<String> {
             club_name(league, other),
             names(got)
         ));
+    }
+    if league.offices.get(&club).is_some_and(|o| o.auto_moves) {
+        let week = |m: &&Move| m.club == club && league.day < m.day + 7;
+        for m in league.moves.iter().rev().filter(week) {
+            out.push(format!(
+                "Day {}: your club called up {} from the farm and sent {} down.",
+                m.day,
+                league.name_of(m.up),
+                league.name_of(m.down)
+            ));
+        }
     }
     if !league.regular_season_over() {
         let deadline = league.trade_cfg.deadline(league.schedule.days);
@@ -610,6 +622,21 @@ fn transactions(league: &League) -> Vec<Value> {
         .collect()
 }
 
+/// The season's call-ups, the newest first. `day` is the first day each one counts for.
+fn call_ups(league: &League) -> Vec<Value> {
+    let row = |m: &Move| {
+        json!({
+            "season": league.season,
+            "day": m.day,
+            "club": m.club,
+            "clubName": club_name(league, m.club),
+            "up": player_refs(league, &[m.up])[0],
+            "down": player_refs(league, &[m.down])[0]
+        })
+    };
+    league.moves.iter().rev().map(row).collect()
+}
+
 fn season_leaders(league: &League) -> Vec<Value> {
     if !league
         .stat_book(league.season, Level::Big)
@@ -871,6 +898,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         "development": my_club.map(|id| development(league, id)).unwrap_or_default(),
         "news": news_items(league),
         "transactions": transactions(league),
+        "callUps": call_ups(league),
         "history": history_view(league)
     })
 }
@@ -2395,11 +2423,11 @@ fn the_next_season_starts_once_with_a_development_report() {
     let look = json!({ "do": "scouting", "season": 1, "level": 0 }).to_string();
     let class = stats::Browser::open(&file).unwrap().answer(&look).unwrap();
     let wanted = class["prospects"].as_array().unwrap().last().unwrap()["id"].clone();
-    let orders = json!([[wanted], false, false, "Easy"]).to_string();
+    let orders = json!([[wanted], false, false, false, "Easy"]).to_string();
     let ordered = run("office", &file, Some(&orders)).unwrap();
     assert_eq!(ordered["office"]["board"], json!([wanted]));
     assert_eq!(ordered["office"]["scouting"], "Easy");
-    assert!(run("office", &file, Some("[[1],false,true,null]")).is_err());
+    assert!(run("office", &file, Some("[[1],false,true,false,null]")).is_err());
     assert!(
         run("season", &file, Some("2")).is_err(),
         "season 1 is not over"
@@ -3422,7 +3450,7 @@ fn a_live_game_is_the_same_game_as_one_without_graphics() {
 fn news_transactions_and_history_export_public_scoped_fields() {
     use bb_league::{
         honors::{Alumnus, Award, HallMember, SeasonLine},
-        offseason::{Level as ClubLevel, SeasonSummary},
+        offseason::{Level as ClubLevel, Office, SeasonSummary},
         role::Role,
         season::{BatStat, ClubRecord, FieldStat, PitchStat},
         trade::{Offer, TradeRecord},
@@ -3692,6 +3720,54 @@ fn news_transactions_and_history_export_public_scoped_fields() {
     }
     assert_eq!(txns[0]["cut"].as_array().unwrap().len(), 1);
     assert_eq!(txns[0]["signed"].as_array().unwrap().len(), 1);
+
+    // The call-ups, the newest first, and the assistant's own as an alert for his manager.
+    let (up, down) = (league.farm_players(0)[0], league.active[0][0]);
+    let old = Move {
+        day: 1,
+        club: 1,
+        up: p1,
+        down: p2,
+    };
+    league.moves = vec![
+        old,
+        Move {
+            day: 5,
+            club: 0,
+            up,
+            down,
+        },
+    ];
+    let quiet = view(&league, Some(0));
+    assert!(!quiet["alerts"].to_string().contains("called up"));
+    let auto_moves = true;
+    let plan = Office {
+        auto_moves,
+        ..Default::default()
+    };
+    league.offices.insert(0, plan);
+    let shown = view(&league, Some(0));
+    assert!(
+        shown["alerts"]
+            .to_string()
+            .contains("Day 5: your club called up")
+    );
+    assert!(
+        !view(&league, Some(1))["alerts"]
+            .to_string()
+            .contains("called up")
+    );
+    let rows = shown["callUps"].as_array().unwrap();
+    assert_eq!((rows.len(), &rows[0]["day"]), (2, &json!(5)));
+    assert_eq!(
+        (&rows[0]["up"]["id"], &rows[0]["down"]["id"]),
+        (&json!(up), &json!(down))
+    );
+    for row in rows {
+        only_keys(row, &["season", "day", "club", "clubName", "up", "down"]);
+        only_keys(&row["up"], &["id", "name"]);
+        only_keys(&row["down"], &["id", "name"]);
+    }
 
     let champions = data["history"]["champions"].as_array().unwrap();
     assert_eq!(champions.len(), 1);

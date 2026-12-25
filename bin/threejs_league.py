@@ -508,7 +508,7 @@ def request(saves, root, env, data, jobs):
                 args.append(source)
             elif action == "office":
                 board, scouting = data.get("board"), data.get("scouting")
-                switches = [data.get("autoDraft"), data.get("autoTrades")]
+                switches = [data.get("autoDraft"), data.get("autoTrades"), data.get("autoMoves")]
                 if (type(board) is not list or len(board) > 15 or not player_ids(board, len(board))
                         or any(type(job) is not bool for job in switches)
                         or scouting not in (None, "Easy", "Normal", "Hard")):

@@ -106,7 +106,7 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
   every table. See [Statistics and player cards](#statistics-and-player-cards). **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
   or club. **History** opens the hundred years before Season 1. **Since Season 1** there lists
-  this season's transactions alongside champions, awards, records, current leaders, and the Hall of Fame.
+  this season's trades and call-ups alongside champions, awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay is
   available for the latest completed league day. Box scores stay available all season. **Leagues** lets
   you reopen a save, including after restarting the launcher. Changing My
@@ -185,8 +185,8 @@ scouts know your own players best. The game never shows the true ratings.
 - **Draft prospects** lists the next draft class in the order of your scouts. Press **Add** to put a
   prospect on your board (15 at most), move him up or down, and press **Save draft board**. In the
   off-season your club picks from your board first, then from your scouts' list.
-- **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, and the
-  lineups and pitching staff. Your front office handles contracts, free agents and cuts, unless
+- **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, daily
+  call-ups, and the lineups and pitching staff. Your front office handles contracts, free agents and cuts, unless
   you [run your own off-season](#run-your-own-off-season).
 - **Scouting difficulty** makes the ranges narrower (Easy) or wider (Hard) for every club. It does
   not change the players.
@@ -343,6 +343,11 @@ Overall and Potential are your scouts' grades.
 - A player you send down must stay on the farm for ten league days. You cannot undo a move sooner.
 - A young player's first three-year contract starts with his first big-league game day.
 - The replay of the last game keeps the players and the roles that played it.
+
+The computer clubs do this job each day. They call up a farm player when he is clearly better than a
+man they have, or when a trade left a hole. **History** lists all call-ups of the season. Your club
+waits for you, unless you choose **My assistant does it each day** under **Scouting**, **Assistant and
+difficulty**, **Call-ups**. The Hub then tells you about his moves for a week.
 
 ### Manage your league games
 
