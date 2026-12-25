@@ -75,9 +75,9 @@ lacking up to six warm-up pitches, "Cold" those who lacked more. Nobody is in bo
 - **The styles keep their character.** A quick hook takes his starter out about 11 pitches sooner than a
   manager who trusts his starters. Starters' pitches stay inside the range of the 30 clubs of 2024 (75.1 to
   91.9).
-- **Pitchers used are at or below the low end of that range (3.97 to 4.68) for four of the seven styles,
-  before this change as well as after it.** They fell on main since the style note was measured, together
-  with runs. This change moves them by −0.12 to +0.15, both ways. Not traced here.
+- **Several styles use fewer pitchers than any club of 2024 did (3.97 to 4.68): four of the seven on main
+  and three with this change.** The count fell on main since the style note was measured, together
+  with runs. This change moves it by −0.12 to +0.15, both ways. The fall on main is not traced here.
 - Pinch hitters, pinch runners, field changes, walks and steal tries move by no more than the luck of
   120 team-games.
 - **A cold arm is rare.** There are 12 to 19 relievers a few pitches short, and 0 to 4 cold ones, for each
