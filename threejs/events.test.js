@@ -186,9 +186,7 @@ for (const p of [...plays, ...relays]) {
 }
 
 test('a man who dives for a pickup lies on the ball in a closed glove, then gets up once', () => {
-  const downWithIt = firstWith('a sliding pickup by a man who stays down with the ball', (p) =>
-    p.catches[0]?.diving && !p.catches[0].caughtInAir && staysDown(review(p).events[0]))
-  for (const p of downWithIt) {
+  for (const p of stops) {
     const { timing, events } = review(p)
     const [{ actor, heldAt, riseAt, throwAt }] = events
     const at = (t) => playerPose(p, actor, t, timing.contact, events)
