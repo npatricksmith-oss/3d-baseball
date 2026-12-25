@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.69 → 3.72 [3.69 → 3.75], K 19.8% [19.4%], BB 11.6% [12.0%], HR/PA 2.29% [2.45%], reached on BIP 27.5% [27.1%], GB hit .246 → .244 [.239 → .238] (MLB .242). Pitchers a team-game 4.59 → 4.64 [4.58 → 4.51], starter's pitches 85.7 → 86.7 [85.3 → 86.0]. No rules warnings. See §3.
+
 **2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.83 → 3.69 [3.86 → 3.69], K 19.6% [19.5%], BB 11.6% [11.9%], HR/PA 2.28% [2.32%], reached on BIP 27.9% [27.0%], GB hit .264 → .246 [.250 → .239] (MLB .242). Both versions have PR #804. First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6), all measured before PR #804. No rules warnings. See §3.
 
 **2026-12-25, [players keep the spin of a pop-up as it left the bat](calibration/2026-12-25-pop-up-spin.md) (#137, PR #804).** Runs per team-game 3.86 → 3.83 [3.90 → 3.86], K 19.8% [19.3%], BB 11.9% [11.8%], HR/PA 2.28% [2.33%], reached on BIP 28.7% [27.9%], GB hit .264 [.250] (MLB .242). Fielders' reads of pop-ups of 75° and up, 3 s before they land: 1.19 → 0.38 m off. No rules warnings. See §3.
@@ -355,6 +357,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
+
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `1435cfb` against the change, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.69 → 3.72 | 3.69 → 3.75 |
+| K% | 19.6 → 19.8 | 19.5 → 19.4 |
+| BB% | 11.6 → 11.6 | 11.9 → 12.0 |
+| HR/PA | 2.28 → 2.29 | 2.32 → 2.45 |
+| Reached on BIP | 27.9 → 27.5 | 27.0 → 27.1 |
+| GB hit | .246 → .244 | .239 → .238 |
+| LD hit | .631 → .625 | .611 → .616 |
+| FB hit | .073 → .072 | .072 → .073 |
+| PU hit | .002 → .002 | .000 → .000 |
+| Pitchers/team-game | 4.59 → 4.64 | 4.58 → 4.51 |
+| Starter's pitches | 85.7 → 86.7 | 85.3 → 86.0 |
+| PA/team-game | 38.1 → 38.2 | 38.0 → 37.7 |
+| Pitches/game | 281 → 281 | 280 → 278 |
+
+Cause: a starter stays about a pitch longer, until a man is loose. The other shifts are no larger than the difference between the sets.
 
 ### 2026-12-25 (the ball on the ground slows down as on a major-league field, #136, PR #803)
 
