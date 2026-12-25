@@ -70,6 +70,7 @@ builds.
 
 - Bunts, steal signs, the hit and run and the other instructions a person can give
   ([tactics](2026-12-24-manager-tactics.md)).
-- A bullpen that the computer must warm up: its relievers enter ready.
+- ~~A bullpen that the computer must warm up.~~ Built 2026-12-25
+  ([note](2026-12-25-computer-warm-ups.md), which measures the table above again).
 - Pinch hitters and relievers chosen for the hand of the opponent.
 - Managers who move to another club or are dismissed.

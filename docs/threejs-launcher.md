@@ -383,6 +383,10 @@ count, is not saved, and never changes the league.
   ready, fewer when an inning ends in that time. Press **Pitchers**, then **Warm up** beside his
   name. You can do this while your club bats too. Two can throw at a time. A ready man stays ready
   for about two half-innings, and then he is cold again. A second warm-up tires him.
+- **The other club must warm up too.** The line on the field and the menu say what you could see
+  from your dugout, for example "Warming up for them: a lefty" or "Ready for them: a righty". If you
+  get to their starter early, nobody may be ready yet. The computer uses the same rules when it
+  manages your club, and when you take over, whoever is throwing goes on.
 - **You can bring in a man who is not ready.** He is wild until he has thrown enough: he walks his
   first batter about twice as often. The menu shows **Not loose yet** beside him until then.
 - **Mound visit** gives your bullpen half a minute more. It does not help the pitcher. You have four

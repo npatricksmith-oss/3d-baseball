@@ -242,9 +242,10 @@ impl Game {
     /// The new pitcher of `side` starts as warm as he is.
     pub(crate) fn enter_from_pen(&mut self, side: usize, player: PlayerId) {
         let (cold, effort) = self.pens[side].at_entry(player);
-        let arm = &mut self.staffs[side].arm;
-        arm.cold = cold;
-        arm.effort += effort;
+        let staff = &mut self.staffs[side];
+        staff.arm.cold = cold;
+        staff.arm.effort += effort;
+        staff.work.last_mut().expect("a pitcher").entered_cold = cold;
     }
 
     pub fn visits_left(&self, side: usize) -> u8 {
@@ -486,8 +487,8 @@ mod tests {
         let mut worn = 0;
         watch(20..34, |_, g| {
             for side in 0..2 {
-                let tired = g.mound_view(side).condition == "Tired"
-                    || crate::manager::should_pull(g, side);
+                let tired =
+                    g.mound_view(side).condition == "Tired" || crate::manager::should_pull(g, side);
                 let over = g.st.inning >= 9
                     && g.st.half.batting() == side
                     && (side == 1 || g.st.inning > 9)

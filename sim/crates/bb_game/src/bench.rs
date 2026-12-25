@@ -113,6 +113,8 @@ pub struct PitcherWork {
     /// The inning he entered, and the half-innings he has begun on the mound.
     pub entered_inning: u8,
     pub halves: u32,
+    /// Warm-up pitches he still lacked when he came in (`crate::bullpen`).
+    pub entered_cold: f64,
 }
 
 /// One side's players and its pitcher's state.

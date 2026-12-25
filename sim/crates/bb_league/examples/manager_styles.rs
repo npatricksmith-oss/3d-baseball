@@ -15,7 +15,7 @@ const CLUBS: usize = 12;
 /// A pinch hitter's and a pinch runner's position in a substitution.
 const PH: u8 = 11;
 const PR: u8 = 12;
-const MEASURES: [&str; 14] = [
+const MEASURES: [&str; 17] = [
     "starter pitches",
     "starter batters",
     "starter 100+ %",
@@ -30,6 +30,9 @@ const MEASURES: [&str; 14] = [
     "runs",
     "BB",
     "warnings",
+    "not loose",
+    "cold",
+    "most pitches",
 ];
 
 fn measure(r: &GameResult) -> [f64; MEASURES.len()] {
@@ -70,6 +73,15 @@ fn measure(r: &GameResult) -> [f64; MEASURES.len()] {
     m[11] = f64::from(r.runs[0] + r.runs[1]);
     m[12] = f64::from(r.bb);
     m[13] = 2.0 * r.warnings.len() as f64;
+    // Relievers who came in lacking a warm-up pitch, and lacking half of them.
+    let lack = |n: f64| {
+        let relievers = r.pitchers.iter().flat_map(|staff| &staff[1..]);
+        relievers.filter(|w| w.entered_cold > n).count() as f64
+    };
+    m[14] = lack(0.0);
+    m[15] = lack(6.0);
+    let all = r.pitchers.iter().flatten().map(|w| w.pitches);
+    m[16] = 2.0 * f64::from(all.max().unwrap_or(0));
     m
 }
 

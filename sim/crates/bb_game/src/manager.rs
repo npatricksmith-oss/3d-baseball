@@ -314,8 +314,7 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
 /// The roles that pitch in `inning` with the score as it is, the best for the spot first.
 fn roles_for(g: &Game, side: usize, inning: u8) -> &'static [PenRole] {
     let lead = lead(g, side);
-    if inning >= 9 && ((1..=3).contains(&lead) || (lead == 0 && side == 1))
-    {
+    if inning >= 9 && ((1..=3).contains(&lead) || (lead == 0 && side == 1)) {
         &[
             PenRole::Closer,
             PenRole::Setup,
@@ -498,7 +497,7 @@ fn relief_needed(g: &Game, side: usize) -> Option<u8> {
 /// (rule 5).
 fn pitcher_bats_soon(g: &Game, side: usize) -> bool {
     let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
-    let from = if g.staffs[side].on_mound().starter { 7 } else { 6 };
+    let from = 6 + u8::from(g.staffs[side].on_mound().starter);
     let bats = g.st.inning + u8::from(g.st.half.batting() == 1 && side == 0);
     let up = g.st.next_up[side];
     l.dh.is_none()

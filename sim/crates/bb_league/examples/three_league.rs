@@ -1547,7 +1547,13 @@ impl Live {
 /// the park can see them.
 fn their_pen(g: &Game, side: usize) -> Value {
     let [warming, ready] = g.seen_warming_up(side).map(|hands| {
-        let letter = |h| if h == bb_observe::Hand::Left { "L" } else { "R" };
+        let letter = |h| {
+            if h == bb_observe::Hand::Left {
+                "L"
+            } else {
+                "R"
+            }
+        };
         hands.into_iter().map(letter).collect::<Vec<_>>()
     });
     json!({"warming": warming, "ready": ready})
@@ -3237,7 +3243,11 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
                 assert_eq!(visit.unwrap_err(), state["noVisit"].as_str().unwrap());
             }
         }
-        if !entered && state["pen"][0]["wait"] == 0 && state["fielding"] == true && state["stays"].is_null() {
+        if !entered
+            && state["pen"][0]["wait"] == 0
+            && state["fielding"] == true
+            && state["stays"].is_null()
+        {
             let after = order(json!({"do": "pitcher", "player": man})).unwrap()["state"].clone();
             assert_eq!(after["pitcher"]["condition"], state["pen"][0]["condition"]);
             entered = true;

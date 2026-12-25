@@ -209,7 +209,11 @@ function plan(event, pose, base) {
       // A harder throw takes a longer step. Running, he is already moving.
       const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * ease(speed, 0.75, 3.4))
       const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer, 0).setZ(0.092)
-      ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * ease(speed, 0.55, 3.4))
+      // His run shortens the step only as far as it goes along the throw. A man who runs
+      // across it still steps out toward the target.
+      const way = after.pelvis.clone().sub(before.pelvis).setZ(0)
+      const along = throwStep ? 0.35 * Math.abs(way.normalize().dot(forward(aim))) : 1
+      ankle.lerp(brace, 1 - along * ease(speed, 0.55, 3.4))
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
     // Stay on the push-off foot until the front cleat lands. A
