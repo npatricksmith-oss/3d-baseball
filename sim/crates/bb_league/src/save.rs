@@ -3346,7 +3346,7 @@ mod tests {
             auto_moves: true,
             ..Default::default()
         };
-        let fog = l.fog.clone();
+        let fog = l.fog;
         save.set_office(&mut l, 0, plan, fog).unwrap();
         save.close().unwrap();
         let (save, l) = Save::open(&path).unwrap();

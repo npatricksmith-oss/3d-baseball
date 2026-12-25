@@ -690,12 +690,12 @@ B4 results (2026-12-14): with real playing time for hitters the 50-offseason tes
 
 - He sees his own scouts' view of his players (section 8) and what their big-league results add to it (stats-engine-spec 8.2). He does not see true ratings.
 - *A hole.* A roster with fewer than five starters, fewer than two catchers, or a staff that is not 12 or 13 pitchers is filled first, with the move that leaves the best side.
-- *A better player.* He compares the active 26 with and without the move: the nine that the automatic lineup would choose, each at the place he would play; the DH's bat; the rotation; the bullpen; and half of the Value of the bench [E]. The gain must be 4 Value runs a season [C] (`GmConfig::call_up_gain`).
+- *A better player.* He compares the active 26 with and without the move: the nine that the automatic lineup would choose, each at the place he would play; the DH's bat; the rotation; the bullpen; and half of the Value of the bench [E]. The gain must be 4 Value runs a season [C] (`GmConfig::call_up_gain`; measured below).
 - *Prospects.* A player under 22 must bring twice that, but not for a Youth builder. A player of 25 or younger who would not be in the nine or the rotation stays down, where he plays and grows (as in `auto_active`), unless he fills a hole.
 - Nathan's club is left alone, unless he gives the job to his assistant (`Office::auto_moves`, 3.4 job 2; off at first). The assistant keeps the orders that Nathan set.
 - Every call-up, a person's or the computer's, is a row of `roster_move` and a part of the digest of the day it counts from. A save from before this has no such table until its first call-up, and still passes `verify`.
 
-RESULTS_HERE
+Measured (2026-12-25) in five leagues of 30 clubs, each for one season with made-up daily results in place of games (each man's true Value, luck, and the part of his play that grades do not show). Four of them used the Value weights of PR 798. With a gain of 4, a club makes 1.3 to 2.1 moves a season, most of them on opening day, where they correct the simple choice of `auto_active`. Of all moves, 75 to 89% make the club truly better, and the club's players are worth 11 to 16 Value runs a season more at the end. Nobody was called up three times. A gain of 3 gives more moves and the same total; 6 gives fewer and a little less. There are far fewer moves than in MLB because nobody is hurt (no injuries yet). A morning takes about 25 ms for 30 clubs.
 
 Not built in B4: alignment in the standing orders (the game has no shifts yet, #295), watching or managing a farm game (B9), the measured time of a season with farm games.
 

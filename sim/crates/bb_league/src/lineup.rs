@@ -140,7 +140,8 @@ pub(crate) fn auto_jobs(club: &[Rated]) -> Option<Jobs> {
     let best = |pool: &[Rated], score: fn(&Rated) -> f64| -> Option<PlayerId> {
         pool.iter().max_by(|a, b| score(a).total_cmp(&score(b)).then(b.id.cmp(&a.id))).map(|s| s.id)
     };
-    let (value, bat): (fn(&Rated) -> f64, fn(&Rated) -> f64) = (|s| s.value, |s| s.bat);
+    let value = |s: &Rated| s.value;
+    let bat = |s: &Rated| s.bat;
     // The rotation: the best starters, then the best other pitchers if there are fewer than
     // five starters (a farm club).
     let by_value =
