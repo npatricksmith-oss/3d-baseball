@@ -266,7 +266,7 @@ export function meetTheWall(pose, actor, t, park, plan) {
 
 // The open palm on the padding. With the wall on the side of his glove he uses
 // the glove, if he does not need it.
-export function handToTheWall(pose, actor, t, park, plan, clear) {
+export function handToTheWall(pose, actor, t, park, plan, keep) {
   const weight = plan && !pose.prone ? handWeight(plan, t) : 0
   if (!weight) return
   const spot = poseAt(actor.track, t).position
@@ -278,12 +278,12 @@ export function handToTheWall(pose, actor, t, park, plan, clear) {
   const { stature } = profile(actor)
   const glove = pose.gloveArm ?? 0
   const bare = weight * plan.reaches(t)
-  if (bare) putHand(pose, 1 - glove, bare, spot, wall, stature, clear)
+  if (bare) putHand(pose, 1 - glove, bare, spot, wall, stature, keep)
   const other = (weight - bare) * plan.reaches(t, true) * freeGlove(plan.own, t)
-  if (other) putHand(pose, glove, other, spot, wall, stature, clear)
+  if (other) putHand(pose, glove, other, spot, wall, stature, keep)
 }
 
-function putHand(pose, i, w, spot, wall, stature, clear) {
+function putHand(pose, i, w, spot, wall, stature, keep) {
   const side = i ? 1 : -1
   const arm = pose.arms[i]
   const { way } = wall
@@ -297,7 +297,7 @@ function putHand(pose, i, w, spot, wall, stature, clear) {
   const aside = out.clone().addScaledVector(way, -out.dot(way))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
   target.z = Math.min(lerp(1.22, 0.95, behind) * stature, wall.height - 0.07)
-  clear(target, room)
+  keep.clear(target, room)
   // Out toward it for as long as it is out of reach.
   const span = target.clone().sub(arm.shoulder)
   const most = ARM * stature
@@ -306,10 +306,12 @@ function putHand(pose, i, w, spot, wall, stature, clear) {
   arm.hand.lerp(target, w)
   const swing = Math.sin(Math.PI * w)
   arm.hand.addScaledVector(out, 0.1 * stature * swing)
+  keep.clear(arm.hand, room)
   // The elbow hangs under his arm, or is out to the side with the wall behind him.
   // On the way there and back it goes round the outside.
   const pole = out.clone().multiplyScalar(lerp(0.6, 1, behind)).addScaledVector(forward(pose.chest), lerp(-0.25, 0.2, behind)).setZ(behind - 1).normalize()
   arm.elbow = joint(arm.shoulder, arm.hand, guide.lerp(pole, w).addScaledVector(out, 0.7 * swing), 0.343 * stature)
+  keep.fold(arm, 0.343 * stature)
   delete arm.guide
   if (!mitt) arm.open = lerp(arm.open ?? 0.35, 1, w)
   if (arm.ballGrip) arm.ballGrip *= 1 - w

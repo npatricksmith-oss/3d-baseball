@@ -126,6 +126,9 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     if (shift.lengthSq() || leg.print.distanceTo(before) > 1e-6) solveLeg(leg)
     fold(leg.hip, leg.knee, leg.ankle, leg.length, sides)
   }
-  handToTheWall(pose, actor, t, park, plan, (at, room) => clear(at, sides, room))
+  handToTheWall(pose, actor, t, park, plan, {
+    clear: (at, room) => clear(at, sides, room),
+    fold: ({ shoulder, elbow, hand }, length) => fold(shoulder, elbow, hand, length, sides),
+  })
   return pose
 }
