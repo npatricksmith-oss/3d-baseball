@@ -57,6 +57,8 @@ Pop-ups of 50° and up were caught 471 of 473 times before and 472 of 474 after.
 
 Tests in `live.rs`: `a_pop_up_that_comes_back_is_still_read_with_the_spin_it_left_with` (three pop-ups in three directions, read every 0.1 s: under 0.5 m now, over 4 m short before), and three launches that turn back in `the_believed_launch_is_the_one_his_own_physics_flies_from`.
 
+One older test was changed: `infielders_take_routine_grounders_under_control_and_step_into_the_throw`. It asked for half of 66 ground balls to be taken under control, and main had exactly 33. With this change one of the 71 balls it hits is taken at 3.8 m/s and not at 3.0, so it had 32. On more balls the share is the same before and after (107 and 106 of 217, 49%). The test now hits twice as many balls, asks for two in five, and also asks that the infielders are at least 1.5 m/s slower at the ball on average (they are about 2 m/s slower).
+
 ## 5. Open
 
 - **Side spin** ([#807](https://github.com/npatricksmith-oss/3d-baseball/issues/807)). Balls toward left field usually have about 2,500 rpm of side spin that curves them toward the left-field line, and balls toward right field the mirror of it (500 games). Players expect none of it. Their guess on 10–35° balls is 3 m off, 2 s before they land.
