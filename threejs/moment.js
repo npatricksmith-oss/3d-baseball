@@ -1,6 +1,7 @@
+import { leaveRoom } from './bag-room.js'
 import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
-import { playerPose } from './defense.js'
+import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
 import { deadBallAt, easeDown } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
@@ -9,6 +10,7 @@ import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
 import { stopOnBases } from './base-stop.js'
+import { chooseSlides } from './slide-choice.js'
 import { swingPose } from './swing.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
@@ -22,8 +24,8 @@ import { offTheWall } from './wall-room.js'
 // slows down, walks off or gets the ball back, and he comes to a stop on a
 // base over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const finished = finishRunners(stopOnBases(recorded, park.base), park.base)
-  const staged = returnThrow(finishScorers(easeDown(finished, park, next), park, next), next)
+  const finished = finishRunners(stopOnBases(chooseSlides(recorded), park.base), park.base)
+  const staged = returnThrow(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
 }
@@ -74,8 +76,11 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
     // A man who has scored walks on while the others wait for the next pitch.
     const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
-    if (batting && actor === hitter)
-      return swingPose(play, actor, goesOn ? t : hitterTime, batting, park.base, resets && !goesOn)
+    if (batting && actor === hitter) {
+      const at = goesOn ? t : hitterTime
+      const running = (when) => swingPose(play, actor, when, batting, park.base, resets && !goesOn)
+      return hitterIntoBase(running(at), play, actor, at, running)
+    }
     if (actor === fielding?.actor) return fielding.pose
     const role = actor.fielding ? actor.id & 127 : 0
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime

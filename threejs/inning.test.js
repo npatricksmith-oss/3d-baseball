@@ -7,6 +7,7 @@ import { STRIKE_ZONE } from './strike-zone.js'
 import { segmentDistance } from './arms.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
+import { profile } from './profiles.js'
 import { stealSlide } from './field-slide.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fakeBoard } from './board-fixture.js'
@@ -155,10 +156,14 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     // which can be well away from his body, so measure to that elbow.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
     assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+  } else if (stealSlide(play, runner)?.headFirst) {
+    // Head first, he is tagged on the arm, or runs his hand into the glove.
+    const [, arm] = playerPose(play, runner, tag.at, events[0].at, events).arms
+    assert.ok(Math.min(point.distanceTo(arm.elbow), point.distanceTo(arm.hand)) < 0.24)
   } else if (stealSlide(play, runner)) {
     // steal-cover.test.js checks the leather itself. Here the ball must be
     // beside the actual leading leg, including the height of the bag.
-    const leg = playerPose(play, runner, tag.at, events[0].at, events).legs[1]
+    const leg = playerPose(play, runner, tag.at, events[0].at, events).legs[profile(runner).sliding.leg]
     fitToBase(leg, 27.432)
     const shin = leg.knee.clone().sub(leg.ankle)
     const along = Math.min(1, Math.max(0, point.clone().sub(leg.ankle).dot(shin) / shin.lengthSq()))
@@ -363,7 +368,8 @@ checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
     const { events, cues, batting } = review(play)
     assert.ok(!batting)
     assert.ok(play.deliveryStart < -2.4)
-    assert.equal(cues[0].t, play.deliveryStart)
+    // The picture starts with the sign, before the set that the recording starts with.
+    assert.ok(cues[0].t < play.deliveryStart - 1)
     assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
     const release = play.ball[0][0]
     assert.equal(cues[2].t, release)

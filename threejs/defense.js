@@ -29,7 +29,7 @@ const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
-import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, divesBack, feetFirst, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
@@ -400,6 +400,34 @@ function afterForce(event) {
   return walkOffs.get(event)
 }
 
+// The man who has tagged a runner diving back stands up and steps off, to the
+// side of the bag he is already on, so that the runner can get up (#240).
+const TAG_OFF_S = [0.04, 0.6]
+const TAG_OFF_M = 1.05
+const stepOffs = new WeakMap()
+function afterTag(play, event, stanceAt, base) {
+  const tag = event?.throwAt == null && event?.tags?.at(-1)
+  if (!tag) return null
+  if (!stepOffs.has(event)) {
+    const dive = divesBack(play).find((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
+    let change = null
+    if (dive) {
+      const [start, end] = TAG_OFF_S.map((s) => tag.at + s)
+      const d = base / Math.SQRT2
+      const to = new V(...dive.to).setZ(0)
+      const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d)].sort((a, b) => a.distanceTo(to) - b.distanceTo(to))[0]
+      const body = new V(...dive.from).sub(new V(...dive.to)).setZ(0).normalize()
+      const off = stanceAt(start).pelvis.clone().sub(bag).setZ(0).normalize()
+      // Never on the side the runner lies on.
+      off.addScaledVector(body, -Math.max(0, off.dot(body) + 0.2)).setLength(TAG_OFF_M)
+      const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true }
+      change = { next: null, start, end, actor, hold: true }
+    }
+    stepOffs.set(event, change)
+  }
+  return stepOffs.get(event)
+}
+
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
@@ -520,12 +548,14 @@ export function playerPose(play, actor, t, contact, events, base) {
     : eventFor(actor, events, t)
   relayPlan(actor, events)
   if (actor.fielding && (actor.id & 127) !== 2) keepSight(play, actor, contact, events)
-  const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding ? afterForce(event) : null)
+  const change = (missed.length ? afterMiss(event, events) ?? afterPop(event, events) : null) ?? (actor.fielding
+    ? afterForce(event) ?? afterTag(play, event, (at) => playPose(play, actor, at, contact, event, base), base) : null)
   if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
-  const to = playPose(play, actor, t, contact, change.next, base)
+  const then = change.actor ?? actor
+  const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
-  const [a, b] = [event, change.next].map((e) => playPose(play, actor, change.start, contact, e, base).hips)
-  return handOver(playPose(play, actor, t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
+  const [a, b] = [playPose(play, actor, change.start, contact, event, base), playPose(play, then, change.start, contact, change.next, base)].map((e) => e.hips)
+  return handOver(playPose(play, actor, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
 }
 
 // A foot braced for a throw or held on a bag stays where it is, so his
@@ -561,9 +591,9 @@ function braceShift(play, actor, t, contact, event, base, stepsAt, caught = null
 }
 
 // His pose as he takes off for a dive back, carried along with him.
-function leaveFeet(pose, play, actor, dive, t, contact, base) {
-  const off = poseFor(play, actor, dive.leave, contact, null, base)
-  const gone = poseAt(actor.track, t).position.sub(poseAt(actor.track, dive.leave).position)
+function leaveFeet(pose, actor, leave, t, takeOff) {
+  const off = takeOff(leave)
+  const gone = poseAt(actor.track, t).position.sub(poseAt(actor.track, leave).position)
   for (const key of ['pelvis', 'neck']) pose[key].copy(off[key]).add(gone)
   for (const key of ['hips', 'chest', 'head', 'look', 'hipPitch', 'stride']) if (off[key] != null) pose[key] = off[key]
   for (const [i, arm] of off.arms.entries()) {
@@ -574,6 +604,64 @@ function leaveFeet(pose, play, actor, dive, t, contact, base) {
     for (const key of ['hip', 'knee', 'ankle', 'print']) leg[key]?.add(gone)
     pose.legs[i] = leg
   }
+}
+
+// Draw a runner down on his way into a base, over his running pose: a slide,
+// or a dive back. `takeOff(at)` is the pose he left his feet in.
+export function intoBase(pose, play, actor, t, takeOff) {
+  const slideTagAt = ({ start }) => play.catches.flatMap((c) => c.tags ?? [])
+    .find((e) => e.runner === actor.id && e.at >= start)?.at
+  const drawSlide = (slide) => {
+    if (!slide.headFirst) return feetFirst(pose, actor, slide, t, profile(actor))
+    // He dives out of a full stride, like a runner going back to his base.
+    const flat = slide.at ?? slide.end
+    if (t > slide.start && t < flat) leaveFeet(pose, actor, slide.start, t, takeOff)
+    headFirst(pose, actor, { ...slide, at: flat }, t, profile(actor))
+  }
+  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
+  // A slide into second or third on a ball in play. A runner forced out on
+  // the pivot is drawn by that slide alone.
+  if (play.pivotSlide?.runner !== actor.id) {
+    for (const slide of play.slides ?? []) {
+      const drawn = slide.runner === actor.id && slideIn(actor, slide)
+      if (drawn) drawSlide(drawn)
+    }
+  }
+  // A steal has no recorded slide style. Its slide is read from the track.
+  const steal = stealSlide(play, actor)
+  if (steal) drawSlide({ ...steal, tag: slideTagAt(steal) })
+  for (const dive of divesBack(play)) {
+    if (dive.runner !== actor.id) continue
+    // The recording stops his body as his hand gets to the bag. He leaves his
+    // feet from a full stride, not from the braking step before a stop.
+    if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, actor, dive.leave, t, takeOff)
+    diveBack(pose, dive, tagOn(play, dive)?.at, t, profile(actor))
+  }
+}
+
+const tagOn = (play, dive) => play.catches.flatMap((c) => c.tags ?? [])
+  .find((e) => e.runner === dive.runner && e.at >= dive.leave && e.at <= dive.up)
+
+// The hitter is drawn as a right-handed one, and turned over from side to side
+// if he bats left (swing.js). Turn the play over for him too.
+const over = ([x, ...rest]) => [-x, ...rest]
+const turnedOver = new WeakMap()
+export function hitterIntoBase(pose, play, actor, t, takeOff) {
+  const down = play.slides?.some((e) => e.runner === actor.id) || divesBack(play).some((e) => e.runner === actor.id)
+  if (!down) return pose
+  if (pose.mirror < 0) {
+    if (!turnedOver.has(actor)) turnedOver.set(actor, {
+      actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
+      play: {
+        ...play,
+        slides: play.slides?.map((e) => (e.away ? { ...e, away: -e.away } : e)),
+        divesBack: play.divesBack?.map((e) => ({ ...e, from: over(e.from), to: over(e.to) })),
+      },
+    })
+    ;({ actor, play } = turnedOver.get(actor))
+  }
+  intoBase(pose, play, actor, t, takeOff)
+  return pose
 }
 
 // His body on one defensive play, or on none.
@@ -593,27 +681,7 @@ function playPose(play, actor, t, contact, event, base) {
     : null
   const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
   const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
-  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
-  // A slide into second or third on a ball in play. A runner forced out on
-  // the pivot is drawn by that slide alone.
-  if (play.pivotSlide?.runner !== actor.id) {
-    for (const slide of play.slides ?? []) {
-      const drawn = slide.runner === actor.id && slideIn(actor, slide)
-      if (drawn) feetFirst(pose, actor, drawn, t, profile(actor))
-    }
-  }
-  // A steal has no recorded slide style. Its slide is read from the track.
-  const steal = stealSlide(play, actor)
-  if (steal) feetFirst(pose, actor, steal, t, profile(actor))
-  for (const dive of divesBack(play)) {
-    if (dive.runner !== actor.id) continue
-    // The recording stops his body as his hand gets to the bag. He leaves his
-    // feet from a full stride, not from the braking step before a stop.
-    if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, play, actor, dive, t, contact, base)
-    const tag = play.catches.flatMap((c) => c.tags ?? [])
-      .find((e) => e.runner === actor.id && e.at >= dive.leave && e.at <= dive.up)
-    diveBack(pose, dive, tag?.at, t, profile(actor))
-  }
+  intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
@@ -689,7 +757,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const cover =
     split ??
     stealCover(play, actor, event, base) ??
-    (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
+    (!event && base && !actor.beside && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
   const brace = cover && !split ? cover.brace(t) : 0
   const style = profile(actor)
   // Step open with the foot on the side of the play, then drive

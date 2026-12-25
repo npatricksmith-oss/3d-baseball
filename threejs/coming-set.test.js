@@ -4,6 +4,7 @@ import { wholeGame } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
+import { playStart } from './swing.js'
 
 // Every pitch thrown with a man on base in whole games, found by the runner
 // and never by which pitch it is (#595).
@@ -36,8 +37,8 @@ test('the sampled games have pitchers of both hands with men on', () => {
 
 test('with men on he looks in for the sign standing tall with his hands apart', () => {
   for (const p of pitches) {
-    const t = p.play.deliveryStart
-    for (const at of [t, t + 0.4]) {
+    const t = playStart(p.play)
+    for (const at of [t, t + 0.4, t + 1]) {
       const pose = p.pose(at)
       for (const leg of pose.legs) assert.ok(bend(leg) < 25, 'a knee is bent ' + bend(leg).toFixed(0) + '°' + where(p, at))
       assert.ok(pose.neck.z - pose.pelvis.z > 0.5 * p.stature, 'he is bent over' + where(p, at))
@@ -53,7 +54,7 @@ test('he then brings his hands together, stops and only then lifts his leg', () 
     const still = p.pose(LIFT - 0.7)
     assert.ok(handsApart(still) < 0.12, 'his hands are apart in the set' + where(p, LIFT - 0.7))
     for (const leg of still.legs) assert.ok(bend(leg) < 30, 'he sinks in the set' + where(p, LIFT - 0.7))
-    const wide = p.pose(p.play.deliveryStart)
+    const wide = p.pose(playStart(p.play))
     const spread = (pose) => pose.legs[0].ankle.distanceTo(pose.legs[1].ankle)
     assert.ok(spread(still) < spread(wide) - 0.05, 'his front foot does not come in' + where(p, LIFT - 0.7))
     for (let t = LIFT - 0.7; t <= LIFT - 0.1; t += 0.05) {
@@ -71,8 +72,24 @@ test('he then brings his hands together, stops and only then lifts his leg', () 
   }
 })
 
+test('he has stopped when the recording says so, and moves just before that', () => {
+  for (const p of pitches) {
+    const stop = p.play.deliveryStart
+    const still = p.pose(stop)
+    assert.ok(handsApart(still) < 0.12, 'his hands are still apart' + where(p, stop))
+    for (let t = stop; t < p.play.deliveryCommit; t += 0.1) {
+      const pose = p.pose(t)
+      for (const i of [0, 1]) {
+        assert.ok(pose.legs[i].ankle.distanceTo(still.legs[i].ankle) < 0.002, 'a foot moves in the set' + where(p, t))
+        assert.ok(pose.arms[i].hand.distanceTo(still.arms[i].hand) < 0.002, 'a hand moves in the set' + where(p, t))
+      }
+    }
+    assert.ok(handsApart(p.pose(stop - 0.6)) > 0.3 * p.stature, 'his hands are together too early' + where(p, stop - 0.6))
+  }
+})
+
 test('he gets from the sign to the leg lift without a jump, in long and short recordings', () => {
-  // An old recording has no start time, so the viewer shows the last 2.3 s.
+  // An old recording does not say when he stopped, so the viewer picks a time.
   for (const p of [...pitches, ...pitches.map((q) => {
     const play = { ...q.play, deliveryStart: undefined, deliveryCommit: undefined }
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -80,8 +97,8 @@ test('he gets from the sign to the leg lift without a jump, in long and short re
   })]) {
     const step = 1 / 60
     const LIFT = liftOf(p.play)
-    let last = p.pose(p.play.deliveryStart ?? -2.3)
-    for (let t = (p.play.deliveryStart ?? -2.3) + step; t < LIFT; t += step) {
+    let last = p.pose(playStart(p.play))
+    for (let t = playStart(p.play) + step; t < LIFT; t += step) {
       const pose = p.pose(t)
       for (const i of [0, 1]) {
         assert.ok(pose.arms[i].hand.distanceTo(last.arms[i].hand) < 0.06, 'a hand jumps' + where(p, t))

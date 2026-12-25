@@ -298,7 +298,7 @@ walked back to his base with his back to the infield.
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
 
 The simulation sets the return path and when the runner reaches his
-primary lead. From third he crosses into fair ground on the way back
+primary lead. On the way back to third he comes inside the foul line
 ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
 The viewer varies the line of footfalls by up to 9.5 cm to either side
 of the usual prints. It leaves the recorded hip position on the field
@@ -581,12 +581,16 @@ In the set both hands are together at the chest.
 [Dan Blewett](https://www.youtube.com/watch?v=mZ9GTYIULfQ) describes the same
 order: hands apart and feet wider for the sign, then one motion to the set.
 
-The hands and front foot move from 1.75 to 1.10 s before the leg lift, and he
-is still from then until the hands start up with the knee. A recording with
-less than 2.6 s before the lift keeps the order in less time. The recording
-marks only one moment, `deliveryStart`, which the simulator calls the full
-stop. The viewer shows the look in and the move to the set after that moment.
-Leads, steals and release times do not change.
+The recording marks one moment, `deliveryStart`, which the simulator calls the
+full stop. The runners leave their bases 0.12 s after it. The viewer has the
+pitcher stop at that moment ([#241](https://github.com/npatricksmith-oss/3d-baseball/issues/241)):
+his hands and front foot move in the 0.65 s before it, after 1.1 s for the
+sign, and he is still from then until the hands start up with the knee. The
+recording has nothing before the stop, so with men on the picture starts
+1.75 s earlier than the recording, with everyone else waiting in his place.
+Until 2026-12-25 the sign and the move to the set were drawn after the
+recorded stop, about 1.9 s too late, and every runner was on his way before
+the pitcher was set. Leads, steals and release times do not change.
 
 The leg lift starts when the recording says the pitcher starts
 ([#229](https://github.com/npatricksmith-oss/3d-baseball/issues/229)). The
@@ -773,3 +777,21 @@ forearm, and the pitcher hears it in his cap
 Not from a source: how long the sign and the nod take, how often a pitcher
 shakes his head, and which pop-ups are too short or too far to take the mask
 off.
+
+## Head first, feet first and round a tag (#239)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base. |
+| The same | A player keeps to one way. Shohei Ohtani went feet first on all 79 slides, José Caballero head first on 88%. | Each man always slides the same way at a base. |
+| 57 MLB clips of steals and close plays, June 1 to 20, 2024 (MLB's public game feed, `statsapi.mlb.com`), read by eye | Head first: he leaves his feet about 0.45 s before the touch, is flat at the touch, on his hands and knees 0.6 to 0.7 s after it and on his feet about 2 s after it. Feet first: up in about 1 s. | The simulation's times down to the touch. Hands and knees about 0.7 s after he stops, standing 1.75 s after it. |
+| The same clips | Either leg leads. One arm reaches for the base and the other is out to the side. With a fielder in the way the runner goes by on the open side and reaches with the near hand. | The same. |
+
+Not from a source: the share of men who lead with the left leg (35%), how wide
+a runner goes round a tag (0.36 of his height at a bag, 0.6 at home), and how
+near the ball must be for him to do it.
+
+Not shown: the feet-first hook slide with a reach of the hand, and the swim
+move. In both, the hand gets to the base after the feet have gone by, which is
+later than the touch that the simulation recorded. A runner who steals goes
+straight in, because the fielder's tag is set to his recorded route.

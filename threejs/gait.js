@@ -378,6 +378,18 @@ function closeUp(steps, track, plan, rightFirst, until, landing = -1) {
   return steps
 }
 
+// A runner taking his lead first stands on his base while the pitcher comes
+// set. The clock of his steps starts LEAVE_LATE seconds later, so that no
+// shoe lifts before the set (#241). He makes the time up over his first
+// LEAVE_STEPS steps, and every step after that keeps its own time.
+const LEAVE_LATE = 0.25
+const LEAVE_STEPS = 7
+const waitsOnBase = (track, base) => {
+  const [[, from], next] = track
+  return next && next[0] < 0 && bagDistance({ x: from[0], y: from[1] }, base) < 0.3 &&
+    Math.hypot(next[1][0] - from[0], next[1][1] - from[1]) < 0.001
+}
+
 // The last step of the move toward the next base lands as the pitch
 // reaches the plate, with the foot nearer that base, so the runner is
 // wide and set to go either way when the ball can be hit. LAND_EARLY is
@@ -515,6 +527,8 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
         : side
     }
   }
+  if (plan && waitsOnBase(track, base))
+    steps = steps.map((at, j) => at + LEAVE_LATE * Math.max(0, 1 - j / LEAVE_STEPS))
   if (box)
     BOX_LATE.forEach((late, k) => {
       if (k + 2 < steps.length) steps[k + 1] += late

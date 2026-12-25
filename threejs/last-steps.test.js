@@ -11,6 +11,7 @@ import { poseAt } from './tracks.js'
 import { bagOffset, fitToBase } from './motion.js'
 import { cleatRise } from './cleat.js'
 import { receivingStance } from './footwork.js'
+import { profile } from './profiles.js'
 
 // A tag on a steal, with the runner safe or out.
 const steal = (safe) => ({ plays }) => plays.some((play) =>
@@ -103,9 +104,15 @@ test('steals slide to the recorded stop and the receiver clears the lead leg aft
       assert.ok(low.pelvis.z < 0.3)
       if (play.pitch.after.bases.includes(runner.id)) {
         safe++
-        const leg = slide(end).legs[1]
-        fitToBase(leg, base)
-        assert.ok(Math.abs(cleatRise(leg, bagOffset(leg.ankle, base))) < 0.001)
+        const { legs, arms: [, { hand }] } = slide(end)
+        if (play.headFirst?.includes(runner.id)) {
+          const { x, y } = bagOffset(hand, base)
+          assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.2 && hand.z < 0.16, 'his hand is on the bag')
+        } else {
+          const leg = legs[profile(runner).sliding.leg]
+          fitToBase(leg, base)
+          assert.ok(Math.abs(cleatRise(leg, bagOffset(leg.ankle, base))) < 0.001)
+        }
       } else {
         out++
         assert.ok(Math.abs(end - tag.at) < 1e-4)
