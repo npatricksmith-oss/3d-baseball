@@ -298,7 +298,7 @@ walked back to his base with his back to the infield.
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
 
 The simulation sets the return path and when the runner reaches his
-primary lead. From third he crosses into fair ground on the way back
+primary lead. On the way back to third he comes inside the foul line
 ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).
 The viewer varies the line of footfalls by up to 9.5 cm to either side
 of the usual prints. It leaves the recorded hip position on the field
@@ -581,12 +581,16 @@ In the set both hands are together at the chest.
 [Dan Blewett](https://www.youtube.com/watch?v=mZ9GTYIULfQ) describes the same
 order: hands apart and feet wider for the sign, then one motion to the set.
 
-The hands and front foot move from 1.75 to 1.10 s before the leg lift, and he
-is still from then until the hands start up with the knee. A recording with
-less than 2.6 s before the lift keeps the order in less time. The recording
-marks only one moment, `deliveryStart`, which the simulator calls the full
-stop. The viewer shows the look in and the move to the set after that moment.
-Leads, steals and release times do not change.
+The recording marks one moment, `deliveryStart`, which the simulator calls the
+full stop. The runners leave their bases 0.12 s after it. The viewer has the
+pitcher stop at that moment ([#241](https://github.com/npatricksmith-oss/3d-baseball/issues/241)):
+his hands and front foot move in the 0.65 s before it, after 1.1 s for the
+sign, and he is still from then until the hands start up with the knee. The
+recording has nothing before the stop, so with men on the picture starts
+1.75 s earlier than the recording, with everyone else waiting in his place.
+Until 2026-12-25 the sign and the move to the set were drawn after the
+recorded stop, about 1.9 s too late, and every runner was on his way before
+the pitcher was set. Leads, steals and release times do not change.
 
 The leg lift starts when the recording says the pitcher starts
 ([#229](https://github.com/npatricksmith-oss/3d-baseball/issues/229)). The

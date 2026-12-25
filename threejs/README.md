@@ -791,7 +791,11 @@ A runner on base holds his lead in a low, wide stance with his chest to
 the infield, his arms hanging in front of his thighs and his eyes on the
 pitcher. Each base has its own look: lowest and square from first, taller
 and turned toward home from second, turned partly down the line from
-third. From second he first looks over his shoulder for the shortstop. As
+third. From second he first looks over his shoulder for the shortstop. He
+stays on the bag while the pitcher looks in for the sign and comes set, and
+walks out only once the pitcher has stopped. How far he goes is his own
+choice in the game: a close, normal or big lead, from his speed, his nerve,
+the outs and the score. From third both shoes stay in foul ground. As
 the pitch is thrown he side-steps toward the next base without bouncing or
 crossing his feet, and his front foot lands as the pitch arrives. On a
 take or a swing and miss, a runner coming back toward his base rises out
@@ -822,11 +826,12 @@ shin out, and some bring the hands up in front of the face. A pitcher with a
 high arm leans farther to his glove side than one who throws from low. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
-his hands meet. He stops for about a second. Then he starts when the
-recording says he does (`deliveryCommit`), and his front foot leaves the
+his hands meet. He stops when the recording says he does (`deliveryStart`), and
+the runners leave their bases just after that. He stays still for about three
+seconds. Then he starts when the recording says so (`deliveryCommit`), and his front foot leaves the
 dirt 0.1 to 0.2 s later. A pitcher with a fast runner behind him starts
 later and lifts the knee less. The play opens before the first step of a
-windup and at the full stop with men on (`playStart` in `swing.js`). The
+windup, and as he looks in for the sign with men on (`playStart` in `swing.js`). The
 back shoe rests along the front edge of the rubber until the stride.
 
 A pickoff starts with the same sign and set. At **Step** he turns with a low
@@ -1318,7 +1323,10 @@ A new `*.test.js` file is included without a change to the workflow.
   shuffle and the front foot landing as the pitch arrives, the return
   after a taken pitch with his chest to the infield, the turn up the line
   only after the ball is hit, and the waiting stance of a runner who stops
-  between two bases. On returns after takes and misses it checks the rise,
+  between two bases. No runner may lift a shoe off his base before the
+  pitcher has come set. The shoes of a runner on third stay in foul ground.
+  A runner on a pitch that is hit must be drawn as on the same pitch taken,
+  up to his last step before the ball arrives. On returns after takes and misses it checks the rise,
   head turn, waist rotation, arm swing, variation in the steps and posture,
   and that rewinding gives the same pose.
 - `checked-swing.test.js` follows eight saved swings the hitter started
