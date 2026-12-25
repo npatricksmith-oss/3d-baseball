@@ -27,12 +27,14 @@ const eased = games.flatMap(({ park, plays }) => plays.map((raw, i) => {
 }))
 
 // Men the easing leaves alone: they scored, the recording has them wait at a bag for the
-// ball, they had slid into their base before it ended, or they are down from a dive back.
+// ball, they had slid into their base before it ended, they are down from a dive back, or
+// they held the runner and are on their fielding spot when the pitch goes (hold-runner.js).
 function waiting({ recorded, park }, actor) {
   const [last, [x, y]] = recorded.actors.find((a) => a.id === actor.id).track.at(-1)
   const d = park.base / Math.SQRT2
   const atBag = [[0, 0], [d, d], [0, 2 * d], [-d, d]].some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.3)
   return scorers(recorded).some((a) => a.id === actor.id) ||
+    actor.fielding && last <= 0.01 && recorded.duration > 0.3 ||
     atBag && recorded.slides?.some((s) => s.runner === actor.id) ||
     divesBack(recorded).some((dive) => dive.runner === actor.id && dive.up > last - 0.02) ||
     recorded.catches?.some((c) => c.id === actor.id && Math.max(c.at, c.throwAt ?? 0) > last + 0.02)
