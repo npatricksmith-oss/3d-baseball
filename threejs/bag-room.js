@@ -12,6 +12,7 @@ import { ballAt, poseAt } from './tracks.js'
 // whenever he catches, throws or tags. Distances are metres, times seconds.
 const AT_BAG_M = 0.45 // the fielder stands on it, or as good as
 const ON_BAG_M = 0.4 // so does the runner
+const ACROSS_M = 0.7 // from the middle of a man who lies on it
 const STANDING_MPS = 1.5
 export const BAG_ROOM_M = 0.85 // from the middle of a man who stands to the middle of another
 const STEPS_M = [0.95, 1.15, 1.4] // how far off the middle of the bag he goes
@@ -71,6 +72,13 @@ export function leaveRoom(play, park) {
     actor, down: lying(play, actor), steals: stealSlide(play, actor),
   }))
   const downAt = ({ down }, t) => down.find((e) => t >= e.from && t <= e.to)
+  // How far a spot is from him, along his whole body if he is down.
+  const toBody = (runner, spot, t) => {
+    const root = flat(runner.actor.track, t)
+    const body = downAt(runner, t)
+    if (body) root.addScaledVector(body.way, Math.min(body.length, Math.max(0, spot.clone().sub(root).dot(body.way))))
+    return root.distanceTo(spot)
+  }
   const dives = new Set(divesBack(play).map((e) => e.runner))
   const moves = new Map()
   for (const { actor: runner, ...rest } of runners) {
@@ -93,7 +101,10 @@ export function leaveRoom(play, park) {
           coveringStance(play, fielder.track, park.base)
         if (beside && !dives.has(runner.id)) continue
         for (let t = 0, from = null; t <= end + DT; t += DT) {
-          const both = t <= end && flat(fielder.track, t).distanceTo(bag) < AT_BAG_M && here(t)
+          const at = flat(fielder.track, t)
+          // Off the bag, he can still walk across a man who lies there after a dive.
+          const across = from != null && downAt(mine, t)?.dive && toBody(mine, at, t) < ACROSS_M
+          const both = t <= end && (at.distanceTo(bag) < AT_BAG_M || across) && here(t)
           if (both) from ??= t
           else if (from != null) {
             if (!moves.has(fielder)) moves.set(fielder, [])
@@ -110,13 +121,7 @@ export function leaveRoom(play, park) {
   const roomAt = (fielder, spot, t) => {
     let room = Infinity
     for (const runner of runners) {
-      const root = flat(runner.actor.track, t)
-      const body = downAt(runner, t)
-      if (body) {
-        const along = Math.min(body.length, Math.max(0, spot.clone().sub(root).dot(body.way)))
-        root.addScaledVector(body.way, along)
-      }
-      room = Math.min(room, root.distanceTo(spot))
+      room = Math.min(room, toBody(runner, spot, t))
     }
     for (const other of play.actors)
       if (other.fielding && other !== fielder) room = Math.min(room, flat(other.track, t).distanceTo(spot))
