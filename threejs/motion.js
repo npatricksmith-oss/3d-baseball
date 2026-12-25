@@ -126,7 +126,8 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // to `relay.stop`, over his last steps, he turns to the thrower. After that he
 // keeps facing the ball through small steps, until he has to run for it.
 // `idle.until` is how long a man standing still has something to watch.
-export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null, idle = { until }) {
+// `throws` are his own throws: the way each one leaves him facing, and when.
+export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null, idle = { until }, throws = []) {
   if (watched.has(track)) return
   const steps = travel(track)
   // Keep the break from the ready stance. After it, a man who only
@@ -154,18 +155,26 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
     const i = choices.findIndex((step) => step.start >= until)
     choices.splice(i < 0 ? choices.length : i, 0, taking)
   }
+  // His next run turns him from the way he threw, not from the way he had come
+  // to the ball. Without it he went right round as he ran in after his throw.
+  for (const thrown of throws)
+    for (const list of [choices, steps]) {
+      const i = list.findIndex((step) => step !== taking && step.start >= thrown.start)
+      list.splice(i < 0 ? list.length : i, 0, thrown)
+    }
   // Choose all the turns together, weighing how far round he goes in the
   // whole play against how long each turn is. A few of the best sets of
   // turns so far are enough to carry from one step to the next.
   let plans = [{ heading: facing, turned: 0, lo: facing, hi: facing, cost: 0 }]
-  for (const { heading, start } of choices) {
+  for (const { heading, start, thrown } of choices) {
     const next = []
     for (const from of plans) {
       const near = turn(from.heading, heading, 1)
       const change = near - from.heading
       // The other way round, unless that is all but a full circle. Before
       // the ball is hit he cannot know which way the play will take him.
-      const ways = Math.abs(change) > 0.8 && !(start < contact) ? [near, near - Math.sign(change) * 2 * Math.PI] : [near]
+      // He throws the nearest way round from the catch.
+      const ways = Math.abs(change) > 0.8 && !(start < contact) && !thrown ? [near, near - Math.sign(change) * 2 * Math.PI] : [near]
       for (const way of ways) {
         const turned = from.turned + (way - from.heading) ** 2
         const lo = Math.min(from.lo, way)

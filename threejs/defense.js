@@ -537,10 +537,12 @@ function keepSight(play, actor, contact, events) {
     return last
   }
   const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
+  const throws = plays.filter((e) => e.actor === actor && e.throwAt != null && e.target && !e.receive)
+    .map((e) => ({ heading: angle(e.target), start: e.throwAt, thrown: true }))
   const plan = relayPlan(actor, plays)
   const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, throwAt: plan.throwAt, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
   watchBall(track, ready, sight, until, taking, contact, relay,
-    { pitcher: (actor.id & 127) === 1, until: own ? until : play.duration ?? until })
+    { pitcher: (actor.id & 127) === 1, until: own ? until : play.duration ?? until }, throws)
 }
 
 export function playerPose(play, actor, t, contact, events, base) {

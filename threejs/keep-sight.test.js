@@ -127,3 +127,24 @@ test('a run out, a step back and a step in add up to no spin', () => {
   watchBall(track, home, () => home, 4, null)
   assert.ok(spread(track) < Math.PI)
 })
+
+test('a run in after his own throw turns him from the way he threw', () => {
+  // Round behind the ball, a stop to take it and throw, then in after the throw.
+  const track = [[0, [0, 40, 0]]]
+  const run = (seconds, x, y) => {
+    for (let i = 0; i < seconds * 10; i++) {
+      const [t, [a, b]] = track.at(-1)
+      track.push([t + 0.1, [a + x / 10, b + y / 10, 0]])
+    }
+  }
+  run(2, -4, 1)
+  run(1, 1, 5)
+  run(2, 0, 0)
+  run(2, 0.5, -5)
+  const home = angle(new V(0, -40, 0))
+  const taking = { heading: angle(new V(1, 1, 0)), from: 2.6 }
+  const thrown = { heading: home, start: 4, thrown: true }
+  watchBall(track, home, () => home, 3, taking, 0, null, { until: 3 }, [thrown])
+  const after = Array.from({ length: 28 }, (_, i) => course(track, 4.5 + i * 0.1, 0.45).heading)
+  assert.ok(Math.max(...after) - Math.min(...after) < 0.4, 'he turns again after the throw')
+})

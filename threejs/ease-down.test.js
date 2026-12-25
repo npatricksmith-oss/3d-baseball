@@ -33,7 +33,7 @@ function waiting({ recorded, park }, actor) {
   const d = park.base / Math.SQRT2
   const atBag = [[0, 0], [d, d], [0, 2 * d], [-d, d]].some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.3)
   return scorers(recorded).some((a) => a.id === actor.id) ||
-    atBag && recorded.slides?.some((s) => s.runner === actor.id) ||
+    atBag && [...recorded.slides ?? [], recorded.pivotSlide].some((s) => s?.runner === actor.id) ||
     divesBack(recorded).some((dive) => dive.runner === actor.id && dive.up > last - 0.02) ||
     recorded.catches?.some((c) => c.id === actor.id && Math.max(c.at, c.throwAt ?? 0) > last + 0.02)
 }

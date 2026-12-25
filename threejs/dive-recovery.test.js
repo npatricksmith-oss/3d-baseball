@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { playerPose } from './defense.js'
 import { missedDives } from './events.js'
 import { soleHeight } from './legs.js'
@@ -9,18 +8,6 @@ import { profile } from './profiles.js'
 import { review } from './review.js'
 import { turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
-
-function exportGame(seed) {
-  const bytes = execFileSync(
-    'cargo',
-    [
-      'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
-      '-p', 'bb_game', '--example', 'three_replay', '--', '--stdout', String(seed), '--whole-game',
-    ],
-    { maxBuffer: 128 * 1024 * 1024 },
-  )
-  return JSON.parse(bytes)
-}
 
 function longestLowSweep(play, event, base) {
   const { timing, events } = review(play)
@@ -72,12 +59,14 @@ function longestLowSweep(play, event, base) {
   return { worst: Math.max(...worst), maxLegRatio }
 }
 
-test('fielders rising from a dive do not sweep either foot far along the ground', (t) => {
+test('fielders rising from a dive do not sweep either foot far along the ground', async (t) => {
   let count = 0
   let missed = 0
   let longest = 0
-  for (const seed of [1, 2, 3, 4]) {
-    const game = exportGame(seed)
+  // One dive or so a game, and few of them miss.
+  const caughtOne = ({ plays }) => plays.some((p) => review(p).events.some((e) => e.diving && e.riseAt != null))
+  const missedOne = ({ plays }) => plays.some((p) => missedDives(p).length)
+  for (const { seed, ...game } of await gamesUntil([1, 2, 3, 4], [caughtOne, missedOne])) {
     for (const play of game.plays) {
       const info = review(play)
       for (const event of [...info.events, ...missedDives(play)]) {
