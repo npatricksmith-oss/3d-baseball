@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #810 · Fielders no longer reach too far for hard, low ground balls, so more of them get through the infield for hits, as in the major leagues.
 - 2026-12-25 · #838 · Fielders step out of the runner's way as they tag him instead of passing through him, and hold the ball up ready to throw when they chase a runner in a rundown.
 - 2026-12-25 · #839 · The long league tests are done: in 50 seasons run by the computer, payrolls stay legal and talent stays level, and a greedy trader loses value.
 - 2026-12-25 · #836 · Steals now look right from the jump to the next pitch: the runner crosses over and stays low, the umpire waits for the tag, and the ball goes back to the pitcher.
