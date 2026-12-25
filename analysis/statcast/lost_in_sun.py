@@ -187,6 +187,7 @@ if __name__ == '__main__':
         sun(args[0], args[1:])
     elif verb == 'input':
         for r in to_play(args[0]):
-            print(','.join(list(r.values())[:12]))
+            v = list(r.values())
+            print(','.join(v[:10] + ['sun'] + v[10:12]))
     else:
         {'mlb': mlb, 'compare': compare, 'starts': starts}[verb](*args)

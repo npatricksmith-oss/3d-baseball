@@ -30,8 +30,9 @@ pub struct Ball {
 }
 
 impl Ball {
-    /// `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft`, then (optional) how high
-    /// the sun stands and its bearing clockwise from centre field, degrees.
+    /// `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft`. For a ball hit in
+    /// the sun then the word `sun`, how high it stands and its bearing clockwise from centre
+    /// field, degrees; any other columns are ignored.
     pub fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split(',').collect();
         let num = |i: usize| f.get(i).and_then(|x| x.parse::<f64>().ok());
@@ -45,7 +46,7 @@ impl Ball {
             run: (num(6)? * FT, num(7)? * FT),
             hang_s: num(8)?,
             carry: num(9)? * FT,
-            sun: num(10).zip(num(11)).map(|(up, to)| {
+            sun: f.get(10).filter(|x| **x == "sun").and(num(11).zip(num(12))).map(|(up, to)| {
                 let (up, to) = (up * DEG, to * DEG);
                 Vec3::new(m::sin(to) * m::cos(up), m::cos(to) * m::cos(up), m::sin(up))
             }),
