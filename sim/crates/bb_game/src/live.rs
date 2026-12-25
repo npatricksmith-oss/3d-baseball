@@ -8330,12 +8330,8 @@ impl<'a> Sim<'a> {
     /// base, from the standard assignments (the likeliest throw: home with a runner in scoring
     /// position, third with a runner on first, otherwise second, or third on a deep ball;
     /// raised to any base a runner is visibly heading past that).
-    fn relay_job(&self, from: Vec3) -> Option<(usize, u8)> {
-        self.relay_job_as(from, None)
-    }
-
-    /// As `relay_job`; `home`, if given, counts himself as the cutoff man home (`stays_home`).
-    fn relay_job_as(&self, from: Vec3, home: Option<usize>) -> Option<(usize, u8)> {
+    /// `home`, if given, counts himself as the cutoff man home (`stays_home`).
+    fn relay_job(&self, from: Vec3, home: Option<usize>) -> Option<(usize, u8)> {
         // Only for a ball an outfielder fields: once an infielder has it (the relay man
         // himself, or a middle infielder on a shallow fly), nobody else goes out.
         let fielder = match self.ball {
@@ -9378,7 +9374,7 @@ impl<'a> Sim<'a> {
     fn cutoff_job_as(&self, home: Option<usize>) -> Option<(usize, u8, Vec3)> {
         let infielder_on_it = matches!(self.ball, Ball::Free { .. }) && self.lead().is_none_or(|l| l < 6);
         match self.fielding_point() {
-            Some(from) if !infielder_on_it => self.relay_job_as(from, home).map(|(i, b)| (i, b, Self::relay_spot(from, b, self.deep_ball(from)))),
+            Some(from) if !infielder_on_it => self.relay_job(from, home).map(|(i, b)| (i, b, Self::relay_spot(from, b, self.deep_ball(from)))),
             _ => self.through_job(home),
         }
     }
@@ -28359,7 +28355,7 @@ mod tests {
         (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (3.0 * BASE_L, 0.0, 3);
         let from = Vec3::new(-35.0, 60.0, 0.0);
         held_at(&mut sim, LF, from);
-        let job = sim.relay_job(from);
+        let job = sim.relay_job(from, None);
         assert_eq!(job.map(|j| j.1), Some(4), "cutoff {job:?}");
     }
 
@@ -29553,7 +29549,7 @@ mod tests {
         let mut sim_r = new_sim(&inp_r, &mut st_r);
         let from_rc = Vec3::new(8.0, 92.0, 0.0);
         held_at(&mut sim_r, 7, from_rc);
-        assert_eq!(sim_r.relay_job(from_rc).map(|j| j.0), Some(3), "RHB (+8, 92) -> home: 2B is closer to relay spot than SS");
+        assert_eq!(sim_r.relay_job(from_rc, None).map(|j| j.0), Some(3), "RHB (+8, 92) -> home: 2B is closer to relay spot than SS");
 
         // Against LHB (SS -6.2 deg, 2B +19.1 deg), SS starts closer to straightaway CF (0, 92) -> home.
         let fx_l = fixture(&[(5, 2)]);
@@ -29566,7 +29562,7 @@ mod tests {
         let mut sim_l = new_sim(&inp_l, &mut st_l);
         let from_cf = Vec3::new(0.0, 92.0, 0.0);
         held_at(&mut sim_l, 7, from_cf);
-        assert_eq!(sim_l.relay_job(from_cf).map(|j| j.0), Some(5), "LHB (0, 92) -> home: SS is closer to relay spot than 2B");
+        assert_eq!(sim_l.relay_job(from_cf, None).map(|j| j.0), Some(5), "LHB (0, 92) -> home: SS is closer to relay spot than 2B");
 
         // Runner on 1st only (relay toward 3B): at RHB (+25, 88), relay spot toward 3B is near 2B.
         let fx_1 = fixture(&[(5, 1)]);
@@ -29579,7 +29575,7 @@ mod tests {
         let mut sim_1 = new_sim(&inp_1, &mut st_1);
         let from_rf = Vec3::new(25.0, 88.0, 0.0);
         held_at(&mut sim_1, 8, from_rf);
-        assert_eq!(sim_1.relay_job(from_rf).map(|j| j.0), Some(3), "RHB (+25, 88) -> 3B: 2B is closer to relay spot than SS");
+        assert_eq!(sim_1.relay_job(from_rf, None).map(|j| j.0), Some(3), "RHB (+25, 88) -> 3B: 2B is closer to relay spot than SS");
     }
 
     #[test]
