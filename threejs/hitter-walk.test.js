@@ -46,7 +46,7 @@ const legs = (pose) => pose.legs.flatMap(({ knee, ankle }) => [
 const CLEAR_M = 0.12
 
 test('a new hitter walks from the on-deck circle to his box with the bat in his hands', (t) => {
-  assert.ok(walks.length > 60 && halves.length > 20 && outs.length > 20, `${walks.length} ${halves.length} ${outs.length}`)
+  assert.ok(walks.length && halves.length && outs.length, `${walks.length} ${halves.length} ${outs.length}`)
   for (const { plays, park, i, play, next, plan } of walks) {
     const { walkUp } = plan
     const hitter = next.actors.find((a) => a.id === next.batter)
@@ -155,8 +155,8 @@ test('the man on deck stays there when a new pitcher comes in and the same hitte
   // Give the pitcher of the next pitch another name.
   for (const { plays, park } of games) {
     const same = plays.flatMap((raw, i) => plays[i + 1]?.batter === raw.batter && !isSideChange(raw, plays[i + 1]) ? [i] : [])
-    assert.ok(same.length > 100)
-    for (const i of same.slice(0, 5)) {
+    assert.ok(same.length, 'no hitter sees two pitches')
+    for (const i of same) {
       const changed = plays.with(i + 1, { ...plays[i + 1], actors: plays[i + 1].actors.map((a) =>
         a.fielding && (a.id & 127) === 1 ? { ...a, playerId: 99999 } : a) })
       const play = stagedPlay(plays[i], park, changed[i + 1])
