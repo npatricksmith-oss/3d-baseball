@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { stealSlide } from './field-slide.js'
 import { impacts } from './impacts.js'
 import { gamesUntil } from './movement-fixtures.js'
-import { forward } from './motion.js'
+import { across, forward } from './motion.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
@@ -141,8 +141,7 @@ test('the man with the ball gives it back to the pitcher, with no jump', () => {
     // He faces the throw, with his feet under him and not crossed.
     const way = release.ball.clone().sub(before).setZ(0).normalize()
     assert.ok(forward(mitt.hips).dot(way) > 0.7, `${name}: pitcher looks away`)
-    const right = forward(mitt.hips - Math.PI / 2)
-    assert.ok(mitt.legs[1].ankle.clone().sub(mitt.legs[0].ankle).dot(right) > 0.2, `${name}: feet crossed`)
+    assert.ok(mitt.legs[1].ankle.clone().sub(mitt.legs[0].ankle).dot(across(mitt.hips)) > 0.2, `${name}: feet crossed`)
     assert.ok(impacts(play, review(play), park).some((c) => c.kind === 'return' && c.at === caught), `${name}: no sound`)
   }
 })

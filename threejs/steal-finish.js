@@ -21,7 +21,9 @@ import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 export const TOSS = Object.freeze({
   // From the tag until he starts to throw, and until the ball leaves his hand.
   hold: 0.5,
-  release: 0.72,
+  release: 0.85,
+  // His motion is this much slower than on a throw for an out.
+  slow: 0.75,
   // His feet get ready for it in this time.
   ready: 0.5,
   // An easy throw, slower than the catcher's.
@@ -168,7 +170,8 @@ export function tossAt(play, t, base, park) {
   if (catcher && t > at) poses.set(catcher.id, settle(body(catcher, t), next.pose(catcher, base), (t - at) / (end - at)))
   if (t < from) return { ball: null, poses }
 
-  const man = settle(body(thrower, from), pose(throwing, t, throwing), (t - from) / TOSS.ready)
+  const motion = t < throwAt ? throwAt + (t - throwAt) * TOSS.slow : t
+  const man = settle(body(thrower, from), pose(throwing, motion, throwing), (t - from) / TOSS.ready)
   poses.set(thrower.id, man)
   const handoff = from + 0.3
   const lift = moundHeight(taker.pelvis.x, taker.pelvis.y, park)

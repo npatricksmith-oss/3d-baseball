@@ -1092,7 +1092,7 @@ export function gait(
   function jumpOff(print, j) {
     if (jumpAt == null || j !== jumpAt - 1 && j !== jumpAt - 2) return print
     const leads = j === jumpAt - 1
-    const up = leads ? steps[jumpAt] + 0.03 : Math.max(steps[jumpAt - 1] + 0.02, steps[jumpAt] - JUMP_SWING)
+    const up = leads ? steps[jumpAt] - 0.02 : Math.max(steps[jumpAt - 1] + 0.02, steps[jumpAt] - JUMP_SWING)
     const heel = JUMP_HEEL[Number(leads)]
     return { ...print, hold: up - steps[j], push: heel, rise: heel, flat: 0, heelStart: leads ? 0 : 0.36 * stature,
       off: (leads ? 0.36 : 0.5) * stature, turns: leads ? steps[j] : null }
@@ -1304,7 +1304,8 @@ export function gait(
     // low. Fade out before landing so the planned studs still meet the ground.
     // A fixed print on a bag cannot move out with the curve. Give the
     // passing shoe its full clearance around that planted foot.
-    const support = base ? spacedPrint(i + 1, -side) : null
+    const other = base ? spacedPrint(i + 1, -side) : null
+    const support = other?.turns == null ? other : onStuds(other, t)
     const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking) * (1 - (support?.clearance ?? 0))
     const outside = RUNNER_BANK * bank * running
     // Keep more knee lift at full speed than on a home run trot.
