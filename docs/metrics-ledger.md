@@ -362,7 +362,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
 
-The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `e082f311` against the change on top of it (`2c2476b3`), so both have PR #815; 300 games per set. No rules warnings.
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `9e5db65b` against the change on top of it (`d1b8ee6d`), so both have PR #815; 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
@@ -380,7 +380,7 @@ The computer's relievers no longer enter ready: he must get them throwing in tim
 | PA/team-game | 38.2 → 38.0 | 38.0 → 37.7 |
 | Pitches/game | 282 → 281 | 280 → 278 |
 
-Cause: a starter stays about a pitch longer, until a man is loose. The other shifts are no larger than the difference between the sets.
+Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, and fewer pitchers are used, in both sets. HR/PA in the second set rises by more than the sets differ (2.30 → 2.46); not explained, and nothing here touches the ball. The other shifts are about the size of the difference between the sets.
 
 ### 2026-12-25 (outfielders plan for the base they will throw to, #140, #156, PR #815)
 

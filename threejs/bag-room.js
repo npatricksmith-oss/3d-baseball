@@ -25,6 +25,12 @@ const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
 const REACH_M = 0.72 // to a ball he takes or lets go of
 const DT = 0.05
+// A runner on the ground stays there until a man who takes a throw over him has the ball.
+const STAYS_DOWN_S = 0.6
+const RISES_S = 0.75
+const NEAR_EDGE_M = 0.17
+const ASIDE_M = 0.1
+const OVER_HIM_M = 0.6
 
 const flat = (track, t) => poseAt(track, t).position.setZ(0)
 
@@ -62,7 +68,30 @@ function free([from, to], busy) {
   return left
 }
 
+// The recording has him up a second after he gets to the bag, also under a fielder who is
+// reaching for a throw there.
+function staysDown(play) {
+  const later = (dive) => {
+    if (!dive) return dive
+    const to = new V(...dive.to).setZ(0)
+    let up = dive.up
+    for (const c of play.catches) {
+      const man = play.actors.find((a) => a.id === c.id)
+      if (c.at > dive.end && c.at < dive.up + 0.2 && !c.tags?.length && man && flat(man.track, c.at).distanceTo(to) < OVER_HIM_M)
+        up = Math.max(up, c.at + STAYS_DOWN_S + RISES_S)
+    }
+    if (up === dive.up) return dive
+    // His hand is on the near edge of the bag, which leaves the middle to the fielder.
+    const back = new V(...dive.from).sub(to).setZ(0).normalize()
+    const edge = to.addScaledVector(back, NEAR_EDGE_M).addScaledVector(new V(-back.y, back.x), ASIDE_M)
+    return { ...dive, up, rest: up - RISES_S, to: [edge.x, edge.y, dive.to[2]] }
+  }
+  const list = play.divesBack?.map(later)
+  return list?.some((e, i) => e !== play.divesBack[i]) ? { ...play, divesBack: list } : play
+}
+
 export function leaveRoom(play, park) {
+  if (play.catches?.length && play.actors) play = staysDown(play)
   if (!play.pitch || !play.actors || !play.catches?.length || !park?.base) return play
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]

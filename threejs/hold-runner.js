@@ -2,7 +2,7 @@ import { Matrix4, Vector3 as V } from 'three'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { legTarget, overFeet, withinReach } from './legs.js'
 import { COME_SET_S, setTime } from './swing.js'
-import { poseAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 import { wristFor } from './wrist.js'
 
 // The first baseman who holds the runner on first (#242, #437). He stands at
@@ -34,6 +34,16 @@ const HOP_M = 0.1
 const LOW_M = 0.07
 // He gives up the target for the ball over this time before he catches it.
 const CATCH = [-0.6, -0.1]
+// To a ball this far to the side of the bag the mitt goes straight and starts at once. The body
+// alone would bring it there in the last instant.
+const WIDE_M = [0.35, 0.6]
+const WIDE_S = [-0.12, 0.05]
+const REACH_S = [-0.62, -0.03]
+// His hips stay at least this much of a leg above a shoe that he does not move.
+const CROUCH = 1.35
+// How far his weight goes past his shoes with the ball in his mitt.
+const LEAN_M = 0.2
+const SHORTEST_BACK = 0.44
 
 const plans = new WeakMap()
 // How this man holds the runner on this play, or null.
@@ -67,7 +77,11 @@ function layOut(play, actor, base) {
     // on his way to. The ball and the tag are within his reach from here.
     const mine = play.catches?.find((c) => c.id === actor.id && !c.diving && c.throwAt == null)
     const stays = mine && poseAt(track, mine.at).position.setZ(0).distanceTo(bag) < 0.3
-    if (stays) return { ...plan, ball: mine, track: [track[0]] }
+    if (stays) {
+      const spot = ballAt(play.ball, mine.at)
+      const wide = ease(spot.clone().setZ(0).distanceTo(bag), ...WIDE_M)
+      return { ...plan, ball: { at: mine.at, spot, wide }, track: [track[0]] }
+    }
     return { ...plan, go: 0, track }
   }
   // The recording has him on his fielding spot when the pitch is let go.
@@ -156,6 +170,14 @@ function stepAt(steps, u) {
   return { done, lift }
 }
 
+// How far he has to come up so as not to sit on one of his shoes, as far as the other leg reaches.
+const rise = ({ hip, print, length }, legs) => {
+  const over = (legs * length) ** 2 - (hip.x - print.x) ** 2 - (hip.y - print.y) ** 2
+  return over > 0 ? Math.sqrt(over) - (hip.z - print.z) : 0
+}
+const offHeels = (legs) => Math.max(0, Math.min(
+  Math.max(...legs.map((leg) => rise(leg, CROUCH))), ...legs.map((leg) => rise(leg, 2))))
+
 const lower = (pose, by) => {
   for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(by)
 }
@@ -167,14 +189,35 @@ export function holdRunner(pose, plan, t, style, blend) {
   if (go != null && t >= (arrive ?? 0.45)) return pose
   const hold = atTheBag(pose, plan, t, style)
   if (ball) {
-    const [from, to] = CATCH.map((s) => ball.at + s)
+    const [from, to] = CATCH.map((s, i) => ball.at + s + ball.wide * WIDE_S[i])
     if (t <= from) return hold
     // Both shoes stay where they are, and his weight goes with the ball.
     const body = blend(hold, pose, (t - from) / (to - from), turn(0, pose.hips - hold.hips, 1))
     const prints = hold.legs.map((leg) => leg.print), toes = hold.legs.map((leg) => leg.toe)
     const legs = () => legsFrom({ ...body, legs: hold.legs }, prints, toes, body.hips, style)
+    // With the ball in his mitt he keeps his weight between his shoes as he turns to the runner.
+    const along = prints[1].clone().sub(prints[0]).setZ(0)
+    const out = body.pelvis.clone().sub(prints[0]).setZ(0)
+    out.addScaledVector(along, -Math.min(1, Math.max(0, out.dot(along) / along.lengthSq())))
+    lower(body, out.setLength(-ease(t, ball.at, ball.at + 0.2) * Math.max(0, out.length() - LEAN_M)))
+    lower(body, new V(0, 0, offHeels(legs())))
     lower(body, overFeet(legs()).clampLength(0, 0.4))
     body.legs = legs()
+    // Bent far over he does not get shorter.
+    const back = body.neck.clone().sub(body.pelvis)
+    const short = Math.max(0, SHORTEST_BACK * style.stature - back.length())
+    back.setLength(short)
+    for (const v of [body.neck, ...body.arms.flatMap((arm) => [arm.shoulder, arm.elbow])]) v.add(back)
+    if (ball.wide && t < ball.at) {
+      const arm = body.arms[body.gloveArm]
+      const upper = arm.shoulder.distanceTo(arm.elbow)
+      const hand = hold.arms[body.gloveArm].hand.clone().lerp(ball.spot, ease(t, ball.at + REACH_S[0], ball.at + REACH_S[1]))
+        .lerp(arm.hand, 1 - ball.wide * (1 - ease(t, ball.at - 0.1, ball.at)))
+      const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
+      const span = hand.sub(arm.shoulder).clampLength(0, 1.98 * upper)
+      arm.hand = arm.shoulder.clone().add(span)
+      arm.elbow = joint(arm.shoulder, arm.hand, pole, upper)
+    }
     return body
   }
   if (t <= go) return hold
