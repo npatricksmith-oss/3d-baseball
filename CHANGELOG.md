@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #811 · The catcher gives a sign and the pitcher nods, and the catcher throws off his mask for a pop-up.
 - 2026-12-25 · #808 · Each pitcher now has his own way of pitching in the 3D viewer, from his windup and leg lift to how he finishes.
 - 2026-12-24 · #800 · You can choose your own last cuts in the off-season, and a new league starts with players of the same ages as later seasons.
 - 2026-12-24 · #804 · Fielders now judge high pop-ups that bend in the air much better, because they remember which way the ball left the bat.
