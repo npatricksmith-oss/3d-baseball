@@ -14,7 +14,7 @@ export const HOP = {
   push: -0.53, // the front foot leaves the ground, counted from the release
   land: -0.38, // the back foot comes down
 }
-const TIME_S = 0.72 // from the catch to the throw, at the least
+const TIME_S = 0.75 // from the catch to the throw, at the least: before that he is still coming up from the ball
 const TRAVEL_M = [0.75, 1.15] // forward in the last 0.7 s, for a soft and for a hard throw
 const REACH_M = 0.25 // the ball leaves his hand about this far in front of the middle of his path
 const GOES_S = 0.72

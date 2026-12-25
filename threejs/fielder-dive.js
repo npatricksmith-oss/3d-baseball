@@ -23,7 +23,7 @@ const FROM_KNEES_S = 0.62
 const GRAVITY = 9.8
 const UP = new V(0, 0, 1)
 // The middle of the mitt is this high when it lies on the ground.
-const GLOVE_M = 0.152
+export const GLOVE_M = 0.152
 
 // How far his body rolls toward the side the ball comes from, in radians. A
 // man who dives across the path of the ball keeps his chest to it: on the glove
