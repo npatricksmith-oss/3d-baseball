@@ -42,34 +42,52 @@ const ROWS: [&str; 7] = [
     "50 deg up, turned across or back",
 ];
 
-fn game(seed: u64) -> (Vec<(f64, f64)>, Vec<(usize, Look)>) {
+/// Each steep ball's way from the plate (+1 straight to center) and spin, rpm; each look with
+/// its moment.
+#[derive(Default)]
+struct Out {
+    spins: Vec<(f64, f64)>,
+    looks: Vec<(usize, Look)>,
+}
+
+fn game(seed: u64) -> Out {
     let env = FlightEnv::default_env();
-    let (mut spins, mut looks) = (Vec::new(), Vec::new());
+    let mut o = Out::default();
     let mut g = bb_game::game::Game::new(seed, false);
     while let Some(st) = g.step_pitch() {
-        let (Some((_, la, _)), Some(path)) = (st.record.batted, &st.batted) else { continue };
+        let (Some((_, la, _)), Some(path)) = (st.record.batted, &st.batted) else {
+            continue;
+        };
         let la = la.to_degrees();
         if la < 10.0 {
             continue;
         }
-        let Some((t_land, _, _)) = path.first_bounce() else { continue };
+        let Some((t_land, _, _)) = path.first_bounce() else {
+            continue;
+        };
         if path.walls.first().is_some_and(|w| w.0 < t_land) {
             continue;
         }
-        let Some(Segment::Flight { tr, .. }) = path.segments.first() else { continue };
+        let Some(Segment::Flight { tr, .. }) = path.segments.first() else {
+            continue;
+        };
         let k0 = tr.knots[0];
         let flat = |v: Vec3| Vec3::new(v.x, v.y, 0.0);
         let h = flat(k0.s.v).normalized();
         let back = k0.s.w.dot(Vec3::new(h.y, -h.x, 0.0)) * 30.0 / core::f64::consts::PI;
         if la >= 50.0 {
-            spins.push((h.y, back));
+            o.spins.push((h.y, back));
         }
         for (j, left) in [3.0, 2.0, 1.0, 0.5].into_iter().enumerate() {
             let t = t_land - left;
             if t <= k0.t + 0.3 {
                 continue;
             }
-            let kn = tr.knots.iter().min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs())).unwrap();
+            let kn = tr
+                .knots
+                .iter()
+                .min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
+                .unwrap();
             let s = kn.s;
             let truth = fly(&env, s);
             let out = flat(s.r - k0.s.r);
@@ -96,43 +114,74 @@ fn game(seed: u64) -> (Vec<(f64, f64)>, Vec<(usize, Look)>) {
                 let (benv, w) = believed_flight(&env, s.v, Some((kn.t - k0.t, way)));
                 fly(&benv, BallState { w, ..s }) - truth
             });
-            looks.push((j, (row, miss.map(|m| flat(m).norm()), miss.map(|m| m.dot(h)))));
+            o.looks.push((
+                j,
+                (row, miss.map(|m| flat(m).norm()), miss.map(|m| m.dot(h))),
+            ));
         }
     }
-    (spins, looks)
+    o
 }
 
 fn main() {
-    let mut a = std::env::args().skip(1).map(|x| x.parse::<u64>().expect("a number"));
+    let mut a = std::env::args()
+        .skip(1)
+        .map(|x| x.parse::<u64>().expect("a number"));
     let (n, s0) = (a.next().unwrap_or(100), a.next().unwrap_or(0));
     let next = std::sync::atomic::AtomicU64::new(0);
     let all = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|sc| {
         for _ in 0..std::thread::available_parallelism().map_or(1, |x| x.get()) {
-            sc.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if i >= n {
-                    break;
+            sc.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= n {
+                        break;
+                    }
+                    let g = game(s0 + i);
+                    all.lock().unwrap().push(g);
                 }
-                let g = game(s0 + i);
-                all.lock().unwrap().push(g);
             });
         }
     });
     let all = all.into_inner().unwrap();
     for (name, back) in [("toward the field", false), ("behind the plate", true)] {
-        let mut v: Vec<f64> = all.iter().flat_map(|g| &g.0).filter(|s| (s.0 < 0.0) == back).map(|s| s.1).collect();
-        println!("launched {name}, 50 deg up: {} balls, spin about the launch line's cross axis (+ = backspin) 10/50/90%: {:.0} {:.0} {:.0} rpm", v.len(), q(&mut v, 0.1), q(&mut v, 0.5), q(&mut v, 0.9));
+        let mut v: Vec<f64> = all
+            .iter()
+            .flat_map(|g| &g.spins)
+            .filter(|s| (s.0 < 0.0) == back)
+            .map(|s| s.1)
+            .collect();
+        println!(
+            "launched {name}, 50 deg up: {} balls, spin about the launch line's cross axis (+ = backspin) 10/50/90%: {:.0} {:.0} {:.0} rpm",
+            v.len(),
+            q(&mut v, 0.1),
+            q(&mut v, 0.5),
+            q(&mut v, 0.9)
+        );
     }
     for (j, left) in ["3 s", "2 s", "1 s", "0.5 s"].iter().enumerate() {
-        println!("{left} before landing: miss median/90th, m, and median along the launch line | {}", WAYS.join(" | "));
+        println!(
+            "{left} before landing: miss median/90th, m, and median along the launch line | {}",
+            WAYS.join(" | ")
+        );
         for (r, name) in ROWS.iter().enumerate() {
-            let v: Vec<&Look> = all.iter().flat_map(|g| &g.1).filter(|l| l.0 == j && l.1.0 == r).map(|l| &l.1).collect();
+            let v: Vec<&Look> = all
+                .iter()
+                .flat_map(|g| &g.looks)
+                .filter(|l| l.0 == j && l.1.0 == r)
+                .map(|l| &l.1)
+                .collect();
             print!("  {name:32} n {:5}", v.len());
             for w in 0..WAYS.len() {
                 let mut a: Vec<f64> = v.iter().map(|l| l.1[w]).collect();
                 let mut b: Vec<f64> = v.iter().map(|l| l.2[w]).collect();
-                print!(" | {:5.2}/{:5.2} {:+6.2}", q(&mut a, 0.5), q(&mut a, 0.9), q(&mut b, 0.5));
+                print!(
+                    " | {:5.2}/{:5.2} {:+6.2}",
+                    q(&mut a, 0.5),
+                    q(&mut a, 0.9),
+                    q(&mut b, 0.5)
+                );
             }
             println!();
         }
