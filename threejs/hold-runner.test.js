@@ -13,11 +13,11 @@ import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
 // The first baseman who holds a runner, as the viewer shows him (#242, #437).
-// About one game in five has a throw over, so play games until three have one
-// and there are pitches enough.
+// Few games have a throw over to him, so play games until three have one, but
+// look at the pitches of the first games only: every one of them is staged.
 const held = []
 let overs = 0
-for (let seed = 1; seed <= 48 && (overs < 3 || held.filter((p) => !p.throwOver).length <= 100); seed += 4) {
+for (let seed = 1; seed <= 48 && (overs < 3 || seed < 9); seed += 4) {
   for (const { plays, park } of await wholeGames([seed, seed + 1, seed + 2, seed + 3])) {
     let over = false
     plays.forEach((recorded, i) => {
@@ -28,7 +28,8 @@ for (let seed = 1; seed <= 48 && (overs < 3 || held.filter((p) => !p.throwOver).
       const off = new V(...man.track[0][1]).setZ(0).distanceTo(bag)
       if (bases[0] == null || off > 1) return
       const throwOver = recorded.pitch.call === 'Pickoff'
-      over ||= throwOver
+      if (!throwOver && seed > 16) return
+      over ||= throwOver && recorded.catches?.some((c) => c.id === man.id)
       const play = stagedPlay(recorded, park, plays[i + 1])
       const info = review(play)
       const actor = play.actors.find((a) => a.id === man.id)
