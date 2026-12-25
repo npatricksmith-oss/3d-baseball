@@ -173,7 +173,7 @@ Fielding:
 - [x] Work on the pitching motion. Look at various pitchers online and compare with our current motion. Improve it so it's fluid, realistic, and a good baseline for individual pitching styles which will be worked on later. *The throwing elbow now circles smoothly and the hand moves through release.*
 - [x] also check to see if the lifted knee should come back toward the 2nd base a bit more. *At peak lift the knee now comes about 8 cm behind the lead hip toward second.*
 
-- [~] [#230](https://github.com/npatricksmith-oss/3d-baseball/issues/230) A. Watch left- and right-handed pitchers in motion. The hips lead and the back shoe rises.… (`priority-A`, `threejs`)
+- [x] [#230](https://github.com/npatricksmith-oss/3d-baseball/issues/230) A. Watch left- and right-handed pitchers in motion. The hips lead and the back shoe rises.… (`priority-A`, `threejs`) *Compared 2026-12-25 with 21 MLB clips and a lab study, for both hands: shorter stride, a front knee that bends and then firms up, and a back leg that swings out wide and lands beside the front foot.*
 
 # Added 2026-12-05
 
