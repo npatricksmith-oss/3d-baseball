@@ -44,8 +44,10 @@ function goesBack(play) {
   const { before, after } = pitch
   // The third out ends the half. Nobody throws it back.
   if (after.inning !== before.inning || after.top !== before.top || after.outs >= 3) return false
-  // With a man stealing the catcher watches him. A walk only moves men along.
-  return before.balls === 3 && pitch.call === 'Ball' ||
+  // With a man stealing the catcher watches him, unless he lets him go. A walk
+  // only moves men along.
+  const letGo = play.catches?.every((c) => c.throwAt == null && !c.tags?.length) && after.outs === before.outs
+  return letGo || before.balls === 3 && pitch.call === 'Ball' ||
     before.bases.every((id, i) => id == null || after.bases[i] === id)
 }
 
@@ -117,7 +119,7 @@ export function returnThrow(play, nextPlay) {
 // How a man stands as the next pitch begins. A live game does not have that
 // pitch yet, and he can be about to leave the game. Then he sets up the way he
 // did for this pitch, with the count and the bases as they are now.
-function nextSetup(play, nextPlay, catcher, pitcher) {
+export function nextSetup(play, nextPlay, catcher, pitcher) {
   const now = { ...play, index: (play.index ?? 0) + 1, pitch: { ...play.pitch, before: play.pitch.after } }
   const setups = new Map()
   const setup = (from) => {
@@ -143,7 +145,7 @@ function nextSetup(play, nextPlay, catcher, pitcher) {
 // From one pose to another in step `u`, 0 to 1. The feet go one after the
 // other. Each knee is solved again on the way, because getting up out of a
 // deep crouch turns a thigh too far to blend two knees.
-function settle(from, to, u) {
+export function settle(from, to, u) {
   if (u >= 1) return to
   const pose = handOver(from, to, u, turn(0, to.hips - from.hips, 1))
   const all = ease(u, 0, 1)

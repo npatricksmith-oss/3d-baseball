@@ -272,16 +272,18 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mi
 // to the earlier of touch and tag, then an optional stationary sample.
 // The export names the runners who go in head first (play.headFirst). Draw the
 // others feet first, including the trail runner of a double steal, without
-// inferring a slide on an ordinary walk.
+// inferring a slide on an ordinary walk. With no throw he goes in standing up.
 const steals = new WeakMap()
 export function stealSlide(play, actor) {
   const { pitch } = play
   if (!actor || actor.fielding || !pitch || pitch.contact != null || pitch.call === 'Pickoff' ||
       pitch.hitBatter || pitch.call === 'HitByPitch' ||
-      play.dive || play.pivotSlide || play.slides?.some(s => s.runner === actor.id)) return null
+      play.dive || play.pivotSlide || play.slides?.some(s => s.runner === actor.id) ||
+      play.catches && !play.catches.some(c => c.throwAt != null || c.tags?.length)) return null
   const from = pitch.before?.bases?.indexOf(actor.id)
   if (from !== 0 && from !== 1) return null
-  const { track } = actor
+  // One who is out walks off after his slide (steal-finish.js).
+  const track = actor.recorded ?? actor.track
   if (steals.has(track)) return steals.get(track)
   let slide = null
   for (let i = track.length - 1; i > 0; i--) {
@@ -319,7 +321,7 @@ export function feetFirst(pose, actor, slide, t, style) {
   const heading = slide.heading ?? Math.PI / 4
   // A runner who is safe pops up when the simulation has him up (slide.up).
   // One who was forced out takes the longer recovery.
-  const rise = (slide.up ?? end + 1.18) - end
+  const rise = (slide.up ?? end + FEET_FIRST_UP_S) - end
   const down = ease(t, start, slide.speed ? Math.min(start + 0.32, end) : start + 0.32)
   const gather = ease(t, end + 0.27 * rise, end + 0.67 * rise)
   const stand = ease(t, end + 0.56 * rise, end + rise)
@@ -401,6 +403,8 @@ export function feetFirst(pose, actor, slide, t, style) {
 // stop him or to step up on: he goes on over the plate.
 const SLIDE_REACH = 0.4
 const HEAD_FIRST_MPS = 5.5 // his speed as his hand gets to the bag on a ball in play
+// From the end of a feet-first slide to standing.
+export const FEET_FIRST_UP_S = 1.18
 // From lying on the base to standing on it, as MLB runners do.
 export const HEAD_FIRST_UP_S = 1.75
 const STEP_UP = 0.1

@@ -966,7 +966,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    0.126 * toss + leadSquat * ready + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
+    0.126 * toss + leadSquat * Math.max(ready, run.low ?? 0) + WATCH_SINK * style.stature * watch + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
