@@ -55,10 +55,8 @@ const staysPut = (p) => p.pitcher.track.length < 2 && !p.events.some((e) => e.ac
 test('stride, front knee and trunk are those of professional pitchers, with either hand', () => {
   for (const group of hands) {
     assert.ok(group.length, 'no pitcher of one hand')
-    // One pitch in ten is plenty: a pitcher repeats his delivery.
-    const some = group.filter((_, i) => i % 10 === 0)
     const near = (name, [usual, spread], read) => {
-      const got = mean(some.map(read))
+      const got = mean(group.map(read))
       assert.ok(Math.abs(got - usual) <= 1.25 * spread,
         `${name}: ${got.toFixed(1)}, measured ${usual} ± ${spread}, hand ${group[0].hand}`)
     }
@@ -76,7 +74,7 @@ test('stride, front knee and trunk are those of professional pitchers, with eith
 })
 
 test('the front leg firms up through release and carries him', () => {
-  for (const p of pitches.filter((_, i) => i % 10 === 0)) {
+  for (const p of pitches) {
     const bend = (t) => knee(p.pose(t).legs[p.front])
     assert.ok(bend(0) < bend(PLANT) - 5, 'his front knee does not start to straighten' + where(p, 0))
     assert.ok(bend(TURNED) < bend(0), 'his front knee gives way after the pitch' + where(p, TURNED))
@@ -85,14 +83,14 @@ test('the front leg firms up through release and carries him', () => {
 })
 
 test('the back leg swings out on his throwing side, about as high as his belt', () => {
-  for (const p of pitches.filter((_, i) => i % 5 === 0)) {
+  for (const p of pitches) {
     let [wide, high] = [0, 0]
     for (let t = 0.15; t < 0.55; t += 0.02) {
-      const { legs } = p.pose(t)
+      const { legs, pelvis } = p.pose(t)
       const foot = legs[p.back].ankle
       const out = across(p, foot, legs[p.front].ankle)
       if (out > wide) wide = out
-      high = Math.max(high, foot.z / p.pose(t).pelvis.z)
+      high = Math.max(high, foot.z / pelvis.z)
     }
     assert.ok(wide > 0.45 && wide < 0.95, `his foot swings ${wide.toFixed(2)} m wide` + where(p, 0.35))
     assert.ok(high > 0.85 && high < 1.25, `his foot goes to ${high.toFixed(2)} of his belt` + where(p, 0.35))
@@ -103,7 +101,7 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   const calm = pitches.filter(staysPut)
   const busy = pitches.filter((p) => !staysPut(p))
   assert.ok(calm.length && busy.length)
-  for (const p of calm.filter((_, i) => i % 10 === 0)) {
+  for (const p of calm) {
     // MLB: 0.6 to 1.05 s after release, about 0.75 in the middle.
     const lands = backFootDown(p)
     assert.ok(lands > 0.6 && lands < 0.85, `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
@@ -134,7 +132,7 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
 })
 
 test('the ball clears his back thigh and the forearm clears his shirt as the arm swings back', () => {
-  for (const p of pitches.filter((_, i) => i % 10 === 0)) {
+  for (const p of pitches) {
     for (let t = -0.6; t < 0; t += 0.02) {
       const { arms, legs } = p.pose(t)
       const { hip, knee } = legs[p.back]
