@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
-import { across, angle, bagDistance, clamp, ease, faceOnward, forward, lerp, point, turn } from './motion.js'
+import { across, angle, clamp, ease, faceOnward, forward, lerp, point, turn } from './motion.js'
+import { cleatRise } from './cleat.js'
 import { divesBack } from './field-slide.js'
 import { soleHeight, studShift } from './legs.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
@@ -36,10 +37,10 @@ const CROSS = 0.75
 // The most that a recorded path starts to the right of the next base, rad.
 const OUTSIDE = 0.37
 
-const UP_FIRST = 0.22 // the share of his stride in which a shoe on the base only comes up
 const PASS = 0.3 // between the ankles as one shoe goes past the other, m
 const BEYOND = 0.18 // his first step lands at least this far past the front shoe, m
 const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
+const OVER_EDGE = 0.1 // how high he picks up a shoe that stands on the base before it goes to its place, m
 
 const plans = new WeakMap()
 const next = (base) => {
@@ -102,7 +103,7 @@ function findStay(play, actor, track, contact, base) {
   const way = near - OPEN <= 2 * Math.PI - near - CROSS ? side : -side
   const round = way === side ? near : 2 * Math.PI - near
   const open = way * Math.min(0.6 * round, way === side ? OPEN : CROSS)
-  return { from, leave, down, line, side: way, foot: side, open, bag: bags[i], base, track, quick: clamp((leave - from) / 0.75, 0.6, 1) }
+  return { from, leave, down, line, side: way, foot: side, open, bag: bags[i], track, quick: clamp((leave - from) / 0.75, 0.6, 1) }
 }
 
 // How far he is into the stance: 0 to 1, and out of it again as he goes.
@@ -146,31 +147,42 @@ export function getSet(run, plan, t, stature, gaitAt) {
   plan.exit ??= new Map()
   if (Number.isFinite(leave) && !plan.exit.has(stature)) plan.exit.set(stature, wayOut(plan, own, gaitAt, stature))
   const out = plan.exit.get(stature)
+  // The shoe that goes to his stride can stand partly on the base. He picks it
+  // up first, or it scrapes off the edge.
+  const strideAt = from + 0.2 * quick
+  plan.onBag ??= new Map()
+  if (!plan.onBag.has(stature)) {
+    const { ankle, toe, heel } = gaitAt(strideAt).foot(-foot)
+    plan.onBag.set(stature, clamp(cleatRise({ ankle, toe, heel, bank: 0 }, ankle.clone().sub(bag)) / 0.09, 0, 1))
+  }
   const step = run.foot
   run.foot = (side) => {
     const back = side === foot
-    const ran = step(side)
-    // The foot on the base first, then the stride. A shoe with its toe on the
-    // base comes up before it goes over the edge, so it starts sooner.
-    const wait = back ? 0 : UP_FIRST * (1 - ease(bagDistance(ran.ankle, plan.base), 0.4, 0.55))
-    const goes = from + (back ? -0.06 : 0.2) * quick
-    const land = goes + (back ? 0.32 : 0.36) * quick
-    const start = goes - (wait * (land - goes)) / (1 - wait)
+    // The foot on the base first, then the stride.
+    const start = back ? from - 0.06 * quick : strideAt
+    const land = start + (back ? 0.32 : 0.36) * quick
     const go = out?.[back ? 'back' : 'front']
+    const ran = step(side)
     if (go?.further && t > go.lift) {
       ran.ankle = ran.ankle.clone().addScaledVector(forward(line), go.further * (1 - ease(t, go.off, go.next)))
     }
     if (t <= start || (go && t >= go.land)) return ran
     const print = own(side)
     const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, ran, (t - go.lift) / (go.land - go.lift))
-      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13, wait)
+      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13)
       : planted(print, go?.heel, t, go)
     // The back shoe goes past the front one, and then the front one past it.
     if (go && t > go.lift) {
       const u = (t - go.lift) / (go.land - go.lift)
       const other = back ? planted(own(-side), out.front.heel, t, out.front).ankle : out.back.print?.ankle
       if (other) goRound(shoe.ankle, other, line, side, u)
-    } else if (!back && t < land) goRound(shoe.ankle, planted(own(-side)).ankle, line, side, clamp((t - goes) / (land - goes), 0, 1))
+    } else if (!back && t < land) {
+      const u = (t - start) / (land - start)
+      goRound(shoe.ankle, planted(own(-side)).ankle, line, side, u)
+      const over = OVER_EDGE * plan.onBag.get(stature) * ease(u, 0, 0.13) * (1 - ease(u, 0.5, 0.95))
+      shoe.clear = Math.max(shoe.clear, over)
+      shoe.ankle.z = Math.max(shoe.ankle.z, soleHeight(shoe.heel) + over)
+    }
     return shoe
   }
 }
@@ -235,10 +247,9 @@ function planted({ ankle, toe }, push = 0, t = 0, go = null) {
   return { ankle: ankle.clone().addScaledVector(forward(toe), studShift(heel)).setZ(soleHeight(heel)), toe, heel, clear: 0 }
 }
 
-function swing(from, to, u, height, wait = 0) {
-  const travel = ease(u, wait, 1)
-  const arc = lerp(Math.sin(Math.PI * clamp(u, 0, 1)) ** 2, ease(u, 0, 0.36) * (1 - ease(u, 0.5, 1)), wait / UP_FIRST)
-  const lift = arc * height * ease(from.ankle.distanceTo(to.ankle), 0.02, 0.25)
+function swing(from, to, u, height) {
+  const travel = ease(u, 0, 1)
+  const lift = Math.sin(Math.PI * clamp(u, 0, 1)) ** 2 * height * ease(from.ankle.distanceTo(to.ankle), 0.02, 0.25)
   const heel = lerp(from.heel, to.heel, travel)
   const ankle = from.ankle.clone().lerp(to.ankle, travel)
   const clear = Math.max(lift, lerp(from.clear ?? 0, to.clear ?? 0, travel))

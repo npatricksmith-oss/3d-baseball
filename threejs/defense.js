@@ -30,7 +30,7 @@ import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
-import { divingStop, diveStep, diveBack, divesBack, feetFirst, headFirst, slideIn, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
@@ -665,8 +665,7 @@ const tagOn = (play, dive) => play.catches.flatMap((c) => c.tags ?? [])
 const over = ([x, ...rest]) => [-x, ...rest]
 const turnedOver = new WeakMap()
 export function hitterIntoBase(pose, play, actor, t, takeOff) {
-  const down = play.slides?.some((e) => e.runner === actor.id) || divesBack(play).some((e) => e.runner === actor.id)
-  if (!down) return pose
+  if (!goesDown(play, actor)) return pose
   if (pose.mirror < 0) {
     if (!turnedOver.has(actor)) turnedOver.set(actor, {
       actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
@@ -805,6 +804,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
   // It also turns him to the next base, so it comes before his steps.
   const tagging = actor.fielding ? null : tagUp(play, actor, contact, base)
+  const down = !actor.fielding && goesDown(play, actor)
   const run = actor.fielding
     ? gait(runner, t, first, { cover, stature: style.stature, opening, rightFirst })
     : gait(actor, t, actor.track[0][0] - 0.37, {
@@ -814,9 +814,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         leadUntil: contact,
         playIndex: play.index,
         stature: style.stature,
+        down,
       })
   if (tagging) getSet(run, tagging, t, style.stature, (at) => gait(actor, at, actor.track[0][0] - 0.37, {
-    base, pitch: play.pitch, duration: play.duration, leadUntil: contact, playIndex: play.index, stature: style.stature,
+    base, pitch: play.pitch, duration: play.duration, leadUntil: contact, playIndex: play.index, stature: style.stature, down,
   }))
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.

@@ -44,6 +44,13 @@ function stroke(angle, run, beat, freeSwing = 0) {
 // How far the heel comes up (rad) as a man standing by a bag starts his next step.
 const HEEL_ROLL = 0.14
 
+// A runner who has stopped on a base keeps the foot that is on it where it came
+// down (#247), if the print of his next step there is this near (m) and turned no
+// more than this (rad), and his other shoe leaves it this much room (m).
+const KEEP_NEAR = 0.45
+const KEEP_TURN = 0.35
+const KEEP_APART = 0.24
+
 const schedules = new WeakMap()
 const prints = new WeakMap()
 
@@ -617,7 +624,7 @@ export function gait(
   first,
   {
     mirror = 1, base, pitch, duration, leadUntil, playIndex = 0, cover,
-    stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant,
+    stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant, down = false,
   } = {},
 ) {
   const track = approachTrack(actor, base, pitch)
@@ -1095,8 +1102,22 @@ export function gait(
       cached = { seed, stature, opening, cover, x: plant?.x, y: plant?.y, list: [] }
       prints.set(steps, cached)
     }
-    const print = (cached.list[j] ??= jumpOff(planPrint(j, side), j))
+    const print = (cached.list[j] ??= keepBase(jumpOff(planPrint(j, side), j), j, side))
     return { ...print, ankle: print.ankle.clone() }
+  }
+
+  // He stops on a base with a foot already on it. Only the other foot still
+  // steps up beside it. A second step on the spot would drag it over the bag.
+  // A man who slid or dived onto it (`down`) gets up in his own way.
+  function keepBase(print, j, side) {
+    if (j < 2 || cover || down || print.lead || velocity(steps[j]) > 0.25) return print
+    const spot = center(steps[j])
+    if (bagDistance(spot, base) > 0.1 || center(steps[j] + 0.3).distanceTo(spot) > 0.03) return print
+    const { ankle, toe } = spacedPrint(j - 2, side)
+    if (ankle.distanceTo(print.ankle) > KEEP_NEAR || Math.abs(turn(toe, print.toe, 1) - toe) > KEEP_TURN) return print
+    if (ankle.distanceTo(spacedPrint(j - 1, -side).ankle) < KEEP_APART) return print
+    if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) < 0.08) return print
+    return { ...print, ankle, toe, stays: true }
   }
 
   // The two shoes he goes from stay down until they push off.
@@ -1254,15 +1275,15 @@ export function gait(
     // instead of evaluating another recovery arc through the stationary foot.
     if (!from.speed && !to.speed && from.toe === to.toe && from.ankle.equals(to.ankle))
       return { ...from, heel: 0 }
-    if (u === 0) {
+    if (u === 0 || to.stays) {
       const support = (t - steps[i]) / from.hold
       // The heel comes up as the hips pass ahead of the planted studs,
       // so the leg is never asked to reach farther than it is long.
       const past = root.clone().sub(from.ankle).dot(forward(heading))
       const timed =
         from.flat * (1 - ease(support, 0, 0.265 + 0.162 * from.fast)) +
-        from.push * ease(support, 0.68 - 0.238 * from.fast, 1)
-      const reached = from.rise * ease(past, from.heelStart, from.off)
+        (to.stays ? 0 : from.push * ease(support, 0.68 - 0.238 * from.fast, 1))
+      const reached = to.stays ? 0 : from.rise * ease(past, from.heelStart, from.off)
       const heel = Math.max(timed + Math.max(0, reached - Math.max(0, timed)), from.tilt ?? -Infinity)
       const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(heel))
       ankle.z = soleHeight(heel)
