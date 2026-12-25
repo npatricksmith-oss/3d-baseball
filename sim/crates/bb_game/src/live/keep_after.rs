@@ -103,6 +103,9 @@ impl Sim<'_> {
         if tests::NO_KEEP_AFTER.with(|c| c.get()) {
             return None;
         }
+        if i >= 6 {
+            return self.fly_shot(i);
+        }
         let fd = &self.f[i];
         if !keeps_after(i)
             || !matches!(self.ball, Ball::Free { .. })
@@ -164,7 +167,7 @@ impl Sim<'_> {
     /// An infielder keeping after a ball that he no longer thinks he might get, or that has
     /// gone by him, decides again what to do.
     pub(super) fn end_long_shots(&mut self) {
-        for i in 2..=5 {
+        for i in 2..9 {
             let fd = &self.f[i];
             if fd.role != Role::Chase || fd.after.is_none() || (fd.dove && self.t < fd.ready_at) {
                 continue;
@@ -189,6 +192,10 @@ impl Sim<'_> {
             || !(0.0..=DIVE_MAX_Z).contains(&b.z)
         {
             return false;
+        }
+        // A fly he laid out for has come down in front of his glove.
+        if i >= 6 && matches!(&self.ball, Ball::Free { path, .. } if path.bounces.first().is_some_and(|x| x.0 <= self.t + DT)) {
+            return true;
         }
         let (bn, _) = self.ball_at(self.t + DT);
         let (pn, _) = fielder_step(fd, self.t, self.inp.t_contact);
