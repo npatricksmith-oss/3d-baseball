@@ -13,7 +13,7 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [x] [#314](https://github.com/npatricksmith-oss/3d-baseball/issues/314) League: B3 left: O1 refit of Value weights and awards; six separate offseason phases; long… (`league`, `sim`)
 - [x] [#315](https://github.com/npatricksmith-oss/3d-baseball/issues/315) League: B3 open: rostered players settle one year younger than at startup (the startup… (`league`, `sim`)
 - [ ] [#316](https://github.com/npatricksmith-oss/3d-baseball/issues/316) League: B4 left: the CPU GM's daily call-up job, roster moves in the day digest, bullpen… (`league`, `sim`)
-- [ ] [#317](https://github.com/npatricksmith-oss/3d-baseball/issues/317) League: B5 left: O1 refit of the Value weights; moves inside a season (cuts, pool… (`league`, `sim`)
+- [ ] [#317](https://github.com/npatricksmith-oss/3d-baseball/issues/317) League: B5 left: moves inside a season (cuts, pool… (`league`, `sim`)
 - [x] [#318](https://github.com/npatricksmith-oss/3d-baseball/issues/318) Build choices for the computer clubs' money and rosters: accepted as built (owner, 2026-12-24).
 - [x] [#319](https://github.com/npatricksmith-oss/3d-baseball/issues/319) League: B5 open: rostered players are about 1.5 years younger than at startup (same cause… (`league`, `sim`)
 - [ ] [#320](https://github.com/npatricksmith-oss/3d-baseball/issues/320) League: B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with… (`league`, `sim`)

@@ -7,10 +7,13 @@
 //! other game seeds: the same players with the same grades, other luck. What a player does
 //! again in every copy, and his grades do not promise, is the part that results can teach.
 //! Writes one row for each player and copy; `analysis/league/results_weight.py` reads them.
+//! Each row also has the player's exact grades and his main position's fielding, from which
+//! `analysis/league/value_weights.py` fits the weights of `ValueModel::first`.
 //! Four copies of 47 days have the games of one season (2,430). At the end the copies are
 //! put together as one season, and the example prints what the size of that part
 //! (`model_sd`) would do to the clubs' readings and to the asking prices.
 
+use bb_league::attr::Attr;
 use bb_league::money::{MILLION, Market, MoneyConfig};
 use bb_league::role::Role;
 use bb_league::scout::FogConfig;
@@ -114,9 +117,14 @@ fn main() {
     let last: u64 = args[3].parse().expect("the last copy");
     let days: u16 = args[4].parse().expect("the league days of a copy");
     let mut out = std::fs::File::create(&args[5]).expect("the output file");
+    let grades: Vec<String> = Attr::ALL
+        .iter()
+        .map(|a| format!("g_{}", a.name()))
+        .collect();
     writeln!(
         out,
-        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise,field_luck"
+        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise,field_luck,pitches,at,at_bip,at_runs,at_luck,throwing,on_first,scored,h,d2,d3,hr,{}",
+        grades.join(",")
     )
     .unwrap();
     let start = League::new(seed, 30, 162).expect("a league");
@@ -170,9 +178,31 @@ fn main() {
             } else {
                 [rates::wraa(&b, &c), rates::sb_runs(&b, &c), field, 0.0, 0.0]
             };
+            // His main position: the balls in play he saw there, his range runs there and
+            // their luck; and, for a catcher, the runs of the steals against him.
+            let lines = book.player_fld(r.player);
+            let main = lines.iter().max_by_key(|(_, f)| f.bip);
+            let (at, at_bip, at_runs, at_luck) = main.map_or((0, 0, 0.0, 0.0), |(pos, f)| {
+                (
+                    *pos,
+                    f.bip,
+                    rates::range_runs(f, *pos, &c),
+                    rates::range_luck(f, *pos, &c),
+                )
+            });
+            let throwing: f64 = lines
+                .iter()
+                .map(|(_, f)| rates::steals_against_runs(f, &c))
+                .sum();
+            let on_first = rates::singles(&b) + b.bb + b.hbp;
+            let person = &l.people[&r.player];
+            let grades: Vec<String> = Attr::ALL
+                .iter()
+                .map(|a| format!("{:.2}", person.attrs.grade(*a, role)))
+                .collect();
             writeln!(
                 out,
-                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise},{field_luck}",
+                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise},{field_luck},{},{at},{at_bip},{at_runs},{at_luck},{throwing},{on_first},{},{},{},{},{},{}",
                 r.player,
                 club_of(r.player),
                 role.code(),
@@ -181,7 +211,14 @@ fn main() {
                 runs[1],
                 runs[2],
                 runs[3],
-                runs[4]
+                runs[4],
+                person.player.arsenal.len(),
+                b.r,
+                b.h,
+                b.d2,
+                b.d3,
+                b.hr,
+                grades.join(",")
             )
             .unwrap();
         }

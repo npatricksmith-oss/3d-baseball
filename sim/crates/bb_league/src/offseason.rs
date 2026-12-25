@@ -1334,7 +1334,7 @@ impl League {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bootstrap::{BootConfig, startup};
+    use crate::bootstrap::{BootConfig, Pick, startup};
 
     /// A bullpen pitcher's share in the test below: a low bound, less than relievers get in
     /// played seasons (examples/long_test prints theirs), so the league is level with room.
@@ -1530,17 +1530,26 @@ mod tests {
             // And the settled level is near the startup's.
             assert!((all - f(&start)).abs() < from_start, "{name}: {all} from {}", f(&start));
         }
-        // The hitters and pitchers start as good as they stay, in runs a season.
+        // The hitters and pitchers start as good as they stay, in runs a season. One league's
+        // start is up to about a run from the next one's, so this takes the mean of several.
+        let starts: Vec<Level> = (12..18)
+            .map(|seed| {
+                let seeds = Seeds::new(seed);
+                let boot = BootConfig::for_teams(teams);
+                let s = startup(&seeds, teams, 1, &boot, &generator, &dev, &model);
+                let club = |c: &Vec<Pick>| c.iter().map(|p| p.player).collect();
+                let clubs: Vec<Vec<PlayerId>> = s.clubs.iter().map(club).collect();
+                level(&s.people, &clubs, 1, &model)
+            })
+            .collect();
         for (name, f) in [
             ("hitters", (|l| l.hitter_value) as fn(&Level) -> f64),
             ("pitchers", |l| l.pitcher_value),
         ] {
             let all = mean(10..=50, &f);
-            assert!(
-                (all - f(&start)).abs() < 2.0,
-                "{name}: {all} from {}",
-                f(&start)
-            );
+            let first = starts.iter().map(f).sum::<f64>() / starts.len() as f64;
+            println!("{name}: start {first:+.2}, later {all:+.2}");
+            assert!((all - first).abs() < 2.0, "{name}: {all} from {first}");
         }
     }
 
@@ -2208,7 +2217,9 @@ mod tests {
             );
         }
         // Nobody can promise more than he can pay.
-        let all = pool.asks.iter().map(|a| (a.0, (a.1, 1))).collect();
+        let most = l.money.max_salary;
+        assert!(pool.asks.len() as Money * most > l.money.cap);
+        let all = pool.asks.iter().map(|a| (a.0, (most, 1))).collect();
         let many = WinterPlan {
             offers: vec![all],
             ..none.clone()
