@@ -295,6 +295,8 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   const round = turn(0, angle(way) - pose.chest, 1) * side
   const behind = ease(Math.abs(round), 1.5, 2.6)
   const aside = out.clone().addScaledVector(way, -out.dot(way))
+  // To his side, but not into the wall.
+  const wide = out.clone().addScaledVector(way, -Math.max(0, out.dot(way)))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
   target.z = Math.min(lerp(1.22, 0.95, behind) * stature, wall.height - 0.07)
   keep.clear(target, room)
@@ -305,13 +307,14 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   const guide = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   arm.hand.lerp(target, w)
   const swing = Math.sin(Math.PI * w)
-  arm.hand.addScaledVector(out, 0.1 * stature * swing)
+  arm.hand.addScaledVector(wide, 0.1 * stature * swing)
   keep.clear(arm.hand, room)
   // The elbow hangs under his arm, or is out to the side with the wall behind him.
-  // On the way there and back it goes round the outside.
-  const pole = out.clone().multiplyScalar(lerp(0.6, 1, behind)).addScaledVector(forward(pose.chest), lerp(-0.25, 0.2, behind)).setZ(behind - 1).normalize()
-  arm.elbow = joint(arm.shoulder, arm.hand, guide.lerp(pole, w).addScaledVector(out, 0.7 * swing), 0.343 * stature)
-  keep.fold(arm, 0.343 * stature)
+  // On the way there and back it goes round the side away from the wall.
+  const pole = wide.clone().multiplyScalar(lerp(0.6, 1, behind)).addScaledVector(forward(pose.chest), lerp(-0.5, -0.15, behind)).setZ(lerp(-0.5, -0.3, behind)).normalize()
+  guide.lerp(pole, w).addScaledVector(way, -1.2 * swing * (1 - ease(wall.gap, 0.4, 1.2)))
+  arm.elbow = joint(arm.shoulder, arm.hand, guide, 0.343 * stature)
+  keep.swing(arm, ease(w, 0, 0.4))
   delete arm.guide
   if (!mitt) arm.open = lerp(arm.open ?? 0.35, 1, w)
   if (arm.ballGrip) arm.ballGrip *= 1 - w

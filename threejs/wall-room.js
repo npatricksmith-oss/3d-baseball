@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { ease, forward } from './axes.js'
+import { clamp, ease, forward } from './axes.js'
 import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
@@ -75,6 +75,36 @@ function fold(from, bend, to, length, sides) {
   }
 }
 
+// Swing an elbow round the line from the shoulder to the hand, only as far as it
+// takes to clear the walls. It moves evenly as he and his hand do.
+function swing({ shoulder, elbow, hand }, sides, share) {
+  const middle = shoulder.clone().lerp(hand, 0.5)
+  const axis = hand.clone().sub(shoulder).normalize()
+  // Twice, for a corner.
+  for (const w of [...sides, ...sides]) {
+    const bend = elbow.clone().sub(middle)
+    const long = bend.length()
+    const off = new Vector3(-w.nx, -w.ny, 0).addScaledVector(axis, w.nx * axis.x + w.ny * axis.y)
+    const most = off.length()
+    if (long < 1e-4 || most < 1e-4) continue
+    off.divideScalar(most)
+    const [x, y] = [elbow.x - w.from[0], elbow.y - w.from[1]]
+    const along = x * w.x + y * w.y
+    const here = share * (1 - ease(Math.max(-along, along - w.length), 0.05, 0.3)) * (1 - ease(elbow.z, w.height - 0.1, w.height + 0.2))
+    if (!here) continue
+    const past = (middle.x - w.from[0]) * w.nx + (middle.y - w.from[1]) * w.ny + JOINT_M
+    const widest = Math.acos(clamp(past / (long * most), -1, 1))
+    const now = off.angleTo(bend)
+    if (now <= widest) continue
+    const round = new Vector3().crossVectors(off, bend)
+    if (round.lengthSq() < 1e-10) round.copy(axis)
+    // One that points straight at the wall goes straight away from it, so that it
+    // does not jump from one side to the other.
+    const kept = widest * Math.min(1, (1.4 * Math.sin(now)) / Math.max(1e-6, Math.sin(widest)))
+    elbow.copy(middle).add(off.multiplyScalar(long).applyAxisAngle(round.normalize(), now + (kept - now) * here))
+  }
+}
+
 export function offTheWall(pose, actor, t, park, events, play, contact) {
   if (!park || !actor.fielding) return pose
   const plan = play ? wallPlan(play, actor, park, events, contact) : null
@@ -128,7 +158,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
   }
   handToTheWall(pose, actor, t, park, plan, {
     clear: (at, room) => clear(at, sides, room),
-    fold: ({ shoulder, elbow, hand }, length) => fold(shoulder, elbow, hand, length, sides),
+    swing: (arm, share) => swing(arm, sides, share),
   })
   return pose
 }
