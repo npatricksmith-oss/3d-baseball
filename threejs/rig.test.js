@@ -1,4 +1,4 @@
-import { beatenOut, firstWith, matching, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
+import { beatenOut, firstWith, matching, reels, relays, scoringDoubles, staysDown, turnaround, walkBacks } from './movement-fixtures.js'
 import { exportReplay, pickedOff, savedPlays, wholeGame, reel } from './pool-games.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -776,7 +776,7 @@ test('a diving man lays his open hand and his mitt on the ground and not through
   for (const play of firstWith('a diving pickup followed by a rise', (p) => {
     if (!p.catches?.[0]?.diving) return false
     const [e] = review(p).events
-    return e.riseAt && !e.terminal
+    return e.riseAt && !e.terminal && staysDown(e)
   }, 6)) {
     const { timing, events } = review(play)
     const [e] = events

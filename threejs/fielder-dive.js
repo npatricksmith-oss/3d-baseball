@@ -38,6 +38,20 @@ const SLIDE_M = 0.45
 // it was close enough to reach, the glove comes down there this much too late.
 const SHORT_M = 0.24
 const LATE_S = 0.13
+// One that comes straight at him goes by at least this far beside the glove.
+const BESIDE_M = 0.2
+
+// Where the glove is, seen from a ball that goes by it: short of the ball, but never
+// on the line it flies along (`from`, level).
+function shortOf(heading, from) {
+  const back = forward(heading).multiplyScalar(-SHORT_M)
+  if (from.lengthSq() < 1e-6) return back
+  const along = from.clone().normalize().multiplyScalar(back.dot(from) / from.length())
+  const aside = back.clone().sub(along)
+  if (aside.length() >= BESIDE_M) return back
+  if (aside.length() < 1e-3) aside.copy(across(angle(from)))
+  return along.add(aside.setLength(BESIDE_M))
+}
 
 // The ball changes its way as it gets to his glove: he knocked it down.
 function knocked(ball, at) {
@@ -110,7 +124,7 @@ function planDive(play, actor, event, grab) {
     chases,
     // From his chest onto his hands and knees, from when until when.
     knees: chases ? [after, after + KNEES_S] : [Math.max(at + 0.3, up - 1.02), Math.max(at + 0.6, up - 0.6)],
-    short: event.missed && !knocked(play.ball, at) ? SHORT_M : 0,
+    short: event.missed && !knocked(play.ball, at) ? shortOf(heading, from) : null,
     late: out.length() < 1.15,
     slide: Math.min(SLIDE_M, SLIDE_S * speed),
     standing: hold && { ...hold, standing: true, riseAt: up, holdAt: hold.riseAt },
@@ -133,7 +147,7 @@ function lying(dive, t, style, side) {
   const hand = event.point.clone()
   if (dt < 0) hand.add(flatten(rootAt(actor, t)).sub(flatten(rootAt(actor, at))))
   else if (dive.slide) hand.addScaledVector(front, dive.slide * (1 - Math.exp((-dt * dive.speed) / dive.slide)))
-  if (dive.short) hand.addScaledVector(front, -dive.short * (dive.late ? 1 - ease(dt, 0, LATE_S) : 1))
+  if (dive.short) hand.addScaledVector(dive.short, dive.late ? 1 - ease(dt, 0, LATE_S) : 1)
   const high = Math.max(GLOVE_M, event.point.z)
   // A ball in the air is met with the whole body off the ground. Then he drops.
   const lift = clamp(high - 0.3, 0.05, 0.72)
@@ -270,7 +284,7 @@ function mixed(a, b, u) {
 
 // When the ordinary poses at either end of the dive are read.
 export const leaves = (dive) => dive.at - LEAVE_S
-export const stands = (dive) => dive.up + 0.1
+export const stands = (dive) => [dive.up + 0.1, dive.up]
 
 // The way an ordinary pose faces while the dive is drawn over it: near the way
 // it faces at that end of the dive, so that he turns one way and not back.
@@ -284,8 +298,8 @@ function swung(from, to, u) {
 }
 
 // Draw the dive over `pose`, his ordinary pose at that moment. `ends` are his
-// ordinary poses as he leaves his feet and as he is up. `grip` turns the glove
-// to the ball.
+// ordinary poses as he leaves his feet, just after he is up and as he is up.
+// `grip` turns the glove to the ball.
 export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
   const side = throwingSide
   const S = style.stature
@@ -359,11 +373,14 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
     return arm
   })
 
-  // One foot comes under him, then the other.
+  // One foot comes under him, then the other. The first is the one he stands on when
+  // he is up: a man who goes on at once steps off with the other.
   const downs = [ease(t, up - 0.52, up - 0.22), ease(t, up - 0.27, up + 0.1)]
+  const above = [0, 1].map((i) => Math.max(...ends.slice(1).map(({ legs }) => legs[i].ankle.z - soleHeight(legs[i].heel))))
+  const under = Math.abs(above[0] - above[1]) < 0.01 ? pose.gloveArm : above[0] < above[1] ? 0 : 1
   out.legs = pose.legs.map((leg, i) => {
     const s = i ? 1 : -1
-    const first = i === pose.gloveArm
+    const first = i === under
     const u = t < at ? 1 - off : downs[first ? 0 : 1]
     const own = leg.hip.clone().sub(base.pelvis)
     const local = new V(own.dot(across(base.hips)), own.dot(forward(base.hips)), own.z)
@@ -382,7 +399,9 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
       ankle.z += 0.05 * swing
     }
     // He picks the foot up and does not drag it under him.
-    const clear = t >= at ? 0.09 * Math.min(1, 2.4 * swing) : 0
+    let clear = t >= at ? 0.09 * Math.min(1, 2.4 * swing) : 0
+    // Nor the other one, as he brings his body forward over a ball he reached for.
+    if (dive.grab && !first) clear = Math.max(clear, 0.06 * ease(t, dive.grab.at + 0.1, dive.grab.at + 0.2) * (1 - u))
     ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
     // No leg is longer than it is.
     const span = ankle.clone().sub(hip)
