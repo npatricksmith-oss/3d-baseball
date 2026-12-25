@@ -731,8 +731,9 @@ mod tests {
         let fast = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 7.0, 0.0), to, false)).with_drift(7.0);
         assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 3.0));
         let slow = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 4.5, 0.0), to, false)).with_drift(4.5);
-        let w = (4.5 - BRAKE_MPS2 * 0.572) / PLANT_FREE_MPS;
-        assert!(slow.off_balance && (slow.off_weight(1.0) - w).abs() < 1e-9 && (w - 0.557).abs() < 0.01, "{w}");
+        // 1.78 of the 3.2 m/s his transfer absorbs (worked above).
+        let w = slow.off_weight(1.0);
+        assert!(slow.off_balance && (w - 0.557).abs() < 0.01, "{w}");
         assert!(close(slow.sigma_mult(1.0), 2.0 + w) && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w));
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));

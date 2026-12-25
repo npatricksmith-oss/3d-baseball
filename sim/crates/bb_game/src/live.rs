@@ -7203,15 +7203,45 @@ impl<'a> Sim<'a> {
     /// runner. Ball away from you, 2nd base". (Planning for second with nobody on, he rounded a
     /// ball in the gap toward second while the batter went on for third, and owed the plant on
     /// the throw there: triples 0.82 → 0.90 a team-game.)
-    fn outfield_round_base(&self, t_take: f64, p: Vec3, arm: f64, transfer: f64) -> u8 {
-        let Some(r) = self.r.iter().filter(|r| !r.out && !r.scored).max_by(|a, b| a.s.total_cmp(&b.s)) else { return 2 };
+    /// The play counts the tag as the holder's options do: none on a runner forced there, else the
+    /// covering man's (`tag_apply_s`), and longer at home. A runner visibly going back to his base
+    /// is not on his way to the next one: the next runner is the lead runner then.
+    /// A base too far for one throw is reached through a relay man (`read_throw_time`). With no
+    /// play he plans for the base the cutoff man he will hit is lined up for (`no_play_cutoff`,
+    /// the men's jobs as he sees them), else second, as the throw itself is chosen (§5.6).
+    fn outfield_round_base(&self, i: usize, t_take: f64, p: Vec3) -> u8 {
+        let going_back = |r: &Runner| r.direction * r.v < -SEEN_MOVING_MPS;
+        let Some((k, r)) = self
+            .r
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.out && !r.scored && !going_back(r))
+            .max_by(|a, b| a.1.s.total_cmp(&b.1.s))
+        else {
+            return self.no_play_base(i);
+        };
         let heading = ((r.s / BASE_L).floor() as u8 + 1).min(4);
         let play = |b: u8| {
             let runner_at = self.t + runner_eta_to(r.s.min(b as f64 * BASE_L), b, r.v);
-            let ball_at = t_take + transfer + throw_time(arm, (base_pos(b) - p).norm());
+            let tag = if self.forced(k) && b == r.start + 1 {
+                0.0
+            } else {
+                self.f[self.receiver_for(i, b)].a.tag_apply_s + crate::play::tag_extra_at(b)
+            };
+            let throw = read_throw_time(self.f[i].a.arm, (base_pos(b) - p).norm(), Cut::No);
+            let ball_at = t_take + self.f[i].a.transfer + throw + tag;
             phi((runner_at - ball_at) / RACE_SIGMA_S) > RACE_MIN_P
         };
-        [(heading + 1).min(4), heading].into_iter().find(|&b| b >= 2 && play(b)).unwrap_or(2)
+        [(heading + 1).min(4), heading].into_iter().find(|&b| b >= 2 && play(b)).unwrap_or_else(|| self.no_play_base(i))
+    }
+
+    /// The base outfielder `i` throws toward with no play on a runner, as things stand: the one
+    /// the cutoff man he would hit has the job for, else second.
+    fn no_play_base(&self, i: usize) -> u8 {
+        match self.no_play_cutoff(i).map(|k| self.seen(i, k).0) {
+            Some(Role::Relay(b)) => b,
+            _ => 2,
+        }
     }
 
     /// The approach (agent-models §5.2): chaser `i`, going for a ball he will take on the
@@ -7247,7 +7277,7 @@ impl<'a> Sim<'a> {
         // the nearest of them.
         let (bases, of_base) = if i >= 6 {
             let (b, _) = pred.at(fd.t_int);
-            let ob = self.outfield_round_base(fd.t_int, Vec3::new(b.x, b.y, 0.0), arm, st.a.transfer);
+            let ob = self.outfield_round_base(i, fd.t_int, Vec3::new(b.x, b.y, 0.0));
             (1u8 << ob, Some(ob))
         } else {
             (self.throw_bases(i), None)
@@ -20083,16 +20113,11 @@ mod tests {
         let env = FlightEnv::default_env();
         const LINER_CELL_M: f64 = 4.0;
         // A 99% interval for the whole table, not for each cell: up to 16 cells are checked, so
-        // each gets 1 − 0.01/16 two-sided (z = 3.42). At z = 2.576 per cell one cell in the table
-        // fell outside by chance about one time in seven: after the D24 fielding change (no
-        // contact-model change) the 15°/105 mph cell's 61 balls had a median of 527 rpm and an
-        // interval to 757 against the table's 758, while `examples/batted_spin.rs` over games 0–95
-        // gives 719 rpm for the same cell (n 274).
+        // each gets 1 − 0.01/16 two-sided (z = 3.42). At z = 2.576 per cell, one cell in the
+        // table falls outside by chance about one time in seven.
         const MEDIAN_CI_Z: f64 = 3.42;
-        // 96 games, not 48 (2026-12-08): with no contact-model change (runners' path round the
-        // bases changed the games' flow) the 25°/85 mph cell's 37 balls in games 100–147 had a
-        // median of 1601 rpm against the table's 1955, while `examples/batted_spin.rs` over
-        // games 0–95 gives 1975 rpm (n 124). Cells of about 40 balls were too noisy.
+        // 96 games, not 48 (2026-12-08): cells of about 40 balls are too noisy, and which balls
+        // fall in them changes whenever the games' flow does, with the contact model as it was.
         // [LA 15, 25, 35, 45][EV 75, 85, 95, 105]: (backspin rpm, carry miss m).
         let mut cells: Vec<Vec<Vec<(f64, f64)>>> = vec![vec![Vec::new(); 4]; 4];
         for seed in 100..196 {
@@ -30293,6 +30318,113 @@ mod tests {
         assert!(t1 >= t0 && r1 <= r0 + 1e-9, "taken {t0:.2} → {t1:.2} s, let go {r0:.2} → {r1:.2} s");
     }
 
+    /// agent-models §5.2, the base an outfielder plans for as he comes to a ball on the ground
+    /// (#140, #156; Opus home-tag review P3-5): he has the ball in time to beat the runner from
+    /// second home by 0.3 s. That is an out on a force (first base and third were taken too: the
+    /// ball at the plate is enough, OBR 5.09(b)(6)) and none on a runner who must be tagged,
+    /// which takes 0.55 s at home (owner Q86), so then he plans for another base. With a second
+    /// in hand he plans for home either way.
+    #[test]
+    fn an_outfielder_coming_to_the_ball_allows_for_the_tag() {
+        const CF: usize = 7;
+        let base_for = |loaded: bool, in_hand: f64| {
+            let on: &[(AgentId, u8)] = if loaded { &[(0x0011, 1), (0x0012, 2), (0x0013, 3)] } else { &[(0x0013, 3)] };
+            let fx = fixture(on);
+            let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
+            runners.extend(on.iter().map(|&(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }));
+            let inp = input(&fx, runners);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 3.0;
+            for r in sim.r.iter_mut() {
+                r.s = r.start as f64 * BASE_L + 6.0;
+                (r.v, r.direction) = (4.0, 1.0);
+            }
+            let at = Vec3::new(3.0, 62.0, 0.0);
+            sim.f[CF].pos = at;
+            let runner_home = sim.t + runner_eta_to(3.0 * BASE_L + 6.0, 4, 4.0);
+            let arm = &sim.f[CF].a;
+            let ball_home = arm.transfer + throw_time(THROW_EFFORT * arm.arm, at.norm());
+            sim.outfield_round_base(CF, runner_home - ball_home - in_hand, at)
+        };
+        assert_eq!(base_for(true, 0.3), 4, "a force at home needs no tag");
+        assert_ne!(base_for(false, 0.3), 4, "0.3 s is too little to tag him");
+        assert_eq!(base_for(false, 1.0), 4, "with a second in hand he has a play at home");
+    }
+
+    /// agent-models §5.2 (Opus approach review P3-2): the runner from second has turned round and
+    /// is going back. He is not on his way to third, so the outfielder does not plan a throw
+    /// ahead of him; on the same runner going on, he does.
+    #[test]
+    fn an_outfielder_does_not_plan_a_throw_ahead_of_a_runner_going_back() {
+        const CF: usize = 7;
+        const R: AgentId = 0x0007;
+        let base_for = |direction: f64| {
+            let fx = fixture(&[(R, 2)]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 3.0;
+            sim.r[0].s = 0.7 * BASE_L;
+            (sim.r[0].v, sim.r[0].direction) = (7.0, 1.0);
+            sim.r[1].s = 2.3 * BASE_L;
+            (sim.r[1].v, sim.r[1].direction) = (5.0, direction);
+            let at = Vec3::new(3.0, 62.0, 0.0);
+            sim.f[CF].pos = at;
+            sim.outfield_round_base(CF, sim.t + 0.2, at)
+        };
+        assert!(base_for(1.0) > 2, "he is going to third: a throw ahead of him");
+        assert_eq!(base_for(-1.0), 2, "he is going back: the batter is the runner to stop");
+    }
+
+    /// agent-models §5.2, §5.6: with no play on a runner the outfielder throws to the cutoff man
+    /// lined up in front of him (owner Q76), and that is the throw he comes to the ball for. The
+    /// runner from second is a step from home; the first baseman is the cutoff man to home.
+    /// Checked against the throw he then makes.
+    #[test]
+    fn with_no_play_an_outfielder_comes_to_the_ball_for_the_throw_he_makes() {
+        const RF: usize = 8;
+        const R: AgentId = 0x0007;
+        let fx = fixture(&[(R, 2)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 5.0;
+        let at = Vec3::new(25.0, 62.0, 0.0);
+        held_at(&mut sim, RF, at);
+        sim.r[1].s = 3.95 * BASE_L;
+        (sim.r[1].v, sim.r[1].direction) = (8.2, 1.0);
+        sim.r[0].s = BASE_L;
+        let planned = sim.outfield_round_base(RF, sim.t, at);
+        let threw = (0..300).find_map(|_| {
+            sim.holder_act();
+            sim.t += DT;
+            sim.out.scorer_throws.last().map(|f| (f.base, f.attempted_out))
+        });
+        assert_eq!(threw, Some((planned, false)), "the plan and the throw");
+        assert_eq!(planned, 4, "the cutoff man is lined up for home");
+    }
+
+    /// agent-models §5.2: a ball at the wall is too far from third for one throw, but not for a
+    /// throw to a relay man and on (§5.5). The batter has just rounded first, so the relay beats
+    /// him to third by seconds: the outfielder plans for third, not for second.
+    #[test]
+    fn from_the_wall_an_outfielder_plans_for_the_relay() {
+        const CF: usize = 7;
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 5.5;
+        sim.r[0].s = 1.2 * BASE_L;
+        (sim.r[0].v, sim.r[0].direction) = (7.5, 1.0);
+        let at = Vec3::new(20.0, 116.0, 0.0);
+        sim.f[CF].pos = at;
+        let one_throw = throw_time(THROW_EFFORT * sim.f[CF].a.arm, (base_pos(3) - at).norm());
+        assert!(one_throw.is_infinite(), "one throw gets there in {one_throw:.2} s");
+        assert_eq!(sim.outfield_round_base(CF, sim.t + 0.1, at), 3);
+    }
+
     /// agent-models §5.2, the gather (double-race note §5): on MLB video an outfielder who runs
     /// down a ball in the corner is nearly stopped and low when he gloves it. Liners down the
     /// left-field line that the left fielder takes on the ground, rolling slowly away from or
@@ -30436,10 +30568,11 @@ mod tests {
         let to = base_pos(1) - sim.f[5].pos;
         sim.f[5].catch_vel = to.normalized() * 5.0;
         let arm = THROW_EFFORT * sim.f[5].a.arm;
-        let gain = throwing::MOMENTUM_GAIN * 2.0;
-        assert!((sim.throw_speed(5, base_pos(1), 0.0) - (arm + gain)).abs() < 1e-9);
-        assert!((sim.throw_speed(5, base_pos(1), 1.0) - arm).abs() < 1e-9);
-        assert!((sim.throw_speed(5, base_pos(1), 0.5) - (arm + 0.5 * gain)).abs() < 1e-9);
+        let gain = |hurry: f64| sim.throw_speed(5, base_pos(1), hurry) - arm;
+        // Wagner et al.: 1.07 m/s of throw for each m/s of run-up past the stand's 3 m/s.
+        assert!((gain(0.0) - 2.14).abs() < 0.02, "a set throw gains {:.2} m/s", gain(0.0));
+        assert!(gain(1.0).abs() < 1e-9, "an arm-only throw gains {:.2} m/s", gain(1.0));
+        assert!((0.25..0.75).contains(&(gain(0.5) / gain(0.0))), "half hurried he gains {:.2} m/s", gain(0.5));
     }
 
     /// agent-models §5.5, the set-up behind a fly: with a runner on third and none out, a centre
