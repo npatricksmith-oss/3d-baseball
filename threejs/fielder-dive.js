@@ -16,6 +16,8 @@ const LEAVE_S = 0.4
 const GET_UP_S = 1.5
 // Down on his chest until this long after the ball when he has to go after it.
 const LANDED_S = 0.42
+// From his chest onto his hands and knees when he goes after it.
+const KNEES_S = 0.36
 // From the ball in his glove on hands and knees until he can stand.
 const FROM_KNEES_S = 0.62
 const GRAVITY = 9.8
@@ -96,13 +98,18 @@ function planDive(play, actor, event, grab) {
     if (to.length() > 0.35) onward = angle(to)
   } else if (crawl.length() > 0.3) onward = angle(crawl)
   const speed = Math.max(0, run.dot(forward(heading)))
+  // He goes after a loose ball as soon as he has landed.
+  const chases = Boolean(grab) || crawl.length() > 0.15
+  // A ball that stops right behind him has him up on his knees at once.
+  const after = at + clamp(grab ? grab.at - at - KNEES_S : LANDED_S, 0.12, LANDED_S)
   return {
     actor, at, up, event, grab, hold, heading, speed, rest,
     onward: heading + clamp(turn(0, onward - heading, 1), -2.2, 2.2),
     // Chest to the ball: positive with his right side down.
     roll: -ROLL * clamp(cross, -1, 1),
-    // He goes after a loose ball as soon as he has landed.
-    chases: Boolean(grab) || crawl.length() > 0.15,
+    chases,
+    // From his chest onto his hands and knees, from when until when.
+    knees: chases ? [after, after + KNEES_S] : [Math.max(at + 0.3, up - 1.02), Math.max(at + 0.6, up - 0.6)],
     short: event.missed && !knocked(play.ball, at) ? SHORT_M : 0,
     late: out.length() < 1.15,
     slide: Math.min(SLIDE_M, SLIDE_S * speed),
@@ -133,7 +140,7 @@ function lying(dive, t, style, side) {
   const drop = dt > 0 ? 0.5 * GRAVITY * dt * dt : 0
   const air = Math.max(0, lift - drop)
   const landed = ease(dt, 0, Math.sqrt((2 * lift) / GRAVITY))
-  hand.z = Math.max(GLOVE_M, dt < 0 ? high : high - (high - GLOVE_M) * landed)
+  hand.z = Math.max(GLOVE_M, dt < 0 ? high : high - (high - GLOVE_M - 0.013) * landed)
   // He settles from his side onto his chest as he slides.
   const roll = dive.roll * lerp(1, dive.speed > 3 ? 0.35 : 0.6, ease(dt, 0.05, 0.4))
   const neck = new V()
@@ -164,7 +171,7 @@ function kneeling(dive, t, style, side, play) {
   const { actor, onward, heading } = dive
   const S = style.stature
   const glove = -side
-  const yaw = lerp(heading, onward, ease(t, dive.at + LANDED_S - 0.1, dive.at + LANDED_S + 0.5))
+  const yaw = lerp(heading, onward, ease(t, dive.knees[0] - 0.1, Math.min(dive.knees[0] + 0.5, (dive.grab?.at ?? Infinity) - 0.03)))
   const root = flatten(rootAt(actor, Math.min(t, dive.up)))
   const grab = dive.grab
   let reaching = 0
@@ -285,8 +292,7 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
   const { at, up } = dive
   const down = lying(dive, t, style, side)
   // Down on his chest, then onto his hands and knees, then up over one foot.
-  const knees = dive.chases ? [at + LANDED_S, at + LANDED_S + 0.36] : [up - 1.02, up - 0.6]
-  const toKnees = ease(t, ...knees)
+  const toKnees = ease(t, ...dive.knees)
   const shape = t < at ? down : mixed(down, kneeling(dive, t, style, side, play), toKnees)
   const off = t < at ? ease(t, at - LEAVE_S, at - 0.06) : 1
   const rise = ease(t, up - 0.4, up + 0.1)

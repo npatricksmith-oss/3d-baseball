@@ -1,6 +1,6 @@
-import { ballAt, poseAt } from './tracks.js'
+import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
-import { legTarget, soleHeight } from './legs.js'
+import { legTarget } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 
 // How high the top of a bag stands above the dirt (field.js), in metres.

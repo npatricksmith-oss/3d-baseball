@@ -3,6 +3,7 @@ import { Vector3 as V } from 'three'
 import { moverMotion } from './change-steps.js'
 import { nearest, walls } from './ease-down.js'
 import { missedDives } from './events.js'
+import { divesFor } from './fielder-dive.js'
 import { clamp, ease } from './motion.js'
 import { moundHeight } from './mound.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -69,11 +70,11 @@ function chooseFielder(view, play, t, events, leaveAt) {
 const DIVE_LEAD = 0.8 // m, half a laid-out body and arm
 function diveLead(play, actor, events, t) {
   const lead = new V()
-  for (const dive of [...events.filter((e) => e.diving), ...missedDives(play)]) {
-    if (dive.actor !== actor || !dive.point) continue
-    // He gathers his legs under him again soon after he lands.
-    const out = ease(t, dive.at - 0.45, dive.at - 0.1) * (1 - ease(t, dive.at + 0.05, dive.at + 0.35))
-    const toBall = dive.point.clone().sub(poseAt(actor.track, dive.at).position).setZ(0)
+  for (const dive of divesFor(play, actor, events)) {
+    // He lies there until he gathers his legs under him.
+    const [from, until] = dive.knees
+    const out = ease(t, dive.at - 0.45, dive.at - 0.1) * (1 - ease(t, from, until))
+    const toBall = dive.event.point.clone().sub(poseAt(actor.track, dive.at).position).setZ(0)
     lead.addScaledVector(toBall.clampLength(0, DIVE_LEAD), out)
   }
   return lead
