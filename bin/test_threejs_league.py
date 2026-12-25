@@ -480,6 +480,27 @@ for line in sys.stdin:
             self.assertEqual(self.execute.call_args.args[2], ["answer", path, card])
             self.post(good, 409)
 
+    def test_news_that_was_read_stays_read_and_changes_no_save(self):
+        name = "News"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        self.assertEqual(view["newsRead"], 0)
+        read = dict(action="seen", name=name, seed="1", stamp=10007)
+        for bad in (dict(stamp=0), dict(stamp="7"), dict(stamp=True), dict(seed=None), dict(name="../x")):
+            self.post({**read, **bad}, 409)
+        self.assertFalse((self.saves / "news.json").exists())
+        stored = {name + " 1": 10007}
+        self.assertEqual(self.post(read), {})
+        self.assertEqual(json.loads((self.saves / "news.json").read_text()), stored)
+        self.post(dict(read, stamp=5))  # It never goes back.
+        self.assertEqual(json.loads((self.saves / "news.json").read_text()), stored)
+        with patch.object(league, "execute", side_effect=lambda *_: {"seed": "1"}):
+            again = self.post(dict(action="open", name=name))
+        self.assertEqual((again["newsRead"], again["revision"]), (10007, view["revision"]))
+        self.assertEqual(self.post({"action": "list"})["saves"], [name])
+        # A damaged file only makes old news new.
+        (self.saves / "news.json").write_text("{oops")
+        self.assertEqual(self.post(dict(action="open", name=name))["newsRead"], 0)
+
     def test_front_office_cards_are_checked_before_a_question_or_a_write(self):
         name = "Front"
         view = self.post(dict(action="create", name=name, seed="1"))
@@ -492,11 +513,12 @@ for line in sys.stdin:
         real = league.simulator
         fake = lambda root, args: [sys.executable, "-I", str(script)] if args[0] == "browse" else real(root, args)
         deals = (None, [], [1, [2]], [30, [2], []], [True, [2], []], [1, [], []], [1, [2, 2], []], [1, [2, 3, 4, 5], []],
-                 [1, ["2"], []], [1, 2, 3], [1, [-1], [3]])
+                 [1, ["2"], []], [1, 2, 3], [1, [-1], [3]], [1, ["3-0", "3-0"], []], [1, ["3-0x"], []],
+                 [1, [2, 3, 4, "3-0"], []], [1, ["3--1"], []])
         pairs = (None, [1], [1, 1], [1, 2, 3], [1, True], [1, 2**32])
         choices = (None, [], [0, [], 0], [-1, [], False], [True, [], False], [1, [[5, 100]], False], [1, [[5, 100, 0]], False],
                    [1, [[5, 100, 6]], False], [1, [[5, -1, 1]], False], [1, [[5, 100, 1], [5, 200, 1]], False], [1, [5], False])
-        cards = (("deal", "trade", "deal", deals, [1, [2, 3], [4]]), ("signing", "contract", "players", pairs, [7, 8]),
+        cards = (("deal", "trade", "deal", deals, [1, [2, 3, "0-0"], ["12-4", 4]]), ("signing", "contract", "players", pairs, [7, 8]),
                  ("check", "choose", "choice", choices, [1, [[5, 250, 2]], True]))
         with patch.object(league, "simulator", side_effect=fake) as simulator:
             start = dict(name=name, revision=view["revision"])
