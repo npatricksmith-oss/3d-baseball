@@ -696,7 +696,7 @@ test('caught foul tip signals foulTip then strike or strike three, never on plai
 
 test('whole-game scan confirms over-the-fence home runs and hit-by-pitch dead balls emit homeRun and time', () => {
   const counts = { homeRun: 0, hbpTime: 0, strikeThree: 0 }
-  for (let seed = 1; seed <= 8; seed++) {
+  for (let seed = 1; seed <= 40; seed++) {
     const game = wholeGame(seed)
     for (const raw of game.plays ?? []) {
       const play = finishRunners(raw, game.park?.base ?? BASE)
