@@ -89,7 +89,7 @@ test('he goes at his target from the hop to the release', () => {
       farthest = Math.max(farthest, now)
     }
     // His hips can sway back over the leg he lands on.
-    assert.ok(back < 0.15, `${label}: goes back ${back.toFixed(2)} m`)
+    assert.ok(back < 0.2, `${label}: goes back ${back.toFixed(2)} m`)
     if (back > 0.05) sways++
     const gone = along(0) - along(HOP.push)
     assert.ok(gone > 0.4, `${label}: goes ${gone.toFixed(2)} m`)

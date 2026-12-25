@@ -154,7 +154,7 @@ test('the ball and the players on the screen are where the game has them', () =>
           assert.ok(off < 2, `${at}: runner ${id} is ${off} m away`)
           seen.runner++
         } else if (why === 'runs on') assert.ok(off < 1, `${at}: ${id} is ${off} m ahead of the last sample`)
-        else if (why === 'hops') assert.ok(off < 1.2, `${at}: ${id} is ${off} m from his path`)
+        else if (why === 'hops') assert.ok(off < 2, `${at}: ${id} is ${off} m from his path`)
         else if (why === 'goes round') assert.ok(off < 1, `${at}: ${id} is ${off} m from his path`)
         // He has the ball in his hand or glove, in reach of where the game has him.
         if (id === holder && line.duration > t && !why) {

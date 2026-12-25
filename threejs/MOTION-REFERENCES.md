@@ -946,7 +946,7 @@ he stepped in place and then back. The catcher had his back to the ball for 0.3 
 of 144 balls in play (games 1 to 3).
 
 **What the viewer does.** `crow-hop.js` changes the viewer's copy of the play. The outfielder goes
-0.75 to 1.15 m farther toward his target through the throw. The ball leaves his hand up to 0.075 s
+up to 1.15 m toward his target by the release, and up to 1.8 m in all. The ball leaves his hand up to 0.075 s
 later, at the point where its recorded flight passes. After that the flight is the recorded one.
 75 of the 110 throws have a hop. There is none on a hurried throw, on a throw from less than 60 m
 from home, or for a man who was going away from his target. `cut-call.js` draws the catcher and the
