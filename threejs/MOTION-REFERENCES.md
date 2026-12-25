@@ -412,18 +412,51 @@ he had hit the ball and ran a first step on the spot, and one shoe went
 through his other heel (game 13, [#419](https://github.com/npatricksmith-oss/3d-baseball/issues/419)).
 
 A hitter who holds up has strode, and his hips have begun to open with
-his hands still back. He holds that while the pitch goes by. Then he
-brings the bat back the way it came, steps back with his front foot just
-clear of the dirt, and is in his stance again about 0.6 s after the bat
-stopped. If he stays at the plate he waits there with the bat up. The
-game sends a hitter to first on ball four 0.7 s or more after the bat
-stopped, and from his stance he then does what any hitter given first
-base does (the section above): hands down, the bat tossed toward his
-dugout, a walking first step and an upright jog.
+his hands still back. Until December 25 he then ran the start of his swing
+in reverse and was in his stance again 0.6 s after the bat stopped, with the
+ball hardly in the mitt. His eyes never left the pitcher, and his hips went
+from full speed to nothing in one picture.
 
-No film was used for this one. The way back is the recorded start of
-the swing run in reverse, so the hands, hips and front foot return
-together and nothing has to be invented for the bat.
+For [#237](https://github.com/npatricksmith-oss/3d-baseball/issues/237) MLB
+clips of held-up swings were read at 15 frames a second. Three show the pitch
+at full speed from center field. A fourth, a slow-motion replay, was used only
+for what the hitter looks at. Times are seconds from the picture in which the
+bat stands still, good to about 0.07 s:
+
+| Clip | Bat starts back | Stands up | Feet stay where the stride put them |
+| --- | --- | --- | --- |
+| [Angels hitter against the Yankees](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-09/02/4448b044-faabeaee-28137ca1-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | about 0.3, then lowered to his belt | 0.3 to 0.7 | more than 1.5 |
+| [Springer](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-08/20/d2238126-deb11f70-54aebd80-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | about 0.1, at his shoulder by 0.2 | 0.1 to 0.4 | about 0.9 |
+| [Schwarber](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-07/06/bbf4b047-d26b8e88-3b65edfe-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | about 0.2, up again by 0.35 | 0.3 to 0.5 | about 0.5, then he steps out |
+
+In all of them the hitter leans over the plate and turns his head with the
+ball until it is in the mitt. The viewer now does this (`CHECK` in
+`bat-drop.js`, times in between the three clips):
+
+- His hips and shoulders slow down over the last 0.04 s of the bat's way and
+  the next 0.06 s [E], so his body and his bat stop together.
+- He holds the bat still for 0.2 s, brings it back to his shoulder in 0.35 s,
+  and looks into the mitt for 0.25 s more. Both feet stay where they are.
+- He steps back into his stance in 0.6 s and looks at the pitcher again.
+- On ball four the game sends him about 0.7 s after the bat stopped. He
+  stands up as he brings the bat back, and goes from there: the bat tossed
+  toward his dugout, a walking first step and an upright jog.
+
+The way of the bat back is its recorded way in reverse. The game stops the bat
+earlier than MLB hitters do: in 24 games all 25 held-up swings ended with the
+barrel still behind him, while in the clips it is out near the plate.
+
+## After a miss
+
+A hitter who missed used to start for first in the last 0.08 s of his swing,
+as if he had hit the ball. The recording keeps him at the plate, so his back
+foot hung up to 20 cm in the air until he brought the bat back. Ten MLB
+strikeout clips of August 15 to 22, 2026, all full swings and misses, were read
+at 10 frames a second from center field. In none of them does the back foot
+hang like that. Its toe, or the knee, stays at the dirt while the bat comes to
+rest, and some take a step 0.4 s or more later. Now a hitter who stays at the
+plate, after a miss or a foul ball, keeps both feet down (#237). How he brings
+the bat back is as it was.
 
 ## Pitching delivery
 
