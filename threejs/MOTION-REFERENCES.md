@@ -795,3 +795,21 @@ Not shown: the feet-first hook slide with a reach of the hand, and the swim
 move. In both, the hand gets to the base after the feet have gone by, which is
 later than the touch that the simulation recorded. A runner who steals goes
 straight in, because the fielder's tag is set to his recorded route.
+
+## The first baseman holds the runner (#242)
+
+Nathan flagged the old stance in
+[#437](https://github.com/npatricksmith-oss/3d-baseball/issues/437): he stood upright at
+the bag with his hands at his sides, faced the plate, and then walked off with his side
+to the hitter. The recording gives his spot at the bag, the moment he leaves it (when
+the pitcher commits to the plate), and his fielding spot.
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Wikipedia, First baseman](https://en.wikipedia.org/wiki/First_baseman) | With a runner on first he "stands with their right foot touching the base to prepare for a pickoff attempt". | The right shoe is against the side of the bag that faces home, for right- and left-handed throwers. |
+| [Baseball Monkey, How to play first base](https://www.baseballmonkey.com/learn/how-to-play-first-base) | Stay on the base for the throw over, in a "quick, watchful stance". | Knees bent from the pitcher's set until he goes. |
+| Coaching pages that we saw only as search summaries, because the pages did not open ([Pro Tips](https://www.dickssportinggoods.com/protips/sports-and-activities/baseball/baseball-infielder-tips-runner-first-base)) | The mitt is up as a target. He shuffles off to his right in front of the runner when the pitcher commits to the plate. | The open mitt points at the pitcher. He takes two hops to his right. |
+
+Sources do not all agree: one page puts the left foot on the bag. These are estimates by
+eye, with no source: how far apart his feet are, how low he sits, how far out the mitt is,
+the two hops and their times, and how much room he leaves the runner before the lead.

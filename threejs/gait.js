@@ -1472,6 +1472,11 @@ export function gait(
   const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
   // Where the chest points in the lead.
   const stance = plan ? plan.face + plan.style.open + turned(t) - 0.32 * rise : heading
+  // He stands tall on his base until he goes, and sinks into the lead over his
+  // first steps. The man who holds him has a foot at the same bag (#242).
+  const leaves = plan && waitsOnBase(track, base) ? track[1][0] : -Infinity
+  const waits = 1 - ease(t, leaves, leaves + 0.7)
+  const tall = Math.max(rise, 0.8 * waits)
   // Soften the knees as each shoe takes the load. On the easiest
   // returns he straightens his back nearly all the way.
   const lead = plan && {
@@ -1479,8 +1484,8 @@ export function gait(
     back,
     // His eyes come back to the catcher before his shoulders square.
     glance: back ? back * (0.25 + 0.08 * Math.sin(seed)) * ease(track.at(-1)[0] - t, 0.24, 0.86) : 0,
-    sink: lerp(plan.style.sink, 0.035, rise) + 0.012 * back * supportWave,
-    lean: lerp(plan.style.lean, 0.016, rise) + 0.009 * back * supportWave,
+    sink: lerp(plan.style.sink, 0.035, tall) + 0.012 * back * supportWave,
+    lean: lerp(plan.style.lean, 0.016, tall) + 0.009 * back * supportWave,
   }
   const stand =
     (1 - ease(speed, 1.82, 4.62)) *

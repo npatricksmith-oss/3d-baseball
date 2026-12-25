@@ -805,6 +805,18 @@ infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
 
+When a runner on first can steal second, the first baseman holds him at the bag
+(`hold-runner.js`). His right shoe is against the bag and he faces the pitcher.
+He stands easy during the sign. As the pitcher comes set he bends his knees and
+holds his open mitt out as a target. When the pitch goes home he takes two side
+hops to his fielding spot with his face to the hitter, and is still before the
+ball arrives. On a throw over both shoes stay where they are while he catches the
+ball and tags. The runner stands tall on the bag until he goes, so that the two
+men have room. The game records no look or step-off by the pitcher without a throw,
+so none is shown. The
+[motion notes](./MOTION-REFERENCES.md#the-first-baseman-holds-the-runner-242)
+say what is a source and what is an estimate.
+
 On a hit he crosses over and runs only once the ball is off the bat. A runner
 who stops between two bases to watch a fly ball waits with his feet apart
 and knees bent, turned toward the ball. Use **Lead runner** at ¼× on any
@@ -1318,6 +1330,11 @@ A new `*.test.js` file is included without a change to the workflow.
   shoes must be on the mound, he must be side-on and still in the set, and
   his hand must be at the recorded release when the ball goes. It repeats the
   checks for a left-hander and for a mirrored throw to third.
+- `hold-runner.test.js` plays whole games until three have a throw over, and
+  checks the first baseman on every throw over and on one pitch in five with a held
+  runner. His right shoe is against the bag and stays there, the open mitt faces the
+  pitcher, he goes to his spot with his chest toward the hitter, he catches and tags
+  without a step, he moves without jumps, and he does not touch the runner.
 - `lead.test.js` finds every runner who holds a lead in whole games 1–3
   and checks his stance at each base, where he looks, the level side
   shuffle and the front foot landing as the pitch arrives, the return
