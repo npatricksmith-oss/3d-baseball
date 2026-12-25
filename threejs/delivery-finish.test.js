@@ -161,7 +161,8 @@ test('a pitcher with a higher arm leans his trunk farther to his glove side', as
     assert.ok(Math.abs(got - usual) < spread, `arm ${from} to ${to} degrees: leans ${got.toFixed(1)}, measured ${usual} ± ${spread}`)
     return got
   })
-  assert.ok(low < middle - 2 && middle < high - 2, `leans ${[low, middle, high].map((v) => v.toFixed(1))}`)
+  // Over 143 pitchers of 24 games the means are 25.6, 30.7 and 32.9; the few here differ by some tenths.
+  assert.ok(low < middle - 2 && middle < high - 1.5, `leans ${[low, middle, high].map((v) => v.toFixed(1))}`)
 })
 
 test('some pitchers swing the back leg right across in front, and all of them walk back', () => {

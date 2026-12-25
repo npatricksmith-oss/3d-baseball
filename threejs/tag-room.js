@@ -123,7 +123,8 @@ function aside(track, plan) {
 }
 
 // `posesOf(play)` gives, for a time, the body of each man as he is drawn. A man
-// who steps aside gets `asideFrom`, the first moment he is off his recorded path.
+// who steps aside gets `asideFrom`, the first moment he is off his recorded path,
+// and `own`, the path he left, so that the ball he holds goes with him (defense.js).
 export function leaveLane(play, posesOf) {
   if (!play.pitch || !play.actors) return play
   for (let i = 0; i < tagsOf(play).length; i++) {
@@ -137,7 +138,7 @@ export function leaveLane(play, posesOf) {
       if (now > least) [least, kept] = [now, tried]
       if (!plan || pass === PASSES) break
       const { fielder } = tagsOf(tried)[i]
-      tried = { ...tried, actors: tried.actors.map((a) => (a === fielder ? { ...a, track: aside(a.track, plan), asideFrom: Math.min(a.asideFrom ?? Infinity, plan.from) } : a)) }
+      tried = { ...tried, actors: tried.actors.map((a) => (a === fielder ? { ...a, track: aside(a.track, plan), own: a.own ?? a.track, asideFrom: Math.min(a.asideFrom ?? Infinity, plan.from) } : a)) }
       margin = CLEAR_M + 0.02 * (pass + 1)
     }
     play = kept
