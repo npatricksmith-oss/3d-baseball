@@ -45,3 +45,32 @@ fn live_contacts_and_throws_survive_log_round_trip() {
     }
     assert!(checked > 100 && margins > 20 && throws > 50, "{checked} plays {margins} margins {throws} throws");
 }
+
+/// OBR 9.09 and 9.10: every out names one man for the putout, from the side in the field, and
+/// each man who helped once. The catcher has the putout of a strikeout (9.09(b)(1)).
+#[test]
+fn every_out_names_who_made_it() {
+    let (mut outs, mut helped, mut strikeouts) = (0, 0, 0);
+    for seed in [0, 1, 7, 42] {
+        let result = bb_game::game::simulate_game(seed);
+        for play in log::read(&result.log).unwrap().plays {
+            for out in play.events().unwrap().iter().filter_map(|e| e.body_as_runner_out()) {
+                outs += 1;
+                let fields = |agent: u16| (1..=9).contains(&(agent & 127));
+                assert!(fields(out.putout()), "seed {seed}: no putout");
+                let mut assists: Vec<u16> = out.assists().map(|a| a.iter().collect()).unwrap_or_default();
+                let all = assists.len();
+                assert!(assists.iter().all(|a| fields(*a)), "seed {seed}");
+                assists.sort_unstable();
+                assists.dedup();
+                assert_eq!(assists.len(), all, "seed {seed}: one assist for each man on one out");
+                helped += usize::from(all > 0);
+                if out.kind() == bb_schema::ev::OutKind::Strikeout {
+                    strikeouts += 1;
+                    assert_eq!((out.putout() & 127, all), (2, 0), "seed {seed}");
+                }
+            }
+        }
+    }
+    assert!(outs >= 4 * 51 && helped > 0 && strikeouts > 0);
+}

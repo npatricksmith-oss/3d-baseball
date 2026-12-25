@@ -2115,7 +2115,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
     const notes = {
       Leaders: 'A rate needs 3.1 plate appearances or one inning pitched for each game of the player’s club.',
-      Fielding: 'A play is a ball in play that he was the first to field and that became an out. The game does not record most putouts, assists and errors yet.',
+      Fielding: 'A play is a ball in play that he was the first to field and that became an out. A season with games from before the game recorded putouts, assists and errors shows no figure for them.',
       'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
       Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
       League: 'Recent MLB seasons are there to compare with, where there is a figure.',

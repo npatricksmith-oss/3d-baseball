@@ -231,6 +231,11 @@ pub fn box_text(g: &GameBook, b: &bb_stats::BoxScore) -> String {
         let plays: Vec<String> = g.sides[side].fielders.iter().filter(|f| f.line.plays > 0).map(|f| format!("{} {} {}", f.who.position_code(), if f.who.family.is_empty() { &f.who.name } else { &f.who.family }, f.line.plays)).collect();
         let bip = g.sides[side].fielders.first().map_or(0, |f| f.line.bip);
         let _ = writeln!(out, "\n{} fielding: {} balls in play; plays made: {}", name(side), bip, if plays.is_empty() { "none".to_string() } else { plays.join(", ") });
+        let (book, teams) = (&g.sides[side].fielders, &b.teams[side]);
+        let errors: Vec<String> = book.iter().filter(|f| f.line.errors > 0).map(|f| format!("{} {} {}", f.who.position_code(), if f.who.family.is_empty() { &f.who.name } else { &f.who.family }, f.line.errors)).collect();
+        if teams.errors > 0 {
+            let _ = writeln!(out, "Errors: {}", errors.join(", "));
+        }
     }
     out
 }
@@ -342,7 +347,8 @@ pub fn league_text(l: &League, season: i32, level: Level) -> String {
     let Some(o) = l.stat_overview(season, level) else { return format!("no statistics for season {season}\n") };
     let c = &o.constants;
     let mut out = format!("Season {season}, {}: {} games\n\n", level.name(), o.games);
-    let ours = [o.runs_per_team_game, c.avg, c.obp, c.slg, o.k_pct, o.bb_pct, o.babip, o.hr_per_team_game, c.era];
+    let (errors, fielding) = o.fielding.unwrap_or((f64::NAN, f64::NAN));
+    let ours = [o.runs_per_team_game, c.avg, c.obp, c.slg, o.k_pct, o.bb_pct, o.babip, o.hr_per_team_game, c.era, errors, fielding];
     let _ = writeln!(out, "{:<28}{:>9}{:>12}", "", "league", "recent MLB");
     for ((name, mlb), ours) in MLB_REFERENCE.iter().zip(ours) {
         let digits = if *mlb < 1.0 { 3 } else if *mlb < 10.0 { 2 } else { 1 };
@@ -468,10 +474,11 @@ pub fn player_text(l: &League, id: u32, splits: Option<(i32, &Book)>) -> String 
             }
         }
         if rows.iter().any(|r| !r.fld.is_empty()) {
-            let _ = writeln!(out, "\nFielding, {}\n{:<18}{:>4}{:>5}{:>8}{:>6}{:>6}{:>7}", level.name(), "Sea Age Club", "Pos", "G", "Inn", "BIP", "Plays", "Range");
+            let _ = writeln!(out, "\nFielding, {}\n{:<18}{:>4}{:>5}{:>8}{:>6}{:>6}{:>7}{:>5}{:>5}{:>4}", level.name(), "Sea Age Club", "Pos", "G", "Inn", "BIP", "Plays", "Range", "PO", "A", "E");
             for r in rows.iter().filter(|r| r.team.is_some() || rows.iter().filter(|x| x.season == r.season).count() == 1) {
                 for (pos, f) in &r.fld {
-                    let _ = writeln!(out, "{:<18}{:>4}{:>5}{:>8}{:>6}{:>6}{:>7.1}", label(r), POSITION_CODES[(*pos as usize).min(10)], f.g, rates::innings_text(f.outs), f.bip, f.plays, rates::range_runs(f, *pos, &r.constants));
+                    let [po, a, e] = [f.putouts, f.assists, f.errors].map(|n| if r.constants.credited { n.to_string() } else { "-".to_string() });
+                    let _ = writeln!(out, "{:<18}{:>4}{:>5}{:>8}{:>6}{:>6}{:>7.1}{po:>5}{a:>5}{e:>4}", label(r), POSITION_CODES[(*pos as usize).min(10)], f.g, rates::innings_text(f.outs), f.bip, f.plays, rates::range_runs(f, *pos, &r.constants));
                 }
             }
         }

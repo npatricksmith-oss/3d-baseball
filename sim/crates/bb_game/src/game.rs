@@ -16,7 +16,7 @@ use crate::roster::Rosters;
 /// Noise-free flight time for a set reference throw. When the ball cannot reach first
 /// in the air, continue the same maximal-elevation throw through the world's bounce and
 /// roll physics, with zero bounce-normal noise. Infinity means it never reaches the bag.
-fn reference_throw_time(env: &bb_physics::FlightEnv, field: &Field, origin: bb_math::Vec3, target: bb_math::Vec3, speed: f64) -> f64 {
+pub(crate) fn reference_throw_time(env: &bb_physics::FlightEnv, field: &Field, origin: bb_math::Vec3, target: bb_math::Vec3, speed: f64) -> f64 {
     use bb_math::{Vec3, m};
     use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_frame, throw_state};
     let delta = Vec3::new(target.x - origin.x, target.y - origin.y, 0.0);
@@ -995,7 +995,16 @@ impl Game {
                 Some(arrival - ref_at)
             });
             let touches = out.facts.iter().filter_map(|f| match f { Input::BaseTouched { t, agent, base, holding_ball: false } => Some((*agent, *base, *t)), _ => None }).collect();
+            let book = crate::scorekeeping::Scorekeeper {
+                env: &mu.env,
+                field: &self.field,
+                fielders: &self.fattrs[fside as usize],
+                runners: &scorer_runners,
+                out: &out,
+            };
             scorer_evidence = Some(crate::eventlog::ScorerPlayEvidence {
+                credits: book.credits(),
+                misplays: book.misplays(),
                 batter, runners: scorer_runners, first_touch, first_handling: out.first_handling,
                 secured, margin, throws: out.scorer_throws.clone(), carries: out.scorer_carries.clone(), touches, batter_eta: if first_touch.is_none() { out.batter_first_eta } else { None },
             });

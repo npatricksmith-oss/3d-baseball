@@ -103,6 +103,10 @@ export const FIELDING = [
   col('Balls', 'bip', whole, 'Balls in play while he was in the field'),
   col('Plays', 'plays', whole, 'Balls he was the first to field that became an out'),
   col('Range', 'range', fixed(1), 'Runs saved against the average fielder at his position'),
+  col('PO', 'putouts', whole, 'Putouts'),
+  col('A', 'assists', whole, 'Assists'),
+  col('E', 'errors', whole, 'Errors', low),
+  col('FPCT', 'fieldingPct', average, 'Fielding percentage: putouts and assists for each chance'),
   col('SB', 'sbAgainst', whole, 'Bases stolen against him as catcher', low),
   col('CS', 'caught', whole, 'Runners caught stealing while he was the catcher'),
 ]

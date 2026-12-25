@@ -269,6 +269,27 @@ table ScorerEvidence {
   touches: [ScorerTouch] (id: 17);
   has_batter_eta: bool (id: 18);   // the batter had not touched first when the play ended
   batter_eta_s: double (id: 19);   // when he would have, at his running speed then (world-side estimate)
+  misplays: [ScorerMisplay] (id: 20); // absent in logs from before minor version 7
+}
+
+// What one misplay (a ball a glove did not hold, or a throw that got away) cost, for one runner.
+// A misplay has a row for each runner it may have cost something; rows of one misplay share
+// `fielder` and `t`. Facts only: the scorer decides what is an error (rules-spec 10.1-10.3).
+table ScorerMisplay {
+  fielder: ushort (id: 0);
+  kind: ErrorKind (id: 1);
+  t: double (id: 2);
+  runner: ushort (id: 3);
+  from_base: ubyte (id: 4);       // where he was going without the misplay (`lost_out`: 0)
+  base: ubyte (id: 5);            // the base of the lost out (0: a catch), or the base he took
+  lost_out: bool (id: 6);         // false: he took `base` because of it
+  clean_margin_s: double (id: 7); // the clean play beats him by this
+  reach_frac: double (id: 8);     // how far the glove had to go, in arm's lengths
+  ball_speed_mps: double (id: 9);
+  off_feet: bool (id: 10);        // stretched out, diving or on the ground
+  in_place: bool (id: 11);        // 0.2 s earlier the ball's spot was already within arm's reach
+  in_flight: bool (id: 12);       // a batted ball not yet down
+  after_out: bool (id: 13);       // an out had been made on the play already
 }
 
 table ScorerTouch {

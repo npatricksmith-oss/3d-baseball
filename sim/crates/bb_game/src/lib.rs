@@ -15,6 +15,7 @@ pub mod play;
 pub mod population;
 pub mod roster;
 pub mod running;
+pub mod scorekeeping;
 pub mod spec;
 pub mod steal;
 pub mod style;

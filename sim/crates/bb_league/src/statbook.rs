@@ -738,6 +738,9 @@ pub const STATS: &[Stat] = &[
     stat("inn", "innings in the field", Kind::Fld, 1, false, false),
     stat("plays", "plays made", Kind::Fld, 0, false, false),
     stat("range", "range runs", Kind::Fld, 1, false, false),
+    stat("putouts", "putouts", Kind::Fld, 0, false, false),
+    stat("assists", "assists", Kind::Fld, 0, false, false),
+    stat("errors", "errors", Kind::Fld, 0, false, false),
 ];
 
 pub fn stat_def(key: &str) -> Option<&'static Stat> {
@@ -861,6 +864,9 @@ pub struct Overview {
     pub babip: f64,
     pub whip: f64,
     pub der: f64,
+    /// Errors a team a game and fielding percentage; nothing when games do not say who made
+    /// each out ([`Constants::credited`]).
+    pub fielding: Option<(f64, f64)>,
 }
 
 /// One season of a player at one level, with one club (or all his clubs: `team` is `None`).
@@ -1016,6 +1022,8 @@ impl League {
                     })
                     .collect()
             }
+            // The games do not say who made each out.
+            Kind::Fld if matches!(key, "putouts" | "assists" | "errors") && !c.credited => Vec::new(),
             Kind::Fld => {
                 let mut by: BTreeMap<(PlayerId, u8), FldLine> = BTreeMap::new();
                 for ((id, _, pos), f) in &book.fld {
@@ -1026,6 +1034,9 @@ impl League {
                         let value = match key {
                             "inn" => f.outs as f64 / 3.0,
                             "plays" => f.plays as f64,
+                            "putouts" => f.putouts as f64,
+                            "assists" => f.assists as f64,
+                            "errors" => f.errors as f64,
                             _ => rates::range_runs(&f, pos, &c),
                         };
                         LeaderRow { player: id, name: self.name_of(id), team: format!("{} {}", self.clubs_text(book, id), POSITION_CODES[(pos as usize).min(10)]), value }
@@ -1060,6 +1071,8 @@ impl League {
         let book = self.stat_book(season, level)?;
         let c = book.constants();
         let team_games = (2 * book.games).max(1) as f64;
+        let mut fielding = FldLine::default();
+        book.fld.values().for_each(|line| fielding.add(line));
         Some(Overview {
             season,
             level,
@@ -1072,6 +1085,7 @@ impl League {
             babip: rates::babip(&c.bat),
             whip: rates::whip(&c.pit),
             der: der(&c.pit),
+            fielding: c.credited.then(|| (f64::from(fielding.errors) / team_games, rates::fielding_pct(&fielding))),
             constants: c,
         })
     }
@@ -1212,8 +1226,9 @@ pub const POSITION_CODES: [&str; 11] = ["", "P", "C", "1B", "2B", "3B", "SS", "L
 /// Recent MLB, to hold the league's numbers against (calibration-targets B1 to B3: [R]
 /// reference values for 2023 to 2025, an orientation and never a target): runs a team a game,
 /// AVG, OBP, SLG, K%, BB%, BABIP, home runs a team a game. ERA is not in that table: 4.05 is
-/// 92% of 4.4 runs [E].
-pub const MLB_REFERENCE: [(&str, f64); 9] = [("runs a team a game", 4.4), ("AVG", 0.243), ("OBP", 0.312), ("SLG", 0.400), ("K%", 22.5), ("BB%", 8.3), ("BABIP", 0.291), ("home runs a team a game", 1.1), ("ERA", 4.05)];
+/// 92% of 4.4 runs [E]. Errors and fielding percentage: the mean of the same three seasons [S:
+/// statsapi.mlb.com, team fielding].
+pub const MLB_REFERENCE: [(&str, f64); 11] = [("runs a team a game", 4.4), ("AVG", 0.243), ("OBP", 0.312), ("SLG", 0.400), ("K%", 22.5), ("BB%", 8.3), ("BABIP", 0.291), ("home runs a team a game", 1.1), ("ERA", 4.05), ("errors a team a game", 0.52), ("fielding percentage", 0.985)];
 
 #[cfg(test)]
 mod tests {
@@ -1456,12 +1471,20 @@ mod tests {
             let rows = l.stat_leaders(season, Level::Big, s.key, 3, true).unwrap_or_else(|| panic!("{}", s.key));
             assert!(!rows.is_empty() && rows.iter().all(|r| !r.value.is_nan()), "{}", s.key);
         }
+        // Every out has one putout, and each error is a chance he did not make.
+        let c = book.constants();
+        let sum = |of: fn(&FldLine) -> u32| book.fld.values().map(of).sum::<u32>();
+        assert!(c.credited && sum(|f| f.putouts) == c.pit.outs);
+        let most = l.stat_leaders(season, Level::Big, "putouts", 1, true).unwrap();
+        assert!(most[0].value > 0.0);
         let teams = l.stat_teams(season, Level::Big).unwrap();
         assert_eq!(teams.len(), 4);
         assert_eq!(teams.iter().map(|t| t.bat.r).sum::<u32>(), l.records.iter().map(|r| r.rs).sum::<u32>());
         assert!(teams.iter().all(|t| t.games == 6 && t.der > 0.5 && t.der < 0.9));
         let o = l.stat_overview(season, Level::Big).unwrap();
         assert_eq!(o.games, 12);
+        let (errors, percentage) = o.fielding.unwrap();
+        assert!((errors * 24.0 - f64::from(sum(|f| f.errors))).abs() < 1e-9 && percentage > 0.9 && percentage <= 1.0);
         assert!((o.runs_per_team_game - teams.iter().map(|t| t.bat.r).sum::<u32>() as f64 / 24.0).abs() < 1e-12);
         // A career page, before and after the season is closed: the same line, as the season
         // in progress and then as a finished one.
