@@ -142,10 +142,13 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
     const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
-    // With the ball in hand and time before the tag, turn to the runner.
+    // With the ball in hand and time before the tag, turn to the runner. With
+    // little time he starts as he takes it, or his hips would whip round.
     const tag = tagAfter(event)
-    if (tag)
-      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, event.at + 0.08, tag - 0.05))
+    if (tag) {
+      const from = event.at + 0.08 * ease(tag - event.at, 0.3, 0.6)
+      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, from, tag - 0.05))
+    }
   }
   return heading
 }

@@ -76,11 +76,9 @@ function free([from, to], busy) {
 // him. The runner keeps his hand on the bag until that man is upright again.
 function stayDown(play) {
   if (!play.divesBack?.length) return play
-  const later = (dive) => {
-    const e = divesBack(play).find(({ runner, leave }) => runner === dive.runner && leave === dive.leave)
-    if (!e) return 0
+  const later = (e) => {
     const runner = play.actors.find((a) => a.id === e.runner)
-    const [body] = lying({ ...play, divesBack: [dive], dive: null, slides: [] }, runner)
+    const [body] = lying(play, runner).filter(({ dive, from }) => dive && from === e.leave)
     const over = duties(play, null, () => true).filter(({ ball, catching: { at } }) => ball && at > e.leave && at < e.up &&
       alongside(body, new V(...e.to).setZ(0), ballAt(play.ball, at).setZ(0)) < OVER_M)
     const wait = Math.max(0, ...over.map(({ catching: { at } }) => at + STRAIGHT_S - riseAt(e)))
@@ -89,8 +87,9 @@ function stayDown(play) {
     return e.up + wait > play.duration - 0.2 || off > ON_BAG_M ? 0 : wait
   }
   const list = play.divesBack.map((dive) => {
-    const wait = later(dive)
-    return wait ? { ...dive, rise: riseAt(dive) + wait, up: dive.up + wait } : dive
+    const e = divesBack(play).find(({ runner, leave }) => runner === dive.runner && leave === dive.leave)
+    const wait = e ? later(e) : 0
+    return wait ? { ...dive, rise: riseAt(e) + wait, up: e.up + wait } : dive
   })
   return list.some((dive, i) => dive !== play.divesBack[i]) ? { ...play, divesBack: list } : play
 }
