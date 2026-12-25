@@ -4944,7 +4944,11 @@ const BACK_LINE_DEG: (f64, f64) = (10.0, 38.0);
 pub(crate) fn line_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
     let r = m::hypot(pos.x, pos.y);
     let cos = (dir.x * pos.x + dir.y * pos.y) / r;
-    let (slow, (full, edge)) = if cos < 0.0 { (a.in_slow, IN_LINE_DEG) } else { (a.back_slow, BACK_LINE_DEG) };
+    let (slow, (full, edge)) = if cos < 0.0 {
+        (a.in_slow, IN_LINE_DEG)
+    } else {
+        (a.back_slow, BACK_LINE_DEG)
+    };
     if slow == 0.0 || r < 1e-6 {
         return 0.0;
     }
@@ -5289,7 +5293,11 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     // speed, so he slows for the spot only if he will be there before the ball. His time to
     // it: at the speed he has toward it, or, slower than that, from rest by the speed law
     // (he does not take a man standing 2 m short to be 4 s away).
-    let top = if d < 1e-9 { fd.a.speed } else { top_toward(&fd.a, fd.pos, to * (1.0 / d)) };
+    let top = if d < 1e-9 {
+        fd.a.speed
+    } else {
+        top_toward(&fd.a, fd.pos, to * (1.0 / d))
+    };
     let eta = (d / along.max(0.5)).min(m::sqrt(2.0 * d * fd.a.tau_a / top) + d / top);
     if fd.setup == 2 && fd.role == Role::Chase && fd.t_int.is_finite() {
         // Coming through a set-up catch (agent-models §5.5), timed against the ball: the top
@@ -7182,7 +7190,9 @@ impl<'a> Sim<'a> {
         let come = run_time_to(field, fd, pt, 0.0) + CALL_SLACK_S;
         let come_back = run_time(depth, fd.a.speed - fd.a.in_slow, fd.a.tau_a) + CALL_SLACK_S;
         // Settled on the spot: what is left of his reaction, then his run there to a stop.
-        let settle = (self.inp.t_contact + fd.a.reaction - self.t).max(0.0) + settle_time(fd, back) + wall_delay(field, fd, back, 0.0);
+        let settle = (self.inp.t_contact + fd.a.reaction - self.t).max(0.0)
+            + settle_time(fd, back)
+            + wall_delay(field, fd, back, 0.0);
         let at_back = m::hypot(back.x - fd.pos.x, back.y - fd.pos.y) <= SETUP_AT_M;
         // Already behind the ball: the catch point ahead of him, within `SETUP_BEHIND_DEG` of the
         // line through it to the base.
