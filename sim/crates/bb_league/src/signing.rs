@@ -326,7 +326,7 @@ pub(crate) mod tests {
     /// Made-up results for one day of a league, so that a season takes seconds: each regular
     /// gets the plate appearances or outs of a game, and his results follow his true Value and
     /// luck.
-    fn made_up_day(l: &mut League, rng: &mut KeyedRng) {
+    pub(crate) fn made_up_day(l: &mut League, rng: &mut KeyedRng) {
         let model = ValueModel::first();
         let level: BTreeMap<Role, f64> = Role::ALL
             .iter()

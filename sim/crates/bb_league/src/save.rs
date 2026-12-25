@@ -58,6 +58,7 @@ use crate::season::{ClubRecord, DayError, ExtractedGame, GameRecord, League, Pla
 use crate::signing::{SignError, Signing};
 use crate::stream::Seeds;
 use crate::teams::Team;
+use crate::trade::{Answer, OfferToMe};
 use bb_game::spec::PenRole;
 use bb_game::style::Style;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
@@ -291,8 +292,12 @@ const ROSTER_MOVE_TABLE: &str = "CREATE TABLE IF NOT EXISTS roster_move (season 
 /// holds the day's rows too.
 const LEDGER: &str = "ledger";
 const LEDGER_TABLE: &str = "CREATE TABLE IF NOT EXISTS ledger (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_id INTEGER NOT NULL REFERENCES team(id), player_id INTEGER NOT NULL REFERENCES player(id), kind INTEGER NOT NULL, money INTEGER NOT NULL, years INTEGER NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;";
+/// The trades that other clubs offered to the owner's club ([`crate::trade::OfferToMe`]),
+/// numbered from 0 in each season. The first one makes the table, as for `roster_move`.
+const TRADE_OFFER: &str = "trade_offer";
+const TRADE_OFFER_TABLE: &str = "CREATE TABLE IF NOT EXISTS trade_offer (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_a INTEGER NOT NULL REFERENCES team(id), team_b INTEGER NOT NULL REFERENCES team(id), a_gives TEXT NOT NULL, b_gives TEXT NOT NULL, answer INTEGER NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;";
 /// The lists that a save has once they have a row. Each is sealed whole.
-const LATER_LISTS: [&str; 2] = [ROSTER_MOVE, LEDGER];
+const LATER_LISTS: [&str; 3] = [ROSTER_MOVE, LEDGER, TRADE_OFFER];
 
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
@@ -847,6 +852,60 @@ fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::
     Ok(())
 }
 
+/// This season's offers to the owner's club, with his answers.
+fn write_offers(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    if league.offers.is_empty() {
+        return Ok(());
+    }
+    tx.execute_batch(TRADE_OFFER_TABLE)?;
+    for (ord, x) in league.offers.iter().enumerate() {
+        let o = &x.offer;
+        tx.execute(
+            "INSERT OR REPLACE INTO trade_offer VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                league.season,
+                ord as i64,
+                x.day,
+                o.a,
+                o.b,
+                ids_text(&o.a_gives),
+                ids_text(&o.b_gives),
+                x.answer as u8
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn read_offers(conn: &Connection, season: i32) -> Result<Vec<OfferToMe>, SaveError> {
+    if !has_table(conn, TRADE_OFFER)? {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT day, team_a, team_b, a_gives, b_gives, answer FROM trade_offer WHERE season = ?1 ORDER BY ord";
+    let mut q = conn.prepare(sql)?;
+    let mut rows = q.query([season])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let answer = match r.get::<_, u8>(5)? {
+            0 => Answer::None,
+            1 => Answer::Yes,
+            2 => Answer::No,
+            x => return Err(SaveError::Damaged(format!("answer {x} to a trade offer"))),
+        };
+        out.push(OfferToMe {
+            day: r.get(0)?,
+            offer: crate::trade::Offer {
+                a: r.get(1)?,
+                b: r.get(2)?,
+                a_gives: ids_from(&r.get::<_, String>(3)?)?,
+                b_gives: ids_from(&r.get::<_, String>(4)?)?,
+            },
+            answer,
+        });
+    }
+    Ok(out)
+}
+
 fn read_trades(conn: &Connection, season: i32) -> Result<Vec<crate::trade::TradeRecord>, SaveError> {
     let mut out = Vec::new();
     let mut q = conn.prepare("SELECT day, team_a, team_b, a_gives, b_gives, cut, signed FROM trade WHERE season = ?1 ORDER BY ord")?;
@@ -1000,7 +1059,9 @@ fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> 
 fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
     let mut e = Enc::new();
     e.str(part);
-    if SEALED_WHOLE.contains(&part) || [DEVELOPMENT, CHRONICLE, ROSTER_MOVE, LEDGER].contains(&part)
+    if SEALED_WHOLE.contains(&part)
+        || [DEVELOPMENT, CHRONICLE].contains(&part)
+        || LATER_LISTS.contains(&part)
     {
         hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
     } else if SEALED_BY_SEASON.contains(&part) {
@@ -1268,6 +1329,7 @@ impl Save {
         }
         write_moves(&tx, league)?;
         write_ledger(&tx, league)?;
+        write_offers(&tx, league)?;
         // The first link of the chain: the players the league starts with.
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
@@ -1519,6 +1581,7 @@ impl Save {
                         manual_trades: flags & 1 != 0,
                         auto_draft: flags & 2 != 0,
                         auto_moves: own_switch(&conn, &format!("{key}_moves"))?,
+                        no_offers: own_switch(&conn, &format!("{key}_no_offers"))?,
                         ..Default::default()
                     },
                 );
@@ -1540,6 +1603,7 @@ impl Save {
             day_trades: Vec::new(),
             moves: read_moves(&conn, season)?,
             ledger: read_ledger(&conn, season)?,
+            offers: read_offers(&conn, season)?,
             my_club: read_my_club(&conn)?,
             gms,
             managers,
@@ -1825,25 +1889,25 @@ impl Save {
         self.keep_restore_point(league);
         let mut next = league.clone();
         next.my_club = self.my_club()?;
-        let before = (next.games.len(), next.farm.games.len());
         if !day(&mut next).map_err(SaveError::Day)? {
             return Ok(false);
         }
-        self.commit_day(&mut next, before, live)?;
+        self.commit_day(&mut next, league, live)?;
         *league = next;
         self.keep_restore_point(league);
         Ok(true)
     }
 
-    /// Write the day the league has just played: its big-league games from index `first.0`
-    /// on, then its farm games from index `first.1` on (id order).
+    /// Write the day the league has just played: its big-league games since `before`, the
+    /// league before that day, then its farm games (id order).
     /// `live` is the game among them that a person managed.
     fn commit_day(
         &mut self,
         league: &mut League,
-        first: (usize, usize),
+        before: &League,
         live: Option<(&LiveGame, &str)>,
     ) -> Result<(), SaveError> {
+        let first = (before.games.len(), before.farm.games.len());
         let logs = std::mem::take(&mut league.day_logs);
         let games: Vec<GameRecord> = league.games[first.0..].iter().chain(&league.farm.games[first.1..]).copied().collect();
         let games = &games[..];
@@ -1887,9 +1951,20 @@ impl Save {
             }
         }
         // The week's trades were made before the day's games (league-spec §7.4 item 6).
+        let traded: std::collections::BTreeSet<TeamId> = league
+            .day_trades
+            .iter()
+            .filter(|_| league.season_over())
+            .flat_map(|t| [t.offer.a, t.offer.b])
+            .collect();
         write_trades(&tx, league)?;
         write_moves(&tx, league)?;
         write_ledger(&tx, league)?;
+        write_offers(&tx, league)?;
+        // The trades after the last playoff game: its two sides are kept to build it again.
+        for club in traded {
+            Self::keep_played(&tx, before, league.day, club)?;
+        }
         // On one day of the season the general managers pick their modes again (§7.3 item 1).
         for (t, gm) in league.gms.iter().enumerate() {
             tx.execute(
@@ -2009,6 +2084,7 @@ impl Save {
             tx.execute(sql, params![format!("{key}_{i}"), id])?;
         }
         tx.execute(sql, params![format!("{key}_moves"), plan.auto_moves])?;
+        tx.execute(sql, params![format!("{key}_no_offers"), plan.no_offers])?;
         tx.execute(sql, params!["fog", fog.on])?;
         for (key, value) in fog.numbers() {
             tx.execute(sql, params![key, value.to_bits() as i64])?;
@@ -2121,7 +2197,7 @@ impl Save {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
-        Self::keep_played(&tx, league, club)?;
+        Self::keep_played(&tx, league, league.day, club)?;
         write_ledger(&tx, &next)?;
         let what = format!(
             "season {} day {}: club {club} signed free agent {id} and cut player {cut}",
@@ -2249,11 +2325,16 @@ impl Save {
     /// kept already since the last day played. [`Save::restore_played`] needs the ones that
     /// played to build that day's game again. Like `my_club` this only serves the viewer, so it
     /// is outside the seals.
-    fn keep_played(tx: &rusqlite::Transaction, l: &League, club: TeamId) -> Result<(), SaveError> {
+    fn keep_played(
+        tx: &rusqlite::Transaction,
+        l: &League,
+        day: u16,
+        club: TeamId,
+    ) -> Result<(), SaveError> {
         let key = format!("played_{club}");
         let mut e = Enc::new();
         e.i32(l.season);
-        e.u16(l.day);
+        e.u16(day);
         let kept: Option<Vec<u8>> = tx
             .query_row("SELECT value FROM meta WHERE key = ?1", [&key], |r| {
                 r.get(0)
@@ -2337,7 +2418,7 @@ impl Save {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
-        Self::keep_played(&tx, l, club)?;
+        Self::keep_played(&tx, l, l.day, club)?;
         tx.execute(
             "UPDATE team_orders SET orders = ?1 WHERE team_id = ?2",
             params![lineup_bytes(&line), club],
@@ -2380,7 +2461,7 @@ impl Save {
         }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
-        Self::keep_played(&tx, league, club)?;
+        Self::keep_played(&tx, league, league.day, club)?;
         write_moves(&tx, &next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", next.season, next.day)])?;
         seal(&tx, next.season)?;
@@ -2409,14 +2490,53 @@ impl Save {
         };
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_seals(&tx)?;
-        Self::keep_played(&tx, league, offer.a)?;
-        Self::keep_played(&tx, league, offer.b)?;
+        Self::keep_played(&tx, league, league.day, offer.a)?;
+        Self::keep_played(&tx, league, league.day, offer.b)?;
         write_trades(&tx, &mut next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: clubs {} and {} traded", next.season, next.day, offer.a, offer.b)])?;
         seal(&tx, next.season)?;
         tx.commit()?;
         *league = next;
         Ok(Ok(rec))
+    }
+
+    /// Answer the open trade offer of another club ([`League::answer_offer`]) and commit it.
+    /// `None`: there is none. A trade that the rules refuse writes nothing.
+    pub fn answer_offer(
+        &mut self,
+        league: &mut League,
+        yes: bool,
+    ) -> Result<Option<Result<(), crate::trade::Reject>>, SaveError> {
+        let mut next = league.clone();
+        match next.answer_offer(yes) {
+            Some(Ok(())) => {}
+            refused => return Ok(refused),
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        let offer = &next.offers.last().expect("the answered offer").offer;
+        let (a, b) = (offer.a, offer.b);
+        if yes {
+            Self::keep_played(&tx, league, league.day, a)?;
+            Self::keep_played(&tx, league, league.day, b)?;
+            write_trades(&tx, &mut next)?;
+        }
+        write_offers(&tx, &next)?;
+        let said = if yes { "took" } else { "refused" };
+        let what = format!(
+            "season {} day {}: club {b} {said} the trade that club {a} offered",
+            next.season, next.day
+        );
+        tx.execute(
+            "INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)",
+            params![what],
+        )?;
+        seal(&tx, next.season)?;
+        tx.commit()?;
+        *league = next;
+        Ok(Some(Ok(())))
     }
 
     /// The club that a person runs. No digest holds it, but it is one of his choices: the
@@ -2546,6 +2666,10 @@ impl Save {
         if has_table(conn, ROSTER_MOVE)? {
             parts.push((ROSTER_MOVE.to_string(), "the call-ups".to_string()));
         }
+        if has_table(conn, TRADE_OFFER)? {
+            let what = "the trade offers to the owner's club";
+            parts.push((TRADE_OFFER.to_string(), what.to_string()));
+        }
         if has_table(conn, LEDGER)? {
             let what = "the list of signings and releases";
             parts.push((LEDGER.to_string(), what.to_string()));
@@ -2652,7 +2776,8 @@ impl Save {
                 let last = books.contracts.values().map(|c| c.last()).max().unwrap_or(now).max(now);
                 for (t, (active, farm)) in on.iter().enumerate() {
                     let club: Vec<PlayerId> = active.iter().chain(farm).copied().collect();
-                    for season in now..=last {
+                    // A trade after the last game counts from the next season on.
+                    for season in now + i32::from(champion_now.is_some())..=last {
                         let pay = books.payroll(t as TeamId, &club, season);
                         if pay > cap {
                             rep.faults.push(format!("club {t}'s payroll in season {season} is {}, over the cap of {}", crate::money::show(pay), crate::money::show(cap)));
@@ -4510,5 +4635,76 @@ mod tests {
             Err(SignError::SeasonOver)
         );
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// The offer of another club, the owner's answer to it, and a trade after the last playoff
+    /// game are in the file. That game can still be built again with the men who played it.
+    #[test]
+    fn offers_and_trades_after_the_season_are_saved() {
+        use crate::trade::{Answer, Offer};
+        let path = temp("offers");
+        let mut league = crate::trade::tests::offered_league();
+        league.week_offer();
+        let x = league.open_offer().expect("an offer").clone();
+        let mut save = Save::create(&path, &league).unwrap();
+        save.set_my_club(0).unwrap();
+        save.close().unwrap();
+        for yes in [false, true] {
+            let copy = temp(if yes { "offer_yes" } else { "offer_no" });
+            std::fs::copy(&path, &copy).unwrap();
+            let (mut save, mut l) = Save::open(&copy).unwrap();
+            assert_eq!((&l.offers, l.digest()), (&league.offers, league.digest()));
+            assert_eq!(save.answer_offer(&mut l, yes).unwrap(), Some(Ok(())));
+            assert_eq!(save.answer_offer(&mut l, yes).unwrap(), None);
+            save.close().unwrap();
+            let (save, back) = Save::open(&copy).unwrap();
+            let answer = if yes { Answer::Yes } else { Answer::No };
+            assert_eq!(back.offers[0].answer, answer);
+            assert_eq!(back.clubs[0].contains(&x.offer.a_gives[0]), yes);
+            assert_eq!(back.digest(), l.digest());
+            assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+            save.close().unwrap();
+            std::fs::remove_file(&copy).ok();
+        }
+        std::fs::remove_file(&path).ok();
+
+        let path = temp("late_trade");
+        let mut league = League::new(6, 2, 1).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        assert!(league.trade_window_open());
+        // A man who can have played changes sides.
+        let o = {
+            let floor = league.floor();
+            (league.active[0].iter())
+                .flat_map(|a| league.clubs[1].iter().map(move |b| (*a, *b)))
+                .map(|(a, b)| Offer {
+                    a: 0,
+                    b: 1,
+                    a_gives: vec![a],
+                    b_gives: vec![b],
+                })
+                .find(|o| {
+                    floor.answer(1, o) == crate::trade::Verdict::Yes
+                        && league.clone().trade(o).is_ok()
+                })
+                .expect("a trade that club 1 takes")
+        };
+        save.trade(&mut league, &o).unwrap().unwrap();
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert!(l.clubs[1].contains(&o.a_gives[0]));
+        assert!(l.made_after_season(l.trades.last().unwrap()));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let mut played = l.clone();
+        save.restore_played(&mut played).unwrap();
+        let mut game = played.replay_today(0).unwrap();
+        while game.step_action().is_some() {}
+        assert_eq!(game.finish().digest, l.games[l.games.len() - 1].digest);
+        save.offseason(&mut l, &OffConfig::default()).unwrap();
+        assert!(l.offers.is_empty() && l.trades.is_empty());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        std::fs::remove_file(&path).ok();
     }
 }

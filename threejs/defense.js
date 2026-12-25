@@ -39,6 +39,7 @@ import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
+import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -420,7 +421,7 @@ function afterTag(play, event, stanceAt, base) {
       const off = stanceAt(start).pelvis.clone().sub(bag).setZ(0).normalize()
       // Never on the side the runner lies on.
       off.addScaledVector(body, -Math.max(0, off.dot(body) + 0.2)).setLength(TAG_OFF_M)
-      const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true }
+      const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true, hold: null }
       change = { next: null, start, end, actor, hold: true }
     }
     stepOffs.set(event, change)
@@ -541,6 +542,12 @@ export function playerPose(play, actor, t, contact, events, base) {
   const missed = [...missedDives(play), ...poppedCatches(play)].filter((e) => e.actor === actor)
   if (missed.length && Array.isArray(events))
     events = [...events, ...missed].sort((a, b) => a.at - b.at)
+  // The first baseman who holds the runner has his own way off the bag.
+  const holding = holdsRunner(play, actor, base)
+  if (holding) {
+    events = inHold(holding, events)
+    actor = holding.stand
+  }
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
   const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
@@ -680,10 +687,11 @@ function playPose(play, actor, t, contact, event, base) {
     ? braceShift(play, actor, event.at, contact, event, base, stepsAt)
     : null
   const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
-  const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
+  let pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
   intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
+  if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(

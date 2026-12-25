@@ -386,7 +386,7 @@ The starting league is the year after a history nobody watched, built with the s
    3. **"Shop Player"**: 2 to 4 real offers for one player from the other 29 clubs.
 4. **Rejection reasons**, a short fixed list: not enough value, no cap room, no roster spot or role shape (section 3.1), already deep at that position, would take on a bad contract, outside the window, already answered this week.
 5. **Draft picks are not tradable in version 1.** They may be added only after the greedy-trader test of section 7.6 passes with picks enabled (L11).
-6. CPU clubs trade with each other, each weighing at most 3 ideas a week [E]. One offer a week to Nathan at most (a switch turns it off).
+6. CPU clubs trade with each other, each weighing at most 3 ideas a week [E]. One offer a week to Nathan at most (a switch turns it off). (Both built; see §12.1, B6.)
 
 ### 7.5 Anti-exploit rules
 
@@ -789,7 +789,23 @@ B6 results (2026-12-14):
 
 **B6 open (owner):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
 
-Not built in B6: the 10-season greedy-trader test with games and the win-rate rule of 7.6 item 2 (the test here has no games); the 50-season all-CPU test with games (7.6 item 1); the winter trade window (7.4 item 2: it needs the separate offseason phases); "already answered this week" and the one offer a week to Nathan (7.4 item 6: all clubs are CPU clubs so far); trades in the day digest chain. (Fog pricing and the source-scan test came with B7.)
+**B6, the last parts (2026-12-25, #320).** Code in `bb_league::trade`.
+
+- **Trades after the playoffs (7.4 item 2).** The window opens again when the champion is known. The computer clubs then do one more weekly job.
+  - *Build rules [C]:* the window closes with the first step of the winter (the contracts that ended), and opens again before opening day. A trade then counts from the next season: a player whose contract is over cannot be traded, and the cap is checked from the next season on. No club releases or signs a player to make the trade fit, because the winter does that.
+  - The year that is over stays with the club a player played for: his playing time, his awards and his growth report. The replay of the last playoff game keeps the clubs that played it.
+- **One offer a week to Nathan (7.4 item 6).** On the day of the weekly trades, at most one club offers him one player for one of his. He sees it on the Hub and answers in Front office, Trades. The offer stands for a week, while both players are still there. The switch is under Scouting, Assistant and difficulty: his front office trades for him (as before, and no offers come), he trades and gets offers, or he trades and wants none.
+  - *Build rules [C]:* the club must gain by its own reading, with the small care of the weekly trades (0.05, `TradeConfig::owner_offer_care`). His own assistant must say yes or close. The player offered is worth at least $1M to his own scouts (`owner_offer_worth`), because without this nearly every offer is one spare player for another. Of all such trades he gets the one that is best for him by his scouts' reports. The same offer does not come twice in a season.
+  - The save table `trade_offer` keeps each offer and his answer. As with `ledger`, it is made with its first row, and `verify` reads it.
+- **The greedy trader over ten seasons (7.6 item 2), with made-up results** (each game's result is drawn from the true strength of the clubs, so a season takes seconds): four 12-club leagues, 120 games, ten seasons each. Each week he makes every trade with a "yes" that he believes in, takes each weekly offer he believes in, signs the best free agents, and bids for bargains in the winter.
+  - **With the scouting of his own club he passes the test.** His trades gained true worth in 13 of 40 seasons and lost $2.0M a season on average. His win rate was .462. He was above .540 in 5 of 40 seasons; the same club without a trader was above it in 10 of 40, so a few such seasons are luck in 120 games.
+  - A trader who knows every true grade gained in 36 of 40 seasons, $3.0M a season, nearly all from the weekly offers. His win rate was .525, against .504 for the same club without a trader. Nobody can play this way in the Hub, because it never shows a true grade.
+  - With the fog off for everybody (not a choice in the Hub) he gained true worth in every season, because then each trade he makes is a sure gain, but it did not win games: his win rate was .445. By its letter, the surplus half of the rule fails here and the win-rate half passes.
+- **Fifty seasons of computer clubs (7.6 item 1), with made-up results:** two 12-club leagues, 162 games. Every payroll was legal in every season. The median payroll went from about $81M in the first ten seasons to $74M in the last ten. The talent of the active rosters was level (the first and the last ten seasons differ by 3% or less).
+  - **The .580 limit is passed by some clubs, but no club stays there.** The best ten-season win rates were .594 and .628. The longest stretch above .580 was seven windows in a row, and then the club came back. Real baseball does the same: from 1976 to 2025 four MLB clubs had ten-season stretches above .580, and the best is the Dodgers' .621 (2016 to 2025; computed from the [MLB Stats API standings](https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=2025&standingsTypes=regularSeason)). The limit [E] is thus tighter than MLB.
+  - To measure again: the ignored tests `trade::tests::greedy_seasons` and `all_cpu_seasons`; the environment sets seeds, clubs, games and seasons.
+- The same two tests with real games run after this change; their numbers follow.
+- Not built: the reason "already answered this week" (7.4 item 4). The answer to an offer does not change during a day, so he gains nothing by asking again.
 
 **B7, built in part.**
 
@@ -903,7 +919,7 @@ Not built in B8: the `news` table of 9.3 item 15 (which items Nathan has seen) a
 - *Build rules, for the owner to confirm:* he re-signs a player at the ask and chooses only the seasons; he must be able to pay for all the offers of a round; he keeps the same $1.5M cushion as the general managers, so the cut-down can always fill the club. **The last cuts (O6), 2026-12-25 (#314):** Nathan chooses which players to release, and the screen shows whom his front office would release. He keeps at most 46. He may release a pitcher or a hitter only while at least 21 of that kind stay. A cut is refused if the cap then has no room for the open places at the lowest salary. His front office fills the open places, and never with a player he released. If he leaves the step out, it makes the cuts and spares the players he signed this winter while it can.
 - **Signing in the season (6.6 item 4)** is built for Nathan's club: a free agent signs at his last ask for the rest of the season, and one player is cut in his place. The computer clubs sign too, once a week (2026-12-25, #317; see B5).
 - A trade now keeps the lineups that played the last day (`Save::keep_played`), so the replay of that day is right after it.
-- Not built: the CPU clubs' weekly offer to him (#320), the winter trade window (7.4 item 2), and the parts left in #327.
+- Not built: the parts left in #327. (The weekly offer to him and the trades after the playoffs came with #320; see B6.)
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 

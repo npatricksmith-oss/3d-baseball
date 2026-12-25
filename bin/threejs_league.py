@@ -426,7 +426,7 @@ def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
     if type(data) is not dict or data.get("action") not in (
-            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager",
+            "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager", "answer",
             "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", *QUESTIONS,
             *FRONT, *DEEDS):
         raise LeagueError("Unknown league action.")
@@ -508,7 +508,8 @@ def request(saves, root, env, data, jobs):
                 args.append(source)
             elif action == "office":
                 board, scouting = data.get("board"), data.get("scouting")
-                switches = [data.get("autoDraft"), data.get("autoTrades"), data.get("autoMoves")]
+                switches = [data.get("autoDraft"), data.get("autoTrades"), data.get("autoMoves"),
+                            data.get("offers")]
                 if (type(board) is not list or len(board) > 15 or not player_ids(board, len(board))
                         or any(type(job) is not bool for job in switches)
                         or scouting not in (None, "Easy", "Normal", "Hard")):
@@ -517,6 +518,10 @@ def request(saves, root, env, data, jobs):
             elif action in DEEDS:
                 card, = front_card(data, DEEDS[action]).values()
                 args.append(json.dumps(card, separators=(",", ":")))
+            elif action == "answer":
+                if type(data.get("yes")) is not bool:
+                    raise LeagueError("Take the trade or refuse it.")
+                args.append(json.dumps(data["yes"]))
             elif action == "manager":
                 if data.get("style") not in MANAGERS:
                     raise LeagueError("Choose a manager from the list.")
