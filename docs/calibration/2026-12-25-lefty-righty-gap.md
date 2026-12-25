@@ -11,12 +11,14 @@ wrong way, so #819 should wait for the fix below (#831).
 
 ## Our game and the major leagues, counted the same way
 
-Our game: every plate appearance of the first 45 days, about 600 games, of three new 30-club leagues on
+Our game: every plate appearance of the first 45 calendar days, about 600 games, of three new 30-club leagues on
 the normal 162-game schedule (seeds 1 to 3, main `9f6ecc18`), and as a second sample the games of their
 farm clubs. Major leagues: the
 [Retrosheet](https://www.retrosheet.org/game.htm) event files of
 [2022](https://www.retrosheet.org/events/2022eve.zip), [2023](https://www.retrosheet.org/events/2023eve.zip)
-and [2024](https://www.retrosheet.org/events/2024eve.zip). Hitters who never switch, no pitchers at bat. The
+and [2024](https://www.retrosheet.org/events/2024eve.zip). Hitters listed as left or right that season (a man
+listed as a switch hitter one year can count in another), no pitchers at bat. A plate appearance goes to the
+pitcher who finishes it, also when he comes in halfway. The
 counting and the hitting weights (FanGraphs' usual ones) are the same for all three, and wOBA and OPS are
 defined as in `bb_stats::rates`.
 
@@ -90,11 +92,13 @@ higher, so each row changes more than one thing.
    **The November cause is gone.** Then most of it came from the eyes falling behind the ball
    (`pursuit_limit`). Taking that limit away now changes nothing (4.3 → 4.1 points). Removing the
    batter's error about how a pitcher's ball moves takes the gap from 4.3 to 2.4.
-2. **Hits on balls in play: partly explained.** Against his own hand he hits the ball just as hard (88 mph
+2. **Hits on balls in play: a likely part, not measured.** Against his own hand he hits the ball just as hard (88 mph
    both ways) but lower, with 5 more ground balls in each 100 balls in play. In our game a ground ball is a hit 24% of the
-   time and a fly ball only 7% (13% in the majors), so hitting it lower earns more hits. That mix is
-   worth about .009 of the .016. The rest must come from different hit rates within ground balls or
-   within flies, which this study did not measure.
+   time and a fly ball only 7% (13% in the majors), so hitting it lower can earn more hits. If every extra
+   ground ball took the place of a fly ball, that would be worth about .009 of the .016. That is a what-if and not a
+   measurement: we counted only ground balls against everything else, with average players, and line drives and
+   pop-ups change too. How much of the gap the mix makes, and how much comes from different hit rates within each
+   kind of ball, is open.
 3. **Walks.** The pitcher picks his pitch by the count alone (`bb_game::pa::choose_pitch_told`) and
    throws the same mix, to mirrored spots, whichever side the batter stands on. Nothing makes him more
    careful with a hitter of the other hand. With average players walks don't differ. In the leagues
@@ -106,9 +110,10 @@ higher, so each row changes more than one thing.
    side by more than half, starting with his error about how the ball moves (`ModelError`), and check
    fastballs from the same side first. Aim for 1.5 to 2 points.
 2. **Walks:** a pitch mix and targets that depend on the batter's side, from major-league usage.
-3. **Hits on balls in play: measure before changing anything.** Compare the hit rate of each kind of batted
-   ball between same-hand and other-hand hitters. More hits on fly balls (.07 against .13) is needed
-   anyway, but it would shrink the mix effect by only about .003, so it can't turn this gap around by itself.
+3. **Hits on balls in play: measure before changing anything.** Count the share and the hit rate of all four
+   kinds of batted ball (ground balls, line drives, flies, pop-ups), same hand and other hand, on the league balls
+   and with the hitter weights used here. More hits on fly balls (.07 against .13) is needed anyway. What it
+   would do to this gap isn't known until then.
 
 Before #819 is built, also try some realistic late-game choices with and without the matchup, to see
 what a manager gains from them.

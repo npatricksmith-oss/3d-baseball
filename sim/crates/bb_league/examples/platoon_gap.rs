@@ -2,7 +2,8 @@
 //! (issue #818), as rows for `analysis/retrosheet/platoon_gap.py`, which works out the lefty/righty
 //! gap the same way for this league and for the major leagues.
 //! `cargo run --release --locked -p bb_league --example platoon_gap -- [days] [seed] [clubs] > gap.csv`
-//! Each day has one game for each club at each level. Switch hitters are left out. No pitcher bats.
+//! `days` are calendar days: the normal schedule has 162 games in 185 days, so clubs have days off,
+//! and the farm clubs have a calendar of their own. Switch hitters are left out. No pitcher bats.
 use bb_league::runner::all_threads;
 use bb_league::season::League;
 use bb_league::statbook::Level;

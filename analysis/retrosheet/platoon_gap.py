@@ -5,8 +5,10 @@ Usage: python3 -I platoon_gap.py <dir with <year>*.EVA/*.EVN and *.ROS> [more di
 The second form reads the simulator's league (`platoon_gap.rs` in bb_league; level `big` or `farm`).
 Event files: https://www.retrosheet.org/events/<year>eve.zip (regular season).
 
-Hitters who never switch, no pitchers at bat (a two-way player who starts as pitcher and
-designated hitter counts), and no plate appearance that a man took from his unusual side. Rates for the four pairings, then two gaps between
+Hitters the roster of that season lists as L or R (a man listed as B one year can count in another), no
+pitchers at bat (a two-way player who starts as pitcher and designated hitter counts), and no plate
+appearance that a man took from his unusual side. A plate appearance goes to the pitcher who finishes it,
+also when he inherits the count; Retrosheet's own parsed plays can credit the man he relieved. Rates for the four pairings, then two gaps between
 the other hand and the same hand:
 - raw: every plate appearance counts once;
 - within hitters: each hitter against himself, weighted by n_same * n_other / (n_same + n_other),
