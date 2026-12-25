@@ -34,17 +34,17 @@ The sizes (four pitches, 16 pitches an inning, the four batters before the pitch
 
 ## Whole games, before and after
 
-300 games for each seed set, `sim-cli games`, main `1435cfb` and this change.
+300 games for each seed set, `sim-cli games`, main `75a77d35` and this change on top of it.
 
 | Measure | Seed 0 | Seed 1000 |
 |:---|:---|:---|
-| Runs a team-game | 3.69 → 3.72 | 3.69 → 3.75 |
-| K% | 19.6 → 19.8 | 19.5 → 19.4 |
-| BB% | 11.6 → 11.6 | 11.9 → 12.0 |
-| HR/PA | 2.28 → 2.29 | 2.32 → 2.45 |
-| Reached on balls in play | 27.9 → 27.5 | 27.0 → 27.1 |
-| Pitchers a team-game | 4.59 → 4.64 | 4.58 → 4.51 |
-| Starter's innings | 5.51 → 5.56 | 5.51 → 5.54 |
+| Runs a team-game | 3.70 → 3.72 | 3.68 → 3.71 |
+| K% | 19.6 → 19.9 | 19.6 → 19.4 |
+| BB% | 11.7 → 11.7 | 11.9 → 11.9 |
+| HR/PA | 2.28 → 2.29 | 2.30 → 2.43 |
+| Reached on balls in play | 27.8 → 27.5 | 27.1 → 27.2 |
+| Pitchers a team-game | 4.62 → 4.64 | 4.58 → 4.50 |
+| Starter's innings | 5.51 → 5.56 | 5.50 → 5.54 |
 | Starter's pitches | 85.7 → 86.7 | 85.3 → 86.0 |
 
 No rules warnings. The starter stays about one pitch longer. The other shifts are within the
@@ -71,6 +71,8 @@ up to six warm-up pitches, "Cold" those who lacked more.
 - **The styles keep their order.** A quick hook still takes his starter out about 11 pitches sooner
   than a manager who trusts his starters. Both columns stay inside the range of the 30 clubs of 2024
   (75.1 to 91.9 pitches, 3.97 to 4.68 pitchers).
+- Runs are a little higher in every row (0.02 to 0.30), but the rows are the same 60 games, not eight
+  separate samples. The 600 games above show 0.02 and 0.03.
 - Pinch hitters, pinch runners, field changes, walks and steal tries move by no more than the luck of
   120 team-games. Nothing in this change touches them. They differ from the 2026-12-24 table because
   the game itself changed since: that is why main was run again.
