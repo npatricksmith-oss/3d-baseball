@@ -183,6 +183,16 @@ pub fn slides(step: &PitchStep) -> Value {
         .collect()
 }
 
+/// The runners who slide head first into the base they steal. The race of a steal chooses it.
+pub fn head_first(step: &PitchStep) -> Vec<u16> {
+    step.viz
+        .contests
+        .iter()
+        .filter(|c| c.head_first)
+        .map(|c| c.runner)
+        .collect()
+}
+
 /// Runners' dives back to their base on a live play: when each left his feet, when his hand
 /// stopped and when he was up again, and where his hand left from and ended. A dive cut
 /// short by an out or the end of the play has no touch.

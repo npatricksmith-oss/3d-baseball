@@ -349,6 +349,12 @@ man they have, or when a trade left a hole. **History** lists all call-ups of th
 waits for you, unless you choose **My assistant does it each day** under **Scouting**, **Assistant and
 difficulty**, **Call-ups**. The Hub then tells you about his moves for a week.
 
+Once a week a computer club can also sign a free agent who is clearly better than a man it has, and
+release a player for him. Before the trade deadline each computer general manager looks at his record
+and chooses again if he builds for this season or for later. Your club signs only the players you sign.
+**History** lists all **Signings and releases** of the season, with the money. Choose **My club** or
+**All clubs**. A player's card shows his own.
+
 ### Manage your league games
 
 On a day when your club plays, press **Manage this game** on the Hub. You manage your club in 3D with

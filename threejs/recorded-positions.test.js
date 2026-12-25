@@ -101,12 +101,14 @@ test('the call, the outs and the score are the same as in the game', () => {
 })
 
 // The viewer lets a runner brake onto a base over a few steps (#204), walks a man who has scored
-// off the field and gives the pivot man a step away from the slide. The rest stay on their paths.
+// off the field, gives the pivot man a step away from the slide and has a fielder leave the bag to
+// the runner who is on it (#240, bag-room.test.js). The rest stay on their paths.
 function movedOnPurpose({ recorded, play }, actor, t) {
   const own = recorded.actors.find((a) => a.id === actor.id).track
   if (t > own.at(-1)[0] && own.length > 1) return 'done'
   if (actor.scoredAt != null && t > actor.scoredAt) return 'scored'
   if (play.pivotSlide?.fielder === actor.id && t > play.pivotSlide.at) return 'pivot'
+  if (actor.beside) return 'beside'
   return actor.fielding || actor.track === own ? null : 'runner'
 }
 

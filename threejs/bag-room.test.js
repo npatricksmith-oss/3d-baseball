@@ -1,0 +1,113 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { segmentDistance } from './arms.js'
+import { bodyCapsules } from './body-tag.js'
+import { divesBack, slideIn } from './field-slide.js'
+import { momentAt, stagedPlay } from './moment.js'
+import { wholeGames } from './replay-fixtures.js'
+import { review } from './review.js'
+import { poseAt } from './tracks.js'
+
+// Every dive back to a base, and every slide by the hitter, as the viewer
+// shows them (#240).
+const games = await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1))
+const plays = games.flatMap(({ park, plays }) => plays.map((recorded, i) => ({ recorded, park, next: plays[i + 1] })))
+  .filter(({ recorded: p }) => p.dive || p.divesBack || p.slides?.some((e) => e.runner === p.batter))
+  .map(({ recorded, park, next }) => {
+    const play = stagedPlay(recorded, park, next)
+    return { recorded, play, park, info: review(play) }
+  })
+const dives = plays.flatMap((p) => divesBack(p.play).map((dive) => ({ ...p, dive, label: `${p.play.index} (${p.play.summary}) runner ${dive.runner}` })))
+const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
+const flat = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+
+// A hitter who bats left is drawn turned over from side to side.
+function bodyAt({ play, info, park }, id, t) {
+  const pose = momentAt(play, t, info, park).poseOf(play.actors.find((a) => a.id === id))
+  if (!(pose.mirror < 0)) return pose
+  const back = (v) => v.clone().setX(-v.x)
+  const all = (part, keys) => ({ ...part, ...Object.fromEntries(keys.map((key) => [key, back(part[key])])) })
+  return {
+    ...all(pose, ['pelvis', 'neck']),
+    arms: pose.arms.map((arm) => all(arm, ['shoulder', 'elbow', 'hand'])),
+    legs: pose.legs.map((leg) => all(leg, ['hip', 'knee', 'ankle'])),
+  }
+}
+const between = (a, b) => {
+  const [mine, his] = [a, b].map(bodyCapsules)
+  return Math.min(...mine.flatMap(([p, q, r]) => his.map(([u, v, s]) => segmentDistance(p, q, u, v) - r - s)))
+}
+const smooth = (at, from, to, label) => {
+  const step = 1 / 120
+  let before = at(from)
+  for (let t = from + step; t < to; t += step) {
+    const pose = at(t)
+    for (const key of ['pelvis', 'neck'])
+      assert.ok(pose[key].distanceTo(before[key]) < 14 * step, `${label}: ${key} jumps at ${t.toFixed(2)}`)
+    before = pose
+  }
+}
+
+test('a hitter who has to go back to a base dives, like any other runner', () => {
+  const boxes = new Set()
+  for (const example of some(dives.filter((p) => p.dive.runner === p.play.batter), 'a hitter who dives back')) {
+    const { dive, play, label } = example
+    const at = (t) => bodyAt(example, dive.runner, t)
+    const down = at(dive.end)
+    assert.ok(down.pelvis.z < 0.45 && down.neck.z < 0.6, label + ' is on his feet')
+    const [x, y] = dive.to
+    assert.ok(Math.min(...down.arms.map(({ hand }) => flat(hand, { x, y }))) < 0.12, label + ' has no hand at the bag')
+    smooth(at, dive.leave - 0.1, Math.min(dive.up + 0.2, play.duration), label)
+    boxes.add(Math.sign(play.actors.find((a) => a.id === play.batter).track[0][1][0]))
+  }
+  assert.equal(boxes.size, 2, 'hitters from both boxes')
+})
+
+test('a hitter slides into second or third on a long hit', () => {
+  const slides = plays.flatMap((p) => (p.play.slides ?? []).filter((e) => e.runner === p.play.batter).map((slide) => ({ ...p, slide })))
+    .filter(({ play, slide }) => slide.at != null && slideIn(play.actors.find((a) => a.id === slide.runner), slide))
+  for (const example of some(slides, 'a slide by the hitter')) {
+    const { play, slide } = example
+    const at = (t) => bodyAt(example, slide.runner, t)
+    assert.ok(at(slide.end).pelvis.z < 0.5, `${play.index} (${play.summary}) comes in on his feet`)
+    smooth(at, slide.start - 0.1, Math.min((slide.up ?? slide.end + 1) + 0.2, play.duration), `${play.index} (${play.summary})`)
+  }
+})
+
+test('the man at the bag keeps clear of a runner who gets up from a dive', () => {
+  let inPlay = 0
+  let pickoffs = 0
+  for (const example of dives) {
+    const { play, dive, info, label } = example
+    const tag = info.events.flatMap((e) => e.tags).find((e) => e.runner === dive.runner)
+    // His glove has to be on the runner at the tag. From then on he goes.
+    const from = tag ? tag.at + 0.6 : dive.end
+    const [x, y] = dive.to
+    for (const man of play.actors.filter((a) => a.fielding && flat(poseAt(a.track, dive.end).position, { x, y }) < 1.6)) {
+      dive === play.dive ? pickoffs++ : inPlay++
+      for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.05) {
+        const gap = between(bodyAt(example, man.id, t), bodyAt(example, dive.runner, t))
+        // The capsules are a little wider than the drawn bodies.
+        assert.ok(gap > -0.08, `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
+      }
+      smooth((t) => bodyAt(example, man.id, t), Math.max(0, dive.leave - 1), Math.min(dive.up + 1, play.duration), `${label}: man ${man.id}`)
+    }
+  }
+  assert.ok(inPlay >= 5 && pickoffs >= 3, `${inPlay} on balls in play and ${pickoffs} pickoffs`)
+})
+
+test('he is where the recording has him when he tags a man or makes an out', () => {
+  let moved = 0
+  for (const { play, recorded } of plays) for (const man of play.actors.filter((a) => a.beside)) {
+    moved++
+    const own = recorded.actors.find((a) => a.id === man.id).track
+    const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
+    for (let t = 0; t < play.duration; t += 0.05) assert.ok(off(t) < 1.5, `${off(t)} m from his place`)
+    for (const c of play.catches.filter((e) => e.id === man.id)) {
+      if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
+      for (const t of [c.at, c.throwAt, ...(c.tags ?? []).map((e) => e.at)]) if (t != null)
+        assert.ok(off(t) < 0.01, `${play.index} (${play.summary}): ${off(t)} m from his place at ${t}`)
+    }
+  }
+  assert.ok(moved >= 5, 'men who leave the bag to a runner: ' + moved)
+})

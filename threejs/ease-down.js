@@ -1,5 +1,5 @@
 import { Vector3 as V } from 'three'
-import { divesBack } from './field-slide.js'
+import { HEAD_FIRST_UP_S, divesBack, stealSlide } from './field-slide.js'
 import { angle, clamp, forward, turn } from './motion.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
@@ -300,6 +300,14 @@ export function easeDown(play, park, nextPlay) {
     tracks.set(id, [...track, ...knots])
     end = Math.max(end, knots.at(-1)[0])
   }
+
+  // The picture stays with a man who slid in head first until he is up again.
+  const divers = play.actors.filter((a) => !a.fielding && play.headFirst?.includes(a.id))
+  const risen = [
+    ...(slides ?? []).filter((s) => s.headFirst).map((s) => s.up),
+    ...divers.map((a) => (stealSlide(play, a)?.end ?? -Infinity) + HEAD_FIRST_UP_S),
+  ]
+  for (const up of risen) end = Math.max(end, up + 0.2)
 
   if (end <= duration && play.actors.every((a) => tracks.get(a.id) === a.track)) return play
   const deadBall = foul && !play.catches?.length && play.ball.length > 1
