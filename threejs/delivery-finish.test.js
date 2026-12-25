@@ -7,9 +7,11 @@ import assert from 'node:assert/strict'
 import { wholeGames } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
+import { momentAt, stagedPlay } from './moment.js'
 import { fitMound } from './mound.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
+import { sideChangePlan, sideChangePose } from './side-change.js'
 
 const games = await wholeGames([1, 2, 3])
 const degrees = 180 / Math.PI
@@ -144,4 +146,24 @@ test('the ball clears his back thigh and the forearm clears his shirt as the arm
       assert.ok(gap > 0.13, `the ball is ${(100 * gap).toFixed(0)} cm from the middle of his thigh` + where(p, t))
     }
   }
+})
+
+test('a strikeout that ends the half does not move him: he jogs off from where he finished', () => {
+  let seen = 0
+  for (const { plays, park } of games) {
+    plays.slice(0, -1).forEach((recorded, i) => {
+      const next = plays[i + 1]
+      const play = stagedPlay(recorded, park, next)
+      const plan = play.duration < HOME_S && sideChangePlan(play, next, park)
+      if (!plan) return
+      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      const mover = plan.movers.find((m) => m.kind === 'exit-fielder' && m.actor.id === pitcher.id)
+      const last = momentAt(play, play.duration, review(play), park).poseOf(pitcher).pelvis
+      const first = sideChangePose(mover, 0, plan).pelvis
+      const jump = Math.hypot(last.x - first.x, last.y - first.y)
+      assert.ok(jump < 0.15, `he jumps ${jump.toFixed(2)} m after pitch ${play.index} (${play.summary})`)
+      seen++
+    })
+  }
+  assert.ok(seen, 'no half ends on a pitch he has not come back from')
 })

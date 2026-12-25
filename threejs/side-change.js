@@ -7,6 +7,8 @@ import { poseAt } from './tracks.js'
 import { coachBox, coachFacing, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
 import { umpireBreakPlan } from './umpire-break.js'
 import { review } from './review.js'
+import { playerPose } from './defense.js'
+import { HOME_S } from './delivery.js'
 import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
 
 export { moverMotion }
@@ -106,7 +108,10 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     const dugout = specs[team]
     if (!dugout) continue
     const pos = actor.id & 127
-    const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
+    // A strikeout can end the half before the pitcher is back on the rubber.
+    const from = (pos === 1 && prevEvents.length && prevDur < HOME_S
+      ? playerPose(prevPlay, actor, prevDur, prevEvents[0].at, prevEvents, base).pelvis
+      : poseAt(actor.track, prevDur).position).clone().setZ(0)
     // Catcher heads toward the plate-near entrance; outfielders toward the far side of the door.
     const spread = pos === 2 ? -2.2 : ((pos - 5) * 0.45)
     const to = doorwayPoint(dugout, from, spread)
