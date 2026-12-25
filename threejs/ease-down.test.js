@@ -4,6 +4,7 @@ import { Vector3 } from 'three'
 import { deadBallAt, easeDown } from './ease-down.js'
 import { playerPose } from './defense.js'
 import { divesBack } from './field-slide.js'
+import { holdsRunner } from './hold-runner.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
 import { nextWait } from './manager.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -28,11 +29,13 @@ const eased = games.flatMap(({ park, plays }) => plays.map((raw, i) => {
 
 // Men the easing leaves alone: they scored, the recording has them wait at a bag for the
 // ball, they had slid into their base before it ended, or they are down from a dive back.
+// A first baseman who has only come off the bag for the pitch is drawn landing on his spot.
 function waiting({ recorded, park }, actor) {
   const [last, [x, y]] = recorded.actors.find((a) => a.id === actor.id).track.at(-1)
   const d = park.base / Math.SQRT2
   const atBag = [[0, 0], [d, d], [0, 2 * d], [-d, d]].some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.3)
   return scorers(recorded).some((a) => a.id === actor.id) ||
+    holdsRunner(recorded, recorded.actors.find((a) => a.id === actor.id), park.base)?.arrive >= last ||
     atBag && [...recorded.slides ?? [], recorded.pivotSlide].some((s) => s?.runner === actor.id) ||
     divesBack(recorded).some((dive) => dive.runner === actor.id && dive.up > last - 0.02) ||
     recorded.catches?.some((c) => c.id === actor.id && Math.max(c.at, c.throwAt ?? 0) > last + 0.02)

@@ -107,8 +107,9 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     moved++
     const own = recorded.actors.find((a) => a.id === man.id).track
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
-    // After the recording ends the viewer lets him run out his last steps.
-    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.5, `${off(t)} m from his place`)
+    // He steps up to 1.4 m off the bag, and the recording can have him 0.45 m to its other
+    // side. After it ends the viewer lets him run out his last steps.
+    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.86, `${off(t)} m from his place`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       for (const t of [c.at, c.throwAt, ...(c.tags ?? []).map((e) => e.at)]) if (t != null)

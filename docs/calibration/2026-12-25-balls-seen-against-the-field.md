@@ -1,6 +1,6 @@
 # Where players place a ball they see against the field (2026-12-25, #142)
 
-**Result.** Runners and the third-base coach now judge how far away a ball on the ground is by where it lies on the field, as fielders have done since 2026-11-24. An outfielder who first looks after a ground ball has bounced now also has it in its true direction; before, he placed it a median 3.5 m to the side. A ball in the air off a wall is placed by the wall. @@RUNS@@
+**Result.** Runners and the third-base coach now judge how far away a ball on the ground is by where it lies on the field, as fielders have done since 2026-11-24. An outfielder who first looks after a ground ball has bounced now also has it in its true direction; before, he placed it a median 3.5 m to the side. A ball in the air off a wall is placed by the wall. Games change little: runs per team-game 4.45 → 4.44 [4.39 → 4.37].
 
 Issue #142 is the list of what the [depth-read note](2026-11-24-depth-read.md) §7 left open. Spec: agent-models §5.1 (*The depth of a ball seen on the ground*) and §6.3 (*The ball on the ground*). Code: `live/ground_cue.rs`.
 
@@ -73,6 +73,15 @@ The same 12,113 major-league batted balls (Savant, 1–20 May and 1–20 June 20
 
 ## 5. Games
 
-@@GAMES@@
+The standard run, 300 games per set, seeds 0 and [1000]. Before is main with PR #810 and PR #828.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Runs per team-game | 4.45 [4.39] | 4.44 [4.37] |
+| Reached on balls in play | 31.1% [30.4%] | 31.1% [30.4%] |
+| Ground-ball hits | .269 [.270] | .272 [.269] |
+| Fly-ball hits | .113 [.104] | .110 [.106] |
+
+All of it is inside the spread between two sets of games. No rules warnings.
 
 `examples/ground_range_probe.rs` gives the fielders' part of §1: `-- <first seed> <games>` (10 games take 15 s).

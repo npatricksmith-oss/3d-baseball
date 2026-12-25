@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
+
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
 
 **2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
@@ -361,6 +363,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
+
+Runners and the third-base coach place a ball that has been on the ground by the 3′ angle that fielders already used; everybody with that cue has it to the side too, and off a wall ([note](calibration/2026-12-25-balls-seen-against-the-field.md)). Before is the row of PR #828; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.45 → 4.44 | 4.39 → 4.37 |
+| K% | 19.7 → 19.7 | 19.6 → 19.5 |
+| BB% | 11.6 → 11.5 | 11.7 → 11.8 |
+| HR/PA | 2.39 → 2.33 | 2.38 → 2.37 |
+| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.4 |
+| GB hit | .269 → .272 | .270 → .269 |
+| LD hit | .695 → .691 | .665 → .662 |
+| FB hit | .113 → .110 | .104 → .106 |
+| PU hit | .004 → .004 | .002 → .004 |
+| GB fielder's choice | .031 → .031 | .034 → .034 |
+| PA/team-game | 39.1 → 39.2 | 39.2 → 39.0 |
+| Pitches/game | 289 → 289 | 289 → 288 |
+
+Cause: none of the moves is larger than the spread between the sets. On 12,113 MLB balls with the same random draws, the runner on first took third or home on 1,596 instead of 1,627, because he no longer goes on a ball he wrongly puts far from the fielder. Open: first to third stays too low (28.7%, MLB 31.7%, before this change); the read of the ball is not the cause.
 
 ### 2026-12-25 (outfielders run slower straight in and straight back under a fly, #141, PR #828)
 
