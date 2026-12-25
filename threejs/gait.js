@@ -359,7 +359,7 @@ const BOX_SWING = 0.19
 const BOX_BESIDE = 0.14
 const BOX_AHEAD = 0.3
 export const BOX_OPEN = 2.2
-export const BOX_APART = 0.34
+export const BOX_APART = 0.36
 // A hitter given first base walks out of the box: his first step is in
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
