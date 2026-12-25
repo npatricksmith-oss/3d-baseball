@@ -22,6 +22,7 @@ pub mod choice_trace;
 pub mod runner_trace;
 mod come_in;
 mod expected_throw;
+mod ground_cue;
 mod holder;
 mod keep_after;
 mod overthrow;
@@ -30,6 +31,7 @@ mod rounding;
 mod rundown_behind;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
+pub use ground_cue::GroundCue;
 pub use pivot_slide::PivotSlide;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
@@ -4551,40 +4553,23 @@ pub fn ground_range_sigma(d: f64, h: f64, decl_sigma: f64, sv_depth: f64, since:
     m::hypot((d * d + h * h) / h * decl_sigma, sv_depth * since)
 }
 
-/// Where and when a fielder last saw the ball on the ground (agent-models §5.1, the depth of a
-/// ball seen on the ground), with his σ of the angle below his eye level, rad.
-#[derive(Clone, Copy, Debug)]
-pub struct GroundCue {
-    /// Seconds since it was last on the ground (0 while it rolls or lies still).
-    pub since: f64,
-    /// Where it was then (level position; its range from him is taken there).
-    pub at: Vec3,
-    /// How high above a ball on the ground it may have been then, m: a new ball off a glove or
-    /// a wall starts up to `GROUND_START_Z_M` up; 0 at a bounce or rolling.
-    pub z: f64,
-    pub decl_sigma: f64,
-}
-
-/// [`read_prediction_k`], with the cue of a ball seen on the ground (agent-models §5.1). His
-/// depth σ along his line of sight is then the snapshot's (`DEPTH_STRETCH` × the lateral σ)
-/// and the ground's weighed by precision: [`ground_range_sigma`] at the range of where he last
-/// saw it on the ground, with the height it may have had there (a ball `z` up at level range d
-/// is placed d·z/h too far) in quadrature. His fixed depth draw is applied at it. `None`: the
-/// snapshot read as before.
+/// [`read_prediction_k`], with the cue of a ball seen on the ground or against a wall
+/// (agent-models §5.1). His σs along his line of sight and across it are then the snapshot's
+/// (`DEPTH_STRETCH` × the lateral σ, and the lateral σ) and the cue's ([`GroundCue`]), each pair
+/// weighed by precision. His fixed draws are applied at them. `None`: the snapshot read as
+/// before.
 #[allow(clippy::too_many_arguments)]
 pub fn read_prediction_g(env: &FlightEnv, field: &Field, truth: (Vec3, Vec3), t: f64, from: Vec3, sigma0: f64, vel_frac: f64, tau_read: f64, view: f64, err: [f64; 4], off_bat: Option<(f64, Vec3)>, ground: Option<GroundCue>) -> BallPath {
     let (p, v) = truth;
     let dist = m::hypot(p.x - from.x, p.y - from.y).max(1.0);
     let shrink = read_shrink(truth, view, tau_read, off_bat);
-    let sp = sigma0 * (dist / READ_REF_DIST) * shrink;
+    let mut sp = sigma0 * (dist / READ_REF_DIST) * shrink;
     let los = Vec3::new(p.x - from.x, p.y - from.y, 0.0).normalized();
     let sv = vel_frac * v.norm() * shrink;
     let mut sd = sp * DEPTH_STRETCH;
     if let Some(g) = ground {
-        let h = EYE_H - env.ball.radius;
-        let dg = m::hypot(g.at.x - from.x, g.at.y - from.y).max(1.0);
-        let sg = m::hypot(ground_range_sigma(dg, h, g.decl_sigma, 0.5 * DEPTH_STRETCH * sv, g.since), dg * g.z / h);
-        sd = 1.0 / m::sqrt(1.0 / (sd * sd) + 1.0 / (sg * sg));
+        sd = both_reads(sd, g.depth_sigma(from, env.ball.radius, 0.5 * DEPTH_STRETCH * sv));
+        sp = both_reads(sp, g.across_sigma(from, sv));
     }
     let (mut pe, ve) = noisy_ball_motion_depth(truth, los, sp, sd, sv, err);
     let (env, w) = believed_flight(env, ve, off_bat.map(|(s, _)| (s, ve)));
@@ -5744,7 +5729,7 @@ impl<'a> Sim<'a> {
             )
         } else {
             let view = (self.t - self.inp.t_contact - fd.a.reaction).max(0.0);
-            let ground = self.ground_seen().map(|(since, at, z)| GroundCue { since, at, z, decl_sigma: fd.a.ground_decl_sigma });
+            let ground = self.field_cue(fd.a.ground_decl_sigma);
             read_prediction_g(self.inp.env, self.inp.field, self.ball_at(self.t), self.t, fd.pos, fd.a.read_sigma0, fd.a.read_vel_frac, fd.a.tau_read, view, fd.err, self.off_bat(), ground)
         };
         if let Some(t0) = t0 {
@@ -6264,16 +6249,18 @@ impl<'a> Sim<'a> {
             range_err: 0.0,
         };
         let (los, sp, sv) = look.scales(look.motion);
-        // A ball that has been down, near a fielder: he sees the two side by side.
-        let beside = if look.contact_since.is_none() {
-            self.beside_fielder_sigma(look.motion.0, from)
-        } else {
-            f64::INFINITY
-        };
-        let (sp, sd) = (
-            both_reads(sp, beside / DEPTH_STRETCH),
-            both_reads(sp * DEPTH_STRETCH, beside),
-        );
+        // A ball that has been down: near a fielder he sees the two side by side, and he sees
+        // it against the ground or the wall it came off, as a fielder does.
+        let (mut sp, mut sd) = (sp, sp * DEPTH_STRETCH);
+        if look.contact_since.is_none() {
+            let beside = self.beside_fielder_sigma(look.motion.0, from);
+            (sp, sd) = (both_reads(sp, beside / DEPTH_STRETCH), both_reads(sd, beside));
+            if let Some(g) = self.field_cue(GROUND_DECL_SIGMA_RAD) {
+                let (radius, sv_depth) = (self.inp.env.ball.radius, 0.5 * DEPTH_STRETCH * sv);
+                sp = both_reads(sp, g.across_sigma(from, sv));
+                sd = both_reads(sd, g.depth_sigma(from, radius, sv_depth));
+            }
+        }
         look.motion = noisy_ball_motion_depth(look.motion, los, sp, sd, sv, errors);
         look.err = errors;
         look
@@ -15419,6 +15406,7 @@ mod tests {
     mod doubled_off_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod ground_cue_tests;
     mod keep_after_tests;
     mod liner_freeze_tests;
     mod out_at_first_tests;
@@ -21043,7 +21031,13 @@ mod tests {
         let h = EYE_H - env.ball.radius;
         let angle = |y: f64| m::atan2(h, y);
         for e in [-2.0, -1.0, 1.0, 2.0] {
-            let g = GroundCue { since: 0.0, at: bounce, z: 0.0, decl_sigma: decl };
+            let g = GroundCue {
+                since: 0.0,
+                at: bounce,
+                z: 0.0,
+                wall: None,
+                decl_sigma: decl,
+            };
             let read = read_prediction_g(&env, &field, (p, v), 2.0, from, 30.0, 0.0, 0.6, 0.0, [e, 0.0, 0.0, 0.0], None, Some(g));
             let dy = read.at(2.0).0.y - p.y;
             let off = (angle(bounce.y + dy) - angle(bounce.y)).abs();

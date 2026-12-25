@@ -78,10 +78,11 @@ fn a_ball_at_an_outfielders_feet_is_not_read_as_past_him() {
 }
 
 #[test]
-fn a_ball_far_from_every_fielder_is_placed_no_better_than_before() {
+fn a_ball_far_from_every_fielder_is_placed_less_well_than_one_beside_him() {
+    // Far from everybody he still sees it against the ground (`ground_cue_tests`).
     let near = looks_at_a_ball_in_front_of_the_center_fielder(1.0).1;
     let far = looks_at_a_ball_in_front_of_the_center_fielder(40.0).1;
-    assert!(far > 3.0 * near, "near {near:.2} m, far {far:.2} m");
+    assert!(far > 1.5 * near, "near {near:.2} m, far {far:.2} m");
     // The two reads are weighed together, so neither can make the other worse.
     assert_eq!(both_reads(2.0, f64::INFINITY), 2.0);
     assert!(both_reads(2.0, 50.0) < 2.0 && both_reads(2.0, 50.0) > 1.99);
