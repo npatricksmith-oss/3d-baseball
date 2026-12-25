@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.44 → 4.45 [4.37 → 4.36], K 19.6% [19.5%], BB 11.5% [11.8%], HR/PA 2.34% [2.36%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.104] (MLB .129). Both versions have PR #833. Balls to the outfield left by all three outfielders for 1 s or more: 79 → 0 in 300 games. No rules warnings. See §3.
+**2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.44 → 4.43 [4.40 → 4.38], K 19.6% [19.6%], BB 11.6% [11.9%], HR/PA 2.30% [2.34%], reached on BIP 31.0% [30.5%], GB hit .270 [.268] (MLB .242), FB hit .115 [.102] (MLB .129). Both versions have PR #845, but not its last small correction. Balls to the outfield left by all three outfielders for 1 s or more: 74 → 0 in 300 games. No rules warnings. See §3.
 
 **2026-12-25, [a fielder expects a hard ground ball to skid before it rolls, and sees the mound](calibration/2026-12-25-bounce-read.md) (#143, PR #845).** Runs per team-game 4.44 → 4.44 [4.37 → 4.40], K 19.6% [19.6%], BB 11.6% [11.9%], HR/PA 2.29% [2.35%], reached on BIP 31.0% [30.5%], GB hit .269 [.268] (MLB .242), FB hit .115 [.103] (MLB .129). Before is PR #833. Two seconds after the bounce an outfielder's error on a ground ball falls from 1.9 m to 1.05 m along his line of sight. No rules warnings. See §3.
 
@@ -370,24 +370,24 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (an outfielder goes for a ball in the air that all three left, #144, PR #850)
 
-The rule that sends one outfielder after a ball all three have left to each other now counts a ball still in the air, and is asked again at the once-a-second re-call ([note](calibration/2026-12-25-left-fly.md)). Before is the row of PR #833; 300 games per set. No rules warnings.
+The rule that sends one outfielder after a ball all three have left to each other now counts a ball still in the air, and is asked again at the once-a-second re-call ([note](calibration/2026-12-25-left-fly.md)). Before is the row of PR #845; both versions are without that PR's last small correction (`9b442ba3`). 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 4.44 → 4.45 | 4.37 → 4.36 |
-| K% | 19.7 → 19.6 | 19.5 → 19.5 |
-| BB% | 11.5 → 11.5 | 11.8 → 11.8 |
-| HR/PA | 2.33 → 2.34 | 2.37 → 2.36 |
-| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.4 |
-| GB hit | .272 → .272 | .269 → .269 |
-| LD hit | .691 → .691 | .662 → .662 |
-| FB hit | .110 → .110 | .106 → .104 |
-| PU hit | .004 → .004 | .004 → .004 |
-| GB fielder's choice | .031 → .031 | .034 → .034 |
-| PA/team-game | 39.2 → 39.2 | 39.0 → 39.0 |
-| Pitches/game | 289 → 289 | 288 → 288 |
+| Runs/team-game | 4.44 → 4.43 | 4.40 → 4.38 |
+| K% | 19.6 → 19.6 | 19.6 → 19.6 |
+| BB% | 11.6 → 11.6 | 11.9 → 11.9 |
+| HR/PA | 2.29 → 2.30 | 2.35 → 2.34 |
+| Reached on BIP | 31.0 → 31.0 | 30.5 → 30.5 |
+| GB hit | .269 → .270 | .268 → .268 |
+| LD hit | .693 → .693 | .668 → .668 |
+| FB hit | .115 → .115 | .103 → .102 |
+| PU hit | .003 → .003 | .004 → .004 |
+| GB fielder's choice | .031 → .031 | .033 → .034 |
+| PA/team-game | 39.3 → 39.3 | 39.1 → 39.0 |
+| Pitches/game | 290 → 290 | 288 → 288 |
 
-Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 190.
+Cause of the small changes: an outfielder starts for these balls 1 to 2 s sooner on about one ball in 200.
 
 ### 2026-12-25 (how a fielder reads a ball after it bounces, #143, PR #845)
 
