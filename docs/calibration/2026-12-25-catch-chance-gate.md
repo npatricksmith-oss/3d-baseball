@@ -12,7 +12,7 @@ Measured on main with PR #810 (fielders' reach for low balls) and PR #815, befor
 
 ## 2. Data
 
-- **MLB.** Savant's Outs Above Average plays, all 30 teams, 2024: 36,234 balls with an outfielder responsible. Each has his start (15 ft squares), the feet to where the ball came down, Savant's chance of a catch and the result. The [ground-ball note](2026-12-23-ground-ball-hits.md) found this source; the [going-back note](2026-12-13-going-back-catches.md) did not have it. 34,006 are matched to the season's balls in play for the launch.
+- **MLB.** Savant's Outs Above Average plays, all 30 teams, 2024: 36,234 balls with an outfielder responsible. Each has his start (15 ft squares), the feet to where the ball came down, Savant's chance of a catch and the result. The [ground-ball note](2026-12-23-ground-ball-hits.md) found this source; the [going-back note](2026-12-13-going-back-catches.md) did not have it. 34,006 are matched to the season's balls in play for the launch. An error is not a catch (63 of these balls; they counted as catches until PR #828 was merged, which made MLB's shares up to 0.3 points too high, and 0.8 in 2023).
 - **Time.** Savant does not give it. It is read back from the chance and the distance with Savant's catch-rate grid. Check: it is a median 0.43 s longer than the flight the game gives the same launch, which is the pitch's own flight (0.41 s).
 - **The distance is to the landing spot, also for a catch.** Checked on runs to the side: against the game's flight of the same launch, the caught balls were not measured shorter than the dropped ones (+2 ft against +1 ft). So the numbers by direction do not come from measuring caught balls to the glove.
 - **Game.** `examples/of_chance_replay.rs`: the launch is moved until the game's typical ball comes down at the same time and distance from home, and the outfielder starts the same run away from it. 8,345 of 9,903 balls have such a launch. Balls that an infielder of the game catches are left out.
@@ -24,12 +24,12 @@ The handicap is the feet to add to every run so that Savant's grid gives the cat
 
 | Way he runs (0° = straight in) | Balls | MLB | Game before | Game now |
 | --- | --- | --- | --- | --- |
-| 0–30° in | 821 | +2.5 | −6.4 | +2.3 |
-| 30–60° | 986 | +0.2 | −4.8 | +0.5 |
+| 0–30° in | 815 | +2.7 | −6.4 | +2.4 |
+| 30–60° | 989 | +0.3 | −4.8 | +0.5 |
 | 60–90° | 1,024 | −1.5 | −3.0 | −2.5 |
-| 90–120° | 1,485 | −3.6 | −3.3 | −2.8 |
-| 120–150° | 1,576 | −3.0 | −7.2 | −2.3 |
-| 150–165° | 599 | +6.9 | −9.9 | +7.2 |
+| 90–120° | 1,485 | −3.5 | −3.3 | −2.8 |
+| 120–150° | 1,576 | −2.8 | −7.2 | −2.3 |
+| 150–165° | 599 | +7.0 | −9.9 | +7.2 |
 | 165–180° back | 429 | +9.6 | −11.4 | +7.3 |
 
 - The rise toward straight in and straight back is smooth in 5° to 15° steps, and it is there with the game's flight times in place of Savant's.
@@ -51,25 +51,25 @@ Share caught:
 
 | Statcast's chance | Balls | MLB | Game before | Game now |
 | --- | --- | --- | --- | --- |
-| 3–25% | 1,005 | .116 | .252 | .094 |
-| 25–50% | 524 | .393 | .733 | .388 |
-| 50–75% | 1,079 | .655 | .841 | .658 |
-| 75–90% | 1,963 | .863 | .938 | .860 |
-| 90–95% | 2,127 | .952 | .975 | .958 |
-| 95% and more | 1,407 | .977 | .986 | .983 |
+| 3–25% | 1,002 | .114 | .252 | .094 |
+| 25–50% | 523 | .392 | .733 | .386 |
+| 50–75% | 1,078 | .651 | .841 | .655 |
+| 75–90% | 1,964 | .859 | .938 | .860 |
+| 90–95% | 2,121 | .949 | .975 | .959 |
+| 95% and more | 1,409 | .974 | .986 | .983 |
 
 The values were fitted on these same balls (with other random draws), so the table shows the fit. **Separate test: 2023,** which had no part in the fit (33,400 balls matched, 8,057 played):
 
 | 2023 | MLB | Game now |
 | --- | --- | --- |
-| 3–25% | .095 | .115 |
-| 25–50% | .407 | .385 |
-| 50–75% | .664 | .641 |
-| 75–90% | .882 | .876 |
-| 90–95% | .952 | .947 |
-| 95% and more | .969 | .975 |
+| 3–25% | .093 | .115 |
+| 25–50% | .399 | .385 |
+| 50–75% | .658 | .641 |
+| 75–90% | .876 | .876 |
+| 90–95% | .949 | .947 |
+| 95% and more | .965 | .975 |
 
-By direction the handicaps of 2023 are +2.1, +0.8, −1.5, −4.6, −2.9, +5.9, +8.6 ft in MLB and +2.9, +0.4, −2.4, −3.1, −1.8, +6.0, +6.7 in the game, from straight in to straight back.
+By direction the handicaps of 2023 are +2.2, +1.0, −1.5, −4.3, −2.5, +6.0, +8.7 ft in MLB and +2.9, +0.4, −2.4, −3.1, −1.8, +6.0, +6.7 in the game, from straight in to straight back.
 
 Tried and dropped: a slower build-up of speed in place of a lower top speed. It fell too far below MLB on long flights.
 
