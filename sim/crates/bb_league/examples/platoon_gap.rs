@@ -17,14 +17,18 @@ fn main() {
     let days: u16 = args.next().map_or(40, |a| a.parse().expect("days"));
     let seed: u64 = args.next().map_or(1, |a| a.parse().expect("seed"));
     let clubs: u16 = args.next().map_or(30, |a| a.parse().expect("clubs"));
+    // Thirty clubs always get a full schedule. The league stops after `days` of it.
     let mut league = League::new(seed, clubs, days).expect("a league");
     let hands: Vec<_> = league
         .people
         .values()
         .map(|p| (p.player.id, p.player.bats))
         .collect();
-    while league.play_day(all_threads()).expect("a day") {
-        eprintln!("day {}", league.next_day());
+    for day in 1..=days {
+        if !league.play_day(all_threads()).expect("a day") {
+            break;
+        }
+        eprintln!("day {day}");
     }
     println!("level,batter,bats,throws,k,bb,hbp,h1,h2,h3,hr,ab,sf,pa");
     for (name, level) in [("big", Level::Big), ("farm", Level::Farm)] {
