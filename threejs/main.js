@@ -27,7 +27,8 @@ import { computeBoxScore } from './box-score.js'
 import { signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange } from './side-change.js'
-import { breakPlan, isPitchingChange } from './pitching-change.js'
+import { onDeck } from './hitter-walk.js'
+import { breakAfter, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { playStart } from './swing.js'
@@ -565,6 +566,7 @@ async function start(initial = null) {
     startTime,
     maxTime,
     sideChange = null,
+    deck = null,
     breakBanner = null,
     homer = null,
     info,
@@ -718,7 +720,10 @@ async function start(initial = null) {
         if (on) run(true)
         return
       }
-      sideChange = from === newest - 1 ? breakPlan(play, data.plays[newest], data.park) : null
+      // The next hitter sets off from here. The others start with their break.
+      const since = Math.max(0, t - play.duration)
+      sideChange = from === newest - 1
+        ? breakAfter(data.plays, from, play, data.park, { hitters: everyPitch(), since }) : null
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
@@ -730,8 +735,9 @@ async function start(initial = null) {
       readBanner()
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
+      if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
       // An order during the break does not start it again, unless it brought in another pitcher.
-      if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
+      else if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
       last = performance.now()
       schedule()
     })
@@ -838,11 +844,12 @@ async function start(initial = null) {
     elapsed = t
     run(false)
   }
+  const breakName = (sides) => sideChange.pitchers ? 'New pitcher' : sideChange.walkUp ? 'Next hitter' : sides
   function readBanner() {
     const at = Number(list.value)
     breakBanner = sideChange?.pitchers
       ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
-      : sideChange && bannerFor(data.plays, at, gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting)
+      : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
   function select() {
     card.hide()
@@ -855,7 +862,8 @@ async function start(initial = null) {
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     play = stagedPlay(data.plays[list.value], data.park, nextPlay)
     // The next highlight follows at once, so nobody changes sides or walks off in between.
-    sideChange = nextPlay && !reel ? breakPlan(play, nextPlay, data.park) : null
+    sideChange = nextPlay && !reel ? breakAfter(data.plays, list.selectedIndex, play, data.park, { hitters: everyPitch() }) : null
+    deck = inning ? onDeck(data.plays, list.selectedIndex, play, data.park) : null
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
@@ -869,7 +877,7 @@ async function start(initial = null) {
     time.max = maxTime
     byId('mph').textContent = ''
     const cueItems = sideChange
-      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: breakName('Change sides'), t: play.duration + 0.01 }]
       : info.cues
     byId('cues').replaceChildren(
       ...cueItems.map(({ name, t }) => {
@@ -959,7 +967,7 @@ async function start(initial = null) {
   function highlightCue() {
     const list = byId('cues')
     const cueItems = sideChange
-      ? [...info.cues, { name: sideChange.pitchers ? 'New pitcher' : 'Change sides', t: play.duration + 0.01 }]
+      ? [...info.cues, { name: breakName('Change sides'), t: play.duration + 0.01 }]
       : info.cues
     const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
@@ -992,7 +1000,7 @@ async function start(initial = null) {
     homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
     if (inning) byId('scoreboard').hidden = changing && !!breakBanner && !sideChange.pitchers
     byId('phase').textContent = changing
-      ? (sideChange.pitchers ? 'New pitcher' : 'Changing sides') + (data.saved ? '' : ' · Enter to skip')
+      ? breakName('Changing sides') + (data.saved ? '' : ' · Enter to skip')
       : sign
         ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
         : call
@@ -1028,7 +1036,7 @@ async function start(initial = null) {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, orbit,
+      sideChange, deck, orbit,
     })
     if (running) schedule()
   }
@@ -1118,7 +1126,7 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
-    // Enter skips the change of sides or of pitchers, unless it is pressing a focused button.
+    // Enter skips the change of sides, of pitchers or of hitters, unless it is pressing a focused button.
     const pressing = event.target.closest?.('button, select, input, a, textarea')
     if (sideChange && !data.saved && t > play.duration && event.key === 'Enter' && !pressing) {
       goOn(list.selectedIndex)
@@ -1229,7 +1237,7 @@ async function start(initial = null) {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, orbit,
+      sideChange, deck, orbit,
     })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')

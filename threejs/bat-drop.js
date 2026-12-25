@@ -41,8 +41,8 @@ export function leaves(track) {
 // A hitter who holds up his swing brings the bat back the way it came
 // and steps back into his stance, ready for the next pitch. He waits
 // until the pitch is by him (CHECK_HOLD), then takes CHECK_BACK. Seconds.
-const CHECK_HOLD = 0.08
-const CHECK_BACK = 0.5
+export const CHECK_HOLD = 0.08
+export const CHECK_BACK = 0.5
 
 // Where the swing's own clock stands at time `t` of the play. A swing
 // runs on with the play. A take is over when the bat's track ends. A

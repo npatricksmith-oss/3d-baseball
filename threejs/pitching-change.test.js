@@ -118,7 +118,8 @@ test('a man on a bent way keeps his planted shoes still and his speed even', () 
       const step = moverMotion(mover, t + h).position.distanceTo(moverMotion(mover, t - h).position)
       assert.ok(Math.abs(moverMotion(mover, t).speed - step / (2 * h)) < 0.05)
       for (const [k, { ankle, toe, heel }] of sideChangePose(mover, t, plan).legs.entries()) {
-        const down = ankle.z - soleHeight(heel) < 1e-6
+        // Not on the dugout steps, which locomotion.test.js looks at.
+        const down = Math.abs(ankle.z - soleHeight(heel)) < 1e-6
         const stud = ankle.clone().addScaledVector(forward(toe), -studShift(heel)).setZ(0)
         if (down && prev[k]) {
           assert.ok(stud.distanceTo(prev[k]) < 0.001, `${mover.key} slid ${stud.distanceTo(prev[k])}`)
