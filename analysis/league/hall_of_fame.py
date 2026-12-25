@@ -42,8 +42,10 @@ def fit(paths):
     """For each group: runs of score for each plate appearance or out, as a level for each
     role and a slope on Value, and the variance that luck adds for each of them."""
     rows = defaultdict(list)
+    copies = set()  # One file can hold several copies of the league.
     for path in paths:
         for r in csv.DictReader(open(path)):
+            copies.add((path, r["copy"]))
             if float(r["sample"]) > 0:
                 rows[group(r["role"])].append((r["role"], float(r["value"]), float(r["sample"]), float(r["score"])))
     out = {}
@@ -67,9 +69,9 @@ def fit(paths):
               f"{(luck * full) ** 0.5:.0f} runs; the mean player over a full season: {typical}")
     # The playing time of a season of 162 games by rank. A club gets 27 outs in a game.
     outs = sum(r[2] for name in ("starters", "relievers") for r in rows[name])
-    season = 162 * 27 * CLUBS / outs * len(paths)
+    season = 162 * 27 * CLUBS / outs * len(copies)
     time = {name: sorted((r[2] * season for r in rs), reverse=True) for name, rs in rows.items()}
-    return out, {name: (len(paths) * CLUBS, ns) for name, ns in time.items()}
+    return out, {name: (len(copies) * CLUBS, ns) for name, ns in time.items()}
 
 
 def careers(path, time):
