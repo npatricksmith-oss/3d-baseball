@@ -1,6 +1,6 @@
 import { chaseAt } from './camera.js'
 import { fieldingEvents } from './events.js'
-import { setupStart, swingTiming } from './swing.js'
+import { playStart, swingTiming } from './swing.js'
 
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {
@@ -10,7 +10,7 @@ export function review(play) {
   if (timing) timing.chaseAt = chaseAt(play, timing)
   const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [
-    { t: play.deliveryStart ?? setupStart, name: 'Setup' },
+    { t: playStart(play), name: 'Setup' },
     { t: 0, name: pickoff ? 'Step' : 'Release' },
   ]
   if (pickoff) cues.push({ t: play.ball[0][0], name: 'Throw' })

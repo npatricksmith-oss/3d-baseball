@@ -32,7 +32,7 @@ import { stealCover, straddle } from './steal-cover.js'
 import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery, holdSet, setBody } from './delivery.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 import { fieldingEvents, missedDives, poppedCatches } from './events.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
@@ -635,7 +635,7 @@ function playPose(play, actor, t, contact, event, base) {
 
 function catcherFeet(play, actor, t) {
   const seed = (actor.playerId ?? actor.id) + 7.31 * (play.index ?? 0)
-  return [-1, 1].map((side) => catcherSettle(seed, side, t, play.deliveryStart ?? setupStart))
+  return [-1, 1].map((side) => catcherSettle(seed, side, t, playStart(play)))
 }
 
 // Some plays cut to the next pitch at a steady jog. Give gait's

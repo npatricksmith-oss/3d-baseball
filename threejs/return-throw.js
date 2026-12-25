@@ -6,7 +6,7 @@ import { ease, lerp, point, turn } from './motion.js'
 import { moundHeight } from './mound.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -123,7 +123,7 @@ function nextSetup(play, nextPlay, catcher, pitcher) {
     if (!setups.has(from)) {
       const { timing, events, ballEnd } = review(from)
       const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, from.ball.at(-1)[0])
-      setups.set(from, { start: from.deliveryStart ?? setupStart, contact, events })
+      setups.set(from, { start: playStart(from), contact, events })
     }
     return setups.get(from)
   }

@@ -35,6 +35,15 @@ export function swingTiming(play) {
 // No pitch or bat samples precede release. In the labelled setup only, roll
 // the barrel about the hands. At and after the first knot read the reel as-is.
 export const setupStart = -2.4
+
+// When the picture of a play starts. With men on that is the pitcher's full
+// stop. With empty bases it is always before he steps back into his windup:
+// recordings made before 2026-12-25 start at -1.65 s, in the middle of it.
+export function playStart(play) {
+  const start = play.deliveryStart ?? setupStart
+  const windup = play.pitch?.call !== 'Pickoff' && play.actors.every((a) => a.fielding || a.id === play.batter)
+  return windup ? Math.min(start, setupStart) : start
+}
 // A hitter waiting in the box is almost still: the barrel moves a little,
 // slowly, and the hands and shoulders stay quiet (Nathan, 2026-12-21).
 // WAGGLE scales the stance's bat rhythm and SLOW its speed.
