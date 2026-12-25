@@ -64,7 +64,7 @@ def match(oaa, bip):
             dx, dy, h = -sx, -sy, math.hypot(sx, sy)
         ang = abs(math.degrees(math.atan2(-sx * dy + sy * dx, -sx * dx - sy * dy)))
         w.writerow([k, r['launch_speed'], r['launch_angle'], '%.2f' % math.degrees(math.atan2(ix, iy)), r['stand'], pos, d, '%.1f' % ang,
-                    '%.2f' % (dx / h * d), '%.2f' % (dy / h * d), '%.1f' % math.hypot(ix, iy), '%.4f' % p['adj_estimated_success_rate'], int(res != 'hit')])
+                    '%.2f' % (dx / h * d), '%.2f' % (dy / h * d), '%.1f' % math.hypot(ix, iy), '%.4f' % p['adj_estimated_success_rate'], int(res == 'out')])  # an error is no catch
         k += 1
     print('outfield balls', sum(map(len, plays.values())), 'matched', k, file=sys.stderr)
 
