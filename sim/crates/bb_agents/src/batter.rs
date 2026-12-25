@@ -158,11 +158,15 @@ pub struct LocPrior {
 /// across and in height, m (agent-models §3.3, §3.8): `picture` from the errors his picture of
 /// the pitcher's pitch starts with, `pitch` from the pitcher's own pitch-to-pitch spin and
 /// speed. The pitcher aims with his real movement, so only `pitch` moves where the ball
-/// crosses; `picture` is how wrong the batter may be about the way it gets there.
+/// crosses; `picture` is how wrong the batter may be about the way it gets there. The `_xz` are
+/// the covariances, m²: spin turned a little to the side moves the ball across and in height
+/// at once, so a pitch that breaks further across than he pictured tells him about its height.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakDoubt {
     pub picture: [f64; 2],
+    pub picture_xz: f64,
     pub pitch: [f64; 2],
+    pub pitch_xz: f64,
 }
 
 /// How far a pitch's release speed may be from what he expects of its type, SD in m/s [D]: the
@@ -327,11 +331,16 @@ impl Bank {
             p[1][1] = lp.sz * lp.sz + mz;
             (p[0][3], p[3][0]) = (-mx, -mx);
             (p[1][4], p[4][1]) = (-mz, -mz);
+            let mxz = bd.picture_xz;
+            (p[0][1], p[1][0]) = (mxz, mxz);
+            (p[0][4], p[4][0]) = (-mxz, -mxz);
+            (p[1][3], p[3][1]) = (-mxz, -mxz);
             let st = s[2] * PRIOR_SPEED_SIGMA / tm.speed;
             p[2][2] = st * st;
             // How far this type's movement may be from his picture of it, across and in height.
             p[3][3] = mx + bd.pitch[0] * bd.pitch[0];
             p[4][4] = mz + bd.pitch[1] * bd.pitch[1];
+            (p[3][4], p[4][3]) = (mxz + bd.pitch_xz, mxz + bd.pitch_xz);
             p[5][5] = rel.sigma * rel.sigma;
             p[6][6] = rel.sigma * rel.sigma;
             p[7][7] = bias.ang * bias.ang;

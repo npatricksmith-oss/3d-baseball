@@ -58,3 +58,36 @@ fn his_strike_belief_matches_the_calls() {
     println!("truth minus belief across, away from the middle: {:.2} cm", 100.0 * wide);
     assert!(wide.abs() < 0.015, "he sees pitches {:.1} cm further from the middle of the plate than they are", -100.0 * wide);
 }
+
+/// Spin turned a little to the side moves a pitch across and in height at once, so when he is
+/// wrong about a four-seam both ways his two errors go together, and his doubt has to say so
+/// (#831). Until 2026-12-25 he took them for unrelated, and what he saw of the ball going across
+/// told him nothing about its height. That cost him most against a pitcher of his own hand,
+/// where the error lies across his bat and not along it. Correlations, with the pitcher's arm
+/// side counted as positive for either hand.
+#[test]
+fn his_errors_across_and_in_height_go_together_as_he_believes() {
+    // [n, across², height², across × height, his own three]
+    let mut sum = [0.0f64; 7];
+    for seed in 4000..4016 {
+        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
+        while let Some(st) = g.step_pitch() {
+            let r = &st.record;
+            let (Some(d), Some(p)) = (&r.decision, r.plate) else { continue };
+            if r.ty != bb_observe::PitchType::FourSeam || d.aim.ty != r.ty {
+                continue;
+            }
+            let arm = r.release.r.x.signum();
+            let (ex, ez) = (p.x - d.aim.mean.x, p.z - d.aim.mean.y);
+            let c = d.aim.cov.r;
+            for (s, v) in sum.iter_mut().zip([1.0, ex * ex, ez * ez, arm * ex * ez, c[0][0], c[1][1], arm * c[0][1]]) {
+                *s += v;
+            }
+        }
+    }
+    let real = sum[3] / (sum[1] * sum[2]).sqrt();
+    let believed = sum[6] / (sum[4] * sum[5]).sqrt();
+    println!("four-seams {}: his errors correlate {real:.3}, he believes {believed:.3}; height error over his doubt, squared {:.2}", sum[0], sum[2] / sum[5]);
+    assert!(sum[0] > 1000.0, "{} four-seams", sum[0]);
+    assert!((real - believed).abs() < 0.15, "his errors correlate {real:.3}, he believes {believed:.3}");
+}

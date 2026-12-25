@@ -33,6 +33,22 @@ fn main() {
         if change == "pursuit" {
             mu.perception.pursuit_limit = 1e6;
         }
+        // Parts of his error about this pitcher's pitches: how they spin (movement) and how fast
+        // they come. `movement` is the three spin parts together.
+        if let Some(e) = &mut mu.model_error {
+            if change == "axis" || change == "movement" || change == "picture" {
+                e.spin_axis_deg = 0.0;
+            }
+            if change == "rate" || change == "movement" || change == "picture" {
+                e.spin_rate_rel = 0.0;
+            }
+            if change == "efficiency" || change == "movement" || change == "picture" {
+                e.efficiency = 0.0;
+            }
+            if change == "speed" || change == "picture" {
+                e.speed = 0.0;
+            }
+        }
         if change == "break" || change == "both" {
             for a in &mut mu.arsenal {
                 let topspin = (a.def.tilt_rhp - 6.0).abs() < 3.0;

@@ -259,6 +259,7 @@ pub fn break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
             };
             let base = at(&shape);
             let mut var = [[0.0f64; 2]; 2];
+            let mut cov = [0.0f64; 2];
             // Each error is taken one SD to both sides and the two squared shifts averaged: a
             // large turn of the axis moves the ball further one way than the other, and a
             // left-hander's pitch is the mirror of a right-hander's.
@@ -278,9 +279,10 @@ pub fn break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
                     let who = (part >= 4) as usize;
                     var[who][0] += 0.5 * (q.0 - base.0) * (q.0 - base.0);
                     var[who][1] += 0.5 * (q.1 - base.1) * (q.1 - base.1);
+                    cov[who] += 0.5 * (q.0 - base.0) * (q.1 - base.1);
                 }
             }
-            batter::BreakDoubt { picture: var[0].map(m::sqrt), pitch: var[1].map(m::sqrt) }
+            batter::BreakDoubt { picture: var[0].map(m::sqrt), picture_xz: cov[0], pitch: var[1].map(m::sqrt), pitch_xz: cov[1] }
         })
         .collect()
 }
@@ -1256,7 +1258,17 @@ pub fn simulate_times_through(mu: &Matchup, seed: u64, game: u32, times: u32, on
         let mut play = first_play;
         let result = loop {
             // (Exposure narrows his doubt by the memory's own law, as a share of where it starts.)
-            let bs: Vec<batter::BreakDoubt> = doubt0.iter().enumerate().map(|(k, d)| if adapt { batter::BreakDoubt { picture: d.picture.map(|s| mem.break_sigma(k, s, ETA)), pitch: d.pitch } } else { *d }).collect();
+            let bs: Vec<batter::BreakDoubt> = doubt0
+                .iter()
+                .enumerate()
+                .map(|(k, d)| {
+                    if !adapt {
+                        return *d;
+                    }
+                    let share = mem.break_sigma(k, 1.0, ETA);
+                    batter::BreakDoubt { picture: d.picture.map(|s| mem.break_sigma(k, s, ETA)), picture_xz: d.picture_xz * share * share, ..*d }
+                })
+                .collect();
             let prev = pitches.last().map(|p: &PitchRecord| p.read);
             let last_v = pitches.last().map(|p: &PitchRecord| p.perceived_speed);
             let rec = simulate_pitch_ctx(mu, &sc, count, seed, play, &bs, prev, last_v);
