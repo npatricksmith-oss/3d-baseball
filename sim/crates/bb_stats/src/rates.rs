@@ -447,6 +447,12 @@ pub fn range_runs(f: &FldLine, position: u8, c: &Constants) -> f64 {
     (f.plays as f64 - expected_plays(f, position, c)) * c.play_runs
 }
 
+/// What a catcher saved with his arm: the runs of the steals and the caught runners against
+/// him. Not against an average catcher: take the mean of the position off.
+pub fn steals_against_runs(f: &FldLine, c: &Constants) -> f64 {
+    -(f.sb as f64 * c.lw[EV_SB] + f.cs as f64 * c.lw[EV_CS])
+}
+
 /// The variance of those range runs from luck alone: each ball in play he saw is one try at
 /// the average fielder's chance for its bucket.
 pub fn range_luck(f: &FldLine, position: u8, c: &Constants) -> f64 {
@@ -668,6 +674,15 @@ mod tests {
         assert!(close(range_runs(&f, 6, &c), 7.5, 1e-9));
         // Luck: 400 tries at 60% vary by 400 x 0.6 x 0.4 = 96 plays squared, 0.75 runs each.
         assert!(close(range_luck(&f, 6, &c), 54.0, 1e-9));
+        // A catcher: 30 stolen bases at 0.2 runs and 20 caught at -0.45 are 3 runs saved.
+        c.lw[EV_SB] = 0.2;
+        c.lw[EV_CS] = -0.45;
+        let f = FldLine {
+            sb: 30,
+            cs: 20,
+            ..Default::default()
+        };
+        assert!(close(steals_against_runs(&f, &c), 3.0, 1e-9));
         let w = batter_war(&b, &[(6, f)], &c);
         assert!(close(w.fielding, 7.5, 1e-9));
         // Position: +7.5 runs for 4,374 outs at shortstop; he had 4,050.

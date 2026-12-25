@@ -28,7 +28,7 @@ def runs(r):
     """Runs above average as `League::stat_evidence` counts them."""
     if r["role"] in ("SP", "RP"):
         return 0.5 * (float(r["by_runs"]) + float(r["by_fip"]))
-    return float(r["batting"]) + float(r["running"]) + float(r["fielding"])
+    return float(r["batting"]) + float(r["running"]) + float(r["fielding"]) + float(r["throwing"])
 
 
 def load(paths):
