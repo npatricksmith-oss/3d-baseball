@@ -39,6 +39,9 @@ const OUTSIDE = 0.37
 const PASS = 0.3 // between the ankles as one shoe goes past the other, m
 const BEYOND = 0.18 // his first step lands at least this far past the front shoe, m
 const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
+// His stride foot can start on the base. It comes up before it goes over the edge,
+// so that it does not drop down the side. Less than 1 is an earlier top of the step.
+const QUICK_UP = 0.6
 
 const plans = new WeakMap()
 const next = (base) => {
@@ -159,7 +162,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
     if (t <= start || (go && t >= go.land)) return ran
     const print = own(side)
     const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, ran, (t - go.lift) / (go.land - go.lift))
-      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13)
+      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13, back ? 1 : QUICK_UP)
       : planted(print, go?.heel, t, go)
     // The back shoe goes past the front one, and then the front one past it.
     if (go && t > go.lift) {
@@ -231,9 +234,9 @@ function planted({ ankle, toe }, push = 0, t = 0, go = null) {
   return { ankle: ankle.clone().addScaledVector(forward(toe), studShift(heel)).setZ(soleHeight(heel)), toe, heel, clear: 0 }
 }
 
-function swing(from, to, u, height) {
+function swing(from, to, u, height, rise = 1) {
   const travel = ease(u, 0, 1)
-  const lift = Math.sin(Math.PI * clamp(u, 0, 1)) ** 2 * height * ease(from.ankle.distanceTo(to.ankle), 0.02, 0.25)
+  const lift = Math.sin(Math.PI * clamp(u, 0, 1) ** rise) ** 2 * height * ease(from.ankle.distanceTo(to.ankle), 0.02, 0.25)
   const heel = lerp(from.heel, to.heel, travel)
   const ankle = from.ankle.clone().lerp(to.ankle, travel)
   const clear = Math.max(lift, lerp(from.clear ?? 0, to.clear ?? 0, travel))
