@@ -29,7 +29,7 @@ const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { stealCover, straddle } from './steal-cover.js'
-import { divingStop, diveStep, diveBack, divesBack, feetFirst, slideIn, stealSlide } from './field-slide.js'
+import { divingStop, diveStep, diveBack, divesBack, feetFirst, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
@@ -593,18 +593,27 @@ function playPose(play, actor, t, contact, event, base) {
     : null
   const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
   const pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
+  const slideTagAt = ({ start }) => play.catches.flatMap((c) => c.tags ?? [])
+    .find((e) => e.runner === actor.id && e.at >= start)?.at
+  const drawSlide = (slide) => {
+    if (!slide.headFirst) return feetFirst(pose, actor, slide, t, profile(actor))
+    // He dives out of a full stride, like a runner going back to his base.
+    const flat = slide.at ?? slide.end
+    if (t > slide.start && t < flat) leaveFeet(pose, play, actor, { leave: slide.start }, t, contact, base)
+    headFirst(pose, actor, { ...slide, at: flat }, t, profile(actor))
+  }
   if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
   // A slide into second or third on a ball in play. A runner forced out on
   // the pivot is drawn by that slide alone.
   if (play.pivotSlide?.runner !== actor.id) {
     for (const slide of play.slides ?? []) {
       const drawn = slide.runner === actor.id && slideIn(actor, slide)
-      if (drawn) feetFirst(pose, actor, drawn, t, profile(actor))
+      if (drawn) drawSlide(drawn)
     }
   }
   // A steal has no recorded slide style. Its slide is read from the track.
   const steal = stealSlide(play, actor)
-  if (steal) feetFirst(pose, actor, steal, t, profile(actor))
+  if (steal) drawSlide({ ...steal, tag: slideTagAt(steal) })
   for (const dive of divesBack(play)) {
     if (dive.runner !== actor.id) continue
     // The recording stops his body as his hand gets to the bag. He leaves his

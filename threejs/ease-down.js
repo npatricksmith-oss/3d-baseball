@@ -301,6 +301,9 @@ export function easeDown(play, park, nextPlay) {
     end = Math.max(end, knots.at(-1)[0])
   }
 
+  // The picture stays with a man who slid in head first until he is up again.
+  for (const slide of slides ?? []) if (slide.headFirst) end = Math.max(end, Math.min(slide.up + 0.2, until))
+
   if (end <= duration && play.actors.every((a) => tracks.get(a.id) === a.track)) return play
   const deadBall = foul && !play.catches?.length && play.ball.length > 1
     ? deadBallTrack(play, park, end) : undefined

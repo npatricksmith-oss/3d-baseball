@@ -60,9 +60,12 @@ function sweep(play, event, t, pose, base, contact, events) {
     const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
     const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
     // Lift the glove again before the diving runner pushes himself up.
-    const diving = divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
     const runner = play.actors.find((a) => a.id === tag.runner)
-    const slide = end === Infinity && stealSlide(play, runner)
+    const steal = end === Infinity && stealSlide(play, runner)
+    // Head first, he is tagged on the arm like a man diving back.
+    const slide = steal && !steal.headFirst && steal
+    const diving = steal?.headFirst ||
+      divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
     const upright = !slide && !diving
     const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
       body: playerPose(play, runner, at, contact, events, base),
@@ -157,7 +160,7 @@ function diveTag(play, runner, at, event, base, gloveArm) {
 const TAG_SHOE = 0.215
 const TAG_SHIN = 0.155
 function slideTag(play, runner, at, event, base, slide) {
-  const leg = playerPose(play, runner, at, event.at, [event], base).legs[1]
+  const leg = playerPose(play, runner, at, event.at, [event], base).legs[profile(runner).sliding.leg]
   fitToBase(leg, base)
   const down = new V(0, 0, -1)
   if (at <= slide.end + 0.001) {
