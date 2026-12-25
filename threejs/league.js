@@ -1862,10 +1862,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
       office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
     // The three jobs of the off-season, in the order of its steps.
+    form.append(node('h2', 'Your off-season'))
     const winter = [['Contracts that end', 'autoContracts', 'He keeps the players who are worth what they ask, and lets the others go.'],
       ['Free agents', 'autoSignings', 'He makes the offers in the five rounds of free agency. During the season you sign free agents yourself.'],
       ['Last cuts', 'autoCuts', 'He gets the club down to 46 players and fills the open places.']]
       .map(([label, job, note]) => [job, pick(label, [['I choose in Front office, Off-season', 'no'], ['My assistant does it', 'yes']], office[job] ? 'yes' : 'no', note)])
+    form.append(node('h2', 'Difficulty'))
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
     const level = pick('Scouting difficulty', office.scouting ? levels : [['As this league was made', ''], ...levels], office.scouting ?? '',
       'This changes what the scouts of every club see, not how good the players are.')

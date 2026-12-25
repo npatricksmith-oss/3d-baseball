@@ -591,7 +591,7 @@ export function frontOffice(hub) {
       return item
     }))
     hub.content.append(steps)
-    if (!step) hub.content.append(caption('Players have aged and the old ones have retired. Now you choose who stays and whom you sign. If you do not want to choose, your front office does it all, or the rest of it. To leave one of these jobs to your assistant every winter, use Scouting, Assistant and difficulty.'))
+    if (!step) hub.content.append(caption('Players have aged and the old ones have retired. ' + (winter.assistant.contracts ? '' : 'Now you choose who stays and whom you sign. ') + 'If you do not want to choose, your front office does it all, or the rest of it. To leave one of these jobs to your assistant every winter, use Scouting, Assistant and difficulty.'))
     results()
     if (done) hub.content.append(node('h2', 'Your club for season ' + winter.season))
     else if (step > winter.rounds) lastCuts()

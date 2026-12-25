@@ -154,7 +154,9 @@ A club is left over in four division rounds (it meets the four clubs of its riva
 
 ### 3.4 Auto switches (L5)
 
-Nathan's auto (assistant GM) switch is separate for each of these seven front-office jobs: (1) lineup and standing orders, (2) call-ups and send-downs, (3) the re-sign step, (4) the draft, (5) free agency, (6) trades (answering and proposing), (7) roster cleanup and farm fill (O6). Each runs the same code as the CPU GMs (section 7.2). Whether he manages or sims each game is a separate daily choice. The settings are stored (`human_settings`).
+Nathan's auto (assistant GM) switch is separate for each of these seven front-office jobs: (1) lineup and standing orders, (2) call-ups and send-downs, (3) the re-sign step, (4) the draft, (5) free agency, (6) trades (answering and proposing), (7) roster cleanup and farm fill (O6). Each runs the same code as the CPU GMs (section 7.2). Whether he manages or sims each game is a separate daily choice. The settings are stored in `league_config` (9.3 item 15).
+
+**Jobs 3, 5 and 7, the winter (2026-12-25, #327).** Each has its own switch (`Office::auto_contracts`, `auto_signings`, `auto_cuts`; all off at first), beside the older ones for jobs 1, 2, 4 and 6. A job that Nathan gave away is done by the code of the CPU GMs, and `League::winter` stops only at his own steps. With all three given away he gets the club of the plain offseason. *Build rule [C]:* the first step always waits for him, also when the contracts are his assistant's job. It shows whom the assistant keeps, and going on closes the trades, the draft board and the switches for this winter. If it did not wait, he could look at the draft and then change his board. When he starts the next season without his own off-season, his front office does all three jobs, as before.
 
 **Job 1, lineups (2026-12-17; scouted 2026-12-22).** Pick the best player by Value at each field position and the best remaining bat for DH. Fill a missing position with the best remaining hitter by Value. On a short farm roster a spare pitcher can bat. Rank those nine twice by projected batting runs, highest first, with lower player ID breaking ties. Use batting grades, the side the hitter takes against that arm, and his batting results against that hand at this level ([stats-engine-spec §8.3](stats-engine-spec.md#83-manager-decisions)). When scouting fog is on, automatic lineups, the active 26, farm lineups, and split re-ranking read each club's scouting view (`Lens`) instead of true ratings. A new league starts on grades and hands. A trade or a move between levels rebuilds the affected clubs from this season's splits. The offseason uses the year just played.
 
@@ -943,7 +945,7 @@ B8 results (2026-12-14, with the first formula):
 - The Scouting screen, the player cards and the Roster read My club's scouting view, always with the fog on. The true grades never leave the simulator.
 - *Build rule:* **Overall** is the mean of the skills in the Value model (7.1), each with its Value weight, on the 20 to 80 scale. The skills of the glove count by the player's position (2026-12-25, #317). Potential is the same mean at the player's peak. It is left out when no skill can still grow.
 - Nathan's draft board (15 prospects at most) and the scouts' list come from the same function that the off-season draft uses, so the list on the screen is the order in which the club would pick.
-- The assistant's switches here are the draft, trades and the automatic lineups and staff. Contracts, free agents and cuts stay with the front office, unless Nathan makes the winter's choices himself (next item).
+- The assistant's switches here are the draft, trades, call-ups, the automatic lineups and staff, and (2026-12-25, #327) the three jobs of the winter: contracts that ended, free agents and the last cuts (3.4).
 
 **B9, the front office in the Three.js League Hub (2026-12-24, #292).** Module `bb_league::signing`, `WinterPlan` and `League::winter` in `offseason`, the screens in `threejs/front-office.js`.
 
@@ -952,7 +954,7 @@ B8 results (2026-12-14, with the first formula):
 - *Build rules, for the owner to confirm:* he re-signs a player at the ask and chooses only the seasons; he must be able to pay for all the offers of a round; he keeps the same $1.5M cushion as the general managers, so the cut-down can always fill the club. **The last cuts (O6), 2026-12-25 (#314):** Nathan chooses which players to release, and the screen shows whom his front office would release. He keeps at most 46. He may release a pitcher or a hitter only while at least 21 of that kind stay. A cut is refused if the cap then has no room for the open places at the lowest salary. His front office fills the open places, and never with a player he released. If he leaves the step out, it makes the cuts and spares the players he signed this winter while it can.
 - **Signing in the season (6.6 item 4)** is built for Nathan's club: a free agent signs at his last ask for the rest of the season, and one player is cut in his place. The computer clubs sign too, once a week (2026-12-25, #317; see B5).
 - A trade now keeps the lineups that played the last day (`Save::keep_played`), so the replay of that day is right after it.
-- Not built: the parts left in #327. (The weekly offer to him and the trades after the playoffs came with #320; see B6.)
+- The parts left in #327 were built on 2026-12-25: the switches of the three winter jobs (3.4). The News tab already filters by division, league and club.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 
