@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { wholeGame } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
+import { profile } from './profiles.js'
 import { review } from './review.js'
 import { playStart } from './swing.js'
 
@@ -14,7 +15,7 @@ const pitches = games.flatMap(({ plays, park }) =>
     const { timing, events } = review(play)
     const front = pitcher.throwingSide > 0 ? 0 : 1
     return {
-      play, front, back: 1 - front, edge: park.rubber - RUBBER_HALF_M,
+      play, front, back: 1 - front, pitcher: pitcher.playerId, form: profile(pitcher).delivery, edge: park.rubber - RUBBER_HALF_M,
       menOn: play.pitch.before.bases.some((id) => id != null),
       pose: (t) => playerPose(play, pitcher, t, timing?.contact ?? 0.45, events, park.base),
     }
@@ -71,8 +72,9 @@ test('he pitches from the stretch with men on even when the pitch ends the innin
 })
 
 test('with empty bases the picture starts before his first step', () => {
-  assert.ok(windup.length)
-  for (const p of windup) {
+  const [rockers, others] = ['rocker', 'side'].map((kind) => windup.filter((p) => p.form.windup === kind))
+  assert.ok(rockers.length && others.length)
+  for (const p of rockers) {
     const start = playStart(p.play)
     const first = p.pose(start)
     assert.ok(Math.abs(Math.sin(first.hips)) > 0.95, 'he does not face the plate' + where(p, start))
@@ -81,6 +83,28 @@ test('with empty bases the picture starts before his first step', () => {
       back = Math.max(back, p.pose(t).legs[p.front].ankle.y - first.legs[p.front].ankle.y)
     assert.ok(back > 0.2, 'his step back is not in the picture' + where(p, start))
   }
+  // The others stand side-on with their hands together until the leg lift.
+  for (const p of others) {
+    const start = playStart(p.play)
+    const first = p.pose(start)
+    assert.ok(Math.abs(Math.cos(first.hips)) > 0.95, 'he faces the plate' + where(p, start))
+    const [a, b] = first.arms
+    assert.ok(a.hand.distanceTo(b.hand) < 0.15, 'his hands are apart' + where(p, start))
+    const still = p.pose(p.form.lift - 0.15).legs[p.front].ankle
+    assert.ok(still.distanceTo(first.legs[p.front].ankle) < 0.001, 'he moves his front foot' + where(p, start))
+  }
+})
+
+test('with empty bases his front foot is off the dirt when it is on MLB video', () => {
+  // 53 pitchers: 0.7 to 1.45 s before release, about 1.1 in the middle.
+  const times = [...new Map(windup.map((p) => [p.pitcher, p])).values()].map((p) => -footUp(p, p.form.lift - 0.05))
+  for (const t of times) assert.ok(t > 0.7 && t < 1.45, t.toFixed(2))
+  const middle = times.sort((a, b) => a - b)[times.length >> 1]
+  assert.ok(middle > 0.95 && middle < 1.25, `middle ${middle.toFixed(2)}`)
+  assert.ok(times.at(-1) - times[0] > 0.15, 'they all lift at the same time')
+})
+
+test('a recording made before the game knew how long a windup takes starts in time', () => {
   // A recording made before the game knew how long a windup takes.
   const { play } = windup[0]
   assert.equal(playStart({ ...play, deliveryStart: -1.65 }), playStart(play))
@@ -88,7 +112,7 @@ test('with empty bases the picture starts before his first step', () => {
 
 test('his back shoe is along the front edge of the rubber until he strides', () => {
   for (const p of pitches) {
-    const from = p.menOn ? p.play.deliveryStart : -1.35
+    const from = p.menOn ? p.play.deliveryStart : p.form.lift - 0.02
     for (let t = from; t < -0.32; t += 0.1) {
       const { ankle, bank } = p.pose(t).legs[p.back]
       const gap = p.edge - ankle.y

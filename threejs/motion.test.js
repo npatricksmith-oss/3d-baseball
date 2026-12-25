@@ -1,15 +1,14 @@
 import { exportReplay, reel } from './pool-games.js'
-import { firstWith } from './movement-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
-import { setupStart, swingPose, swingBat } from './swing.js'
+import { playStart, setupStart, swingPose, swingBat } from './swing.js'
 import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
-import { profile } from './profiles.js'
+import { pitchingForm, profile } from './profiles.js'
 
 const { park, plays } = reel()
 const pitcher = (p) => p.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -65,37 +64,48 @@ test('style and stance stay with the player across seeks', (t) => {
   assert.ok(Math.max(...widths) - Math.min(...widths) > 0.09)
 })
 
-function deliveryStyle(p) {
-  return p.actors.some((a) => !a.fielding && a.id !== p.batter)
-    ? 'stretch'
-    : profile(pitcher(p)).delivery
-}
+const menOn = (p) => p.actors.some((a) => !a.fielding && a.id !== p.batter)
+const deliveryStyle = (p) => (menOn(p) ? 'stretch' : profile(pitcher(p)).delivery.windup)
 
-test('windup, rocker and stretch vary before the same release clock', () => {
-  const lifts = { rocker: [], 'high-set': [], stretch: [] }
-  const high = firstWith('a windup from the high set', (p) => deliveryStyle(p) === 'high-set', 108)
-  for (const p of [...plays, ...exportReplay(108).plays, ...high]) {
-    const actor = pitcher(p)
-    const balance = pose(p, actor, -0.7)
-    const lead = balance.gloveArm
-    lifts[deliveryStyle(p)].push(balance.legs[lead].ankle.z)
-    const hands = (t) => pose(p, actor, t).arms.map((a) => a.hand)
-    // With men on he takes the sign with his hands apart, then comes set (#595).
-    const [left, right] = hands(deliveryStyle(p) === 'stretch' ? -1.2 : setupStart)
-    assert.ok(left.distanceTo(right) < 0.13)
-    assert.ok(hands(-0.2)[0].distanceTo(hands(-0.2)[1]) > 0.85)
-    assert.ok(hands(-1e-6)[1 - lead].distanceTo(ballAt(p.ball, 0)) < 0.0001)
+test('each pitcher has his own windup, leg lift and hands before the same release', () => {
+  // These short reels do not say who pitches, so give each pitch to several men.
+  const men = Array.from({ length: 24 }, (_, i) => 400 + i)
+  const forms = men.map(pitchingForm)
+  assert.equal(new Set(forms.map((form) => JSON.stringify(form))).size, men.length)
+  const lifts = []
+  for (const [i, p] of [...plays, ...exportReplay(108).plays].entries()) {
+    const stretch = menOn(p)
+    for (const playerId of men.filter((id) => (id + i) % 4 === 0)) {
+      const actor = { ...pitcher(p), playerId }
+      const { delivery: form, stature } = profile(actor)
+      assert.equal(form, pitchingForm(playerId), 'his motion changes from pitch to pitch')
+      const balance = pose(p, actor, stretch ? -0.66 : form.top)
+      const lead = balance.gloveArm
+      lifts.push({ stretch, kind: form.windup, rise: 0.414 * form.knee + 0.25 * form.kick, height: balance.legs[lead].ankle.z / stature })
+      const hands = (t) => pose(p, actor, t).arms.map((a) => a.hand)
+      // With men on he takes the sign with his hands apart, then comes set (#595).
+      const [left, right] = hands(stretch ? -1.2 : setupStart)
+      assert.ok(left.distanceTo(right) < 0.13)
+      assert.ok(hands(-0.2)[0].distanceTo(hands(-0.2)[1]) > 0.85)
+      assert.ok(hands(-1e-6)[1 - lead].distanceTo(ballAt(p.ball, 0)) < 0.0001)
+    }
   }
-  for (const [style, heights] of Object.entries(lifts)) assert.ok(heights.length, style)
-  assert.ok(Math.min(...lifts.rocker) > Math.max(...lifts['high-set']) + 0.05)
-  assert.ok(Math.min(...lifts['high-set']) > Math.max(...lifts.stretch) + 0.21)
+  const free = lifts.filter((one) => !one.stretch).sort((a, b) => a.rise - b.rise)
+  const withMen = lifts.filter((one) => one.stretch)
+  assert.ok(withMen.length && ['rocker', 'side'].every((kind) => free.some((one) => one.kind === kind)))
+  // A man with a bigger leg lift takes the foot higher, and lower with men on.
+  assert.ok(free.at(-1).height > free[0].height + 0.15)
+  for (const [i, one] of free.entries())
+    for (const two of free.slice(i + 1))
+      if (two.rise > one.rise + 0.03) assert.ok(two.height > one.height)
+  assert.ok(Math.max(...withMen.map((m) => m.height)) < Math.min(...free.map((m) => m.height)) - 0.08)
 })
 
 test('catcher shows a target, stays down through contact and then rises', () => {
   for (const p of plays) {
     const actor = p.actors.find((a) => a.fielding && (a.id & 127) === 2)
     const { contact } = review(p).timing
-    const set = pose(p, actor, setupStart)
+    const set = pose(p, actor, playStart(p))
     const target = pose(p, actor, -0.6)
     assert.ok(target.arms[0].hand.z - set.arms[0].hand.z > 0.25)
     assert.ok(pose(p, actor, contact).pelvis.z < 0.56)
@@ -255,8 +265,8 @@ test('the windup lifts above the belt and transfers weight before the recovery s
     const lead = at(0).gloveArm
     const back = 1 - lead
     const { stature } = profile(actor)
-    const balance = at(-0.74)
-    if (deliveryStyle(p) === 'rocker') assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
+    const balance = at(profile(actor).delivery.top)
+    if (!menOn(p)) assert.ok(balance.legs[lead].knee.z > balance.pelvis.z)
     if (deliveryStyle(p) === 'stretch') assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
     // The back foot lands sooner when he has a ball to field or a base to cover.
     const lands = backFootDown(at, back)
@@ -309,7 +319,7 @@ test('a pitcher staying on the mound picks up the planted front cleat before ste
       if (i / 100 <= lands) assert.ok(foot.distanceTo(plant) < 1e-6)
       // The front cleat moves only off the ground, with the back one under him.
       if (foot.distanceTo(prior) > 0.01) {
-        assert.ok(height > 0.002)
+        assert.ok(height > 0.002 || prior.z > plant.z + 0.002)
         assert.ok(Math.abs(legs[1 - lead].ankle.z - 0.092) < 1e-6)
       }
       prior = foot

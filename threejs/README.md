@@ -408,6 +408,16 @@ before the pitcher lifts his leg. A knee on the dirt stays where it is.
 Catchers vary in crouch depth, foot spacing and how high they draw back
 the throwing hand. League players keep their style across teams.
 
+**Sign.** At the start of every pitch and pickoff throw he looks down and
+presses the keypad on his glove forearm with his bare hand, and the pitcher
+nods (`signs.js`, #233). Since 2022 big-league catchers may call pitches this way
+instead of with their fingers
+([MLB.com](https://www.mlb.com/news/pitchcom-approved-for-use-in-2022-regular-season)).
+The nod is over before the pitcher moves. With the bases empty the pitcher
+shakes his head about once in 15 pitches, and the catcher calls another pitch.
+That adds 0.86 s. The game does not record signs. The times and the share are
+estimates.
+
 **Bare hand.** It is a fist with the thumb folded in, put away behind his
 throwing-side shin guard in every stance, men on or not (Nathan, December 23,
 2026). It stays there until he has held the catch, then comes to the ball. On
@@ -471,6 +481,18 @@ at the top of the file. With nobody on, the next pitch waits for the throw,
 about 1.5 s longer than before. With men on, it fits in the time the runners
 take to go back. There is no throw back after a third out, a steal, a ball in
 the dirt or a hit batter. The recording is unchanged.
+
+**Pop-ups.** He takes his mask off for a ball that stays up for at least
+2.6 s and comes down within 25 m (82 ft) of the plate (`mask.js`, #233). His
+bare hand is at the mask 0.95 to 1.25 s after contact. He throws it to his
+side 0.4 s later as he runs, and his helmet stays on. The mask lies where it
+falls until the next pitch. He keeps it on when the ball would reach him
+less than 0.9 s after that. The times come from
+[game clips](./MOTION-REFERENCES.md#the-catchers-mask-and-signs-233).
+
+**Foul tips and dropped third strikes.** He catches a foul tip like any other
+pitch and throws it back. The game does not make foul tips yet (#353). On an
+uncaught third strike he blocks the ball, picks it up and throws to first.
 
 **Blocking.** Both knees go down, the mitt closes the gap between them with
 the bare hand behind it, the shoulders round and the chin tucks. The sim
@@ -602,7 +624,7 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 | Moment in the Sullivan clip | Seconds from release | What to look for |
 | --- | ---: | --- |
-| Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
+| Setup | −3.200 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
 | Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
 | Last bat sample | 0.78135 | The top hand lets go. The bottom hand brings the bat down to his side. |
@@ -746,8 +768,11 @@ slow down to field a ground ball. The viewer shows those as recorded.
 ## Pitching from the windup and stretch
 
 Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
-pitcher rocks back and raises both hands with the front knee. The two
-windups have different knee heights. With runners on, he starts in the
+pitcher raises both hands with the front knee. Each pitcher has his own
+motion and keeps it: about three in ten rock back first and the others lift
+from a side-on set. They lift the knee to the belt or the chest, some kick the
+shin out, and some bring the hands up in front of the face. A pitcher with a
+high arm leans farther to his glove side than one who throws from low. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
 his hands meet. He stops for about a second. Then he starts when the
@@ -765,7 +790,8 @@ The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
 front knee. His hips turn past the plate and swing the rear leg out on his
 throwing side, about as high as the belt. After a pitch that is not hit he
-lands beside the front foot, stays a moment and walks back up the mound. With
+lands beside the front foot, stays a moment and walks back up the mound. About
+one in nine swings that leg right across in front of him. With
 a ball to field or a base to cover he gets out of it sooner.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
@@ -1064,7 +1090,7 @@ as league players do. `players` in the recording holds their true ratings, heigh
 tests use it, through `pool-games.js`: their seeds were picked for the rare plays in those games.
 
 - **Animated setup** starts at the recorded stop or windup. Older reels
-  default to −2.4 s. The windup and waggle are
+  default to −3.2 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
   first bat sample. The pitcher holds a ball in the animated setup.
   At release the first recorded ball sample takes over at the fingertips.

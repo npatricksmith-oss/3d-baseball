@@ -455,12 +455,12 @@ The first is a lab study of 19 American professionals:
 | Measure | Study | Viewer before | Viewer now |
 | --- | --- | --- | --- |
 | Stride, share of his height | 82 ± 6% | 88% | 82% |
-| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 11 cm |
-| Front knee bend as the foot lands | 45 ± 10° | 30° | 47° |
-| Front knee bend at release | 38 ± 13° | 10° | 41° |
+| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 13 cm |
+| Front knee bend as the foot lands | 45 ± 10° | 30° | 48° |
+| Front knee bend at release | 38 ± 13° | 10° | 38° |
 | Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 30° |
-| Trunk forward at release | 31 ± 6° | 42° | 35° |
-| Trunk forward just after | 41 ± 8° | 52° | 43° |
+| Trunk forward at release | 31 ± 6° | 42° | 30° |
+| Trunk forward just after | 41 ± 8° | 52° | 36° |
 
 The front leg used to land nearly straight and then bend after the pitch, up
 to 35°. A real one does the opposite. The slope was the reason: the front foot
@@ -479,9 +479,10 @@ second from the center field camera:
   belt, 0.3 to 0.45 s after release, over a nearly straight front leg. The
   viewer lifted that leg straight up behind him and set it down behind him.
 - The back foot lands beside the front one 0.6 to 1.05 s after release, about
-  0.75 s in the middle. The viewer put it down at 0.53 s. It is now 0.72 s.
-- Some pitchers swing that leg right across in front of them. The viewer does
-  not show that (#232).
+  0.75 s in the middle. The viewer put it down at 0.53 s. Now each pitcher
+  has his own time, 0.65 to 0.82 s.
+- Some pitchers swing that leg right across in front of them. The next section
+  has that.
 
 After the finish he stands a moment, then walks back up in three steps and is
 on the rubber 1.9 s after release, before the catcher's throw reaches him. The
@@ -493,6 +494,47 @@ The four videos Nathan named could not be opened from the cloud. The notes
 made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
+
+### A motion of his own
+
+For [#232](https://github.com/npatricksmith-oss/3d-baseball/issues/232) each
+pitcher has a motion of his own. It comes from his player number
+(`pitchingForm` in [profiles.js](./profiles.js)), so it is the same on every
+pitch and in every game. The simulator does not record a style. Nothing in the
+recording changes: he starts when it says, and lets go at its moment and place.
+
+The shares and times come from 61 MLB strikeout clips with the bases empty,
+May to September 2026, found through the MLB stats API and read at 20 frames
+a second from the center field camera. The motion could be read for about 50
+of the 53 pitchers in them.
+
+| What differs | MLB clips | In the viewer |
+| --- | --- | --- |
+| Steps back before the leg lift | about 30% | 30%. The others lift from a side-on set |
+| Front foot leaves the dirt, before release | 0.7 to 1.45 s, about 1.1 in the middle | 0.98 to 1.32 s |
+| Knee at its highest, before release | 0.5 to 1.0 s, about 0.75 in the middle | 0.68 to 0.88 s |
+| Leg lift | belt about 40%, chest about 60%. About 26% also kick the shin out | belt 40%, chest 34%, shin out 26% |
+| Hands go up in front of the face | about 36% | 36% |
+| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.65 to 0.82 s |
+| Back leg swings right across in front | about 11% | 12% |
+
+He also has his own width of set, turn away from the plate, stride length, line
+of the front foot, front knee, glove arm and height of the back foot. Those
+ranges are estimates [E], kept inside the spread of the lab study above. With
+men on base the recording sets the time of the lift, so there the knee height,
+the hands and the finish still differ, but not the clock.
+
+How far he leans to his glove side now follows from his arm slot. The arm slot
+is in the recording, as the release point. In 288 professionals
+([PMC10601404](https://pmc.ncbi.nlm.nih.gov/articles/PMC10601404), Table 2)
+an arm 46, 32 and 15° above level goes with a trunk leaned 34 ± 8, 30 ± 9 and
+24 ± 11° to the glove side. The upper arm stays close to square to the trunk.
+The viewer had this the wrong way round: sidearm pitchers leaned 41 to 42°,
+and high arms 25 to 29°. Now a low arm has a lean of about 20 to 25° and a high
+one 30 to 35°.
+
+Not shown: a slide step with the bases empty (1 of the 53 pitchers), and a
+style copied from a real pitcher.
 
 With runners on, the pitcher takes the sign before he comes set
 ([#595](https://github.com/npatricksmith-oss/3d-baseball/issues/595)).
@@ -531,14 +573,14 @@ time is good to about 0.1 s.
 | Center field camera | Pitchers | Time before release | In the viewer |
 | --- | --- | --- | --- |
 | Front foot leaves the dirt, men on | 9 | 0.55 to 1.0 s, median 0.9 | 0.68 to 1.08 s, median 0.90 |
-| Front foot leaves the dirt after a rocker step, bases empty | 9 | 0.95 to 1.25 s, median 1.1 | 1.2 s |
-| First step of the rocker, bases empty | 9 | 1.7 to 2.7 s, median 2.25 | 2.0 s, after the hips start at 2.3 |
+| Front foot leaves the dirt after a rocker step, bases empty | 9 | 0.95 to 1.25 s, median 1.1 | 0.98 to 1.32 s |
+| First step of the rocker, bases empty | 9 | 1.7 to 2.7 s, median 2.25 | 1.7 to 2.2 s |
 
 The simulator's windup was 1.65 s with no source. It is now 2.25 s. No play
 changes, because it is used only with empty bases. Recordings made before
 that still open at the start of the windup. About two of three pitchers in
 the clips took no rocker step with empty bases and lifted straight from a
-side-on set. The viewer does not show that yet (#232).
+side-on set.
 
 A throw to a base uses the same sign and set. The recorded step, at zero on
 the replay clock, takes the place of the leg lift, so he is still for the
@@ -672,3 +714,29 @@ draw longer or shorter than the man's own (10%), how deep a hand may press
 into the shirt or a leg, and the share of time allowed past each range. They
 were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
 keep to them too.
+
+## The catcher's mask and signs (#233)
+
+Seven MLB clips from July 20 to August 9, 2026 show a catcher under a pop-up
+from the start (MLB's public game feed, `statsapi.mlb.com`). Read by eye, to
+about 0.1 s:
+
+| What he does | Seconds after contact | In the viewer |
+| --- | ---: | --- |
+| His bare hand is at the mask | 0.85 to 1.55 | 0.95 to 1.25 |
+| He throws the mask away as he starts to run | 1.25 to 1.8 | 1.36 to 1.66 |
+
+The helmet or cap stays on. Brent Mayne, who caught in the majors, takes the
+mask off for a pop-up and finds the ball
+([Active](https://www.active.com/baseball/articles/catcher-s-mask-101)). A
+[Cal Ripken drill](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/cal%20ripken_youth%20coaching_drills%20catcher3.pdf)
+has him throw it away from where the ball will land.
+The viewer's catcher throws it to his bare-hand side.
+
+Since 2022 a big-league catcher may call the pitch on a keypad on his
+forearm, and the pitcher hears it in his cap
+([MLB.com](https://www.mlb.com/news/pitchcom-approved-for-use-in-2022-regular-season),
+[Sports Illustrated](https://www.si.com/mlb/2022/10/27/pitchcom-changing-how-pitchers-catchers-communicate)).
+Not from a source: how long the sign and the nod take, how often a pitcher
+shakes his head, and which pop-ups are too short or too far to take the mask
+off.

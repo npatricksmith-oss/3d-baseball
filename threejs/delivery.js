@@ -30,25 +30,32 @@ const FIRST_MOVE_S = 0.1
 // started. A throw to a base keeps it too.
 const USUAL_LIFT = -0.98
 const SPLIT = -0.5
+const PLANT = -0.14 // front foot down
 
-// With empty bases both styles rock back. Keep the individual knee lifts.
+// With empty bases each man has his own clock and leg lift (pitchingForm in
+// profiles.js): some step back first, most lift from a side-on set.
 // With men on he starts when the recording says he did, so his leg goes up
 // before the runner reads it. The stride after the hands split takes the
 // same time for every pitch. A quick delivery has less time before that,
 // so the knee comes up less and the hips turn and load less: with very
 // little time it is a slide step. `share` is that time against the usual.
-function timing(style, stretch, commit) {
+function timing({ delivery: form }, stretch, commit) {
   if (stretch) {
     const lift = commit == null ? USUAL_LIFT : clamp(commit + FIRST_MOVE_S, -1.3, SPLIT - 0.12)
     const span = SPLIT - lift
     const share = span / (SPLIT - USUAL_LIFT)
+    // Below his own full lift, and in the same order as the other pitchers'.
+    const knee = 0.35 * form.knee * Math.min(share, 1.3)
     return {
       mode: 'stretch', lift, start: lift - FIRST_MOVE_S, top: lift + 0.667 * span,
-      hold: lift + 0.75 * span, knee: 0.42 * Math.min(share, 1.3), split: SPLIT, share: Math.min(share, 1),
+      hold: lift + 0.75 * span, knee, kick: 0, split: SPLIT, share: Math.min(share, 1),
     }
   }
-  const knee = style.delivery === 'rocker' ? 1.32 : 1.11
-  return { mode: 'windup', lift: -1.22, start: -1.41, top: -0.82, hold: -0.64, knee, split: -0.55, share: 1 }
+  const { lift, top, knee, kick } = form
+  return {
+    mode: form.windup === 'rocker' ? 'windup' : 'side', lift, start: lift - (form.windup === 'rocker' ? 0.19 : FIRST_MOVE_S),
+    top, hold: Math.min(top + 0.18, -0.58), knee, kick, split: -0.55, share: 1,
+  }
 }
 
 // The game stands him 0.15 m in front of the rubber's front edge. His back
@@ -65,18 +72,20 @@ const pelvisKeys = [
   [-0.3, 0.05, 0.49, 0.785],
   // Build speed before the plant, then brake through release as the leg firms.
   [-0.22, 0.07, 0.665, 0.755],
-  [-0.14, 0.08, 0.865, 0.76],
-  [-0.07, 0.1, 1.0, 0.8],
-  [0, 0.12, 1.1, 0.878],
+  [-0.14, 0.08, 0.865, 0.81],
+  [-0.07, 0.1, 1.0, 0.85],
+  [0, 0.12, 1.1, 0.916],
   // Up and out over the front leg, which carries him alone until the
   // trailing foot is down.
-  [0.08, 0.12, 1.175, 0.94],
-  [0.2, 0.13, 1.26, 0.965],
+  [0.08, 0.12, 1.175, 0.958],
+  [0.2, 0.13, 1.26, 0.972],
   [0.4, 0.16, 1.28, 0.968],
 ]
 // Then over both feet, or back up the mound at once.
 const pelvisAfter = {
   stay: [[0.55, 0.26, 1.2, 0.9], [0.8, 0.27, 1.17, 0.9]],
+  // Falling off to his glove side.
+  spun: [[0.55, 0.07, 1.24, 0.9], [0.8, 0.02, 1.2, 0.9]],
   hurry: [[0.55, 0.25, 1.05, 0.872], [0.8, 0.21, 0.52, 0.89]],
 }
 // Turn of the hips and of the chest, degrees: 0 square to the plate, 90
@@ -98,6 +107,8 @@ const hipKeys = [
   [0.6, -8],
   [0.8, 0],
 ]
+// The swinging leg pulls him round until he has his side to the plate.
+const spinKeys = [[0.32, -66], [0.43, -80], [0.53, -72], [0.8, -40]]
 const chestKeys = [
   [-0.36, 103],
   [-0.2, 103],
@@ -119,41 +130,52 @@ const tiltKeys = [
   [-0.4, -6, -3],
   [-0.22, -7, -4],
   [-0.14, -3, -3],
-  [-0.07, 12, 9],
-  [-0.03, 20, 18],
-  [0, 26, 24],
-  [0.105, 43, 25],
-  [0.21, 55, 25],
-  [0.32, 54, 22],
+  [-0.07, 14, 9],
+  [-0.03, 24, 18],
+  [0, 31, 24],
+  [0.09, 48, 25],
+  [0.18, 55, 25],
+  [0.32, 49, 22],
   [0.46, 38, 10],
   [0.65, 16, 0],
   [0.8, 6, 0],
 ]
 // Front ankle: down from the lift and out low over the ground to the plant.
 // The less time the lift had, the less he drew the foot back before it.
-const strideKeys = (k, share) => [
+const strideKeys = ({ knee: k, share }, { stride, closed }) => [
   [-0.5, lerp(0.1, 0.24, share), lerp(0.33, 0.12, share), 0.09 + 0.25 * k],
   [-0.4, lerp(0.1, 0.16, share), lerp(0.48, 0.4, share), 0.09 + 0.11 * k],
-  [-0.3, 0.12, 0.76, 0.165],
-  [-0.22, 0.12, 1.1, 0.14],
-  [-0.17, 0.13, 1.31, 0.112],
-  [-0.14, 0.13, 1.375, 0.092],
+  [-0.3, 0.12 + 0.5 * closed, 0.76, 0.165],
+  [-0.22, 0.12 + 0.8 * closed, 1.1 * stride, 0.14],
+  [-0.17, 0.13 + closed, 1.31 * stride, 0.112],
+  [-0.14, 0.13 + closed, 1.375 * stride, 0.092],
 ]
 // Back ankle: on the rubber until the hips open, dragged forward on its toe,
 // then up behind him as the trunk folds. The hips carry it round on the side
 // of his throwing arm, about as high as his belt, and down beside the plant.
-const driveKeys = (rubber, stay) => [
+// A man who spins off lets it swing on across in front of him, and it lands
+// past the other foot on his glove side.
+const driveKeys = (rubber, stay, { kickUp, spinsOff }) => [
   [-0.2, 0.02, rubber, 0.092],
   [-0.14, 0.02, 0.04, 0.125],
   [-0.07, 0.04, 0.27, 0.16],
   [0, 0.07, 0.5, 0.2],
   [0.07, 0.15, 0.62, 0.33],
-  [0.16, 0.38, 0.7, 0.68],
-  [0.255, 0.7, 0.86, 0.96],
-  [0.325, 0.82, 0.99, 0.98],
-  [0.4, 0.76, stay ? 1.12 : 1, 0.71],
-  [0.485, 0.55, stay ? 1.18 : 0.7, 0.22],
-  [0.53, stay ? 0.47 : 0.4, stay ? 1.16 : 0.55, 0.092],
+  [0.16, 0.38, 0.7, 0.68 * kickUp],
+  [0.255, 0.7, 0.86, 0.96 * kickUp],
+  ...(stay && spinsOff
+    ? [
+        [0.325, 0.8, 1.2, 0.9 * kickUp],
+        [0.4, 0.52, 1.44, 0.62],
+        [0.47, 0.16, 1.54, 0.3],
+        [0.53, -0.09, 1.46, 0.092],
+      ]
+    : [
+        [0.325, 0.82, 0.99, 0.98 * kickUp],
+        [0.4, 0.76, stay ? 1.12 : 1, 0.71],
+        [0.485, 0.55, stay ? 1.18 : 0.7, 0.22],
+        [0.53, stay ? 0.47 : 0.4, stay ? 1.16 : 0.55, 0.092],
+      ]),
 ]
 // Throwing arm: [abduction, horizontal angle, external rotation, elbow
 // flexion], degrees, measured from the trunk. Abduction 90 holds the upper
@@ -172,7 +194,7 @@ const throwKeys = (split) => [
   [-0.075, 95, 20, 159, 104],
   [-0.05, 96, 15, 170, 95],
   [-0.028, 98, 6, 155, 78],
-  [0, 106, 22, 104, 20],
+  [0, 106, 22, 91, 25],
   [0.048, 100, 30, 55, 30],
   [0.106, 94, 64, 9, 35],
   [0.178, 73, 78, -34, 39],
@@ -184,13 +206,13 @@ const throwKeys = (split) => [
 ]
 // Glove arm: out toward the plate as the hands split, then pulled in to the
 // chest as the chest turns over it.
-const gloveKeys = (split) => [
+const gloveKeys = (split, lead) => [
   [split, 20, 72, 10, 112],
   [split + 0.07, 34, 44, 30, 92],
-  [-0.4, 58, 20, 55, 76],
-  [-0.3, 73, 12, -5, 60],
-  [-0.21, 78, 12, -21, 56],
-  [-0.14, 88, 6, 20, 52],
+  [-0.4, 58 + lead, 20, 55, 76],
+  [-0.3, 73 + lead, 12, -5, 60],
+  [-0.21, 78 + lead, 12, -21, 56],
+  [-0.14, 88 + 0.5 * lead, 6, 20, 52],
   [-0.07, 59, 10, 35, 98],
   [0, 28, 1, 30, 130],
   [0.12, 19, 18, 4, 138],
@@ -200,30 +222,31 @@ const gloveKeys = (split) => [
 ]
 
 // After most pitches nothing comes back at him. His back foot then lands
-// about 0.72 s after release (0.6 to 1.05 s on MLB clips), he stays there a
+// about 0.74 s after release (0.6 to 1.05 s on MLB clips), he stays there a
 // moment and walks back up. When he has to go after a ball or cover a base
 // the recording needs him there sooner, so the finish keeps to 0.53 s.
 const LANDS = 0.53
-const STAYS = 0.72
 const SLOW = [0.08, 0.24]
-const slowBy = (STAYS - LANDS) / (STAYS - (SLOW[0] + SLOW[1]) / 2)
 // The clock the keys are read by. It runs slower once the ball is gone.
-function finishClock(t) {
+function finishClock(t, lands) {
   const [a, b] = SLOW
+  const slowBy = (lands - LANDS) / (lands - (a + b) / 2)
   if (t <= a) return t
   const behind = t < b ? (t - a) ** 2 / (2 * (b - a)) : t - (a + b) / 2
   return t - slowBy * behind
 }
 // The walk back: front foot part of the way, back foot home, front foot home.
-const WALK = { front: [[1, 1.3], [1.6, 1.9]], back: [[1.3, 1.6]], half: 0.58 }
+const WALK = { front: [[1, 1.3], [1.6, 1.9]], back: [[1.3, 1.6]], half: 0.58, from: 0.95 }
+// A man who spun off has his back foot in front, so that one goes first.
+const SPUN_WALK = { front: [[1.23, 1.6]], back: [[0.94, 1.21], [1.62, 1.91]], half: 0.54, from: 0.97 }
 export const HOME_S = 1.92
 // How far one foot is on its way home, how high in its step, and its hold.
-function walkBack(t, back) {
-  const steps = back ? WALK.back : WALK.front
+function walkBack(t, back, walk) {
+  const steps = back ? walk.back : walk.front
   let gone = 0, swing = 0, grip = 1
   steps.forEach(([from, to], i) => {
     const u = ease(t, from, to)
-    gone = lerp(gone, back || i ? 1 : WALK.half, u)
+    gone = lerp(gone, i === steps.length - 1 ? 1 : walk.half, u)
     swing += Math.sin(u * Math.PI) ** 0.75
     grip -= ease(t, from - 0.02, from + 0.02) * (1 - ease(t, to - 0.02, to + 0.02))
   })
@@ -240,35 +263,52 @@ function comingSet(start, lift) {
   return { come: lift - 1.75 * pace, stop: lift - 1.1 * pace }
 }
 
+// When the pitcher stops looking in for the sign and starts to move: into his
+// set with men on or for a throw to a base, into his windup or his leg lift.
+export function leavesSign(play, actor, style) {
+  const throwOver = play.pitch?.call === 'Pickoff'
+  const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
+  const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
+  if (stretch) {
+    const early = throwOver ? LIFT : 0
+    return comingSet((play.deliveryStart ?? -2.3) + early, m.lift).come - early
+  }
+  return m.mode === 'windup' ? m.lift - 0.78 * style.delivery.pace : m.start
+}
+
 // The early keys for each kind of delivery, up to the balance point.
-function early({ mode, lift, top, hold, knee: k, share }, { come, stop }, rubber) {
+function early({ mode, lift, top, hold, knee: k, kick, share }, { come, stop }, rubber, { pace, width, coil }) {
   // Less of the lift's turn and load, back to where the stride starts.
   const part = (from, to) => from.map((v, i) => lerp(v, to[i], share))
   const windup = mode === 'windup'
   const stretch = !windup
-  const set = -2.3
+  // The steps of the windup lead up to the lift, at his own pace.
+  const at = (t) => lift + pace * (t + 1.22)
+  const set = at(-2.3)
+  const middle = (width - 0.1) / 2
+  const wind = coil * share
   // From the windup he faces the plate, feet together, and rocks back.
   const pelvis = windup
     ? [
         [set, 0, -0.04, 0.905],
-        [-1.95, 0, -0.07, 0.905],
-        [-1.7, 0, -0.13, 0.895],
-        [-1.45, 0.01, -0.06, 0.9],
+        [at(-1.95), 0, -0.07, 0.905],
+        [at(-1.7), 0, -0.13, 0.895],
+        [at(-1.45), 0.01, -0.06, 0.9],
       ]
     : [
         [come, 0, 0.205, 0.968],
-        [stop, 0, 0.17, 0.97],
+        [stop, 0, middle + 0.01, 0.97],
       ]
   pelvis.push(
-    stretch ? [lift, 0, 0.17, 0.97] : [lift, 0.01, 0.08, 0.9],
+    stretch ? [lift, 0, middle + 0.01, 0.97] : [lift, 0.01, 0.08, 0.9],
     [top, ...part([0, 0.16, 0.875], [0, -0.028, 0.952])],
     // The set has almost no balance point, so there he only starts to drift.
     [hold, ...part([0, 0.16, 0.875], stretch ? [0, 0.01, 0.936] : [0, 0.051, 0.928])],
   )
-  const hips = windup ? [[set, 0], [-1.6, 0], [-1.32, 88]] : [[come, 86], [stop, 88]]
-  hips.push([lift, 88], [top, ...part([98], [111])], [hold, ...part([98], [107])])
-  const chest = windup ? [[set, 0], [-1.55, 0], [-1.28, 86]] : [[come, 84], [stop, 87]]
-  chest.push([lift, 87], [top, ...part([103], [118])], [hold, ...part([103], [114])])
+  const hips = windup ? [[set, 0], [at(-1.6), 0], [at(-1.32), 88]] : [[come, 86], [stop, 88]]
+  hips.push([lift, 88], [top, ...part([98], [111 + wind])], [hold, ...part([98], [107 + 0.7 * wind])])
+  const chest = windup ? [[set, 0], [at(-1.55), 0], [at(-1.28), 86]] : [[come, 84], [stop, 87]]
+  chest.push([lift, 87], [top, ...part([103], [118 + wind])], [hold, ...part([103], [114 + 0.7 * wind])])
   const tilt = [
     ...(windup ? [[set, 3, 0]] : [[come, 5, 0], [stop, 2, -2]]),
     [lift, 2, -2],
@@ -278,34 +318,34 @@ function early({ mode, lift, top, hold, knee: k, share }, { come, stop }, rubber
   const front = windup
     ? [
         [set, -0.14, -0.02, 0.092],
-        [-2.0, -0.14, -0.02, 0.092],
-        [-1.78, -0.12, -0.24, 0.13],
-        [-1.65, -0.11, -0.28, 0.092],
+        [at(-2.0), -0.14, -0.02, 0.092],
+        [at(-1.78), -0.12, -0.24, 0.13],
+        [at(-1.65), -0.11, -0.28, 0.092],
         [lift, -0.11, -0.28, 0.092],
       ]
     : [
         [come, -0.01, 0.535, 0.092],
-        [(come + stop) / 2, -0.01, 0.478, 0.125],
-        [stop, -0.01, 0.42, 0.092],
-        [lift, -0.01, 0.42, 0.092],
+        [(come + stop) / 2, -0.01, (0.535 + width) / 2, 0.125],
+        [stop, -0.01, width, 0.092],
+        [lift, -0.01, width, 0.092],
       ]
-  // The knee comes up to the belt with the shin hanging under it.
+  // The knee comes up with the shin hanging under it, or swinging out.
   front.push(
     [windup ? lift + 0.16 : (lift + top) / 2, ...part([0.05, 0.38], [0.12, 0.18]), 0.09 + 0.18 * k],
-    [top, 0.3 * k, lerp(0.33, 0.02, share), 0.09 + 0.414 * k],
-    [hold, 0.29 * k, lerp(0.33, 0.04, share), 0.09 + 0.37 * k],
+    [top, 0.3 * k + kick, lerp(0.33, 0.02, share), 0.09 + 0.414 * k + 0.25 * kick],
+    [hold, 0.29 * k + 0.4 * kick, lerp(0.33, 0.04, share), 0.09 + 0.37 * k],
   )
   // Back foot: square to the plate in the windup, then turned in front of
   // and along the rubber.
   const back = windup
     ? [
         [set, 0.14, rubber, 0.092],
-        [-1.62, 0.14, rubber, 0.092],
-        [-1.5, 0.08, rubber, 0.125],
-        [-1.38, 0.03, rubber, 0.092],
+        [at(-1.62), 0.14, rubber, 0.092],
+        [at(-1.5), 0.08, rubber, 0.125],
+        [at(-1.38), 0.03, rubber, 0.092],
       ]
-    : [[set, 0.02, rubber, 0.092]]
-  return { pelvis, hips, chest, tilt, front, back }
+    : [[-2.3, 0.02, rubber, 0.092]]
+  return { at, pelvis, hips, chest, tilt, front, back }
 }
 
 // Unit vectors of the trunk: chest forward, throwing side and up the spine.
@@ -344,7 +384,7 @@ const LIFT = USUAL_LIFT
 const throwOverClock = (t) => Math.min(t + LIFT, LIFT - 0.2)
 
 // The body before the reach to the recorded release point.
-function body(play, actor, t, style, stretch, throwOver, stay) {
+function body(play, actor, t, style, stretch, throwOver, stay, { tilt = 24, sink = 0 } = {}) {
   const origin = poseAt(actor.track, 0).position
   const release = new V(...play.ball[0][1])
   const hand = actor.throwingSide ?? (Math.sign(-release.x) || 1)
@@ -352,11 +392,16 @@ function body(play, actor, t, style, stretch, throwOver, stay) {
   const at = ([x, y, z]) => point(origin, home, hand * x, y * s, z * s)
   const heading = (deg) => home + hand * deg * rad
   const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
-  const sign = comingSet((play.deliveryStart ?? -2.3) + (throwOver ? LIFT : 0), m.lift)
-  const e = early(m, sign, rubberSide(s))
+  // With nobody on he is in his set before the picture starts.
+  const sign = m.mode === 'side' ? { come: -9, stop: -8 }
+    : comingSet((play.deliveryStart ?? -2.3) + (throwOver ? LIFT : 0), m.lift)
+  const form = style.delivery
+  const e = early(m, sign, rubberSide(s), form)
+  const spins = stay && form.spinsOff
   const joined = stretch ? ease(t, sign.come, sign.stop) : 1
-  const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys, ...pelvisAfter[stay ? 'stay' : 'hurry']]))
-  const hips = heading(curve(t, [...e.hips, ...hipKeys])[0])
+  const pelvis = at(curve(t, [...e.pelvis, ...pelvisKeys, ...pelvisAfter[spins ? 'spun' : stay ? 'stay' : 'hurry']]))
+  pelvis.z += sink * s * ease(t, -0.24, PLANT) * (1 - 0.6 * ease(t, PLANT, 0)) * (1 - ease(t, 0, 0.2))
+  const hips = heading(curve(t, [...e.hips, ...(spins ? [...hipKeys.filter(([at]) => at < 0.32), ...spinKeys] : hipKeys)])[0])
   // These keys already have 50 ms of separation. Fade additional lag
   // before release, where the hand and the ball have a shared constraint.
   const lag = phaseLag()
@@ -367,14 +412,16 @@ function body(play, actor, t, style, stretch, throwOver, stay) {
   const shoulderTurn = heading(curve(chestTime - 0.2 * lag * free, turns)[0])
   const load = m.share * spring(t, m.hold, -0.47) * (1 - ease(t, -0.47, -0.25))
   pelvis.z -= 0.021 * s * load
-  const [lean, over] = curve(t, [...e.tilt, ...tiltKeys]).map((d) => d * rad)
+  // How far he leans to his glove side goes with his arm slot: slotFor.
+  const [lean, over] = curve(t, [...e.tilt, ...tiltKeys.map(([at, l, o]) => [at, l, o > 0 ? o * tilt / 24 : o])])
+    .map((d) => d * rad)
   const spine = point(
     new V(), home, -hand * Math.sin(over),
     Math.sin(lean) + 0.038 * load * motionConfig.leanFactor,
     Math.cos(lean) * Math.cos(over),
   )
   const neck = pelvis.clone().addScaledVector(spine.normalize(), 0.52 * s)
-  return { release, hand, at, heading, m, e, joined, pelvis, hips, chest, shoulderTurn, neck }
+  return { release, hand, at, heading, m, e, form, spins, joined, pelvis, hips, chest, shoulderTurn, neck }
 }
 
 function shoulders(b, style) {
@@ -399,7 +446,7 @@ function place(b, style, shift, amount) {
 
 // The throwing arm by its joint angles. Through release the shoulder blade
 // reaches forward with the arm, a few centimetres of real extension.
-function throwingArm(b, style, t) {
+function throwingArm(b, style, t, raise = 0) {
   const sh = shoulders(b, style)
   const upper = 0.35 * style.stature
   // Keep layback and extension independent of the upper arm. Catch up
@@ -408,6 +455,7 @@ function throwingArm(b, style, t) {
   const angles = curve(t, keys)
   const trail = phaseLag() * 0.18 * (1 - ease(t, -0.2, -0.12) + ease(t, 0.045, 0.16))
   const [, , rotation, bend] = curve(t - trail, keys)
+  angles[0] += raise * ease(t, -0.16, -0.012) * (1 - ease(t, 0.05, 0.2))
   angles[1] += 4 * followThrough(t)
   angles[2] = rotation
   angles[3] = bend
@@ -419,23 +467,65 @@ function throwingArm(b, style, t) {
   return { shoulder: sh.throwing.add(reach), elbow: fk.elbow.add(reach), hand: fk.hand.add(reach) }
 }
 
+// A high arm slot is mostly a trunk leaned over to the glove side, and a
+// sidearm pitcher stands up straighter: 34, 30 and 24 degrees for arms 46, 32
+// and 15 degrees above level, 288 professionals (PMC10601404, Table 2). His
+// lean follows from the recorded release point, and the upper arm goes up or
+// down from the trunk for the rest of the height.
+const leanFor = (arm, own) => clamp(24 + 0.32 * (arm - 15) - 0.4 * Math.max(0, 20 - arm), 12, 38) + own
+function slotFor(play, actor, style, stretch, sink) {
+  const { side } = style.delivery
+  let tilt = leanFor(32, side), raise = 0
+  for (let i = 0; i < 8; i++) {
+    const b = body(play, actor, 0, style, stretch, false, false, { tilt, sink })
+    const { shoulder, hand } = throwingArm(b, style, 0, raise)
+    const out = Math.hypot(hand.x - shoulder.x, hand.z - shoulder.z)
+    raise = clamp(raise + (b.release.z - hand.z) / out / rad, -42, 14)
+    const now = throwingArm(b, style, 0, raise)
+    const arm = Math.atan2(now.hand.z - now.shoulder.z, Math.abs(now.hand.x - now.shoulder.x)) / rad
+    tilt = lerp(tilt, leanFor(arm, side), 0.7)
+  }
+  return { tilt, raise }
+}
+
 // How far the trunk carries the throwing shoulder so that the arm reaches
 // the recorded release point, and what the hand itself still has to make
 // up. The release point is the pitcher's aim from the start of the motion.
+function settle(play, actor, style, stretch, sink) {
+  const { tilt, raise } = slotFor(play, actor, style, stretch, sink)
+  const b = body(play, actor, 0, style, stretch, false, false, { tilt, sink })
+  const shift = new V()
+  const residual = b.release.clone().sub(throwingArm(b, style, 0, raise).hand)
+  // Moving the trunk also tilts it, so settle the move in a few steps.
+  for (let i = 0; i < 4; i++) {
+    shift.add(residual).clampLength(0, 0.3)
+    residual.copy(b.release).sub(throwingArm(place(b, style, shift, 1), style, 0, raise).hand)
+  }
+  return { shift, residual, tilt, raise, sink }
+}
+
+// From before the front foot lands the hips and trunk carry the arm out to
+// the release point; afterwards they settle over the front leg.
+const carried = (t) => ease(t, -0.38, -0.02) * (1 - ease(t, 0.005, 0.39))
+// The front foot lands on the slope, this far below the ground he stands on.
+const LANDS_LOWER_M = 0.045
+const SHANK = 0.4545
+
 const reachCache = new WeakMap()
 function reachFor(play, actor, style, stretch) {
   let cache = reachCache.get(play)
   if (!cache) reachCache.set(play, (cache = new WeakMap()))
   if (cache.has(actor)) return cache.get(actor)
-  const b = body(play, actor, 0, style, stretch)
-  const shift = new V()
-  const residual = b.release.clone().sub(throwingArm(b, style, 0).hand)
-  // Moving the trunk also tilts it, so settle the move in a few steps.
-  for (let i = 0; i < 4; i++) {
-    shift.add(residual).clampLength(0, 0.3)
-    residual.copy(b.release).sub(throwingArm(place(b, style, shift, 1), style, 0).hand)
-  }
-  const result = { shift, residual }
+  let result = settle(play, actor, style, stretch, 0)
+  // With his foot down, how far his hips must rise or sink for that knee.
+  const s = style.stature
+  const b = place(body(play, actor, PLANT, style, stretch, false, false, result), style, result.shift, carried(PLANT))
+  const [x, y] = strideKeys(b.m, b.form).at(-1).slice(1)
+  const apart = b.at([x, y, 0]).sub(b.pelvis).addScaledVector(across(b.hips), 0.105 * b.hand * style.build)
+  const long = 2 * SHANK * s * Math.cos(b.form.bent * rad / 2)
+  const height = Math.sqrt(Math.max(0, long ** 2 - apart.x ** 2 - apart.y ** 2)) - LANDS_LOWER_M + 0.092
+  const sink = clamp((height - b.pelvis.z) / s, -0.05, 0.05)
+  result = settle(play, actor, style, stretch, sink)
   cache.set(actor, result)
   return result
 }
@@ -479,21 +569,19 @@ export function holdSet(play, actor, t, style, pose, weight) {
 // `stay` is a pitch after which he has nowhere to go: see finishClock.
 export function delivery(play, actor, now, style, pose, weight,
   { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false }) {
-  const t = stay ? finishClock(now) : now
+  const t = stay ? finishClock(now, style.delivery.lands) : now
   const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
-  const { shift, residual } = reachFor(play, actor, style, stretch)
-  // From before the front foot lands the hips and trunk carry the arm out
-  // to the release point; afterwards they settle over the front leg.
-  const carry = ease(t, -0.38, -0.02) * (1 - ease(t, 0.005, 0.39))
-  const b = place(body(play, actor, t, style, stretch, throwOver, stay), style, shift, carry)
-  const { hand, at, heading, m, e } = b
+  const reach = reachFor(play, actor, style, stretch)
+  const { residual, raise: armUp } = reach
+  const b = place(body(play, actor, t, style, stretch, throwOver, stay, reach), style, reach.shift, carried(t))
+  const { hand, at, heading, m, e, form } = b
   const s = style.stature
   // The recording has him on the rubber the whole time. Stand him where he
   // finished until he has walked back.
   if (stay && now > 0.3) {
-    const [, y] = pelvisAfter.stay.at(-1).slice(1)
-    const there = at([pelvisAfter.stay.at(-1)[1], y, 0]).sub(pose.pelvis).setZ(0)
-      .multiplyScalar(1 - ease(now, 0.95, HOME_S - 0.05))
+    const [x, y] = pelvisAfter[b.spins ? 'spun' : 'stay'].at(-1).slice(1)
+    const there = at([x, y, 0]).sub(pose.pelvis).setZ(0)
+      .multiplyScalar(1 - ease(now, (b.spins ? SPUN_WALK : WALK).from, HOME_S - 0.05))
     for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
   }
   const fieldNeck = pose.neck.clone()
@@ -511,7 +599,7 @@ export function delivery(play, actor, now, style, pose, weight,
   // under him again.
   if (!throwOver) {
     const low = s * (stay
-      ? 0.03 * ease(now, 0.7, 1.1) * (1 - ease(now, 1.55, HOME_S))
+      ? (b.spins ? 0.07 : 0.03) * ease(now, 0.7, 1.1) * (1 - ease(now, 1.55, HOME_S))
       : 0.06 * ease(t, 0.54, 0.8) * (1 - ease(t, 0.86, 1.03)))
     pose.pelvis.z -= low
     pose.neck.z -= low
@@ -537,8 +625,8 @@ export function delivery(play, actor, now, style, pose, weight,
 
   const windup = m.mode === 'windup'
   const drop = ease(hand * fieldTurn, 0.615, 1.53)
-  const frontPath = [...e.front, ...strideKeys(m.knee, m.share)]
-  const backPath = [...e.back, ...driveKeys(rubberSide(s), stay)]
+  const frontPath = [...e.front, ...strideKeys(m, form)]
+  const backPath = [...e.back, ...driveKeys(rubberSide(s), stay, form)]
   const length = (0.444 + 0.009 * weight) * style.stature
   const legPose = (side, stood) => {
     const back = side === hand
@@ -550,17 +638,15 @@ export function delivery(play, actor, now, style, pose, weight,
     const toe = back
       ? curve(t, [
           [-2.3, windup ? 0 : toeInSet.back],
-          [-1.62, windup ? 0 : toeInSet.back],
-          [-1.38, toeInSet.back],
+          [windup ? e.at(-1.62) : -1.62, windup ? 0 : toeInSet.back],
+          [windup ? e.at(-1.38) : -1.38, toeInSet.back],
           [-0.46, toeInSet.back],
           [-0.23, 49],
           [-0.07, 35],
           [0, 24],
           // The shoe goes round with the hips and is square again to land.
           [0.15, -6],
-          [0.3, -38],
-          [0.4, -24],
-          [0.53, 4],
+          ...(b.spins ? [[0.3, -50], [0.4, -72], [0.53, -66]] : [[0.3, -38], [0.4, -24], [0.53, 4]]),
         ])[0]
       : curve(t, [
           [-2.3, windup ? 6 : toeInSet.front],
@@ -591,7 +677,7 @@ export function delivery(play, actor, now, style, pose, weight,
     // fixed through follow-through, independent of the torso blend.
     ankle.z = soleHeight(heel) + Math.max(0, ankle.z - 0.092 * s) * (back ? ease(t, -0.14, 0.12) : 1)
     if (back) ankle.addScaledVector(across(home), hand * 0.124 * drop * ease(t, 0.25, 0.5))
-    const walk = stay ? walkBack(now, back) : null
+    const walk = stay ? walkBack(now, back, b.spins ? SPUN_WALK : WALK) : null
     const reset = throwOver ? 0 : walk ? walk.gone : back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       : ease(t, 0.54 - 0.037 * hurry, resetAt)
@@ -651,15 +737,15 @@ export function delivery(play, actor, now, style, pose, weight,
   // Bring the joined hands up with the knee. Start them down before
   // the split so the throwing arm can swing down into its backswing.
   const raise = ease(t, m.start, m.top) * (1 - ease(t, m.top, m.split + 0.055))
-  gather.z += s * (windup ? -0.28 + 0.36 * raise : -0.3 + 0.18 * raise)
+  gather.z += s * lerp(form.setHands, form.raise, raise * (stretch ? 0.5 : 1))
   const free = ease(t, m.split, m.split + 0.09)
   const upper = 0.35 * s
   for (const [i, side] of [-1, 1].entries()) {
     const throwing = side === hand
     const arm = pose.arms[i]
     const fk = throwing
-      ? throwingArm(b, style, t)
-      : { shoulder: sh.glove, ...limb(sh.glove, sh.axes, -1, curve(t, gloveKeys(m.split)), upper, upper) }
+      ? throwingArm(b, style, t, armUp)
+      : { shoulder: sh.glove, ...limb(sh.glove, sh.axes, -1, curve(t, gloveKeys(m.split, form.lead)), upper, upper) }
     const pole = fk.elbow.clone().sub(fk.shoulder.clone().lerp(fk.hand, 0.5))
     // The last few centimetres to the recorded release point: all of it as
     // the ball goes, none once the arm is past.
@@ -725,7 +811,7 @@ export function delivery(play, actor, now, style, pose, weight,
       const snap = ease(t, -0.1, -0.003) * (1 - ease(t, 0.01, 0.085))
       arm.roll -= 0.15 * snap
       arm.hinge += 0.3 * snap
-      arm.deviation = -0.4 * snap
+      arm.deviation = -0.33 * snap
       if (t < 0 && play.ball[0][0] === 0) pose.heldBall = arm.hand
     }
   }

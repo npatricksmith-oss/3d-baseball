@@ -11,7 +11,7 @@ import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { cloth, kits, pinColor, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { pinstripes } from './lettering.js'
-import { headgear } from './head.js'
+import { headgear, helmetPivot } from './head.js'
 import { mitt } from './hands.js'
 
 const ivory = '#f8f7ed'
@@ -124,7 +124,7 @@ function legModel(rig, style, kit, side, catcher, hitter) {
   }
 }
 
-function armModel(rig, style, kit, side, hitter) {
+function armModel(rig, style, kit, side, hitter, keypad) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
   const upper = part(rig, ({ add, loft }) => {
@@ -183,8 +183,18 @@ function armModel(rig, style, kit, side, hitter) {
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
   const undershirt = style.pitcher ? undershirtColor(kit, true) : kit.dark
   const fore =
-    hitter || sleeve
+    hitter || sleeve || keypad
       ? part(rig, ({ loft }) => {
+          if (keypad) {
+            // The band a catcher calls pitches on, with its keypad outside.
+            loft('#14171c', [
+              [0.045, 0.046, 0.044],
+              [0.055, 0.05, 0.048],
+              [0.135, 0.052, 0.05],
+              [0.145, 0.048, 0.046],
+            ])
+          }
+          if (!hitter && !sleeve) return
           // The cuff sits over the seam of the skinned palm.
           loft(hitter ? ivory : style.pitcher ? undershirt : kit.primary, [
             [-0.021, 0.037, 0.034],
@@ -247,7 +257,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     : far
       ? fieldMitt(rig, style.team)
       : mitt(rig, actor.id & 127, style.team)
-  const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror)
+  const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
     rig.traverse((obj) => {
@@ -258,13 +268,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
     rig.position.z = p.moundLift ?? 0
-    const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
+    const helmet = hitter || catcher || style.plateUmpire
+    const pivot = helmetPivot(p)
     // Carry the skull slightly ahead of the cervical spine. Keep the
     // chin close to the collar, especially as the shoulders roll.
-    // Keep the helmet centre used by bat clearance and the mask.
-    const helmet = hitter || catcher || style.plateUmpire
-    pivot.z += helmet ? 0.052 : 0.03
     if (!helmet) {
+      pivot.z -= 0.022
       pivot.addScaledVector(forward(p.head), 0.022)
       // Carry the skull above the collar along the spine as the
       // fielder bends. Leave the helmet, mask and bat clearances alone.
@@ -304,11 +313,11 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   return move
 }
 
-function equipment(rig, style, kit, hitter, catcher, mirror) {
+function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm) {
   const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
   const head = headgear(rig, style, kit, hitter, catcher, mirror)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter))
-  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
+  const arms = [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hipTilt, hipPitch, t) => {
     head(p, pivot)
