@@ -29,10 +29,11 @@ test('contracts show the last season, and a rookie who has not started his clock
 
 test('every general manager has a style in words, a plan and his cap room', () => {
   const club = { id: 1, style: 'Cheapskate', mode: 'Rebuilder', payroll: [7000, 5000, 0, 0, 0], dead: [100, 50, 0, 0, 0] }
-  const market = { cap: 10000, clubs: [club, { ...club, id: 2 }] }
+  const market = { season: 4, cap: 10000, clubs: [club, { ...club, id: 2 }] }
   const table = front.clubTable(market, new Map([[1, { name: 'A' }], [2, { name: 'B' }]]), 2)
   whole(table)
   assert.equal(cell(table, 0, 'Cap room'), '$30.0M')
+  assert.equal(cell(table, 0, 'Room season 5'), '$50.0M')
   assert.equal(cell(table, 0, 'Plan'), 'Builds for later')
   assert.deepEqual(table.rows.map((r) => r.mine), [false, true])
   assert.deepEqual(front.capRows(4, 10000, club)[1].values, ['Season 5', '$49.5M', '$0.5M', '$50.0M'])
@@ -51,6 +52,12 @@ test('a side of a trade holds three players at most', () => {
   assert.deepEqual(front.toggle([1, 2], 3), [1, 2, 3])
   assert.deepEqual(front.toggle([1, 2, 3], 4), [1, 2, 3])
   assert.deepEqual(front.toggle([1, 2, 3], 2), [1, 3])
+})
+
+test('a player whose contract is over cannot be traded after the season', () => {
+  const players = [player(1, { last: 2 }), player(2, { last: 3 }), player(3, { last: null })]
+  assert.deepEqual(front.tradable(players, 2).map((p) => p.id), [1, 2, 3])
+  assert.deepEqual(front.tradable(players, 3).map((p) => p.id), [2, 3])
 })
 
 test('a refusal has a reason and says what would change it', () => {

@@ -189,7 +189,7 @@ pub fn office(league: &League, club: TeamId) -> Value {
     let order = league.draft_order();
     json!({
         "board": plan.priority, "autoDraft": plan.auto_draft, "autoTrades": !plan.manual_trades,
-        "autoMoves": plan.auto_moves,
+        "autoMoves": plan.auto_moves, "offers": !plan.no_offers,
         "scouting": level.map(Difficulty::name),
         "pick": order.iter().position(|t| *t == club).map(|n| n + 1),
         "rounds": OffConfig::default().draft_rounds
@@ -200,10 +200,10 @@ pub fn office(league: &League, club: TeamId) -> Value {
 const BOARD: usize = 15;
 
 /// Save new orders for My club's front office. The card holds the draft board, if the assistant
-/// makes every pick, if he may trade, if he makes the call-ups, and how well all scouts see (null: as they do now).
+/// makes every pick, if he may trade, if he makes the call-ups, if other clubs may send trade offers, and how well all scouts see (null: as they do now).
 pub fn order(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> Result<(), String> {
-    type Card = (Vec<PlayerId>, bool, bool, bool, Option<String>);
-    let (board, auto_draft, auto_trades, auto_moves, scouting): Card =
+    type Card = (Vec<PlayerId>, bool, bool, bool, bool, Option<String>);
+    let (board, auto_draft, auto_trades, auto_moves, offers, scouting): Card =
         serde_json::from_str(card).map_err(|_| "Unreadable orders.")?;
     let class = league.prospects();
     let different: BTreeSet<_> = board.iter().collect();
@@ -224,6 +224,7 @@ pub fn order(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> 
         manual_trades: !auto_trades,
         auto_draft,
         auto_moves,
+        no_offers: !offers,
         priority: board,
         ..Default::default()
     };
@@ -314,7 +315,7 @@ mod tests {
         );
         let class: Vec<_> = league.prospects().into_keys().collect();
         let mut give = |league: &mut League, board: &[PlayerId], scouting: Value| {
-            let card = json!([board, false, false, true, scouting]);
+            let card = json!([board, false, false, true, false, scouting]);
             order(&mut save, league, 1, &card.to_string())
         };
         for board in [vec![class[0], class[0]], vec![1], class[..16].to_vec()] {
@@ -337,6 +338,10 @@ mod tests {
         assert_eq!(
             (&before["autoMoves"], &after["autoMoves"]),
             (&json!(false), &json!(true))
+        );
+        assert_eq!(
+            (&before["offers"], &after["offers"]),
+            (&json!(true), &json!(false))
         );
         assert!(save.verify().unwrap().faults.is_empty());
         save.close().unwrap();
