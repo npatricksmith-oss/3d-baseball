@@ -23,6 +23,7 @@ pub mod runner_trace;
 mod come_in;
 mod dive_reach;
 mod expected_throw;
+mod fly_dive;
 mod ground_cue;
 mod holder;
 mod keep_after;
@@ -95,10 +96,10 @@ const FULL_REACH_Z: f64 = 1.52;
 /// 1.5 standard errors; note §2). A stretch on his feet takes its share in step with how far
 /// past his reach he leans (owner, 2026-12-07; review P2-4): no jump at the reach.
 const K_EXTEND: f64 = 1.5;
-/// An outfielder has nobody behind him: he leaves his feet only when he gives himself at
-/// least this chance of the ball [E]; otherwise he plays it on his feet (agent-models §5.3).
-/// In the air the chance is of a clean catch (the glove within [`POCKET`]); on the ground,
-/// of a glove on it (within [`RIM`]: a catch or a knock-down that stays near him).
+/// An outfielder has nobody behind him: he leaves his feet for a ball on the ground only when
+/// he gives himself at least this chance of a glove on it (within [`RIM`]: a catch or a
+/// knock-down that stays near him) [E]; otherwise he plays it on his feet (agent-models §5.3).
+/// For a ball in the air see `fly_dive`.
 const OF_DIVE_MIN_P: f64 = 0.5;
 /// The pitcher is finishing his delivery when the ball is hit: he cannot lay out until this
 /// long after contact, s [E].
@@ -3560,8 +3561,10 @@ pub mod read_trace {
     pub fn on() -> bool {
         ON.with(|x| x.get())
     }
-    /// Takes this thread's records (the last play's, if the caller clears between plays).
+    /// Takes this thread's records (the last play's, if the caller clears between plays), and
+    /// drops its bounces, so that a caller who does not read them does not collect them.
     pub fn take() -> Vec<Rec> {
+        take_touches();
         RECS.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
     /// One glove attempt at a batted ball (agent-models §5.4), for probes only.
@@ -10380,7 +10383,7 @@ impl<'a> Sim<'a> {
                 if fd.role != Role::Chase || self.t < fd.last_dive_read + DIVE_READ_S || m::hypot(b.x - fd.pos.x, b.y - fd.pos.y) > DIVE_READ_M {
                     continue;
                 }
-                let commits = self.f[i].laying_out || self.commits_to_dive(i);
+                let commits = self.f[i].laying_out || self.commits_to_dive(i) || self.commits_to_fly(i);
                 let must = commits || self.f[i].after.is_some() || self.dive_pays(i);
                 let fd = &mut self.f[i];
                 fd.laying_out = commits;
@@ -10472,7 +10475,11 @@ impl<'a> Sim<'a> {
             };
             let stretch_take = receiver == Some(i)
                 && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= stretch_at_height(ext, b.z));
-            let standing = stretch_take || (near(horiz, b) && b.z <= if down { DIVE_MAX_Z } else { zmax });
+            // A fly below a running man's hands he takes going down (`fly_dive`), and with no
+            // foot planted he has no stretch.
+            let fly = receiver.is_none() && !down && self.ball_still_up();
+            let must_go_down = |p: Vec3, vel: Vec3| fly && fly_dive::below_his_hands(vel, p.z);
+            let standing = stretch_take || (near(horiz, b) && !must_go_down(b, fd.vel) && b.z <= if down { DIVE_MAX_Z } else { zmax });
             // The glove meets the ball where it passes closest (the capture instant,
             // agent-models §5.4), not where it first enters reach. Wait a tick only if the
             // next tick's contact is certain to be there and better: the ball touches nothing
@@ -10496,11 +10503,11 @@ impl<'a> Sim<'a> {
                     Ball::Thrown { path, .. } => t1 >= path.last().t,
                     Ball::Held { .. } => false,
                 };
-                let (pn, _) = fielder_step(fd, self.t, self.inp.t_contact);
+                let (pn, vn) = fielder_step(fd, self.t, self.inp.t_contact);
                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
                 // (Still down then, he is held to a low ball then too: Codex dive review #2.)
                 let zmax_next = if fd.dove && t1 < fd.ready_at { DIVE_MAX_Z } else { zmax_at(bn) };
-                if !boundary && hn < horiz && near(hn, bn) && bn.z <= zmax_next && bn.z >= 0.0 {
+                if !boundary && hn < horiz && near(hn, bn) && !must_go_down(bn, vn) && bn.z <= zmax_next && bn.z >= 0.0 {
                     continue;
                 }
             }
@@ -10517,7 +10524,7 @@ impl<'a> Sim<'a> {
                 let h = m::hypot(to.x, to.y);
                 if p.z < 0.0 {
                     None
-                } else if h <= feet_reach(p.z) && p.z <= zmax {
+                } else if h <= feet_reach(p.z) && p.z <= zmax && !(fly && fly_dive::on_the_run(vel)) {
                     Some(false)
                 } else if p.z <= DIVE_MAX_Z
                     && dive_reach::reaches(to, p.z, vel, t - can_go(fd.must_dive_since))
@@ -10550,9 +10557,8 @@ impl<'a> Sim<'a> {
                 if dive && i >= 6 && !fd.will_dive.get() {
                     let Some((q, view)) = fd.belief.as_ref().map(|p| (p.at(self.t).0, self.view_time(self.t))) else { continue };
                     let h = m::hypot(q.x - fd.pos.x, q.y - fd.pos.y);
-                    let sg = fd.a.hands * glove_sigma_mult(view, h, Take::Dive);
-                    let r = if self.ball_still_up() { POCKET } else { RIM };
-                    if 1.0 - m::exp(-0.5 * (r / sg) * (r / sg)) < OF_DIVE_MIN_P {
+                    let (r, least) = if self.ball_still_up() { (POCKET, fly_dive::FLY_DIVE_MIN_P) } else { (RIM, OF_DIVE_MIN_P) };
+                    if fly_dive::glove_within(r, fd.a.hands, view, h) < least {
                         continue;
                     }
                     fd.will_dive.set(true);
@@ -15885,6 +15891,7 @@ mod tests {
     mod expected_throw_tests;
     mod fielding_tests;
     mod first_look_tests;
+    mod fly_dive_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
     mod keep_after_tests;
@@ -16807,14 +16814,14 @@ mod tests {
     }
 
     // Codex dive-rate review #1: the outfielder weighed his dive with the world's ball. It is
-    // his read that counts: with good hands (σ 0.014 m) believing a low liner, only just off
-    // a glove, passes 1.6 m from him he likes his chances of a catch (54%) and goes; believing
-    // it 2.3 m out (40%) he does not, wherever the ball really is. (In the air, so the clean
+    // his read that counts: with hands of σ 0.017 m, believing a low liner, only just off
+    // a glove, passes 1.6 m from him he likes his chances of a catch (41%) and goes; believing
+    // it 2.3 m out (29%) he does not, wherever the ball really is. (In the air, so the clean
     // catch is what he weighs. Before 2026-12-05 the glove's error grew with the ball's speed,
     // and the read that differed was its speed.)
     #[test]
     fn an_outfielder_weighs_a_dive_by_his_own_read_of_the_ball() {
-        let hands = 0.014;
+        let hands = 0.017;
         let at = |d: f64| Vec3::new(d, 80.0, 0.5);
         let v = Vec3::new(0.0, -20.0, 0.0);
         for world in [1.6, 2.0, 2.3] {
@@ -16824,13 +16831,13 @@ mod tests {
     }
 
     // Codex dive-rate review #2: having decided to go when the dive first offers (his read has
-    // the liner passing 1.6 m from him, 57% with average hands), he goes, though a re-read a
-    // tick later has it 2.4 m out (38%) and he waits for the ball to come closest. A man whose
+    // the liner passing 1.6 m from him, 42% with these poor hands), he goes, though a re-read a
+    // tick later has it 2.4 m out (26%) and he waits for the ball to come closest. A man whose
     // first read already had it 2.4 m out never decides, and stays up. (Opus glove-muffs review
     // P3-4: the decision must hold over the following ticks, not only be set.)
     #[test]
     fn an_outfielder_who_has_decided_to_dive_goes() {
-        let hands = FielderAttrs::average(CF).hands;
+        let hands = 1.25 * FielderAttrs::average(CF).hands;
         assert_eq!(dive_at_watched_liner(2.0, hands, 0.5, Some((1, 0.8)), 4), 1, "decided at the first offer, then a worse read");
         assert_eq!(dive_at_watched_liner(2.0, hands, 0.5, Some((0, 0.8)), 4), 0, "the worse read from the start");
     }
@@ -16893,11 +16900,11 @@ mod tests {
 
     // Opus glove-muffs review P1-1: his read is a path that starts when he made it, but the
     // ball has been in the air since it left the bat. A liner he has watched for 2 s is a ball
-    // he has watched, whenever his last read was: with average hands he gives himself 57% at
-    // 1.6 m and goes; the same liner only 0.05 s off a glove (42%) he does not.
+    // he has watched, whenever his last read was: with these poor hands he gives himself 42% at
+    // 1.6 m and goes; the same liner only 0.05 s off a glove (29%) he does not.
     #[test]
     fn an_outfielder_weighs_a_dive_at_a_liner_he_has_watched_as_watched() {
-        let hands = FielderAttrs::average(CF).hands;
+        let hands = 1.25 * FielderAttrs::average(CF).hands;
         assert_eq!(dive_at_watched_liner(2.0, hands, 0.0, None, 1), 1, "a liner watched for 2 s");
         assert_eq!(dive_at_watched_liner(0.05, hands, 0.0, None, 1), 0, "a liner 0.05 s old");
     }
