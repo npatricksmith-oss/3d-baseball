@@ -14,7 +14,8 @@ Before each pitch the computer asks if it will need a reliever soon (`relief_nee
 - his pitcher would come out as things stand,
 - or if the runners on base scored,
 - or after one more inning (16 pitches and four batters, as the bench coach counts it),
-- or, without a designated hitter, his pitcher is due to bat late in the game.
+- or, without a designated hitter, his pitcher is due to bat late in the game, or was batted for.
+  He sends up the pinch hitter only if a man will be ready to follow, or his pitcher is worse off.
 
 He then gets the man his usual rules would pick for that inning throwing, unless someone who suits
 the spot is already throwing or loose. The closer's and the setup men's spots are theirs. Elsewhere a

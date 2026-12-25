@@ -189,6 +189,18 @@ impl Game {
         self.pens[side].at_entry(player).0
     }
 
+    /// The warm-up pitches `player` will still lack when his club, now at bat, takes the field:
+    /// if he is throwing, after the shortest inning there can be, and if he is ready, whether he
+    /// stays so through a usual one.
+    pub(crate) fn lacks_next_half(&self, side: usize, player: PlayerId) -> f64 {
+        let outs = 3 - u32::from(self.st.outs.min(3));
+        let mut pen = self.pens[side].clone();
+        let throwing = pen.arm(player).is_some_and(|a| a.throwing);
+        let pitches = if throwing { 1 } else { INNING_PITCHES / 3 };
+        pen.pass(outs * pitches * PITCH_GAP_S + HALF_GAP_S);
+        pen.at_entry(player).0
+    }
+
     /// The throwing hands of the relievers of `side` who are warming up, and of those who are
     /// ready. Anyone in the park can see them.
     pub fn seen_warming_up(&self, side: usize) -> [Vec<bb_observe::Hand>; 2] {
@@ -523,6 +535,68 @@ mod tests {
                 let changed = g.staffs[side].work.len() > 1;
                 assert!(changed || g.pen_busy(side), "inning {inning} side {side}");
             }
+        }
+    }
+
+    /// Without a designated hitter, and with one rested reliever left whatever his role, the
+    /// computer bats for its pitcher only when that man will be ready to follow him.
+    #[test]
+    fn the_man_who_follows_a_pinch_hitter_is_ready() {
+        use crate::spec::PenRole;
+        for role in [PenRole::Closer, PenRole::Middle] {
+            let (mut hit, mut followed, mut short) = (0, 0, 0);
+            for seed in 0..8 {
+                let mut g = Game::new(seed, false);
+                for side in 0..2 {
+                    let l = &mut g.st.lineups.as_mut().unwrap().sides[side];
+                    let mut kept = false;
+                    for m in &g.staffs[side].members {
+                        let crate::bench::Job::Pen(r) = m.job else {
+                            continue;
+                        };
+                        if r == role && !kept {
+                            kept = true;
+                            continue;
+                        }
+                        l.available.retain(|&id| id != m.spec.who.player_id);
+                    }
+                    assert!(kept);
+                }
+                let batted_for = |g: &Game, side: usize| {
+                    let l = &g.st.lineups.as_ref().unwrap().sides[side];
+                    l.open_positions().contains(&1)
+                };
+                while !g.finished() {
+                    let fielding = 1 - g.st.half.batting();
+                    let was = [0, 1].map(|side| batted_for(&g, side));
+                    let tired = g.staffs[1 - fielding].arm.fatigue();
+                    g.managers_call();
+                    let up = 1 - fielding;
+                    if batted_for(&g, up) && !was[up] {
+                        // At the decision he throws, or he is ready.
+                        hit += 1;
+                        assert!(
+                            g.pen_busy(up) || tired >= 0.9,
+                            "{role:?} seed {seed}: nobody gets ready"
+                        );
+                    }
+                    if was[fielding] {
+                        followed += 1;
+                        let lacks = g.staffs[fielding].on_mound().entered_cold;
+                        // A very long inning can still leave him cold again.
+                        short += u32::from(lacks > 4.0);
+                    }
+                    g.step_action();
+                }
+            }
+            assert!(
+                hit > 0 && followed > 0,
+                "{role:?}: no pinch hitter for a pitcher"
+            );
+            assert!(
+                8 * short <= followed,
+                "{role:?}: {short} of {followed} were cold"
+            );
         }
     }
 

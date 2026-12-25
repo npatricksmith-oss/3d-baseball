@@ -43,7 +43,7 @@
 //!
 //! **At bat** (at the start of a plate appearance)
 //! 5. Pinch-hit for a pitcher who bats (no DH) from the seventh, or from the sixth if he is a
-//!    reliever, while a reliever is left to replace him; and for any batter from the seventh
+//!    reliever, while a reliever is left who will be ready to replace him; and for any batter from the seventh
 //!    in a close game (behind by 3 to ahead by 1) with a bench bat [`PH_EDGE_MPS`] faster.
 //!    A catcher is batted for only if a catcher is left on the bench.
 //! 6. Pinch-run from the eighth for the runner on second or first who is the tying or
@@ -477,7 +477,7 @@ fn relief_needed(g: &Game, side: usize) -> Option<u8> {
             || w.pitches >= STARTER_PITCHES
             || (batting && outing_done(g, side, w.pitches, w.halves + 1, next))
     };
-    if next_played && (soon || pitcher_bats_soon(g, side)) {
+    if next_played && (soon || pitcher_bats_soon(g, side) || batted_for(g, side)) {
         return Some(next);
     }
     let later = if w.starter {
@@ -508,6 +508,12 @@ fn pitcher_bats_soon(g: &Game, side: usize) -> bool {
         && (0..PITCHER_DUE_WITHIN).any(|k| l.order[(up + k) % 9] == l.field[0])
 }
 
+/// The pitcher of `side` has left for a pinch hitter or runner, and nobody has his place yet.
+fn batted_for(g: &Game, side: usize) -> bool {
+    let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+    l.open_positions().contains(&1)
+}
+
 /// The pitcher of `side` is worn out, and only the closer is left with rest.
 fn closer_if_worn_out(g: &Game, side: usize) -> Option<PlayerId> {
     let worn_out = g.staffs[side].arm.fatigue() >= PULL_FATIGUE;
@@ -536,7 +542,13 @@ fn tend_pen(g: &mut Game, side: usize) {
     let Some(inning) = relief_needed(g, side) else {
         return;
     };
-    let wanted = choose_reliever_in(g, side, inning).or_else(|| closer_if_worn_out(g, side));
+    let wanted = choose_reliever_in(g, side, inning)
+        .or_else(|| closer_if_worn_out(g, side))
+        // Somebody must follow a pinch hitter, whatever his role.
+        .or_else(|| {
+            let hitter = pitcher_bats_soon(g, side) || batted_for(g, side);
+            hitter.then(|| last_resort(g, side))?
+        });
     let Some(wanted) = wanted else {
         return;
     };
@@ -558,21 +570,50 @@ fn tend_pen(g: &mut Game, side: usize) {
 /// else a man who is, or the one who is nearest to it.
 pub(crate) fn entering(g: &Game, side: usize) -> Option<PlayerId> {
     let wanted = reliever_for_now(g, side)?;
+    Some(loosest_for(g, side, wanted, g.st.inning))
+}
+
+/// Any rested reliever, when nobody has the role for the spot.
+fn last_resort(g: &Game, side: usize) -> Option<PlayerId> {
+    pen(g, side).first().map(|x| x.0)
+}
+
+/// The reliever who takes the open place of a pitcher who was batted for, in `inning`.
+fn follower(g: &Game, side: usize, inning: u8) -> Option<PlayerId> {
+    let wanted = choose_reliever_in(g, side, inning).or_else(|| last_resort(g, side))?;
+    Some(loosest_for(g, side, wanted, inning))
+}
+
+/// `wanted` if he is loose, or else the loosest man, in `inning`.
+fn loosest_for(g: &Game, side: usize, wanted: PlayerId, inning: u8) -> PlayerId {
     if g.lacks(side, wanted) <= NEARLY_LOOSE {
-        return Some(wanted);
+        return wanted;
     }
-    let order = roles_for(g, side, g.st.inning);
+    let order = roles_for(g, side, inning);
     let place = |id| {
         let r = role(g, side, id);
         order.iter().position(|&x| x == r).unwrap_or(order.len())
     };
     let mut arms = g.busy_arms(side);
     arms.push(wanted);
-    arms.into_iter().min_by(|&a, &b| {
-        g.lacks(side, a)
-            .total_cmp(&g.lacks(side, b))
-            .then(place(a).cmp(&place(b)))
-    })
+    arms.into_iter()
+        .min_by(|&a, &b| {
+            g.lacks(side, a)
+                .total_cmp(&g.lacks(side, b))
+                .then(place(a).cmp(&place(b)))
+        })
+        .expect("the wanted man at least")
+}
+
+/// Can `side`, at bat, spare its pitcher for a pinch hitter? Somebody must follow him, ready by
+/// the time the side takes the field, or at least better off than the pitcher is.
+fn can_follow_pitcher(g: &Game, side: usize) -> bool {
+    let Some(man) = follower(g, side, g.st.inning + side as u8) else {
+        return false;
+    };
+    let lacks = g.lacks_next_half(side, man);
+    lacks <= NEARLY_LOOSE
+        || g.staffs[side].arm.fatigue() >= crate::bench::cold_as_tired(lacks - NEARLY_LOOSE)
 }
 
 /// [`entering`], if he is loose enough to be better than the pitcher on the mound. If not, the
@@ -818,11 +859,7 @@ fn defense_with_reliever(
     let waiting = l.without_position();
     let reliever = open
         .contains(&1)
-        .then(|| {
-            reliever_override
-                .or_else(|| entering(g, side))
-                .or_else(|| pen(g, side).first().map(|x| x.0))
-        })
+        .then(|| reliever_override.or_else(|| follower(g, side, g.st.inning)))
         .flatten();
     let bench_catcher = open
         .contains(&2)
@@ -944,8 +981,7 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
     let is_pitcher = up == l.field[0] && l.dh.is_none();
     if is_pitcher {
         let starter = g.staffs[side].on_mound().starter;
-        let relief_left = !pen(g, side).is_empty();
-        if relief_left && (inning >= 7 || (!starter && inning >= 6)) {
+        if can_follow_pitcher(g, side) && (inning >= 7 || (!starter && inning >= 6)) {
             if let Some(b) = best_bat(&bench) {
                 batch.push(Sub::PinchHitter { player: b });
                 bench.retain(|&x| x != b);
