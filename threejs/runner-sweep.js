@@ -11,7 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bagPenetration } from './cleat.js'
 import { playerRig } from './rig.js'
 import { wholeGame } from './replay-fixtures.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 
 // Run both viewers on the very same tracks. A supplied snapshot also
 // works in an archive or shallow checkout without origin/main.
@@ -213,7 +213,7 @@ function measure(view, play, actor, base, route) {
   const dense = approach ? Math.floor((approach[0] - 0.4) * 120) : Infinity
   // With a runner on, the recorded setup starts before the default
   // windup. Include the original touch before he takes his lead.
-  const start = Math.floor((play.deliveryStart ?? setupStart) * 120)
+  const start = Math.floor((playStart(play)) * 120)
   for (let frame = start; frame <= 2 * Math.ceil(play.duration * 60); frame++) {
     const t = Math.min(frame / 120, play.duration)
     if (frame % 2 && (frame < dense || t === play.duration)) continue

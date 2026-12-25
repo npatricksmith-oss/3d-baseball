@@ -209,21 +209,21 @@ export function hbpMotion(info, t) {
     chestYaw,
     headYaw,
     look,
-    // Keep the bat riding smoothly with the turning shoulders while both hands grip it.
-    batYaw: chestYaw * 0.72,
-    batShift: new V(pelvisX + (neckX - pelvisX) * 0.5, pelvisY + (neckY - pelvisY) * 0.5, pelvisZ + (neckZ - pelvisZ) * 0.5),
+    // Both hands stay on the bat, so it goes where his shoulders go.
+    batYaw: chestYaw,
+    batShift: new V(neckX, neckY, neckZ),
   }
 }
 
 // Transform a held bat pose (in world coordinates) to match the batter's HBP recoil.
-// `pivot` is the actor's base world X/Y standing point.
+// It turns about his neck, as his shoulders do.
 export function applyHbpBat(bat, motion, actor, mirror) {
   if (!bat || !motion) return bat
   const [x0, y0] = actor.track[0][1]
   // Mirror local X shift and negate yaw when converting local (+X batter) to world.
   const worldYaw = -mirror * motion.batYaw
   const q = new Quaternion().setFromAxisAngle(Z_AXIS, worldYaw)
-  const pivot = new V(x0, y0, 0)
+  const pivot = new V(x0 - mirror * (0.09 + profile(actor).stance.sink), y0 + 0.02, 0)
   const position = bat.position.clone().sub(pivot).applyQuaternion(q).add(pivot)
   position.x += mirror * motion.batShift.x
   position.y += motion.batShift.y

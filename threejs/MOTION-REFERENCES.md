@@ -410,6 +410,33 @@ marks only one moment, `deliveryStart`, which the simulator calls the full
 stop. The viewer shows the look in and the move to the set after that moment.
 Leads, steals and release times do not change.
 
+The leg lift starts when the recording says the pitcher starts
+([#229](https://github.com/npatricksmith-oss/3d-baseball/issues/229)). The
+simulator gives each pitch its own time, 0.8 to 1.25 s before release, and
+the runners read it. Before, the viewer lifted the leg 0.98 s before release
+on every pitch, up to 0.3 s before or after the moment the runners saw.
+The stride from the split of the hands to release keeps its time. A quick
+start leaves less time above it, so the knee lift, the turn of the hips and
+the load shrink with it. How much they shrink is an estimate [E].
+
+The times were checked on MLB strikeout clips from June and September 2026,
+found through the
+[MLB stats API](https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=2026-09-10).
+They were read at 10 frames a second from the center field camera, so each
+time is good to about 0.1 s.
+
+| Center field camera | Pitchers | Time before release | In the viewer |
+| --- | --- | --- | --- |
+| Front foot leaves the dirt, men on | 9 | 0.55 to 1.0 s, median 0.9 | 0.68 to 1.08 s, median 0.90 |
+| Front foot leaves the dirt after a rocker step, bases empty | 9 | 0.95 to 1.25 s, median 1.1 | 1.2 s |
+| First step of the rocker, bases empty | 9 | 1.7 to 2.7 s, median 2.25 | 2.0 s, after the hips start at 2.3 |
+
+The simulator's windup was 1.65 s with no source. It is now 2.25 s. No play
+changes, because it is used only with empty bases. Recordings made before
+that still open at the start of the windup. About two of three pitchers in
+the clips took no rocker step with empty bases and lifted straight from a
+side-on set. The viewer does not show that yet (#232).
+
 A throw to a base uses the same sign and set. The recorded step, at zero on
 the replay clock, takes the place of the leg lift, so he is still for the
 last 1.1 s before it. No reference video was measured for the move itself,
@@ -519,3 +546,26 @@ moves his feet (the ball is 40° or more round, and he has at least a second).
 
 The two stride rates below 5 m/s come from summaries of the first paper and
 from figure 1 of the second, not from its full table.
+
+## Arms and trunk (#228)
+
+`upper-body.test.js` measures both arms and the trunk of every man, frame by
+frame. `body-angles.js` says how each angle is counted.
+
+| Source | What it says | In the check |
+| --- | --- | --- |
+| [Elbow and forearm, 352 healthy adults, 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6555111) | Bends to 146°. The palm turns 80° down and 87° up. | Elbow at most 147°. Palm 95° down to 100° up, and past that for at most 0.2% of the time. |
+| [Physiopedia, normal ranges](https://www.physio-pedia.com/Range_of_Motion_Normative_Values) | The wrist bends 60° to the palm or its back, and 20° to either side. | 75° and 70°, and 43° to the thumb and 47° to the little finger. See below. |
+| [Boone and Azen 1979](https://doi.org/10.2106/00004623-197961050-00017), 109 men and boys | A standard set of active joint ranges. Only the abstract was read. | Not used for a number. |
+| [Manzi et al. 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9284251), 322 professional pitchers | The shoulder lies back to 165 ± 10° in the delivery. | Shoulder roll is measured but has no limit, because a shoulder does this only in a throw. |
+
+The sideways range of the wrist is about twice the published one. The drawn
+hand holds the bat square across the palm, and a real grip lies across the
+fingers at a slant. `bat-arm.js` had this range before, and a smaller one
+pulls the shoulders off the body in the swing (tried: 30° and 38°).
+
+Not from a source: how long the arms, the trunk and the shoulder blade may
+draw longer or shorter than the man's own (10%), how deep a hand may press
+into the shirt or a leg, and the share of time allowed past each range. They
+were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
+keep to them too.

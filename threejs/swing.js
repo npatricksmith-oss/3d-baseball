@@ -35,6 +35,15 @@ export function swingTiming(play) {
 // No pitch or bat samples precede release. In the labelled setup only, roll
 // the barrel about the hands. At and after the first knot read the reel as-is.
 export const setupStart = -2.4
+
+// When the picture of a play starts. With men on that is the pitcher's full
+// stop. With empty bases it is always before he steps back into his windup:
+// recordings made before 2026-12-25 start at -1.65 s, in the middle of it.
+export function playStart(play) {
+  const start = play.deliveryStart ?? setupStart
+  const windup = play.pitch?.call !== 'Pickoff' && play.actors.every((a) => a.fielding || a.id === play.batter)
+  return windup ? Math.min(start, setupStart) : start
+}
 // A hitter waiting in the box is almost still: the barrel moves a little,
 // slowly, and the hands and shoulders stay quiet (Nathan, 2026-12-21).
 // WAGGLE scales the stance's bat rhythm and SLOW its speed.
@@ -506,6 +515,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const share =
       free <= most ? 1 : free === held ? 0 : MathUtils.clamp((most - held) / (free - held), 0, 1)
     neck.addScaledVector(going, share)
+    // A hitter who holds up while he leans out keeps his back its own length:
+    // his hips give the last of it. Standing, it is 0.52 of his height.
+    const spine = neck.clone().sub(pelvis)
+    if (spine.length() > 0.585 * stature) pelvis.copy(neck).sub(spine.setLength(0.585 * stature))
   } else if (last && now < dropAt + handover) {
     // Carry the finish with the advancing runner. The old handle
     // position is already behind him by the time both arms are free.
@@ -691,8 +704,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   if (bat && !planning)
     battingArms(play.bat, mirror, timing, t, arms, stature, (at) =>
-      pose(play, actor, at, timing, base, null, null, null, true),
-    )
+      pose(play, actor, at, timing, base, null, null, null, true), hbp?.batYaw)
   partKnees(...legs)
   // Once he runs his eyes have their own plan. It is made on the field, and
   // this pose may be its mirror image.
@@ -709,6 +721,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     stride: run.stride * exit,
     hipPitch: run.hipPitch * exit,
     chest: torsoTurn,
+    batYaw: hbp?.batYaw,
     legs,
     arms,
     head:

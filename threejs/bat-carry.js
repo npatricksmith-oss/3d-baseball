@@ -1,6 +1,6 @@
-import { Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap } from './arms.js'
-import { across, ease, forward, lerp, turn } from './axes.js'
+import { across, basis, ease, forward, lerp } from './axes.js'
 import { gripChain } from './bat-arm.js'
 import { joint } from './motion.js'
 import { batDepth, batReach, batSlant } from './grips.js'
@@ -11,7 +11,7 @@ import { batDepth, batReach, batSlant } from './grips.js'
 // so that it falls behind him (#204). These times are estimates, in seconds
 // from the end of the swing: when he lets go, and when the bat is down.
 export const CARRY_S = 0.42
-const LOWER_S = 0.34
+const LOWER_S = 0.4
 // Knob to the middle of the bottom hand, in metres.
 export const BOTTOM_GRIP = 0.077
 
@@ -21,37 +21,23 @@ const HANDLE = new V(Math.sin(batSlant), Math.cos(batSlant), 0)
 // At his side the arm hangs a little behind the hip and clear of it: out,
 // forward and up from the shoulder, then the share of the arm's length.
 const HANG = [0.3, -0.24, -0.92, 0.54]
-// The hand hangs thumb back. How far the wrist lets the barrel trail up
-// behind him, and out away from his legs, in radians.
-const TRAIL = 0.42
-const CLEAR = 0.24
+// The hand hangs palm out, with the thumb turned back and away from his leg:
+// how far the forearm turns the palm up, the wrist bends to the palm, and then
+// to the thumb, in radians.
+const HANGS = new Quaternion().setFromEuler(new Euler(1.45, 0, 0.1, 'XYZ'))
+// Which way the elbow bends then: out from his side and forward. On the way
+// down it swings out by this much more.
+const POLE = [-0.3, -1]
+const ROUND = 0.35
 
 const swing = (from, to, u) =>
   new V(1, 0, 0).applyQuaternion(new Quaternion().slerp(new Quaternion().setFromUnitVectors(from, to), u)
     .multiply(new Quaternion().setFromUnitVectors(new V(1, 0, 0), from)))
 
-// The way his hand hangs with the bat down, for a man running toward +X.
-const HUNG = (() => {
-  const ahead = forward(Math.PI)
-  const fingers = ahead.clone().multiplyScalar(-Math.sin(TRAIL)).addScaledVector(UP, -Math.cos(TRAIL))
-  const thumb = ahead.clone().multiplyScalar(-Math.cos(TRAIL)).addScaledVector(UP, Math.sin(TRAIL))
-  return new Quaternion().setFromRotationMatrix(
-    new Matrix4().makeBasis(fingers, thumb, new V().crossVectors(fingers, thumb)),
-  ).premultiply(new Quaternion().setFromAxisAngle(UP, CLEAR))
-})()
-
-// Part of the turn from one way of holding the bat to the other. `slerp` takes
-// the shorter way round, which can change sides while his body turns under
-// the bat. This keeps to the side it is given.
-function turnTo(from, to, u) {
-  const half = Math.acos(Math.max(-1, Math.min(1, from.dot(to))))
-  const all = Math.sin(half)
-  if (all < 1e-6) return from.clone()
-  const [a, b] = [Math.sin((1 - u) * half) / all, Math.sin(u * half) / all]
-  return new Quaternion(
-    a * from.x + b * to.x, a * from.y + b * to.y, a * from.z + b * to.z, a * from.w + b * to.w,
-  ).normalize()
-}
+// Which way his forearm points and where its elbow's hinge is.
+const forearm = ({ cap, elbow, wrist }) => new Quaternion().setFromRotationMatrix(
+  basis(wrist.clone().sub(elbow), cap.clone().sub(elbow)),
+)
 
 // Two bones of the drawn arm between a shoulder and a wrist.
 function bendElbow(cap, wrist, pole, upper, lower) {
@@ -83,21 +69,21 @@ export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature
     .multiplyScalar(lerp(reach.length(), HANG[3] * stature, u)).add(cap)
   const pole = from.elbow.clone().sub(from.cap).applyQuaternion(turned)
   pole.addScaledVector(reach, -pole.dot(reach) / reach.lengthSq()).normalize()
-  pole.lerp(out.clone().multiplyScalar(0.5).addScaledVector(ahead, -1).normalize(), u)
+  pole.lerp(out.clone().multiplyScalar(POLE[0]).addScaledVector(ahead, POLE[1]).normalize(), u)
+    // On the way down it goes round his ribs, not through them.
+    .addScaledVector(out, ROUND * Math.sin(Math.PI * u))
 
-  const palm = new Quaternion().setFromRotationMatrix(from.palm).premultiply(turned)
-  // Both ways of holding it are counted from the chest as the swing ended,
-  // so the bat goes round on the same side however he turns meanwhile.
-  const first = new Quaternion().setFromAxisAngle(UP, Math.PI - last.chest).multiply(HUNG)
-  if (first.dot(new Quaternion().setFromRotationMatrix(from.palm)) < 0) first.set(-first.x, -first.y, -first.z, -first.w)
-  const down = first.premultiply(new Quaternion().setFromAxisAngle(UP, -turn(0, heading - last.chest, 1)))
-  const held = turnTo(palm, down, u)
-  const grip = HANDLE.clone().applyQuaternion(held)
-  const hand = new V(batReach, 0, -batDepth).applyQuaternion(held).add(wrist)
   // The bones go back to their own lengths (arms.js) after the swing's stretch.
   const elbow = bendElbow(cap, wrist, pole,
     lerp(from.elbow.distanceTo(from.cap), 0.315 * stature, u),
     lerp(from.wrist.distanceTo(from.elbow), 0.272 * stature, u))
+  // The hand turns on his forearm, from how the swing left it to how it hangs,
+  // and the bat goes with it. So neither the forearm nor the wrist goes
+  // farther round than it can (#228).
+  const held = forearm({ cap, elbow, wrist }).multiply(
+    forearm(from).invert().multiply(new Quaternion().setFromRotationMatrix(from.palm)).slerp(HANGS, u))
+  const grip = HANDLE.clone().applyQuaternion(held)
+  const hand = new V(batReach, 0, -batDepth).applyQuaternion(held).add(wrist)
   // The same arm as the rest of the pose has it, from shoulder joint to palm.
   const joints = start.shoulder.clone().sub(last.neck).applyQuaternion(turned).add(neck).lerp(shoulder, u)
   const bent = start.elbow.clone().sub(start.shoulder.clone().lerp(start.hand, 0.5)).applyQuaternion(turned)

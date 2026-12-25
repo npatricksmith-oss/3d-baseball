@@ -463,7 +463,11 @@ No table holds a wall-clock value or a build stamp except `meta`, `schema_migrat
 3. **Live game:** a checkpoint at every decision point, that is before every pitch (section 9.7).
 4. **Manual Save** forces a full WAL checkpoint and stamps `save_log`.
 5. **Save as** writes a new `.bbl` through SQLite's online backup, with a new league id and a recorded parent. Save slots are files in the league's folder.
-6. **Restore points.** At the start of each offseason and each regular season the league writes a copy into `backups/` with **SQLite's online backup API** (never a plain file copy of an open file), named by season and phase, keeping the last 3 [E]. That is the only undo. Each copy is a complete save; their disk cost is in section 9.11.
+6. **Restore points.** At the start of each offseason and each regular season the league writes a copy into `backups/` with **SQLite's online backup API** (never a plain file copy of an open file), named by season and phase, keeping the last 3 [E]. That is the only undo. Each copy is a complete save; their disk cost is in section 9.11. *Built 2026-12-24 (#313, module `restore`):*
+   - The points are `backups/<name of the save>/season-N-start.bbl` and `season-N-end.bbl`, beside the save. The start is written when the offseason is committed (season 1: before its first day), the end after the last playoff game and before any choice of the winter.
+   - Going back never writes over a league. It copies the point to a new save: **Go back in a league** in the League Hub, or `league restore --file F --point season-2-start --to New.bbl`. `league restore --file F` lists the points.
+   - A copy that fails does not fail the day or the offseason, which is committed already. The client shows why (`Save::restore_fault`), and the next write from the same point tries again.
+   - A half-written copy never has a point's name: it is written as `new.part` and then renamed.
 
 ### 9.5 Atomicity
 
@@ -495,7 +499,7 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 
 1. **Digest chain.** `digest_day = BLAKE3(digest_prev || canonical bytes of the day's game digests, load rows, transactions and phase change)`, in the style of data-formats §4.4, with fixed table order and sorted rows. It finds the first day that differs. A full-state digest hashes every table except `meta`, `schema_migrations`, `live_game`, `save_log` and `cache_*`. It includes `belief_table` (data-formats §7.1 refers to learned tables by hash).
 2. **`save_reload_equivalence`.** Run league A through the end of season 3. Run league B with the same seed and actions, but at each cut point close the program, reopen the file and continue: a mid-season day barrier, mid-draft, free-agency round 3, playoff game 3, and the middle of a managed live game, once between games and once **inside a plate appearance** (after pitch 2 of a three-pitch at-bat). Day digests and the full-state digest must match exactly.
-3. **Crash test.** A fault hook kills the process at random points inside commits. After reopening, state equals an earlier commit (a day barrier, a front-office transaction or a live-game checkpoint), and continuing reaches the clean run's final digest.
+3. **Crash test.** A fault hook kills the process at random points inside commits. After reopening, state equals an earlier commit (a day barrier, a front-office transaction or a live-game checkpoint), and continuing reaches the clean run's final digest. *Built 2026-12-24 (#313): `bb_league/tests/crash.rs`.* A child process plays a small league with lineup changes, a managed game, the playoffs and an offseason. The system kills it at the write that goes past a chosen file size (`ulimit -f`), so a kill can land in a commit, a clean-up of the write-ahead log or a restore point. After each kill the file must verify, and hold the last state that the child reported or the next one; the last state and all three restore points must equal the clean run's. This is a killed process, not a power cut: `synchronous=FULL` is the protection there, and it is not tested.
 4. **Cache test.** Delete all `cache_*` tables, rebuild, compare.
 5. **Migration test.** One fixture per old schema version opens, migrates and passes integrity checks (it need not match older digests).
 
@@ -510,13 +514,18 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 
 1. **Backup:** close the program and copy the `.bbl`, or use Save as. Copying an open file misses the WAL.
 2. **Verify:** `league verify --file <file>` opens the save read-only. It reports damage before any repair and says “needs migration” for a clean version 1 save. It runs `integrity_check` and `foreign_key_check`, checks logs against footer digests and the digest chain, and compares rebuilt caches. When version 1 rows differ from current scoring, verification also replays the original run-charge rule. A matching old checksum alone cannot excuse a changed player row. It also checks the books from the tables alone: every club player has a contract, no one else has one, and each club's payroll with dead money is under the cap in every season. Every commit (a day, a trade, a roster move, an offseason) first checks the stored seals and writes nothing if a sealed table was changed outside the program (issue #23, item 11). The fog's numbers are stored in `league_config` (`fog_*`, item 7), and trades made before a save is created are written with it (item 10).
-3. **Export:** `league export --season N --table batting|pitching|games|transactions|players` writes CSV, and Parquet where the analysis feature is on (PLAN §3.1). `league export-log --game-id G` writes one `.bbev` file (data-formats §4.1). Export never alters a save.
+3. **Export:** `league export --season N --table batting|pitching|games|transactions|players` writes CSV, and Parquet where the analysis feature is on (PLAN §3.1). `league export-log --game-id G` writes one `.bbev` file (data-formats §4.1). Export never alters a save. *Built 2026-12-24 (#313, module `export`):*
+   - Without `--season` it is the season in progress; `--out FILE` writes a new file, else the table is printed. `export-log` also takes `--out`.
+   - `batting` and `pitching` have one row for each player, club and level (regular season, playoffs, farm league), with every counter and every statistic of the Stats screen. `ip` is a decimal number (5 innings and 2 outs is 5.667); `outs` is exact. Rates such as `k%` are percentages.
+   - `players` has the season's players with club, level and contract; the save keeps rosters and contracts for the present season only, so for a finished season it names the clubs each man played for. True ratings are never written (section 8).
+   - `transactions` has what the save keeps: trades with their cuts and signings, and who joined or left the league. Other signings and cuts are not in the save yet (#325).
+   - No Parquet: no crate has the analysis feature yet. A spreadsheet, DuckDB or pandas reads the CSV.
 
 ### 9.11 Expected size [E] (L17)
 
 1. A log is about 300 bytes a pitch, 100 KB a game (data-formats §4.1). About 3,363 games a year (section 10.3) is about 340 MB raw. Each game is zstd-compressed as one blob, at about 2:1 to 3:1: **110 to 170 MB per season**. Everything else is about 5 MB.
 2. A save grows about 150 MB a season: about 3 GB after 20 seasons and 7 GB after 50. That is the price of "keep everything".
-3. **Restore points** (section 9.4) are full copies, so three of them add three times the current file size: about 9 GB at 3 GB. They can be kept on another disk or set lower. **Not measured.** At build step B2 one full season is saved and the real size recorded, and Nathan then decides retention (section 13, item 2). Dropping a log later keeps `game_result` and cached season lines, but that season is flagged `logs_pruned` and cannot be rebuilt from logs.
+3. **Restore points** (section 9.4) are full copies, so three of them add three times the current file size: about 9 GB at 3 GB. They can be set lower (`restore::KEEP`). **Not measured at full size.** At build step B2 one full season is saved and the real size recorded, and Nathan then decides retention (section 13, item 2). Dropping a log later keeps `game_result` and cached season lines, but that season is flagged `logs_pruned` and cannot be rebuilt from logs.
 
 ### 9.12 How clients open saves
 
@@ -627,9 +636,12 @@ The club parks arrived after B1. The [matched test](calibration/2026-12-20-club-
 | `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day; a managed game, also inside a plate appearance (`three_league` tests) |
 | Resuming a managed game (9.7) | `live_game` | the orders, kept after each pitch; the tables `live_game` and `game_orders` are made with the first managed game, so older saves need no migration |
 | Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
-| CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
+| Restore points (9.4 item 6) | `restore` | the start and the end of each season, the last three; a new league from a point in the Hub and on the command line |
+| Crash test (9.8 item 3) | `tests/crash.rs` | a process killed in the middle of its writes, again and again |
+| Export (9.10 item 3) | `export` | five tables as CSV and one game's log |
+| CLI | `sim-cli league new`, `advance`, `status`, `verify`, `restore`, `export`, `export-log` | |
 
-Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); restore points; the crash test and the export commands.
+Not built in B2: tables for things that do not exist yet (a full list of transactions, load, belief tables).
 
 **B3, built in part.**
 

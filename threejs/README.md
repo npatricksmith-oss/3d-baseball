@@ -419,7 +419,8 @@ inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
 the 0.13 s after release, then works up to the ball. It meets the recorded
 ball exactly. His body leans in until the ball is a bent arm's length away,
 so the elbow is never straight on a pitch he catches. The fingers point up
-on high pitches and lie across his body, thumb underneath, on low ones.
+on high pitches and lie across his body, thumb underneath, on low ones. His
+elbow comes up and out as they do.
 
 **Very low balls.** He turns the mitt over, palm up with the fingers down,
 only when nobody could call the pitch a strike: it missed the zone by more
@@ -742,7 +743,12 @@ pitcher rocks back and raises both hands with the front knee. The two
 windups have different knee heights. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
-his hands meet. He stops for about a second and shortens the lift.
+his hands meet. He stops for about a second. Then he starts when the
+recording says he does (`deliveryCommit`), and his front foot leaves the
+dirt 0.1 to 0.2 s later. A pitcher with a fast runner behind him starts
+later and lifts the knee less. The play opens before the first step of a
+windup and at the full stop with men on (`playStart` in `swing.js`). The
+back shoe rests along the front edge of the rubber until the stride.
 
 A pickoff starts with the same sign and set. At **Step** he turns with a low
 hop on the back foot, looks at the base, and strides to it. The ball leaves
@@ -1204,6 +1210,17 @@ A new `*.test.js` file is included without a change to the workflow.
   frames on each of those dives, with and without an elbow guard, and
   the mitt on each of the first baseman’s hands: the leather must be on
   the arm at the tag and clear of it in each of the 12 ms before.
+- `upper-body.test.js` does the same for shoulders, elbows, wrists, hands and
+  trunk (#228). It measures every man 60 times a second in the default reel,
+  and 30 times a second in games 2 and 3. On a pitch that is not hit it
+  measures only the batter, the pitcher, the catcher and the men who move. It
+  looks for arms and backs that stretch, joints bent
+  farther than a man can, and hands or arms inside the shirt, a leg or the
+  head. Each measure has a normal range, a small share of the time that may be
+  outside it, and a range that nothing may leave. It also checks that the top
+  elbow is not above the arm at the end of a swing, and that a man who still
+  holds the ball when the recording stops takes it with him. The angles are in
+  `body-angles.js`, the sources in `MOTION-REFERENCES.md`.
 - `pickoff-set.test.js` plays whole games, four at a time, until two of them
   have a throw over, and checks every throw over it finds. The pitcher's
   shoes must be on the mound, he must be side-on and still in the set, and

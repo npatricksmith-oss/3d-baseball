@@ -1969,6 +1969,12 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     if let Some(game) = club.and_then(|id| todays_game(&league, id)) {
         data["box"] = box_score(&save, game)?;
     }
+    if let Some(e) = save.restore_fault() {
+        let alert = json!(format!(
+            "Your league is saved, but it could not keep a copy to go back to: {e}."
+        ));
+        data["alerts"].as_array_mut().expect("a list").push(alert);
+    }
     data["past"] = json!(save.has_history().map_err(|e| e.to_string())?);
     if let Some(years) = years {
         data["years"] = json!(years);
