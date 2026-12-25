@@ -58,12 +58,12 @@ def sim(d):
                 stop=3<=fp<=6,t45=float(r['t_through'])))
     return out
 def same(d):
-    """Balls that get through, and batters not put out, at the same speed and distance to go."""
+    """Balls that get through, and hits and errors (as Savant counts them), at the same speed and distance to go."""
     out=[]
     for f in glob.glob(d+'/g_*.csv'):
         for r in csv.DictReader(open(f)):
             if r['first_pos'] in('1','2'): continue
-            out.append(dict(ev=float(r['ev']),d=float(r['need_m']),through=r['result'].startswith('hit') and int(r['first_pos'])>=7,safe=int(r['outs_made'])==0))
+            out.append(dict(ev=float(r['ev']),d=float(r['need_m']),through=r['result'].startswith('hit') and int(r['first_pos'])>=7,safe=r['result'].startswith(('hit','ReachedOnError'))))
     return out
 def half(L):
     """Distance at which half the balls are reached: a logistic curve in distance, best of a grid (0.05 m steps)."""
@@ -93,7 +93,7 @@ if __name__=='__main__':
             c=[[(d,s) for d,t,s,l in D if lo<=t<hi and ok(l)] for D in [A]+B]
             print(f'  {lo:.2f}-{hi:.2f} s','MLB / sim: ',' | '.join(f'{half(L):5.2f} m ({len(L)})' if len(L)>40 else '    -' for L in c))
     cell=lambda ev,d:(int(ev//5),min(10,int(d)))
-    print('through / batter not out, at the same speed and distance to go (his own balls in brackets)')
+    print('through / hit or error, at the same speed and distance to go (his own balls in brackets)')
     for d in sys.argv[3:]:
         S=same(d); T=defaultdict(lambda:[0,0,0])
         for b in S:

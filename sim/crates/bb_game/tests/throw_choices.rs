@@ -1736,55 +1736,80 @@ fn in_real_games_the_double_cut_keeps_third_second_and_home_covered() {
 }
 
 
-/// Second ground-dive review (2026-11-24), plays frozen from `0da2212` (`work/of-ground-dive`
-/// before its second fix round), the play's own contact and streams (the replay matches the game's
-/// play there). Each asserts the dive (or its
-/// absence), not the catch, which is the glove draw's.
-/// When fielder `pos` (1 the pitcher … 9 right field) dove, if he did, and when the ball first
-/// touched the ground.
-fn dive_and_first_ground(text: &str, pos: u16) -> (Option<f64>, f64, LiveOutput) {
-    let (out, _, _) = replay(text);
-    let dive = out.dives.iter().find(|d| d.1 & 0x7f == pos).map(|d| d.0);
-    let ground = out.facts.iter().find_map(|f| match *f {
-        Input::BallTouched { t, what: bb_rules::Touch::Ground { .. } } => Some(t),
-        _ => None,
-    });
-    (dive, ground.unwrap_or(f64::INFINITY), out)
+/// The last ball toward fielder `pos` (1 the pitcher … 9 right field) that he gets to, as the
+/// ball is turned from `yes` degrees (he gets to it) to `no` (he does not), and his dive at it:
+/// when he left his feet, and when the ball comes down first. `None` where the premise fails.
+/// He gets to a ball that he dives for, or takes on his feet (`in_air`: before it comes down).
+fn dive_at_the_edge(text: &str, pos: u16, yes: f64, no: f64, in_air: bool) -> Option<(Option<f64>, f64)> {
+    let at = |turn: f64| {
+        let (out, _, _) = replay(&turned(text, turn, None));
+        let down = out.path.first_bounce().map_or(f64::INFINITY, |b| b.0);
+        let dive = out.dives.iter().find(|d| d.1 & 0x7f == pos).map(|d| d.0);
+        let taken = out
+            .secured
+            .first()
+            .is_some_and(|s| s.1 & 0x7f == pos && (!in_air || s.0 < down));
+        (dive.is_some() || taken).then_some((dive, down))
+    };
+    let mut last = at(yes)?;
+    if at(no).is_some() {
+        return None;
+    }
+    let (mut yes, mut no) = (yes, no);
+    while (yes - no).abs() > 0.02 {
+        let mid = 0.5 * (yes + no);
+        match at(mid) {
+            Some(got) => (yes, last) = (mid, got),
+            None => no = mid,
+        }
+    }
+    Some(last)
 }
 
-/// P2-1: a foul pop-up at 51° that comes down 1.5 m from the third baseman. He lays out for it
-/// while it is still in the air (the in-air rule: his read has it pass within the capture's
-/// envelope before it comes down). On `0da2212` the short-hop rule took it for a ground ball, the
-/// must-dive hold broke and it dropped. (The review's second play, seed 1043 play 201, is not
-/// restored by this rule: the second baseman's own read at 1.17 s has the liner bouncing before it
-/// reaches him; second review Resolution.)
+/// Second ground-dive review (2026-11-24) P2-1: at the edge of what he can reach, an infielder
+/// lays out for a pop-up while it is still in the air. (The short-hop rule had once taken such
+/// balls for ground balls, and they dropped.) Pop-ups toward the third baseman of several heights
+/// and speeds, each turned until he only just gets to it; the saved contact gives the situation
+/// and the spin.
 #[test]
 fn an_infielder_lays_out_for_a_catchable_pop_up() {
-    let _old_if = old_if_start();
-    for (label, text, pos) in [("seed 106 play 191, the third baseman", include_str!("fixtures/a4/106-191.json"), 5)] {
-        // (Struck 3% softer since 2026-12-25: running, his dive gains less, and he does not get
-        // to the ball as it was struck.)
-        let (dive, ground, out) = dive_and_first_ground(&harder(text, 0.97), pos);
-        println!("{label}: dive {dive:?}, first down {ground:.2} s, secured {:?}", out.secured);
-        let t = dive.unwrap_or_else(|| panic!("{label}: no dive; dives {:?}", out.dives));
-        assert!(t < ground, "{label}: dove at {t:.2} s, after it came down at {ground:.2} s");
+    let contact = include_str!("fixtures/a4/106-191.json");
+    let (mut balls, mut dives) = (0, 0);
+    for la in [48.0, 52.0, 56.0, 60.0] {
+        for k in [0.88, 0.96, 1.04] {
+            let ball = harder(&steered(contact, la), k);
+            let Some((dive, down)) = dive_at_the_edge(&ball, 5, 14.0, -14.0, true) else {
+                continue;
+            };
+            balls += 1;
+            let Some(t) = dive else { continue };
+            dives += 1;
+            assert!(t < down, "{la}° up, {k} times as hard: dove at {t:.2} s, after it came down at {down:.2} s");
+        }
     }
+    println!("{dives} dives at {balls} pop-ups");
+    assert!(balls >= 8, "the premise: pop-ups at the edge of his reach ({balls})");
+    assert!(3 * dives >= balls, "he stayed on his feet: {dives} dives at {balls} pop-ups");
 }
 
-/// P2-2: a chopper off the plate up the middle. As it reaches the pitcher, the dive he is about to
-/// make is the one weighed, and he lays out (main's play: he catches it and gets the out at first).
-/// On `0da2212` the plan's dive point jumped to one seconds later and he stayed up.
+/// P2-2 of the same review: at the edge of what he can reach, the pitcher lays out for a chopper
+/// up the middle. (The plan's dive point had once jumped to one seconds later, and he stayed up.)
+/// Choppers of several angles and speeds, each turned from straight at him toward first until he
+/// only just gets to it; often he still takes it on his feet.
 #[test]
 fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
-    // (Struck 50° down, was 64°, since the measured ground bounce, physics-spec §9.2,
-    // 2026-12-02: the steep chopper's first hop now leaves it too slow to need a dive. And 10%
-    // slower since the dive's lunge takes 0.5 s, not 0.3 s (goalkeepers, Monteiro et al. 2022;
-    // 2026-12-07): at full speed the ball is by before he, recovering from his delivery until
-    // 0.7 s, can lay out, at every angle from 30° to 64° down. Since 2026-12-25 he reaches less
-    // far for a low ball and running: struck 60° down, softer, and turned 4.4° toward first.)
-    let chopper = steered(include_str!("fixtures/a4/290-242.json"), -60.0);
-    let chopper = harder(&chopper, 0.7);
-    let (dive, _, out) = dive_and_first_ground(&turned(&chopper, 4.4, None), 1);
-    println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
-    assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
+    let contact = include_str!("fixtures/a4/290-242.json");
+    let (mut balls, mut dives) = (0, 0);
+    for la in [-30.0, -40.0, -50.0, -60.0] {
+        for k in [0.6, 0.7, 0.8] {
+            let ball = harder(&steered(contact, la), k);
+            if let Some((dive, _)) = dive_at_the_edge(&ball, 1, -21.5, 12.0, false) {
+                balls += 1;
+                dives += dive.is_some() as u32;
+            }
+        }
+    }
+    println!("{dives} dives at {balls} choppers");
+    assert!(balls >= 8, "the premise: choppers at the edge of his reach ({balls})");
+    assert!(4 * dives >= balls, "he stayed on his feet: {dives} dives at {balls} choppers");
 }

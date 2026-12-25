@@ -11,13 +11,13 @@
 
 Savant gives, for each ball, how far its fielder had to go. The sim's `gb_hit_probe` gives the same distance. `analysis/statcast/infield_range.py` now compares balls of the same speed and the same distance to go, on MLB's mix of the two (41,305 MLB ground balls of 2024, 7,410 of ours).
 
-| Exit speed | Through: MLB | Before | After | Batter not out: MLB | Before | After |
+| Exit speed | Through: MLB | Before | After | Hit or error: MLB | Before | After |
 | --- | --- | --- | --- | --- | --- | --- |
-| All | .185 | .132 | .187 | .271 | .232 | .250 |
-| Under 80 mph | .032 | .024 | .033 | .146 | .136 | .135 |
-| 80–90 mph | .113 | .094 | .130 | .194 | .195 | .206 |
-| 90–100 mph | .235 | .154 | .232 | .314 | .251 | .278 |
-| 100 mph and up | .369 | .268 | .364 | .437 | .358 | .393 |
+| All | .185 | .132 | .187 | .271 | .231 | .252 |
+| Under 80 mph | .032 | .024 | .033 | .146 | .136 | .134 |
+| 80–90 mph | .113 | .094 | .130 | .194 | .195 | .205 |
+| 90–100 mph | .235 | .154 | .232 | .314 | .248 | .281 |
+| 100 mph and up | .369 | .268 | .364 | .437 | .361 | .399 |
 
 The largest error was on the hardest balls, and it is almost gone. The batter is still put out a little too often on hard balls that a man gets to: MLB has more errors and infield hits there. On our own balls .165 → .216 get through, more than on MLB's mix, because ours pass farther from a fielder.
 
@@ -70,7 +70,7 @@ Short liners (3.2–3.6 s after the pitch) are now caught 2–3 ft short of MLB,
 - The runners' guess of whether a ball will be caught is fitted to Statcast, so it keeps its own dive. A trial that changed it too broke that fit.
 - The fielder's plan on his feet still aims to have the ball within 0.7 m at every height.
 
-Two older faults showed on the new plays and are corrected here. After a missed dive the first and third basemen gave the cutoff job back and forth every 0.3 s (`home_cutoff_man`). A runner who got up to sliding speed only on his last step "slid" when he was already on the bag. The numbers in §4 are from before these two; both are rare.
+Two older faults showed on the new plays and are corrected here. After a missed dive the first and third basemen gave the cutoff job back and forth every 0.3 s; now a man who is out stays out until he knows that the other is out too, and then the man for that outfielder keeps the job (`stays_home`). A runner who got up to sliding speed only on his last step "slid" when he was already on the bag. The numbers in §4 are from before these two; both are rare.
 
 ## 6. Open
 
