@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #870 · In the 3D viewer, a fielder now goes after a wild throw with his glove out, and steps over to a wide throw that he catches.
+- 2026-12-25 · #861 · Fielders' dives that miss, and runners' dives back to a base, also show in the viewer's short set of plays.
+- 2026-12-25 · #862 · In the 3D viewer, an outfielder hops into his throw, the catcher holds up his hands and calls the cut on a throw home, and an infielder who lets the ball go by acts as if he cuts it.
 - 2026-12-25 · #859 · In the League Hub you can now hand your off-season contracts, free agents and last cuts to your assistant, each with its own switch.
 - 2026-12-25 · #858 · Outfielders on the run now dive for low flies and for flies they might just miss, about as often as in MLB.
 - 2026-12-25 · #850 · When a low fly or liner goes between two outfielders and each leaves it to the other, one of them now runs for it right away instead of all three standing still.

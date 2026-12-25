@@ -146,7 +146,8 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // until the ball has been hit: that would give the play away (#164).
 // `relay` is for a man who goes out for an outfielder's throw: from `relay.from`
 // to `relay.stop`, over his last steps, he turns to the thrower. After that he
-// keeps facing the ball through small steps, until he has to run for it.
+// keeps facing the ball through small steps, until he has to run for it. A man who
+// lets the throw go by (`relay.lets`) turns after it from where he stands.
 // `idle.until` is how long a man standing still has something to watch.
 // `throws` are his own throws: the way each one leaves him facing, and when.
 export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null, idle = { until }, throws = []) {
@@ -225,6 +226,12 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   })
 }
 
+// A few steps to the side for a throw (wide-throw.js) do not turn him: he faces
+// the way he does on the path without them.
+export function faceAsOn(path, track) {
+  watched.set(track, watched.get(path))
+}
+
 // A man who stops while the play goes on turns to face it, and turns again
 // when the ball has gone well round him: his neck alone reaches 77 degrees.
 // He needs time for it before he runs again or takes the ball. OFF is how far
@@ -244,7 +251,7 @@ function standing(steps, facing, sight, contact, taking, relay, { pitcher, until
     heading: i ? steps[i - 1].heading : facing,
   }))
   for (const { from, to, heading } of stops) {
-    if (!(to - from >= STAND) || (pitcher && from < contact + 1) || (relay && to > relay.from)) continue
+    if (!(to - from >= STAND) || (pitcher && from < contact + 1) || (relay && !relay.lets && to > relay.from)) continue
     let at = heading
     for (let t = from; t < to - 0.8; t += 0.1) {
       const toward = sight(t)
