@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { sideOf } from './axes.js'
 import { playerPose } from './defense.js'
 import { missedDives } from './events.js'
-import { gamesUntil } from './movement-fixtures.js'
+import { firstWith, gamesUntil } from './movement-fixtures.js'
 import { forward, turn } from './motion.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -83,6 +83,14 @@ test('he keeps his chest to a ball that crosses in front of him', async () => {
   for (const { dive, pose, where } of await only(crossing)) {
     const seen = towardBall(pose(dive.at), dive.incoming)
     assert.ok(seen > 0.1, `${where}: chest ${seen.toFixed(2)} toward the ball`)
+  }
+})
+
+test('the short plays have the dives that miss too, and he lies down in them', () => {
+  for (const play of firstWith('a dive that misses in the short plays', (p) => missedDives(p).length)) {
+    const { timing, events } = review(play)
+    for (const { actor, at } of missedDives(play))
+      if (at + 0.3 < play.duration) assert.ok(playerPose(play, actor, at + 0.3, timing.contact, events).pelvis.z < 0.4)
   }
 })
 
