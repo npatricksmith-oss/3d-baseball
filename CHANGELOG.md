@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #840 · Farm-league players now win awards, new league news is marked until you have seen it, and clubs can trade their picks in the next draft.
 - 2026-12-25 · #855 · On a phone, the score box shows the batter and the pitcher again while you watch.
 - 2026-12-25 · #849 · The check of outfielders' catches no longer counts MLB's dropped flies as catches; the game itself does not change.
 - 2026-12-25 · #856 · The league spec no longer limits how much one club may win over ten seasons, and it now shows that strong clubs fade about as fast as in MLB.
