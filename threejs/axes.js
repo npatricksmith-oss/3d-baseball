@@ -14,3 +14,9 @@ export function basis(along, hint) {
   const z = new V().crossVectors(x, hint).normalize()
   return new M().makeBasis(x, new V().crossVectors(z, x), z)
 }
+
+// To his right, square to his spine. A man in a dive rolls about it: `roll`
+// turns his right side down.
+export const sideOf = (pose, yaw) => pose.roll
+  ? across(yaw).applyAxisAngle(pose.neck.clone().sub(pose.pelvis).normalize(), pose.roll)
+  : across(yaw)

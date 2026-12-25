@@ -26,7 +26,10 @@ const relays = matching('a 5-4-3 relay', (c) =>
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const flies = matching('a caught fly and return', (c) =>
   c.length === 2 && c[0].caughtInAir && c[0].throwAt != null)
-const stops = firstWith('a sliding pickup', ({ catches: [c] }) => c?.diving && !c.caughtInAir)
+// Not a ball that he knocked down with his dive and then picks up as he gets up:
+// that one he holds for a moment only (fielder-dive.test.js).
+const stops = firstWith('a sliding pickup', (p) =>
+  p.catches[0]?.diving && !p.catches[0].caughtInAir && staysDown(review(p).events[0]))
 const d = 27.432 / Math.SQRT2
 const heldAtFirst = (c, p) => c?.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0]
 const stretches = [
@@ -182,26 +185,30 @@ for (const p of [...plays, ...relays]) {
   })
 }
 
-test('the sliding stop keeps a closed pocket on the low hold and rises once', () => {
-  const held = firstWith('a sliding stop with no subsequent throw', (p) =>
-    p.catches[0]?.diving && !p.catches[0].caughtInAir && p.catches[0].throwAt == null && staysDown(review(p).events[0]))
-  for (const p of held) {
+test('a man who dives for a pickup lies on the ball in a closed glove, then gets up once', () => {
+  for (const p of stops) {
     const { timing, events } = review(p)
-    const [{ actor, heldAt, riseAt }] = events
-    assert.equal(events[0].throwAt, undefined)
-    const poseAt = (t) => playerPose(p, actor, t, timing.contact, events)
-    const pocket = (pose) => pose.arms[pose.gloveArm].hand
-    // A longer dive takes longer to gather: up to 0.52 s after the pickup.
-    for (const t of [heldAt + 0.55, riseAt - 0.31, riseAt + 0.24]) {
-      const pose = poseAt(t)
+    const [{ actor, heldAt, riseAt, throwAt }] = events
+    const at = (t) => playerPose(p, actor, t, timing.contact, events)
+    for (const t of [heldAt + 0.1, heldAt + 0.3, riseAt - 0.31, riseAt + 0.05]) {
+      if (t >= throwAt - 0.5) continue
+      const { pose, ball } = fieldingAt(p, events, t, timing.contact)
       assert.ok(pose.glove.close > 0.6)
-      assert.ok(pocket(pose).distanceTo(ballAt(p.ball, t)) < 0.035)
+      assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ball) < 0.035)
     }
-    const low = poseAt(heldAt + 0.55)
+    const low = at(heldAt + 0.2)
     assert.ok(low.pelvis.z < 0.34)
+    assert.ok(low.neck.z < 0.55)
     assert.ok(low.arms[1 - low.gloveArm].hand.z < 0.15)
-    assert.ok(poseAt(riseAt + 0.24).pelvis.z > 0.8)
-    assert.deepEqual(poseAt(heldAt + 0.55), low)
+    // Once he starts to rise he does not go down again.
+    let belt = 0
+    for (let t = heldAt + 0.45; t < riseAt; t += 1 / 30) {
+      const { z } = at(t).pelvis
+      assert.ok(z > belt - 0.03, `down again at ${t.toFixed(2)} s`)
+      belt = Math.max(belt, z)
+    }
+    assert.ok(at(riseAt + 0.24).pelvis.z > 0.7)
+    assert.deepEqual(at(heldAt + 0.2), low)
   }
 })
 

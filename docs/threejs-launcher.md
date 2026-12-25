@@ -105,7 +105,7 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
   orders against left- and right-handed starters. **Stats** has the leaders and
   every table. See [Statistics and player cards](#statistics-and-player-cards). **Box score** includes both teams and substitutes from the
   saved game log. **News** filters league updates by all, league, division,
-  or club. **History** opens the hundred years before Season 1. **Since Season 1** there lists
+  or club. The tab shows how many items are new since you last opened it. **History** opens the hundred years before Season 1. **Since Season 1** there lists
   this season's trades and call-ups alongside champions, awards, records, current leaders, and the Hall of Fame.
 - Watch or replay My club's game **before advancing again**. The replay is
   available for the latest completed league day. Box scores stay available all season. **Leagues** lets
@@ -207,14 +207,19 @@ scouts know your own players best. The game never shows the true ratings.
   comes in and how boldly his runners go. Choose your own club's under **Your manager**. He runs your games when you do not,
   and he is your bench coach in a practice game. The change counts from your next game.
 - **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
-  him. Press an offer to look at it. You can also build an offer yourself, with up to three players from each
-  club, and press **Ask their general manager**. The answer is yes, close or no, with
-  the reason. For a no, it names one player of yours that would make it a yes, if there is one.
+  him. Press an offer to look at it. You can also build an offer yourself, with up to three things from each
+  club (players or picks of the next draft), and press **Ask their general manager**. The answer is yes, close or no, with
+  the reason. For a no, it names one player or pick of yours that would make it a yes, if there is one.
   Nothing changes until you press **Make the trade**. A trade sets the lineups
   and the pitching staff of your club back to automatic.
 - **Free agents** lists the players without a club. One signs at once for what he asks, for the rest of
   the season. You hold 46 contracts, so you choose a player to release in his place. The game shows
   the cost before you confirm.
+
+A draft pick in a trade is a club's turn in one round of the next draft. The list shows the round and
+the turn, for example "1st-round pick · about 12th". The turn changes with the standings until the
+season is over. The club that holds the pick makes it. A bad club's pick comes early, so it is worth
+more. **Scouting** shows the turns that you have now.
 
 The trade window closes about three quarters of the way through the season. The screen shows the last day.
 It opens again after the playoffs, until you make the first choice of your off-season or start the next
