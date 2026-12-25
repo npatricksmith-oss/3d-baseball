@@ -14,6 +14,7 @@ pub mod generate;
 pub mod gm;
 pub mod honors;
 pub mod live_game;
+pub mod moves;
 pub mod names;
 pub mod nationality;
 pub mod offseason;

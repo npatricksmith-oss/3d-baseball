@@ -333,6 +333,14 @@ export function playerCardData(view, playerRef) {
     }
   }
 
+  for (const move of view.callUps ?? []) {
+    for (const [player, what] of [[move.up, 'Called up by '], [move.down, 'Sent down by ']]) {
+      if (!matchesIdOrName(player.id, player.name)) continue
+      transactions.push({ when: formatWhen(move.season, move.day), summary: what + move.clubName })
+      if (!resolvedName) resolvedName = player.name
+    }
+  }
+
   if (!lineupMatch && !hall && !awards.length && !leaders.length && !records.length && !transactions.length) {
     return null
   }
@@ -504,6 +512,13 @@ export function transactionRows(view) {
       ],
     }
   })
+}
+
+export function callUpRows(view) {
+  return (view?.callUps ?? []).map((move) => ({
+    mine: view.myClub != null && move.club === view.myClub,
+    values: [formatWhen(move.season, move.day), move.clubName, move.up.name, move.down.name],
+  }))
 }
 
 export function championRows(champions, myClub = null) {
@@ -1804,11 +1819,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
       office.autoDraft ? 'yes' : 'no', 'When your board is empty or used up, your scouts’ list decides.')
     const trades = pick('Trades', [['My front office may trade', 'yes'], ['No trades for my club', 'no']],
       office.autoTrades ? 'yes' : 'no', 'With no trades, your players stay until you change this.')
+    const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
+      office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
     const level = pick('Scouting difficulty', office.scouting ? levels : [['As this league was made', ''], ...levels], office.scouting ?? '',
       'This changes what the scouts of every club see, not how good the players are.')
     submit(form, 'Save', () => load('office', {
-      ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes', scouting: level.value || null,
+      ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
+      autoMoves: moves.value === 'yes', scouting: level.value || null,
     }, 'Scouting', { done: 'Saved.' }))
     const rest = node('section')
     rest.append(node('h2', 'Lineups and pitching'),
@@ -1857,7 +1875,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       const save = button('Save draft board', () => load('office', {
-        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, scouting: null,
+        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, autoMoves: office.autoMoves, scouting: null,
       }, 'Scouting', { done: 'Saved your draft board.' }))
       save.className = 'primary'
       actions.append(save, button('Undo changes', () => { draft = null; redraw() }))
@@ -2433,6 +2451,22 @@ export function leagueMenu(pause, watch, backToExhibition) {
         csvName: prefix + '-transactions.csv',
       }))
     } else content.append(emptyNote('No trades yet this season.'))
+
+    content.append(node('h2', 'Call-ups · Season ' + view.season))
+    const callUps = callUpRows(view).map((row, i) => ({
+      ...row,
+      sortValues: [view.callUps[i].day, ...row.values.slice(1)],
+    }))
+    if (callUps.length) {
+      content.append(sortableTable({
+        key: 'history:call-ups',
+        headers: ['When', 'Club', 'Called up', 'Sent down'],
+        rows: callUps,
+        leftCols: [0, 1, 2, 3],
+        defaultDirs: ['desc', 'asc', 'asc', 'asc'],
+        csvName: prefix + '-call-ups.csv',
+      }))
+    } else content.append(emptyNote('No call-ups yet this season.'))
 
     content.append(node('h2', 'Champions'))
     const champRaw = history.champions ?? []

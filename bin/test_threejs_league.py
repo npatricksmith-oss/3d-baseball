@@ -440,14 +440,14 @@ for line in sys.stdin:
         name = "Office"
         view = self.post(dict(action="create", name=name, seed="1"))
         good = dict(action="office", name=name, revision=view["revision"], board=[2**32 - 1, 3], autoDraft=False,
-                    autoTrades=True, scouting="Hard")
+                    autoTrades=True, autoMoves=True, scouting="Hard")
         for key, wrong in (("board", (None, 3, {}, [3, 3], [-1], [True], ["3"], [2**32], list(range(16)))),
-                           ("autoDraft", (None, 1, "yes")), ("autoTrades", (None, 0)), ("scouting", ("hard", 1, True, []))):
+                           ("autoDraft", (None, 1, "yes")), ("autoTrades", (None, 0)), ("autoMoves", (None, 1)), ("scouting", ("hard", 1, True, []))):
             for bad in wrong:
                 self.post(dict(good, **{key: bad}), 409)
         self.execute.assert_called_once()
         path = str(self.saves / (name + ".bbl"))
-        for change, card in (({}, '[[4294967295,3],false,true,"Hard"]'), ({"board": [], "scouting": None}, "[[],false,true,null]")):
+        for change, card in (({}, '[[4294967295,3],false,true,true,"Hard"]'), ({"board": [], "scouting": None}, "[[],false,true,true,null]")):
             saved = self.post(dict(good, revision=view["revision"], **change))
             self.assertEqual(self.execute.call_args.args[2], ["office", path, card])
             self.assertNotEqual(saved["revision"], view["revision"])
