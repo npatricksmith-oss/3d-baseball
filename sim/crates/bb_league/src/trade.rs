@@ -1855,6 +1855,26 @@ pub(crate) mod tests {
         signed
     }
 
+    /// The playing time that made-up days leave out, for a season's growth: the games of the big
+    /// leagues' pitchers, and a full farm season of each farm club's own lineup and staff.
+    fn made_up_work(l: &mut League) {
+        for ((id, _), line) in &l.book.now[crate::statbook::Level::Big as usize].pit {
+            l.stats.pit.entry(*id).or_default().g += line.g;
+        }
+        const GAMES: u32 = 60;
+        for t in 0..l.clubs.len() {
+            l.farm.records[t].w = GAMES;
+            let line = l.farm.lineups[t].clone();
+            for id in line.order {
+                l.farm.stats.bat.entry(id).or_default().pa += 4 * GAMES;
+            }
+            let farm = l.clubs[t].iter().filter(|id| !l.active[t].contains(id));
+            for id in farm.filter(|id| l.people[id].player.role.is_pitcher()) {
+                l.farm.stats.pit.entry(*id).or_default().g += GAMES / 5;
+            }
+        }
+    }
+
     /// The all-CPU league of §7.6 item 1 with made-up results, so that 50 seasons of full length
     /// take minutes: the best win rate of a club over ten seasons, the clubs' payrolls, and the
     /// true talent of the league. Run it on purpose; SEED, SEEDS, CLUBS, GAMES and SEASONS in the
@@ -1924,6 +1944,7 @@ pub(crate) mod tests {
                     pay[pay.len() / 2],
                     l.trades.len()
                 );
+                made_up_work(&mut l);
                 l.offseason(&crate::offseason::OffConfig::default())
                     .unwrap();
             }
@@ -2046,6 +2067,9 @@ pub(crate) mod tests {
                     l.day += 1;
                     l.cpu_trades();
                     l.week_offer();
+                }
+                if !real {
+                    made_up_work(&mut l);
                 }
                 let r = l.records[0];
                 if greedy {
