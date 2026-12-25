@@ -28,7 +28,6 @@ mod ground_cue;
 mod holder;
 mod keep_after;
 mod misplay;
-pub mod runner_trace;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
