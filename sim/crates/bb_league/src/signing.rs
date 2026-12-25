@@ -142,10 +142,12 @@ impl League {
         })
     }
 
-    /// The free agent whom the general manager of `club` wants most this week.
+    /// The free agent whom the general manager of `club` wants most this week, but for those he
+    /// cannot get (`passed`).
     fn wanted_signing(
         &self,
         club: TeamId,
+        passed: &[PlayerId],
         model: &ValueModel,
         lens: &Lens,
         desk: &Desk,
@@ -165,7 +167,8 @@ impl League {
         let mut best: Option<(usize, f64, Man, Man)> = None;
         for role in Role::ALL {
             let of_role = pool.iter().filter(|m| m.rated.role == role);
-            for new in of_role.take(cfg.sign_look) {
+            let looked_at = of_role.take(cfg.sign_look);
+            for new in looked_at.filter(|m| !passed.contains(&m.id())) {
                 for d in 0..active.len() {
                     let down = active[d];
                     if down.pitches() != new.pitches() {
@@ -226,7 +229,7 @@ impl League {
         let mut clubs = clubs.into_iter().peekable();
         while clubs.peek().is_some() {
             // One look at the league serves until a club signs a man.
-            let wanted = {
+            let next = {
                 let lens = self.lens();
                 let market = Market::new(&lens, self.teams.len() as u16, &model, &money);
                 let desk = Desk {
@@ -238,29 +241,36 @@ impl League {
                     season: self.season,
                 };
                 clubs.by_ref().find_map(|club| {
-                    let wanted = self.wanted_signing(club, &model, &lens, &desk)?;
-                    Some((club, wanted))
+                    // A signing that the club cannot pay for, or that leaves a level without
+                    // its shape, is not made: he looks at the next man.
+                    let mut passed = Vec::new();
+                    loop {
+                        let wanted = self.wanted_signing(club, &passed, &model, &lens, &desk)?;
+                        let next = self.with_signing(club, &wanted);
+                        if next.is_some() {
+                            break next;
+                        }
+                        passed.push(wanted.sign);
+                    }
                 })
             };
-            if let Some((club, wanted)) = wanted {
-                // A signing that the club cannot pay for, or that leaves a level without its
-                // shape, is not made.
-                self.sign_wanted(club, &wanted);
+            if let Some(next) = next {
+                *self = next;
             }
         }
     }
 
-    fn sign_wanted(&mut self, club: TeamId, w: &Wanted) {
-        // His own budget is under the league's cap (§7.3).
-        let budget = self.gms[club as usize].budget(&self.money, &self.gm_cfg);
+    /// The league after `club` makes the signing that it wants. None: the rules refuse it.
+    fn with_signing(&self, club: TeamId, w: &Wanted) -> Option<League> {
         let mut next = self.clone();
-        let money = std::mem::replace(&mut next.money, budget);
-        let made = next.sign_free_agent(club, w.sign, w.cut).is_ok()
-            && (w.cut == w.down || next.swap_levels(club, w.sign, w.down).is_ok());
-        if made {
-            next.money = money;
-            *self = next;
+        // His own budget is under the league's cap (§7.3).
+        next.money = self.gms[club as usize].budget(&self.money, &self.gm_cfg);
+        next.sign_free_agent(club, w.sign, w.cut).ok()?;
+        if w.cut != w.down {
+            next.swap_levels(club, w.sign, w.down).ok()?;
         }
+        next.money = self.money;
+        Some(next)
     }
 
     /// Put `id` in the place that `cut` leaves at his level, and set that level's orders.
