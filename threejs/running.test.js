@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { Group, Line3, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { solveArm, shoulderCap } from './arms.js'
-import { playerPose } from './defense.js'
+import { firstStepOf, playerPose } from './defense.js'
 import { gait } from './gait.js'
 import { soleHeight, studShift } from './legs.js'
 import { across, course, fitToBase, forward } from './motion.js'
@@ -324,7 +324,7 @@ test('per-frame arm-leg opposition holds across sprinting batters, baserunners a
       const mirror = isBatter ? Math.sign(actor.track[0][1][0]) || 1 : 1
       const route = actor.fielding ? course(actor.track, 0) : null
       if (actor.fielding && !route) continue
-      const first = isBatter ? timing.finish + 0.13 : actor.fielding ? route.start + 0.088 : actor.track[0][0] - 0.37
+      const first = isBatter ? timing.finish + 0.13 : actor.fielding ? route.start + 0.088 : firstStepOf(actor.track)
       const start = isBatter ? timing.finish + 0.4 : actor.fielding ? route.start + 0.3 : timing.contact + 0.3
       const samples = []
       for (let t = start; t < play.duration - 0.1; t += 1 / 60) {
@@ -491,7 +491,7 @@ test('rounding bases banks into the turn and touches every rounded bag with the 
       if (!corners.length) continue
       const batter = actor.id === play.batter
       const mirror = batter ? Math.sign(actor.track[0][1][0]) || 1 : 1
-      const first = batter ? timing.finish + 0.13 : actor.track[0][0] - 0.37
+      const first = batter ? timing.finish + 0.13 : firstStepOf(actor.track)
       const pose = (t) => batter
         ? swingPose(play, actor, t, timing, park.base)
         : playerPose(play, actor, t, timing.contact, events, park.base)

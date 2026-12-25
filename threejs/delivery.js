@@ -3,6 +3,7 @@ import { airborne, legTarget, overFeet, soleHeight, withinReach } from './legs.j
 import { Vector3 as V } from 'three'
 import { clamp } from './axes.js'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { COME_SET_S, setTime } from './swing.js'
 import { poseAt } from './tracks.js'
 
 const home = -Math.PI / 2
@@ -255,12 +256,12 @@ function walkBack(t, back, walk) {
 
 // With men on he looks in for the sign standing tall, his hands apart, then
 // draws the front foot in as the hands meet and stops until the leg lift.
-// `come` and `stop` bound the move to the set. A recording that starts late
-// keeps the same order in less time. See MOTION-REFERENCES.md.
-function comingSet(start, lift) {
-  start = Math.min(start, lift - 1.3)
-  const pace = Math.min(1, (lift - start) / 2.6)
-  return { come: lift - 1.75 * pace, stop: lift - 1.1 * pace }
+// `come` and `stop` bound the move to the set. He stops when the recording
+// says so (`at`): the runners leave their bases just after that moment (#241).
+// See MOTION-REFERENCES.md.
+function comingSet(at, lift) {
+  const stop = Math.min(at, lift - 0.3)
+  return { come: stop - COME_SET_S, stop }
 }
 
 // When the pitcher stops looking in for the sign and starts to move: into his
@@ -271,7 +272,7 @@ export function leavesSign(play, actor, style) {
   const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
   if (stretch) {
     const early = throwOver ? LIFT : 0
-    return comingSet((play.deliveryStart ?? -2.3) + early, m.lift).come - early
+    return comingSet(setTime(play) + early, m.lift).come - early
   }
   return m.mode === 'windup' ? m.lift - 0.78 * style.delivery.pace : m.start
 }
@@ -394,7 +395,7 @@ function body(play, actor, t, style, stretch, throwOver, stay, { tilt = 24, sink
   const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
   // With nobody on he is in his set before the picture starts.
   const sign = m.mode === 'side' ? { come: -9, stop: -8 }
-    : comingSet((play.deliveryStart ?? -2.3) + (throwOver ? LIFT : 0), m.lift)
+    : comingSet(setTime(play) + (throwOver ? LIFT : 0), m.lift)
   const form = style.delivery
   const e = early(m, sign, rubberSide(s), form)
   const spins = stay && form.spinsOff

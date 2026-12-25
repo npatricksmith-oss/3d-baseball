@@ -750,6 +750,16 @@ function neckFollows(pelvis, neck, stature, long) {
 // his shoe does not leave the ground before the ball is hit (#164).
 const FIRST_STEP_S = 0.2
 
+// The clock of a runner's steps starts this long before he moves. One taking
+// his lead first stands on his base while the pitcher comes set. He gets the
+// shorter time, which has his first shoe leave the bag just after the set (#241).
+const STEPS_BEFORE_S = 0.37
+const LEAD_STEPS_BEFORE_S = 0.25
+export function firstStepOf([[start, from], next]) {
+  const waits = next && next[0] < 0 && Math.hypot(next[1][0] - from[0], next[1][1] - from[1]) < 0.001
+  return waits ? next[0] - LEAD_STEPS_BEFORE_S : start - STEPS_BEFORE_S
+}
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -786,7 +796,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
   const run = actor.fielding
     ? gait(runner, t, first, { cover, stature: style.stature, opening, rightFirst })
-    : gait(actor, t, actor.track[0][0] - 0.37, {
+    : gait(actor, t, firstStepOf(actor.track), {
         base,
         pitch: play.pitch,
         duration: play.duration,

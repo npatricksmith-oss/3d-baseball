@@ -12,6 +12,7 @@ import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
+import { playStart } from './swing.js'
 import { firstCoachBox } from './third-coach.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -664,7 +665,7 @@ test('the first baseman does not screen the runner taking his lead', (t) => {
       const runner = play.actors.find((a) => a.id === bases[0])
       const first = play.actors.find((a) => a.fielding && (a.id & 127) === 3)
       const { timing, events } = review(play)
-      for (let time = play.deliveryStart; time <= 0; time += 0.1) {
+      for (let time = playStart(play); time <= 0; time += 0.1) {
         const shot = shotAt('broadcast', time, timing, events, play)
         const inset = runnerInset(play, time, shot, park.base, 1280, 580)
         const lens = makeCamera(inset, inset.w / inset.h)
