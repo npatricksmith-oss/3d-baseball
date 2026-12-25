@@ -101,11 +101,39 @@ pub struct GmConfig {
     /// club to cut drafted players of a role it has too many of and to sign others in their
     /// place, and that must never break the cap.
     pub cushion: Money,
+    /// The daily call-ups (§7.3 item 2, [`crate::moves`]): a farm player comes up when the
+    /// club gains this many Value runs a season.
+    pub call_up_gain: f64,
+    /// A prospect must bring this many times as much: a player under `prospect_age`, and one
+    /// who still grows by playing and would not be a regular. A Youth builder does not wait.
+    pub prospect_gain: f64,
+    pub prospect_age: i32,
+    /// How much of a bench player's Value counts there.
+    pub bench_share: f64,
 }
 
 impl Default for GmConfig {
     fn default() -> Self {
-        Self { now_weight: [0.70, 0.50, 0.25], project_to_age: 27, mode_share: 1.0 / 3.0, age_shift: 0.15, young_discount: 0.15, young_age: 25, lean: 0.15, top_grade: 60.0, overpay: 0.10, cheap_cap: 0.80, hole_bonus: 0.15, redundant_cut: 0.40, years_floor: 0.8, cushion: 150 }
+        Self {
+            now_weight: [0.70, 0.50, 0.25],
+            project_to_age: 27,
+            mode_share: 1.0 / 3.0,
+            age_shift: 0.15,
+            young_discount: 0.15,
+            young_age: 25,
+            lean: 0.15,
+            top_grade: 60.0,
+            overpay: 0.10,
+            cheap_cap: 0.80,
+            hole_bonus: 0.15,
+            redundant_cut: 0.40,
+            years_floor: 0.8,
+            cushion: 150,
+            call_up_gain: 4.0,
+            prospect_gain: 2.0,
+            prospect_age: 22,
+            bench_share: 0.5,
+        }
     }
 }
 
