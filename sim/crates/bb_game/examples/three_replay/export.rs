@@ -230,13 +230,19 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .viz
             .released
             .iter()
-            .find(|&&(t, by)| by == id && t >= at && t < next);
+            .enumerate()
+            .find(|&(_, &(t, by))| by == id && t >= at && t < next);
         // Keep the original catch-time base for older viewers. A carry can
         // touch a bag later, without another catch or a throw.
         let mut base = None;
         let mut touches = vec![];
         let mut tags = vec![];
-        let end = release.map_or(next, |r| r.0);
+        let end = release.map_or(next, |(_, r)| r.0);
+        // How hurried the throw is: 0 when he is set, 1 as early as he can let it go. The throw
+        // on a steal attempt has none.
+        let hurry = release
+            .and_then(|(k, _)| step.viz.hurry.get(k))
+            .map(|h| h.0 as f32);
         // Steal rules stop at the winning touch or tag. Replay the full
         // physical contest, including a glove arriving after the touch.
         let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
@@ -282,7 +288,7 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         catches.push(
             json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
             "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
-            "throwAt": release.map(|r| r.0 as f32)}),
+            "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry}),
         );
     }
     catches

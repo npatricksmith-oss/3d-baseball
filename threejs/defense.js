@@ -304,7 +304,7 @@ const throwChest = [
 // How long after a pickup he starts to turn, if he has the time.
 const RISE = 0.26
 const throwForms = new WeakMap()
-const noForm = { sideOn: 0, effort: 0, turnFrom: -0.5, turnTo: -0.25 }
+const noForm = { sideOn: 0, effort: 0, planted: 0, carry: 0, turnFrom: -0.5, turnTo: -0.25 }
 function throwForm(play, event) {
   if (event?.throwAt == null || !event.target || event.pickoff || event.bag || event.diving ||
       event.riseAt || event.touches?.length)
@@ -313,10 +313,22 @@ function throwForm(play, event) {
     const { throwAt, actor } = event
     const at = (t) => poseAt(actor.track, t).position
     const release = ballAt(play.ball, throwAt)
-    const pace = at(throwAt - 0.1).distanceTo(at(throwAt + 0.1)) / 0.2
+    const move = at(throwAt + 0.1).sub(at(throwAt - 0.1)).setZ(0).divideScalar(0.2)
+    // Set to throw, he goes at his target at up to 3 m/s: that is his step into
+    // the throw, and he plants for it. Only what he moves to the side of it, away
+    // from it or faster than that is running.
+    const toward = forward(angle(event.target))
+    const along = move.dot(toward)
+    const stray = Math.hypot(move.dot(across(angle(event.target))), Math.min(0, along), Math.max(0, along - 3))
+    const time = throwAt - event.at
+    const hurry = event.hurry ?? 1 - ease(time, 0.42, 0.72)
+    const planted = release.z < 1.25 ? 0 : (1 - ease(hurry, 0.15, 0.75)) * (1 - ease(stray, 0.5, 1.7))
+    const pace = lerp(move.length(), stray, planted)
+    // How much of that throw he makes on the move at his target.
+    const carry = planted * ease(along, 0.5, 2.2)
     // Metres per second off the hand.
     const effort = ease(ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04, 22, 33)
-    const sideOn = release.z < 1.25 ? 0 : ease(throwAt - event.at, 0.4, 0.58) *
+    const sideOn = release.z < 1.25 ? 0 : ease(time, 0.4, 0.58) * (1 - 0.3 * hurry) *
       (1 - lerp(0.6, 0.3, effort) * ease(pace, 2, 5)) * lerp(0.5, 1, effort)
     // An infielder with the ball in hand early turns as he comes out of the
     // pickup, not at the last moment, and shuffles at the target from there.
@@ -324,7 +336,7 @@ function throwForm(play, event) {
     const early = (actor.id & 127) <= 6 && sideOn
       ? clamp(throwAt - event.at - RISE, 0.5, 1.4) : 0.5
     const turnTime = lerp(0.25, 0.46, ease(early, 0.5, 0.9))
-    throwForms.set(event, { sideOn, effort, turnFrom: -early, turnTo: turnTime - early })
+    throwForms.set(event, { sideOn, effort, planted, carry, turnFrom: -early, turnTo: turnTime - early })
   }
   return throwForms.get(event)
 }
@@ -988,7 +1000,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His weight goes back first, so that the stride travels forward.
   // With his back to the target he has more than half a turn to make, so he
   // starts it sooner.
-  const { sideOn, effort, turnFrom, turnTo } = throwForm(play, event)
+  const { sideOn, effort, planted: setFeet, carry: throughIt, turnFrom, turnTo } = throwForm(play, event)
   const round = sideOn ? Math.abs(turn(0, outgoing - incoming, 1) + throwingSide * 1.73) : 0
   const turnStart = Math.min(turnFrom, -0.5 - 0.15 * ease(round, 3.2, 4.6))
   // Even a soft throw then takes the whole turn. Half of it would leave him
@@ -1140,7 +1152,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) : 0
   // Come forward off the heels again to reach for a runner.
   const tag = tagAfter(event)
-  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1)
+  // Going at his target he is already back over his rear leg as the hands part.
+  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
   neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling)
   if (loadBack) {
@@ -1162,7 +1175,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // Turned farther, the throwing shoulder also comes farther forward.
       setBack = clamp(reach + 0.164 + 0.085 * pace + (outfield ? 0.016 : 0) + 0.012 * sideOn - extent, -0.23, 0.878)
     }
-    const behind = setBack * loadBack * (1 - ease(release, 0, 0.283))
+    // The front leg takes up his pace. He does not leap back to his route.
+    const behind = setBack * loadBack * (1 - ease(release, 0, lerp(0.283, 0.52, throughIt)))
     pelvis.addScaledVector(front, -(flip ? 0.49 : 0.81) * behind)
     neck.addScaledVector(front, -behind)
     // A throw is driven from the ground. The weight gathers over the
@@ -1385,6 +1399,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       flip,
       sideOn,
       effort,
+      planted: setFeet,
+      carry: throughIt,
       windUp,
       anchor,
       plantSide,

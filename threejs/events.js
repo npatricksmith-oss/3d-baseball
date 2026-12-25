@@ -75,6 +75,8 @@ function recordedEvents(play, defenders) {
       if (rise) event.riseAt = rise[0]
     }
     if (c.throwAt != null) addThrow(event, ball, ball.findIndex(([t]) => t >= c.throwAt))
+    // 0 when he is set as he lets it go, 1 when he throws as early as he can.
+    event.hurry = c.hurry ?? null
     return event
   })
 }
