@@ -123,7 +123,7 @@ fn main() {
         .collect();
     writeln!(
         out,
-        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise,field_luck,pitches,at,at_bip,at_runs,at_luck,throwing,on_first,scored,h,d2,d3,hr,{}",
+        "copy,player,club,role,value,n,batting,running,fielding,by_runs,by_fip,noise,field_luck,pitches,at,at_bip,at_runs,at_luck,throwing,on_first,scored,h,d2,d3,hr,sample,score,{}",
         grades.join(",")
     )
     .unwrap();
@@ -150,6 +150,8 @@ fn main() {
             .stat_book(l.season, Level::Big)
             .expect("the season's book");
         let c = book.constants();
+        // The season score of the awards and of the Hall of Fame (runs above a spare player).
+        let scores = bb_league::honors::scores(book, &c);
         add(&mut whole, book);
         for r in l.stat_evidence(&Default::default()) {
             let role = l.people[&r.player].player.role;
@@ -202,7 +204,7 @@ fn main() {
                 .collect();
             writeln!(
                 out,
-                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise},{field_luck},{},{at},{at_bip},{at_runs},{at_luck},{throwing},{on_first},{},{},{},{},{},{}",
+                "{copy},{},{},{},{value},{},{},{},{},{},{},{noise},{field_luck},{},{at},{at_bip},{at_runs},{at_luck},{throwing},{on_first},{},{},{},{},{},{},{},{}",
                 r.player,
                 club_of(r.player),
                 role.code(),
@@ -218,6 +220,8 @@ fn main() {
                 b.d2,
                 b.d3,
                 b.hr,
+                if role.is_pitcher() { p.outs } else { b.pa },
+                scores.get(&r.player).copied().unwrap_or(0.0),
                 grades.join(",")
             )
             .unwrap();

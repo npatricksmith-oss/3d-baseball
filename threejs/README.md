@@ -1005,6 +1005,16 @@ still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
 
+An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
+toward home the catcher holds both hands up, calls for the cut and points to the
+next base. An infielder who lets the ball go by acts as if he cuts it, then turns
+to watch it (`cut-call.js`).
+
+A fielder who waits for a throw goes to the ball when it is off line
+(`wide-throw.js`). He steps over to have it in front of him. If it gets by him,
+he goes after it with his glove out and turns to see where it went. The ball
+flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto

@@ -196,7 +196,7 @@ pub fn head_first(step: &PitchStep) -> Vec<u16> {
 /// Runners' dives back to their base on a live play: when each left his feet, when his hand
 /// stopped and when he was up again, and where his hand left from and ended. A dive cut
 /// short by an out or the end of the play has no touch.
-pub fn dives_back(step: &PitchStep) -> Vec<Value> {
+fn dives_back(step: &PitchStep) -> Vec<Value> {
     step.viz
         .runner_dives
         .iter()
@@ -298,7 +298,7 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
 /// where his glove reached (his own spot if his body did not move: then it is at the ball). A dive
 /// with the ball in his glove at once is in the catches. One who gets the ball from the ground,
 /// before he is up, has both: this dive, and the catch later.
-pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
+fn missed_dives(step: &PitchStep) -> Vec<Value> {
     use bb_game::live::{DIVE_GETUP_S, REACH_M};
     let v = &step.viz;
     v.dives
@@ -317,6 +317,18 @@ pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
             json!({"id": by, "at": t as f32, "up": (t + DIVE_GETUP_S) as f32, "glove": glove})
         })
         .collect()
+}
+
+/// Write the dives of runners and fielders into a play, if it has any.
+pub fn add_dives(p: &mut Value, step: &PitchStep) {
+    for (name, dives) in [
+        ("divesBack", dives_back(step)),
+        ("missedDives", missed_dives(step)),
+    ] {
+        if !dives.is_empty() {
+            p[name] = json!(dives);
+        }
+    }
 }
 
 // Continue clockwise from the right pole to the left, splitting at every

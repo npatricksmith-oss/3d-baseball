@@ -125,3 +125,14 @@ test('each offer shows how it ended', () => {
   ])
   assert.deepEqual(rows.map((r) => r.mine), [false, false, false, true])
 })
+
+test('a saved step says what comes next, past the jobs of the assistant', () => {
+  const says = (step, assistant = {}, last = false) => front.stepDone({ step, rounds: 5, assistant }, last)
+  assert.match(says(0), /Free agency starts/)
+  assert.match(says(0, { signings: true }), /assistant made the offers.*last cuts are next/)
+  assert.match(says(0, { signings: true, cuts: true }), /club for next season is ready/)
+  assert.equal(says(2), 'Round 2 is over.')
+  assert.match(says(2, {}, true), /last cuts are next/)
+  assert.match(says(5, { cuts: true }), /over.*club for next season is ready/)
+  assert.match(says(6), /ready/)
+})

@@ -655,8 +655,11 @@ fn write_winter(
         )
     };
     put("season".into(), season.into())?;
-    let steps = plan.keep.is_some() as usize + plan.offers.len();
+    let steps = plan.begun() as usize + plan.offers.len();
     put("steps".into(), steps as i64)?;
+    if plan.assistant_kept {
+        put("assistant".into(), 1)?;
+    }
     for (id, years) in plan.keep.iter().flatten() {
         put(format!("0_{id}"), i64::from(*years))?;
     }
@@ -714,8 +717,13 @@ fn read_winter(
             round.insert(id, ((value >> 8) as u32, years));
         }
     }
+    let assistant_kept = get("assistant").is_some();
+    if assistant_kept && !keep.is_empty() {
+        return Err(SaveError::Damaged("winter choice of the assistant".into()));
+    }
     Ok(Some(WinterPlan {
-        keep: Some(keep),
+        keep: (!assistant_kept).then_some(keep),
+        assistant_kept,
         offers,
         cuts,
     }))
@@ -1622,6 +1630,9 @@ impl Save {
                         auto_draft: flags & 2 != 0,
                         auto_moves: own_switch(&conn, &format!("{key}_moves"))?,
                         no_offers: own_switch(&conn, &format!("{key}_no_offers"))?,
+                        auto_contracts: own_switch(&conn, &format!("{key}_contracts"))?,
+                        auto_signings: own_switch(&conn, &format!("{key}_signings"))?,
+                        auto_cuts: own_switch(&conn, &format!("{key}_cuts"))?,
                         ..Default::default()
                     },
                 );
@@ -2113,7 +2124,7 @@ impl Save {
             .get(&club)
             .map(|o| o.winter.clone())
             .unwrap_or_default();
-        if winter.keep.is_some() || plan.winter != winter {
+        if winter.begun() || plan.winter != winter {
             return Err(SaveError::Damaged("The winter has begun".into()));
         }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -2128,6 +2139,13 @@ impl Save {
         }
         tx.execute(sql, params![format!("{key}_moves"), plan.auto_moves])?;
         tx.execute(sql, params![format!("{key}_no_offers"), plan.no_offers])?;
+        for (job, on) in [
+            ("contracts", plan.auto_contracts),
+            ("signings", plan.auto_signings),
+            ("cuts", plan.auto_cuts),
+        ] {
+            tx.execute(sql, params![format!("{key}_{job}"), on])?;
+        }
         tx.execute(sql, params!["fog", fog.on])?;
         for (key, value) in fog.numbers() {
             tx.execute(sql, params![key, value.to_bits() as i64])?;
@@ -2192,13 +2210,20 @@ impl Save {
         let mut office = l.offices.get(&club).cloned().unwrap_or_default();
         let old = std::mem::replace(&mut office.winter, plan);
         let plan = &office.winter;
+        // The rounds of offers that he makes himself. The jobs of his assistant have no choices.
+        let rounds = if office.auto_signings {
+            0
+        } else {
+            l.money.fa_rounds as usize
+        };
         if club as usize >= l.clubs.len()
-            || plan.keep.is_none()
-            || old.keep.is_some() && old.keep != plan.keep
+            || plan.keep.is_some() == office.auto_contracts
+            || plan.assistant_kept != office.auto_contracts
+            || old.begun() && old.keep != plan.keep
             || !plan.offers.starts_with(&old.offers)
-            || plan.offers.len() > l.money.fa_rounds as usize
+            || plan.offers.len() > rounds
             || old.cuts.is_some()
-            || plan.cuts.is_some() && plan.offers.len() < l.money.fa_rounds as usize
+            || plan.cuts.is_some() && (plan.offers.len() < rounds || office.auto_cuts)
         {
             return Err(SaveError::Damaged("Invalid winter choices".into()));
         }
@@ -4597,6 +4622,61 @@ mod tests {
                 .get(&1)
                 .is_none_or(|o| o.winter == WinterPlan::default())
         );
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// The switches of the winter's jobs stay in the save, and so does a step that the assistant
+    /// did. The owner cannot make a choice of a job that he gave away.
+    #[test]
+    fn the_assistants_winter_is_a_saved_choice() {
+        let cfg = OffConfig::default();
+        let path = temp("assistant_winter");
+        let mut league = League::new(23, 2, 1).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        let orders = crate::offseason::Office {
+            auto_contracts: true,
+            auto_signings: true,
+            ..Default::default()
+        };
+        let fog = league.fog;
+        save.set_office(&mut league, 1, orders.clone(), fog)
+            .unwrap();
+        let mine = WinterPlan {
+            keep: Some(BTreeMap::new()),
+            ..WinterPlan::default()
+        };
+        assert!(save.set_winter(&mut league, 1, mine, &cfg).is_err());
+        let mut plan = WinterPlan {
+            assistant_kept: true,
+            ..WinterPlan::default()
+        };
+        assert!(league.trade_window_open());
+        let refused = save.set_winter(&mut league, 1, plan.clone(), &cfg);
+        assert!(refused.unwrap().is_empty());
+        save.close().unwrap();
+
+        let (mut save, mut league) = Save::open(&path).unwrap();
+        assert_eq!(league.offices[&1].winter, plan);
+        assert!(!league.trade_window_open());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let now = |l: &League| l.winter(1, &cfg).unwrap().1.awaiting.map(|a| a.step);
+        assert_eq!(now(&league), Some(WinterStep::Cuts));
+        assert!(save.set_office(&mut league, 1, orders, fog).is_err());
+        let mut offers = plan.clone();
+        offers.offers.push(BTreeMap::new());
+        assert!(save.set_winter(&mut league, 1, offers, &cfg).is_err());
+        plan.cuts = Some(BTreeSet::new());
+        let refused = save.set_winter(&mut league, 1, plan, &cfg);
+        assert!(refused.unwrap().is_empty());
+        assert_eq!(now(&league), None);
+        save.offseason(&mut league, &cfg).unwrap();
+        save.close().unwrap();
+        // The switches stay for the next winter, and the choices of this one are gone.
+        let (save, league) = Save::open(&path).unwrap();
+        let office = &league.offices[&1];
+        assert!(office.auto_contracts && office.auto_signings && !office.auto_cuts);
+        assert_eq!(office.winter, WinterPlan::default());
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     }
 

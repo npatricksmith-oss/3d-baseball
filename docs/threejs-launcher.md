@@ -186,8 +186,9 @@ scouts know your own players best. The game never shows the true ratings.
   prospect on your board (15 at most), move him up or down, and press **Save draft board**. In the
   off-season your club picks from your board first, then from your scouts' list.
 - **Assistant and difficulty** gives jobs to your assistant: every draft pick, trades, daily
-  call-ups, and the lineups and pitching staff. Your front office handles contracts, free agents and cuts, unless
-  you [run your own off-season](#run-your-own-off-season).
+  call-ups, the lineups and pitching staff, and the three jobs of the off-season: contracts that end, free
+  agents and the last cuts. The off-season jobs count when you [run your own
+  off-season](#run-your-own-off-season). If you start the next season without that, your front office does them all.
 - **Scouting difficulty** makes the ranges narrower (Easy) or wider (Hard) for every club. It does
   not change the players.
 
@@ -252,6 +253,12 @@ Each step is saved, and you cannot change it later. You can stop at any step: pr
 office do the rest**, or press **Make no more offers** in a round. If your front office makes the last cuts, it releases the
 players you signed this winter only when nobody else can go.
 The screen keeps $1.5M of your cap free for the last places on the roster.
+
+You can leave some of these jobs to your assistant every winter. Open **Scouting**, then **Assistant and
+difficulty**, and choose **My assistant does it** under **Contracts that end**, **Free agents** or **Last
+cuts**. The off-season then stops only at the steps that are still yours. The first step always waits for you: it shows
+whom your assistant keeps, and **Go on** starts the draft. You cannot change these choices
+after the first step.
 
 ### Alerts
 

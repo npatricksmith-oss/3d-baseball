@@ -42,8 +42,9 @@ pub struct HonorConfig {
     /// (thousandths of a full season; 250 is about 130 at-bats or 40 innings).
     pub rookie_big: u32,
     /// The Hall of Fame bar: career score in runs (about 50 wins), for seasons of 162
-    /// games [E]: a guess, to be checked after a long league (issue #327). A league with
-    /// shorter seasons has the bar in proportion.
+    /// games [E]. Checked against the real Hall of Fame over 50 seasons (issue #327,
+    /// docs/calibration/2026-12-25-hall-of-fame.md). A league with shorter seasons has the bar
+    /// in proportion.
     pub hall_bar: f64,
     /// A Gold Glove needs this share of the club's games in the field (a pitcher: the
     /// second number, he starts one game in five).
