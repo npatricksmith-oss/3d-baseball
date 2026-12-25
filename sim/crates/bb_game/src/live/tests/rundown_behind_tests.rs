@@ -244,3 +244,29 @@ fn the_home_tag_takes_longer_only_at_the_plate() {
     assert_eq!(rundown_tag_extra(4, 0.5), tag_extra_at(4));
     assert_eq!(rundown_tag_extra(3, 0.5), 0.0);
 }
+
+/// Between bases he sees a throw in the rundown ahead of him: the fielders are still busy with
+/// that runner, so the ball comes to both of his bases later than after the same throw with no
+/// rundown.
+#[test]
+fn between_bases_a_throw_in_the_rundown_leaves_the_ball_busy() {
+    const THIRD_BASEMAN: usize = 4;
+    let fx = fixture(&[(LEAD, 3)]);
+    let inp = input(&fx, runners(&fx, &[(LEAD, 3)]));
+    let mut st = fx.st.clone();
+    let mut sim = caught_off_third(&inp, &mut st, 12.0);
+    let k = index(&sim, LEAD);
+    (sim.r[k].v, sim.r[k].direction, sim.r[k].goal) = (3.0, -1.0, 3);
+    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (1.5 * BASE_L, 7.0, 2);
+    let to = sim.f[THIRD_BASEMAN].pos;
+    sim.throw_to(CATCHER, to, 3, THIRD_BASEMAN, false, 1.0);
+    assert!(matches!(sim.ball, Ball::Thrown { .. }));
+    let races = |sim: &Sim| sim.runner_ball_races(0, 3, (2, sim.t + 2.0), (1, sim.t + 2.0));
+    let plain = races(&sim);
+    (sim.r[k].rundown, sim.r[k].rundown_since) = (Some(3), sim.t - 1.0);
+    let busy = races(&sim);
+    assert!(
+        busy.0 > plain.0 + 0.3 && busy.1 > plain.1 + 0.3,
+        "{busy:.2?} against {plain:.2?}"
+    );
+}

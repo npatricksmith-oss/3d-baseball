@@ -10978,7 +10978,11 @@ impl<'a> Sim<'a> {
     fn runner_ball_races(&self, k: usize, sub: u32, ahead: (u8, f64), behind: (u8, f64)) -> (f64, f64) {
         if matches!(self.ball, Ball::Thrown { .. }) {
             let read = self.thrown_read(k, sub);
-            (read.time_to(ahead.0), read.time_to(behind.0))
+            let time = |b: u8| {
+                self.after_rundown_throw(k, b, &read)
+                    .unwrap_or_else(|| read.time_to(b))
+            };
+            (time(ahead.0), time(behind.0))
         } else {
             (self.ball_time_to(k, ahead.0, sub, ahead.1), self.ball_time_to(k, behind.0, sub, behind.1))
         }
