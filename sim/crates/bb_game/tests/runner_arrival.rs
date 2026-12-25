@@ -1,4 +1,5 @@
-//! Coming into second or third (issue #119, agent-models §6.2 "Coming into a base"): across
+//! Coming into second or third (issue #119, agent-models §6.2 "Coming into a base") and
+//! sliding home (issue #135, §6.2 "Sliding home"): across
 //! whole games, no runner arriving forward at second or third on a ball in play may go from a
 //! run to standing between two samples of his track. He brakes onto the bag on his feet, or he
 //! slides, and a slide is recorded and marked on the timeline. Plays are found by what happens
@@ -12,6 +13,7 @@ use bb_schema::tl::{MarkerKind, PlayTimeline};
 const H: f64 = 19.397_3; // 27.432 / sqrt(2)
 const SECOND: (f64, f64) = (0.0, 2.0 * H);
 const THIRD: (f64, f64) = (-H, H);
+const HOME: (f64, f64) = (0.0, 0.0);
 
 /// The slowest run he slides from (`SLIDE_MIN_MPS` in `live.rs`), m/s.
 const RUN_MPS: f64 = 5.0;
@@ -138,12 +140,12 @@ fn turns(track: &[(f64, f64, f64)]) -> Vec<f64> {
 
 /// The record of one slide is whole and agrees with the facts and the track.
 fn check_slide(label: &str, s: &PitchStep, sl: &RunnerSlide) {
-    let bag = if sl.base == 2 { SECOND } else { THIRD };
-    assert!(
-        (2..=3).contains(&sl.base),
-        "{label}: slide into base {}",
-        sl.base
-    );
+    let bag = match sl.base {
+        2 => SECOND,
+        3 => THIRD,
+        4 => HOME,
+        b => panic!("{label}: slide into base {b}"),
+    };
     let from = (sl.from.x, sl.from.y);
     // He leaves his feet a few steps short: within 0.42 s of running at any speed he has.
     // (A runner who was easing in and hurries for a late throw may drop in at the bag.)
@@ -186,6 +188,15 @@ fn check_slide(label: &str, s: &PitchStep, sl: &RunnerSlide) {
             "{label}: slide took {:.2} s to touch",
             sl.t_touch - sl.t_leave
         );
+        // A bag stops him. Nothing does at home: he comes to rest past the plate, on the line
+        // from third, a few metres at the most.
+        if sl.base == 4 {
+            let (x, y) = (sl.at_end.x, sl.at_end.y);
+            assert!(
+                x > 0.0 && (x + y).abs() < 1e-6 && x.hypot(y) < 6.0,
+                "{label}: at rest at ({x:.2}, {y:.2}) after sliding home"
+            );
+        }
     }
 }
 
@@ -195,6 +206,7 @@ fn runners_brake_or_slide_into_second_and_third() {
         (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut dead: Vec<String> = Vec::new();
     let mut turned: Vec<f64> = Vec::new();
+    let mut home = 0usize;
     for seed in 0..40u64 {
         let mut g = Game::new(seed, true);
         while let Some(s) = g.step_pitch() {
@@ -225,6 +237,7 @@ fn runners_brake_or_slide_into_second_and_third() {
             for sl in &s.viz.runner_slides {
                 slides += 1;
                 touched += usize::from(sl.t_touch.is_finite());
+                home += usize::from(sl.base == 4);
                 check_slide(&label, &s, sl);
                 let has_marker = tl.markers().unwrap().iter().any(|m| {
                     m.kind() == MarkerKind::SlideStart
@@ -255,6 +268,7 @@ fn runners_brake_or_slide_into_second_and_third() {
         slid >= 20 && slides >= slid,
         "only {slid} sliding arrivals found ({slides} slides)"
     );
+    assert!(home >= 3, "only {home} slides home found");
     assert!(
         touched >= 20 && marked == slides,
         "{touched} slides touched the bag, {marked} of {slides} marked"

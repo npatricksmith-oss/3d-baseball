@@ -1,0 +1,167 @@
+// The stride, the front knee and the finish of the delivery, measured on the
+// mound as it is drawn, for left- and right-handers (#230). Lab figures: Oi et
+// al. 2019, 19 American professionals. Finish: MLB clips. See
+// MOTION-REFERENCES.md, "Stride, front leg and finish".
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { wholeGames } from './replay-fixtures.js'
+import { playerPose } from './defense.js'
+import { HOME_S } from './delivery.js'
+import { momentAt, stagedPlay } from './moment.js'
+import { fitMound } from './mound.js'
+import { profile } from './profiles.js'
+import { review } from './review.js'
+import { sideChangePlan, sideChangePose } from './side-change.js'
+
+const games = await wholeGames([1, 2, 3])
+const degrees = 180 / Math.PI
+const HEIGHT_M = 1.81
+const pitches = games.flatMap(({ plays, park }) =>
+  plays.filter((p) => p.pitch.call !== 'Pickoff').map((play) => {
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const hand = pitcher.throwingSide
+    const front = hand > 0 ? 0 : 1
+    return {
+      play, pitcher, hand, front, back: 1 - front, events,
+      height: HEIGHT_M * profile(pitcher).stature,
+      pose(t) {
+        const pose = playerPose(play, pitcher, t, timing?.contact ?? 0.45, events, park.base)
+        fitMound(pose, park, t)
+        return pose
+      },
+    }
+  }),
+)
+const hands = [-1, 1].map((hand) => pitches.filter((p) => p.hand === hand))
+const where = ({ play }, t) => ` at ${t.toFixed(2)} s, pitch ${play.index} (${play.summary})`
+const mean = (rows) => rows.reduce((sum, v) => sum + v, 0) / rows.length
+const knee = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) * degrees
+const lean = ({ pelvis, neck }) => Math.asin(-neck.clone().sub(pelvis).normalize().y) * degrees
+// Toward his throwing side, in metres.
+const across = (p, a, b) => -p.hand * (a.x - b.x)
+const off = (leg) => leg.ankle.z - 0.092 - (leg.floor ?? 0)
+const PLANT = -0.14
+const TURNED = 0.04
+
+function backFootDown(p) {
+  let t = 0.4
+  while (off(p.pose(t).legs[p.back]) > 0.005 && t < 1.1) t += 0.01
+  return t
+}
+// A pitcher with a ball to field or a base to cover comes out of it sooner.
+const staysPut = (p) => p.pitcher.track.length < 2 && !p.events.some((e) => e.actor === p.pitcher)
+
+test('stride, front knee and trunk are those of professional pitchers, with either hand', () => {
+  for (const group of hands) {
+    assert.ok(group.length, 'no pitcher of one hand')
+    const near = (name, [usual, spread], read) => {
+      const got = mean(group.map(read))
+      assert.ok(Math.abs(got - usual) <= 1.25 * spread,
+        `${name}: ${got.toFixed(1)}, measured ${usual} ± ${spread}, hand ${group[0].hand}`)
+    }
+    const print = (p) => p.pose(PLANT).legs[p.front].ankle
+    const start = (p) => p.pose(-0.8).legs[p.back].ankle
+    near('stride, % of height', [82, 6], (p) => 100 * start(p).distanceTo(print(p)) / p.height)
+    near('front knee as the foot lands', [45, 10], (p) => knee(p.pose(PLANT).legs[p.front]))
+    near('front knee at release', [38, 13], (p) => knee(p.pose(0).legs[p.front]))
+    near('front knee just after release', [28, 14], (p) => knee(p.pose(TURNED).legs[p.front]))
+    near('trunk forward at release', [31, 6], (p) => lean(p.pose(0)))
+    near('trunk forward just after release', [41, 8], (p) => lean(p.pose(TURNED)))
+    // The foot lands on the closed side: 8 ± 11 cm in Japan, 26 ± 11 in America.
+    near('front foot closed, cm', [17, 11], (p) => 100 * across(p, print(p), start(p)))
+  }
+})
+
+test('the front leg firms up through release and carries him', () => {
+  for (const p of pitches) {
+    const bend = (t) => knee(p.pose(t).legs[p.front])
+    assert.ok(bend(0) < bend(PLANT) - 4, 'his front knee does not start to straighten' + where(p, 0))
+    assert.ok(bend(TURNED) < bend(0), 'his front knee gives way after the pitch' + where(p, TURNED))
+    assert.ok(bend(0.2) < 30, 'he stands on a bent front leg' + where(p, 0.2))
+  }
+})
+
+test('the back leg swings out on his throwing side, about as high as his belt', () => {
+  for (const p of pitches) {
+    let [wide, high] = [0, 0]
+    for (let t = 0.15; t < 0.55; t += 0.02) {
+      const { legs, pelvis } = p.pose(t)
+      const foot = legs[p.back].ankle
+      const out = across(p, foot, legs[p.front].ankle)
+      if (out > wide) wide = out
+      high = Math.max(high, foot.z / pelvis.z)
+    }
+    assert.ok(wide > 0.45 && wide < 0.95, `his foot swings ${wide.toFixed(2)} m wide` + where(p, 0.35))
+    assert.ok(high > 0.85 && high < 1.25, `his foot goes to ${high.toFixed(2)} of his belt` + where(p, 0.35))
+  }
+})
+
+test('with nowhere to go he lands beside his front foot, stays a moment and walks back', () => {
+  const calm = pitches.filter(staysPut)
+  const busy = pitches.filter((p) => !staysPut(p))
+  assert.ok(calm.length && busy.length)
+  for (const p of calm) {
+    // MLB: 0.6 to 1.05 s after release, about 0.75 in the middle.
+    const lands = backFootDown(p)
+    assert.ok(lands > 0.6 && lands < 0.85, `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
+    const { legs } = p.pose(lands + 0.02)
+    assert.ok(Math.abs(legs[p.back].ankle.y - legs[p.front].ankle.y) < 0.35, 'he lands with a foot far behind' + where(p, lands))
+    // One foot at a time, never sliding, and back where the game has him.
+    let prior = p.pose(lands + 0.02).legs
+    for (let t = lands + 0.04; t <= HOME_S; t += 0.02) {
+      const { legs: now, pelvis } = p.pose(t)
+      const up = now.map((leg) => off(leg) > 0.01)
+      assert.ok(!(up[0] && up[1]), 'both feet are off the mound' + where(p, t))
+      now.forEach((leg, i) => {
+        const moved = Math.hypot(leg.ankle.x - prior[i].ankle.x, leg.ankle.y - prior[i].ankle.y)
+        assert.ok(moved < 0.012 || off(leg) > 0.004, 'he slides a planted shoe' + where(p, t))
+      })
+      assert.ok(pelvis.z > 0.7, 'he sinks on the way back' + where(p, t))
+      prior = now
+    }
+    const home = p.pose(HOME_S).pelvis
+    const [x, y] = p.pitcher.track[0][1]
+    assert.ok(Math.hypot(home.x - x, home.y - y) < 0.15, 'he is not back on the rubber' + where(p, HOME_S))
+  }
+  // A ball in play cannot wait for that.
+  for (const p of busy) {
+    const lands = backFootDown(p)
+    assert.ok(lands < 0.85, `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
+  }
+})
+
+test('the ball clears his back thigh and the forearm clears his shirt as the arm swings back', () => {
+  for (const p of pitches) {
+    for (let t = -0.6; t < 0; t += 0.02) {
+      const { arms, legs } = p.pose(t)
+      const { hip, knee } = legs[p.back]
+      const { hand } = arms[p.back]
+      const thigh = knee.clone().sub(hip)
+      const u = Math.min(1, Math.max(0, hand.clone().sub(hip).dot(thigh) / thigh.lengthSq()))
+      const gap = hand.distanceTo(hip.clone().addScaledVector(thigh, u))
+      // His thigh is about 9 cm thick there, and the ball 3.7 cm.
+      assert.ok(gap > 0.13, `the ball is ${(100 * gap).toFixed(0)} cm from the middle of his thigh` + where(p, t))
+    }
+  }
+})
+
+test('a strikeout that ends the half does not move him: he jogs off from where he finished', () => {
+  let seen = 0
+  for (const { plays, park } of games) {
+    plays.slice(0, -1).forEach((recorded, i) => {
+      const next = plays[i + 1]
+      const play = stagedPlay(recorded, park, next)
+      const plan = play.duration < HOME_S && sideChangePlan(play, next, park)
+      if (!plan) return
+      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      const mover = plan.movers.find((m) => m.kind === 'exit-fielder' && m.actor.id === pitcher.id)
+      const last = momentAt(play, play.duration, review(play), park).poseOf(pitcher).pelvis
+      const first = sideChangePose(mover, 0, plan).pelvis
+      const jump = Math.hypot(last.x - first.x, last.y - first.y)
+      assert.ok(jump < 0.15, `he jumps ${jump.toFixed(2)} m after pitch ${play.index} (${play.summary})`)
+      seen++
+    })
+  }
+  assert.ok(seen, 'no half ends on a pitch he has not come back from')
+})
