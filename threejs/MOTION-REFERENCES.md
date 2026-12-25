@@ -297,6 +297,15 @@ walked back to his base with his back to the infield.
 | Ball hit: hips snap toward the next base, the left leg crosses over, the chest drops into a sprint lean. | He stays in his lead until the recording shows him run, which is after the ball is hit. Then his left leg crosses over and he turns up the line. He no longer turns before contact. |
 | Fly ball or line drive: stop partway in a light athletic stance, facing the fielder, ready to go either way. | A runner the recording stops between two bases waits with his feet apart and his knees bent, and turns his chest part of the way toward the ball. |
 
+**The jump on a steal (#243).** From the steal of second in the table at the
+top: his body leans hard and each of his first steps lands under or behind his
+hips. The viewer turns him on his right foot and crosses the left one over it.
+Until 2026-12-25 his right foot first went back under him, he took two or three
+short steps on the spot, and he stood up about 10 cm. Not from a source: how
+far he has come when the left foot lands (0.66 of his height), how far past the
+right foot it is (0.5), and how long he stays low (about a second). When he
+goes and how fast he runs are the recording's.
+
 The simulation sets the return path and when the runner reaches his
 primary lead. On the way back to third he comes inside the foul line
 ([#488](https://github.com/npatricksmith-oss/3d-baseball/issues/488)).

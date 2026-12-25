@@ -493,8 +493,10 @@ It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
 about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
 at the top of the file. With nobody on, the next pitch waits for the throw,
 about 1.5 s longer than before. With men on, it fits in the time the runners
-take to go back. There is no throw back after a third out, a steal, a ball in
-the dirt or a hit batter. The recording is unchanged.
+take to go back. He throws it back too when he lets a man steal without a
+throw. There is no throw back after a third out, a ball in the dirt or a hit
+batter. After a steal that he threw on, it comes back from the base (below).
+The recording is unchanged.
 
 **Pop-ups.** He takes his mask off for a ball that stays up for at least
 2.6 s and comes down within 25 m (82 ft) of the plate (`mask.js`, #233). His
@@ -523,6 +525,17 @@ animates the glove and ball together between the catch and the tag,
 including on a rundown. On a long tag the fielder steps toward the
 runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
 inning 1, pitch 17 (index 16).
+
+**A steal from start to finish** (#243). The runner stands still in his lead.
+When he goes, he turns on his right foot, the left foot crosses over it, and he
+stays low for his first steps (`jump` in `gait.js`). The base umpire calls him
+safe or out just after the touch and the tag, not before. Then the play goes on
+until the runner is on his feet (`steal-finish.js`). The man who made the tag
+throws the ball to the pitcher, who has turned around for it. A runner who is
+out walks toward his dugout. After the third out both teams go in at once. The
+next pitch waits for all this, about 3 s after most steals. If nobody throws
+(defensive indifference) the runner slows down and goes in standing up. The
+times after the tag are estimates, in `TOSS` at the top of the file.
 
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The game decides if he goes in head first (`headFirst` in
@@ -1331,7 +1344,7 @@ A new `*.test.js` file is included without a change to the workflow.
   his hand must be at the recorded release when the ball goes. It repeats the
   checks for a left-hander and for a mirrored throw to third.
 - `hold-runner.test.js` plays whole games until three have a throw over, and
-  checks the first baseman on every throw over and on one pitch in five with a held
+  checks the first baseman on every throw over and on every pitch with a held
   runner. His right shoe is against the bag and stays there, the open mitt faces the
   pitcher, he goes to his spot with his chest toward the hitter, he catches and tags
   without a step, he moves without jumps, and he does not touch the runner.
