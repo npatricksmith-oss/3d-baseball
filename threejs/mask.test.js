@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 as V } from 'three'
+import { Line3, Vector3 as V } from 'three'
 import { headCentre, headTurnOf, helmetPivot } from './head.js'
 import { MASK, maskPlan } from './mask.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -24,6 +24,7 @@ for (let seed = 1; ups.length < 6 && seed < 40; seed += 4) {
       ;(plan ? ups : others).push(row)
     })
 }
+const gapTo = (p, a, b) => new Line3(a, b).closestPointToPoint(p, true, new V()).distanceTo(p)
 const bare = (pose) => pose.arms[1 - pose.gloveArm].hand
 const worn = (pose) => headCentre(helmetPivot(pose), headTurnOf(pose))
 const middle = ({ mask }) => new V(-0.1, 0, -0.025).applyQuaternion(mask.turned).add(mask.position)
@@ -72,6 +73,10 @@ test('the mask falls clear of him, comes to rest on the ground and stays there',
     for (let t = plan.toss; t < plan.toss + 2; t += 1 / 60) {
       const at = middle(pose(t))
       assert.ok(at.z > 0.03, `the mask is in the ground at ${t.toFixed(2)} s: ${name}`)
+      const { pelvis, neck, legs } = pose(t)
+      const clear = Math.min(gapTo(at, pelvis, neck) - 0.03,
+        ...legs.flatMap(({ hip, knee, ankle }) => [gapTo(at, hip ?? pelvis, knee), gapTo(at, knee, ankle)]))
+      assert.ok(clear > 0.15, `the mask is ${clear.toFixed(2)} m from the middle of his leg or trunk at ${t.toFixed(2)} s: ${name}`)
       assert.ok(at.distanceTo(last) < 0.16, `it jumps at ${t.toFixed(2)} s: ${name}`)
       last = at
     }
