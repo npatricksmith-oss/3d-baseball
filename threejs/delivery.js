@@ -263,6 +263,19 @@ function comingSet(start, lift) {
   return { come: lift - 1.75 * pace, stop: lift - 1.1 * pace }
 }
 
+// When the pitcher stops looking in for the sign and starts to move: into his
+// set with men on or for a throw to a base, into his windup or his leg lift.
+export function leavesSign(play, actor, style) {
+  const throwOver = play.pitch?.call === 'Pickoff'
+  const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
+  const m = timing(style, stretch, throwOver ? null : play.deliveryCommit)
+  if (stretch) {
+    const early = throwOver ? LIFT : 0
+    return comingSet((play.deliveryStart ?? -2.3) + early, m.lift).come - early
+  }
+  return m.mode === 'windup' ? m.lift - 0.78 * style.delivery.pace : m.start
+}
+
 // The early keys for each kind of delivery, up to the balance point.
 function early({ mode, lift, top, hold, knee: k, kick, share }, { come, stop }, rubber, { pace, width, coil }) {
   // Less of the lift's turn and load, back to where the stride starts.

@@ -4,6 +4,7 @@ import { across, clamp, ease, forward, joint, lerp, path, point, turn } from './
 import { legTarget, soleHeight } from './legs.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { hbpBallAt, looseBall } from './hbp.js'
+import { callAt } from './signs.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { ballAt } from './tracks.js'
 import { easeWrist, wristFor } from './wrist.js'
@@ -60,6 +61,10 @@ export const CATCHER = Object.freeze({
   stealReach: [-0.65, -0.25],
   // How deep the ball meets the mitt in the export (three_replay).
   gloveDepth: -0.43,
+  // For the sign his glove forearm lies across his belly, and he presses a
+  // keypad on it this far up from the hand, with the bare hand this far off it.
+  keypad: 0.19,
+  pressFrom: [0.085, 0.055],
   // From the shoulder to the pocket, as a share of stature. Straight is 0.66.
   reach: 0.535,
 })
@@ -120,7 +125,8 @@ export function readPitch(play, event, contact) {
   const read = { event, contact, point: null, bounce: null, landed: false, block: false, frame: new V(), frameTime: CATCHER.frameTime, step: 0, borderline: 0 }
   reads.set(play, read)
   if (!ball?.length || pitch?.call === 'Pickoff') return read
-  const hit = pitch ? pitch.contact != null : true
+  // A foul tip only brushes the bat: he catches it as any other pitch.
+  const hit = pitch ? pitch.contact != null && pitch.call !== 'FoulTip' : true
   const struck = pitch?.hitBatter || pitch?.call === 'HitByPitch'
   const held = !hit && event ? event.at : null
   const until = held ?? (hit ? contact : ball.at(-1)[0])
@@ -293,6 +299,9 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const sees = read.point ? ease(t, 0.06, read.at - 0.03) : 0
   const blocks = read.block ? ease(caught, ...CATCHER.blockTime) : 0
 
+  // Before the pitcher starts he calls the pitch.
+  const { hold: call, press } = t < 0 ? callAt(play, t) : { hold: 0, press: 0 }
+
   // After the hold he brings the ball to his chest and the bare hand to it.
   const held = read.frameTime + CATCHER.stick
   const gather = event?.receive && !read.block ? ease(caught, held, held + CATCHER.transfer) : 0
@@ -434,7 +443,8 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const rest = at(out * 0.17, 0.27, 0.34)
   const shown = mix(rest, target, show)
   const mid = STRIKE_ZONE.bottom + 0.5 * STRIKE_ZONE.height
-  let mitt = shown
+  // For the sign the mitt hangs in front of his belly, across his body.
+  let mitt = call ? mix(shown, at(throwing * 0.17, 0.33, 0.64 * neck.z), call) : shown
   if (read.point && t > 0) {
     const drop = target.clone().setZ(target.z - CATCHER.drop)
     const meet = read.point
@@ -499,6 +509,11 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     : chestHigh.clone().addScaledVector(across(chest), throwing * 0.085).addScaledVector(front, 0.01)
   if (read.thrown) meets.z -= 0.035
   if (bring) fist = around(hidden, meets, bring)
+  // To the keypad on the outside of his glove forearm, and off it again.
+  const keypad = mitt.clone().addScaledVector(across(heading), out * CATCHER.keypad)
+    .addScaledVector(front, lerp(...CATCHER.pressFrom, press))
+  keypad.z += 0.05
+  if (call) fist = around(hidden, keypad, call)
 
   // For a ball near the dirt that nobody could call a strike he turns the mitt
   // over, and turns it back as he brings the ball in.
@@ -526,18 +541,18 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const elbowFor = (hand, behind, block = blocks) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
-      if (glove) pole.z = lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1))
+      if (glove) pole.z = lerp(lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1)), -0.35, call)
       // Palm up, the elbow comes in behind the mitt, by way of below it.
       if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over).z -= 0.5 * Math.sin(Math.PI * over)
       if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)
       const clear = clearance(shoulder, hand, pole, legs, side, heading, stature, build, !glove && !behind)
       return joint(shoulder, hand, clear, 0.343 * stature)
     }
-    const moved = bring || blocks
+    const moved = bring || blocks || call
     if (glove || !moved) return { shoulder, hand, elbow: elbowFor(hand, glove ? 0 : 1) }
     // Bringing the hand out from behind his leg, the elbow goes from its one
     // place to the other by way of a spot out behind him.
-    const there = bring ? elbowFor(meets, 0) : elbowFor(cover, 1, 1)
+    const there = bring ? elbowFor(meets, 0) : call ? elbowFor(keypad, 0) : elbowFor(cover, 1, 1)
     const wish = mix(elbowFor(hidden, 1, 0), there, moved)
       .add(point(new V(), heading, side * 0.3, -0.3, 0.3).multiplyScalar(Math.sin(Math.PI * moved)))
     return { shoulder, hand, elbow: joint(shoulder, hand, wish.sub(shoulder.clone().lerp(hand, 0.5)), 0.343 * stature) }
@@ -554,6 +569,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const forearm = mine[gloveIndex].hand.clone().sub(mine[gloveIndex].elbow).normalize()
   let frame = mittFrame(heading, out, withinWrist(fingers, forearm, heading, out), yaw, tip)
   if (blocks) frame = blend(frame, mittFrame(heading, out, -Math.PI * 0.97, 0, -0.12), blocks)
+  if (call) frame = blend(frame, mittFrame(heading, out, -1.5, 0, -0.1), call)
   if (gather) frame = blend(frame, mittFrame(heading, out, -0.75, throwing * 0.75, 0.42), gather)
   if (over) {
     // The hand rolls over about his forearm: palm to the pitcher, then thumb
@@ -575,6 +591,8 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const head = heading + clamp(0.8 * away, -0.3, 0.3)
   let look = lerp(-0.02, clamp(((read.point?.z ?? 0.7) - 0.95) * 0.5, -0.34, 0.02), sees)
   look = lerp(look, -0.62, blocks)
+  // A look down at the keypad.
+  look = lerp(look, -0.55, call)
 
   // The wrist that holds the mitt so, before any of him starts to get up.
   const wrist = wristFor({ pelvis, neck }, { ...pose.arms[gloveIndex], ...mine[gloveIndex] },
@@ -600,9 +618,9 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     arm.elbow.lerpVectors(own.elbow, arm.elbow, u)
     if (i === gloveIndex) continue
     // Open the fist only when it reaches the ball.
-    const fisted = down * (1 - bring)
+    const fisted = down * (1 - bring) * (1 - call)
     arm.fist = fisted
-    arm.open = lerp(arm.open ?? 0.35, bring ? 0.3 : 0, down)
+    arm.open = lerp(arm.open ?? 0.35, bring ? 0.3 : 0.25 * call, down)
     arm.roll = lerp(arm.roll ?? 0, 0, down)
     arm.hinge = lerp(arm.hinge ?? 0, 0, down)
   }

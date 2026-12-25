@@ -35,7 +35,8 @@ export function swingTiming(play) {
 
 // No pitch or bat samples precede release. In the labelled setup only, roll
 // the barrel about the hands. At and after the first knot read the reel as-is.
-export const setupStart = -2.4
+// It leaves the catcher time to call the pitch before a windup (signs.js).
+export const setupStart = -3.2
 
 // When the picture of a play starts. With men on that is the pitcher's full
 // stop. With empty bases it is always before he steps back into his windup:
@@ -43,7 +44,17 @@ export const setupStart = -2.4
 export function playStart(play) {
   const start = play.deliveryStart ?? setupStart
   const windup = play.pitch?.call !== 'Pickoff' && play.actors.every((a) => a.fielding || a.id === play.batter)
-  return windup ? Math.min(start, setupStart) : start
+  return windup ? Math.min(start, setupStart) - (shakesOff(play) ? SHAKE_S : 0) : start
+}
+
+// With the bases empty the pitcher now and then shakes his head at the first
+// sign, about once in 15 pitches, and the catcher gives another. No source: the
+// share is an estimate. The same pitch always has the same answer.
+const SHAKE_S = 0.86
+export function shakesOff(play) {
+  if (play.index == null || play.pitch?.call === 'Pickoff') return false
+  const { id, playerId } = play.actors.find((a) => a.fielding && (a.id & 127) === 1) ?? {}
+  return (Math.imul((play.index + 1) ^ Math.imul(playerId ?? id ?? 0, 0x2545), 0x9e3779b1) >>> 16) % 15 === 0
 }
 // A hitter waiting in the box is almost still: the barrel moves a little,
 // slowly, and the hands and shoulders stay quiet (Nathan, 2026-12-21).
