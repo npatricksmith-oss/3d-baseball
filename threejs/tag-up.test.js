@@ -127,6 +127,33 @@ test('he turns and gets down without a jerk', () => {
   }
 })
 
+test('a shoe with its toe on the base comes up before he steps off it into the stance', (t) => {
+  let near = 0
+  for (const r of waits) {
+    const { foot, from, quick } = tagUp(r.play, r.actor, r.contact, base)
+    const { timing, events } = review(r.play)
+    const shoe = (at) => {
+      const leg = playerPose(r.play, r.actor, at, timing.contact, events, base).legs[foot < 0 ? 1 : 0]
+      const low = leg.ankle.z
+      fitToBase(leg, base)
+      return { ankle: leg.ankle, low, held: leg.ankle.z - low }
+    }
+    // The base holds the shoe up where his stride starts. The stride ends on the dirt.
+    // A shoe that is on its way up already belongs to his last running step.
+    const start = from + 0.09 * quick
+    const stands = shoe(start)
+    if (stands.held < 0.02 || stands.low > 0.095) continue
+    near++
+    for (let at = start; at < from + 0.56 * quick; at += 1 / 240) {
+      const { ankle, held } = shoe(at)
+      const gone = ankle.clone().sub(stands.ankle).setZ(0).length()
+      if (gone > 0.05) assert.ok(held < 0.01, `his shoe drags over the edge, ${(1000 * held).toFixed(0)} mm too low` + r.where(at))
+    }
+  }
+  assert.ok(near, 'nobody steps from the base')
+  t.diagnostic(near + ' of ' + waits.length + ' step from the base')
+})
+
 test('nobody gets set for a ball on the ground or after the catch', () => {
   const late = runners.filter((r) => r.caught && r.back > r.caught)
   const ground = runners.filter((r) => {
