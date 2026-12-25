@@ -14,7 +14,8 @@ export function coveringStance(play, track, base) {
   const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d), new V()].find(
     (b) => b.distanceTo(destination) < 0.45,
   )
-  const radius = bag?.lengthSq() === 0 ? 0.58 : 1.03
+  const home = bag?.lengthSq() === 0
+  const radius = home ? 0.58 : 1.03
   const outside = bag && track.findLast(([, p]) => bag.distanceTo(new V(...p)) > radius)
   const shared =
     outside &&
@@ -35,8 +36,9 @@ export function coveringStance(play, track, base) {
     const watch = angle(outward) + Math.PI / 2 + 0.34
     const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
     // Once no runner needs the lane past the bag any more, he turns with the
-    // ball as any man standing still does.
-    const settled = Math.max(at + 0.2, ...play.actors.filter((a) => !a.fielding).map((a) => {
+    // ball as any man standing still does. The catcher has the plate in front of
+    // him and the throw to wait for, so he watches the ball all the time.
+    const settled = home ? at + 0.2 : Math.max(at + 0.2, ...play.actors.filter((a) => !a.fielding).map((a) => {
       // A runner who has stopped on the bag is done with it too.
       const last = a.track.findLastIndex(([when, p], i) => i && bag.distanceTo(new V(...p)) < LANE &&
         new V(...p).distanceTo(new V(...a.track[i - 1][1])) > 0.3 * (when - a.track[i - 1][0]))

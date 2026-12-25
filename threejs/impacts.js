@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { homeThrow } from './cut-call.js'
 import { flyCallAt } from './events.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { divesBack, stealSlide } from './field-slide.js'
@@ -152,6 +153,7 @@ const voiceFallbacks = {
   'umpire/foul': null,
   'fielder/i_got_it': null,
   'fielder/take_it': null,
+  'fielder/cut': null,
 }
 const VOICE_GAIN = 0.9
 const FLY_ANSWER_DELAY = 0.45
@@ -294,6 +296,10 @@ export function voiceCues(play, info, park, sfxCues = null) {
 
   // The first baseman tells the pitcher he will take the ball to first himself.
   if (play.firstBaseCall) add('fielder/i_got_it', play.firstBaseCall.at)
+
+  // The catcher calls for the cut on a throw home.
+  const cutAt = homeThrow(play, events)?.callAt
+  if (cutAt != null) add('fielder/cut', cutAt)
 
   return cues.sort((a, b) => a.at - b.at)
 }

@@ -105,14 +105,16 @@ test('the call, the outs and the score are the same as in the game', () => {
 // off the field, gives the pivot man a step away from the slide and has a fielder leave the bag to
 // the runner who is on it (#240, bag-room.test.js) and the lane to one he tags (#244, body-tag.test.js). A man on the run goes on past the last sample of a
 // recording that ends between two others (#247, ease-down.test.js). On a clear foul the hitter and
-// the runners stop when they see it, and the fielders go round him (#248, foul-read.test.js). The
-// rest stay on their paths.
+// the runners stop when they see it, and the fielders go round him (#248, foul-read.test.js). An
+// outfielder who hops into his throw goes on toward his target (#251, crow-hop.test.js). The rest
+// stay on their paths.
 function movedOnPurpose({ recorded, play, park }, actor, t) {
   const own = recorded.actors.find((a) => a.id === actor.id).track
   if (t > own.at(-1)[0] && own.length > 1) return 'done'
   if (actor.scoredAt != null && t > actor.scoredAt) return 'scored'
   if (play.pivotSlide?.fielder === actor.id && t > play.pivotSlide.at) return 'pivot'
   if (actor.beside) return 'beside'
+  if (actor.own && play.catches?.some((c) => c.hop && c.id === actor.id && t > c.at)) return 'hops'
   if (play.foulStay != null && actor.fielding && t > play.pitch.contact) return 'goes round'
   if (play.foulSeen != null && !actor.fielding && (actor.id === play.foulStay || t > play.foulSeen)) return 'foul'
   const cut = keepRunning(recorded, park.base).actors.find((a) => a.id === actor.id).track
@@ -127,12 +129,13 @@ test('the ball and the players on the screen are where the game has them', () =>
     const { name, line, play, info, park } = save
     const receives = info.events[0]?.receive ? info.events[0].at : Infinity
     // An older recording can let go of the ball up to one sample before its flight starts.
-    const late = info.events.filter((e) => e.throwAt != null).map((e) => e.throwAt)
+    // An outfielder who hops lets it go a little farther along its flight.
+    const late = info.events.filter((e) => e.throwAt != null).map((e) => ({ leaves: e.throwAt, by: e.hop ? 0.08 : 0.02 }))
     for (const { t, ball, holder, actors } of readings[i].frames) {
       const at = `${name} at ${t}`
       const moment = momentAt(play, t, info, park)
       const free = holder < 0 && t >= play.ball[0][0] && t <= Math.min(info.ballEnd, play.ball.at(-1)[0]) && t < receives
-      if (free && !late.some((leaves) => t < leaves && leaves - t < 0.02)) {
+      if (free && !late.some(({ leaves, by }) => t < leaves && leaves - t < by)) {
         assert.ok(moment.ballVisible, `${at}: the ball is shown`)
         assert.ok(apart(moment.ball.toArray(), ball) < NEAR_M, `${at}: the ball in the air`)
         seen.flying++
@@ -151,6 +154,7 @@ test('the ball and the players on the screen are where the game has them', () =>
           assert.ok(off < 2, `${at}: runner ${id} is ${off} m away`)
           seen.runner++
         } else if (why === 'runs on') assert.ok(off < 1, `${at}: ${id} is ${off} m ahead of the last sample`)
+        else if (why === 'hops') assert.ok(off < 2, `${at}: ${id} is ${off} m from his path`)
         else if (why === 'goes round') assert.ok(off < 1, `${at}: ${id} is ${off} m from his path`)
         // He has the ball in his hand or glove, in reach of where the game has him.
         if (id === holder && line.duration > t && !why) {
