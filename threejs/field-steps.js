@@ -138,7 +138,7 @@ function plan(event, pose, base) {
   const throwStep = release !== null && !release.flip
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
-  const planted = throwStep ? release.planted : 0
+  const planted = throwStep ? release.planted ?? 0 : 0
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
