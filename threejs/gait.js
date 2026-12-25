@@ -670,9 +670,9 @@ export function gait(
         ease(at, plan.goAt + 0.05, plan.goAt + 0.4) *
         (1 - ease(at, leadUntil - 0.3, leadUntil - 0.04))
       : 0
-  // Once he has left his lead, a runner who stops between the bags to see
-  // whether a ball is caught or gets through waits ready to go either way:
-  // feet apart, knees bent, chest toward the ball.
+  // Once he has left his lead, on the pitch or after it, a runner who stops
+  // between the bags to see whether a ball is caught or gets through waits
+  // ready to go either way: feet apart, knees bent, chest toward the ball.
   const still = (at) => 1 - ease(velocity(at), 0.25, 1.2)
   // Caught at full speed by the third out, he stops dead. Turn him to the
   // ball over the next third of a second, not in the two frames that takes.
@@ -680,7 +680,7 @@ export function gait(
   const settled = (at) =>
     Math.min(still(at), Array.from({ length: 8 }, (_, i) => still(at - 0.05 * i)).reduce((a, b) => a + b) / 8)
   const watching = (at) =>
-    plan && !stealing && Number.isFinite(breakAt)
+    plan && Number.isFinite(breakAt)
       ? ease(at, breakAt + 0.4, breakAt + 0.9) *
         settled(at) *
         ease(Math.min(bagDistance(center(at), base), Math.hypot(center(at).x, center(at).y)), 1, 1.8)
@@ -889,8 +889,10 @@ export function gait(
     // moves along it, the one nearer the next base opened a little more.
     if (lead)
       toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open + 0.5 * turned(mid), lead)
+    // The step that brings him to a stop lands where he is going to wait.
+    const waiting = watching(velocity(end) < 0.01 ? mid + 0.4 : mid)
     const width =
-      lerp(lerp(0.159, 0.082, ease(settling, 0.5, 5)), WATCH_STANCE * stature, watching(mid)) +
+      lerp(lerp(0.159, 0.082, ease(settling, 0.5, 5)), WATCH_STANCE * stature, waiting) +
       0.108 * pivot * clearOfBag
     const straighten = base
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))

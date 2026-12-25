@@ -134,7 +134,8 @@ checkPlays('a steal replaces free flight at the catch and preserves the throw to
     assert.deepEqual(exchange.map(([t]) => t), [catcher.at, catcher.throwAt])
     // The steal begins at plate crossing (bb_physics::zone::Y_JUDGE).
     assert.ok(Math.abs(ballAt(play.ball, catcher.at).y - 0.2159) < 1e-5)
-    assert.ok(receiver.point.y > 38)
+    // A poor throw takes him a step off the bag. He comes back to it with the tag.
+    assert.ok(Math.hypot(receiver.point.x, receiver.point.y - 27.432 * Math.SQRT2) < 2)
   })
 
 function checkTag(play, event, runnerId, tag = event.tags[0]) {

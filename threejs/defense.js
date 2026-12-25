@@ -531,7 +531,7 @@ function keepSight(play, actor, contact, events) {
   }
   const taking = own?.facing && !own.receive ? { heading: angle(own.facing), from: squareFrom(own) } : null
   const plan = relayPlan(actor, plays)
-  const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
+  const relay = plan && { from: plan.stop - ARRIVE, stop: plan.stop, throwAt: plan.throwAt, sight: (t) => t < plan.throwAt ? toThrower(plan, t) : sight(t) }
   watchBall(track, ready, sight, until, taking, contact, relay,
     { pitcher: (actor.id & 127) === 1, until: own ? until : play.duration ?? until })
 }
@@ -850,6 +850,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lastBall = play.ball.at(-1)[0]
   if (event && !event.reachOnly && event.throwAt == null && t > Math.max(lastBall, event.at))
     ball.add(root).sub(poseAt(actor.track, Math.max(lastBall, event.at)).position)
+  // Beside a base he is not where the recording has him (bag-room.js). The ball
+  // he holds is with him, but he takes it and lets it go where it was recorded.
+  if (actor.own && event && !event.reachOnly && t > event.at && !(t > event.throwAt)) {
+    const held = Math.min(t, Math.max(lastBall, event.at))
+    const share = ease(t, event.at, event.at + 0.25) *
+      (event.throwAt == null ? 1 : 1 - ease(t, event.throwAt - 0.25, event.throwAt))
+    ball.addScaledVector(poseAt(actor.track, held).position.sub(poseAt(actor.own, held).position), share)
+  }
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
@@ -1265,21 +1273,22 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.lerp(load, short)
     // Never sit out in front of the shoulders.
     pelvis.addScaledVector(front, -short * Math.max(0, pelvis.clone().sub(neck).dot(front)))
-    if (split.infield) {
-      // On a throw from that side he keeps his chest behind the glove, and
-      // his hips a little closer to the bag so that he does not lean back.
-      const at = event.point.clone().sub(event.bag).dot(split.infield)
-      const depth = event.point.clone().sub(neck).dot(front) - 0.32
-      const free = Math.max(0, depth) / Math.max(0.01, split.infield.dot(front))
-      const inside = pelvis.clone().sub(event.bag).dot(split.infield)
-      const room = short * Math.max(0, 0.42 - inside)
-      const least = short * (0.2 * ease(at, -0.4, 0) - inside)
-      const hipRoom = Math.min(room, Math.max(least, free / 0.8, 0))
-      pelvis.addScaledVector(split.infield, hipRoom)
-      neck.addScaledVector(split.infield, Math.min(0.8 * hipRoom, free))
-    }
-    hipsFollow(pelvis, neck, style.stature)
   }
+  if (split?.infield && split.aside && dt <= 0) {
+    const aside = split.aside * ease(dt, -0.32, -0.04)
+    // On a throw from that side he keeps his chest behind the glove, and
+    // his hips a little closer to the bag so that he does not lean back.
+    const at = event.point.clone().sub(event.bag).dot(split.infield)
+    const depth = event.point.clone().sub(neck).dot(front) - 0.32
+    const free = Math.max(0, depth) / Math.max(0.01, split.infield.dot(front))
+    const inside = pelvis.clone().sub(event.bag).dot(split.infield)
+    const room = aside * Math.max(0, 0.42 - inside)
+    const least = aside * (0.2 * ease(at, -0.4, 0) - inside)
+    const hipRoom = Math.min(room, Math.max(least, free / 0.8, 0))
+    pelvis.addScaledVector(split.infield, hipRoom)
+    neck.addScaledVector(split.infield, Math.min(0.8 * hipRoom, free))
+  }
+  if (split?.aside && dt <= 0) hipsFollow(pelvis, neck, style.stature)
   if (inSet) {
     // He turns over his back foot first. Only then do the hips travel, so
     // that they do not run to the recorded root and back before the throw.
@@ -1537,8 +1546,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
     )
     if (!weightShift?.probe && span.length() > maxStep) {
+      // The hips can go on past a foot he pushes off for a throw. It comes up
+      // off its toe then, and is not pulled along the ground.
+      const push = glove ? 0 : 0.06 * throwMove * ease(span.length() - maxStep, 0, 0.04)
       const landing = span.setLength(maxStep).add(hip)
-      ankle.set(landing.x, landing.y, ankle.z)
+      ankle.set(landing.x, landing.y, ankle.z + push)
     }
     if (plant && plantSide === side && !split && !steps?.pickup) {
       ankle.lerp(anchor, plant)
@@ -2099,7 +2111,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       }
       const downward = ease(-axis.z, 0.35, 0.75)
       const frontPole = fwdH.clone().addScaledVector(latH, glove ? side * 0.3 : 0)
-      const w = crouch * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
+      // The empty hand drops past the knee in a few frames as he bends on the
+      // run. Its elbow takes longer to come round the arm.
+      const bend = glove ? 1 : ease(dt, -0.34, -0.12)
+      const w = crouch * bend * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
       pole.copy(rotateToward(pole, frontPole, w))
       // If the forearm or upper arm still approaches a leg segment (for example
       // on a twisted grounder pickup), swing further toward the open lane

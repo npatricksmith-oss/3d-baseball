@@ -8,9 +8,10 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 
 // Pop-ups near the plate come about once in two games. Search whole games
-// until there are six of them (#233).
+// until there are six of them (#233), and the catcher has caught one.
 const ups = [], others = []
-for (let seed = 1; ups.length < 6 && seed < 40; seed += 4) {
+const caught = () => ups.filter(({ plan, events }) => events[0]?.actor.id === plan.catcher.id && events[0].caughtInAir)
+for (let seed = 1; (ups.length < 6 || !caught().length) && seed < 40; seed += 4) {
   for (const { plays, park } of await wholeGames([seed, seed + 1, seed + 2, seed + 3]))
     plays.forEach((recorded, i) => {
       if (recorded.pitch?.contact == null) return
@@ -37,8 +38,7 @@ test('he takes his mask off for a pop-up he can catch near the plate', () => {
     const own = events.find((e) => e.actor.id === plan.catcher.id)
     if (own) assert.ok(own.at - plan.toss > MASK.spare - 1e-9, `he has no time left for the ball: ${name}`)
   }
-  const caught = ups.filter(({ plan, events }) => events[0]?.actor.id === plan.catcher.id && events[0].caughtInAir)
-  assert.ok(caught.length, 'no pop-up that the catcher caught')
+  assert.ok(caught().length, 'no pop-up that the catcher caught')
 })
 
 test('he keeps it on for every other ball', () => {

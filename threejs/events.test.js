@@ -26,7 +26,7 @@ const relays = matching('a 5-4-3 relay', (c) =>
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const flies = matching('a caught fly and return', (c) =>
   c.length === 2 && c[0].caughtInAir && c[0].throwAt != null)
-const stops = matching('a sliding pickup', (c) => c[0]?.diving && !c[0].caughtInAir)
+const stops = firstWith('a sliding pickup', ({ catches: [c] }) => c?.diving && !c.caughtInAir)
 const stretches = matching('a catch at first followed by a hold', (c, p) =>
   c.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0])
 const d = 27.432 / Math.SQRT2
@@ -179,7 +179,8 @@ test('the sliding stop keeps a closed pocket on the low hold and rises once', ()
   for (const p of held) {
     const { timing, events } = review(p)
     const [{ actor, heldAt, riseAt }] = events
-    assert.ok(riseAt > heldAt + 1)
+    // Down long enough for the poses below. One who first knocked the ball down has it later.
+    assert.ok(riseAt - 0.31 > heldAt + 0.55)
     assert.equal(events[0].throwAt, undefined)
     const poseAt = (t) => playerPose(p, actor, t, timing.contact, events)
     const pocket = (pose) => pose.arms[pose.gloveArm].hand

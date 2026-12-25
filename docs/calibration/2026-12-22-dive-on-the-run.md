@@ -51,4 +51,4 @@ Ground-ball hits did not rise when infielders got fewer balls by diving. Why the
 
 ## Open
 
-Measure how far ahead of his body a running infielder takes a low ball on his feet, for example from MLB video. Then correct that reach and the dive together. One without the other makes the dives wrong.
+*(Done 2026-12-25: both were corrected together, [infield-reach note](2026-12-25-infield-reach.md).)* Measure how far ahead of his body a running infielder takes a low ball on his feet, for example from MLB video. Then correct that reach and the dive together. One without the other makes the dives wrong.

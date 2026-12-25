@@ -759,14 +759,21 @@ function computeSignals(play, events, base) {
   return signals.sort((a, b) => a.at - b.at)
 }
 
+// Every call an umpire still has up at `t`, the newest last.
+function callsUp(signals, role, t) {
+  return signals
+    .filter((s) => s.umpire === role && s.at <= t && t - s.at < s.duration)
+    .map((s) => ({ ...s, elapsed: t - s.at }))
+}
+
 export function activeSignal(signals, role, t) {
-  let active = null
-  for (const s of signals) {
-    if (s.umpire === role && s.at <= t && t - s.at < s.duration) {
-      active = s
-    }
-  }
-  return active ? { ...active, elapsed: t - active.at } : null
+  return callsUp(signals, role, t).at(-1) ?? null
+}
+
+// How far his arms have come up into a call, and later down again.
+function callWeight({ kind, elapsed, duration }) {
+  const [up, down] = kind === 'foulTip' ? [0.08, 0.12] : [0.14, 0.32]
+  return ease(elapsed, 0, up) * (1 - ease(elapsed, duration - down, duration))
 }
 
 export function activeCall(signals, t) {
@@ -957,7 +964,19 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const isPlate = role === 0
   const { stature, build } = profile(actor)
   const signals = umpireSignals(play, events, base)
-  const sig = activeSignal(signals, role, t)
+  // A second call soon after the first, such as fair and then out at first,
+  // starts from the pose of the first: his arms do not drop in between.
+  const calls = callsUp(signals, role, t).map((call) => ({
+    ...call,
+    weight: callWeight(call),
+    // Two-phase progress: wind-up (0) into decisive extension (1).
+    go: ease(call.elapsed, 0.1, 0.3),
+  }))
+  // What is left of each call under the newer ones.
+  for (const [i, call] of calls.entries())
+    call.shown = calls.slice(i + 1).reduce((w, newer) => w * (1 - newer.weight), call.weight)
+  const showing = (kind, amount) => calls.reduce((sum, c) => sum + (c.kind === kind ? c.shown * amount(c) : 0), 0)
+  const sig = calls.at(-1) ?? null
   let spotInfo = umpireSpot(role, play, t, events, signals, base)
   const defaultLook = isPlate ? MOUND : HOME
 
@@ -989,19 +1008,15 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const firstReceive = events.find((e) => e.receive)?.at ?? events[0]?.at
   const setEnd = contact ?? firstReceive ?? 0.55
   const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + 0.28))
-  const sigWeight = sig
-    ? sig.kind === 'foulTip'
-      ? ease(sig.elapsed, 0, 0.08) * (1 - ease(sig.elapsed, sig.duration - 0.12, sig.duration))
-      : ease(sig.elapsed, 0, 0.14) * (1 - ease(sig.elapsed, sig.duration - 0.32, sig.duration))
-    : 0
-  const setWeight = rawSet * (1 - sigWeight) * (1 - moveWeight)
+  const setWeight = calls.reduce((w, c) => w * (1 - c.weight), rawSet) * (1 - moveWeight)
 
   // Determine where the umpire faces:
   // - Pre-pitch: plate umpire faces the mound; base umpires face home plate.
   // - Ball in play: turn smoothly to watch the ball.
   // - Calling a signal: face the call spot (except strike / foul tip, which face the mound).
-  const watchWeight =
-    !pickoff && t < (contact ?? 0.05) ? 0 : ease(t, (contact ?? 0) + 0.04, (contact ?? 0) + 0.32)
+  // - Pickoff: the ball is in play from the moment the pitcher throws it.
+  const live = Math.max(contact ?? 0, play?.ball?.[0]?.[0] ?? 0)
+  const watchWeight = ease(t, live + 0.04, live + 0.32)
   const defaultHeading = angle(defaultLook.clone().sub(spot))
   // A ball hit over his head must not spin him round in one frame.
   const ballHeading = isPlate || !ballExists ? angle(ballPos.clone().sub(spot)) : gazeAt(play, t, spot, readyLook).heading
@@ -1009,15 +1024,15 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
 
   // He comes back to the ball as his arms come down, not in one instant.
   const plateFacesMound = isPlate && (sig?.kind === 'strike' || sig?.kind === 'foulTip')
-  const release = sig ? 1 - ease(sig.elapsed, sig.duration - 0.55, sig.duration) : 0
-  if (sig && !plateFacesMound) {
-    const toCall = sig.point.clone().sub(spot).setZ(0)
-    if (toCall.lengthSq() > 0.01) {
-      const callHeading = angle(toCall)
-      targetHeading = turn(targetHeading, callHeading, ease(sig.elapsed, 0, 0.16) * release)
+  for (const { kind, point: spotCalled, elapsed, duration } of calls) {
+    const release = 1 - ease(elapsed, duration - 0.55, duration)
+    if (isPlate && (kind === 'strike' || kind === 'foulTip')) {
+      targetHeading = turn(targetHeading, defaultHeading, ease(elapsed, 0, 0.12) * release)
+      continue
     }
-  } else if (sig && plateFacesMound) {
-    targetHeading = turn(targetHeading, defaultHeading, ease(sig.elapsed, 0, 0.12) * release)
+    const toCall = spotCalled.clone().sub(spot).setZ(0)
+    if (toCall.lengthSq() > 0.01)
+      targetHeading = turn(targetHeading, angle(toCall), ease(elapsed, 0, 0.16) * release)
   }
 
   // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.
@@ -1027,20 +1042,15 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // Waiting between halves he looks around the field.
   const head = turn(hips, targetHeading, 0.92) + 0.5 * Math.sin(0.55 * t + actor.id) * easy
 
-  // Signal two-phase progress: wind-up (go = 0) into decisive extension (go = 1).
-  const go = sig ? ease(sig.elapsed, 0.1, 0.3) : 0
-  if (sig?.kind === 'strike') {
-    // Turn chest to the right (+heading turns clockwise/right) when punching strike.
-    const twist = sig.strikeThree && sig.called ? 0.38 : 0.32
-    chest += twist * sigWeight * go
-  } else if (sig?.kind === 'out') {
-    chest -= 0.16 * sigWeight * go
-  }
+  // Turn chest to the right (+heading turns clockwise/right) when punching strike.
+  chest += showing('strike', (c) => (c.strikeThree && c.called ? 0.38 : 0.32) * c.go)
+  chest -= showing('out', (c) => 0.16 * c.go)
+  const safe = showing('safe', () => 1)
 
   // Torso height and lean: plate umpire crouches lower and stays more upright over the catcher.
   // He keeps his eyes over the catcher's helmet, so he goes down only as far as that allows.
   const crouchDrop = (isPlate ? 0.18 : 0.12) * stature * setWeight
-  const safeDrop = sig?.kind === 'safe' ? 0.055 * stature * sigWeight : 0
+  const safeDrop = 0.055 * stature * safe
   // Off duty between halves he straightens up out of the ready bend in his knees.
   const tall = (watched?.ease ?? 0) * lerp(0.042, 0.018, moveWeight) * stature
   const pelvisZ = (0.908 - 0.015 * moveWeight) * stature - crouchDrop - safeDrop + tall
@@ -1051,11 +1061,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
     0.055 +
     (isPlate ? 0.19 : 0.24) * setWeight +
     0.06 * moveWeight +
-    (sig?.kind === 'out' ? 0.07 * sigWeight * go : 0) +
-    (sig?.kind === 'safe' ? 0.08 * sigWeight : 0)
+    showing('out', (c) => 0.07 * c.go) +
+    0.08 * safe
   const torsoH = (0.496 - (isPlate ? 0.05 : 0.075) * setWeight) * stature
   const neck = point(pelvis, chest, -0.014 * rest.shift * easy, torsoFwd, torsoH + 0.005 * rest.breath * easy)
-  const hipPitch = (isPlate ? 0.26 : 0.34) * setWeight + 0.12 * moveWeight + (sig?.kind === 'safe' ? 0.14 * sigWeight : 0)
+  const hipPitch = (isPlate ? 0.26 : 0.34) * setWeight + 0.12 * moveWeight + 0.14 * safe
 
   // Head pitch tracks ball elevation or base level.
   const eyeZ = neck.z + 0.16
@@ -1066,7 +1076,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // Legs: wide planted stance in set/safe, natural alternating stride while moving.
   const stanceWidth =
     lerp(0.18, isPlate ? 0.28 : 0.25, setWeight) +
-    (sig?.kind === 'safe' ? 0.07 * sigWeight : 0)
+    0.07 * safe
   const strideCycle = (spotInfo.distance / 0.62 + 2 * (watched?.turned ?? 0)) * Math.PI
   const strideLen = 0.28 * moveWeight
   const strideLift = 0.065 * moveWeight
@@ -1093,15 +1103,16 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // Precompute infield-side direction for a fair-near-line point signal.
   let fairDir = null
   let fairArmSide = 1
-  if (sig?.kind === 'fair') {
-    const toFair = new V(sig.point.x >= 0 ? -1 : 1, 1, 0).normalize()
+  const fair = calls.find((c) => c.kind === 'fair')
+  if (fair) {
+    const toFair = new V(fair.point.x >= 0 ? -1 : 1, 1, 0).normalize()
     const rightAxis = new V(Math.sin(chest), Math.cos(chest), 0)
     const fwdAxis = forward(chest)
     const lat = toFair.dot(rightAxis)
     const fwd = toFair.dot(fwdAxis)
     // Pick the arm once, from where he stood at the call. He keeps it up as he turns.
-    const from = umpireSpot(role, play, sig.at, events, signals, base).position
-    const facing = angle(sig.point.clone().sub(from).setZ(0))
+    const from = umpireSpot(role, play, fair.at, events, signals, base).position
+    const facing = angle(fair.point.clone().sub(from).setZ(0))
     fairArmSide = toFair.x * Math.sin(facing) + toFair.y * Math.cos(facing) >= 0 ? 1 : -1
     fairDir = { lat, fwd }
   }
@@ -1129,7 +1140,9 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
     let open = lerp(0.35, 0.55, setWeight)
     let roll = 0
 
-    if (sig && sigWeight > 1e-4) {
+    for (const sig of calls) {
+      const { weight, go } = sig
+      if (weight <= 1e-4) continue
       let a = aim(0.08, 0.06, -0.48 * stature)
       let b = a.clone()
       let sigPole = point(new V(), chest, side * 0.8, -0.35, -0.65)
@@ -1243,10 +1256,10 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       }
 
       const sigHand = a.lerp(b, go)
-      hand.lerp(sigHand, sigWeight)
-      pole.lerp(sigPole, sigWeight)
-      open = lerp(open, sigOpen, sigWeight)
-      roll = lerp(roll, sigRoll, sigWeight)
+      hand.lerp(sigHand, weight)
+      pole.lerp(sigPole, weight)
+      open = lerp(open, sigOpen, weight)
+      roll = lerp(roll, sigRoll, weight)
     }
 
     const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
