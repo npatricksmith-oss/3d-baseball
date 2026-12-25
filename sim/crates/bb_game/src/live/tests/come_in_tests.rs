@@ -473,12 +473,19 @@ fn a_slide_home_goes_on_across_the_plate() {
         panic!("{:?}", sim.out.runner_slides)
     };
     let late = sl.t_touch - run_through.expect("he slid");
-    assert!(late > 0.0 && late < 0.15, "touch {late:.3} s after a run-through");
+    assert!(
+        late > 0.0 && late < 0.15,
+        "touch {late:.3} s after a run-through"
+    );
     assert!(sim.r[1].scored);
     assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, agent: R, base: 4, .. } if (*t - sl.t_touch).abs() < 1e-9)));
     // At rest past the plate, on the line from third, within a tick of the record.
     let end = sim.runner_pos(&sim.r[1]);
-    assert!((end - sl.at_end).norm() < 0.02, "{end:?}, record {:?}", sl.at_end);
+    assert!(
+        (end - sl.at_end).norm() < 0.02,
+        "{end:?}, record {:?}",
+        sl.at_end
+    );
     let along = end.dot(come_in::past_home_dir());
     assert!(
         along > 0.2 && (end - come_in::past_home_dir() * along).norm() < 1e-9,

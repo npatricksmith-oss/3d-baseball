@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [a runner slides home on a close play](calibration/2026-12-24-sliding-home.md) (#135, PR #797).** Runs per team-game 3.86 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). 53 slides home in 200 games. No rules warnings. See §3.
+
 **2026-12-24, [a runner counts the out at first when he weighs staying](calibration/2026-12-24-stay-costs-the-out-at-first.md) (#132, PR #785).** Runs per team-game 3.84 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .263 [.253] (MLB .242). Runner on second alone, 0–1 out, infield ground ball: to third 46% → 57% (MLB 64%). Both versions have PR #778. No rules warnings. See §3.
 
 **2026-12-24, [the batter goes to second when the throw to first gets away](calibration/2026-12-24-overthrow-at-first.md) (#133, PR #787).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .263 [.253] (MLB .242). In 600 games, 47 batters get to second or beyond on such a throw, not 41. No rules warnings. See §3.
@@ -347,6 +349,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (a runner slides home on a close play, #135, PR #797)
+
+A runner going home on a ball in play slides across the plate if the ball could be there with him; before, he always ran through ([note](calibration/2026-12-24-sliding-home.md)). Main `5ed48ca4` against the branch, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 → 3.86 | 3.90 → 3.90 |
+| K% | 19.7 → 19.7 | 19.2 → 19.2 |
+| BB% | 11.9 → 11.9 | 11.9 → 11.9 |
+| HR/PA % | 2.32 → 2.32 | 2.37 → 2.37 |
+| Reached on BIP % | 28.7 → 28.7 | 28.0 → 28.0 |
+| GB hit rate | .264 → .264 | .253 → .253 |
+| LD hit rate | .629 → .629 | .622 → .622 |
+| FB hit rate | .077 → .077 | .070 → .070 |
+| PU hit rate | .001 → .001 | .003 → .003 |
+| GB fielder's choice | .032 → .031 | .035 → .035 |
+| PA/team-game | 38.1 → 38.1 | 38.4 → 38.4 |
+| Pitches/game | 282 → 282 | 282 → 282 |
+| SB / CS | 366 / 99 → 368 / 99 | 362 / 80 → 362 / 80 |
+
+53 slides home in 200 games (`home_slides`): 33 safe, 20 out. First to third, second to home on a single and first to home on a double do not move (300 games). **Open:** a slide on a ball in play costs 0.02 s against running through; the steal model uses a measured 0.12 s.
 
 ### 2026-12-24 (a runner counts the out at first when he weighs staying, #132, PR #785)
 
