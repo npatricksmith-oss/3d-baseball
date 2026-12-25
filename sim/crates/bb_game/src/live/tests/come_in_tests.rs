@@ -382,3 +382,114 @@ fn a_runner_on_his_turn_goes_on_when_the_ball_gets_away() {
     }
     assert!(sent > 0, "no turn found");
 }
+
+/// The runner from third 12 m short of home at 8 m/s, the batter out and nobody else on, with
+/// the ball in the catcher's hands `out` m in front of the plate.
+fn coming_home(out: f64) -> Sim<'static> {
+    let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(R, 3)])));
+    let runner = |id, base| RunnerIn {
+        id,
+        base,
+        speed: 8.2,
+        tau_s: bb_agents::running::LEAGUE_TAU_S,
+    };
+    let inp = input(fx, vec![runner(fx.st.batter, 0), runner(R, 3)]);
+    let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+    let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+    let mut sim = new_sim(inp, st);
+    sim.t = 3.0;
+    sim.r[0].out = true;
+    let r = &mut sim.r[1];
+    (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
+        (4.0 * BASE_L - 12.0, 8.0, 1.0, 4, None, false);
+    held_at(&mut sim, 1, Vec3::new(0.0, out, 0.0));
+    sim.out.secured.push((3.0, sim.f[1].id));
+    sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+    sim
+}
+
+// Running home, he slides across the plate when the ball could be there with him, and runs
+// across it when it could not (agent-models §6.2, "Sliding home"; issue #135). Before, he
+// never slid home.
+#[test]
+fn a_runner_slides_home_on_a_close_play_and_runs_in_on_none() {
+    let (mut slid, mut ran) = (Vec::new(), Vec::new());
+    for step in 0..=9 {
+        let out = 1.0 + 6.0 * step as f64;
+        let mut sim = coming_home(out);
+        for _ in 0..240 {
+            sim.move_runners();
+            sim.t += DT;
+        }
+        let r = &sim.r[1];
+        if r.goal != 4 {
+            // He turned back to third.
+            continue;
+        }
+        assert!(r.scored, "ball {out} m out: he never got home");
+        match sim.out.runner_slides.as_slice() {
+            [] => ran.push(out),
+            [sl] => {
+                assert!((sl.agent, sl.base) == (R, 4) && sl.t_touch.is_finite());
+                slid.push(out);
+            }
+            more => panic!("ball {out} m out: {more:?}"),
+        }
+    }
+    assert!(!slid.is_empty() && !ran.is_empty(), "{slid:?}, {ran:?}");
+    assert!(
+        slid.iter().all(|a| ran.iter().all(|b| a < b)),
+        "slid with the ball {slid:?} m out, ran in with it {ran:?} m out"
+    );
+}
+
+// The slide home itself: his foot touches the plate just after a run through it would, the
+// rules hear of it then and the run is in; his body loses speed at `SLIDE_DECEL` all the way,
+// goes on past the plate in the direction he was running, and stops where the record says.
+#[test]
+fn a_slide_home_goes_on_across_the_plate() {
+    let mut sim = coming_home(7.0);
+    let (mut run_through, mut prev) = (None, None::<(Vec3, f64)>);
+    for _ in 0..240 {
+        let before = sim.r[1].clone();
+        sim.move_runners();
+        sim.t += DT;
+        let (r, at) = (&sim.r[1], sim.runner_pos(&sim.r[1]));
+        if before.slide.is_none() && r.slide.is_some() {
+            run_through = Some(sim.t - DT + (4.0 * BASE_L - before.s) / before.v);
+        }
+        if let (Some((p, v)), true) = (prev, before.slide.is_some()) {
+            assert!(
+                (v - r.v - come_in::SLIDE_DECEL * DT).abs() < 1e-9 || r.v == 0.0,
+                "from {v} to {} m/s in one tick",
+                r.v
+            );
+            let step = (at - p).norm();
+            assert!(step <= v * DT + 1e-9, "he jumped {step} m");
+        }
+        prev = Some((at, r.v));
+    }
+    let [sl] = sim.out.runner_slides.as_slice() else {
+        panic!("{:?}", sim.out.runner_slides)
+    };
+    let late = sl.t_touch - run_through.expect("he slid");
+    assert!(
+        late > 0.0 && late < 0.15,
+        "touch {late:.3} s after a run-through"
+    );
+    assert!(sim.r[1].scored);
+    assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, agent: R, base: 4, .. } if (*t - sl.t_touch).abs() < 1e-9)));
+    // At rest past the plate, on the line from third, within a tick of the record.
+    let end = sim.runner_pos(&sim.r[1]);
+    assert!(
+        (end - sl.at_end).norm() < 0.02,
+        "{end:?}, record {:?}",
+        sl.at_end
+    );
+    let along = end.dot(come_in::past_home_dir());
+    assert!(
+        along > 0.2 && (end - come_in::past_home_dir() * along).norm() < 1e-9,
+        "he stopped at {end:?}"
+    );
+    assert!(sl.t_end > sl.t_touch && (sl.t_up - sl.t_end - SLIDE_UP_S).abs() < 1e-9);
+}
