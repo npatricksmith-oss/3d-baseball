@@ -1091,7 +1091,10 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
         for i in [2, 3, 4, 5] {
             let mut since: Option<f64> = None;
             // (A man on the ground after a dive can take no job until he is up.)
-            let down = |t: f64| out.dives.iter().any(|d| usize::from(d.1 & 0x7f) == i + 1 && t >= d.0 && t < d.0 + bb_game::live::DIVE_GETUP_S);
+            let down = |t: f64| {
+                let his = |d: f64| t >= d && t < d + bb_game::live::DIVE_GETUP_S;
+                out.dives.iter().any(|d| usize::from(d.1 & 0x7f) == i + 1 && his(d.0))
+            };
             for k in ticks.iter().filter(|k| k.t > free) {
                 if k.job[i] == 0 && !down(k.t) {
                     let t0 = *since.get_or_insert(k.t);
@@ -1779,7 +1782,8 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     // 2026-12-07): at full speed the ball is by before he, recovering from his delivery until
     // 0.7 s, can lay out, at every angle from 30° to 64° down. Since 2026-12-25 he reaches less
     // far for a low ball and running: struck 60° down, softer, and turned 4.4° toward first.)
-    let chopper = harder(&steered(include_str!("fixtures/a4/290-242.json"), -60.0), 0.7);
+    let chopper = steered(include_str!("fixtures/a4/290-242.json"), -60.0);
+    let chopper = harder(&chopper, 0.7);
     let (dive, _, out) = dive_and_first_ground(&turned(&chopper, 4.4, None), 1);
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);

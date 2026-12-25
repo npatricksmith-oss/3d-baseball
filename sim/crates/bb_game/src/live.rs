@@ -8298,6 +8298,11 @@ impl<'a> Sim<'a> {
     /// position, third with a runner on first, otherwise second, or third on a deep ball;
     /// raised to any base a runner is visibly heading past that).
     fn relay_job(&self, from: Vec3) -> Option<(usize, u8)> {
+        self.relay_job_as(from, None)
+    }
+
+    /// As `relay_job`; `home`, if given, counts himself as the cutoff man home (`stays_home`).
+    fn relay_job_as(&self, from: Vec3, home: Option<usize>) -> Option<(usize, u8)> {
         // Only for a ball an outfielder fields: once an infielder has it (the relay man
         // himself, or a middle infielder on a shallow fly), nobody else goes out.
         let fielder = match self.ball {
@@ -8325,7 +8330,7 @@ impl<'a> Sim<'a> {
             self.deep_relay_man(from, b)
         } else {
             match b {
-                4 => self.home_cutoff_man(fielder),
+                4 => home.unwrap_or_else(|| self.home_cutoff_man(fielder)),
                 3 => 5,
                 // With no runner to play beyond second: on a single (a ball that came down before
                 // anyone caught it: on the ground through the infield, or a line drive or fly
@@ -8812,18 +8817,38 @@ impl<'a> Sim<'a> {
     /// on the cutoff keeps it, so the job does not change hands when another outfielder takes
     /// the ball over (as `second_cutoff_man`). (Before 2026-11-21 the side was where the ball
     /// was being fielded, x < −15 m; on a ball the centre fielder fielded near that line the
-    /// job changed hands every 0.3 s.) That man, once out himself, stays out: he learns only
-    /// `CALL_HEARD_S` later that the other has gone back in. (Until 2026-12-25 he went in for the
-    /// other's old call, the other then for his, and the two traded the job every 0.3 s after a
-    /// third baseman's missed dive at a ball that the centre fielder took: play 102 turned 28°.)
+    /// job changed hands every 0.3 s.) Once that man too is known to be out, the job is his.
+    /// All from what everyone has seen; a man out on the job keeps it by `stays_home`.
     fn home_cutoff_man(&self, of: usize) -> usize {
         let side = if of == 6 { 4 } else { 2 };
         let other = 6 - side;
-        if self.f[side].role != Role::Relay(4) && self.seen(side, other).0 == Role::Relay(4) {
+        let out = |j: usize| self.known_job(j).0 == Role::Relay(4);
+        if out(other) && !out(side) {
             other
         } else {
             side
         }
+    }
+
+    /// Whether corner man `i`, out on the cutoff home, stays out by his own judgment, and his
+    /// spot: the job would be his (`cutoff_job_as`), and he does not know the other corner man to
+    /// be out too; if he does, the man for the fielding outfielder (`home_cutoff_man`) stays and
+    /// the other goes in. (Until 2026-12-25 each went in for the other's call of 0.3 s before,
+    /// and the two traded the job every 0.3 s after a third baseman's missed dive at a ball that
+    /// the centre fielder took: play 102 turned 28°.)
+    fn stays_home(&self, i: usize) -> Option<Vec3> {
+        if !(i == 2 || i == 4) || self.f[i].role != Role::Relay(4) {
+            return None;
+        }
+        let of = match self.ball {
+            Ball::Held { by } => by,
+            _ => self.lead().filter(|&l| l >= 6).unwrap_or_else(|| self.through_point().0),
+        };
+        let side = if of == 6 { 4 } else { 2 };
+        if i != side && self.known_job(side).0 == Role::Relay(4) {
+            return None;
+        }
+        self.cutoff_job_as(Some(i)).filter(|&(who, b, _)| who == i && b == 4).map(|(_, _, spot)| spot)
     }
 
     /// Who will field a loose ball through the infield, and where, as everyone can work it out
@@ -9229,13 +9254,13 @@ impl<'a> Sim<'a> {
     /// crosses the range. He lines up toward
     /// where his read has the ball going, at the cutoff spot of a throw through him (it is not
     /// yet a deep ball). Returns the man, the base and his spot.
-    fn through_job(&self) -> Option<(usize, u8, Vec3)> {
+    fn through_job(&self, home: Option<usize>) -> Option<(usize, u8, Vec3)> {
         if !matches!(self.ball, Ball::Free { .. }) || self.ball_still_up() || !self.first_down_m().is_some_and(|d| d < INFIELD_R) {
             return None;
         }
         // The base as the candidate himself reads the runners (review P3-1).
         let side = self.second_cutoff_man();
-        let home = self.home_cutoff_man(self.through_point().0);
+        let home = home.unwrap_or_else(|| self.home_cutoff_man(self.through_point().0));
         let (who, b) = match self.relay_base(false, side) {
             2 => (side, 2),
             3 if self.relay_base(false, 5) == 3 => (5, 3),
@@ -9313,10 +9338,15 @@ impl<'a> Sim<'a> {
     /// being fielded once an outfielder is known to be going for it or has it, else
     /// `through_job` while it is loose.
     fn cutoff_job(&self) -> Option<(usize, u8, Vec3)> {
+        self.cutoff_job_as(None)
+    }
+
+    /// As `cutoff_job`; `home`, if given, counts himself as the cutoff man home (`stays_home`).
+    fn cutoff_job_as(&self, home: Option<usize>) -> Option<(usize, u8, Vec3)> {
         let infielder_on_it = matches!(self.ball, Ball::Free { .. }) && self.lead().is_none_or(|l| l < 6);
         match self.fielding_point() {
-            Some(from) if !infielder_on_it => self.relay_job(from).map(|(i, b)| (i, b, Self::relay_spot(from, b, self.deep_ball(from)))),
-            _ => self.through_job(),
+            Some(from) if !infielder_on_it => self.relay_job_as(from, home).map(|(i, b)| (i, b, Self::relay_spot(from, b, self.deep_ball(from)))),
+            _ => self.through_job(home),
         }
     }
 
@@ -9406,6 +9436,10 @@ impl<'a> Sim<'a> {
             // Nobody known to be going for the ball just now (and no ball through the infield
             // to line up on): he holds his line.
             if decided && !matches!(job, Some((who, _, _)) if who == i) {
+                if let Some(spot) = self.stays_home(i) {
+                    self.f[i].target = spot;
+                    continue;
+                }
                 go_idle(&mut self.f[i]);
                 self.take_own_job(i);
                 // The isolation harness's negative control: `f3d9e7a` re-worked every
