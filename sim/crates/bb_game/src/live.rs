@@ -8812,11 +8812,18 @@ impl<'a> Sim<'a> {
     /// on the cutoff keeps it, so the job does not change hands when another outfielder takes
     /// the ball over (as `second_cutoff_man`). (Before 2026-11-21 the side was where the ball
     /// was being fielded, x < −15 m; on a ball the centre fielder fielded near that line the
-    /// job changed hands every 0.3 s.)
+    /// job changed hands every 0.3 s.) That man, once out himself, stays out: he learns only
+    /// `CALL_HEARD_S` later that the other has gone back in. (Until 2026-12-25 he went in for the
+    /// other's old call, the other then for his, and the two traded the job every 0.3 s after a
+    /// third baseman's missed dive at a ball that the centre fielder took: play 102 turned 28°.)
     fn home_cutoff_man(&self, of: usize) -> usize {
         let side = if of == 6 { 4 } else { 2 };
         let other = 6 - side;
-        if self.seen(side, other).0 == Role::Relay(4) { other } else { side }
+        if self.f[side].role != Role::Relay(4) && self.seen(side, other).0 == Role::Relay(4) {
+            other
+        } else {
+            side
+        }
     }
 
     /// Who will field a loose ball through the infield, and where, as everyone can work it out

@@ -1090,8 +1090,10 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
         let free = ticks.iter().filter(|k| k.job[..6].contains(&1)).map(|k| k.t + 0.3).fold(0.0, f64::max);
         for i in [2, 3, 4, 5] {
             let mut since: Option<f64> = None;
+            // (A man on the ground after a dive can take no job until he is up.)
+            let down = |t: f64| out.dives.iter().any(|d| usize::from(d.1 & 0x7f) == i + 1 && t >= d.0 && t < d.0 + bb_game::live::DIVE_GETUP_S);
             for k in ticks.iter().filter(|k| k.t > free) {
-                if k.job[i] == 0 {
+                if k.job[i] == 0 && !down(k.t) {
                     let t0 = *since.get_or_insert(k.t);
                     assert!(k.t - t0 <= 0.31, "{label}: fielder {} with no job from {t0:.2} to {:.2} s: {:?}", i + 1, k.t, ticks.iter().map(|k| (k.t, k.job[i])).collect::<Vec<_>>());
                 } else {
@@ -1757,7 +1759,9 @@ fn dive_and_first_ground(text: &str, pos: u16) -> (Option<f64>, f64, LiveOutput)
 fn an_infielder_lays_out_for_a_catchable_pop_up() {
     let _old_if = old_if_start();
     for (label, text, pos) in [("seed 106 play 191, the third baseman", include_str!("fixtures/a4/106-191.json"), 5)] {
-        let (dive, ground, out) = dive_and_first_ground(text, pos);
+        // (Struck 3% softer since 2026-12-25: running, his dive gains less, and he does not get
+        // to the ball as it was struck.)
+        let (dive, ground, out) = dive_and_first_ground(&harder(text, 0.97), pos);
         println!("{label}: dive {dive:?}, first down {ground:.2} s, secured {:?}", out.secured);
         let t = dive.unwrap_or_else(|| panic!("{label}: no dive; dives {:?}", out.dives));
         assert!(t < ground, "{label}: dove at {t:.2} s, after it came down at {ground:.2} s");
@@ -1773,8 +1777,10 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     // 2026-12-02: the steep chopper's first hop now leaves it too slow to need a dive. And 10%
     // slower since the dive's lunge takes 0.5 s, not 0.3 s (goalkeepers, Monteiro et al. 2022;
     // 2026-12-07): at full speed the ball is by before he, recovering from his delivery until
-    // 0.7 s, can lay out, at every angle from 30° to 64° down.)
-    let (dive, _, out) = dive_and_first_ground(&harder(&steered(include_str!("fixtures/a4/290-242.json"), -50.0), 0.9), 1);
+    // 0.7 s, can lay out, at every angle from 30° to 64° down. Since 2026-12-25 he reaches less
+    // far for a low ball and running: struck 60° down, softer, and turned 4.4° toward first.)
+    let chopper = harder(&steered(include_str!("fixtures/a4/290-242.json"), -60.0), 0.7);
+    let (dive, _, out) = dive_and_first_ground(&turned(&chopper, 4.4, None), 1);
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
