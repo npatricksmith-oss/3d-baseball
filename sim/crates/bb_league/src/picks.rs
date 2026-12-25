@@ -5,12 +5,16 @@
 //! never stored. Who holds a pick follows from the trades of the season, which the save keeps.
 //!
 //! **What a pick is worth** ([`crate::trade::Floor::pick_worth`]). The draft class is known
-//! (§5.1), so a pick is worth the best prospect who is left at that turn, over the seasons of his
-//! rookie deal, when the clubs before it choose by the public view. Each club reads the prospects
-//! through its own scouts, as it does any player: with full care at the high end of the range
-//! for a pick that it gives and at the low end for a pick that it gets. Until the season is over
-//! nobody knows the draft order: a pick then counts as the mean of the turns that its club can
-//! still end at.
+//! (§5.1), so a pick is worth a prospect, over the seasons of his rookie deal. Each club reads
+//! the prospects through its own scouts, as it does any player: with full care at the high end of
+//! the range for a pick that it gives and at the low end for a pick that it gets. Until the season
+//! is over nobody knows the draft order: a pick then counts as the mean of the turns that its club
+//! can still end at.
+//!
+//! A pick that a club **gives** counts as the best prospect who can still be left at that turn,
+//! when the clubs before it choose by the public view. So nobody buys a late pick cheaply to draft
+//! a man whom the public view has too low. A pick that it **gets** counts as if every club had
+//! this club's reports: at turn 20 it expects its number 20. So no man counts for two picks.
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::Person;
@@ -59,9 +63,9 @@ impl Pick {
 /// and in the later ones together.
 pub(crate) type Worth = (f64, f64);
 
-/// A club, and how far from the center of its ranges it reads (in thousandths of the way to
-/// the end).
-type Reader = (TeamId, i32);
+/// A club, how far from the center of its ranges it reads (in thousandths of the way to the
+/// end), and if it gives the pick.
+type Reader = (TeamId, i32, bool);
 
 /// The next draft class and the clubs' reports on it.
 #[derive(Debug)]
@@ -90,17 +94,18 @@ pub struct DraftSheet {
 }
 
 impl DraftSheet {
-    /// What each turn of the draft is worth to club `t`: the best prospect by its reports whom
-    /// the public view has not sent off the board before. `shift` moves a grade from the center
-    /// of its range (0) to the high end (1) or the low end (-1). `worth` prices a prospect.
+    /// What each turn of the draft is worth to club `t`, for a pick that it `gives` or gets
+    /// (module header). `shift` moves a grade from the center of its range (0) to the high end
+    /// (1) or the low end (-1). `worth` prices a prospect.
     pub(crate) fn turns(
         &self,
         t: TeamId,
         shift: f64,
+        gives: bool,
         worth: impl Fn(&Player, &[f64; ATTR_COUNT]) -> Worth,
     ) -> Rc<Vec<Worth>> {
         let class = &self.class;
-        let key = (t, (shift * 1000.0).round() as i32);
+        let key = (t, (shift * 1000.0).round() as i32, gives);
         if let Some(turns) = class.turns.borrow().get(&key) {
             return turns.clone();
         }
@@ -113,19 +118,29 @@ impl DraftSheet {
             class.fog,
             class.season,
         );
-        let mut best = (0.0, 0.0);
-        let mut turns: Vec<Worth> = Vec::with_capacity(class.board.len());
-        for id in class.board.iter().rev() {
+        let read = |id: &PlayerId| {
             let view = lens.view(t, *id);
             let grades =
                 core::array::from_fn(|i| view.grades[i] + shift * (view.grades[i] - view.low[i]));
-            let his = worth(view.player, &grades);
-            if his.0 + his.1 > best.0 + best.1 {
-                best = his;
+            worth(view.player, &grades)
+        };
+        let sum = |x: &Worth| x.0 + x.1;
+        let mut turns: Vec<Worth> = class.board.iter().map(read).collect();
+        if gives {
+            let mut best = (0.0, 0.0);
+            for x in turns.iter_mut().rev() {
+                if sum(x) > sum(&best) {
+                    best = *x;
+                }
+                *x = best;
             }
-            turns.push(best);
+        } else {
+            turns.sort_by(|a, b| sum(b).total_cmp(&sum(a)));
+            // (Nobody has to draft a man who is worth less than nothing.)
+            for x in turns.iter_mut().filter(|x| sum(x) < 0.0) {
+                *x = (0.0, 0.0);
+            }
         }
-        turns.reverse();
         let turns = Rc::new(turns);
         class.turns.borrow_mut().insert(key, turns.clone());
         turns
@@ -310,8 +325,8 @@ mod tests {
         assert_eq!(l.picks_of(1).len(), MOST_PICKS);
     }
 
-    /// An early pick is worth more than a late one, to every club, and a bad club's pick more
-    /// than a good club's. With care for the doubt, a club asks more for its own pick than its
+    /// An early pick is worth more than a late one, and a bad club's pick more than a good
+    /// club's. A club never pays more for a pick than it would ask for it. With care for the doubt, a club asks more for its own pick than its
     /// reports say, and pays less for the pick of another club.
     #[test]
     fn an_early_pick_is_worth_more() {
@@ -328,15 +343,19 @@ mod tests {
         for round in 0..5 {
             let worth: Vec<f64> = by_turn
                 .iter()
-                .map(|t| even.plain_pick(0, pick(round, *t)))
+                .map(|t| even.plain_pick(PUBLIC, pick(round, *t)))
                 .collect();
             assert!(worth.is_sorted_by(|a, b| a >= b), "{worth:?}");
             assert!(worth[7] >= 0.0);
             if round > 0 {
-                assert!(even.plain_pick(0, pick(round - 1, 0)) >= worth[0]);
+                assert!(even.plain_pick(PUBLIC, pick(round - 1, by_turn[7])) >= worth[0]);
             }
         }
-        assert!(even.plain_pick(0, pick(0, 0)) > 0.0);
+        assert!(even.plain_pick(PUBLIC, pick(0, 0)) > 0.0);
+        for t in 0..8 {
+            let own = pick(1, t);
+            assert!(even.plain_pick(t, own) >= even.plain_pick(PUBLIC, own));
+        }
         assert_eq!(
             careful.item_worth(3, Item::Pick(pick(0, 1))),
             careful.pick_worth(3, pick(0, 1))

@@ -607,12 +607,13 @@ impl<'a> Floor<'a> {
     /// care for players (§7.5 item 4).
     fn pick_talent(&self, t: TeamId, pick: Pick, tilt: f64) -> f64 {
         let Some(draft) = &self.draft else { return 0.0 };
-        let shift = if draft.holder(pick) == t {
+        let gives = draft.holder(pick) == t;
+        let shift = if gives {
             self.cfg.sell_high
         } else {
             -self.cfg.buy_low
         };
-        let turns = draft.turns(t, shift, |p, grades| self.prospect(p, grades));
+        let turns = draft.turns(t, shift, gives, |p, grades| self.prospect(p, grades));
         let n = self.clubs.len() as f64;
         let start = pick.round as f64 * n;
         // How far the club can still end from its place, each way.
