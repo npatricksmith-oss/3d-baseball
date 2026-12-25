@@ -73,6 +73,11 @@ test('the draft board adds, moves and drops prospects and holds no more than a s
 })
 
 test('the place in the draft reads as an ordinal', () => {
+  const own = (turn) => [1, 2, 3, 4, 5].map((round) => [round, turn, null])
   for (const [pick, said] of [[1, '1st'], [2, '2nd'], [3, '3rd'], [11, '11th'], [12, '12th'], [22, '22nd'], [30, '30th']])
-    assert.equal(scouting.pickLine({ pick, rounds: 5 }), 'Your club picks ' + said + ' in each of the 5 rounds.')
+    assert.equal(scouting.pickLine({ picks: own(pick), rounds: 5 }), 'Your club picks ' + said + ' in each of the 5 rounds.')
+  const traded = [[1, 3, 'Boston Lanterns'], ...own(12).slice(1)]
+  assert.equal(scouting.pickLine({ picks: traded.slice(0, 2), rounds: 5 }), 'Your picks: round 1, 3rd (from the Boston Lanterns); round 2, 12th.')
+  assert.match(scouting.pickLine({ picks: traded, rounds: 5 }), /^Your picks: round 1/)
+  assert.equal(scouting.pickLine({ picks: [], rounds: 5 }), 'You traded all your picks.')
 })

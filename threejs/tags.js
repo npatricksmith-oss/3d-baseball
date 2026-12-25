@@ -23,7 +23,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const pose = playerPose(play, actor, t, contact, events, base)
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
-  const catchWeight = pose.received ? 0 : 1 - ease(Math.abs(t - at), 0, gather)
+  const catchWeight = pose.received || pose.prone ? 0 : 1 - ease(Math.abs(t - at), 0, gather)
   if (catchWeight) {
     const point = poseAt(actor.track, t).position.sub(poseAt(actor.track, at).position).add(event.point)
     reach(pose, actor, point, catchWeight)
@@ -42,7 +42,8 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
 
   // Gather after the last tag. On a quick throw leave enough time for
   // the bare hand to wind up and meet the recorded release point.
-  const start = tags.at(-1)?.at ?? at
+  // After a dive the ball stays in the glove until he is up.
+  const start = Math.max(tags.at(-1)?.at ?? at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
   const transfer = start + Math.min(0.25, (throwAt - start) * 0.35)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)

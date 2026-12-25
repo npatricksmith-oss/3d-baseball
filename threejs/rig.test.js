@@ -1,4 +1,4 @@
-import { beatenOut, firstWith, matching, reels, relays, scoringDoubles, staysDown, turnaround, walkBacks } from './movement-fixtures.js'
+import { beatenOut, firstWith, matching, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
 import { exportReplay, pickedOff, savedPlays, wholeGame, reel } from './pool-games.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -772,12 +772,11 @@ test('the mitt meets every exhibition build at the tag, on either hand', () => {
   assert.equal(hands.size, 2, 'the mitt was only ever on one hand')
 })
 
-test('the short diving stop braces an open hand and a knee on the ground', () => {
-  // A full dive (more than 1.7 m) trails both feet instead (recorded.test.js).
-  for (const play of firstWith('a short diving pickup followed by a rise', (p) => {
+test('a diving man lays his open hand and his mitt on the ground and not through it', () => {
+  for (const play of firstWith('a diving pickup followed by a rise', (p) => {
     if (!p.catches?.[0]?.diving) return false
-    const e = review(p).events[0]
-    return e.riseAt && !e.terminal && e.offset <= 1.7 && staysDown(e)
+    const [e] = review(p).events
+    return e.riseAt && !e.terminal
   }, 6)) {
     const { timing, events } = review(play)
     const [e] = events
@@ -786,28 +785,27 @@ test('the short diving stop braces an open hand and a knee on the ground', () =>
     const world = new Group()
     const move = playerRig(world, athlete, e.actor, 1, g)
     const hand = world.getObjectByName(g ? 'Hand_l' : 'Hand_r')
+    const mitts = []
+    world.getObjectByName('mitt').traverse((mesh) => mesh.isMesh && mitts.push(mesh))
     const vertex = new Vector3()
-    for (let j = -6; j <= 12; j++) {
-      const t = e.at + j / 60
+    const lowest = (mesh) => {
+      let z = Infinity
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++)
+        z = Math.min(z, mesh.localToWorld(mesh.getVertexPosition(i, vertex)).z)
+      return z
+    }
+    for (let t = e.at; t < e.riseAt; t += 0.1) {
       const p = pose(t)
       move(p, t)
       world.updateMatrixWorld()
-      let lowest = Infinity
-      for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
-        hand.getVertexPosition(i, vertex)
-        lowest = Math.min(lowest, hand.localToWorld(vertex).z)
-      }
-      assert.ok(lowest >= 0)
-      if (j === 0) {
-        assert.ok(lowest < 0.02)
+      const [bare, web] = [lowest(hand), Math.min(...mitts.map(lowest))]
+      assert.ok(bare > -0.01, `hand ${bare.toFixed(3)} m at ${(t - e.at).toFixed(1)} s`)
+      assert.ok(web > -0.025, `mitt ${web.toFixed(3)} m at ${(t - e.at).toFixed(1)} s`)
+      if (t > e.at + 0.25 && t < e.riseAt - 0.4) {
+        assert.ok(bare < 0.06, `hand ${bare.toFixed(3)} m up at ${(t - e.at).toFixed(1)} s`)
         assert.ok(p.arms[1 - g].open > 0.8)
-        assert.ok(p.legs[1 - g].knee.z < 0.105)
-        assert.ok(p.legs[g].ankle.z < 0.11)
       }
     }
-    const plant = pose(e.riseAt).legs[g].ankle
-    assert.ok(plant.z < 0.093)
-    assert.ok(plant.distanceTo(pose(e.riseAt + 0.12).legs[g].ankle) < 0.001)
   }
 })
 

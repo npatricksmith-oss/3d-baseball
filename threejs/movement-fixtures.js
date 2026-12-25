@@ -43,12 +43,6 @@ export async function gamesUntil(seeds, kinds, limit = 100, whole = wholeGames) 
   return games
 }
 
-// He stays down with the ball long enough to see him there. One who dived, knocked
-// the ball down and picks it up from the ground can be on his way up already.
-export function staysDown({ heldAt, riseAt }) {
-  return riseAt - heldAt > 0.86
-}
-
 // A pivot by a man standing on second. One who takes the feed on the run
 // crosses the bag with other steps.
 export function relays() {
