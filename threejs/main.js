@@ -998,7 +998,8 @@ async function start(initial = null) {
     const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
     banner.show(changing ? breakBanner : null, clubs)
     homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
-    if (inning) byId('scoreboard').hidden = changing && !!breakBanner && !sideChange.pitchers
+    // Keeps its place while the banner is up: on phones the field would change size without it.
+    if (inning) byId('scoreboard').style.visibility = changing && !!breakBanner && !sideChange.pitchers ? 'hidden' : ''
     byId('phase').textContent = changing
       ? breakName('Changing sides') + (data.saved ? '' : ' · Enter to skip')
       : sign

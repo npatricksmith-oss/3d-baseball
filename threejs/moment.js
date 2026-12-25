@@ -5,7 +5,8 @@ import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
 import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
-import { strikeoutWalk } from './hitter-walk.js'
+import { readFouls } from './foul-read.js'
+import { foulWait, strikeoutWalk } from './hitter-walk.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { roundBases } from './bag-turn.js'
@@ -25,10 +26,11 @@ import { offTheWall } from './wall-room.js'
 // recorded-positions.test.js compares it with the game's own reading (#215).
 
 // The recording as the viewer shows it. After a man's own recording ends he
-// slows down, walks off or gets the ball back. He goes round a base on a curve
+// slows down, walks off or gets the ball back. On a clear foul the hitter stays
+// at the plate and the runners go back. He goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const onCurves = roundBases(chooseSlides(keepRunning(recorded, park.base)), park.base)
+  const onCurves = roundBases(chooseSlides(readFouls(keepRunning(recorded, park.base))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
   const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park, recorded)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
@@ -82,7 +84,8 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const withoutMask = (pose) =>
     takeMaskOff(pose, mask, t, (at) => playerPose(play, mask.catcher, at, contact, events, park.base))
   // A man who struck out walks off with his bat, for as long as the picture runs.
-  const struck = changing ? null : strikeoutWalk(play, park)
+  // One who has hit a clear foul waits at the plate with it.
+  const struck = changing ? null : strikeoutWalk(play, park) ?? foulWait(play, park.base)
   function bodyOf(actor) {
     if (struck && actor.id === struck.actor.id && t > struck.from) return struck.pose(t)
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)

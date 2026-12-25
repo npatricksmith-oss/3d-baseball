@@ -1,4 +1,4 @@
-import { isFoul } from './ease-down.js'
+import { isFoul } from './foul-read.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { poseAt } from './tracks.js'
 
