@@ -36,24 +36,24 @@ The sizes (four pitches, 16 pitches an inning, the four batters before the pitch
 
 ## Whole games, before and after
 
-300 games for each seed set, `sim-cli games`, main `f310e4de` (with PR #810) and this change on top of it
-(`6e0cd26e`).
+300 games for each seed set, `sim-cli games`, main `2d8b54e5` (with PR #828 and PR #833) and this change on top of it
+(`e1788ed4`).
 
 | Measure | Seed 0 | Seed 1000 |
 |:---|:---|:---|
-| Runs a team-game | 4.05 → 4.24 | 4.05 → 4.01 |
-| K% | 19.5 → 19.4 | 19.6 → 19.7 |
-| BB% | 11.7 → 11.8 | 12.0 → 12.1 |
-| HR/PA | 2.31 → 2.36 | 2.25 → 2.29 |
-| Reached on balls in play | 29.4 → 29.8 | 29.1 → 28.7 |
-| Pitchers a team-game | 4.68 → 4.68 | 4.69 → 4.66 |
-| Starter's innings | 5.39 → 5.45 | 5.41 → 5.46 |
-| Starter's pitches | 85.4 → 86.4 | 84.9 → 85.6 |
+| Runs a team-game | 4.44 → 4.47 | 4.37 → 4.32 |
+| K% | 19.7 → 19.6 | 19.5 → 19.5 |
+| BB% | 11.5 → 11.6 | 11.8 → 12.1 |
+| HR/PA | 2.33 → 2.31 | 2.37 → 2.27 |
+| Reached on balls in play | 31.1 → 31.1 | 30.4 → 30.2 |
+| Pitchers a team-game | 4.74 → 4.72 | 4.75 → 4.74 |
+| Starter's innings | 5.35 → 5.41 | 5.28 → 5.35 |
+| Starter's pitches | 85.4 → 86.4 | 84.1 → 85.3 |
 
-No rules warnings. The starter stays about one pitch and 0.05 innings longer in both sets, more than the
-sets differ from each other, so that is an effect of the change. Runs go up 0.19 in one set and down
-0.04 in the other. Before PR #810 the same change gave −0.06 and +0.02, so the four sets average +0.03. The
-0.19 is more than the two sets of main differ and is not explained by itself.
+No rules warnings. The starter stays about one pitch and 0.06 innings longer. He did in all six sets we
+played, so that is an effect of the change. Runs barely move: up 0.03 in one
+set and down 0.05 in the other. The same change was measured on two earlier versions of main as well: +0.19 and −0.04,
+and before PR #810 −0.06 and +0.02. The six sets average +0.02.
 
 ## The clubs' habits again
 

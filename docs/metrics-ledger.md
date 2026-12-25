@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.05 → 4.24 [4.05 → 4.01], K 19.4% [19.7%], BB 11.8% [12.1%], HR/PA 2.36% [2.29%], reached on BIP 29.8% [28.7%], GB hit .262 → .267 [.269 → .261] (MLB .242). Pitchers a team-game 4.68 → 4.68 [4.69 → 4.66], starter's pitches 85.4 → 86.4 [84.9 → 85.6]. Both versions have PR #810. No rules warnings. See §3.
+**2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.44 → 4.47 [4.37 → 4.32], K 19.6% [19.5%], BB 11.6% [12.1%], HR/PA 2.31% [2.27%], reached on BIP 31.1% [30.2%], GB hit .272 → .271 [.269 → .266] (MLB .242). Pitchers a team-game 4.74 → 4.72 [4.75 → 4.74], starter's pitches 85.4 → 86.4 [84.1 → 85.3]. Both versions have PR #828 and PR #833. No rules warnings. See §3.
 
 **2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
@@ -368,25 +368,25 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
 
-The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Main `f310e4de` against the change on top of it (`6e0cd26e`), so both have PR #810; 300 games per set. No rules warnings.
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Before is the row of PR #833 (main `2d8b54e5`), after is the change on top of it (`e1788ed4`); 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 4.05 → 4.24 | 4.05 → 4.01 |
-| K% | 19.5 → 19.4 | 19.6 → 19.7 |
-| BB% | 11.7 → 11.8 | 12.0 → 12.1 |
-| HR/PA | 2.31 → 2.36 | 2.25 → 2.29 |
-| Reached on BIP | 29.4 → 29.8 | 29.1 → 28.7 |
-| GB hit | .262 → .267 | .269 → .261 |
-| LD hit | .659 → .657 | .633 → .620 |
-| FB hit | .075 → .079 | .076 → .077 |
-| PU hit | .004 → .003 | .001 → .000 |
-| Pitchers/team-game | 4.68 → 4.68 | 4.69 → 4.66 |
-| Starter's pitches | 85.4 → 86.4 | 84.9 → 85.6 |
-| PA/team-game | 38.8 → 39.1 | 38.6 → 38.5 |
-| Pitches/game | 286 → 289 | 284 → 285 |
+| Runs/team-game | 4.44 → 4.47 | 4.37 → 4.32 |
+| K% | 19.7 → 19.6 | 19.5 → 19.5 |
+| BB% | 11.5 → 11.6 | 11.8 → 12.1 |
+| HR/PA | 2.33 → 2.31 | 2.37 → 2.27 |
+| Reached on BIP | 31.1 → 31.1 | 30.4 → 30.2 |
+| GB hit | .272 → .271 | .269 → .266 |
+| LD hit | .691 → .685 | .662 → .660 |
+| FB hit | .110 → .117 | .106 → .102 |
+| PU hit | .004 → .004 | .004 → .002 |
+| Pitchers/team-game | 4.74 → 4.72 | 4.75 → 4.74 |
+| Starter's pitches | 85.4 → 86.4 | 84.1 → 85.3 |
+| PA/team-game | 39.2 → 39.3 | 39.0 → 39.3 |
+| Pitches/game | 289 → 291 | 288 → 289 |
 
-Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, in both sets. Runs before PR #810, the same change on main `9e5db65b`: 3.70 → 3.64 [3.68 → 3.70]. The +0.19 in the first set is not explained by itself; the four sets average +0.03.
+Cause: a starter stays about a pitch and 0.06 innings longer, until a man is loose, in both sets. Runs don't move. The same change was measured on two earlier versions of main: 4.05 → 4.24 [4.05 → 4.01] (`f310e4de`) and 3.70 → 3.64 [3.68 → 3.70] (`9e5db65b`). The six sets average +0.02.
 
 ### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
 
