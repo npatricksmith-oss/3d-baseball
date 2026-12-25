@@ -236,9 +236,8 @@ impl League {
         for (club, moves) in wanted {
             for (up, down) in moves {
                 // The assistant keeps the orders that Nathan has set.
-                let own = self.my_club == Some(club) && !self.has_automatic_orders(club);
-                let made = if own {
-                    self.call_up(club, up, down)
+                let made = if self.my_club == Some(club) {
+                    self.assistant_call_up(club, up, down)
                 } else {
                     self.swap_levels(club, up, down)
                 };
@@ -373,11 +372,35 @@ mod tests {
             ..Default::default()
         };
         l.offices.insert(0, plan);
-        l.lineups[0].rotation.reverse();
-        let own = l.lineups[0].rotation.clone();
-        l.cpu_moves();
-        assert!(l.moves.iter().any(|m| m.club == 0));
-        let kept = |(a, b): (&PlayerId, &PlayerId)| a == b || !l.active[0].contains(a);
-        assert!(own.iter().zip(&l.lineups[0].rotation).all(kept));
+        // He left all to the computer: the lineup is made again.
+        let mut auto = l.clone();
+        auto.cpu_moves();
+        assert!(auto.moves.iter().any(|m| m.club == 0));
+        let made = auto.lineups[0].clone();
+        assert!(auto.automatic_orders(0));
+        assert_eq!(auto.lineups[0], made);
+        // His own rotation stays, but for a man who went down.
+        let mut own = l.clone();
+        own.lineups[0].rotation.reverse();
+        let set = own.lineups[0].clone();
+        own.cpu_moves();
+        let gone = |l: &League, id: &PlayerId| !l.active[0].contains(id);
+        let now = &own.lineups[0];
+        let kept = |(a, b): (&PlayerId, &PlayerId)| a == b || gone(&own, a);
+        assert!(set.rotation.iter().zip(&now.rotation).all(kept));
+        // So do his batting orders when they are all that he set.
+        let mut own = l;
+        own.lineups[0].order.reverse();
+        own.lineups[0].vs_left.swap(0, 8);
+        let set = own.lineups[0].clone();
+        own.cpu_moves();
+        let now = &own.lineups[0];
+        assert_eq!(now.field, made.field);
+        for (set, now) in [(set.order, now.order), (set.vs_left, now.vs_left)] {
+            let kept = |(a, b): (&PlayerId, &PlayerId)| a == b || !now.contains(a);
+            assert!(set.iter().zip(&now).all(kept));
+            let nine: std::collections::BTreeSet<_> = now.iter().collect();
+            assert_eq!(nine, made.field.iter().chain([&made.dh]).collect());
+        }
     }
 }

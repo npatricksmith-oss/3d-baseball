@@ -363,6 +363,19 @@ pub fn auto_active(
     auto_active_seen(&Lens::truth(people, season), 0, club, lineup, model, season)
 }
 
+/// The batting order `order` for the nine players of `nine`: who is in both keeps his place,
+/// and the new men take the open ones.
+fn same_places(order: [PlayerId; 9], nine: [PlayerId; 9]) -> [PlayerId; 9] {
+    let mut new = nine.into_iter().filter(|id| !order.contains(id));
+    order.map(|id| {
+        if nine.contains(&id) {
+            id
+        } else {
+            new.next().expect("as many came as went")
+        }
+    })
+}
+
 impl crate::season::League {
     /// [`League::swap_levels`](crate::season::League::swap_levels), but the club's standing
     /// orders stay as its manager left them: the man called up takes the place of the man sent
@@ -400,14 +413,43 @@ impl crate::season::League {
         true
     }
 
-    /// Are the club's nine, its rotation and its bullpen the ones that the computer would set?
-    pub(crate) fn has_automatic_orders(&self, club: TeamId) -> bool {
-        let line = &self.lineups[club as usize];
-        let active = &self.active[club as usize];
-        auto_lineup_seen(&self.lens(), club, active, &ValueModel::first()).is_some_and(|auto| {
-            line.roles.is_empty()
-                && (&line.field, line.dh, &line.rotation) == (&auto.field, auto.dh, &auto.rotation)
-        })
+    /// The orders that the computer would give the club now ([`League::automatic_orders`]). The
+    /// standing orders stay.
+    fn computer_orders(&mut self, club: TeamId) -> Option<Lineup> {
+        let c = club as usize;
+        let farm = self.farm.lineups[c].clone();
+        let own = self.lineups[c].clone();
+        let able = self.automatic_orders(club);
+        self.farm.lineups[c] = farm;
+        let auto = std::mem::replace(&mut self.lineups[c], own);
+        able.then_some(auto)
+    }
+
+    /// A call-up by the assistant of the club's manager: what the manager set himself stays, and
+    /// the computer sets the rest again. If the nine, the rotation or the bullpen are his own,
+    /// it is his [`League::call_up`]. If only the batting orders are, they stay, and a new man
+    /// bats in the place of the man he follows.
+    pub(crate) fn assistant_call_up(
+        &mut self,
+        club: TeamId,
+        up: PlayerId,
+        down: PlayerId,
+    ) -> Result<(), crate::farm::MoveError> {
+        let own = self.lineups[club as usize].clone();
+        let auto = self.computer_orders(club).filter(|auto| {
+            own.roles.is_empty()
+                && (&own.field, own.dh, &own.rotation) == (&auto.field, auto.dh, &auto.rotation)
+        });
+        let Some(auto) = auto else {
+            return self.call_up(club, up, down);
+        };
+        self.swap_levels(club, up, down)?;
+        if (own.order, own.vs_left) != (auto.order, auto.vs_left) {
+            let line = &mut self.lineups[club as usize];
+            line.order = same_places(own.order, line.order);
+            line.vs_left = same_places(own.vs_left, line.vs_left);
+        }
+        Ok(())
     }
 
     /// Only for freshly rebuilt clubs. Never overwrite a standing order between
