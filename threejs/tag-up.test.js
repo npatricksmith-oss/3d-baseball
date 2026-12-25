@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
+import { studShift } from './legs.js'
 import { angle, bagDistance, fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -44,6 +45,9 @@ const runners = games.flatMap(({ plays }) => plays).filter((p) => p.pitch?.call 
   })
 }).filter((r) => r.from)
 const waits = runners.filter((r) => r.caught && r.caught - r.back > 0.8 && r.goes - r.back > 0.8)
+// Where the studs under the ball of the foot are. They stay on their spot when
+// his heel comes up as he gets down.
+const studs = (leg) => leg.ankle.clone().addScaledVector(forward(leg.toe), -studShift(leg.heel))
 
 test('a runner who goes back to tag gets set on his base and watches the ball until the catch', (t) => {
   assert.ok(waits.length > 5, 'only ' + waits.length + ' runners wait on a base for a catch')
@@ -61,7 +65,7 @@ test('a runner who goes back to tag gets set on his base and watches the ball un
       // One shoe is on top of the bag, and the other one is off it toward the next.
       assert.ok(bagDistance(rear.ankle, base) < 0.2 && rear.ankle.z > 0.17, 'he has no foot on the base' + r.where(at))
       assert.ok(ahead(front.ankle) > 0.4 * r.stature && front.ankle.z < 0.12, 'his other foot is not down toward the next base' + r.where(at))
-      if (before) for (const i of [0, 1]) assert.ok(pose.legs[i].ankle.clone().sub(before.legs[i].ankle).setZ(0).length() < 0.005, 'a shoe slides' + r.where(at))
+      if (before) for (const i of [0, 1]) assert.ok(studs(pose.legs[i]).sub(studs(before.legs[i])).setZ(0).length() < 0.005, 'a shoe slides' + r.where(at))
       before = pose
     }
     const last = until - 0.05
