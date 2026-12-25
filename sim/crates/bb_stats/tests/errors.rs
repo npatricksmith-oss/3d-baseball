@@ -178,6 +178,25 @@ fn a_single_and_an_error_is_not_a_double() {
     assert_eq!(outcome, Outcome::Hit(1));
 }
 
+/// He had his single; the wild throw only saved him from the out at second.
+#[test]
+fn an_error_that_saves_him_at_second_leaves_his_single() {
+    let mut saved = wild_throw();
+    saved.base = 2;
+    let (errors, outcome) = read(&play(2, &[saved]));
+    assert_eq!(errors[0].lost_out, Some((BATTER, 2)));
+    assert_eq!(outcome, Outcome::Hit(1));
+}
+
+/// OBR 9.06(b) Comment: the runner from first is saved at third by an error, so the batter who
+/// took second on the throw has a single.
+#[test]
+fn a_runner_saved_at_third_limits_the_hit_as_an_out_does() {
+    let mut saved = wild_throw();
+    (saved.runner, saved.base) = (RUNNER, 3);
+    assert_eq!(read(&play(2, &[saved])).1, Outcome::Hit(1));
+}
+
 /// A fumble with time left to throw him out cost nothing; the wild throw after it did.
 #[test]
 fn one_lost_out_is_one_error() {

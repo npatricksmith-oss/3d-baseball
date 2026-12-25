@@ -122,6 +122,10 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             .iter()
             .find(|e| e.lost_out.is_some_and(|x| x.0 == id))
     };
+    // The error that let the batter reach first. One that saves him at a later base leaves the
+    // hit he had by then (9.06(b)).
+    let kept_from_first =
+        lost_out(batter).filter(|e| e.lost_out.is_some_and(|(_, base)| base <= 1));
 
     let batter_out_ev = events.iter().find_map(|e| {
         e.body_as_runner_out()
@@ -147,7 +151,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 .iter()
                 .filter_map(|e| e.body_as_scorer_ruling())
                 .any(|r| r.kind() == ev::RulingKind::Error && r.runner() == batter))
-        || lost_out(batter).is_some();
+        || kept_from_first.is_some();
     let infield = evidence.is_some_and(|e| {
         e.has_handling()
             && (1..=6).contains(&(e.first_handler() & 0x7f))
@@ -448,6 +452,13 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 .flat_map(|e| &e.advanced)
                 .filter(|a| a.0 == batter)
                 .map(|a| a.1.max(1));
+            // He would have been out trying for this base.
+            let stretching = errors
+                .iter()
+                .filter_map(|e| e.lost_out)
+                .filter(|x| x.0 == batter && x.1 > 1)
+                .map(|x| x.1 - 1);
+            let on_errors = on_errors.chain(stretching);
             bases = goals.chain(extra).chain(on_errors).fold(bases, u8::min);
             // The two mandatory limits also apply if an error saved the runner.
             let putouts = outs.iter().map(|o| (o.runner(), o.base()));
@@ -455,7 +466,8 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 .iter()
                 .filter_map(|e| e.body_as_runner_advanced())
                 .filter(|a| a.cause() == ev::AdvanceCause::Error)
-                .map(|a| (a.runner(), a.to_base()));
+                .map(|a| (a.runner(), a.to_base()))
+                .chain(errors.iter().filter_map(|e| e.lost_out));
             for (runner, base) in putouts.chain(saved).filter(|(id, _)| *id != batter) {
                 match base {
                     3 if start_of(runner) == Some(1) => bases = 1,
@@ -591,7 +603,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                     || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
                     && relay.is_none_or(while_batter_short)
             })
-        || lost_out(batter).is_some_and(|e| e.kind == ev::ErrorKind::Catching)
+        || kept_from_first.is_some_and(|e| e.kind == ev::ErrorKind::Catching)
             && outs_before_error(batter).any(|o| o.kind() == ev::OutKind::Force);
     // 9.04(a)(3): reconstruct the out at the missed play.
     let cost_third_out = |runner| outs_before + outs_before_error(runner).count() as u32 == 2;
