@@ -48,6 +48,7 @@ import {
   standingsRows,
   timeLeft,
   toCsv,
+  callUpRows,
   transactionRows,
   savedUniforms,
   uniformsFor,
@@ -293,6 +294,15 @@ test('history and news row helpers handle empty values, preseason trades, and si
       ],
     },
   ])
+  const callUps = [{ season: 2, day: 5, club: 1, clubName: 'Philadelphia Bellringers',
+    up: { id: 14, name: 'Farm Player' }, down: { id: 15, name: 'Bench Player' } }]
+  assert.deepEqual(callUpRows({ ...view, callUps }), [
+    { mine: false, values: ['Season 2 · Day 5', 'Philadelphia Bellringers', 'Farm Player', 'Bench Player'] },
+  ])
+  assert.deepEqual(callUpRows(view), [])
+  const [up, down] = [14, 15].map((id) => playerCardData({ ...view, callUps }, id))
+  assert.deepEqual([up.name, up.transactions[0].summary], ['Farm Player', 'Called up by Philadelphia Bellringers'])
+  assert.deepEqual([down.name, down.transactions[0].summary], ['Bench Player', 'Sent down by Philadelphia Bellringers'])
   assert.deepEqual(championRows([{ season: 1, clubId: 0, club: 'Boston Lanterns', w: 95, l: 67, games: 162 }], 0), [
     { mine: true, values: ['Season 1', 'Boston Lanterns', '95–67', 162] },
   ])

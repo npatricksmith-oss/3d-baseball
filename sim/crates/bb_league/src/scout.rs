@@ -398,7 +398,7 @@ mod tests {
     }
 
     /// §7.2 item 1: the general managers' code gets players only as scouting views. The
-    /// build fails if `gm` or `trade` names a type or a field that holds a true attribute,
+    /// build fails if `gm`, `trade` or `moves` names a type or a field that holds a true attribute,
     /// or makes a lens with the fog off. (Comments and the modules' own tests are skipped.)
     #[test]
     fn general_manager_code_names_no_true_attribute() {
@@ -410,8 +410,17 @@ mod tests {
                 !before && !after
             })
         };
-        assert!(names("let p: &Person = x;", "Person") && !names("Personality::Balanced", "Person") && names("p.attrs.get(a)", ".attrs") && !names("p.attrs_of", ".attrs"));
-        for (file, source) in [("gm.rs", include_str!("gm.rs")), ("trade.rs", include_str!("trade.rs"))] {
+        assert!(
+            names("let p: &Person = x;", "Person")
+                && !names("Personality::Balanced", "Person")
+                && names("p.attrs.get(a)", ".attrs")
+                && !names("p.attrs_of", ".attrs")
+        );
+        for (file, source) in [
+            ("gm.rs", include_str!("gm.rs")),
+            ("trade.rs", include_str!("trade.rs")),
+            ("moves.rs", include_str!("moves.rs")),
+        ] {
             let code = source.split("#[cfg(test)]").next().unwrap();
             for (n, line) in code.lines().enumerate() {
                 let line = line.split("//").next().unwrap();

@@ -322,6 +322,11 @@ pub struct League {
     /// (for the save to take; not part of the league's state).
     pub trades: Vec<crate::trade::TradeRecord>,
     pub day_trades: Vec<crate::trade::TradeRecord>,
+    /// The call-ups of this season, in order.
+    pub moves: Vec<crate::moves::Move>,
+    /// The club that a person runs: the computer does not make its call-ups. A save keeps it
+    /// ([`crate::save::Save::my_club`]).
+    pub my_club: Option<TeamId>,
     /// The scouting fog (league-spec §8): its numbers (`on`: the league option of item 7),
     /// and each player's playing time before this season, in thousandths of a full season.
     pub fog: crate::scout::FogConfig,
@@ -880,6 +885,8 @@ impl League {
             trade_cfg: crate::trade::TradeConfig::default(),
             trades: Vec::new(),
             day_trades: Vec::new(),
+            moves: Vec::new(),
+            my_club: None,
             farm,
             return_day: BTreeMap::new(),
             pool_since: BTreeMap::new(),
@@ -1360,6 +1367,7 @@ impl League {
         if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) && self.trade_window_open() {
             self.cpu_trades();
         }
+        self.cpu_moves();
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         self.start_debut_clocks(&games);
@@ -1722,6 +1730,8 @@ impl League {
         self.books.encode(&mut e);
         e.u32(self.trades.len() as u32);
         self.trades.iter().for_each(|t| t.encode(&mut e));
+        e.u32(self.moves.len() as u32);
+        self.moves.iter().for_each(|m| m.encode(&mut e));
         for g in &self.gms {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);

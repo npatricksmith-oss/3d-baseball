@@ -187,6 +187,7 @@ def scouting(page, capture, click, screenshot, before):
 
     click("Assistant and difficulty")
     content.get_by_label("Trades").select_option(label="No trades for my club")
+    content.get_by_label("Call-ups").select_option(label="My assistant does it each day")
     content.get_by_label("Scouting difficulty").select_option("Hard")
     screenshot("assistant")
     with capture("office") as ordered:
@@ -194,6 +195,7 @@ def scouting(page, capture, click, screenshot, before):
     view = ordered.value.json()
     office = view["office"]
     assert (office["board"], office["autoTrades"], office["scouting"]) == ([ids[9], ids[4]], False, "Hard")
+    assert office["autoMoves"] is True
     # The scouts of a harder league are less sure: the prospect's card closes, and their reports are read again.
     page.locator("#hub-tabs").get_by_text("Roster", exact=True).click()
     expect(content).to_contain_text("Active hitters")
