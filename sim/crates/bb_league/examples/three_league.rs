@@ -3688,6 +3688,7 @@ fn news_transactions_and_history_export_public_scoped_fields() {
         only_keys(
             item,
             &[
+                "stamp",
                 "kind",
                 "season",
                 "day",

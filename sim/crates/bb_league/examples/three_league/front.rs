@@ -497,6 +497,18 @@ mod tests {
         value["id"].as_u64().unwrap() as PlayerId
     }
 
+    /// The other general manager's answer to a trade that the screen writes.
+    fn asked(league: &League, card: Value) -> Value {
+        deal(league, 1, serde_json::from_value(card).unwrap()).unwrap()
+    }
+
+    /// Does the screen show this player or pick on club `club`?
+    fn on(shown: &Value, club: TeamId, good: &Value) -> bool {
+        let all = list(shown, "players").iter().chain(list(shown, "picks"));
+        all.into_iter()
+            .any(|x| x["id"] == *good && x["club"] == club)
+    }
+
     /// The contracts on the screen add up to each club's payroll. An offer that another club
     /// makes is one that it accepts, a refusal has a reason, and what a trade and a signing
     /// promise is what the save then holds.
@@ -523,8 +535,7 @@ mod tests {
             Some((*p, offer["get"].clone()))
         });
         let (give, get) = offers.expect("nobody wants any player of the club");
-        let get: Vec<PlayerId> = serde_json::from_value(get).unwrap();
-        let yes = deal(&league, 1, (0, vec![give], get.clone())).unwrap();
+        let yes = asked(&league, json!([0, [give], get]));
         assert_eq!(
             (&yes["answer"], &yes["reason"]),
             (&json!("yes"), &Value::Null)
@@ -533,13 +544,13 @@ mod tests {
         // Ask for one player after another for nothing. Not all of them are free.
         let answers = league.clubs[0]
             .iter()
-            .map(|p| (*p, deal(&league, 1, (0, vec![], vec![*p])).unwrap()));
+            .map(|p| (*p, asked(&league, json!([0, [], [p]]))));
         let refused: Vec<_> = answers.filter(|(_, a)| a["answer"] != "yes").collect();
         assert!(!refused.is_empty());
         for (wanted, answer) in &refused {
             assert!(answer["reason"].as_str().unwrap().ends_with('.'));
             if !answer["add"].is_null() {
-                let more = deal(&league, 1, (0, vec![id(&answer["add"])], vec![*wanted])).unwrap();
+                let more = asked(&league, json!([0, [answer["add"]["id"]], [wanted]]));
                 assert_eq!(more["answer"], "yes");
             }
         }
@@ -555,8 +566,11 @@ mod tests {
             &json!([0, [give], get]).to_string(),
         )
         .unwrap();
-        assert!(get.iter().all(|p| league.clubs[1].contains(p)));
         let after = market(&league, 1);
+        assert!(
+            get.as_array().unwrap().iter().all(|x| on(&after, 1, x)),
+            "{get}"
+        );
         assert_eq!(after["clubs"][1]["payroll"], yes["mine"]["payroll"]);
         assert_eq!(after["clubs"][0]["payroll"], yes["theirs"]["payroll"]);
 
@@ -572,6 +586,33 @@ mod tests {
         sign(&mut save, &mut league, 1, &card).unwrap();
         assert_eq!(market(&league, 1)["clubs"][1]["payroll"], terms["payroll"]);
         assert!(sign(&mut save, &mut league, 1, &card).is_err());
+
+        // A pick changes hands, and the screens tell whose it was.
+        assert_eq!(list(&after, "picks").len(), 10);
+        let pick = json!("1-4");
+        assert!(on(&after, 1, &pick));
+        for (from, to) in [(1, 0), (0, 1)] {
+            let offer = Offer {
+                a: from,
+                b: to,
+                a_picks: vec![Pick { round: 4, club: 1 }],
+                ..Offer::default()
+            };
+            save.trade(&mut league, &offer).unwrap().unwrap();
+            let shown = market(&league, 1);
+            assert!(on(&shown, to, &pick) && !on(&shown, from, &pick));
+            let rows = list(&shown, "picks").iter();
+            let name = rows.filter(|p| p["id"] == pick).map(|p| &p["name"]).next();
+            let of = format!("5th-round pick of the {}", league.teams[1].name());
+            let own = json!("5th-round pick");
+            assert_eq!(name, Some(&if to == 1 { own } else { json!(of) }));
+            let told = super::super::alerts(&league, 1).join(" ");
+            assert!(told.contains("5th-round pick"), "{told}");
+            let office = scouting::office(&league, 1);
+            assert_eq!(list(&office, "picks").len(), league.picks_of(1).len());
+        }
+        let bad = json!([0, ["x"], []]);
+        assert!(deal(&league, 1, serde_json::from_value(bad).unwrap()).is_err());
         assert!(winter(&league, 1).is_err(), "the season is not over");
         assert!(save.verify().unwrap().faults.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
@@ -706,7 +747,8 @@ mod tests {
             league.clubs[1].iter().find_map(|p| {
                 let answer = shop(league, 1, *p).unwrap();
                 let get = list(&answer, "offers").first()?["get"].clone();
-                Some((*p, serde_json::from_value::<Vec<PlayerId>>(get).unwrap()))
+                // An offer of a pick has no player to follow here.
+                Some((*p, serde_json::from_value::<Vec<PlayerId>>(get).ok()?))
             })
         };
         let (give, get) = found(&league).expect("nobody wants any player of the club");
@@ -747,8 +789,7 @@ mod tests {
             (&json!(league.season + 1), &json!(true))
         );
         let (give, get) = found(&league).expect("nobody trades after the season");
-        let card = (0, vec![give], get.clone());
-        let yes = deal(&league, 1, card).unwrap();
+        let yes = asked(&league, json!([0, [give], get]));
         assert_eq!(
             (&yes["mine"]["cut"], &yes["mine"]["signed"]),
             (&json!([]), &json!([]))

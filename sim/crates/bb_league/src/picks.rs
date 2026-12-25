@@ -249,6 +249,7 @@ mod tests {
         let plain = TradeConfig {
             buy_low: 0.0,
             sell_high: 0.0,
+            pick_care: 0.0,
             ..l.trade_cfg
         };
         let (even, careful) = (l.floor_of(l.lens(), &plain), l.floor());
