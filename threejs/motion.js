@@ -226,6 +226,12 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   })
 }
 
+// A few steps to the side for a throw (wide-throw.js) do not turn him: he faces
+// the way he does on the path without them.
+export function faceAsOn(path, track) {
+  watched.set(track, watched.get(path))
+}
+
 // A man who stops while the play goes on turns to face it, and turns again
 // when the ball has gone well round him: his neck alone reaches 77 degrees.
 // He needs time for it before he runs again or takes the ball. OFF is how far
