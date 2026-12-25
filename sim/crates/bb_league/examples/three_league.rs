@@ -14,6 +14,7 @@ use bb_league::{
     farm::MoveError,
     game_spec::player_spec,
     honors::AwardKind,
+    ledger::{Entry, Kind},
     live_game::LiveGame,
     moves::Move,
     offseason::OffConfig,
@@ -637,6 +638,30 @@ fn call_ups(league: &League) -> Vec<Value> {
     league.moves.iter().rev().map(row).collect()
 }
 
+/// The season's signings, releases, renewals and draft picks, the newest first, with their terms.
+/// Day 0 is the winter before the season.
+fn contract_moves(league: &League) -> Vec<Value> {
+    let row = |x: &Entry| {
+        let money = bb_league::money::show(x.money);
+        let terms = match (x.kind, x.years) {
+            (Kind::Released, _) if x.money > 0 => format!("{money} stays on the cap"),
+            (_, 0) => String::new(),
+            (_, 1) => format!("{money} for one season"),
+            (_, years) => format!("{money} a season for {years} seasons"),
+        };
+        json!({
+            "season": league.season,
+            "day": x.day,
+            "club": x.club,
+            "clubName": club_name(league, x.club),
+            "player": player_refs(league, &[x.player])[0],
+            "kind": x.kind.name(),
+            "terms": terms
+        })
+    };
+    league.ledger.iter().rev().map(row).collect()
+}
+
 fn season_leaders(league: &League) -> Vec<Value> {
     if !league
         .stat_book(league.season, Level::Big)
@@ -899,6 +924,7 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
         "news": news_items(league),
         "transactions": transactions(league),
         "callUps": call_ups(league),
+        "contractMoves": contract_moves(league),
         "history": history_view(league)
     })
 }
@@ -3739,6 +3765,34 @@ fn news_transactions_and_history_export_public_scoped_fields() {
         only_keys(row, &["season", "day", "club", "clubName", "up", "down"]);
         only_keys(&row["up"], &["id", "name"]);
         only_keys(&row["down"], &["id", "name"]);
+    }
+
+    // The signings and releases, the newest first.
+    let (club, player) = (0, league.clubs[0][0]);
+    let (signed, released) = (Kind::Signed, Kind::Released);
+    let mut signing = Entry::leaves(6, club, player, signed, 150);
+    signing.years = 1;
+    league.ledger = vec![signing, Entry::leaves(6, club, player, released, 80)];
+    let shown = view(&league, Some(0));
+    let rows = shown["contractMoves"].as_array().unwrap();
+    let texts = |key: &str| -> Vec<&str> { rows.iter().filter_map(|x| x[key].as_str()).collect() };
+    assert_eq!(texts("kind"), ["released", "signed"]);
+    assert_eq!(
+        texts("terms"),
+        ["$0.8M stays on the cap", "$1.5M for one season"]
+    );
+    for row in rows {
+        only_keys(
+            row,
+            &[
+                "season", "day", "club", "clubName", "player", "kind", "terms",
+            ],
+        );
+        only_keys(&row["player"], &["id", "name"]);
+        assert_eq!(
+            (&row["day"], &row["player"]["id"]),
+            (&json!(6), &json!(player))
+        );
     }
 
     let champions = data["history"]["champions"].as_array().unwrap();

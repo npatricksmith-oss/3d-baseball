@@ -208,6 +208,12 @@ impl Contract {
         (self.first..=self.last()).contains(&season)
     }
 
+    /// §6.4: what a club that releases him in `season` still pays, over all the seasons owed.
+    pub fn dead_money(&self, season: i32) -> Money {
+        let owed = self.last() - season.max(self.first) + 1;
+        self.salary / 2 * owed.max(0) as Money
+    }
+
     /// His clock has not started.
     pub fn unclocked(&self) -> bool {
         self.rookie && self.clock_start.is_none()
@@ -383,12 +389,10 @@ impl Books {
     /// play, or the next one in the winter) stays on its cap. Returns the dead money.
     pub fn cut(&mut self, team: TeamId, id: PlayerId, from: i32) -> Result<Money, MoneyError> {
         let c = self.contracts.remove(&id).ok_or(MoneyError::NoContract)?;
-        let mut total = 0;
         for season in from.max(c.first)..=c.last() {
             *self.dead.entry((team, season)).or_insert(0) += c.salary / 2;
-            total += c.salary / 2;
         }
-        Ok(total)
+        Ok(c.dead_money(from))
     }
 
     /// The winter before `next` (§2.3 O3): contracts that paid their last season end and
