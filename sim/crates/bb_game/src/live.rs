@@ -3911,7 +3911,9 @@ const RUNNER_LANE_DEVIATION_M: f64 = 0.9144;
 /// `RUNDOWN_TAG_WINDOW_S` after it, before the runner has reached the bag.
 #[allow(clippy::too_many_arguments)]
 fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, reach: f64, see_s: f64, rec: (f64, f64), run: (f64, f64)) -> bool {
-    if v <= 0.0 {
+    // A receiver beyond the reach of his arm on the fly (`throw_time` is infinite) gets no ball
+    // in time. (Until 2026-12-25 the race below then went on for ever, and the game with it.)
+    if v <= 0.0 || !catch_s.is_finite() {
         return false;
     }
     let (run_vmax, run_tau) = run;
@@ -26157,6 +26159,10 @@ mod tests {
         assert!(rundown_throw_outs(4.0, 8.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
         assert!(!rundown_throw_outs(25.0, 3.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
         assert!(!rundown_throw_outs(4.0, 0.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
+        // A receiver whom his throw does not reach on the fly: no out, and the race ends.
+        let far = throw_time(35.0, 500.0);
+        assert!(far.is_infinite());
+        assert!(!rundown_throw_outs(4.0, 8.0, RUNDOWN_FRONT_M, far, 0.25, 1.2, see, rec, run));
         for v in [3.0, 5.0, 7.0] {
             let outs: Vec<bool> = (4..=120).map(|i| rundown_throw_outs(i as f64 * 0.25, v, RUNDOWN_FRONT_M, 0.4, 0.25, 1.2, see, rec, run)).collect();
             let first_out = outs.iter().position(|&o| o).expect("some gap gives an out");
