@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-24, [the other runners play a rundown](calibration/2026-12-24-runners-behind-a-rundown.md) (#134, PR #793).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90] on main `0326e8c`; all 48,882 batted balls end the same. With PR #785 merged in: 3.86 [3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). No rules warnings. See §3.
+
 **2026-12-24, [a runner counts the out at first when he weighs staying](calibration/2026-12-24-stay-costs-the-out-at-first.md) (#132, PR #785).** Runs per team-game 3.84 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .263 [.253] (MLB .242). Runner on second alone, 0–1 out, infield ground ball: to third 46% → 57% (MLB 64%). Both versions have PR #778. No rules warnings. See §3.
 
 **2026-12-24, [the batter goes to second when the throw to first gets away](calibration/2026-12-24-overthrow-at-first.md) (#133, PR #787).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.6% [28.0%], GB hit .263 [.253] (MLB .242). In 600 games, 47 batters get to second or beyond on such a throw, not 41. No rules warnings. See §3.
@@ -347,6 +349,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-24 (the other runners play a rundown, #134, PR #793)
+
+Runners behind a rundown look at it and take a base when they believe that they can; the batter rounds first when the play is at third or home; a tag out on the base line no longer takes the longer time of a tag at the plate ([note](calibration/2026-12-24-runners-behind-a-rundown.md)). 300 games per set. No rules warnings.
+
+On main `0326e8c` against the branch (`rundown_probe`), runs are 3.843 → 3.843 [3.902 → 3.902] and every runner starts and ends in the same place on all 24,417 [24,465] batted balls. The games have almost no rundowns of 2 s or more, so the new rules have no play to work on yet. **Open:** runners from third are put out on too few ground balls (3%, MLB 11%), which is where MLB's long rundowns come from (#490).
+
+The branch with PR #785 merged in (main alone at that commit was not run):
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 | 3.90 |
+| K% | 19.7 | 19.2 |
+| BB% | 11.9 | 11.9 |
+| HR/PA % | 2.32 | 2.37 |
+| Reached on BIP % | 28.7 | 28.0 |
+| GB hit rate | .264 | .253 |
+| LD hit rate | .629 | .622 |
+| FB hit rate | .077 | .070 |
+| PU hit rate | .001 | .003 |
+| PA/team-game | 38.1 | 38.4 |
+| Pitches/game | 282 | 282 |
+| SB / CS | 366 / 99 | 362 / 80 |
 
 ### 2026-12-24 (a runner counts the out at first when he weighs staying, #132, PR #785)
 
