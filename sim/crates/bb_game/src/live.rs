@@ -6334,14 +6334,14 @@ impl<'a> Sim<'a> {
                     let gg = Mat3::outer(hv[0], hv[0]) + Mat3::outer(hv[1], hv[1]);
                     let rv = rv + gg;
                     let mut p = [[Mat3::ZERO; 3]; 3];
-                    // Velocity as seen; position where a ball going that fast must be, having
-                    // left the plate `since` ago; the extra spin Δω and extra drag ΔC_D unknown,
-                    // and what they have done since contact folded into both.
-                    p[1][1] = rv + pa * s2;
-                    p[0][1] = rv * since + pa * (0.5 * s2 * since);
+                    // Velocity as seen, so what the extra spin Δω and the extra drag ΔC_D have
+                    // done to it since contact is in it already. Position where a ball going
+                    // that fast must be, having left the plate `since` ago: flown back, an
+                    // extra acceleration a puts it a·since²/2 behind (`position_from_plate`).
+                    p[1][1] = rv;
+                    p[0][1] = rv * since;
                     p[0][0] = rv * s2 + Mat3::scale(c) + pa * (0.25 * s2 * s2);
-                    p[0][2] = g * (0.5 * s2 * sw2);
-                    p[1][2] = g * (since * sw2);
+                    p[0][2] = g * (-0.5 * s2 * sw2);
                     p[2][2] = Mat3::scale(sw2);
                     for i in 0..3 {
                         for j in 0..i {
@@ -6352,12 +6352,9 @@ impl<'a> Sim<'a> {
                     tr.p[TD][TD] = sc2;
                     let gdc = comps(gd);
                     for ax in 0..3 {
-                        let pr = gdc[ax] * (0.5 * s2 * sc2);
-                        let pv = gdc[ax] * (since * sc2);
+                        let pr = gdc[ax] * (-0.5 * s2 * sc2);
                         tr.p[ax][TD] = pr;
                         tr.p[TD][ax] = pr;
-                        tr.p[3 + ax][TD] = pv;
-                        tr.p[TD][3 + ax] = pv;
                     }
                     // Both carry his persistent velocity error (his estimate of it is 0, its
                     // error −b): the velocity by `hv`, the position by `hv` × `since`.
@@ -15887,6 +15884,7 @@ mod tests {
     mod doubled_off_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_look_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
     mod keep_after_tests;
