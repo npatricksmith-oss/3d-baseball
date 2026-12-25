@@ -30,7 +30,9 @@ npm run dev
 Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
-- On phones and short windows, the scoreboard sits above the field. Tap
+- On phones and short windows, the scoreboard sits above the field,
+  with the batter and pitcher lines under it (beside it when the phone is
+  sideways). Tap
   **More** to pause and show the extra controls, including pitch and batter
   jumps, sound and camera options. **Less** keeps the game paused. **Play**
   returns to the compact view and resumes. Turn the phone sideways to see

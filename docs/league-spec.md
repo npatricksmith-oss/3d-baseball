@@ -398,7 +398,7 @@ The starting league is the year after a history nobody watched, built with the s
 
 ### 7.6 Required tests
 
-1. **All-CPU league, 50 seasons:** no permanent dynasty (no club above a .580 win rate over 10 seasons [E]), a level talent pool, steady legal payrolls.
+1. **All-CPU league, 50 seasons:** a level talent pool, steady legal payrolls. The best club's win rate over 10 seasons is shown next to MLB's for information only (Nathan, 2026-12-25: the .580 limit is removed).
 2. **Greedy-trader bot, 10 seasons,** trying every trade and free-agent loophole. Fail if its trade surplus (in true value) is positive in most seasons, or it beats the league by more than .040 win rate for three seasons [E]. Run again with fog on, and once more with picks enabled before picks may be added.
 
 ---
@@ -592,7 +592,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 4. **B3: Many seasons.** Year-end development, playing-time rule, aging, retirement, yearly class and auto draft. *Test:* 20 small and 50 full-size seasons with level league averages, with reload.
 5. **B4: The farm.** 20-man farms, the 60-game farm league, call-ups, the 10-day rule, watch and manage farm games. *Test:* times within budget; benched prospects grow measurably less.
 6. **B5: Value, contracts, free agency.** Fitted Value, rank prices and scale test, cap, rookie deals, cuts, re-sign, free agency with traits, CPU roster logic and modes. *Test:* 50 seasons, every club legal, payroll steady.
-7. **B6: Trades.** CPU trade logic, the three aids, rejection reasons, CPU-to-CPU deals. *Test:* the greedy-trader bot gains nothing; no permanent dynasty.
+7. **B6: Trades.** CPU trade logic, the three aids, rejection reasons, CPU-to-CPU deals. *Test:* the greedy-trader bot gains nothing.
 8. **B7: Scouting fog,** after trades so trade logic is proven on true values first. *Test:* truth always inside the range; reload changes nothing; the bot re-passes with fog on.
 9. **B8: Finish.** Awards, history, Hall of Fame, news. *Exit condition for adding draft-pick trades (L11):* the greedy-trader test passes with picks enabled. Later items of L19 as Nathan decides.
 10. **B9: Unreal screens** (L18), after the rules pass.
@@ -804,10 +804,18 @@ B6 results (2026-12-14):
   - With the fog off for everybody (not a choice in the Hub) he gained true worth in every season, because then each trade he makes is a sure gain, but it did not win games: his win rate was .445. By its letter, the surplus half of the rule fails here and the win-rate half passes.
 - **Fifty seasons of computer clubs (7.6 item 1), with made-up results:** two 12-club leagues, 162 games. Every payroll was legal in every season. The median payroll went from about $81M in the first ten seasons to $74M in the last ten. The talent of the active rosters was level (the first and the last ten seasons differ by 3% or less).
   - **A 30-club league,** the size that the Hub makes (162 games, seed 31), did the same: legal payrolls in every season, a level talent, and 21 to 31 trades a season on average in each ten years.
-  - **The .580 limit is passed by some clubs, but not for good.** The best ten-season win rates were .594 and .628 with 12 clubs and .625 with 30. In the 30-club league some club was above .580 in 22 of the 41 ten-season windows, at most 11 in a row (the Yankees had 12 in a row). Real baseball is the same: from 1976 to 2025 some MLB club was above .580 in 21 of the 41 windows (Braves, Yankees, Dodgers, Astros), and the best is the Dodgers' .621 (2016 to 2025; computed from the [MLB Stats API standings](https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=2025&standingsTypes=regularSeason)). The limit [E] is thus tighter than MLB. A limit near .630 would fit MLB; the choice is open (owner).
+  - **The best club's record, for information only.** The best ten-season win rates were .594 and .628 with 12 clubs and .625 with 30. In the 30-club league some club was above .580 in 22 of the 41 ten-season windows, at most 11 in a row (the Yankees had 12 in a row). Real baseball is the same: from 1976 to 2025 some MLB club was above .580 in 21 of the 41 windows (Braves, Yankees, Dodgers, Astros), and the best is the Dodgers' .621 (2016 to 2025; computed from the [MLB Stats API standings](https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=2025&standingsTypes=regularSeason)). Nathan removed the limit of .580 on 2026-12-25, because MLB clubs pass it too. No rule, price or computer club ever used it: it was only a check in this section and in 7.6.
+  - **Strong clubs fade as they do in MLB** (2026-12-25; four 30-club leagues, seeds 31 to 34, 12 or 13 seasons each, 162 games, made-up results; MLB is 1976 to 2025 from the same standings). The table follows the best fifth of the clubs of each season. No rule was tuned for this. The clubs are pulled back by the rules that are there for other reasons: one equal cap (6.1), the draft in reverse order of the record (5.1), contracts that end, and age. One rule helps a strong club a little: a player with the Winner trait asks 10% less of it (6.6).
+
+    | Win rate of the best fifth | That season | 1 year later | 3 years later | 5 years later | 10 years later |
+    | :--- | :--- | :--- | :--- | :--- | :--- |
+    | Our league | .595 | .553 | .528 | .506 | .496 |
+    | MLB | .597 | .546 | .524 | .510 | .511 |
+
+    The table needs each club's record of each season, which `all_cpu_seasons` does not print; a temporary print was used. The trader, payroll and talent tests of 7.6 do not look for one club that stays on top. The best club's record and this table do.
   - To measure again: the ignored tests `trade::tests::greedy_seasons` and `all_cpu_seasons`; the environment sets seeds, clubs, games and seasons.
 - **The greedy trader over ten seasons with real games** (one league, 8 clubs, 14 games, seed 21): he gained true worth in 3 of 10 seasons and lost $1.0M a season on average. His win rate was .464. He passes the surplus half. (He was above .540 in three seasons, but with 14 games a season that is luck.)
-- **Fifty seasons of computer clubs with real games** (8 clubs, 10 games a season, seed 47; 3,885 games with the farm league and the playoffs). `verify` finds no fault. Every payroll was under the cap: the highest was $98.4M, and the median went from $79M in the first ten seasons to $75M in the last ten. The players' mean age stayed between 26.4 and 27.3, the mean top fastball between 42.2 and 42.4 m/s, and runs a team a game were 3.58 in the first ten seasons and 3.66 in the last ten. So the talent is level. The best ten-season win rate was .640, but ten seasons are only 100 games here, so luck alone moves it by about .050. The runs with 162 games above are the better test of a dynasty.
+- **Fifty seasons of computer clubs with real games** (8 clubs, 10 games a season, seed 47; 3,885 games with the farm league and the playoffs). `verify` finds no fault. Every payroll was under the cap: the highest was $98.4M, and the median went from $79M in the first ten seasons to $75M in the last ten. The players' mean age stayed between 26.4 and 27.3, the mean top fastball between 42.2 and 42.4 m/s, and runs a team a game were 3.58 in the first ten seasons and 3.66 in the last ten. So the talent is level. The best ten-season win rate was .640, but ten seasons are only 100 games here, so luck alone moves it by about .050. The runs with 162 games above show better how long a club stays strong.
 - Not built: the reason "already answered this week" (7.4 item 4). The answer to an offer does not change during a day, so he gains nothing by asking again.
 
 **B7, built in part.**
