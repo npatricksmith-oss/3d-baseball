@@ -2217,7 +2217,9 @@ mod tests {
             );
         }
         // Nobody can promise more than he can pay.
-        let all = pool.asks.iter().map(|a| (a.0, (a.1, 1))).collect();
+        let most = l.money.max_salary;
+        assert!(pool.asks.len() as Money * most > l.money.cap);
+        let all = pool.asks.iter().map(|a| (a.0, (most, 1))).collect();
         let many = WinterPlan {
             offers: vec![all],
             ..none.clone()

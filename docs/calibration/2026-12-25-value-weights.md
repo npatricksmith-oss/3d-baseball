@@ -66,7 +66,7 @@ The pitchers' measured weights predict no better, so **the pitchers' weights sta
    all asking prices. In the leagues of the measurements it was 34.4%, before 34.6%. In leagues that start as they do now
    ([the new startup](2026-12-25-league-startup-ages.md), added on the same day) it is 31%, before 28% (8 leagues each).
 3. **Practice games keep the old weights.** A saved play opens its game again from its seed, so the
-   two practice clubs must not change. They did not in 40 of 40 seeds.
+   two practice clubs must not change. They did not in 100 of 100 seeds.
 
 ## What results still add
 

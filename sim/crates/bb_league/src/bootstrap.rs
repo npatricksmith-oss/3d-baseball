@@ -698,6 +698,15 @@ pub fn startup_with_fog(
         let fill: Vec<PlayerId> = spare.take(short).collect();
         in_draft.extend(fill);
     }
+    // In a small league a whole kind can have too few players. The best others fill its places,
+    // so that every club is full.
+    let places = CLUB_SHAPE.iter().map(|n| *n as usize).sum::<usize>() * teams as usize;
+    let spare = ranked
+        .iter()
+        .map(|p| p.0)
+        .filter(|id| !in_draft.contains(id));
+    let fill: Vec<PlayerId> = spare.take(places - in_draft.len()).collect();
+    in_draft.extend(fill);
     let boards: Vec<Vec<(PlayerId, Role, f64)>> = (0..teams)
         .map(|t| {
             people
@@ -803,6 +812,24 @@ mod tests {
                     .collect::<Vec<_>>()
             );
         }
+    }
+
+    /// In a small league the hitters or the pitchers can run short after the history's winters.
+    /// The clubs are full all the same.
+    #[test]
+    fn small_leagues_have_full_clubs() {
+        let mut short = 0;
+        for (seed, teams) in (1..=30).flat_map(|seed| [(seed, 2u16), (seed, 4)]) {
+            let s = small(seed, teams);
+            let pitchers = |id: &&PlayerId| s.people[*id].player.role.is_pitcher();
+            let all = s.people.keys().filter(pitchers).count();
+            let hitters = s.people.len() - all;
+            short += usize::from(all.min(hitters) < 23 * teams as usize);
+            for (t, club) in s.clubs.iter().enumerate() {
+                assert_eq!(club.len(), 46, "seed {seed}, club {t} of {teams}");
+            }
+        }
+        assert!(short > 0, "no league was short of hitters or pitchers");
     }
 
     /// The league that comes out: ages from 18 up (this year's draft class too), most players in their twenties, and a flow
