@@ -76,7 +76,9 @@ fn main() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    println!("seed,play,hit,outs,bases,ev,la,spray,down,land_x,land_y,wall,pick,who,pick_x,pick_y,start_x,start_y,rel,ball_home,b_1b,b_2b,b_end,r1_2b,r1_3b,r1_home,r1_end,stand,rx,ry,rz,vx,vy,vz,wx,wy,wz");
+    println!(
+        "seed,play,hit,outs,bases,ev,la,spray,down,land_x,land_y,wall,pick,who,pick_x,pick_y,start_x,start_y,rel,ball_home,b_1b,b_2b,b_end,r1_2b,r1_3b,r1_home,r1_end,stand,rx,ry,rz,vx,vy,vz,wx,wy,wz"
+    );
     for r in rows {
         println!("{r}");
     }

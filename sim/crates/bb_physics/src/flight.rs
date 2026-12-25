@@ -272,8 +272,16 @@ fn crossing_in(a: &Knot, b: &Knot, c: Crossing) -> Option<f64> {
     // A deflection can leave the turf and land before even the first
     // interior sample. Its upward velocity proves positive clearance just
     // after a.t, so that first interval brackets the descending crossing.
-    let rising =
-        matches!(c, Crossing::ZBelow(_) | Crossing::Terrain(_)) && ga == 0.0 && a.s.v.z > 0.0;
+    // On the mound's slopes it is the speed away from the slope that counts: a hop down the
+    // back can leave the ground while it still moves down.
+    let rising = ga == 0.0
+        && match c {
+            Crossing::ZBelow(_) => a.s.v.z > 0.0,
+            Crossing::Terrain(_) => {
+                a.s.v.z > 0.0 || a.s.v.z > crate::ground::terrain::slope(a.s.r).dot(a.s.v)
+            }
+            _ => false,
+        };
     let mut tp = a.t;
     let mut gp = ga;
     for i in 1..=BRACKET_SAMPLES + 1 {

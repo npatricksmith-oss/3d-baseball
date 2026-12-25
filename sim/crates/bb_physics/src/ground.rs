@@ -715,9 +715,9 @@ pub fn slide_air(env: &FlightEnv) -> f64 {
 /// it is about 0.45 (the flight model's own law at 20 m/s; a smooth sphere below the drag
 /// crisis 0.44–0.52, Achenbach 1972; Kim, Choi, Park & Yoo 2014). Rolling on a plane raises it:
 /// about 1 against 0.4 at 10³ < Re < 10⁴ (Nanayakkara et al. 2024, J. Fluid Mech. 984 A13).
-/// 0.7 lies between, and is where 6,534 of MLB's own 2024 hits, played by the game's fielders,
-/// get past the outfielders as often as they did (docs/calibration/2026-12-25-ball-on-the-ground.md);
-/// so it also stands for any loss to the grass that grows with the square of the speed.
+/// 0.7 is the middle. MLB's own 2024 hits played by the game's fielders fit 0.6-0.7 and not
+/// 0.45 or 0.9 (docs/calibration/2026-12-25-ball-on-the-ground.md). It also stands for any loss
+/// to the grass that grows with the square of the speed.
 pub const ROLL_CD: f64 = 0.7;
 
 /// Distance and speed after `dt` of a roll from speed `v0` slowing at `decel + drag·v +
@@ -1070,7 +1070,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 let grade = if field.legacy_hops {
                     Vec3::ZERO
                 } else {
-                    terrain::slope(last.s.r)
+                    terrain::grade_met(last.s)
                 };
                 let mut nb = bounce_on(env, last.s, &surf, tilts(k, &surf), grade);
                 if !field.legacy_hops {

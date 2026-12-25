@@ -1,7 +1,7 @@
 import { catcherQuiet, playerPose } from './defense.js'
 import { kneels } from './catcher.js'
 import { fieldPlays } from './pool-games.js'
-import { inning } from './pool-games.js'
+import { inning, wholeGame } from './pool-games.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { segmentDistance } from './arms.js'
@@ -10,7 +10,7 @@ import { fitToBase } from './motion.js'
 import { stealSlide } from './field-slide.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fakeBoard } from './board-fixture.js'
-import { scoreboard } from './scoreboard.js'
+import { caption, scoreboard } from './scoreboard.js'
 import { fieldingAt } from './tags.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -66,6 +66,11 @@ function matching(description, predicate) {
     return clips.map((play, i) => ({ play, clips, i }))
   }).concat(fieldPlays.tags.map(play => ({ play, clips: [play], i: 0 })))
   const matches = recordings.filter(({ play }) => predicate(play))
+  // A rare play can be in none of these innings. Then read whole games until one has it.
+  for (let seed = 1; !matches.length && seed <= 150; seed++) {
+    const { plays: clips } = wholeGame(seed)
+    clips.forEach((play, i) => predicate(play) && matches.push({ play, clips, i }))
+  }
   assert.ok(matches.length, 'no examples of ' + description)
   return matches
 }
@@ -472,7 +477,7 @@ test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead
           if (last === play) {
             assert.match(box.last(), /Strikeout .*Dead ball.*conflicts/)
             assert.doesNotMatch(box.last(), /stolen base|stole second|caught stealing/i)
-          } else assert.equal(box.last(), 'Last  ·  ' + (last?.summary ?? '—'))
+          } else assert.equal(box.last(), 'Last  ·  ' + caption(last))
         }
       }
     }

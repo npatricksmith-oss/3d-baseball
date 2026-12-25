@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { wholeGame } from './pool-games.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { review } from './review.js'
 import { finishRunners } from './runner-finish.js'
 import { playerPose } from './defense.js'
@@ -12,7 +12,11 @@ import { bagOffset, fitToBase } from './motion.js'
 import { cleatRise } from './cleat.js'
 import { receivingStance } from './footwork.js'
 
-const games = [1, 2, 3].map(wholeGame)
+// A tag on a steal, with the runner safe or out.
+const steal = (safe) => ({ plays }) => plays.some((play) =>
+  play.pitch.contact == null && play.pitch.call !== 'Pickoff' &&
+  review(play).events.some(({ tags }) => tags.some((tag) => play.pitch.after.bases.includes(tag.runner) === safe)))
+const games = await gamesUntil([1, 2, 3], [steal(true), steal(false)])
 const lane = new Vector3(1, 1, 0).normalize()
 const rates = [30, 60, 120]
 

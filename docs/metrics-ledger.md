@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.86 → 3.72 [3.90 → 3.65], K 19.5% [19.6%], BB 11.6% [11.9%], HR/PA 2.32% [2.30%], reached on BIP 27.9% [27.0%], GB hit .264 → .245 [.253 → .239] (MLB .242). First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6). No rules warnings. See §3.
+
 **2026-12-24, [a runner slides home on a close play](calibration/2026-12-24-sliding-home.md) (#135, PR #797).** Runs per team-game 3.86 → 3.86 [3.90 → 3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). 53 slides home in 200 games. No rules warnings. See §3.
 
 **2026-12-24, [the other runners play a rundown](calibration/2026-12-24-runners-behind-a-rundown.md) (#134, PR #793).** Runs per team-game 3.84 → 3.84 [3.90 → 3.90] on main `0326e8c`; all 48,882 batted balls end the same. With PR #785 merged in: 3.86 [3.90], K 19.7% [19.2%], BB 11.9% [11.9%], HR/PA 2.32% [2.37%], reached on BIP 28.7% [28.0%], GB hit .264 [.253] (MLB .242). No rules warnings. See §3.
@@ -351,6 +353,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-25 (the ball on the ground slows down as on a major-league field, #136, PR #803)
+
+The loss at a bounce is fitted to the major-league fields of the Penn State survey, not to every field in it (0.0092 → 0.0114 s/m on dirt, 0.0173 → 0.0218 on grass), and the air drag on a ball on the ground goes from C_D 0.45 to 0.7 ([note](calibration/2026-12-25-ball-on-the-ground.md)). A ball can no longer go through the ground at the foot of the mound (about one play in 600 games on main). Before is the row of PR #797, 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.86 → 3.72 | 3.90 → 3.65 |
+| K% | 19.7 → 19.5 | 19.2 → 19.6 |
+| BB% | 11.9 → 11.6 | 11.9 → 11.9 |
+| HR/PA | 2.32 → 2.32 | 2.37 → 2.30 |
+| Reached on BIP | 28.7 → 27.9 | 28.0 → 27.0 |
+| GB hit | .264 → .245 | .253 → .239 |
+| LD hit | .629 → .635 | .622 → .613 |
+| FB hit | .077 → .075 | .070 → .072 |
+| PU hit | .001 → .002 | .003 → .001 |
+| GB fielder's choice | .032 → .030 | .035 → .032 |
+| PA/team-game | 38.1 → 38.2 | 38.4 → 37.9 |
+| Pitches/game | 282 → 282 | 282 → 279 |
+
+Cause of the fall in runs: fewer hits on ground balls (now at MLB's rate) and fewer doubles. Open: doubles and triples are low, and runners from first still score too often on doubles with two outs, because too few batted balls go down the lines (#167).
 
 ### 2026-12-24 (a runner slides home on a close play, #135, PR #797)
 

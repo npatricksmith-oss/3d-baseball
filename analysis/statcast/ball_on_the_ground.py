@@ -37,41 +37,31 @@ def balls(files):
             print(f"{n},{ev},{la},{angle:.2f},{r['stand']},{BASES[r['events']]},{depth:.1f}")
 
 
-def rows(ball_file, sim_files):
+def compare(ball_file, sim_files):
     mlb = {}
     for line in open(ball_file):
         i, ev, la, angle, _, bases, depth = line.split(",")
         mlb[i] = (float(ev), float(la), abs(float(angle)), int(bases), float(depth))
-    out = [("MLB", {i: (b[3], b[4], None) for i, b in mlb.items()})]
     for name in sim_files:
         sim = {}
         for r in csv.DictReader(open(name)):
             if r["who"] in "789" and r["dead"] == "0" and r["out"] == "0":
                 sim[r["id"]] = (int(r["bases"]), math.hypot(float(r["pick_x"]), float(r["pick_y"])), float(r["pick_s"]))
-        out.append((name, sim))
-    return mlb, out
-
-
-def compare(ball_file, sim_files):
-    mlb, sets = rows(ball_file, sim_files)
-    print("Extra-base hits as a share of hits, 90+ mph:")
-    for name, got in sets:
-        cells = []
-        for zone, (a, b) in (("gap 8-20 deg", (8, 20)), ("line 36-45 deg", (36, 45))):
+        print(f"{name}\n  Extra-base share, 90+ mph, of the balls that are hits to an outfielder in the sim too (MLB, sim):")
+        for zone, a, b in (("gap 8-20 deg", 8, 20), ("line 36-45 deg", 36, 45)):
             for lo, hi in ((-40, 8), (8, 15)):
-                hits = [got[i][0] for i, m in mlb.items() if m[0] >= 90 and lo <= m[1] < hi and a <= m[2] < b and got.get(i, (0,))[0]]
-                p = sum(h > 1 for h in hits) / len(hits)
-                cells.append(f"{zone}, launch {lo} to {hi}: {p:.3f} +- {math.sqrt(p * (1 - p) / len(hits)):.3f} (n {len(hits)})")
-        print(f"  {name}: " + "; ".join(cells))
-    print("Singles hit near an outfielder: pickup deeper than MLB's, median m, and the pickup time of 95+ mph balls under 8 deg:")
-    near = [i for i, m in mlb.items() if (m[2] < 8 or 20 <= m[2] < 36) and m[3] == 1]
-    for name, got in sets[1:]:
-        cells = []
-        for label, lo, hi, e0, e1 in (("under 0, <95", -40, 0, 75, 95), ("under 0, 95+", -40, 0, 95, 130), ("0-8, <95", 0, 8, 75, 95), ("0-8, 95+", 0, 8, 95, 130), ("8-15", 8, 15, 75, 130), ("15-20", 15, 21, 75, 130)):
-            d = [got[i][1] - mlb[i][4] for i in near if lo <= mlb[i][1] < hi and e0 <= mlb[i][0] < e1 and got.get(i, (0,))[0] == 1]
-            cells.append(f"{label}: {statistics.median(d):+.1f}")
-        t = [got[i][2] for i in near if mlb[i][1] < 8 and mlb[i][0] >= 95 and got.get(i, (0,))[0] == 1]
-        print(f"  {name}: " + "; ".join(cells) + f"; pickup {statistics.median(t):.2f} s")
+                ids = [i for i, m in mlb.items() if i in sim and m[0] >= 90 and lo <= m[1] < hi and a <= m[2] < b]
+                real, got = (sum(x > 1 for x in xs) / len(ids) for xs in ([mlb[i][3] for i in ids], [sim[i][0] for i in ids]))
+                se = math.sqrt((real * (1 - real) + got * (1 - got)) / len(ids))
+                print(f"    {zone}, launch {lo} to {hi}: {real:.3f} {got:.3f}, difference {got - real:+.3f} +- {se:.3f} (n {len(ids)})")
+        # Singles in both, hit near an outfielder's start direction.
+        near = [i for i, m in mlb.items() if i in sim and (m[2] < 8 or 20 <= m[2] < 36) and m[3] == 1 and sim[i][0] == 1]
+        print("  Pickup of singles hit near an outfielder, sim deeper than MLB, median m:")
+        for label, lo, hi, e0, e1 in (("launch < 0, 75-95 mph", -40, 0, 75, 95), ("launch < 0, 95+ mph", -40, 0, 95, 130), ("launch 0-8, 75-95 mph", 0, 8, 75, 95), ("launch 0-8, 95+ mph", 0, 8, 95, 130), ("launch 8-15", 8, 15, 75, 130), ("launch 15-20", 15, 21, 75, 130)):
+            d = [sim[i][1] - mlb[i][4] for i in near if lo <= mlb[i][1] < hi and e0 <= mlb[i][0] < e1]
+            print(f"    {label}: {statistics.median(d):+.1f} (n {len(d)})")
+        t = [sim[i][2] for i in near if mlb[i][1] < 8 and mlb[i][0] >= 95]
+        print(f"    launch < 8, 95+ mph: picked up at {statistics.median(t):.2f} s")
 
 
 if __name__ == "__main__":

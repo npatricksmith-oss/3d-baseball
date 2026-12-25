@@ -17,9 +17,19 @@ use bb_rules::{Event, Input, RulesState, Touch, step};
 use std::io::BufRead;
 
 fn main() {
-    let arg = |i: usize| std::env::args().nth(i).and_then(|x| x.parse::<u8>().ok()).unwrap_or(0);
+    let arg = |i: usize| {
+        std::env::args()
+            .nth(i)
+            .and_then(|x| x.parse::<u8>().ok())
+            .unwrap_or(0)
+    };
     let (on_first, outs) = (arg(1) == 1, arg(2));
-    let num = |i: usize| std::env::args().nth(i).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+    let num = |i: usize| {
+        std::env::args()
+            .nth(i)
+            .and_then(|x| x.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
     let (spread, plays) = (num(3), num(4) as u32);
     let balls: Vec<(u32, f64, f64, f64, bool, Vec<f64>)> = std::io::stdin()
         .lock()
@@ -27,7 +37,14 @@ fn main() {
         .map_while(Result::ok)
         .filter_map(|l| {
             let f: Vec<&str> = l.split(',').collect();
-            Some((f.first()?.parse().ok()?, f.get(1)?.parse().ok()?, f.get(2)?.parse().ok()?, f.get(3)?.parse().ok()?, *f.get(4)? == "L", f[5..].iter().filter_map(|x| x.parse().ok()).collect()))
+            Some((
+                f.first()?.parse().ok()?,
+                f.get(1)?.parse().ok()?,
+                f.get(2)?.parse().ok()?,
+                f.get(3)?.parse().ok()?,
+                *f.get(4)? == "L",
+                f[5..].iter().filter_map(|x| x.parse().ok()).collect(),
+            ))
         })
         .collect();
     let env = FlightEnv::default_env();

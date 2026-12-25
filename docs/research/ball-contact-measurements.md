@@ -42,8 +42,9 @@ remain estimates. The aluminum scans cannot fill those gaps for wood.
 
 The [Penn State field survey, tables 1 and 9](https://plantscience.psu.edu/research/centers/turf/research/annual-reports/2005/brosnan3.pdf/%40%40download/file/brosnan3.pdf)
 measured the ratio of outgoing to incoming **speed** at 90 mph and 25°.
-The game’s first-bounce checks use 0.562 for skinned infields and 0.479
-for grass. The incoming normal speed is only about 17.0 m/s. Using the
+The game’s first-bounce checks use the survey’s major-league fields: 0.539
+for skinned infields and 0.430 for grass. Until December 25 they used the
+mean of every field, 0.562 and 0.479 ([note](../calibration/2026-12-25-ball-on-the-ground.md)). The incoming normal speed is only about 17.0 m/s. Using the
 full speed ratio as the normal restitution would count tangential loss
 twice. The [apparatus study, table 3](https://plantscience.psu.edu/research/centers/ssrc/documents/brosnan-2005.pdf/%40%40download/file/brosnan-2005.pdf#page=5)
 also tested 70 and 90 mph. The two means share a significance group.
@@ -52,8 +53,8 @@ for the limits on extrapolation.
 
 | Surface | Fitted loss per m/s of normal speed | Rolling resistance | Deceleration without air |
 | --- | ---: | ---: | ---: |
-| Natural grass | 0.0173 | 0.10 | 0.98 m/s² |
-| Skinned dirt | 0.0092 | 0.22 | 2.16 m/s² |
+| Natural grass | 0.0218 | 0.10 | 0.98 m/s² |
+| Skinned dirt | 0.0114 | 0.22 | 2.16 m/s² |
 
 The [K-State timing comparison](../calibration/2026-12-03-first-to-third-by-spray.md#4-an-independent-check-on-the-grass-k-states-ground-ball-trial)
 covers 30.5 m of travel on fescue, including launch and hops. The original

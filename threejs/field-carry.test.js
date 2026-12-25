@@ -71,7 +71,12 @@ test('on set throws the belt leads the chest and the hand accelerates through re
       }
       const hips = peak((a, b) => Math.abs(a.hips - b.hips))
       const chest = peak((a, b) => Math.abs(a.chest - b.chest))
-      const whip = peak((a, b) => hand(a).distanceTo(hand(b)))
+      // The hand is quick too as it comes up behind him. Its last drive is
+      // the 70 ms before the release, and is as fast or nearly so.
+      const drive = poses.length - 15
+      const speeds = poses.slice(1).map((p, i) => hand(p).distanceTo(hand(poses[i])))
+      const whip = speeds.indexOf(Math.max(...speeds.slice(drive)), drive)
+      assert.ok(speeds[whip] > 0.9 * Math.max(...speeds), 'the arm is quickest at the throw')
       assert.ok(hips < chest && chest < whip, 'peak rotation must precede the final arm drive')
       assert.ok(hand(poses.at(-1)).distanceTo(release) < 1e-6)
       throws++
