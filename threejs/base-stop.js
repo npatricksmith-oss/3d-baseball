@@ -17,6 +17,9 @@ const RUN_MPS = 3
 // How long he then has on the bag before he goes again, in seconds.
 const REST_S = 0.12
 const DT = 0.05
+// A man who walks back to his base slows down over his last steps (m/s2).
+const WALK_BRAKE = 2.2
+const WALKING_MPS = 0.6
 
 const gap = (a, b) => Math.hypot(b[1][0] - a[1][0], b[1][1] - a[1][1])
 const pace = (a, b) => (b[0] > a[0] ? gap(a, b) / (b[0] - a[0]) : 0)
@@ -72,23 +75,57 @@ function brakeOnto(track, k, most, foul) {
     if (start + time > free && brake !== BRAKE.at(-1)) continue
     if (start + time > free && stays) return runThrough(track, k)
     if (start + time > free || start + time <= stop) return track
-    const knots = []
-    let j = from
-    let gone = 0
-    const steps = Math.ceil(time / DT)
-    for (let n = 1; n <= steps; n++) {
-      const u = n / steps
-      const s = left * u * (2 - u)
-      while (j < k - 1 && gone + gap(track[j], track[j + 1]) < s) gone += gap(track[j], track[++j])
-      const [a, b] = [track[j], track[j + 1]]
-      const f = Math.min(1, (s - gone) / (gap(a, b) || 1))
-      knots.push([start + u * time, a[1].map((v, axis) => v + f * (b[1][axis] - v)), a[2]])
-    }
-    knots.at(-1)[1] = track[k][1]
+    const knots = slowed(track, from, k, start, time, left)
     const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
     return [...track.slice(0, from + 1), ...knots, ...rest]
   }
   return track
+}
+
+// His recording can end at the moment he walks onto the base he keeps. He
+// slows down over the last steps and stays on it, a little later, instead of
+// walking on over it toward the base he came from (#246).
+function walkOnto(track, bags) {
+  const [end, [x, y]] = track.at(-1)
+  if (!bags.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05)) return track
+  let from = track.length - 1
+  let left = 0
+  // The very last sample can be a centimetre or less after the one before it.
+  while (from > 1 && end - track[from - 1][0] < DT && gap(track[from - 1], track[from]) < 0.05)
+    left += gap(track[from - 1], track[from--])
+  const speed = pace(track[from - 1], track[from])
+  if (speed < WALKING_MPS || speed > RUN_MPS) return track
+  let fast = speed
+  while (from > 1 && left < (fast * fast) / (2 * WALK_BRAKE)) {
+    // Only back to where he turned round.
+    const before = pace(track[from - 1], track[from])
+    if (before < WALKING_MPS || before > RUN_MPS) break
+    left += gap(track[from - 1], track[from])
+    fast = before
+    from--
+  }
+  const [start] = track[from]
+  const time = (2 * left) / fast
+  if (left < 0.05 || start + time <= end) return track
+  return [...track.slice(0, from + 1), ...slowed(track, from, track.length - 1, start, time, left)]
+}
+
+// The rest of his way from knot `from` to `k`, run at an even braking.
+function slowed(track, from, k, start, time, left) {
+  const knots = []
+  let j = from
+  let gone = 0
+  const steps = Math.ceil(time / DT)
+  for (let n = 1; n <= steps; n++) {
+    const u = n / steps
+    const s = left * u * (2 - u)
+    while (j < k - 1 && gone + gap(track[j], track[j + 1]) < s) gone += gap(track[j], track[++j])
+    const [a, b] = [track[j], track[j + 1]]
+    const f = Math.min(1, (s - gone) / (gap(a, b) || 1))
+    knots.push([start + u * time, a[1].map((v, axis) => v + f * (b[1][axis] - v)), a[2]])
+  }
+  knots.at(-1)[1] = track[k][1]
+  return knots
 }
 
 export function stopOnBases(play, base) {
@@ -105,16 +142,21 @@ export function stopOnBases(play, base) {
     c.tags?.some((e) => e.runner === id) ||
     [c, ...(c.touches ?? [])].some((e) => e.base === bag && e.at > at - 1.5 && e.at < at + 1.5))
   let changed = false
-  const actors = play.actors.map((actor) => {
-    const { track, fielding, id } = actor
-    if (fielding || track.length < 5 || stealSlide(play, actor)) return actor
+  function stopOf(actor) {
+    const { track, id } = actor
     const k = hardStop(track, bags)
-    if (k == null) return actor
+    if (k == null) return track
     const [at, [x, y]] = track[k]
     const bag = bags.findIndex(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) + 1
     if (down.some(([runner, from, to]) => runner === id && at > from - 0.2 && at < to + 0.2) || raced(id, bag, at))
-      return actor
-    const next = brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1, isFoul(play))
+      return track
+    return brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1, isFoul(play))
+  }
+  const actors = play.actors.map((actor) => {
+    const { track, fielding, id } = actor
+    if (fielding || track.length < 5 || stealSlide(play, actor)) return actor
+    let next = stopOf(actor)
+    if (next === track && play.pitch.after?.bases.includes(id) && !isFoul(play)) next = walkOnto(track, bags)
     if (next === track) return actor
     changed = true
     return { ...actor, track: next }

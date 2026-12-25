@@ -825,6 +825,32 @@ move. In both, the hand gets to the base after the feet have gone by, which is
 later than the touch that the simulation recorded. A runner who steals goes
 straight in, because the fielder's tag is set to his recorded route.
 
+## Through first and round a base (#246)
+
+Sources, looked at on 2026-12-25:
+
+- 24 MLB highlight clips of ground outs to short, second or third with a throw to
+  first (June 2024, from the `content` lists of statsapi.mlb.com, mostly last outs of a
+  game or an inning). In 22 of them the hitter can be seen at the base or past it. All 22
+  ran through first or right past it, also when the ball was there about 1 to 1.5 s before
+  him (Jesse Winker, Vinnie Pasquantino, Carlos Correa). Those were at a jog by then. In
+  the other two the picture changes before he gets there. Nobody stopped short or turned
+  off before the base. The clips are not a random sample of ground outs.
+- Nathan on play 156 of game 3647: he should run through the base as if he was safe,
+  because he cannot stop that quickly.
+- The game's own numbers: a safe man slows by 4 m/s² past first (`OVERRUN_DECEL`), and a
+  man who swings out for a turn is about 2 m wide of the line ([agent-models §6.2](../docs/agent-models.md)).
+
+Not from a source: 1.6 s as the most he can be beaten by and still run through (no clip
+shows more), how much he eases off (to 60% of his speed), how far he keeps from a man on
+the base, the shape of the curve, and 2.2 m/s² for the last steps of the walk back.
+
+In games 1 to 24 the recording turned a home run hitter by a right angle in one step at
+second and third every time, at 4.8 m/s. The curve starts and ends where the recording has
+him, at the same times. It is the easiest of up to 36 curves for his legs. In 37 of the 219
+curves the turn stays harder than a real one (more than 1.5 g), because the recorded times
+leave no more room.
+
 ## The first baseman holds the runner (#242)
 
 Nathan flagged the old stance in

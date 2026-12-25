@@ -378,6 +378,16 @@ A man who goes on to the next base at once slides feet first, because he gets up
 faster. Sources and what is not from a source: [MOTION-REFERENCES.md](MOTION-REFERENCES.md#head-first-feet-first-and-round-a-tag-239).
 A runner with nothing on him brakes onto the bag on his feet. A late slide that
 starts less than 1.5 m from the bag is drawn on his feet.
+**At first base (#246).** A hitter who is out at first runs through the base, as if he
+was safe. If the ball beats him by more than a step he slows down a little on the
+way. Only a man about 1.6 s or more from the base when the ball gets there turns off
+before it. If a fielder still stands on the base, the hitter goes by in foul ground
+(`runner-finish.js`). A man who goes round a base, or swings out to round first and
+then runs through it, does so on a curve. The recording turns him on the base in one
+step (`bag-turn.js`). A man who ran through first and walks back slows down over his
+last steps and stops on the base (`base-stop.js`). The runs, outs and calls are the
+recording's. Sources: [MOTION-REFERENCES.md](MOTION-REFERENCES.md#through-first-and-round-a-base-246).
+
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect
