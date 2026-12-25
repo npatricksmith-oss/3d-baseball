@@ -67,17 +67,9 @@ function bagOverlap(ankle, d, matrix) {
   return bagPenetration(mesh, matrix, x, y)
 }
 
-// A toe can hit the opposite heel even with well-separated forefeet.
-// Project the vertices onto the line between the two shoe centres.
-// Disjoint intervals prove the meshes cannot intersect.
-function shoeGap(closest) {
-  const center = (m) => shoeCenter.clone().applyMatrix4(m)
-  const axis = center(shoes[0]).sub(center(shoes[1]))
-  // Both shoes fit in 16 cm spheres about these centres. Use their
-  // gap to skip frames that cannot set a new minimum.
-  const distance = axis.length()
-  if (distance - 0.32 >= closest) return closest
-  axis.normalize()
+// How far apart the shoes are along one direction. Disjoint intervals
+// prove the meshes cannot intersect.
+function gapAlong(axis) {
   let left = Infinity
   let right = -Infinity
   for (let j = 0; j < vertices.count; j++) {
@@ -85,6 +77,23 @@ function shoeGap(closest) {
     right = Math.max(right, vertex.fromBufferAttribute(vertices, j).applyMatrix4(shoes[1]).dot(axis))
   }
   return left - right
+}
+
+// A toe can hit the opposite heel even with well-separated forefeet.
+// Project the vertices onto the line between the two shoe centres.
+function shoeGap(closest) {
+  const center = (m) => shoeCenter.clone().applyMatrix4(m)
+  const axis = center(shoes[0]).sub(center(shoes[1]))
+  // Both shoes fit in 16 cm spheres about these centres. Use their
+  // gap to skip frames that cannot set a new minimum.
+  const distance = axis.length()
+  if (distance - 0.32 >= closest) return closest
+  const gap = gapAlong(axis.clone().normalize())
+  if (gap > floors.shoeGap) return gap
+  // Two shoes side by side at an angle can overlap along that line and
+  // still stand clear. Look along the length and width of each as well.
+  const sides = shoes.flatMap((m) => [0, 1].map((i) => new V().setFromMatrixColumn(m, i)))
+  return Math.max(gap, ...sides.map((side) => gapAlong(side.multiplyScalar(Math.sign(side.dot(axis))))))
 }
 
 // Scoreboard advances require every intervening bag, even if both

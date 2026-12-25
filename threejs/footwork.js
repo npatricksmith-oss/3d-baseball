@@ -149,9 +149,13 @@ export function receivingStance(event) {
   // At first the hitter runs straight through the bag. On a throw close
   // to it, take the free foot to the infield side and leave him the lane.
   const infield = stepThrough && event.base === 1 ? new V(-1, 1, 0).normalize() : null
+  // He does the same however far he stretches down the line for a throw
+  // that comes up the lane, where the hitter is running at him.
+  const upLane = infield ? ease(forward(incoming).dot(new V(-1, -1, 0).normalize()), 0.9, 0.98) : 0
+  const aside = Math.max(short, upLane)
   if (infield) {
     const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
-    under.addScaledVector(infield, short * Math.max(0, 0.5 - land.dot(infield)))
+    under.addScaledVector(infield, aside * Math.max(0, 0.5 - land.dot(infield)))
   }
   // After a force the back foot still comes well clear of the bag. Go
   // off its front or back, not far out to the side: that would leave his
@@ -170,6 +174,7 @@ export function receivingStance(event) {
     infield,
     stepHeading,
     short,
+    aside,
     mound,
     pivot:
       relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),

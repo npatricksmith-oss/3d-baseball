@@ -36,7 +36,16 @@ function* moreGames(last = 150) {
   }
 }
 
-function checkEvents(title, matches, check) {
+// A play too rare for the short samples: read whole games, from near one
+// that was seen to have it.
+function* fullGames(first = 20, last = 120) {
+  for (let seed = first; seed <= last; seed++) {
+    const { plays, park } = wholeGame(seed)
+    yield* plays.filter((p) => p.pitch?.call === 'InPlay').map((p) => analyze(p, park))
+  }
+}
+
+function checkEvents(title, matches, check, more = moreGames) {
   test(title, (t) => {
     let count = 0
     const all = (game) => {
@@ -47,7 +56,7 @@ function checkEvents(title, matches, check) {
       }
     }
     for (const game of recordedPlays()) all(game)
-    for (const game of count ? [] : moreGames()) {
+    for (const game of count ? [] : more()) {
       all(game)
       if (count) break
     }
@@ -129,8 +138,9 @@ checkEvents('a diving catch stays in the closed glove while the fielder slides a
 )
 
 // A full dive trails both feet. A shorter stop goes to one knee (diveStep).
-checkEvents('a full diving pickup keeps both arms in proportion through the rise',
-  (e) => e.diving && !e.caughtInAir && e.riseAt != null && e.offset > 1.7,
+// Few men get to a ball that far away, and they take most of those in the air.
+checkEvents('a full dive keeps both arms in proportion through the rise',
+  (e) => e.diving && e.riseAt != null && e.offset > 1.7,
   (e, { pose }) => {
     assert.ok(glove(pose(e, e.at)).hand.distanceTo(e.point) < 0.1)
     const { stature } = profile(e.actor)
@@ -161,6 +171,7 @@ checkEvents('a full diving pickup keeps both arms in proportion through the rise
     assert.ok(plant.z < 0.095)
     assert.ok(plant.distanceTo(pose(e, e.riseAt + 0.16).legs[stand.gloveArm].ankle) < 0.001)
   },
+  fullGames,
 )
 
 function visible({ play, events, timing, park }, index, t, expectedMode) {

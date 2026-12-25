@@ -66,7 +66,8 @@ const arrival = (track) => {
 // The end of his slide across the plate. The play can end before it does:
 // the dirt slows him evenly to the place where the simulation has him stop.
 function slidOut(slide, track) {
-  const to = new V(...slide.to)
+  // The recorded track, if it goes on that far, has the exact place.
+  const to = new V(...(track.find(([t]) => t >= slide.end)?.[1] ?? slide.to))
   const keep = track.filter(([t]) => t <= slide.end)
   const [t0, xyz, yaw] = keep.at(-1)
   const from = new V(...xyz)

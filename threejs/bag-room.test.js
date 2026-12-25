@@ -4,13 +4,18 @@ import { segmentDistance } from './arms.js'
 import { bodyCapsules } from './body-tag.js'
 import { divesBack, slideIn } from './field-slide.js'
 import { momentAt, stagedPlay } from './moment.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
 // Every dive back to a base, and every slide by the hitter, as the viewer
-// shows them (#240).
-const games = await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1))
+// shows them (#240). A hitter's dive back is rare: play on until there is one
+// from each batter's box.
+const boxOf = (p) => Math.sign(p.actors.find((a) => a.id === p.batter).track[0][1][0])
+const hitterDives = (side) => ({ plays }) =>
+  plays.some((p) => boxOf(p) === side && divesBack(p).some((dive) => dive.runner === p.batter))
+const games = await gamesUntil(Array.from({ length: 24 }, (_, i) => i + 1), [-1, 1].map(hitterDives), 100, wholeGames)
 const plays = games.flatMap(({ park, plays }) => plays.map((recorded, i) => ({ recorded, park, next: plays[i + 1] })))
   .filter(({ recorded: p }) => p.dive || p.divesBack || p.slides?.some((e) => e.runner === p.batter))
   .map(({ recorded, park, next }) => {
@@ -58,7 +63,7 @@ test('a hitter who has to go back to a base dives, like any other runner', () =>
     const [x, y] = dive.to
     assert.ok(Math.min(...down.arms.map(({ hand }) => flat(hand, { x, y }))) < 0.12, label + ' has no hand at the bag')
     smooth(at, dive.leave - 0.1, Math.min(dive.up + 0.2, play.duration), label)
-    boxes.add(Math.sign(play.actors.find((a) => a.id === play.batter).track[0][1][0]))
+    boxes.add(boxOf(play))
   }
   assert.equal(boxes.size, 2, 'hitters from both boxes')
 })
@@ -102,7 +107,8 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     moved++
     const own = recorded.actors.find((a) => a.id === man.id).track
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
-    for (let t = 0; t < play.duration; t += 0.05) assert.ok(off(t) < 1.5, `${off(t)} m from his place`)
+    // After the recording ends the viewer lets him run out his last steps.
+    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.5, `${off(t)} m from his place`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       for (const t of [c.at, c.throwAt, ...(c.tags ?? []).map((e) => e.at)]) if (t != null)

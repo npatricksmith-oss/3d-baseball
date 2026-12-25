@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-25, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 3.70 → 3.64 [3.68 → 3.70], K 19.9% [19.5%], BB 11.7% [11.9%], HR/PA 2.28% [2.46%], reached on BIP 27.5% [27.1%], GB hit .245 → .243 [.240 → .238] (MLB .242). Pitchers a team-game 4.62 → 4.57 [4.58 → 4.48], starter's pitches 85.7 → 86.8 [85.3 → 86.0]. Both versions have PR #815. No rules warnings. See §3.
 
+**2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
+
 **2026-12-25, [outfielders plan for the base they will throw to](calibration/2026-12-25-outfielders-planned-base.md) (#140, #156, PR #815).** Runs per team-game 3.69 → 3.70 [3.69 → 3.68], K 19.6% [19.6%], BB 11.7% [11.9%], HR/PA 2.28% [2.30%], reached on BIP 27.8% [27.1%], GB hit .245 [.240] (MLB .242). No rules warnings. See §3.
 
 **2026-12-25, [the ball on the ground slows down as on a major-league field](calibration/2026-12-25-ball-on-the-ground.md) (#136, PR #803).** Runs per team-game 3.83 → 3.69 [3.86 → 3.69], K 19.6% [19.5%], BB 11.6% [11.9%], HR/PA 2.28% [2.32%], reached on BIP 27.9% [27.0%], GB hit .264 → .246 [.250 → .239] (MLB .242). Both versions have PR #804. First to third on a single 26.0% → 28.7% (MLB 31.7%), second to home 57.0% → 60.3% (MLB 61.7%), first to home on a double 45.0% → 41.8% (MLB 38%), doubles 1.68 → 1.51 a team-game (MLB about 1.6), all measured before PR #804. No rules warnings. See §3.
@@ -381,6 +383,21 @@ The computer's relievers no longer enter ready: he must get them throwing in tim
 | Pitches/game | 282 → 281 | 280 → 278 |
 
 Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, and fewer pitchers are used, in both sets. HR/PA in the second set rises by more than the sets differ (2.30 → 2.46); not explained, and nothing here touches the ball. The other shifts are about the size of the difference between the sets.
+
+### 2026-12-25 (fielders reach less far for a ball on the ground, and with a dive on the run, #139, PR #810)
+
+On his feet a fielder reaches 0.82 m for a batted ball on the ground, growing evenly to 1.4 m at his shoulder (it was 1.4 m at every height), and a dive on the run adds only what the push can add to his run: ahead, his arm; to the side, less than from a stand ([note](calibration/2026-12-25-infield-reach.md)). Before is the row of PR #803, and both versions have it; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 3.69 → 4.04 | 3.69 → 4.08 |
+| K% | 19.6 → 19.4 | 19.5 → 19.6 |
+| BB% | 11.6 → 11.8 | 11.9 → 12.0 |
+| HR/PA | 2.28 → 2.32 | 2.32 → 2.28 |
+| Reached on BIP | 27.9 → 29.4 | 27.0 → 29.1 |
+| GB hit | .246 → .262 | .239 → .270 |
+| LD hit | .631 → .657 | .611 → .632 |
+| FB hit | .073 → .076 | .072 → .075 |
 
 ### 2026-12-25 (outfielders plan for the base they will throw to, #140, #156, PR #815)
 
@@ -962,7 +979,6 @@ An infielder who might get a ball now runs at it and dives, where he stopped bef
 | Fouls/game | 29.4 → 29.1 | 28.8 → 28.7 |
 
 Dives (`dive_probe`, seeds 1000–1299) 1.7 → 3.1 a game, 49% → 38% caught. Ground-ball hits fall because he now also gets to balls near the end of his full dive, which his plan (0.6 of the dive) had him leave. Both sets move further below B3.1 (3.5 runs). The fall of 0.21 [0.11] is about the size of the difference between seed sets, so its exact size is not settled. Fly-ball hits also fall .006 in both sets; not explained.
-
 
 ### 2026-12-22 (#175, #176, PR #560)
 

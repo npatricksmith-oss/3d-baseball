@@ -1,4 +1,4 @@
-import { firstWith, matching, overruns, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
+import { beatenOut, firstWith, matching, reels, relays, scoringDoubles, turnaround, walkBacks } from './movement-fixtures.js'
 import { exportReplay, pickedOff, savedPlays, wholeGame, reel } from './pool-games.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -148,7 +148,7 @@ function walkBack(play) {
 }
 
 test('a walk keeps a rendered stud on the dirt through the weight transfer', () => {
-  for (const play of overruns(plays)) walkBack(play)
+  for (const play of beatenOut()) walkBack(play)
 })
 
 test('every walk back in the sampled games keeps both feet down through the weight transfer', () => {

@@ -179,10 +179,13 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   for (let i = choices.length - 1, plan = plans[0]; i >= 0; i--, plan = plan.from)
     chosen.set(choices[i], plan.heading)
   const keys = []
+  // He does not turn for a run before he can know of it: from the hit, and
+  // out for an outfielder's throw, from the moment the ball leaves the hand.
+  const known = (start) => start < contact ? -Infinity : relay && start >= relay.throwAt ? relay.throwAt : contact
   for (const step of steps) {
     const prev = keys.at(-1)?.heading ?? facing
     const heading = chosen.get(step) ?? turn(prev, step.heading, 1)
-    keys.push({ start: step.start, heading, change: heading - prev, from: step.start < contact ? -Infinity : contact })
+    keys.push({ start: step.start, heading, change: heading - prev, from: known(step.start) })
   }
   watched.set(track, {
     ...withFirst(keys.filter((key, i) => !i || Math.abs(key.change) > 0.0001)),
