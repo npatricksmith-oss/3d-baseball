@@ -152,7 +152,8 @@ impl League {
             .partition(|m| self.active[c].contains(&m.id()));
         let mut made: Vec<(PlayerId, PlayerId)> = Vec::new();
         while let Some(now) = side(&active, model, cfg) {
-            // The best move so far: the holes it leaves, and how far it is over what it must be.
+            // The best move so far: the holes it leaves, and how good it is: the worth of the side
+            // if it fills a hole, and how far it is over what it must bring if not.
             let mut best: Option<(usize, f64, usize, usize)> = None;
             for (u, up) in farm.iter().enumerate() {
                 if held(up.id()) || made.iter().any(|m| m.1 == up.id()) {
@@ -184,12 +185,14 @@ impl League {
                         cfg.call_up_gain
                     };
                     let over = then.worth - now.worth - need;
-                    let better = best.is_none_or(|b| (then.holes, -over) < (b.0, -b.1));
-                    if (then.holes < now.holes || over >= 0.0)
+                    let fills = then.holes < now.holes;
+                    let good = if fills { then.worth } else { over };
+                    let better = best.is_none_or(|b| (then.holes, -good) < (b.0, -b.1));
+                    if (fills || over >= 0.0)
                         && better
                         && self.whole_after(club, &made, up.id(), down.id())
                     {
-                        best = Some((then.holes, over, u, d));
+                        best = Some((then.holes, good, u, d));
                     }
                 }
             }
@@ -329,6 +332,22 @@ mod tests {
             assert_eq!(catchers(&l), had - 1);
             l.cpu_moves();
             assert!(catchers(&l) >= had.min(2), "seed {seed}");
+            // And the best one for it.
+            let model = l.stat_model();
+            let worth = |active: &[PlayerId]| {
+                let men = men(&l.lens(), 0, active, &model);
+                side(&men, &model, &l.gm_cfg).unwrap().worth
+            };
+            let filled = |m: &&Move| m.club == 0 && kind(&l, &m.up) == Role::C;
+            if let Some(m) = l.moves[1..].iter().find(filled) {
+                for other in farm.iter().filter(|id| kind(&l, id) == Role::C) {
+                    let mut active = l.active[0].clone();
+                    let place = active.iter().position(|id| *id == m.up).unwrap();
+                    active[place] = *other;
+                    let twice = *other != m.up && l.active[0].contains(other);
+                    assert!(twice || worth(&active) <= worth(&l.active[0]) + 1e-9);
+                }
+            }
             assert!(l.levels_whole(0));
         }
     }
