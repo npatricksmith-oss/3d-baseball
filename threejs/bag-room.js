@@ -191,7 +191,7 @@ export function leaveRoom(play, park) {
     if (!steps.length) return actor
     changed = true
     for (const c of beside) if (c.base != null) offBag.add(c)
-    return { ...actor, track: shifted(track, steps), beside: true }
+    return { ...actor, track: shifted(track, steps), beside: true, own: track }
   })
   if (!changed) return play
   // Beside the bag he takes the ball like anywhere else on the field.
