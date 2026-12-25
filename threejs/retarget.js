@@ -1,4 +1,4 @@
-import { basis } from './axes.js'
+import { basis, sideOf } from './axes.js'
 import { gripShapes, batSlant as slant } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
@@ -172,12 +172,15 @@ export function retarget(skeleton, style, far) {
     // Solve absolute frames first. The forearm and shin can change length
     // without passing nonuniform scale on to the hands, feet or equipment.
     pose.Root = facing(p.hips).setPosition(p.pelvis)
-    pose.pelvis = facing(p.hips)
+    // Rolled over in a dive, his hips and ribs turn about the spine together.
+    const over = new M()
+    if (p.roll) over.makeRotationAxis(delta(p.pelvis, p.neck).normalize(), p.roll)
+    pose.pelvis = over.multiply(facing(p.hips))
       .multiply(new M().makeRotationX(hipPitch))
       .multiply(new M().makeRotationZ(-hipTilt))
       .scale(new V(seat, 1, seat))
       .setPosition(p.pelvis)
-    const torso = trunk(p.pelvis, p.neck, across(p.chest).negate(), style.build * 0.91)
+    const torso = trunk(p.pelvis, p.neck, sideOf(p, p.chest).negate(), style.build * 0.91)
     // Spread the twist along the lumbar and thoracic spine. Rotate
     // around the actual spine axis so bends retain the solved length.
     const axis = delta(p.pelvis, p.neck).normalize()

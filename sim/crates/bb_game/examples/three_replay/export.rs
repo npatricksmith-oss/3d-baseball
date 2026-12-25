@@ -289,7 +289,8 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
 }
 
 /// Fielders' dives that did not get the ball: when he left his feet, when he is up again, and
-/// where his glove reached. A dive with the ball in his glove before he is up is in the catches.
+/// where his glove reached (none if his body did not move: then it is at the ball). A dive with the ball in his glove at once is in the catches. One who
+/// gets the ball from the ground, before he is up, has both: this dive, and the catch later.
 pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
     use bb_game::live::{DIVE_GETUP_S, REACH_M};
     let v = &step.viz;
@@ -298,15 +299,14 @@ pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
         .filter(|&&(t, by, _, _)| {
             !v.secured
                 .iter()
-                .any(|&(at, id)| id == by && t <= at && at < t + DIVE_GETUP_S)
+                .any(|&(at, id)| id == by && (at - t).abs() < 1e-6)
         })
-        .filter_map(|&(t, by, from, land)| {
+        .map(|&(t, by, from, land)| {
             let (dx, dy) = (land.x - from.x, land.y - from.y);
             let d = dx.hypot(dy);
-            (d > 1e-6).then(|| {
-                let glove = [land.x + dx / d * REACH_M, land.y + dy / d * REACH_M];
-                json!({"id": by, "at": t as f32, "up": (t + DIVE_GETUP_S) as f32, "glove": glove})
-            })
+            // With the ball within his arm's reach his body stays where it is.
+            let glove = (d > 1e-6).then(|| [land.x + dx / d * REACH_M, land.y + dy / d * REACH_M]);
+            json!({"id": by, "at": t as f32, "up": (t + DIVE_GETUP_S) as f32, "glove": glove})
         })
         .collect()
 }

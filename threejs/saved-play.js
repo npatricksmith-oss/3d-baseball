@@ -305,12 +305,13 @@ const pairs = (markers, wanted) => markers
   .map((dive) => ({ dive, up: markers.find((m) => m.kind === 'DiveUp' && m.agent === dive.agent && m.t > dive.t) }))
   .filter(({ up }) => up)
 
+// One who gets the ball later, from the ground, has a dive here and a catch.
 function missedDives({ markers }) {
   return pairs(markers, (m) => m.agent & 128)
-    .filter(({ dive, up }) => !markers.some((m) => m.kind === 'Catch' && m.agent === dive.agent && m.t >= dive.t && m.t < up.t))
+    .filter(({ dive, up }) => !markers.some((m) => m.kind === 'Catch' && m.agent === dive.agent && Math.abs(m.t - dive.t) < 1e-3))
     .flatMap(({ dive, up }) => {
       const far = apart(dive.p, up.p)
-      if (far < 1e-6) return []
+      if (far < 1e-6) return [{ id: dive.agent, at: dive.t, up: up.t, glove: null }]
       const glove = [0, 1].map((k) => up.p[k] + ((up.p[k] - dive.p[k]) / far) * DIVE_REACH_M)
       return [{ id: dive.agent, at: dive.t, up: up.t, glove }]
     })
