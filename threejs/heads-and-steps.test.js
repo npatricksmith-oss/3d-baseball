@@ -125,7 +125,7 @@ test('a man at a steady jog takes long steps, not quick ones', (ctx) => {
   assert.ok(middle > 0.31 && middle < 0.42, `middle step ${middle.toFixed(3)} s`)
 })
 
-test('the front shoe of a hitter who takes a pitch does not slide', (ctx) => {
+test('the front shoe of a hitter who takes a pitch does not slide once it is down', (ctx) => {
   let takes = 0
   for (const { seed, park, plays } of games)
     for (const play of plays) {
@@ -137,8 +137,14 @@ test('the front shoe of a hitter who takes a pitch does not slide', (ctx) => {
       takes++
       const shoes = (t) => swingPose(play, hitter, t, batting, park.base).legs.map((leg) =>
         leg.ankle.clone().addScaledVector(forward(leg.toe), -studShift(leg.heel)).setZ(0))
-      const first = shoes(0)
-      for (let t = 0; t <= batting.finish; t += 0.05)
+      // His back foot never moves. His front foot strides and then stays.
+      const up = (t) => swingPose(play, hitter, t, batting, park.base).legs[1].ankle.z > soleHeight(0) + 0.005
+      let landed = 0
+      for (let t = 0; t <= batting.finish; t += 0.01) if (up(t)) landed = t + 0.01
+      assert.ok(landed < batting.finish - 0.05, `game ${seed}, play ${play.index}: he is left with a foot in the air`)
+      const first = shoes(landed)
+      assert.ok(shoes(0)[0].distanceTo(first[0]) < 0.02, `game ${seed}, play ${play.index}: his back shoe slid`)
+      for (let t = landed; t <= batting.finish; t += 0.05)
         shoes(t).forEach((shoe, k) => assert.ok(shoe.distanceTo(first[k]) < 0.02,
           `game ${seed}, play ${play.index} at ${t.toFixed(2)}: a shoe slid ${(100 * shoe.distanceTo(first[k])).toFixed(1)} cm`))
     }

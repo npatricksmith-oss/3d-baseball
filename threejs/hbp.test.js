@@ -72,7 +72,12 @@ function checkHbpPlay(play, base, label) {
   assert.ok(info, label + ' recognized as HBP')
 
   const pose = (t) => swingPose(play, hitter, t, batting, base)
-  const stance = pose(0)
+  // He has made his stride by the time the ball gets to him.
+  let landed = 0
+  for (let t = 0; t < info.went; t += 0.01) if (pose(t).legs[1].ankle.z > flat + 0.005) landed = t + 0.01
+  assert.ok(landed < info.at, label + ' is hit with a foot in the air')
+  const stance = pose(landed)
+  const setup = pose(-0.6)
   const mirror = Math.sign(hitter.track[0][1][0]) || 1
   const { stature } = profile(hitter)
   const drop = batDrop(play, hitter, batting)
@@ -82,17 +87,17 @@ function checkHbpPlay(play, base, label) {
   let maxAwayShift = 0
   let minLook = 0
   let minPelvisZ = Infinity
-  let prev = stance
+  let prev = pose(0)
   for (let t = 0; t <= Math.min(play.duration, info.went + 0.35); t += 0.01) {
     const now = pose(t)
     const motion = hbpMotion(info, t)
     if (t < info.went) {
       // Both cleats stay planted during the flinch and hip turn stays bounded.
-      for (const leg of now.legs) {
+      for (const leg of now.legs.slice(0, t < landed ? 1 : 2)) {
         assert.ok(leg.ankle.z < flat + 0.005, label + ' foot lifted at ' + t.toFixed(2))
       }
       assert.ok(Math.abs(now.hips - stance.hips) < 0.6, label + ' hips over-turned at ' + t.toFixed(2))
-      maxChestTurn = Math.max(maxChestTurn, stance.chest - now.chest)
+      maxChestTurn = Math.max(maxChestTurn, setup.chest - now.chest)
       maxAwayShift = Math.max(maxAwayShift, now.pelvis.x - stance.pelvis.x)
       minLook = Math.min(minLook, now.look - stance.look)
       minPelvisZ = Math.min(minPelvisZ, now.pelvis.z)
