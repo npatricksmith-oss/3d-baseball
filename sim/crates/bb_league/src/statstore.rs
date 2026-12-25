@@ -1744,6 +1744,7 @@ mod tests {
                             b,
                             a_gives: vec![pa],
                             b_gives: vec![pb],
+                            ..Offer::default()
                         };
                         if league.floor().answer(b, &o) == Verdict::Yes
                             && league.clone().trade(&o).is_ok()
