@@ -21,6 +21,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const FILE: &str = "BBL_CRASH_TEST_FILE";
+/// How many steps the child may play.
+const STEPS: &str = "BBL_CRASH_TEST_STEPS";
+/// What the child says when the league is open.
+const OPENED: &str = "the league is open";
+/// More bytes than it takes to open a league (SQLite's shared-memory file has 32 KiB).
+const OPENING: f64 = 65_536.0;
 const NAME: &str = "a_league_killed_in_the_middle_of_its_writes_ends_the_same";
 /// Pitches of the managed game that are kept one by one.
 const KEPT: u32 = 3;
@@ -34,6 +40,9 @@ enum Step {
     Day,
     Offseason,
 }
+
+/// The kinds of step that a kill must undo at least once.
+const AIMED: [Step; 3] = [Step::Order, Step::Day, Step::Offseason];
 
 /// What the save holds after a step of the clean run.
 struct State {
@@ -112,10 +121,14 @@ fn step(file: &Path, mut save: Save, mut league: League) -> Option<(Step, Save, 
     Some((Step::Pitch, save, league))
 }
 
-/// Play on from the file, and say after each step what is saved.
-fn play_on(file: &Path, mut said: impl FnMut(Step, String)) {
+/// Play on from the file for so many steps at most, and say after each step what is saved.
+fn play_on(file: &Path, steps: usize, opened: impl FnOnce(), mut said: impl FnMut(Step, String)) {
     let (mut save, mut league) = Save::open(file).unwrap();
-    while let Some((what, s, l)) = step(file, save, league) {
+    opened();
+    for _ in 0..steps {
+        let Some((what, s, l)) = step(file, save, league) else {
+            return;
+        };
         (save, league) = (s, l);
         said(what, mark(&save));
     }
@@ -147,10 +160,15 @@ fn points(file: &Path) -> Vec<(String, String)> {
 fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
     if let Some(file) = std::env::var_os(FILE) {
         // This is the child. `println!` would go to the test harness.
-        play_on(Path::new(&file), |_, mark| {
+        let steps = std::env::var(STEPS).unwrap().parse().unwrap();
+        let say = |text: String| {
             let mut out = std::io::stdout().lock();
-            writeln!(out, "saved {mark}").unwrap();
+            writeln!(out, "{text}").unwrap();
             out.flush().unwrap();
+        };
+        let opened = || say(OPENED.into());
+        play_on(Path::new(&file), steps, opened, |_, mark| {
+            say(format!("saved {mark}"));
         });
         return;
     }
@@ -166,13 +184,18 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
         bytes: 0,
     }];
     let mut before = size();
-    play_on(&clean, |what, mark| {
-        let after = size();
-        // A step that closed the file began a new log.
-        let bytes = after.checked_sub(before).unwrap_or(after);
-        states.push(State { what, mark, bytes });
-        before = after;
-    });
+    play_on(
+        &clean,
+        usize::MAX,
+        || (),
+        |what, mark| {
+            let after = size();
+            // A step that closed the file began a new log.
+            let bytes = after.checked_sub(before).unwrap_or(after);
+            states.push(State { what, mark, bytes });
+            before = after;
+        },
+    );
     let at = |mark: &str| states.iter().position(|s| s.mark == mark);
     let unique: BTreeSet<_> = states.iter().map(|s| &s.mark).collect();
     assert_eq!(unique.len(), states.len());
@@ -181,6 +204,8 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
     let mut now = 0;
     // The steps that a kill undid, and how often the step was in the file already.
     let mut lost = BTreeSet::new();
+    // The steps that a child was aimed at.
+    let mut tried = BTreeSet::new();
     let (mut kills, mut after, mut stuck) = (0, 0, 0);
     // Numbers that look random and are the same every time.
     let mut random = 0x9E37_79B9_u32;
@@ -193,6 +218,25 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
         // had to write another file, so the next one gets twice the room.
         let bytes = |i: usize| states.get(i).map_or(0, |s| s.bytes) as f64;
         let room = (bytes(now + 1) + bytes(now + 2) * part).max(16_384.0) * f64::from(1 << stuck);
+        // Until a kill has undone each kind of step, aim at the next step of a kind that is left:
+        // the child gets room for half of it. To open the file takes some room too, so a child
+        // aimed at a small step plays the step before it as well. The child before the aimed one
+        // stops where that one begins.
+        let from = |i: usize| i.saturating_sub(if bytes(i) > OPENING { 1 } else { 2 });
+        let aim = (now + 1..states.len()).find(|&i| {
+            let what = states[i].what;
+            AIMED.contains(&what) && !lost.contains(&what) && !tried.contains(&i) && from(i) >= now
+        });
+        let aimed = aim.filter(|&i| from(i) == now);
+        let (room, steps) = match (aimed, aim) {
+            (Some(i), _) => (
+                (now + 1..i).map(bytes).sum::<f64>() + bytes(i) / 2.0,
+                i - now,
+            ),
+            (None, Some(i)) => (room, from(i) - now),
+            (None, None) => (room, usize::MAX),
+        };
+        tried.extend(aimed);
         // `ulimit -f` counts in blocks of 512 bytes.
         let child = Command::new("sh")
             .args([
@@ -204,6 +248,7 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
             .arg(std::env::current_exe().unwrap())
             .args([NAME, "--exact", "--nocapture"])
             .env(FILE, &file)
+            .env(STEPS, steps.to_string())
             .output()
             .unwrap();
         let began = now;
@@ -214,7 +259,11 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
             now += 1;
         }
         if child.status.success() {
-            break;
+            if aim.is_none() {
+                break;
+            }
+            stuck = 0;
+            continue;
         }
         let signal = child.status.signal();
         let error = String::from_utf8_lossy(&child.stderr);
@@ -226,11 +275,15 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
         assert!(found == now || found == now + 1, "{found} after {now}");
         if found > now {
             after += 1;
-        } else {
+        } else if text.contains(OPENED) {
             lost.extend(states.get(now + 1).map(|s| s.what));
         }
         now = found;
-        stuck = if now > began { 0 } else { stuck + 1 };
+        stuck = if now > began || aimed.is_some() {
+            0
+        } else {
+            stuck + 1
+        };
         assert!(stuck < 20, "the league does not get past step {now}");
         save.close().unwrap();
     }
@@ -241,7 +294,7 @@ fn a_league_killed_in_the_middle_of_its_writes_ends_the_same() {
     // No half-written point is left either.
     let folder = restore::points(&file)[0].path.with_file_name("");
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), restore::KEEP);
-    for step in [Step::Order, Step::Day, Step::Offseason] {
+    for step in AIMED {
         assert!(lost.contains(&step), "no kill undid {step:?}");
     }
     assert!(

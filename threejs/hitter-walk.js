@@ -1,17 +1,17 @@
 import { Vector3 as V } from 'three'
 import { DOWN, FRONT, STANCE, batHold, holdBat, inMirror } from './bat-hold.js'
-import { CHECK_BACK, CHECK_HOLD, leaves, swingClock } from './bat-drop.js'
+import { CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { moverMotion, pathThrough, stairRoute, TURN_TIME } from './change-steps.js'
 import { gazeAt, neckTurn } from './crew-look.js'
 import { handOver } from './defense.js'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
 import { angle, clamp, ease, lerp, turn } from './motion.js'
 import { profile } from './profiles.js'
-import { RETURN, hitterReset } from './return-throw.js'
+import { RETURN } from './return-throw.js'
 import { review } from './review.js'
 import { doorwayPoint, sideChangePose, travelTime } from './side-change.js'
 import { playStart, swingBat, swingPose } from './swing.js'
-import { poseAt } from './tracks.js'
+import { batAt, poseAt } from './tracks.js'
 import { umpireSignals, umpireSpot } from './umpires.js'
 
 // A hitter with his bat when he is not hitting (#235): in the on-deck circle,
@@ -28,6 +28,8 @@ export const SETTLE_S = 1.55
 const RAISE_S = 2.1
 // Room to the catcher, the umpire and anyone else on his way, in metres.
 export const WAY_ROOM_M = 0.95
+// More for a man who walks to the plate with the bat ahead of him.
+const BAT_ROOM_M = 0.25
 
 const MOUND = new V(0, 18.44, 0)
 const WATCH = new V(0, 18.44, 1.7)
@@ -239,7 +241,7 @@ export function sendToPlate({ actor, next, deck, movers, depart, ahead, park, fr
       dugout: door && dugout, via: [...(door ? [inFront(dugout, door), circle] : []), ...ways.slice().reverse()],
       finalFacing: mirror === 1 ? 0 : Math.PI,
     }))))
-  const { mover } = clearWay(makes, walkersOf(movers))
+  const { mover } = clearWay(makes, walkersOf(movers), WAY_ROOM_M + BAT_ROOM_M)
   const own = stanceOf(next, base)
   const stance = own ?? deck?.stance
   if (stance) {
@@ -338,6 +340,33 @@ export function struckOut(play) {
   return hitter && play.bat?.length && play.ball?.length && leaves(hitter.track) == null ? hitter : null
 }
 
+// After strike three he has time to bring the bat back. He goes the way he came,
+// but slower through the middle, where his swing was fast.
+const BACK_S = 1.6
+const BACK_STEPS = 120
+const BODY_SHARE = 12 // m of the bat's way for each second of the swing
+function bringBack(play, finish) {
+  const tip = (t) => {
+    const { position, rotation } = batAt(play.bat, t)
+    return new V(0.86, 0, 0).applyQuaternion(rotation).add(position)
+  }
+  const marks = [{ t: finish, way: 0 }]
+  let last = tip(finish)
+  for (let i = 1; i <= BACK_STEPS; i++) {
+    const t = lerp(finish, 0, i / BACK_STEPS)
+    const next = tip(t)
+    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * finish / BACK_STEPS })
+    last = next
+  }
+  return (t) => {
+    const from = finish + RETURN.follow
+    const way = ease(t, from, from + BACK_S) * marks.at(-1).way
+    const i = Math.max(1, marks.findIndex((m) => m.way >= way))
+    const [a, b] = [marks[i - 1], marks[i]]
+    return lerp(a.t, b.t, (way - a.way) / (b.way - a.way))
+  }
+}
+
 // He brings the bat back, stands a moment, takes it in one hand and walks to
 // his dugout. The clock is the play's, and it goes on after the recording ends.
 const exits = new WeakMap()
@@ -358,12 +387,13 @@ function planExit(play, park) {
   const mirror = sideOf(actor)
   const { finish, checked } = batting
   // A hitter who held up his swing brings his bat back by himself.
-  const home = finish + (checked ? CHECK_HOLD + CHECK_BACK : RETURN.follow + RETURN.reset)
-  const clock = (t) => (checked || t <= finish ? t : hitterReset(batting, t))
-  const batAt = (t) => swingBat(play, actor, checked ? swingClock(batting, t) : clock(t))
+  const home = finish + (checked ? CHECK_S : RETURN.follow + BACK_S)
+  const back = checked ? null : bringBack(play, finish)
+  const clock = (t) => (checked || t <= finish ? t : back(t))
+  const heldBat = (t) => swingBat(play, actor, checked ? swingClock(batting, t) : clock(t))
   const swinging = (t) => swingPose(play, actor, clock(t), batting, base, !checked && t > finish)
   const up = swinging(home)
-  const hold = batHold(up, batAt(home), profile(actor).stature)
+  const hold = batHold(up, heldBat(home), profile(actor).stature)
 
   const from = spotOf(actor)
   const speed = play.pitch.after.outs >= 3 || play.pitch.after.top !== play.pitch.before.top ? LAST_OUT_MPS : STRUCK_OUT_MPS
@@ -382,7 +412,7 @@ function planExit(play, park) {
   const turning = turnOver(from, actor, facing, moverMotion(mover, depart).course, depart, mirror, specs)
 
   function pose(t) {
-    if (t < home) return { ...swinging(t), carriedBat: batAt(t) }
+    if (t < home) return { ...swinging(t), carriedBat: heldBat(t) }
     const walk = inMirror(sideChangePose(mover, t, { specs }), mirror)
     const body = t < depart ? turning.pose(up, walk, t) : walk
     const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1))
