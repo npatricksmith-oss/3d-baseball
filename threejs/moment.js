@@ -3,7 +3,7 @@ import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
-import { deadBallAt, easeDown } from './ease-down.js'
+import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { strikeoutWalk } from './hitter-walk.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
@@ -28,7 +28,7 @@ import { offTheWall } from './wall-room.js'
 // slows down, walks off or gets the ball back. He goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const onCurves = roundBases(chooseSlides(recorded), park.base)
+  const onCurves = roundBases(chooseSlides(keepRunning(recorded, park.base)), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
   const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {

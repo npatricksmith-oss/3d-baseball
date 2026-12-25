@@ -1,5 +1,6 @@
 import { isFoul } from './ease-down.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { poseAt } from './tracks.js'
 
 // The simulator puts a runner at rest the moment he reaches a base he is not
 // going past. A hitter who gets to first with his fly still in the air stops
@@ -28,7 +29,9 @@ const pace = (a, b) => (b[0] > a[0] ? gap(a, b) / (b[0] - a[0]) : 0)
 // quickly for his legs.
 function hardStop(track, bags) {
   for (let k = 3; k < track.length - 1; k++) {
-    if (gap(track[k], track[k + 1]) > 0.01 || gap(track[k - 1], track[k]) < 0.01) continue
+    // Two samples close together on a base he runs over are not a stop (bag-turn.js).
+    if (gap(track[k], track[k + 1]) > 0.01 || pace(track[k], track[k + 1]) > WALKING_MPS) continue
+    if (gap(track[k - 1], track[k]) < 0.01) continue
     const [t, [x, y]] = track[k]
     if (!bags.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05)) continue
     for (let i = k; i > 1 && track[i][0] > t - 0.4; i--) {
@@ -48,7 +51,20 @@ function runThrough(track, k) {
   return [...track.slice(0, k), [end, b.map((v, axis) => v + ((v - a[axis]) * (end - t1)) / (t1 - t0)), yaw]]
 }
 
-function brakeOnto(track, k, most, foul) {
+// A foul is still in the air as he gets home from third, and the recording stops
+// him dead on the plate. He slows down on the way there, harder if the play is
+// nearly over. If it ends before he has stopped, ease-down.js takes him on from
+// there. After it he walks back (#247).
+function brakeHome(track, k, bat) {
+  const [end] = track.at(-1)
+  const slower = brakeOnto(track, k, bat, true, true)
+  const cut = slower.findIndex(([t]) => t >= end)
+  if (slower === track || cut < 0) return slower
+  const { position, yaw } = poseAt(slower, end)
+  return [...slower.slice(0, cut), [end, position.toArray(), yaw]]
+}
+
+function brakeOnto(track, k, most, foul, home = false) {
   const stop = track[k][0]
   let go = k
   while (go + 1 < track.length && gap(track[k], track[go + 1]) < 0.01) go++
@@ -64,7 +80,8 @@ function brakeOnto(track, k, most, foul) {
     for (; i > 1; i--) {
       left += gap(track[i - 1], track[i])
       speed = pace(track[i - 2], track[i - 1])
-      if (left >= (speed * speed) / (2 * brake)) break
+      // He never gets there ahead of the recording, also if it slowed him early.
+      if (left >= (speed * speed) / (2 * brake) && track[i - 1][0] + (2 * left) / speed > stop) break
     }
     if (i <= 1 || speed <= 0) return track
     const from = i - 1
@@ -73,8 +90,8 @@ function brakeOnto(track, k, most, foul) {
     if (start < most) return track
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
-    if (start + time > free && stays) return runThrough(track, k)
-    if (start + time > free || start + time <= stop) return track
+    if (start + time > free && stays && !home) return runThrough(track, k)
+    if (start + time > free && !home || start + time <= stop) return track
     const knots = slowed(track, from, k, start, time, left)
     const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
     return [...track.slice(0, from + 1), ...knots, ...rest]
@@ -144,13 +161,18 @@ export function stopOnBases(play, base) {
   let changed = false
   function stopOf(actor) {
     const { track, id } = actor
+    const bat = (play.bat?.at(-1)?.[0] ?? 0) + 1
+    if (isFoul(play)) {
+      const plate = hardStop(track, [[0, 0]])
+      if (plate != null) return brakeHome(track, plate, bat)
+    }
     const k = hardStop(track, bags)
     if (k == null) return track
     const [at, [x, y]] = track[k]
     const bag = bags.findIndex(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) + 1
     if (down.some(([runner, from, to]) => runner === id && at > from - 0.2 && at < to + 0.2) || raced(id, bag, at))
       return track
-    return brakeOnto(track, k, (play.bat?.at(-1)?.[0] ?? 0) + 1, isFoul(play))
+    return brakeOnto(track, k, bat, isFoul(play))
   }
   const actors = play.actors.map((actor) => {
     const { track, fielding, id } = actor
