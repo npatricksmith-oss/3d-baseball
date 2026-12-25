@@ -456,8 +456,10 @@ fn relief_needed(g: &Game, side: usize) -> Option<u8> {
     let batting = g.st.half.batting() == side;
     // The inning in which he next has a pitcher on the mound.
     let next = g.st.inning + u8::from(batting && side == 1);
-    // Nobody pitches after the ninth unless the game is tied.
+    // Another inning after the ninth needs a tie. The half that is on, and the bottom of this
+    // inning for the visitors who bat now, come whatever the score is.
     let played = |inning: u8| inning <= 9 || lead(g, side) == 0;
+    let next_played = !(batting && side == 1) || played(next);
     let on_base = if batting {
         0
     } else {
@@ -475,7 +477,7 @@ fn relief_needed(g: &Game, side: usize) -> Option<u8> {
             || w.pitches >= STARTER_PITCHES
             || (batting && outing_done(g, side, w.pitches, w.halves + 1, next))
     };
-    if played(next) && (soon || pitcher_bats_soon(g, side)) {
+    if next_played && (soon || pitcher_bats_soon(g, side)) {
         return Some(next);
     }
     let later = if w.starter {

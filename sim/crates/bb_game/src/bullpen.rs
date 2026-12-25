@@ -489,9 +489,10 @@ mod tests {
             for side in 0..2 {
                 let tired =
                     g.mound_view(side).condition == "Tired" || crate::manager::should_pull(g, side);
+                // He bats last and is behind: he pitches again only if he ties the game.
                 let over = g.st.inning >= 9
                     && g.st.half.batting() == side
-                    && (side == 1 || g.st.inning > 9)
+                    && side == 1
                     && g.lead(side) != 0;
                 if tired && !over && crate::manager::reliever_for_now(g, side).is_some() {
                     worn += 1;
@@ -500,6 +501,29 @@ mod tests {
             }
         });
         assert!(worn > 20, "{worn}");
+    }
+
+    /// A run in the top of an extra inning ends nobody's work: the home club is still in the
+    /// field, and the visitors pitch the bottom half.
+    #[test]
+    fn he_warms_a_man_up_in_extra_innings_when_the_game_is_not_tied() {
+        for side in 0..2 {
+            for inning in 10..13_u8 {
+                let mut g = Game::new(u64::from(inning), false);
+                assert_eq!(g.st.half.batting(), 0, "the top half");
+                g.st.inning = inning;
+                for runs in &mut g.st.runs_by_inning {
+                    runs.resize(usize::from(inning), 0);
+                }
+                g.st.runs_by_inning[0][usize::from(inning) - 1] = 1;
+                assert_ne!(g.lead(side), 0);
+                assert!(!g.pen_busy(side));
+                g.staffs[side].arm.effort = 1.5 * g.staffs[side].arm.stamina;
+                g.managers_call();
+                let changed = g.staffs[side].work.len() > 1;
+                assert!(changed || g.pen_busy(side), "inning {inning} side {side}");
+            }
+        }
     }
 
     /// With nobody loose, the manager waits for a pitcher who can go on, and takes a cold arm
