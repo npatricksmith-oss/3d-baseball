@@ -366,11 +366,17 @@ pub fn farm_awards(
 ) -> Vec<Award> {
     let score = scores(book, &book.constants());
     let leagues: BTreeSet<u8> = league_of.iter().copied().collect();
-    let kinds = [(AwardKind::FarmPlayer, false), (AwardKind::FarmPitcher, true)];
+    let kinds = [
+        (AwardKind::FarmPlayer, false),
+        (AwardKind::FarmPitcher, true),
+    ];
     let mut awards = Vec::new();
     for league in leagues {
         for (kind, pitchers) in kinds {
-            let men = clubs.iter().enumerate().filter(|(t, _)| league_of[*t] == league);
+            let men = clubs
+                .iter()
+                .enumerate()
+                .filter(|(t, _)| league_of[*t] == league);
             let men = men.flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)));
             let best = men
                 .filter(|(id, _)| people.contains_key(id))
@@ -380,7 +386,15 @@ pub fn farm_awards(
                 .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
             if let Some((score, player, team)) = best {
                 let (role, score) = (people[&player].player.role, tenths(score));
-                awards.push(Award { season, league, kind, role, player, team, score });
+                awards.push(Award {
+                    season,
+                    league,
+                    kind,
+                    role,
+                    player,
+                    team,
+                    score,
+                });
             }
         }
     }
@@ -831,7 +845,15 @@ mod tests {
             if role.is_pitcher() {
                 pitcher(&mut book, *id, 20, 300, 30 + id % 17, 10 + id % 5);
             } else {
-                hitter(&mut book, *id, role.position(), 300, 60 + id % 17, 5 + id % 7, 150);
+                hitter(
+                    &mut book,
+                    *id,
+                    role.position(),
+                    300,
+                    60 + id % 17,
+                    5 + id % 7,
+                    150,
+                );
             }
         }
         let score = scores(&book, &book.constants());
@@ -841,7 +863,9 @@ mod tests {
             let club = &l.clubs[a.team as usize];
             assert!(club.contains(&a.player) && league_of[a.team as usize] == a.league);
             let pitchers = a.kind == AwardKind::FarmPitcher;
-            let rivals = (0..4).filter(|t| league_of[*t] == a.league).flat_map(|t| &l.clubs[t]);
+            let rivals = (0..4)
+                .filter(|t| league_of[*t] == a.league)
+                .flat_map(|t| &l.clubs[t]);
             let rivals = rivals.filter(|id| !pitchers || l.people[*id].player.role.is_pitcher());
             let best = rivals.map(|id| score[id]).max_by(f64::total_cmp).unwrap();
             assert_eq!(a.score, tenths(best));

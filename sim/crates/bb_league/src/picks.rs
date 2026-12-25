@@ -59,6 +59,10 @@ impl Pick {
 /// and in the later ones together.
 pub(crate) type Worth = (f64, f64);
 
+/// A club, and how far from the center of its ranges it reads (in thousandths of the way to
+/// the end).
+type Reader = (TeamId, i32);
+
 /// The next draft class and the clubs' reports on it.
 #[derive(Debug)]
 struct Class {
@@ -68,9 +72,8 @@ struct Class {
     seed: u64,
     fog: FogConfig,
     season: i32,
-    /// What each turn is worth to a club, by the club and by how far from the center of its
-    /// ranges it reads (in thousandths of the way to the end).
-    turns: RefCell<BTreeMap<(TeamId, i32), Rc<Vec<Worth>>>>,
+    /// What each turn is worth to a club.
+    turns: RefCell<BTreeMap<Reader, Rc<Vec<Worth>>>>,
 }
 
 /// The next draft as the clubs know it.
@@ -102,14 +105,20 @@ impl DraftSheet {
             return turns.clone();
         }
         let none = BTreeMap::new();
-        let lens = Lens::new(&class.people, &[], none, class.seed, class.fog, class.season);
+        let lens = Lens::new(
+            &class.people,
+            &[],
+            none,
+            class.seed,
+            class.fog,
+            class.season,
+        );
         let mut best = (0.0, 0.0);
         let mut turns: Vec<Worth> = Vec::with_capacity(class.board.len());
         for id in class.board.iter().rev() {
             let view = lens.view(t, *id);
-            let grades = core::array::from_fn(|i| {
-                view.grades[i] + shift * (view.grades[i] - view.low[i])
-            });
+            let grades =
+                core::array::from_fn(|i| view.grades[i] + shift * (view.grades[i] - view.low[i]));
             let his = worth(view.player, &grades);
             if his.0 + his.1 > best.0 + best.1 {
                 best = his;
@@ -250,7 +259,12 @@ mod tests {
         let names = [0, 1, 2, 3].map(|round| pick(round, 0).name());
         assert_eq!(
             names,
-            ["1st-round pick", "2nd-round pick", "3rd-round pick", "4th-round pick"]
+            [
+                "1st-round pick",
+                "2nd-round pick",
+                "3rd-round pick",
+                "4th-round pick"
+            ]
         );
     }
 
@@ -323,7 +337,10 @@ mod tests {
             }
         }
         assert!(even.plain_pick(0, pick(0, 0)) > 0.0);
-        assert_eq!(careful.item_worth(3, Item::Pick(pick(0, 1))), careful.pick_worth(3, pick(0, 1)));
+        assert_eq!(
+            careful.item_worth(3, Item::Pick(pick(0, 1))),
+            careful.pick_worth(3, pick(0, 1))
+        );
 
         let l = League::with_fog(5, 8, 14, FogConfig::default()).unwrap();
         let (even, careful) = (l.floor_of(l.lens(), &plain), l.floor());

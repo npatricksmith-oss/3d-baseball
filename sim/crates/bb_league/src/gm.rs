@@ -351,13 +351,19 @@ pub fn modes_in_season(
 /// played, and the roster's strength for the rest.
 pub fn places(strength: &[f64], win_pct: &[f64], share: f64) -> Vec<f64> {
     let one = vec![0; strength.len()];
-    let (roster, record) = (against_league(strength, &one), against_league(win_pct, &one));
+    let (roster, record) = (
+        against_league(strength, &one),
+        against_league(win_pct, &one),
+    );
     let both = roster.iter().zip(&record);
     let stands: Vec<f64> = both.map(|(r, w)| share * w + (1.0 - share) * r).collect();
     let better = |a: f64| stands.iter().filter(|b| **b < a).count() as f64;
     let same = |a: f64| stands.iter().filter(|b| **b == a).count() as f64;
     // Clubs that stand the same share the mean of their places.
-    stands.iter().map(|a| better(*a) + (same(*a) - 1.0) / 2.0).collect()
+    stands
+        .iter()
+        .map(|a| better(*a) + (same(*a) - 1.0) / 2.0)
+        .collect()
 }
 
 /// The best `mode_share` of each league are Contenders and the worst are Rebuilders.

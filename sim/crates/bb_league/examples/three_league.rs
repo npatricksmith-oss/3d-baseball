@@ -521,7 +521,11 @@ fn news_items(league: &League) -> Vec<Value> {
         }));
     }
     for (i, r) in league.trades.iter().enumerate().rev() {
-        let after = if league.made_after_season(r) { CHAMPION_NEWS } else { 0 };
+        let after = if league.made_after_season(r) {
+            CHAMPION_NEWS
+        } else {
+            0
+        };
         let when = if r.day == 0 {
             format!("Season {}, preseason", league.season)
         } else if league.made_after_season(r) {
@@ -625,7 +629,11 @@ fn news_items(league: &League) -> Vec<Value> {
 /// What a club gave in a trade: its players, and its picks by name only.
 fn goods_refs(league: &League, giver: TeamId, ids: &[u32], picks: &[Pick]) -> Vec<Value> {
     let mut goods = player_refs(league, ids);
-    goods.extend(picks.iter().map(|p| json!({ "name": league.pick_name(giver, *p) })));
+    goods.extend(
+        picks
+            .iter()
+            .map(|p| json!({ "name": league.pick_name(giver, *p) })),
+    );
     goods
 }
 

@@ -192,7 +192,9 @@ pub fn office(league: &League, club: TeamId) -> Value {
     let mut picks = league.picks_of(club);
     picks.sort_by_key(|p| (p.round, turn(p.club)));
     let from = |t: TeamId| (t != club).then(|| league.teams[t as usize].name());
-    let picks = picks.iter().map(|p| json!([p.round + 1, turn(p.club), from(p.club)]));
+    let picks = picks
+        .iter()
+        .map(|p| json!([p.round + 1, turn(p.club), from(p.club)]));
     json!({
         "board": plan.priority, "autoDraft": plan.auto_draft, "autoTrades": !plan.manual_trades,
         "autoMoves": plan.auto_moves, "offers": !plan.no_offers,

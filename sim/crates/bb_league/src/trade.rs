@@ -392,8 +392,32 @@ impl<'a> Floor<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(lens: Lens<'a>, clubs: &'a [Vec<PlayerId>], books: &'a Books, gms: &'a [Gm], season: i32, left: f64, model: &ValueModel, generator: &GenConfig, money: &'a MoneyConfig, gm_cfg: &'a GmConfig, cfg: &'a TradeConfig) -> Self {
         let market = Market::new(&lens, clubs.len() as u16, model, money);
-        let home = clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId))).collect();
-        let f = Floor { lens, clubs, books, gms, season, left, winter: false, money, gm_cfg, cfg: *cfg, market, model: model.clone(), generator: generator.clone(), home, seen: RefCell::new(BTreeMap::new()), starter_level: [0.0; ROLE_COUNT], draft: None, places: OnceCell::new(), paying: OnceCell::new() };
+        let home = clubs
+            .iter()
+            .enumerate()
+            .flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId)))
+            .collect();
+        let f = Floor {
+            lens,
+            clubs,
+            books,
+            gms,
+            season,
+            left,
+            winter: false,
+            money,
+            gm_cfg,
+            cfg: *cfg,
+            market,
+            model: model.clone(),
+            generator: generator.clone(),
+            home,
+            seen: RefCell::new(BTreeMap::new()),
+            starter_level: [0.0; ROLE_COUNT],
+            draft: None,
+            places: OnceCell::new(),
+            paying: OnceCell::new(),
+        };
         f.leveled()
     }
 
@@ -441,7 +465,11 @@ impl<'a> Floor<'a> {
         Some(self.paying.get_or_init(|| {
             Box::new(Floor {
                 lens: self.lens.clone(),
-                cfg: TradeConfig { buy_low: care, sell_high: self.cfg.sell_high.max(care), ..self.cfg },
+                cfg: TradeConfig {
+                    buy_low: care,
+                    sell_high: self.cfg.sell_high.max(care),
+                    ..self.cfg
+                },
                 market: self.market.clone(),
                 model: self.model.clone(),
                 generator: self.generator.clone(),
@@ -544,18 +572,31 @@ impl<'a> Floor<'a> {
                 .map(|t| order.iter().position(|x| *x == t).unwrap_or(0) as f64)
                 .collect(),
             None => {
-                let strength = crate::gm::strengths(&self.lens, self.clubs, &self.market, &self.model);
+                let strength =
+                    crate::gm::strengths(&self.lens, self.clubs, &self.market, &self.model);
                 crate::gm::places(&strength, &draft.pct, 1.0 - self.left)
             }
         })
     }
 
     /// What a prospect with these grades is worth over his rookie deal.
-    fn prospect(&self, p: &crate::player::Player, grades: &[f64; crate::attr::ATTR_COUNT]) -> Worth {
+    fn prospect(
+        &self,
+        p: &crate::player::Player,
+        grades: &[f64; crate::attr::ATTR_COUNT],
+    ) -> Worth {
         let least = self.money.min_salary as f64;
         let seasons = self.money.rookie_guard_season - 1 + i32::from(self.money.rookie_years);
         let year = |k| {
-            let score = score_of(p, grades, p.class_season, k, &self.market, &self.generator, &self.model);
+            let score = score_of(
+                p,
+                grades,
+                p.class_season,
+                k,
+                &self.market,
+                &self.generator,
+                &self.model,
+            );
             (self.market.dollars(score, self.money) as f64 - least).max(0.0)
         };
         (year(0), (1..seasons).map(year).sum())
@@ -566,19 +607,33 @@ impl<'a> Floor<'a> {
     /// care for players (§7.5 item 4).
     fn pick_talent(&self, t: TeamId, pick: Pick, tilt: f64) -> f64 {
         let Some(draft) = &self.draft else { return 0.0 };
-        let shift = if draft.holder(pick) == t { self.cfg.sell_high } else { -self.cfg.buy_low };
+        let shift = if draft.holder(pick) == t {
+            self.cfg.sell_high
+        } else {
+            -self.cfg.buy_low
+        };
         let turns = draft.turns(t, shift, |p, grades| self.prospect(p, grades));
         let n = self.clubs.len() as f64;
         let start = pick.round as f64 * n;
         // How far the club can still end from its place, each way.
-        let reach = if draft.order.is_some() { 0.0 } else { self.cfg.pick_reach * n * self.left };
+        let reach = if draft.order.is_some() {
+            0.0
+        } else {
+            self.cfg.pick_reach * n * self.left
+        };
         let place = self.places(draft)[pick.club as usize];
         let (low, high) = (place - reach, place + reach);
         let steps = (2.0 * reach).ceil() as usize;
         let at = |k: usize| {
-            let x = if steps == 0 { place } else { low + (high - low) * k as f64 / steps as f64 };
+            let x = if steps == 0 {
+                place
+            } else {
+                low + (high - low) * k as f64 / steps as f64
+            };
             // Between two turns, and never before the first turn of the draft or after the last.
-            let x = (start + x.clamp(0.0, n - 1.0)).min(turns.len() as f64 - 1.0).max(0.0);
+            let x = (start + x.clamp(0.0, n - 1.0))
+                .min(turns.len() as f64 - 1.0)
+                .max(0.0);
             let (i, part) = (x.floor() as usize, x.fract());
             let (a, b) = (turns[i], turns[(i + 1).min(turns.len() - 1)]);
             (a.0 + (b.0 - a.0) * part, a.1 + (b.1 - a.1) * part)
@@ -599,7 +654,9 @@ impl<'a> Floor<'a> {
     /// What a pick is worth to club `t`, with its plan for now or for later.
     pub fn pick_worth(&self, t: TeamId, pick: Pick) -> f64 {
         let gm = self.gms.get(t as usize);
-        let tilt = gm.map_or(0.0, |gm| self.cfg.lean * (2.0 * gm.now_weight(self.gm_cfg) - 1.0));
+        let tilt = gm.map_or(0.0, |gm| {
+            self.cfg.lean * (2.0 * gm.now_weight(self.gm_cfg) - 1.0)
+        });
         self.pick_talent(t, pick, tilt)
     }
 
@@ -625,7 +682,9 @@ impl<'a> Floor<'a> {
 
     /// The picks that club `t` holds.
     pub fn picks(&self, t: TeamId) -> Vec<Pick> {
-        self.draft.as_ref().map_or(Vec::new(), |d| d.held(t, self.clubs.len()))
+        self.draft
+            .as_ref()
+            .map_or(Vec::new(), |d| d.held(t, self.clubs.len()))
     }
 
     /// What a roster is worth to club `t` (module header).
@@ -731,7 +790,12 @@ impl<'a> Floor<'a> {
 
     fn sum(&self, give: f64, get: f64, own: f64) -> Side {
         let more = |x: f64| x + self.cfg.margin * x.abs();
-        Side { give, get, own, needs: more(give).max(more(own)) }
+        Side {
+            give,
+            get,
+            own,
+            needs: more(give).max(more(own)),
+        }
     }
 
     /// What a whole offer, with its picks, is to club `t`. A pick takes no place on the roster
@@ -753,8 +817,16 @@ impl<'a> Floor<'a> {
     /// it takes (with its free places filled at the least salary, as for any signing).
     pub fn legal(&self, o: &Offer) -> Result<(), Reject> {
         let n = self.clubs.len() as TeamId;
-        let sizes = [o.a_gives.len() + o.a_picks.len(), o.b_gives.len() + o.b_picks.len()];
-        if o.a == o.b || o.a >= n || o.b >= n || sizes.iter().any(|k| *k > self.cfg.max_items) || sizes == [0, 0] {
+        let sizes = [
+            o.a_gives.len() + o.a_picks.len(),
+            o.b_gives.len() + o.b_picks.len(),
+        ];
+        if o.a == o.b
+            || o.a >= n
+            || o.b >= n
+            || sizes.iter().any(|k| *k > self.cfg.max_items)
+            || sizes == [0, 0]
+        {
             return Err(Reject::NotATrade);
         }
         let own = |t: TeamId, ids: &[PlayerId]| ids.iter().enumerate().all(|(i, id)| self.clubs[t as usize].contains(id) && !ids[..i].contains(id));
@@ -764,7 +836,10 @@ impl<'a> Floor<'a> {
         let held = |t: TeamId, picks: &[Pick]| {
             picks.iter().enumerate().all(|(i, p)| {
                 !picks[..i].contains(p)
-                    && self.draft.as_ref().is_some_and(|d| p.club < n && p.round < d.rounds && d.holder(*p) == t)
+                    && self
+                        .draft
+                        .as_ref()
+                        .is_some_and(|d| p.club < n && p.round < d.rounds && d.holder(*p) == t)
             })
         };
         if !held(o.a, &o.a_picks) || !held(o.b, &o.b_picks) {
@@ -782,7 +857,13 @@ impl<'a> Floor<'a> {
 
     /// One club's roster after a trade: places, shape and cap (under `money`'s cap). The
     /// dead money of its cuts counts.
-    fn club_ok(&self, t: TeamId, after: &Settled, x: &Terms, money: &MoneyConfig) -> Result<(), Reject> {
+    fn club_ok(
+        &self,
+        t: TeamId,
+        after: &Settled,
+        x: &Terms,
+        money: &MoneyConfig,
+    ) -> Result<(), Reject> {
         // After the season, the players who are still the club's next season.
         let next: Vec<PlayerId>;
         let club = if self.winter {
@@ -805,7 +886,15 @@ impl<'a> Floor<'a> {
         if pitchers > most || hitters > most || pitchers + free < self.cfg.min_kind || hitters + free < self.cfg.min_kind {
             return Err(Reject::RoleShape);
         }
-        let mut last = x.inc.iter().chain(&after.cut).filter_map(|id| self.books.contracts.get(id)).map(|c| c.last()).max().unwrap_or(self.season).max(self.season);
+        let mut last = x
+            .inc
+            .iter()
+            .chain(&after.cut)
+            .filter_map(|id| self.books.contracts.get(id))
+            .map(|c| c.last())
+            .max()
+            .unwrap_or(self.season)
+            .max(self.season);
         // Each drafted player needs a place and the least salary in the next season.
         let picks = self.picks(t).len() + x.inc_picks.len() - x.out_picks.len();
         if !x.inc_picks.is_empty() {
@@ -886,7 +975,11 @@ impl<'a> Floor<'a> {
 
     fn plain_sum(&self, t: TeamId, players: &[PlayerId], picks: &[Pick]) -> f64 {
         let picks = picks.iter().map(|p| self.plain_pick(t, *p));
-        players.iter().map(|id| self.plain(t, *id)).chain(picks).sum()
+        players
+            .iter()
+            .map(|id| self.plain(t, *id))
+            .chain(picks)
+            .sum()
     }
 
     /// §7.4 item 3.2, "What would it take?": the proposer `from` asks what he must add to
@@ -899,9 +992,14 @@ impl<'a> Floor<'a> {
         if mine.out.len() + mine.out_picks.len() >= self.cfg.max_items {
             return None;
         }
-        let players = self.clubs[from as usize].iter().filter(|id| !mine.out.contains(id));
+        let players = self.clubs[from as usize]
+            .iter()
+            .filter(|id| !mine.out.contains(id));
         let players = players.map(|id| Item::Player(*id));
-        let picks = self.picks(from).into_iter().filter(|p| !mine.out_picks.contains(p));
+        let picks = self
+            .picks(from)
+            .into_iter()
+            .filter(|p| !mine.out_picks.contains(p));
         let mut rest: Vec<(f64, Item)> = players
             .chain(picks.map(Item::Pick))
             .map(|x| (self.item_worth(from, x), x))
@@ -925,17 +1023,34 @@ impl<'a> Floor<'a> {
     /// [`Floor::best_swap`] of a player or a pick, when the club that answers prices on its own
     /// floor, `answers` (the same moment, with its own care in the fog). `self` is the floor of
     /// `from`. Clubs do not swap a pick for a pick.
-    pub fn best_swap_with(&self, answers: &Floor, from: TeamId, gives: Item, to: TeamId) -> Option<(Offer, Side)> {
+    pub fn best_swap_with(
+        &self,
+        answers: &Floor,
+        from: TeamId,
+        gives: Item,
+        to: TeamId,
+    ) -> Option<(Offer, Side)> {
         // `to` gives nothing worth more to it than what it gets: a cheap first cut.
         let ceiling = answers.item_worth(to, gives);
-        let picks = if matches!(gives, Item::Player(_)) { answers.picks(to) } else { Vec::new() };
+        let picks = if matches!(gives, Item::Player(_)) {
+            answers.picks(to)
+        } else {
+            Vec::new()
+        };
         let players = self.clubs[to as usize].iter().map(|id| Item::Player(*id));
-        let base = Offer { a: from, b: to, ..Offer::default() }.with(from, gives);
+        let base = Offer {
+            a: from,
+            b: to,
+            ..Offer::default()
+        }
+        .with(from, gives);
         let mut best: Option<(Offer, Side)> = None;
         for back in players.chain(picks.into_iter().map(Item::Pick)) {
             let worth = answers.item_worth(to, back);
             // A pick that is worth nothing is no offer.
-            if worth * (1.0 + self.cfg.margin) > ceiling || (worth <= 0.0 && matches!(back, Item::Pick(_))) {
+            if worth * (1.0 + self.cfg.margin) > ceiling
+                || (worth <= 0.0 && matches!(back, Item::Pick(_)))
+            {
                 continue;
             }
             let o = base.with(to, back);
@@ -968,11 +1083,20 @@ impl<'a> Floor<'a> {
         let before = self.roster(t, club);
         let mut spare: Vec<(f64, PlayerId)> = club.iter().map(|id| (self.worth(t, *id) - (before - self.roster(t, &self.after(t, &[*id], &[]))), *id)).filter(|(x, _)| *x > 0.0).collect();
         spare.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let players = spare.into_iter().take(self.cfg.ideas_per_week).map(|x| Item::Player(x.1));
+        let players = spare
+            .into_iter()
+            .take(self.cfg.ideas_per_week)
+            .map(|x| Item::Player(x.1));
         let now = self.gms[t as usize].mode == crate::gm::Mode::Contender;
-        let pick = self.picks(t).into_iter().filter(|_| now).map(|p| (self.pick_worth(t, p), p));
+        let pick = self
+            .picks(t)
+            .into_iter()
+            .filter(|_| now)
+            .map(|p| (self.pick_worth(t, p), p));
         let pick = pick.max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
-        players.chain(pick.filter(|x| x.0 > 0.0).map(|x| Item::Pick(x.1))).collect()
+        players
+            .chain(pick.filter(|x| x.0 > 0.0).map(|x| Item::Pick(x.1)))
+            .collect()
     }
 
     /// The trade club `t` would make this week, if any: for each idea, the best offer among
@@ -987,8 +1111,12 @@ impl<'a> Floor<'a> {
         let mut best: Option<(Offer, f64)> = None;
         for idea in self.ideas(t) {
             for to in (0..self.clubs.len() as TeamId).filter(|x| *x != t && open[*x as usize]) {
-                let Some((o, s)) = self.best_swap_with(answers, t, idea, to) else { continue };
-                if self.answer(t, &o) == Verdict::Yes && best.as_ref().is_none_or(|(_, b)| s.get - s.give > *b) {
+                let Some((o, s)) = self.best_swap_with(answers, t, idea, to) else {
+                    continue;
+                };
+                if self.answer(t, &o) == Verdict::Yes
+                    && best.as_ref().is_none_or(|(_, b)| s.get - s.give > *b)
+                {
                     best = Some((o, s.get - s.give));
                 }
             }
@@ -1076,10 +1204,36 @@ impl League {
     }
 
     /// The same with a draft sheet that was made before.
-    fn floor_on<'a>(&'a self, lens: Lens<'a>, cfg: &'a TradeConfig, draft: DraftSheet) -> Floor<'a> {
-        let left = if self.schedule.days == 0 { 1.0 } else { 1.0 - (self.day.min(self.schedule.days) as f64 / self.schedule.days as f64) };
-        let floor = Floor::new(lens, &self.clubs, &self.books, &self.gms, self.season, left, &ValueModel::first(), &GenConfig::default(), &self.money, &self.gm_cfg, cfg).with_draft(draft);
-        if self.season_over() { floor.after_season() } else { floor }
+    fn floor_on<'a>(
+        &'a self,
+        lens: Lens<'a>,
+        cfg: &'a TradeConfig,
+        draft: DraftSheet,
+    ) -> Floor<'a> {
+        let left = if self.schedule.days == 0 {
+            1.0
+        } else {
+            1.0 - (self.day.min(self.schedule.days) as f64 / self.schedule.days as f64)
+        };
+        let floor = Floor::new(
+            lens,
+            &self.clubs,
+            &self.books,
+            &self.gms,
+            self.season,
+            left,
+            &ValueModel::first(),
+            &GenConfig::default(),
+            &self.money,
+            &self.gm_cfg,
+            cfg,
+        )
+        .with_draft(draft);
+        if self.season_over() {
+            floor.after_season()
+        } else {
+            floor
+        }
     }
 
     /// §7.4 item 2: trades are open from before opening day to the deadline, and after the
@@ -1280,7 +1434,11 @@ impl League {
             }
             let offer = {
                 let mine = self.floor_on(self.lens(), &offers, draft.clone());
-                mine.cpu_trade_with(&self.floor_on(self.lens(), &answers, draft.clone()), t, &open)
+                mine.cpu_trade_with(
+                    &self.floor_on(self.lens(), &answers, draft.clone()),
+                    t,
+                    &open,
+                )
             };
             let Some(o) = offer else { continue };
             if let Ok(rec) = self.trade(&o) {
@@ -1335,7 +1493,9 @@ impl League {
             // Everything a club can offer.
             let all = |f: &Floor, t: TeamId| -> Vec<Item> {
                 let players = self.clubs[t as usize].iter().map(|id| Item::Player(*id));
-                players.chain(f.picks(t).into_iter().map(Item::Pick)).collect()
+                players
+                    .chain(f.picks(t).into_iter().map(Item::Pick))
+                    .collect()
             };
             let mut best: Option<(f64, Offer)> = None;
             for t in (0..self.clubs.len() as TeamId).filter(|t| *t != me) {
@@ -1353,10 +1513,16 @@ impl League {
                         if !up(&mine, me, wants, gives) || !up(&theirs, t, gives, wants) {
                             continue;
                         }
-                        let o = Offer { a: t, b: me, ..Offer::default() };
+                        let o = Offer {
+                            a: t,
+                            b: me,
+                            ..Offer::default()
+                        };
                         let o = o.with(t, gives).with(me, wants);
                         // `theirs` must say yes, and this part of it is quick to see.
-                        if theirs.offer_short(t, &o) > 0.0 || matches!(mine.answer(me, &o), Verdict::No(_)) {
+                        if theirs.offer_short(t, &o) > 0.0
+                            || matches!(mine.answer(me, &o), Verdict::No(_))
+                        {
                             continue;
                         }
                         let s = mine.deal(me, &o);
@@ -1389,9 +1555,8 @@ impl League {
             |t: TeamId, ids: &[PlayerId]| ids.iter().all(|id| self.clubs[t as usize].contains(id));
         let o = &x.offer;
         let held = self.moved_picks();
-        let holds = |t: TeamId, picks: &[Pick]| {
-            picks.iter().all(|p| *held.get(p).unwrap_or(&p.club) == t)
-        };
+        let holds =
+            |t: TeamId, picks: &[Pick]| picks.iter().all(|p| *held.get(p).unwrap_or(&p.club) == t);
         (x.answer == Answer::None
             && self.trade_window_open()
             && self.my_club == Some(o.b)
@@ -1482,11 +1647,32 @@ pub(crate) mod tests {
         };
         let (best_a, best_b) = (by_worth(a), by_worth(b));
         // Not trades.
-        let o = |a_gives: Vec<PlayerId>, b_gives: Vec<PlayerId>| Offer { a, b, a_gives, b_gives, ..Offer::default() };
+        let o = |a_gives: Vec<PlayerId>, b_gives: Vec<PlayerId>| Offer {
+            a,
+            b,
+            a_gives,
+            b_gives,
+            ..Offer::default()
+        };
         assert_eq!(f.legal(&o(vec![], vec![])), Err(Reject::NotATrade));
-        assert_eq!(f.legal(&o(best_a[..4].to_vec(), best_b[..4].to_vec())), Err(Reject::NotATrade));
-        assert_eq!(f.legal(&o(vec![best_b[0]], vec![best_a[0]])), Err(Reject::NotATrade));
-        assert_eq!(f.legal(&Offer { a, b: a, a_gives: vec![best_a[0]], b_gives: vec![best_a[1]], ..Offer::default() }), Err(Reject::NotATrade));
+        assert_eq!(
+            f.legal(&o(best_a[..4].to_vec(), best_b[..4].to_vec())),
+            Err(Reject::NotATrade)
+        );
+        assert_eq!(
+            f.legal(&o(vec![best_b[0]], vec![best_a[0]])),
+            Err(Reject::NotATrade)
+        );
+        assert_eq!(
+            f.legal(&Offer {
+                a,
+                b: a,
+                a_gives: vec![best_a[0]],
+                b_gives: vec![best_a[1]],
+                ..Offer::default()
+            }),
+            Err(Reject::NotATrade)
+        );
         // Two for one: the club that gets two cuts a player to stay at 46, and counts the
         // dead money; the club that gives two has a free place.
         let two = o(vec![best_a[0], best_a[1]], vec![best_b[0]]);
@@ -1530,7 +1716,9 @@ pub(crate) mod tests {
             }
             if let Some(add) = f.what_would_it_take(a, &short) {
                 let mut more = short.clone();
-                let Item::Player(add) = add else { panic!("this floor has no picks") };
+                let Item::Player(add) = add else {
+                    panic!("this floor has no picks")
+                };
                 more.a_gives.push(add);
                 assert_eq!(f.answer(b, &more), Verdict::Yes);
                 // Nobody worth less to club a does it.
@@ -1631,7 +1819,11 @@ pub(crate) mod tests {
             let made = l.cpu_trades();
             for r in &made {
                 // The same trade back is not a yes for the club that answered: no round trip.
-                let back = Offer { a: r.offer.b, b: r.offer.a, ..r.offer.clone() };
+                let back = Offer {
+                    a: r.offer.b,
+                    b: r.offer.a,
+                    ..r.offer.clone()
+                };
                 assert_ne!(l.floor().answer(back.b, &back), Verdict::Yes);
             }
             per_week.push(made.len());
@@ -1689,7 +1881,12 @@ pub(crate) mod tests {
 
     /// The clubs' trade numbers for a trader who takes the center of each range.
     fn centered(l: &League) -> TradeConfig {
-        TradeConfig { buy_low: 0.0, sell_high: 0.0, pick_care: 0.0, ..l.trade_cfg }
+        TradeConfig {
+            buy_low: 0.0,
+            sell_high: 0.0,
+            pick_care: 0.0,
+            ..l.trade_cfg
+        }
     }
 
     /// How the trader of club 0 values a trade: as he believes, and as it truly is for him.
@@ -1725,11 +1922,17 @@ pub(crate) mod tests {
             mine.sort_by(|a, b| b.1[0].total_cmp(&a.1[0]).then(a.0.cmp(&b.0)));
             let clubs = 0..l.clubs.len() as TeamId;
             let places = floors[0].places(floors[0].draft.as_ref().unwrap());
-            let reach = if l.season_over() { 0.0 } else { center.pick_reach * l.clubs.len() as f64 * floors[0].left };
+            let reach = if l.season_over() {
+                0.0
+            } else {
+                center.pick_reach * l.clubs.len() as f64 * floors[0].left
+            };
             // During the season nobody knows the order, so his draft is a mean of many.
             let orders = (0..if reach > 0.0 { 16 } else { 1 }).map(|k: u64| {
                 let end = |t: &TeamId| {
-                    let spread = (k * 31 + *t as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) as f64 / u64::MAX as f64;
+                    let spread = (k * 31 + *t as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        as f64
+                        / u64::MAX as f64;
                     places[*t as usize] + reach * (2.0 * spread - 1.0)
                 };
                 let mut order: Vec<TeamId> = clubs.clone().collect();
@@ -1739,7 +1942,9 @@ pub(crate) mod tests {
             let orders = orders.collect();
             Eyes {
                 orders,
-                boards: (0..l.clubs.len() as TeamId).map(|t| l.draft_board(&scouts, t)).collect(),
+                boards: (0..l.clubs.len() as TeamId)
+                    .map(|t| l.draft_board(&scouts, t))
+                    .collect(),
                 mine,
                 held: l.picks_of(0).into_iter().collect(),
                 drafts: RefCell::default(),
@@ -1768,7 +1973,9 @@ pub(crate) mod tests {
                         let pick = Pick { round, club: *club };
                         // (A pick of his that he gives away now: some other club has it.)
                         let by = self.floors[0].draft.as_ref().unwrap().holder(pick).max(1);
-                        let id = self.boards[by as usize].iter().find(|id| !taken.contains(*id));
+                        let id = self.boards[by as usize]
+                            .iter()
+                            .find(|id| !taken.contains(*id));
                         taken.insert(*id.expect("a prospect who is left"));
                     }
                 }
@@ -1817,13 +2024,20 @@ pub(crate) mod tests {
                     let eyes = Eyes::new(l, &center, knows_truth);
                     let mine: Vec<Item> = f.clubs[0].iter().map(|id| Item::Player(*id)).collect();
                     let my_picks: Vec<Item> = f.picks(0).into_iter().map(Item::Pick).collect();
-                    let mut theirs: Vec<(f64, PlayerId)> = f.clubs[to as usize].iter().map(|id| (eyes.floors[0].plain(0, *id), *id)).collect();
+                    let mut theirs: Vec<(f64, PlayerId)> = f.clubs[to as usize]
+                        .iter()
+                        .map(|id| (eyes.floors[0].plain(0, *id), *id))
+                        .collect();
                     theirs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
                     let theirs: Vec<Item> = theirs.into_iter().map(|x| Item::Player(x.1)).collect();
                     let their_picks: Vec<Item> = f.picks(to).into_iter().map(Item::Pick).collect();
                     let mut best: Option<(f64, Offer, f64, f64)> = None;
                     let mut ask = |gives: &[Item], gets: &[Item]| {
-                        let o = Offer { a: 0, b: to, ..Offer::default() };
+                        let o = Offer {
+                            a: 0,
+                            b: to,
+                            ..Offer::default()
+                        };
                         let o = gives.iter().fold(o, |o, x| o.with(0, *x));
                         let o = gets.iter().fold(o, |o, x| o.with(to, *x));
                         let [(gain, _), (real, got)] = eyes.gain(&o);
@@ -1836,9 +2050,15 @@ pub(crate) mod tests {
                         }
                     };
                     for (i, x) in mine.iter().enumerate() {
-                        theirs.iter().chain(&their_picks).for_each(|y| ask(&[*x], &[*y]));
+                        theirs
+                            .iter()
+                            .chain(&their_picks)
+                            .for_each(|y| ask(&[*x], &[*y]));
                         for y in theirs.iter().take(10) {
-                            mine[i + 1..].iter().chain(&my_picks).for_each(|x2| ask(&[*x, *x2], &[*y]));
+                            mine[i + 1..]
+                                .iter()
+                                .chain(&my_picks)
+                                .for_each(|x2| ask(&[*x, *x2], &[*y]));
                             their_picks.iter().for_each(|y2| ask(&[*x], &[*y, *y2]));
                         }
                     }
@@ -1895,7 +2115,13 @@ pub(crate) mod tests {
             v.truncate(n);
             v
         };
-        let o = Offer { a: 0, b: 1, a_gives: cheap(&l, 0, 2), b_gives: cheap(&l, 1, 1), ..Offer::default() };
+        let o = Offer {
+            a: 0,
+            b: 1,
+            a_gives: cheap(&l, 0, 2),
+            b_gives: cheap(&l, 1, 1),
+            ..Offer::default()
+        };
         let (pool, dead) = (l.free_agents.len(), l.books.dead.len());
         let rec = l.trade(&o).expect("a legal trade");
         assert_eq!((rec.cut.len(), rec.signed.len()), (1, 1));
@@ -1919,7 +2145,16 @@ pub(crate) mod tests {
         assert_eq!(all, l.people.keys().copied().collect::<Vec<_>>());
         // A refused trade changes nothing; the window closes after the deadline.
         let d = l.digest();
-        assert_eq!(l.trade(&Offer { a: 0, b: 0, a_gives: vec![], b_gives: vec![], ..Offer::default() }), Err(Reject::NotATrade));
+        assert_eq!(
+            l.trade(&Offer {
+                a: 0,
+                b: 0,
+                a_gives: vec![],
+                b_gives: vec![],
+                ..Offer::default()
+            }),
+            Err(Reject::NotATrade)
+        );
         assert_eq!(l.digest(), d);
         assert_eq!(l.trade_cfg.deadline(185), 138);
         l.day = l.trade_cfg.deadline(l.schedule.days) + 1;
@@ -2321,7 +2556,13 @@ pub(crate) mod tests {
         }
         for from in (0..TURNS).step_by(10) {
             let mean = |x: &[f64]| x[from..from + 10].iter().sum::<f64>() / 10.0;
-            println!("turns {} to {}: public view {:.1}, truth {:.1}", from + 1, from + 10, mean(&public), mean(&truth));
+            println!(
+                "turns {} to {}: public view {:.1}, truth {:.1}",
+                from + 1,
+                from + 10,
+                mean(&public),
+                mean(&truth)
+            );
         }
     }
 
@@ -2339,20 +2580,42 @@ pub(crate) mod tests {
             let side = |from: TeamId, ids: &[PlayerId], picks: &[Pick]| -> String {
                 let men = ids.iter().map(|id| {
                     let p = f.lens.player(*id);
-                    format!("{} aged {} worth {:.1}", p.role.code(), p.age(l.season), f.plain(from, *id) / mil)
+                    format!(
+                        "{} aged {} worth {:.1}",
+                        p.role.code(),
+                        p.age(l.season),
+                        f.plain(from, *id) / mil
+                    )
                 });
                 let picks = picks.iter().map(|p| {
-                    format!("round {} turn {:?} worth {:.1}", p.round + 1, f.turn(*p).unwrap(), f.plain_pick(crate::scout::PUBLIC, *p) / mil)
+                    format!(
+                        "round {} turn {:?} worth {:.1}",
+                        p.round + 1,
+                        f.turn(*p).unwrap(),
+                        f.plain_pick(crate::scout::PUBLIC, *p) / mil
+                    )
                 });
-                format!("{:?} gives {}", l.gms[from as usize].mode, men.chain(picks).collect::<Vec<_>>().join(" + "))
+                format!(
+                    "{:?} gives {}",
+                    l.gms[from as usize].mode,
+                    men.chain(picks).collect::<Vec<_>>().join(" + ")
+                )
             };
             let o = &t.offer;
-            println!("  day {}: {}; {}", t.day, side(o.a, &o.a_gives, &o.a_picks), side(o.b, &o.b_gives, &o.b_picks));
+            println!(
+                "  day {}: {}; {}",
+                t.day,
+                side(o.a, &o.a_gives, &o.a_picks),
+                side(o.b, &o.b_gives, &o.b_picks)
+            );
             let sum = |from: TeamId, ids: &[PlayerId], picks: &[Pick]| {
                 let picks = picks.iter().map(|p| f.plain_pick(crate::scout::PUBLIC, *p));
                 (f.plain_sum(from, ids, &[]) + picks.sum::<f64>()) / mil
             };
-            let (a, b) = (sum(o.a, &o.a_gives, &o.a_picks), sum(o.b, &o.b_gives, &o.b_picks));
+            let (a, b) = (
+                sum(o.a, &o.a_gives, &o.a_picks),
+                sum(o.b, &o.b_gives, &o.b_picks),
+            );
             if o.a_picks.len() + o.b_picks.len() > 0 {
                 let [pick, men] = if o.a_picks.is_empty() { [b, a] } else { [a, b] };
                 total = [total[0] + pick, total[1] + men];
@@ -2384,7 +2647,8 @@ pub(crate) mod tests {
             let mut rng = crate::stream::rng(seed, bb_math::Purpose::TieBreak, 77, 0, 0);
             let model = ValueModel::first();
             let mut rates: Vec<Vec<f64>> = vec![Vec::new(); clubs as usize];
-            l.trade_cfg.pick_care = num("PICK_CARE", (100.0 * l.trade_cfg.pick_care) as u64) as f64 / 100.0;
+            l.trade_cfg.pick_care =
+                num("PICK_CARE", (100.0 * l.trade_cfg.pick_care) as u64) as f64 / 100.0;
             let mut shown = [0.0; 2];
             for _ in 0..seasons {
                 while !l.regular_season_over() {
@@ -2442,7 +2706,10 @@ pub(crate) mod tests {
                 l.offseason(&crate::offseason::OffConfig::default())
                     .unwrap();
             }
-            println!("seed {seed}: in trades with a pick, {:.1}M of picks went for men worth {:.1}M", shown[0], shown[1]);
+            println!(
+                "seed {seed}: in trades with a pick, {:.1}M of picks went for men worth {:.1}M",
+                shown[0], shown[1]
+            );
         };
         std::thread::scope(|s| {
             for seed in num("SEED", 1)..num("SEED", 1) + num("SEEDS", 2) {
@@ -2511,7 +2778,11 @@ pub(crate) mod tests {
                     let center = centered(l);
                     let [(believed, _), (real, _)] = Eyes::new(l, &center, truth).gain(&o);
                     if num("OFFERS", 0) > 0 {
-                        println!("    day {}: he gains {:+.1}M of true worth", l.day, real * mil);
+                        println!(
+                            "    day {}: he gains {:+.1}M of true worth",
+                            l.day,
+                            real * mil
+                        );
                     }
                     if l.answer_offer(believed > 0.0) == Some(Ok(())) && believed > 0.0 {
                         *sum = (sum.0 + 1, sum.1 + real);
@@ -2696,8 +2967,18 @@ pub(crate) mod tests {
         assert!(f.worth(b, weak) < 0.0 && f.plain(b, weak) < 0.0);
         // Club b will not take him for its cheapest player of his kind.
         let pitcher = w.people[&weak].player.role.is_pitcher();
-        let cheap = *w.clubs[b as usize].iter().filter(|id| w.people[*id].player.role.is_pitcher() == pitcher).min_by(|x, y| f.worth(b, **x).total_cmp(&f.worth(b, **y))).unwrap();
-        let t = Offer { a, b, a_gives: vec![weak], b_gives: vec![cheap], ..Offer::default() };
+        let cheap = *w.clubs[b as usize]
+            .iter()
+            .filter(|id| w.people[*id].player.role.is_pitcher() == pitcher)
+            .min_by(|x, y| f.worth(b, **x).total_cmp(&f.worth(b, **y)))
+            .unwrap();
+        let t = Offer {
+            a,
+            b,
+            a_gives: vec![weak],
+            b_gives: vec![cheap],
+            ..Offer::default()
+        };
         if f.legal(&t).is_ok() {
             assert_eq!(f.answer(b, &t), Verdict::No(Reject::BadContract));
         }

@@ -47,11 +47,11 @@ use crate::codec::{Dec, DecodeError};
 use crate::develop::Growth;
 use crate::farm::{Farm, MoveError};
 use crate::ledger::{Entry, Kind};
-use crate::picks::Pick;
 use crate::lineup::Lineup;
 use crate::live_game::LiveGame;
 use crate::moves::Move;
 use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary, WinterPlan};
+use crate::picks::Pick;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::{all_threads, par_map};
 use crate::schedule::{Schedule, ScheduledGame, Series, game_season, is_farm, is_playoff};
@@ -860,7 +860,17 @@ fn read_ledger(conn: &Connection, season: i32) -> Result<Vec<Entry>, SaveError> 
 fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::trade::TradeRecord) -> Result<(), SaveError> {
     tx.execute(
         "INSERT OR REPLACE INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![season, ord as i64, t.day, t.offer.a, t.offer.b, goods_text(&t.offer.a_gives, &t.offer.a_picks), goods_text(&t.offer.b_gives, &t.offer.b_picks), pairs_text(&t.cut), pairs_text(&t.signed)],
+        params![
+            season,
+            ord as i64,
+            t.day,
+            t.offer.a,
+            t.offer.b,
+            goods_text(&t.offer.a_gives, &t.offer.a_picks),
+            goods_text(&t.offer.b_gives, &t.offer.b_picks),
+            pairs_text(&t.cut),
+            pairs_text(&t.signed)
+        ],
     )?;
     Ok(())
 }
@@ -930,7 +940,19 @@ fn read_trades(conn: &Connection, season: i32) -> Result<Vec<crate::trade::Trade
     for row in rows {
         let (day, a, b, ag, bg, cut, signed) = row?;
         let ((a_gives, a_picks), (b_gives, b_picks)) = (goods_from(&ag)?, goods_from(&bg)?);
-        out.push(crate::trade::TradeRecord { day, offer: crate::trade::Offer { a, b, a_gives, b_gives, a_picks, b_picks }, cut: pairs_from(&cut)?, signed: pairs_from(&signed)? });
+        out.push(crate::trade::TradeRecord {
+            day,
+            offer: crate::trade::Offer {
+                a,
+                b,
+                a_gives,
+                b_gives,
+                a_picks,
+                b_picks,
+            },
+            cut: pairs_from(&cut)?,
+            signed: pairs_from(&signed)?,
+        });
     }
     Ok(out)
 }
@@ -3807,7 +3829,21 @@ mod tests {
 
         // A trade: its row cannot be written.
         let (ca, cb) = (league.clubs[0].clone(), league.clubs[1].clone());
-        let offer = ca.iter().flat_map(|i| cb.iter().map(move |k| (*i, *k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![i], b_gives: vec![k], ..Default::default() }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok()).expect("no one-for-one trade that club 1 accepts");
+        let offer = ca
+            .iter()
+            .flat_map(|i| cb.iter().map(move |k| (*i, *k)))
+            .map(|(i, k)| crate::trade::Offer {
+                a: 0,
+                b: 1,
+                a_gives: vec![i],
+                b_gives: vec![k],
+                ..Default::default()
+            })
+            .find(|o| {
+                league.floor().answer(1, o) == crate::trade::Verdict::Yes
+                    && league.clone().trade(o).is_ok()
+            })
+            .expect("no one-for-one trade that club 1 accepts");
         let before = snap(&save, &league);
         break_writes(&save, "trade");
         assert!(matches!(save.trade(&mut league, &offer), Err(SaveError::Sqlite(_))));
@@ -4027,7 +4063,10 @@ mod tests {
             assert_eq!(goods_from(text).unwrap(), (ids, picks));
         }
         for bad in ["p", "p3", "p3-", "px-1", "12;p3-0", "3-0"] {
-            assert!(matches!(goods_from(bad), Err(SaveError::Damaged(_))), "{bad}");
+            assert!(
+                matches!(goods_from(bad), Err(SaveError::Damaged(_))),
+                "{bad}"
+            );
         }
 
         let path = temp("picks");
@@ -4044,17 +4083,24 @@ mod tests {
                 ..Offer::default()
             });
             men.into_iter()
-                .find(|o| floor.answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok())
+                .find(|o| {
+                    floor.answer(1, o) == crate::trade::Verdict::Yes
+                        && league.clone().trade(o).is_ok()
+                })
                 .expect("nobody of club 1 is for sale for a pick")
         };
         save.trade(&mut league, &offer).unwrap().unwrap();
         save.close().unwrap();
         let (save, back) = Save::open(&path).unwrap();
-        assert_eq!((back.trades.last().unwrap(), back.digest()), (league.trades.last().unwrap(), league.digest()));
+        assert_eq!(
+            (back.trades.last().unwrap(), back.digest()),
+            (league.trades.last().unwrap(), league.digest())
+        );
         assert_eq!(back.moved_picks(), BTreeMap::from([(pick(0, 0), 1)]));
         assert_eq!((back.picks_of(0).len(), back.picks_of(1).len()), (4, 6));
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
-        let table = crate::export::csv(&save, &back, 1, crate::export::Table::Transactions).unwrap();
+        let table =
+            crate::export::csv(&save, &back, 1, crate::export::Table::Transactions).unwrap();
         let (a, b) = (&back.teams[0].abbr, &back.teams[1].abbr);
         let row = format!("1,0,trade,,{a} 1st-round pick,{a},{b}");
         assert!(table.lines().any(|l| l == row), "{table}");

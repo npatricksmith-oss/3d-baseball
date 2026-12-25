@@ -280,7 +280,10 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
     let mut row = |day: String, what: &str, who: Item, from: String, to: String| {
         let (id, name) = match who {
             Item::Player(id) => (id.to_string(), league.name_of(id)),
-            Item::Pick(p) => (String::new(), format!("{} {}", abbr(league, p.club), p.name())),
+            Item::Pick(p) => (
+                String::new(),
+                format!("{} {}", abbr(league, p.club), p.name()),
+            ),
         };
         out.row([
             season.to_string(),
@@ -312,7 +315,10 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
         let day = t.day.to_string();
         let (a, b) = (t.offer.a, t.offer.b);
         let o = &t.offer;
-        for (ids, picks, from, to) in [(&o.a_gives, &o.a_picks, a, b), (&o.b_gives, &o.b_picks, b, a)] {
+        for (ids, picks, from, to) in [
+            (&o.a_gives, &o.a_picks, a, b),
+            (&o.b_gives, &o.b_picks, b, a),
+        ] {
             let ids = ids.iter().map(|id| Item::Player(*id));
             for good in ids.chain(picks.iter().map(|p| Item::Pick(*p))) {
                 row(day.clone(), "trade", good, club(from), club(to));
@@ -342,8 +348,20 @@ fn transactions(save: &Save, league: &League, season: i32) -> Result<String, Sav
     for m in save.moves(season)? {
         // It counts from its day, so it was made after the day before.
         let day = m.day.saturating_sub(1).to_string();
-        row(day.clone(), "called up", Item::Player(m.up), farm(m.club), club(m.club));
-        row(day, "sent down", Item::Player(m.down), club(m.club), farm(m.club));
+        row(
+            day.clone(),
+            "called up",
+            Item::Player(m.up),
+            farm(m.club),
+            club(m.club),
+        );
+        row(
+            day,
+            "sent down",
+            Item::Player(m.down),
+            club(m.club),
+            farm(m.club),
+        );
     }
     for man in men.iter().filter(|m| m.left == Some(season)) {
         let last = "end".to_string();

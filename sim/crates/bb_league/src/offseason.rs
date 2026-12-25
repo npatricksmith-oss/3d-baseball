@@ -491,7 +491,12 @@ pub fn turn_over(
     let desk = Desk { market: &market, generator, model, money, cfg: front.gm_cfg, season: next };
     let places = cfg.club_size as u32;
     // Who makes each pick, and the contracts a club may hold from the draft to the last cuts.
-    let holder = |round: u8, club: TeamId| front_picks.get(&Pick { round, club }).copied().unwrap_or(club);
+    let holder = |round: u8, club: TeamId| {
+        front_picks
+            .get(&Pick { round, club })
+            .copied()
+            .unwrap_or(club)
+    };
     let mut picks_held = vec![0; teams];
     for round in 0..cfg.draft_rounds as u8 {
         for club in 0..teams as TeamId {
@@ -659,7 +664,13 @@ pub fn turn_over(
         'draft: for round in 0..cfg.draft_rounds as u8 {
             for turn in draft_order {
                 let t = holder(round, *turn);
-                let Some(id) = boards[t as usize].iter().copied().find(|id| !taken.contains(id)) else { break 'draft };
+                let Some(id) = boards[t as usize]
+                    .iter()
+                    .copied()
+                    .find(|id| !taken.contains(id))
+                else {
+                    break 'draft;
+                };
                 taken.insert(id);
                 picks.push((t, id));
             }
@@ -767,7 +778,21 @@ pub fn turn_over(
                 if roles[p.player.role.index()] || !kind_fits(people, &held, p.player.role.is_pitcher(), cfg) {
                     continue;
                 }
-                let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg) && trial.can_add(t as TeamId, &held, salary, next, *y, draft_places[t], places, &budget).is_ok());
+                let years = (1..=yearly.len() as u8).rev().find(|y| {
+                    gm.accepts(&yearly, *y, salary, want, front.gm_cfg)
+                        && trial
+                            .can_add(
+                                t as TeamId,
+                                &held,
+                                salary,
+                                next,
+                                *y,
+                                draft_places[t],
+                                places,
+                                &budget,
+                            )
+                            .is_ok()
+                });
                 if let Some(years) = years {
                     trial.sign(id, Contract::new(salary, next, years)).expect("a free agent");
                     held.push(id);

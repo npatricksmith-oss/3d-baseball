@@ -757,11 +757,22 @@ fn print_league(l: &bb_league::season::League) {
     };
     let goods = |t: u16, ids: &[u32], picks: &[bb_league::picks::Pick]| {
         let picks = picks.iter().map(|p| l.pick_name(t, *p));
-        ids.iter().map(name).chain(picks).collect::<Vec<_>>().join(", ")
+        ids.iter()
+            .map(name)
+            .chain(picks)
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     for r in &l.trades {
         let (a, b) = (r.offer.a as usize, r.offer.b as usize);
-        println!("  day {:>3}: {} send {} to {} for {}", r.day, l.teams[a].abbr, goods(r.offer.a, &r.offer.a_gives, &r.offer.a_picks), l.teams[b].abbr, goods(r.offer.b, &r.offer.b_gives, &r.offer.b_picks));
+        println!(
+            "  day {:>3}: {} send {} to {} for {}",
+            r.day,
+            l.teams[a].abbr,
+            goods(r.offer.a, &r.offer.a_gives, &r.offer.a_picks),
+            l.teams[b].abbr,
+            goods(r.offer.b, &r.offer.b_gives, &r.offer.b_picks)
+        );
         for (what, list) in [("cut", &r.cut), ("signed", &r.signed)] {
             for (t, id) in list {
                 println!("           {} {what} {}", l.teams[*t as usize].abbr, name(id));
