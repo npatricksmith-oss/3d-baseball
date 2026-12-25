@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #793 · Runners who are not in a rundown now take the next base when they can while the fielders chase the runner who is.
+- 2026-12-24 · #799 · Pitchers in the viewer start their leg lift when the game says they do, lift the knee less when they hurry, and show the whole windup.
 - 2026-12-24 · #794 · The league now keeps a copy of itself at the start and end of each season, so you can go back to that point from the League Hub, and its tables can be exported to a spreadsheet.
 - 2026-12-24 · #792 · Players' arms, wrists and backs in the 3D viewer no longer stretch or twist too far, and a new check measures them frame by frame.
 - 2026-12-24 · #780 · Awards now go by the same numbers as the Stats screen, and a player's results count for much more in what clubs pay him.

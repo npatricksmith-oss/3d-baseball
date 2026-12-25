@@ -743,7 +743,12 @@ pitcher rocks back and raises both hands with the front knee. The two
 windups have different knee heights. With runners on, he starts in the
 stretch. He stands tall while he looks in for the sign, with the glove at
 his front thigh and the ball at his side. Then his front foot comes in as
-his hands meet. He stops for about a second and shortens the lift.
+his hands meet. He stops for about a second. Then he starts when the
+recording says he does (`deliveryCommit`), and his front foot leaves the
+dirt 0.1 to 0.2 s later. A pitcher with a fast runner behind him starts
+later and lifts the knee less. The play opens before the first step of a
+windup and at the full stop with men on (`playStart` in `swing.js`). The
+back shoe rests along the front edge of the rubber until the stride.
 
 A pickoff starts with the same sign and set. At **Step** he turns with a low
 hop on the back foot, looks at the base, and strides to it. The ball leaves

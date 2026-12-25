@@ -15,7 +15,7 @@ import {
   throwingSideOf,
   travelTime,
 } from './side-change.js'
-import { setupStart } from './swing.js'
+import { playStart } from './swing.js'
 import { coachBox, coachFacing, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
 import { umpireBreakPlan } from './umpire-break.js'
 
@@ -90,7 +90,7 @@ export function pitchingChangePlan(prev, next, park) {
     }
   }
   const endOf = places(prev, prev.duration, before)
-  const startOf = places(next, next.deliveryStart ?? setupStart, after)
+  const startOf = places(next, playStart(next), after)
   const movers = []
 
   // Take the first of these ways that keeps clear of the others, or the clearest.

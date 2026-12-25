@@ -410,6 +410,33 @@ marks only one moment, `deliveryStart`, which the simulator calls the full
 stop. The viewer shows the look in and the move to the set after that moment.
 Leads, steals and release times do not change.
 
+The leg lift starts when the recording says the pitcher starts
+([#229](https://github.com/npatricksmith-oss/3d-baseball/issues/229)). The
+simulator gives each pitch its own time, 0.8 to 1.25 s before release, and
+the runners read it. Before, the viewer lifted the leg 0.98 s before release
+on every pitch, up to 0.3 s before or after the moment the runners saw.
+The stride from the split of the hands to release keeps its time. A quick
+start leaves less time above it, so the knee lift, the turn of the hips and
+the load shrink with it. How much they shrink is an estimate [E].
+
+The times were checked on MLB strikeout clips from June and September 2026,
+found through the
+[MLB stats API](https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=2026-09-10).
+They were read at 10 frames a second from the center field camera, so each
+time is good to about 0.1 s.
+
+| Center field camera | Pitchers | Time before release | In the viewer |
+| --- | --- | --- | --- |
+| Front foot leaves the dirt, men on | 9 | 0.55 to 1.0 s, median 0.9 | 0.68 to 1.08 s, median 0.90 |
+| Front foot leaves the dirt after a rocker step, bases empty | 9 | 0.95 to 1.25 s, median 1.1 | 1.2 s |
+| First step of the rocker, bases empty | 9 | 1.7 to 2.7 s, median 2.25 | 2.0 s, after the hips start at 2.3 |
+
+The simulator's windup was 1.65 s with no source. It is now 2.25 s. No play
+changes, because it is used only with empty bases. Recordings made before
+that still open at the start of the windup. About two of three pitchers in
+the clips took no rocker step with empty bases and lifted straight from a
+side-on set. The viewer does not show that yet (#232).
+
 A throw to a base uses the same sign and set. The recorded step, at zero on
 the replay clock, takes the place of the leg lift, so he is still for the
 last 1.1 s before it. No reference video was measured for the move itself,
