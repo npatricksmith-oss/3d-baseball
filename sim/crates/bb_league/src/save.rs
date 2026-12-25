@@ -1951,7 +1951,12 @@ impl Save {
             }
         }
         // The week's trades were made before the day's games (league-spec §7.4 item 6).
-        let traded: std::collections::BTreeSet<TeamId> = league.day_trades.iter().filter(|_| league.season_over()).flat_map(|t| [t.offer.a, t.offer.b]).collect();
+        let traded: std::collections::BTreeSet<TeamId> = league
+            .day_trades
+            .iter()
+            .filter(|_| league.season_over())
+            .flat_map(|t| [t.offer.a, t.offer.b])
+            .collect();
         write_trades(&tx, league)?;
         write_moves(&tx, league)?;
         write_ledger(&tx, league)?;

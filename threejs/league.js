@@ -1841,7 +1841,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const draft = pick('Draft', [['Follow my board first, then my scouts', 'no'], ['My assistant makes every pick', 'yes']],
       office.autoDraft ? 'yes' : 'no', 'When your board is empty or used up, your scouts’ list decides.')
     const trades = pick('Trades', [['My front office trades for me', 'yes'], ['I trade, and other clubs send me offers', 'offers'], ['I trade, and I want no offers', 'no']],
-      office.autoTrades ? 'yes' : office.offers ? 'offers' : 'no', 'At most one offer comes each week. You answer it in Front office, Trades.')
+      office.autoTrades ? 'yes' : office.offers ? 'offers' : 'no', 'If you choose offers, at most one comes each week. You answer it in Front office, Trades.')
     const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
       office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]

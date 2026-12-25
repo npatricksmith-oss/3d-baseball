@@ -423,7 +423,7 @@ export function frontOffice(hub) {
       if (yes && !confirm('Trade ' + give.map((id) => players.get(id).name).join(', ') + ' to ' + name(other) + ' for ' + get.map((id) => players.get(id).name).join(', ') + '?')) return
       commit('answer', { yes }, yes ? 'Trade made with ' + name(other) + '.' : 'You refused the offer of ' + name(other) + '.')
     }
-    return el('section', 'front-box front-offer', node('h2', name(other) + ' offers you a trade'), node('div', 'You get: ' + line(get)),
+    return el('section', 'front-box front-offer', node('h2', 'The ' + name(other) + ' offer you a trade'), node('div', 'You get: ' + line(get)),
       node('div', 'You give: ' + line(give)), node('b', advice),
       el('ul', '', ...[...consequences(mine, market.cap, true), ...consequences(theirs, market.cap, false)].map((text) => node('li', text))),
       actions(primary('Take the trade', () => reply(true)), button('Refuse', () => reply(false))))

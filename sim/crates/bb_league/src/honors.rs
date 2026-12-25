@@ -464,8 +464,19 @@ impl League {
         }
         for r in self.trades.iter().filter(|r| wanted(&[r.offer.a, r.offer.b])) {
             let names = |ids: &[PlayerId]| ids.iter().map(|id| self.name_of(*id)).collect::<Vec<_>>().join(", ");
-            let when = if self.made_after_season(r) { "after the playoffs".to_string() } else { format!("day {}", r.day) };
-            out.push(format!("Season {}, {when}: the {} send {} to the {} for {}.", self.season, team(r.offer.a), names(&r.offer.a_gives), team(r.offer.b), names(&r.offer.b_gives)));
+            let when = if self.made_after_season(r) {
+                "after the playoffs".to_string()
+            } else {
+                format!("day {}", r.day)
+            };
+            out.push(format!(
+                "Season {}, {when}: the {} send {} to the {} for {}.",
+                self.season,
+                team(r.offer.a),
+                names(&r.offer.a_gives),
+                team(r.offer.b),
+                names(&r.offer.b_gives)
+            ));
         }
         out
     }

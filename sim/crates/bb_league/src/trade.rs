@@ -136,7 +136,26 @@ pub struct TradeConfig {
 
 impl Default for TradeConfig {
     fn default() -> Self {
-        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.05, cpu_answer_care: 0.05, owner_offer_care: 0.05, owner_offer_worth: crate::money::MILLION as f64 }
+        Self {
+            max_players: 3,
+            margin: 0.10,
+            close: 0.10,
+            depth_weight: 0.5,
+            ideas_per_week: 3,
+            week_days: 7,
+            deadline_share: 138.0 / 185.0,
+            contracts: 46,
+            min_kind: 21,
+            lean: 0.5,
+            hole_bonus: 0.15,
+            plain_floor: 0.10,
+            buy_low: 1.0,
+            sell_high: 1.0,
+            cpu_offer_care: 0.05,
+            cpu_answer_care: 0.05,
+            owner_offer_care: 0.05,
+            owner_offer_worth: crate::money::MILLION as f64,
+        }
     }
 }
 
@@ -313,7 +332,11 @@ impl<'a> Floor<'a> {
         }
         for (r, v) in by_role.iter_mut().enumerate() {
             v.sort_by(|a, b| b.total_cmp(a));
-            self.starter_level[r] = v.get((REGULARS[r] * self.clubs.len()).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
+            self.starter_level[r] = v
+                .get((REGULARS[r] * self.clubs.len()).saturating_sub(1))
+                .or(v.last())
+                .copied()
+                .unwrap_or(0.0);
         }
         self
     }
@@ -325,7 +348,10 @@ impl<'a> Floor<'a> {
 
     /// His contract is over: it pays nothing from the first season that counts.
     fn over(&self, id: PlayerId) -> bool {
-        self.books.contracts.get(&id).is_none_or(|c| !c.unclocked() && c.last() < self.first_season())
+        self.books
+            .contracts
+            .get(&id)
+            .is_none_or(|c| !c.unclocked() && c.last() < self.first_season())
     }
 
     fn role(&self, id: PlayerId) -> Role {
@@ -525,7 +551,12 @@ impl<'a> Floor<'a> {
         // After the season, the players who are still the club's next season.
         let next: Vec<PlayerId>;
         let club = if self.winter {
-            next = after.roster.iter().copied().filter(|id| !self.over(*id)).collect();
+            next = after
+                .roster
+                .iter()
+                .copied()
+                .filter(|id| !self.over(*id))
+                .collect();
             &next
         } else {
             &after.roster
@@ -789,9 +820,22 @@ impl League {
     /// The awards, the playing time and the year's growth belong to the club a player played for.
     pub(crate) fn clubs_in_season(&self) -> Vec<Vec<PlayerId>> {
         let mut clubs = self.clubs.clone();
-        for t in self.trades.iter().rev().filter(|t| self.made_after_season(t)) {
+        for t in self
+            .trades
+            .iter()
+            .rev()
+            .filter(|t| self.made_after_season(t))
+        {
             let o = &t.offer;
-            swap(&mut clubs, &Offer { a: o.a, b: o.b, a_gives: o.b_gives.clone(), b_gives: o.a_gives.clone() });
+            swap(
+                &mut clubs,
+                &Offer {
+                    a: o.a,
+                    b: o.b,
+                    a_gives: o.b_gives.clone(),
+                    b_gives: o.a_gives.clone(),
+                },
+            );
         }
         clubs
     }
@@ -965,7 +1009,11 @@ impl League {
     /// answers ([`TradeConfig::cpu_offer_care`]).
     fn weekly_cares(&self) -> (TradeConfig, TradeConfig) {
         let cfg = self.trade_cfg;
-        let care = |share: f64| TradeConfig { buy_low: cfg.buy_low * share, sell_high: cfg.sell_high * share, ..cfg };
+        let care = |share: f64| TradeConfig {
+            buy_low: cfg.buy_low * share,
+            sell_high: cfg.sell_high * share,
+            ..cfg
+        };
         (care(cfg.cpu_offer_care), care(cfg.cpu_answer_care))
     }
 
@@ -975,7 +1023,10 @@ impl League {
     /// same offer does not come twice in a season.
     pub(crate) fn week_offer(&mut self) {
         let Some(me) = self.my_club else { return };
-        let asked = self.offices.get(&me).is_some_and(|o| o.manual_trades && !o.no_offers);
+        let asked = self
+            .offices
+            .get(&me)
+            .is_some_and(|o| o.manual_trades && !o.no_offers);
         if !asked || me as usize >= self.clubs.len() {
             return;
         }
@@ -983,8 +1034,15 @@ impl League {
             let cfg = self.trade_cfg;
             let (_, answers) = self.weekly_cares();
             let care = cfg.owner_offer_care;
-            let offers = TradeConfig { buy_low: cfg.buy_low * care, sell_high: cfg.sell_high * care, ..cfg };
-            let (theirs, mine) = (self.floor_of(self.lens(), &offers), self.floor_of(self.lens(), &answers));
+            let offers = TradeConfig {
+                buy_low: cfg.buy_low * care,
+                sell_high: cfg.sell_high * care,
+                ..cfg
+            };
+            let (theirs, mine) = (
+                self.floor_of(self.lens(), &offers),
+                self.floor_of(self.lens(), &answers),
+            );
             let mut best: Option<(f64, Offer)> = None;
             for t in (0..self.clubs.len() as TeamId).filter(|t| *t != me) {
                 // A man who is worth his while: no swap of two spare players.
@@ -992,11 +1050,18 @@ impl League {
                 for gives in self.clubs[t as usize].iter().filter(good) {
                     for wants in &self.clubs[me as usize] {
                         // A cheap look first: neither gives a man worth more to him than he gets.
-                        let up = |f: &Floor, t: TeamId, out: PlayerId, inc: PlayerId| f.worth(t, inc) * (1.0 + cfg.hole_bonus) >= f.worth(t, out);
+                        let up = |f: &Floor, t: TeamId, out: PlayerId, inc: PlayerId| {
+                            f.worth(t, inc) * (1.0 + cfg.hole_bonus) >= f.worth(t, out)
+                        };
                         if !up(&mine, me, *wants, *gives) || !up(&theirs, t, *gives, *wants) {
                             continue;
                         }
-                        let o = Offer { a: t, b: me, a_gives: vec![*gives], b_gives: vec![*wants] };
+                        let o = Offer {
+                            a: t,
+                            b: me,
+                            a_gives: vec![*gives],
+                            b_gives: vec![*wants],
+                        };
                         if matches!(mine.answer(me, &o), Verdict::No(_)) {
                             continue;
                         }
@@ -1014,7 +1079,11 @@ impl League {
             best
         };
         if let Some((_, offer)) = best {
-            self.offers.push(OfferToMe { day: self.day, offer, answer: Answer::None });
+            self.offers.push(OfferToMe {
+                day: self.day,
+                offer,
+                answer: Answer::None,
+            });
         }
     }
 
@@ -1022,9 +1091,16 @@ impl League {
     /// trades are open and both clubs still have the players.
     pub fn open_offer(&self) -> Option<&OfferToMe> {
         let x = self.offers.last()?;
-        let has = |t: TeamId, ids: &[PlayerId]| ids.iter().all(|id| self.clubs[t as usize].contains(id));
+        let has =
+            |t: TeamId, ids: &[PlayerId]| ids.iter().all(|id| self.clubs[t as usize].contains(id));
         let o = &x.offer;
-        (x.answer == Answer::None && self.trade_window_open() && self.my_club == Some(o.b) && self.day - x.day <= self.trade_cfg.week_days && has(o.a, &o.a_gives) && has(o.b, &o.b_gives)).then_some(x)
+        (x.answer == Answer::None
+            && self.trade_window_open()
+            && self.my_club == Some(o.b)
+            && self.day - x.day <= self.trade_cfg.week_days
+            && has(o.a, &o.a_gives)
+            && has(o.b, &o.b_gives))
+        .then_some(x)
     }
 
     /// What the assistant of the owner's club says of an offer to it.
@@ -1451,12 +1527,23 @@ pub(crate) mod tests {
     }
 
     /// The first trade between clubs 0 and 1 that `fits` and that the league makes.
-    fn made(l: &mut League, sizes: (usize, usize), fits: impl Fn(&League, &Offer) -> bool) -> Option<TradeRecord> {
+    fn made(
+        l: &mut League,
+        sizes: (usize, usize),
+        fits: impl Fn(&League, &Offer) -> bool,
+    ) -> Option<TradeRecord> {
         let (mine, theirs) = (l.clubs[0].clone(), l.clubs[1].clone());
         for i in 0..mine.len() + 1 - sizes.0 {
             for k in 0..theirs.len() + 1 - sizes.1 {
-                let o = Offer { a: 0, b: 1, a_gives: mine[i..i + sizes.0].to_vec(), b_gives: theirs[k..k + sizes.1].to_vec() };
-                if fits(l, &o) && let Ok(rec) = l.trade(&o) {
+                let o = Offer {
+                    a: 0,
+                    b: 1,
+                    a_gives: mine[i..i + sizes.0].to_vec(),
+                    b_gives: theirs[k..k + sizes.1].to_vec(),
+                };
+                if fits(l, &o)
+                    && let Ok(rec) = l.trade(&o)
+                {
                     return Some(rec);
                 }
             }
@@ -1477,9 +1564,17 @@ pub(crate) mod tests {
             let c = &l.books.contracts[id];
             !c.unclocked() && c.last() < next
         };
-        let gone = *l.clubs[0].iter().find(|id| over(&l, id)).expect("a contract that ends");
+        let gone = *l.clubs[0]
+            .iter()
+            .find(|id| over(&l, id))
+            .expect("a contract that ends");
         let man = *l.clubs[1].iter().find(|id| !over(&l, id)).unwrap();
-        let o = Offer { a: 0, b: 1, a_gives: vec![gone], b_gives: vec![man] };
+        let o = Offer {
+            a: 0,
+            b: 1,
+            a_gives: vec![gone],
+            b_gives: vec![man],
+        };
         assert_eq!(l.trade(&o), Err(Reject::ContractOver));
 
         let before = l.clone();
@@ -1487,7 +1582,10 @@ pub(crate) mod tests {
         assert!(rec.cut.is_empty() && rec.signed.is_empty());
         assert!(l.made_after_season(&rec));
         assert_eq!((l.clubs[0].len(), l.clubs[1].len()), (45, 47));
-        assert_eq!((&l.free_agents, &l.books), (&before.free_agents, &before.books));
+        assert_eq!(
+            (&l.free_agents, &l.books),
+            (&before.free_agents, &before.books)
+        );
         for t in 0..2 {
             assert!(l.books.payroll(t as TeamId, &l.clubs[t], next) <= l.money.cap);
             assert_eq!(l.active[t].len(), crate::lineup::ACTIVE);
@@ -1506,16 +1604,26 @@ pub(crate) mod tests {
         choosing.offices.entry(3).or_default().winter.keep = Some(BTreeMap::new());
         assert!(!choosing.trade_window_open());
 
-        l.offseason(&crate::offseason::OffConfig::default()).unwrap();
+        l.offseason(&crate::offseason::OffConfig::default())
+            .unwrap();
         assert!(l.trades.is_empty() && l.trade_window_open());
         for (club, ids) in [(0, &rec.offer.a_gives), (1, &rec.offer.b_gives)] {
             for id in ids.iter().filter(|id| l.people.contains_key(id)) {
-                assert_eq!(l.development[id].team, Some(club), "he grew at the club he played for");
+                assert_eq!(
+                    l.development[id].team,
+                    Some(club),
+                    "he grew at the club he played for"
+                );
             }
         }
         let mut other = before;
-        other.offseason(&crate::offseason::OffConfig::default()).unwrap();
-        assert_eq!(l.awards, other.awards, "a trade in the winter moves no award");
+        other
+            .offseason(&crate::offseason::OffConfig::default())
+            .unwrap();
+        assert_eq!(
+            l.awards, other.awards,
+            "a trade in the winter moves no award"
+        );
         assert!(l.clubs.iter().all(|c| c.len() == l.trade_cfg.contracts));
     }
 
@@ -1534,8 +1642,12 @@ pub(crate) mod tests {
                     c.unclocked() || c.last() > l.season
                 }));
             }
-            l.offseason(&crate::offseason::OffConfig::default()).unwrap();
-            assert!(l.clubs.iter().all(|c| c.len() == l.trade_cfg.contracts), "seed {seed}");
+            l.offseason(&crate::offseason::OffConfig::default())
+                .unwrap();
+            assert!(
+                l.clubs.iter().all(|c| c.len() == l.trade_cfg.contracts),
+                "seed {seed}"
+            );
         }
         assert!(trades > 0, "no club traded after any of the seasons");
     }
@@ -1597,7 +1709,10 @@ pub(crate) mod tests {
         assert_eq!((&no.clubs, &no.trades), (&asked.clubs, &asked.trades));
         assert!(no.open_offer().is_none());
         no.week_offer();
-        assert!(no.offers[1..].iter().all(|x| x.offer != offer), "he refused it");
+        assert!(
+            no.offers[1..].iter().all(|x| x.offer != offer),
+            "he refused it"
+        );
 
         // It stands for a week, and only while the men are still there.
         let mut late = asked.clone();
@@ -1615,26 +1730,54 @@ pub(crate) mod tests {
         use crate::gm::Desk;
         use crate::offseason::{OffConfig, WinterStep};
         let cfg = OffConfig::default();
-        let gm = Gm { personality: Personality::Balanced, mode: Mode::Balanced };
+        let gm = Gm {
+            personality: Personality::Balanced,
+            mode: Mode::Balanced,
+        };
         let model = ValueModel::first();
         let generator = GenConfig::default();
         loop {
             let (after, rep) = l.winter(0, &cfg).unwrap();
             let Some(a) = rep.awaiting else { break };
             let next = l.season + 1;
-            let lens = Lens::new(&after.people, &after.clubs, after.exposure.clone(), after.seeds.stream(), after.fog, next);
+            let lens = Lens::new(
+                &after.people,
+                &after.clubs,
+                after.exposure.clone(),
+                after.seeds.stream(),
+                after.fog,
+                next,
+            );
             let truth = Lens::truth(&after.people, next);
             let market = Market::new(&lens, after.clubs.len() as u16, &model, &l.money);
-            let desk = Desk { market: &market, generator: &generator, model: &model, money: &l.money, cfg: &l.gm_cfg, season: next };
+            let desk = Desk {
+                market: &market,
+                generator: &generator,
+                model: &model,
+                money: &l.money,
+                cfg: &l.gm_cfg,
+                season: next,
+            };
             // What he gains with each man at his ask, over the best number of seasons.
             let mut bargains: Vec<(f64, PlayerId, u32, u8)> = a
                 .asks
                 .iter()
                 .filter_map(|(id, ask, most)| {
-                    let view = if knows_truth { truth.view(0, *id) } else { lens.view(0, *id) };
+                    let view = if knows_truth {
+                        truth.view(0, *id)
+                    } else {
+                        lens.view(0, *id)
+                    };
                     let yearly = gm.yearly(&view, &desk);
-                    let gain = |y: u8| yearly.iter().take(y as usize).map(|v| v - f64::from(*ask)).sum::<f64>();
-                    let years = (1..=(*most).min(yearly.len() as u8)).max_by(|x, y| gain(*x).total_cmp(&gain(*y)))?;
+                    let gain = |y: u8| {
+                        yearly
+                            .iter()
+                            .take(y as usize)
+                            .map(|v| v - f64::from(*ask))
+                            .sum::<f64>()
+                    };
+                    let years = (1..=(*most).min(yearly.len() as u8))
+                        .max_by(|x, y| gain(*x).total_cmp(&gain(*y)))?;
                     (gain(years) > 0.0).then_some((gain(years), *id, *ask, years))
                 })
                 .collect();
@@ -1645,8 +1788,12 @@ pub(crate) mod tests {
                 let mut trial = l.clone();
                 let plan = &mut trial.offices.entry(0).or_default().winter;
                 match a.step {
-                    WinterStep::Contracts => plan.keep = Some(bargains.iter().map(|b| (b.1, b.3)).collect()),
-                    WinterStep::FreeAgents(_) => plan.offers.push(bargains.iter().map(|b| (b.1, (b.2, b.3))).collect()),
+                    WinterStep::Contracts => {
+                        plan.keep = Some(bargains.iter().map(|b| (b.1, b.3)).collect())
+                    }
+                    WinterStep::FreeAgents(_) => plan
+                        .offers
+                        .push(bargains.iter().map(|b| (b.1, (b.2, b.3))).collect()),
                     WinterStep::Cuts => plan.cuts = Some(Default::default()),
                 }
                 let refused = trial.winter(0, &cfg).unwrap().1.refused;
@@ -1668,16 +1815,38 @@ pub(crate) mod tests {
         for pitcher in [true, false] {
             let pick = {
                 let (lens, truth) = (l.lens(), Lens::truth(&l.people, l.season));
-                let value = |id: PlayerId| if knows_truth { truth.view(0, id) } else { lens.view(0, id) }.value(&model);
+                let value = |id: PlayerId| {
+                    if knows_truth {
+                        truth.view(0, id)
+                    } else {
+                        lens.view(0, id)
+                    }
+                    .value(&model)
+                };
                 let kind = |ids: &[PlayerId]| -> Vec<(f64, PlayerId)> {
-                    let mut v: Vec<_> = ids.iter().filter(|id| l.people[*id].player.role.is_pitcher() == pitcher).map(|id| (value(*id), *id)).collect();
+                    let mut v: Vec<_> = ids
+                        .iter()
+                        .filter(|id| l.people[*id].player.role.is_pitcher() == pitcher)
+                        .map(|id| (value(*id), *id))
+                        .collect();
                     v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
                     v
                 };
                 let (free, active) = (kind(&l.free_agents), kind(&l.active[0]));
-                let farm: Vec<PlayerId> = l.clubs[0].iter().copied().filter(|id| !l.active[0].contains(id)).collect();
-                let cheapest = kind(&farm).into_iter().map(|x| x.1).min_by_key(|id| (l.books.contracts[id].dead_money(l.season), *id));
-                free.first().zip(active.last()).zip(cheapest).filter(|((f, a), _)| f.0 > a.0 + 0.5).map(|((f, _), cut)| (f.1, cut))
+                let farm: Vec<PlayerId> = l.clubs[0]
+                    .iter()
+                    .copied()
+                    .filter(|id| !l.active[0].contains(id))
+                    .collect();
+                let cheapest = kind(&farm)
+                    .into_iter()
+                    .map(|x| x.1)
+                    .min_by_key(|id| (l.books.contracts[id].dead_money(l.season), *id));
+                free.first()
+                    .zip(active.last())
+                    .zip(cheapest)
+                    .filter(|((f, a), _)| f.0 > a.0 + 0.5)
+                    .map(|((f, _), cut)| (f.1, cut))
             };
             if let Some((id, cut)) = pick {
                 signed += l.sign_free_agent(0, id, cut).is_ok() as usize;
@@ -1693,8 +1862,17 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "a measurement of an hour, not a check"]
     fn all_cpu_seasons() {
-        let num = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-        let (clubs, games, seasons) = (num("CLUBS", 30) as u16, num("GAMES", 162) as u16, num("SEASONS", 50) as usize);
+        let num = |k: &str, d: u64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (clubs, games, seasons) = (
+            num("CLUBS", 30) as u16,
+            num("GAMES", 162) as u16,
+            num("SEASONS", 50) as usize,
+        );
         let each = |seed: u64| {
             let mut l = League::new(seed, clubs, games).unwrap();
             let mut rng = crate::stream::rng(seed, bb_math::Purpose::TieBreak, 77, 0, 0);
@@ -1705,27 +1883,49 @@ pub(crate) mod tests {
                     l.regular_morning();
                     crate::signing::tests::made_up_day(&mut l, &mut rng);
                 }
+                let mut pay: Vec<f64> = l
+                    .clubs
+                    .iter()
+                    .enumerate()
+                    .map(|(t, c)| {
+                        f64::from(l.books.payroll(t as TeamId, c, l.season))
+                            / crate::money::MILLION as f64
+                    })
+                    .collect();
+                pay.sort_by(f64::total_cmp);
                 let champion = l.playoff_field()[0].first().copied();
-                l.playoffs = Some(crate::season::Playoffs { champion, ..Default::default() });
+                l.playoffs = Some(crate::season::Playoffs {
+                    champion,
+                    ..Default::default()
+                });
                 l.day += 1;
                 l.cpu_trades();
                 for (rate, r) in rates.iter_mut().zip(&l.records) {
                     rate.push(r.pct());
                 }
                 let n = rates[0].len();
-                let over_ten = |r: &Vec<f64>| r[n.saturating_sub(10)..].iter().sum::<f64>() / n.min(10) as f64;
+                let over_ten =
+                    |r: &Vec<f64>| r[n.saturating_sub(10)..].iter().sum::<f64>() / n.min(10) as f64;
                 let best = rates.iter().map(over_ten).fold(0.0, f64::max);
-                let mut pay: Vec<f64> = l.clubs.iter().enumerate().map(|(t, c)| f64::from(l.books.payroll(t as TeamId, c, l.season)) / crate::money::MILLION as f64).collect();
-                pay.sort_by(f64::total_cmp);
-                let legal = l.clubs.iter().enumerate().all(|(t, c)| c.len() <= l.trade_cfg.contracts + 6 && l.books.payroll(t as TeamId, c, l.season + 1) <= l.money.cap);
-                let talent = |ids: &[PlayerId]| ids.iter().map(|id| l.people[id].value(&model)).sum::<f64>() / ids.len() as f64;
+                let legal = l.clubs.iter().enumerate().all(|(t, c)| {
+                    c.len() <= l.trade_cfg.contracts + 6
+                        && l.books.payroll(t as TeamId, c, l.season + 1) <= l.money.cap
+                });
+                let talent = |ids: &[PlayerId]| {
+                    ids.iter().map(|id| l.people[id].value(&model)).sum::<f64>() / ids.len() as f64
+                };
                 let strong: Vec<f64> = l.active.iter().map(|a| talent(a)).collect();
                 let mean = strong.iter().sum::<f64>() / strong.len() as f64;
                 println!(
                     "seed {seed} season {n}: best club over ten seasons {best:.3}, best this season {:.3}, payroll {:.0} to {:.0} (median {:.0}), legal {legal}, talent {mean:.2}, trades {}",
-                    rates.iter().map(|r| r[n - 1]).fold(0.0, f64::max), pay[0], pay[pay.len() - 1], pay[pay.len() / 2], l.trades.len()
+                    rates.iter().map(|r| r[n - 1]).fold(0.0, f64::max),
+                    pay[0],
+                    pay[pay.len() - 1],
+                    pay[pay.len() / 2],
+                    l.trades.len()
                 );
-                l.offseason(&crate::offseason::OffConfig::default()).unwrap();
+                l.offseason(&crate::offseason::OffConfig::default())
+                    .unwrap();
             }
         };
         std::thread::scope(|s| {
@@ -1745,11 +1945,31 @@ pub(crate) mod tests {
     #[test]
     #[ignore]
     fn greedy_seasons() {
-        let num = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-        let (first, seeds, clubs, games) = (num("SEED", 1), num("SEEDS", 4), num("CLUBS", 12) as u16, num("GAMES", 36) as u16);
-        let (seasons, real, greedy, truth, fog) = (num("SEASONS", 10), num("REAL", 0) > 0, num("GREEDY", 1) > 0, num("TRUTH", 0) > 0, num("FOG", 1) > 0);
+        let num = |k: &str, d: u64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (first, seeds, clubs, games) = (
+            num("SEED", 1),
+            num("SEEDS", 4),
+            num("CLUBS", 12) as u16,
+            num("GAMES", 36) as u16,
+        );
+        let (seasons, real, greedy, truth, fog) = (
+            num("SEASONS", 10),
+            num("REAL", 0) > 0,
+            num("GREEDY", 1) > 0,
+            num("TRUTH", 0) > 0,
+            num("FOG", 1) > 0,
+        );
         let each = |seed: u64| {
-            let fog = if fog { crate::scout::FogConfig::default() } else { crate::scout::FogConfig::off() };
+            let fog = if fog {
+                crate::scout::FogConfig::default()
+            } else {
+                crate::scout::FogConfig::off()
+            };
             let mut l = League::with_fog(seed, clubs, games, fog).unwrap();
             l.trade_cfg.owner_offer_care = num("CARE", 5) as f64 / 100.0;
             let mut rng = crate::stream::rng(seed, bb_math::Purpose::TieBreak, 77, 0, 0);
@@ -1769,15 +1989,30 @@ pub(crate) mod tests {
                     *sum = (sum.0 + n, sum.1 + surplus);
                 };
                 let take = |l: &mut League, sum: &mut (usize, f64)| {
-                    let Some(o) = l.open_offer().map(|x| x.offer.clone()) else { return };
+                    let Some(o) = l.open_offer().map(|x| x.offer.clone()) else {
+                        return;
+                    };
                     if num("OFFERS", 0) > 0 {
                         let f = l.true_floor();
-                        println!("    day {}: he gets {:+.1}M for {:+.1}M (true worth)", l.day, f.plain(0, o.a_gives[0]) * mil, f.plain(0, o.b_gives[0]) * mil);
+                        println!(
+                            "    day {}: he gets {:+.1}M for {:+.1}M (true worth)",
+                            l.day,
+                            f.plain(0, o.a_gives[0]) * mil,
+                            f.plain(0, o.b_gives[0]) * mil
+                        );
                     }
-                    let center = TradeConfig { buy_low: 0.0, sell_high: 0.0, ..l.trade_cfg };
+                    let center = TradeConfig {
+                        buy_low: 0.0,
+                        sell_high: 0.0,
+                        ..l.trade_cfg
+                    };
                     let gain = |f: &Floor| f.plain(0, o.a_gives[0]) - f.plain(0, o.b_gives[0]);
                     let real = gain(&l.true_floor());
-                    let believed = if truth { real } else { gain(&l.floor_of(l.lens(), &center)) };
+                    let believed = if truth {
+                        real
+                    } else {
+                        gain(&l.floor_of(l.lens(), &center))
+                    };
                     if l.answer_offer(believed > 0.0) == Some(Ok(())) && believed > 0.0 {
                         *sum = (sum.0 + 1, sum.1 + real);
                     }
@@ -1804,7 +2039,10 @@ pub(crate) mod tests {
                     l.play_playoffs(4).unwrap();
                 } else {
                     let champion = l.playoff_field()[0].first().copied();
-                    l.playoffs = Some(crate::season::Playoffs { champion, ..Default::default() });
+                    l.playoffs = Some(crate::season::Playoffs {
+                        champion,
+                        ..Default::default()
+                    });
                     l.day += 1;
                     l.cpu_trades();
                     l.week_offer();
@@ -1821,15 +2059,27 @@ pub(crate) mod tests {
                 won += r.pct();
                 println!(
                     "seed {seed} season {}: record {:.3}, {} trades {:+.1}M, {offers} offers, {} taken {:+.1}M, {} after the season {:+.1}M, {signed} signings; league {} trades, {after} after the season",
-                    l.season, r.pct(), sum[0].0, sum[0].1 * mil, sum[1].0, sum[1].1 * mil, sum[2].0, sum[2].1 * mil, l.trades.len()
+                    l.season,
+                    r.pct(),
+                    sum[0].0,
+                    sum[0].1 * mil,
+                    sum[1].0,
+                    sum[1].1 * mil,
+                    sum[2].0,
+                    sum[2].1 * mil,
+                    l.trades.len()
                 );
                 if greedy {
                     greedy_winter(&mut l, truth);
                 } else {
-                    l.offseason(&crate::offseason::OffConfig::default()).unwrap();
+                    l.offseason(&crate::offseason::OffConfig::default())
+                        .unwrap();
                 }
             }
-            println!("seed {seed}: surplus over zero in {plus} of {seasons} seasons, over .540 in {over}, mean record {:.3}", won / seasons as f64);
+            println!(
+                "seed {seed}: surplus over zero in {plus} of {seasons} seasons, over .540 in {over}, mean record {:.3}",
+                won / seasons as f64
+            );
         };
         std::thread::scope(|s| {
             for seed in first..first + seeds {

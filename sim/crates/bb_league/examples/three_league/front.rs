@@ -71,7 +71,8 @@ fn offer(league: &League, club: TeamId) -> Option<Value> {
     out["give"] = json!(offer.b_gives);
     out["advice"] = json!(match league.advice(offer) {
         Verdict::Yes => "Your assistant would take it.",
-        Verdict::Close(_) => "Your assistant says that it is close, but he would want a little more.",
+        Verdict::Close(_) =>
+            "Your assistant says that it is close, but he would want a little more.",
         Verdict::No(_) => "Your assistant would refuse it.",
     });
     Some(out)
@@ -705,7 +706,10 @@ mod tests {
         let (give, get) = found(&league).expect("nobody trades after the season");
         let card = (0, vec![give], get.clone());
         let yes = deal(&league, 1, card).unwrap();
-        assert_eq!((&yes["mine"]["cut"], &yes["mine"]["signed"]), (&json!([]), &json!([])));
+        assert_eq!(
+            (&yes["mine"]["cut"], &yes["mine"]["signed"]),
+            (&json!([]), &json!([]))
+        );
         let card = json!([0, [give], get]).to_string();
         trade(&mut save, &mut league, 1, &card).unwrap();
         assert_eq!(
