@@ -3974,10 +3974,12 @@ fn a_managed_league_game_goes_on_after_a_stop_and_counts() {
         assert_eq!((plays.len(), &opening["earlier"]), (1, &json!([])));
         let mut states = vec![opening["before"].take(), opening["state"].take()];
         let (mut changes, mut windows, mut taken) = (Vec::new(), 0, 0);
+        let mut to_stop = std::collections::BTreeSet::from_iter(stops);
         while states.last().unwrap()["over"] == false {
             let state = states.last().unwrap();
             let at = state["at"].as_u64().unwrap();
-            if stops.contains(&at) {
+            // Once: a pitch that he takes back brings the game to the same point again.
+            if to_stop.remove(&at) {
                 drop(live);
                 let waiting = &run("open", file, None).unwrap()["live"];
                 assert_eq!(
