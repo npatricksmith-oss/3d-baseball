@@ -1,8 +1,9 @@
 import { Vector3 as V } from 'three'
+import { segmentDistance } from './arms.js'
 import { CATCHER, readPitch } from './catcher.js'
 import { handOver, playerPose } from './defense.js'
 import { solveLeg } from './legs.js'
-import { ease, lerp, point, turn } from './motion.js'
+import { ease, forward, lerp, point, turn } from './motion.js'
 import { moundHeight } from './mound.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
@@ -32,6 +33,8 @@ export const RETURN = Object.freeze({
 })
 
 const UP = new V(0, 0, 1)
+// How far a hand keeps from the bones of his legs, in metres.
+const HAND_ROOM = 0.18
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
 const G = 9.81
 
@@ -158,6 +161,17 @@ function settle(from, to, u) {
       pitch: lerp(a.pitch, b.pitch, step), opening: lerp(a.opening, b.opening, all),
     })
   })
+  // The straight way for a hand goes through a knee that comes up beside it.
+  // He takes it round the front.
+  const ahead = forward(pose.hips)
+  for (const { hand, elbow } of pose.arms) {
+    let near = Infinity
+    for (const { hip, knee, ankle } of pose.legs)
+      near = Math.min(near, segmentDistance(hand, hand, hip, knee), segmentDistance(hand, hand, knee, ankle))
+    const push = HAND_ROOM * (1 - ease(near, 0.5 * HAND_ROOM, 1.5 * HAND_ROOM)) * Math.sin(Math.PI * all)
+    hand.addScaledVector(ahead, push)
+    elbow.addScaledVector(ahead, 0.5 * push)
+  }
   return pose
 }
 

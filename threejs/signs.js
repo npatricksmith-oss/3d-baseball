@@ -39,7 +39,7 @@ function plan(play) {
   const start = playStart(play)
   const room = leavesSign(play, pitcher, profile(pitcher)) - start
   const need = SIGN.nod[1]
-  if (room < 0.8 * need) return null
+  if (room < 0.75 * need) return null
   const rounds = shakesOff(play) && room >= SIGN.again + 0.9 * need ? 2 : 1
   const all = (rounds - 1) * SIGN.again + need
   // A quick pitcher gets the same sign in a little less time.

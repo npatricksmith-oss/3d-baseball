@@ -296,8 +296,9 @@ test('a pitcher staying on the mound picks up the planted front cleat before ste
     if (p.pitch?.call === 'Pickoff') continue
     const actor = pitcher(p)
     const origin = poseAt(actor.track, 0).position
-    if (actor.track.some(([t, xyz]) => t <= 1.04 && new V(...xyz).distanceTo(origin) > 0.001)) continue
-    if (poseAt(actor.track, 1.04).position.distanceTo(origin) > 0.001) continue
+    // He stays until the walk back is over. After that he may go to back up a base.
+    if (actor.track.some(([t, xyz]) => t <= HOME_S && new V(...xyz).distanceTo(origin) > 0.001)) continue
+    if (poseAt(actor.track, HOME_S).position.distanceTo(origin) > 0.001) continue
     const { timing, events } = review(p)
     const at = (t) => playerPose(p, actor, t, timing?.contact ?? events[0]?.at ?? 0.4, events)
     const lead = at(0).gloveArm

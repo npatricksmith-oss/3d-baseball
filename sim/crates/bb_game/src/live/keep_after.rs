@@ -76,8 +76,8 @@ impl Sim<'_> {
                 break;
             }
             if b.z <= DIVE_MAX_Z && beyond_reach_over_wall(self.inp.field, b) <= 0.0 {
-                let reach = REACH + DIVE * ((t - since) / DIVE_LUNGE_S).clamp(0.0, 1.0);
-                let short = run_gap(self.inp.field, fd, b, t - start, reach);
+                let lunge_s = (t - since).clamp(0.0, DIVE_LUNGE_S);
+                let short = dive_reach::planned_gap(self.inp.field, fd, b, t - start, lunge_s);
                 if best.is_none_or(|p| short < p.short) {
                     best = Some(Pass {
                         t,

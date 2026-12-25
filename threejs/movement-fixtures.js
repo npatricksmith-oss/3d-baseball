@@ -76,12 +76,18 @@ export function overruns(plays) {
   return matching(plays, 'a single followed by a walk back to first', walksBack)
 }
 
-// One such infield single, run out through the bag, by a hitter from each side of the plate
-// (third-base side first).
+// An infield single, run out straight through the bag at full speed, and the walk back.
+const beatOut = (p) => walksBack(p) && /\bsingle to (the (pitcher|catcher)|first|second|third|short)\b/i.test(p.summary)
+
+export function beatenOut() {
+  return firstWith('an infield single followed by a walk back to first', beatOut, 1, 5)
+}
+
+// One such play by a hitter from each side of the plate (third-base side first).
 export function overrunsFromBothBoxes() {
   return [-1, 1].flatMap((side) => firstWith(
     `an infield single from box ${side} followed by a walk back to first`,
-    (p) => walksBack(p) && /single to (the (pitcher|catcher)|first|second|third|short)\b/i.test(p.summary) && Math.sign(p.actors.find((a) => a.id === p.batter).track[0][1][0]) === side,
+    (p) => beatOut(p) && Math.sign(p.actors.find((a) => a.id === p.batter).track[0][1][0]) === side,
     1, 1,
   ))
 }
