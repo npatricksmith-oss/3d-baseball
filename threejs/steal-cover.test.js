@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { wholeGame } from './pool-games.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
@@ -14,9 +14,8 @@ import { poseAt } from './tracks.js'
 import { stealCover } from './steal-cover.js'
 
 // Every steal of second or third with a throw and a tag in these games (#655).
-const steals = [1, 2, 3, 7, 42].flatMap((seed) => {
-  const { plays, park: { base } } = wholeGame(seed)
-  return plays.flatMap((play) => {
+const stealsIn = ({ plays, park: { base } }) =>
+  plays.flatMap((play) => {
     const { events } = review(play)
     const event = events.at(-1)
     const plan = event && stealCover(play, event.actor, event, base)
@@ -30,7 +29,9 @@ const steals = [1, 2, 3, 7, 42].flatMap((seed) => {
     const slide = (t) => playerPose(play, runner, t, contact, events, base)
     return [{ play, event, plan, base, field, slide, runner }]
   })
-})
+// The glove is down and waits for him. This is rare.
+const outOnSlide = ({ plan }) => plan.tag <= plan.slide.end + 0.001
+const steals = (await gamesUntil([1, 2, 3, 7, 42], [(game) => stealsIn(game).some(outOnSlide)])).flatMap(stealsIn)
 const some = (list) => (assert.ok(list.length, 'no examples'), list)
 
 test('the man covering a steal shuffles square to the hitter until the pitch is by', () => {
@@ -147,7 +148,7 @@ test('the drawn glove meets the runner at the tag, and is down waiting for one w
     const { tag } = plan
     assert.ok(touching(tag), 'the glove misses him')
     for (const early of [0.02, 0.05]) assert.ok(!touching(tag - early), `touches ${early} s early`)
-    if (tag <= plan.slide.end + 0.001) {
+    if (outOnSlide({ plan })) {
       waiting++
       const hand = (t) => field(t).arms[field(t).gloveArm].hand
       assert.ok(hand(tag).z < 0.25)

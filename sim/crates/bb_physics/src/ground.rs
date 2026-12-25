@@ -36,14 +36,15 @@ pub struct Surface {
 // grass at game speed; slow-roll turf data give 0.05–0.15 (soccer ball on natural pitches,
 // 0.45–1.5 m/s², Baker 1990, ASTM STP 1073; golf ball on a 10-ft Stimpmeter green: 1.83 m/s over 3.05 m, about 0.06), and
 // the slowest MLB grounder timed from video (q19) fits about 0.06–0.10 (first-to-third note §16).
-// With the air's drag a 25 m/s roll on open grass now goes about 136 m.
-// Ploughing [E], fitted to Brosnan & McNitt's survey of 15 skinned infields and 9 turf
-// fields (Penn State 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves
-// at 0.562 (dirt) and 0.479 (grass) of its speed (physics-spec §9.2).
+// With the air's drag a 25 m/s roll on open grass goes about 107 m (136 m until 2026-12-25).
+// Ploughing [E], fitted to the major-league fields of Brosnan & McNitt's survey (Penn State
+// 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves at 0.539 of its
+// speed on their skinned infields (four fields) and at 0.430 on their turf (two fields)
+// (physics-spec §9.2; until 2026-12-25 the means of every field surveyed, 0.562 and 0.479).
 pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026, plough: PLOUGH_DIRT, drag: 0.0 };
 pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.10, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
-pub const PLOUGH_DIRT: f64 = 0.0092;
-pub const PLOUGH_GRASS: f64 = 0.0173;
+pub const PLOUGH_DIRT: f64 = 0.0114;
+pub const PLOUGH_GRASS: f64 = 0.0218;
 /// Grass rolling drag, 1/s [E] (physics-spec §9.2). 0 (off): a fit to MLB outfielders' video
 /// pickup times failed, because hard grounders are fielded too soon after they reach the grass
 /// for a drag to delay them without stopping slow ones (docs/calibration/
@@ -709,13 +710,15 @@ pub fn slide_air(env: &FlightEnv) -> f64 {
     env.rho * b.area() * ROLL_CD / (2.0 * b.mass)
 }
 
-/// Drag coefficient of a baseball rolling on the ground [E] (physics-spec §9.2). A rolling
-/// ball spins at ω = v/r (spin factor rω/v = 1). The flight model's own law, C_D = 0.3008 +
-/// 0.0292 per 1000 rpm (Nathan's trajectory calculator, physics-spec §4.2), gives 0.41 at
-/// 15 m/s and 0.52 at 28 m/s with rolling spin; 0.45 is its value at 20 m/s. A smooth sphere
-/// below the drag crisis has 0.44–0.52 (Achenbach 1972; Kim, Choi, Park & Yoo 2014, J. Fluid
-/// Mech. 754 R2: 0.52 at Re 0.6–2.6×10⁵). The ground's effect on the flow is not modelled.
-pub const ROLL_CD: f64 = 0.45;
+/// Drag coefficient of a baseball rolling on the ground [E] (physics-spec §9.2). No one has
+/// measured it at a grounder's Reynolds number (0.7–1.7×10⁵). In free flight with rolling spin
+/// it is about 0.45 (the flight model's own law at 20 m/s; a smooth sphere below the drag
+/// crisis 0.44–0.52, Achenbach 1972; Kim, Choi, Park & Yoo 2014). Rolling on a plane raises it:
+/// about 1 against 0.4 at 10³ < Re < 10⁴ (Nanayakkara et al. 2024, J. Fluid Mech. 984 A13).
+/// 0.7 is the middle. MLB's own 2024 hits played by the game's fielders fit 0.6-0.7 and not
+/// 0.45 or 0.9 (docs/calibration/2026-12-25-ball-on-the-ground.md). It also stands for any loss
+/// to the grass that grows with the square of the speed.
+pub const ROLL_CD: f64 = 0.7;
 
 /// Distance and speed after `dt` of a roll from speed `v0` slowing at `decel + drag·v +
 /// air·v²` (physics-spec §9.2), clamped at rest. With both `drag` and `air` above zero, the
@@ -1067,7 +1070,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 let grade = if field.legacy_hops {
                     Vec3::ZERO
                 } else {
-                    terrain::slope(last.s.r)
+                    terrain::grade_met(last.s)
                 };
                 let mut nb = bounce_on(env, last.s, &surf, tilts(k, &surf), grade);
                 if !field.legacy_hops {
@@ -1358,12 +1361,13 @@ mod tests {
         bounce(&env, s, surf, (0.0, 0.0)).v.norm() / v
     }
 
-    /// Brosnan & McNitt's 2005 survey (Penn State turfgrass report, Tables 1 and 9): at
-    /// 40.2 m/s and 0.44 rad, skinned infields return 0.562 of the speed and turf 0.479.
+    /// The major-league fields of Brosnan & McNitt's 2005 survey (Penn State turfgrass report,
+    /// Tables 1 and 9): at 40.2 m/s and 0.44 rad, their skinned infields return 0.539 of the
+    /// speed (four fields) and their turf 0.430 (two fields).
     #[test]
     fn first_bounce_pace_matches_the_field_survey() {
-        assert!((pace(&DIRT, 40.2, 0.44) - 0.562).abs() < 0.01, "dirt {}", pace(&DIRT, 40.2, 0.44));
-        assert!((pace(&GRASS, 40.2, 0.44) - 0.479).abs() < 0.01, "grass {}", pace(&GRASS, 40.2, 0.44));
+        assert!((pace(&DIRT, 40.2, 0.44) - 0.539).abs() < 0.01, "dirt {}", pace(&DIRT, 40.2, 0.44));
+        assert!((pace(&GRASS, 40.2, 0.44) - 0.430).abs() < 0.01, "grass {}", pace(&GRASS, 40.2, 0.44));
     }
 
     /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (J. Testing and Evaluation 35(6),

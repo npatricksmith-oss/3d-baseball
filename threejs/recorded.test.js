@@ -7,7 +7,8 @@ import { framing, shotAt } from './camera.js'
 import { solveArm, shoulderCap } from './arms.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
-import { fitToBase, forward } from './motion.js'
+import { cleatRise } from './cleat.js'
+import { bagOffset, fitToBase, forward } from './motion.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -65,8 +66,9 @@ function onFirst(pose, park) {
   const d = park.base / Math.SQRT2
   return pose.legs.some((leg) => {
     fitToBase(leg, park.base)
+    // The sole is on the bag, flat or up on the ball of the foot.
     return Math.hypot(leg.ankle.x - d, leg.ankle.y - d) < 0.16 &&
-      Math.abs(leg.ankle.z - 0.182) < 1e-6
+      Math.abs(cleatRise(leg, bagOffset(leg.ankle, park.base))) < 0.001
   })
 }
 

@@ -8,8 +8,9 @@ import { wholeGames } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
 import { momentAt, stagedPlay } from './moment.js'
+import { Vector3 } from 'three'
 import { fitMound } from './mound.js'
-import { profile } from './profiles.js'
+import { pitchingForm, profile } from './profiles.js'
 import { review } from './review.js'
 import { sideChangePlan, sideChangePose } from './side-change.js'
 
@@ -115,7 +116,7 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
       assert.ok(!(up[0] && up[1]), 'both feet are off the mound' + where(p, t))
       now.forEach((leg, i) => {
         const moved = Math.hypot(leg.ankle.x - prior[i].ankle.x, leg.ankle.y - prior[i].ankle.y)
-        assert.ok(moved < 0.012 || off(leg) > 0.004, 'he slides a planted shoe' + where(p, t))
+        assert.ok(moved < 0.012 || off(leg) > 0.004 || off(prior[i]) > 0.004, 'he slides a planted shoe' + where(p, t))
       })
       assert.ok(pelvis.z > 0.7, 'he sinks on the way back' + where(p, t))
       prior = now
@@ -128,6 +129,59 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   for (const p of busy) {
     const lands = backFootDown(p)
     assert.ok(lands < 0.85, `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
+  }
+})
+
+test('a pitcher with a higher arm leans his trunk farther to his glove side', () => {
+  // Trunk lean for low, middle and high arms, 288 professionals: "A motion of
+  // his own" in MOTION-REFERENCES.md. Each man also lets the ball go lower and
+  // higher here, because a few games do not hold every arm slot.
+  const bands = [[10, 20, 24, 11], [27, 37, 30, 9], [41, 51, 34, 8]].map(([from, to, usual, spread]) => ({ from, to, usual, spread, leans: [] }))
+  const men = pitches.filter((p, i) => pitches.findIndex((q) => q.pitcher.playerId === p.pitcher.playerId) === i)
+  for (const p of men) {
+    const [[t0, [x, y, z], ...rest], ...flight] = p.play.ball
+    for (let up = -0.4; up <= 0.2; up += 0.05) {
+      const point = [x - Math.sign(x) * 0.5 * up, y, z + up]
+      const play = { ...p.play, ball: [[t0, point, ...rest], ...flight] }
+      const { pelvis, neck, arms } = playerPose(play, p.pitcher, 0, 0.45, [], 27.432)
+      const { shoulder, hand } = arms[p.back]
+      const arm = Math.atan2(hand.z - shoulder.z, Math.abs(hand.x - shoulder.x)) * degrees
+      const band = bands.find(({ from, to }) => arm >= from && arm <= to)
+      if (!band) continue
+      assert.ok(hand.distanceTo(new Vector3(...point)) < 1e-6, 'the ball leaves from beside his hand' + where(p, 0))
+      band.leans.push(Math.atan2((neck.x - pelvis.x) * p.hand, neck.z - pelvis.z) * degrees)
+    }
+  }
+  const [low, middle, high] = bands.map(({ from, to, usual, spread, leans }) => {
+    assert.ok(leans.length, `no arm between ${from} and ${to} degrees`)
+    const got = mean(leans)
+    assert.ok(Math.abs(got - usual) < spread, `arm ${from} to ${to} degrees: leans ${got.toFixed(1)}, measured ${usual} ± ${spread}`)
+    return got
+  })
+  assert.ok(low < middle - 2 && middle < high - 2, `leans ${[low, middle, high].map((v) => v.toFixed(1))}`)
+})
+
+test('some pitchers swing the back leg right across in front, and all of them walk back', () => {
+  const calm = pitches.filter(staysPut)
+  assert.ok(calm.length, 'no pitch after which he has nowhere to go')
+  const ids = Array.from({ length: 200 }, (_, i) => 1000 + i)
+  const spinners = ids.filter((id) => pitchingForm(id).spinsOff)
+  const others = ids.filter((id) => !pitchingForm(id).spinsOff)
+  // About 1 in 9 of the MLB pitchers on the clips.
+  assert.ok(spinners.length > 10 && spinners.length < 40, `${spinners.length} of ${ids.length} spin off`)
+  for (const [men, spins] of [[spinners, true], [others, false]]) {
+    for (const [i, p] of calm.entries()) {
+      const playerId = men[i % men.length]
+      const pitcher = { ...p.pitcher, playerId }
+      const pose = (t) => playerPose(p.play, pitcher, t, 0.45, [])
+      const { lands } = profile(pitcher).delivery
+      const { legs } = pose(lands + 0.02)
+      const past = -across(p, legs[p.back].ankle, legs[p.front].ankle)
+      assert.ok(spins ? past > 0.1 : past < -0.1, `player ${playerId} lands ${past.toFixed(2)} m past his front foot` + where(p, lands))
+      const home = pose(HOME_S).pelvis
+      const [x, y] = pitcher.track[0][1]
+      assert.ok(Math.hypot(home.x - x, home.y - y) < 0.15, `player ${playerId} is not back on the rubber` + where(p, HOME_S))
+    }
   }
 })
 

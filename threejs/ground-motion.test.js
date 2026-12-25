@@ -7,6 +7,7 @@ import { pickupSteps } from './field-steps.js'
 import { soleHeight, studShift } from './legs.js'
 import { forward } from './motion.js'
 import { playerPose } from './defense.js'
+import { pitchingForm } from './profiles.js'
 import { followThrough, motionConfig, spring, weightShift } from './kinetics.js'
 import { groundDistance } from './tracks.js'
 
@@ -100,9 +101,17 @@ test('a set throw braces on the glove foot before the chest opens', () => {
   }
 })
 
-function pitch(side, mode) {
+// Pitchers of both kinds of windup, each with a motion of his own.
+const forms = Array.from({ length: 40 }, (_, id) => pitchingForm(id))
+const kinds = ['rocker', 'side'].map((kind) => forms.filter((form) => form.windup === kind))
+const everyone = [
+  ...forms.map((form) => ['windup', form]),
+  ...forms.slice(0, 10).map((form) => ['stretch', form]),
+]
+
+function pitch(side, mode, form) {
   const actor = { throwingSide: side, track: [[0, [0, 0, 0], 0]], fielding: true }
-  const style = { stature: 1, build: 1, delivery: mode }
+  const style = { stature: 1, build: 1, delivery: form }
   const release = [-0.6 * side, -1.8, 1.8]
   const actors = mode === 'stretch' ? [actor, { id: 2 }] : [actor]
   const play = { actors, ball: [[0, release, [0, -40, 0]]] }
@@ -118,23 +127,34 @@ function pitch(side, mode) {
   return { at, release: new V(...release) }
 }
 
-test('both windups rock back with empty bases and shorten to the stretch with runners', () => {
+test('with empty bases some step back first and most start side-on, as with runners on', () => {
+  const [rockers, others] = kinds
+  assert.ok(rockers.length && others.length > rockers.length)
   for (const side of [-1, 1]) {
     const lead = side > 0 ? 0 : 1
-    const step = mode => pitch(side, mode).at(-1.67).legs[lead].ankle.y
-    assert.ok(step('rocker') > 0.2 && step('high-set') > 0.2)
-    assert.ok(step('stretch') < -0.3)
+    const front = (mode, form, t) => pitch(side, mode, form).at(t).legs[lead].ankle.y
+    for (const form of rockers) {
+      assert.ok(Math.max(...[-1.9, -1.8, -1.7, -1.6].map((t) => front('windup', form, t))) > 0.2)
+      assert.ok(front('stretch', form, -1.4) < -0.25)
+    }
+    for (const form of others) {
+      // He does not move before he lifts that foot.
+      for (const t of [-2.3, -1.8, form.lift - 0.02])
+        assert.ok(Math.abs(front('windup', form, t) + form.width) < 1e-6)
+    }
   }
 })
 
 test('the hands rise with the knee and the rear leg counterbalances the finish', () => {
   for (const side of [-1, 1]) {
     const lead = side > 0 ? 0 : 1
-    for (const mode of ['rocker', 'high-set', 'stretch']) {
-      const { at } = pitch(side, mode)
-      const lift = at(mode === 'stretch' ? -0.66 : -0.82)
-      const start = at(-2.3)
-      assert.ok(lift.arms[lead].hand.z > start.arms[lead].hand.z + 0.18)
+    for (const [mode, form] of everyone) {
+      const { at } = pitch(side, mode, form)
+      const lift = at(mode === 'stretch' ? -0.66 : form.top)
+      const start = at(-2.4)
+      // Some men lift them to the face and some hardly at all.
+      const own = (form.raise - form.setHands) * (mode === 'stretch' ? 0.5 : 1)
+      assert.ok(own > 0.03 && lift.arms[lead].hand.z > start.arms[lead].hand.z + 0.4 * own)
       assert.ok(lift.arms[lead].hand.distanceTo(lift.arms[1 - lead].hand) < 0.12)
       const finish = at(0.26)
       const rear = finish.legs[1 - lead]
@@ -149,8 +169,8 @@ test('the hands rise with the knee and the rear leg counterbalances the finish',
 
 test('the pitcher brakes over the plant, turns hips before chest and hits the release', () => {
   for (const side of [-1, 1]) {
-    for (const mode of ['rocker', 'high-set', 'stretch']) {
-      const { at, release } = pitch(side, mode)
+    for (const [mode, form] of everyone) {
+      const { at, release } = pitch(side, mode, form)
       const lead = side > 0 ? 0 : 1
       const plant = at(-0.14).legs[lead].ankle
       const times = Array.from({ length: 13 }, (_, i) => -0.24 + i * 0.02)

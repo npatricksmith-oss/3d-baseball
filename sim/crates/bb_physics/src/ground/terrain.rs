@@ -17,7 +17,7 @@ pub fn height(x: f64, y: f64) -> f64 {
     rise.max(0.0) * ((MOUND_R_M - radius) / (MOUND_R_M - edge)).min(1.0)
 }
 
-pub(super) fn slope(p: Vec3) -> Vec3 {
+pub(crate) fn slope(p: Vec3) -> Vec3 {
     if p.x.abs() > MOUND_R_M || (p.y - MOUND_CENTER_M).abs() > MOUND_R_M {
         return Vec3::ZERO;
     }
@@ -28,6 +28,18 @@ pub(super) fn slope(p: Vec3) -> Vec3 {
         height(p.x, p.y + d) - height(p.x, p.y - d),
         0.0,
     ) / (2.0 * d)
+}
+
+/// The slope a landing ball meets. At the foot of the mound the smoothed slope can lie between
+/// the two it joins, so that a ball coming down on the ground ahead seems to be leaving it. The
+/// ground just ahead is then the one it hits.
+pub(super) fn grade_met(s: BallState) -> Vec3 {
+    let here = slope(s.r);
+    if s.v.z < here.dot(s.v) {
+        return here;
+    }
+    let ahead = Vec3::new(s.v.x, s.v.y, 0.0).normalized() * 0.01;
+    slope(s.r + ahead)
 }
 
 pub(super) fn rolling(mut p: Vec3, mut v: Vec3, raised: bool) -> (Vec3, Vec3) {
@@ -96,6 +108,53 @@ mod tests {
             ..f
         };
         assert!(!old.dirt_at(0.0, old.fence_cf - 4.4));
+    }
+
+    /// Balls that come down close to the foot of the mound, all the way round it and at many
+    /// speeds, hop on or roll. None goes into the ground (until 2026-12-25 one that hopped down
+    /// the last of the back slope fell through the field, about once in 600 games).
+    #[test]
+    fn no_ball_goes_through_the_ground_at_the_foot_of_the_mound() {
+        let env = FlightEnv::default_env();
+        let field = Field::default();
+        let r = env.ball.radius;
+        for turn in 0..24 {
+            let a = f64::from(turn) * core::f64::consts::TAU / 24.0;
+            for i in 0..12 {
+                // From 6 cm inside the edge to 5 cm outside it.
+                let from = MOUND_R_M - 0.06 + 0.01 * f64::from(i) + 0.0003;
+                let (x, y) = (from * m::sin(a), MOUND_CENTER_M + from * m::cos(a));
+                for (heading, vy, vz) in [
+                    (0.0, 21.5, -4.8),
+                    (0.0, 26.0, -1.2),
+                    (0.3, 35.0, -3.0),
+                    (-0.3, 12.0, -6.0),
+                    (2.8, 15.0, -2.0),
+                ] {
+                    let v = Vec3::new(vy * m::sin(heading), vy * m::cos(heading), vz);
+                    let s = BallState {
+                        r: Vec3::new(x, y, r + height(x, y) + 1e-6),
+                        v,
+                        w: Vec3::ZERO,
+                    };
+                    let path = batted_path(&env, &field, s, 0.0, |_, _| (0.0, 0.0));
+                    assert!(
+                        path.t_end() > 0.5,
+                        "the path stops short at {x:.3}, {y:.3}, {v:?}"
+                    );
+                    for k in 0..200 {
+                        let (p, _) = path.at(f64::from(k) * 0.01);
+                        assert!(
+                            p.z > r + height(p.x, p.y) - 2e-3,
+                            "{:.3} m under at ({:.2}, {:.2}), from {x:.3}, {y:.3}, {v:?}",
+                            r + height(p.x, p.y) - p.z,
+                            p.x,
+                            p.y
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
