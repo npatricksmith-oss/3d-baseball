@@ -198,6 +198,8 @@ pub fn office(league: &League, club: TeamId) -> Value {
     json!({
         "board": plan.priority, "autoDraft": plan.auto_draft, "autoTrades": !plan.manual_trades,
         "autoMoves": plan.auto_moves, "offers": !plan.no_offers,
+        "autoContracts": plan.auto_contracts, "autoSignings": plan.auto_signings,
+        "autoCuts": plan.auto_cuts,
         "scouting": level.map(Difficulty::name),
         "picks": picks.collect::<Vec<_>>(),
         "rounds": OffConfig::default().draft_rounds
@@ -207,12 +209,23 @@ pub fn office(league: &League, club: TeamId) -> Value {
 /// The most prospects a save keeps on a club's board.
 const BOARD: usize = 15;
 
-/// Save new orders for My club's front office. The card holds the draft board, if the assistant
-/// makes every pick, if he may trade, if he makes the call-ups, if other clubs may send trade offers, and how well all scouts see (null: as they do now).
+/// Save new orders for My club's front office. The card holds the draft board, seven switches,
+/// and how well all scouts see (null: as they do now). The switches: if the assistant makes every
+/// pick, if he may trade, if he makes the call-ups, if other clubs may send trade offers, and if
+/// the assistant chooses who stays when contracts end, the offers to free agents and the last cuts.
 pub fn order(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> Result<(), String> {
-    type Card = (Vec<PlayerId>, bool, bool, bool, bool, Option<String>);
-    let (board, auto_draft, auto_trades, auto_moves, offers, scouting): Card =
+    type Card = (Vec<PlayerId>, [bool; 7], Option<String>);
+    let (board, switches, scouting): Card =
         serde_json::from_str(card).map_err(|_| "Unreadable orders.")?;
+    let [
+        auto_draft,
+        auto_trades,
+        auto_moves,
+        offers,
+        auto_contracts,
+        auto_signings,
+        auto_cuts,
+    ] = switches;
     let class = league.prospects();
     let different: BTreeSet<_> = board.iter().collect();
     if board.len() > BOARD
@@ -233,14 +246,13 @@ pub fn order(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> 
         auto_draft,
         auto_moves,
         no_offers: !offers,
+        auto_contracts,
+        auto_signings,
+        auto_cuts,
         priority: board,
         ..Default::default()
     };
-    if league
-        .offices
-        .get(&club)
-        .is_some_and(|o| o.winter.keep.is_some())
-    {
+    if league.offices.get(&club).is_some_and(|o| o.winter.begun()) {
         return Err("Finish the off-season first.".into());
     }
     save.set_office(league, club, plan, fog)
@@ -323,7 +335,8 @@ mod tests {
         );
         let class: Vec<_> = league.prospects().into_keys().collect();
         let mut give = |league: &mut League, board: &[PlayerId], scouting: Value| {
-            let card = json!([board, false, false, true, false, scouting]);
+            let switches = [false, false, true, false, true, false, true];
+            let card = json!([board, switches, scouting]);
             order(&mut save, league, 1, &card.to_string())
         };
         for board in [vec![class[0], class[0]], vec![1], class[..16].to_vec()] {
@@ -351,6 +364,13 @@ mod tests {
             (&before["offers"], &after["offers"]),
             (&json!(true), &json!(false))
         );
+        for (job, now) in [
+            ("autoContracts", true),
+            ("autoSignings", false),
+            ("autoCuts", true),
+        ] {
+            assert_eq!((&before[job], &after[job]), (&json!(false), &json!(now)));
+        }
         assert!(save.verify().unwrap().faults.is_empty());
         save.close().unwrap();
         std::fs::remove_dir_all(dir).unwrap();

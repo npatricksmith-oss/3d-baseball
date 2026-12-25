@@ -2473,11 +2473,13 @@ fn the_next_season_starts_once_with_a_development_report() {
     let look = json!({ "do": "scouting", "season": 1, "level": 0 }).to_string();
     let class = stats::Browser::open(&file).unwrap().answer(&look).unwrap();
     let wanted = class["prospects"].as_array().unwrap().last().unwrap()["id"].clone();
-    let orders = json!([[wanted], false, false, false, true, "Easy"]).to_string();
+    let switches = [false, false, false, true, false, false, true];
+    let orders = json!([[wanted], switches, "Easy"]).to_string();
     let ordered = run("office", &file, Some(&orders)).unwrap();
     assert_eq!(ordered["office"]["board"], json!([wanted]));
     assert_eq!(ordered["office"]["scouting"], "Easy");
-    assert!(run("office", &file, Some("[[1],false,true,false,true,null]")).is_err());
+    let stranger = json!([[1], switches, null]).to_string();
+    assert!(run("office", &file, Some(&stranger)).is_err());
     assert!(
         run("season", &file, Some("2")).is_err(),
         "season 1 is not over"
@@ -2547,6 +2549,7 @@ fn the_next_season_starts_once_with_a_development_report() {
     // The board was used and is empty again. The other orders stay.
     assert_eq!(next["office"]["board"], json!([]));
     assert_eq!(next["office"]["autoTrades"], false);
+    assert_eq!(next["office"]["autoCuts"], true);
     assert_eq!(next["office"]["scouting"], "Easy");
     assert!(
         league
