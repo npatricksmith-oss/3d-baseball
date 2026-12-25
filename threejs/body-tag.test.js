@@ -169,7 +169,7 @@ test('he steps aside for a tag only between the ball and his next throw (#244)',
     const off = (t) => spot(event.actor.track, t).distanceTo(spot(track, t))
     for (const t of [event.at, event.throwAt, ...event.touches.map((e) => e.at)])
       if (t != null) assert.ok(off(t) < 0.01, `${off(t)} m from his place at ${t}`)
-    if (tag.at < track.at(-1)[0] && off(tag.at) > 0.1) aside++
+    if (tag.at <= track.at(-1)[0] && off(tag.at) > 0.1) aside++
     assert.ok(off(tag.at) < 1.1, `${off(tag.at)} m aside`)
   }
   assert.ok(aside, 'nobody stepped aside')

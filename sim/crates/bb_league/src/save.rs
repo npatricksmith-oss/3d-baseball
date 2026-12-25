@@ -1880,6 +1880,9 @@ impl Save {
             )?;
             tx.commit()?;
         }
+        if !read_only {
+            save.keep_missed_point(&league);
+        }
         Ok((save, league))
     }
 

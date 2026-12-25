@@ -27,9 +27,16 @@ const relays = matching('a 5-4-3 relay', (c) =>
 const flies = matching('a caught fly and return', (c) =>
   c.length === 2 && c[0].caughtInAir && c[0].throwAt != null)
 const stops = firstWith('a sliding pickup', ({ catches: [c] }) => c?.diving && !c.caughtInAir)
-const stretches = matching('a catch at first followed by a hold', (c, p) =>
-  c.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0])
 const d = 27.432 / Math.SQRT2
+const heldAtFirst = (c, p) => c?.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0]
+const stretches = [
+  ...matching('a catch at first followed by a hold', heldAtFirst),
+  ...firstWith('a long stretch at first followed by a hold', (p) => {
+    if (!heldAtFirst(p.catches, p)) return false
+    const { x, y } = ballAt(p.ball, p.catches[1].at)
+    return Math.hypot(x - d, y - d) > 1.8
+  }),
+]
 
 test('the reel and relays follow the recorded fielders, releases and receptions', () => {
   assert.ok(plays.length)
@@ -75,7 +82,9 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
 
     const single = { ...p, catches: undefined, summary: 'Single to short' }
     const safe = review(single)
-    assert.equal(safe.cues.at(-1).name, 'Reach')
+    // The coach at third can have a sign of his own to give after it.
+    const lastPlay = ({ cues }) => cues.filter((c) => c.name !== 'Coach').at(-1).name
+    assert.equal(lastPlay(safe), 'Reach')
     assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
     const wide = structuredClone(p)
     delete wide.catches
@@ -83,7 +92,7 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
     const point = wide.ball.at(-1)[1]
     const scale = 2.25 / Math.hypot(point[0] - d, point[1] - d)
     for (const axis of [0, 1]) point[axis] = d + (point[axis] - d) * scale
-    assert.equal(review(wide).cues.at(-1).name, 'Reach')
+    assert.equal(lastPlay(review(wide)), 'Reach')
   }
 })
 
