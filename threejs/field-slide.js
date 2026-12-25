@@ -292,10 +292,11 @@ export function stealSlide(play, actor) {
     const tagged = play.catches?.some(c => c.tags?.some(tag => tag.runner === actor.id))
     if (end - start <= 0.451 && (tagged || end - start >= 0.449) &&
         delta.length() > 1 && delta.x < 0 && (from ? delta.y < 0 : delta.y > 0)) {
+      // How far from the bag the glide stops. Tagged short of it, he never gets there.
+      const short = from ? Math.abs(to[0] + to[1]) / Math.SQRT2 : Math.abs(to[0]) * Math.SQRT2
       slide = { from, start, end, heading: angle(delta), spot: new V(...to),
         speed: delta.length() / (end - start), headFirst: play.headFirst?.includes(actor.id) ?? false,
-        // Tagged short of it, he never gets to the bag.
-        touched: Math.abs(from ? to[0] + to[1] : to[0]) < 0.05 }
+        short, touched: short < 0.07 }
     }
     break
   }
@@ -432,6 +433,7 @@ export function slideIn(actor, slide) {
 // near hand. He gets to his hands and knees, then up.
 const ARM = 0.67 // shoulder to the palm of a nearly straight arm, in statures
 const GIVE = 0.15 // how far his body comes on as the arm folds
+const SHORT_M = 0.48
 const WIDE = { bag: 0.36, plate: 0.6 }
 export function headFirst(pose, actor, slide, t, style) {
   const { at, end, touched = true } = slide
@@ -456,6 +458,9 @@ export function headFirst(pose, actor, slide, t, style) {
   const root = poseAt(actor.track, t).position
   const along = spot.clone().sub(root).dot(forward(heading)) - ahead * ease(t, start, at)
   const line = root.clone().addScaledVector(forward(heading), ahead * ease(t, start, at))
+  // Out just short of the bag, his hand stops in front of it, with room for the glove.
+  if (!touched && slide.short < SHORT_M)
+    line.addScaledVector(forward(heading), (slide.short - SHORT_M) * ease(t, start, at))
   if (!home && touched && along < 0) line.addScaledVector(forward(heading), along)
   if (!home && touched && t > at) {
     const speed = slide.speed ?? HEAD_FIRST_MPS
@@ -465,8 +470,9 @@ export function headFirst(pose, actor, slide, t, style) {
   const behind = away ? 0.44 : 0.55
   const neck = point(line, heading, wide - (away ? 0 : 0.16 * mirror), -behind * stature, 0)
   // The palm comes down onto the top of the bag, or the plate, and stays there
-  // as long as his arm is long enough.
-  const floor = home || !touched ? 0.047 : 0.137
+  // as long as his arm is long enough. Out short of the bag, his hand is still
+  // up at the height of the bag when it meets the glove, then goes down.
+  const floor = home ? 0.047 : lerp(0.137, 0.047, touched ? 0 : ease(t, end + 0.02, end + 0.25))
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
   const hand = line.clone()
   if (touched) hand.lerp(spot, ease(t, at - 0.1, at))

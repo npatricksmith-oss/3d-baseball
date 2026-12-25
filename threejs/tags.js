@@ -62,9 +62,10 @@ function sweep(play, event, t, pose, base, contact, events) {
     // Lift the glove again before the diving runner pushes himself up.
     const runner = play.actors.find((a) => a.id === tag.runner)
     const steal = end === Infinity && stealSlide(play, runner)
-    // Head first, he is tagged on the arm like a man diving back.
-    const slide = steal && !steal.headFirst && steal
-    const diving = steal?.headFirst ||
+    // Head first and on the bag, he is tagged on the arm like a man diving back.
+    const onArm = steal?.headFirst && tag.at > steal.end + 0.001
+    const slide = !onArm && steal
+    const diving = onArm ||
       divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
     const upright = !slide && !diving
     const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
@@ -153,21 +154,25 @@ function diveTag(play, runner, at, event, base, gloveArm) {
 
 // The tag on a man sliding into second or third (#655). The back of the
 // glove is toward him and the fingers point down. Out short of the bag, he
-// slides his shoe into a glove that is already down in front of it. If he
-// is on the bag first, the glove comes down on his shin at its front edge.
-// How far the pocket is from his ankle and his shin when the leather just
-// touches, measured on the drawn players of every build.
+// slides his shoe, or his hand if he comes head first, into a glove that is
+// already down in front of it. If he is on the bag first, the glove comes
+// down on his shin at its front edge.
+// How far the pocket is from his ankle, his wrist and his shin when the
+// leather just touches, measured on the drawn players of every build.
 const TAG_SHOE = 0.215
+const TAG_HAND = 0.145
 const TAG_SHIN = 0.155
 function slideTag(play, runner, at, event, base, slide) {
-  const leg = playerPose(play, runner, at, event.at, [event], base).legs[profile(runner).sliding.leg]
+  const him = playerPose(play, runner, at, event.at, [event], base)
+  const leg = him.legs[profile(runner).sliding.leg]
   fitToBase(leg, base)
   const down = new V(0, 0, -1)
   if (at <= slide.end + 0.001) {
     const back = forward(slide.heading).negate().addScaledVector(down, -0.25).normalize()
     const fingers = down.clone().addScaledVector(back, -down.dot(back)).normalize()
-    const target = leg.ankle.clone().addScaledVector(forward(slide.heading), TAG_SHOE)
-    target.z = 0.2
+    const [part, gap] = slide.headFirst ? [him.arms[1].hand, TAG_HAND] : [leg.ankle, TAG_SHOE]
+    const target = part.clone().addScaledVector(forward(slide.heading), gap)
+    target.z = slide.headFirst ? 0.14 : 0.2
     return {
       target, fingers: 0,
       arm: new Matrix4().makeBasis(fingers, back.clone().cross(fingers), back),

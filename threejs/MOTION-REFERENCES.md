@@ -773,3 +773,21 @@ forearm, and the pitcher hears it in his cap
 Not from a source: how long the sign and the nod take, how often a pitcher
 shakes his head, and which pop-ups are too short or too far to take the mask
 off.
+
+## Head first, feet first and round a tag (#239)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base. |
+| The same | A player keeps to one way. Shohei Ohtani went feet first on all 79 slides, José Caballero head first on 88%. | Each man always slides the same way at a base. |
+| 57 MLB clips of steals and close plays, June 1 to 20, 2024 (MLB's public game feed, `statsapi.mlb.com`), read by eye | Head first: he leaves his feet about 0.45 s before the touch, is flat at the touch, on his hands and knees 0.6 to 0.7 s after it and on his feet about 2 s after it. Feet first: up in about 1 s. | The simulation's times down to the touch. Hands and knees about 0.7 s after he stops, standing 1.75 s after it. |
+| The same clips | Either leg leads. One arm reaches for the base and the other is out to the side. With a fielder in the way the runner goes by on the open side and reaches with the near hand. | The same. |
+
+Not from a source: the share of men who lead with the left leg (35%), how wide
+a runner goes round a tag (0.36 of his height at a bag, 0.6 at home), and how
+near the ball must be for him to do it.
+
+Not shown: the feet-first hook slide with a reach of the hand, and the swim
+move. In both, the hand gets to the base after the feet have gone by, which is
+later than the touch that the simulation recorded. A runner who steals goes
+straight in, because the fielder's tag is set to his recorded route.

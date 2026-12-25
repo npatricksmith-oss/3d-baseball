@@ -361,11 +361,23 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second, third or home that the simulation
 made (runner, base, start, touch, end, and when he is up). At home he slides on over
-the plate to the point `to`, gets up there and walks to his dugout. The viewer draws them
-feet first. As the runner drops, he lifts his right heel clear of the dirt
-and reaches forward with his left arm for balance. A runner with nothing
-on him brakes onto the bag on his feet. A late slide that starts less than
-1.5 m from the bag is drawn on his feet.
+the plate to the point `to`, gets up there and walks to his dugout. The recording does
+not say how he slides, so the viewer gives each man a way of his own
+(`slidingForm` in `profiles.js`, `slide-choice.js`):
+
+- feet first on his own leading leg, left or right. As he drops, he lifts that
+  heel clear of the dirt and reaches forward with the opposite arm for balance.
+- head first, for about 30% of the men at second, 48% at third and 38% at home.
+  His hand is on the base at the recorded touch. Then he gets to his hands and
+  knees and stands up, about 1.75 s after he stops.
+- round a tag. When a man at the base has the ball, or gets it within 0.35 s, a
+  head-first runner goes by on the far side of the base and reaches back with
+  the near hand. At home he does this for a man in his way without the ball too.
+
+A man who goes on to the next base at once slides feet first, because he gets up
+faster. Sources and what is not from a source: [MOTION-REFERENCES.md](MOTION-REFERENCES.md#head-first-feet-first-and-round-a-tag-239).
+A runner with nothing on him brakes onto the bag on his feet. A late slide that
+starts less than 1.5 m from the bag is drawn on his feet.
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect
@@ -513,9 +525,9 @@ runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or se
 inning 1, pitch 17 (index 16).
 
 For steals of second or third the viewer recognizes the final glide in
-the recorded route. The export gives its end point and time without a
-slide style, so the runner goes feet first. His heel stops on the recorded
-touch or earlier out. The man who covers the bag (`steal-cover.js`):
+the recorded route. The game decides if he goes in head first (`headFirst` in
+the export), because that takes a different time. His heel or hand stops on the
+recorded touch or earlier out. The man who covers the bag (`steal-cover.js`):
 
 - moves toward it square to the hitter with both hands in front of him, and
   sprints once the pitch has gone by. He slows down over his last steps, so
@@ -527,8 +539,9 @@ touch or earlier out. The man who covers the bag (`steal-cover.js`):
   back to the bag. He goes in shuffle steps, two with each foot if it is more
   than about a yard, and starts once he can see where the throw is going.
 - puts the glove down at the front edge with its back to the runner. A runner
-  who is out slides his shoe into it. If the runner is on the bag before the
-  tag, the glove comes down on his shin. Then he lifts it away.
+  who is out slides his shoe or his hand into it. If the runner is on the bag
+  before the tag, the glove comes down on his shin, or on his arm if he came
+  head first. Then he lifts it away.
 
 His route, the catch and the tag time are the game's. The game has him at up
 to 5.5 m/s before the pitch arrives, so his approach is quicker than a real
