@@ -1026,6 +1026,8 @@ pub fn turn_over(
 pub struct Office {
     pub manual_trades: bool,
     pub auto_draft: bool,
+    /// The assistant makes the club's call-ups too.
+    pub auto_moves: bool,
     pub priority: Vec<PlayerId>,
     /// The owner's own choices of the coming winter.
     pub winter: WinterPlan,
@@ -1327,6 +1329,7 @@ impl League {
         self.day_logs.clear();
         self.trades.clear();
         self.day_trades.clear();
+        self.moves.clear();
         Ok(rep)
     }
 }
@@ -1574,15 +1577,40 @@ mod tests {
         assert_eq!(l.farm.games.len(), 12);
         assert!(l.farm.records.iter().all(|r| r.w + r.l == 6));
         assert!(l.farm.games.iter().all(|g| crate::farm::is_farm(g.game_id)));
-        assert!(l.farm.stats.bat.keys().all(|id| !l.stats.bat.contains_key(id)), "a player batted at both levels with no move");
+        // The players whom their clubs moved after the season's first game day.
+        let moved: BTreeSet<PlayerId> = l
+            .moves
+            .iter()
+            .filter(|m| m.day > 1)
+            .flat_map(|m| [m.up, m.down])
+            .collect();
+        let both = |id: &&PlayerId| l.stats.bat.contains_key(*id);
+        assert!(
+            l.farm
+                .stats
+                .bat
+                .keys()
+                .filter(both)
+                .all(|id| moved.contains(id)),
+            "a player batted at both levels with no move"
+        );
         // Playing time: regulars get a full share, and a pitcher the share of his own work.
         // A substitute can get nearly full playing time (11 PA in this six-game
         // season). Check the credit for his actual appearances at either level.
         let shares = l.shares();
         let mut kinds = [0; 2];
         for (c, club) in l.clubs.iter().enumerate() {
-            for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
-                assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
+            for id in l.lineups[c]
+                .order
+                .iter()
+                .chain(&l.farm.lineups[c].order)
+                .filter(|id| !l.people[*id].player.role.is_pitcher())
+            {
+                assert!(
+                    shares[id] > 0.9 || moved.contains(id),
+                    "regular {id}: {}",
+                    shares[id]
+                );
             }
             let bench: Vec<&PlayerId> = club.iter().filter(|id| !l.people[*id].player.role.is_pitcher() && !l.lineups[c].order.contains(id) && !l.farm.lineups[c].order.contains(id)).collect();
             assert!(!bench.is_empty());
@@ -1630,12 +1658,18 @@ mod tests {
             kinds.iter().all(|n| *n > 0),
             "no pitcher with part of a share, or none with no work: {kinds:?}"
         );
-        // Money: a rookie who was on an active 26 on a game day has a running clock; one who
-        // stayed on the farm has not.
+        // Money: a rookie who was on an active 26 on a game day has a running clock, and so has
+        // one who was on it when the league began; one who stayed on the farm has not.
+        let sent_down: BTreeSet<PlayerId> = l.moves.iter().map(|m| m.down).collect();
         for (c, club) in l.clubs.iter().enumerate() {
             for id in club {
                 let k = l.books.contracts[id];
-                assert!(!k.rookie || k.clock_start.is_some() == l.active[c].contains(id), "rookie {id}: {k:?}");
+                assert!(
+                    !k.rookie
+                        || sent_down.contains(id)
+                        || k.clock_start.is_some() == l.active[c].contains(id),
+                    "rookie {id}: {k:?}"
+                );
             }
             assert!(l.books.payroll(c as TeamId, club, 1) <= l.money.cap);
         }
