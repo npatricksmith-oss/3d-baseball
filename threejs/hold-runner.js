@@ -157,6 +157,17 @@ function stepAt(steps, u) {
   return { done, lift }
 }
 
+// Speed up over the first quarter of the way, go on evenly, and slow down over
+// the last one. `ease` alone has him rush through the middle when the pitcher
+// is quick to the plate. Returns the share of the time at which `ease` has
+// him just as far.
+const RAMP = 0.25
+function evenly(u) {
+  const x = Math.min(u, 1 - u)
+  const near = (x < RAMP ? (x * x) / (2 * RAMP) : x - RAMP / 2) / (1 - RAMP)
+  return 0.5 - Math.sin(Math.asin(1 - 2 * (u < 0.5 ? near : 1 - near)) / 3)
+}
+
 const lower = (pose, by) => {
   for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(by)
 }
@@ -181,7 +192,7 @@ export function holdRunner(pose, plan, t, style, blend) {
   if (t <= go) return hold
   if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
   const u = (t - go) / (arrive - go)
-  const body = blend(hold, pose, u, turn(0, pose.hips - hold.hips, 1))
+  const body = blend(hold, pose, evenly(u), turn(0, pose.hips - hold.hips, 1))
   const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))
   // Low all the way across, and a little higher in the middle of each hop.
   lower(body, new V(0, 0, style.stature * (0.025 * (moves[0].lift + moves[1].lift) - LOW_M * ease(u, 0, 0.2) * (1 - ease(u, 0.75, 1)))))
