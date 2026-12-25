@@ -15,6 +15,7 @@
 //! when the clubs before it choose by the public view. So nobody buys a late pick cheaply to draft
 //! a man whom the public view has too low. A pick that it **gets** counts as if every club had
 //! this club's reports: at turn 20 it expects its number 20. So no man counts for two picks.
+//! Between two CPU clubs both count it this way ([`crate::trade::TradeConfig::pick_ask`]).
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::Person;
@@ -64,7 +65,7 @@ impl Pick {
 pub(crate) type Worth = (f64, f64);
 
 /// A club, how far from the center of its ranges it reads (in thousandths of the way to the
-/// end), and if it gives the pick.
+/// end), and if it asks for the best man who can still be left.
 type Reader = (TeamId, i32, bool);
 
 /// The next draft class and the clubs' reports on it.
@@ -94,18 +95,18 @@ pub struct DraftSheet {
 }
 
 impl DraftSheet {
-    /// What each turn of the draft is worth to club `t`, for a pick that it `gives` or gets
+    /// What each turn of the draft is worth to club `t`, as a pick that it gives (`ask`) or gets
     /// (module header). `shift` moves a grade from the center of its range (0) to the high end
     /// (1) or the low end (-1). `worth` prices a prospect.
     pub(crate) fn turns(
         &self,
         t: TeamId,
         shift: f64,
-        gives: bool,
+        ask: bool,
         worth: impl Fn(&Player, &[f64; ATTR_COUNT]) -> Worth,
     ) -> Rc<Vec<Worth>> {
         let class = &self.class;
-        let key = (t, (shift * 1000.0).round() as i32, gives);
+        let key = (t, (shift * 1000.0).round() as i32, ask);
         if let Some(turns) = class.turns.borrow().get(&key) {
             return turns.clone();
         }
@@ -126,7 +127,7 @@ impl DraftSheet {
         };
         let sum = |x: &Worth| x.0 + x.1;
         let mut turns: Vec<Worth> = class.board.iter().map(read).collect();
-        if gives {
+        if ask {
             let mut best = (0.0, 0.0);
             for x in turns.iter_mut().rev() {
                 if sum(x) > sum(&best) {

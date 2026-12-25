@@ -134,11 +134,14 @@ pub struct TradeConfig {
     /// How far a club can end from the place in the draft order that is to be expected of it
     /// before the season, as a share of the clubs, each way [E].
     pub pick_reach: f64,
-    /// The least care (`buy_low` and `sell_high`) of a club that pays with a pick. **Build rule
-    /// [C].** The man that a club wants for a pick is the one, of all the men of the other clubs,
-    /// whom its scouts overrate the most. In a trade of two men each side makes that mistake, and
-    /// it evens out.
+    /// The least `buy_low` of a club that pays with a pick. **Build rule [C].** The man that a
+    /// club wants for a pick is the one, of all the men of the other clubs, whom its scouts
+    /// overrate the most. In a trade of two men each side makes that mistake, and it evens out.
     pub pick_care: f64,
+    /// A club that gives a pick counts it as the best prospect who can still be left at that turn
+    /// ([`crate::picks`]). **Build rule [C]:** two CPU clubs do not, because neither looks for
+    /// cheap picks. Every trade with a person's club does.
+    pub pick_ask: bool,
     /// The least that the player offered to Nathan is worth by his own scouts' reports, in
     /// units of $10,000 [E]. Without it nearly every offer is one spare player for another.
     pub owner_offer_worth: f64,
@@ -166,6 +169,7 @@ impl Default for TradeConfig {
             owner_offer_care: 0.05,
             pick_reach: 0.35,
             pick_care: 0.15,
+            pick_ask: true,
             owner_offer_worth: crate::money::MILLION as f64,
         }
     }
@@ -456,7 +460,7 @@ impl<'a> Floor<'a> {
     }
 
     /// The floor on which club `t` looks at an offer, when that is not this one: a club that pays
-    /// with a pick is more careful, about the men it gets and about the pick.
+    /// with a pick is more careful about the men it gets.
     fn careful(&self, t: TeamId, o: &Offer) -> Option<&Floor<'a>> {
         let care = self.cfg.pick_care;
         if o.terms(t).out_picks.is_empty() || self.cfg.buy_low >= care {
@@ -467,7 +471,6 @@ impl<'a> Floor<'a> {
                 lens: self.lens.clone(),
                 cfg: TradeConfig {
                     buy_low: care,
-                    sell_high: self.cfg.sell_high.max(care),
                     ..self.cfg
                 },
                 market: self.market.clone(),
@@ -613,7 +616,9 @@ impl<'a> Floor<'a> {
         } else {
             -self.cfg.buy_low
         };
-        let turns = draft.turns(t, shift, gives, |p, grades| self.prospect(p, grades));
+        let turns = draft.turns(t, shift, gives && self.cfg.pick_ask, |p, grades| {
+            self.prospect(p, grades)
+        });
         let n = self.clubs.len() as f64;
         let start = pick.round as f64 * n;
         // How far the club can still end from its place, each way.
@@ -1459,6 +1464,7 @@ impl League {
         let care = |share: f64| TradeConfig {
             buy_low: cfg.buy_low * share,
             sell_high: cfg.sell_high * share,
+            pick_ask: false,
             ..cfg
         };
         (care(cfg.cpu_offer_care), care(cfg.cpu_answer_care))
@@ -1466,9 +1472,9 @@ impl League {
 
     /// §7.4 item 6: at most one offer a week to the club that a person runs, if he makes his
     /// own trades and wants offers. Each other club weighs one of its players or
-    /// picks for one of his. **Build rule [C]:** of the trades that a club would make and that his own assistant
-    /// finds good or close to good, the one that is best for him by his scouts' reports. The
-    /// same offer does not come twice in a season.
+    /// picks for one of his. **Build rule [C]:** of the trades that a club would make and that his
+    /// own assistant finds good or close to good, the one that is best for him by his scouts'
+    /// reports. The same offer does not come twice in a season.
     pub(crate) fn week_offer(&mut self) {
         let Some(me) = self.my_club else { return };
         let asked = self
@@ -1480,7 +1486,10 @@ impl League {
         }
         let best = {
             let cfg = self.trade_cfg;
-            let (_, answers) = self.weekly_cares();
+            let answers = TradeConfig {
+                pick_ask: cfg.pick_ask,
+                ..self.weekly_cares().1
+            };
             let care = cfg.owner_offer_care;
             let offers = TradeConfig {
                 buy_low: cfg.buy_low * care,
