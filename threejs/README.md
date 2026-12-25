@@ -378,6 +378,16 @@ A man who goes on to the next base at once slides feet first, because he gets up
 faster. Sources and what is not from a source: [MOTION-REFERENCES.md](MOTION-REFERENCES.md#head-first-feet-first-and-round-a-tag-239).
 A runner with nothing on him brakes onto the bag on his feet. A late slide that
 starts less than 1.5 m from the bag is drawn on his feet.
+**At first base (#246).** A hitter who is out at first runs through the base, as if he
+was safe. If the ball beats him by more than a step he slows down a little on the
+way. Only a man about 1.6 s or more from the base when the ball gets there turns off
+before it. If a fielder still stands on the base, the hitter goes by in foul ground
+(`runner-finish.js`). A man who goes round a base, or swings out to round first and
+then runs through it, does so on a curve. The recording turns him on the base in one
+step (`bag-turn.js`). A man who ran through first and walks back slows down over his
+last steps and stops on the base (`base-stop.js`). The runs, outs and calls are the
+recording's. Sources: [MOTION-REFERENCES.md](MOTION-REFERENCES.md#through-first-and-round-a-base-246).
+
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect
@@ -842,7 +852,10 @@ say what is a source and what is an estimate.
 
 On a hit he crosses over and runs only once the ball is off the bat. A runner
 who stops between two bases to watch a fly ball waits with his feet apart
-and knees bent, turned toward the ball. Use **Lead runner** at ¼× on any
+and knees bent, turned toward the ball. If he goes back to tag up, he gets set
+on his base: one foot on it, the other a stride toward the next one, low, with
+his eyes on the ball (`tag-up.js`). He goes off the foot on the base after the
+catch. If he stays, he comes up a little. Use **Lead runner** at ¼× on any
 pitch with men on base. The
 [motion notes](./MOTION-REFERENCES.md#leading-off-and-moving-on-the-pitch)
 give the owner's brief and list what the simulation does not record yet.
@@ -1369,6 +1382,10 @@ A new `*.test.js` file is included without a change to the workflow.
   up to his last step before the ball arrives. On returns after takes and misses it checks the rise,
   head turn, waist rotation, arm swing, variation in the steps and posture,
   and that rewinding gives the same pose.
+- `tag-up.test.js` finds every runner in games 1–16 who waits on his base for a
+  catch. He has one foot on the base and the other down toward the next one, he
+  is low and looks at the ball, and the foot on the base goes first. A man who stays
+  comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball

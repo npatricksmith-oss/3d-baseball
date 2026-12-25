@@ -51,14 +51,16 @@ test('a runner slows down onto a base where he stops', () => {
       if (track === actor.track) continue
       // Only his clock changes: he keeps to his way, never gets ahead of the
       // recording, and is back on it before he goes again. If the recording of
-      // him ends on the bag, he finishes his stop there. If a foul ends the
+      // him ends on the bag, he finishes his stop there, also when it ends as
+      // he walks back onto it from a run through first (#246). If a foul ends the
       // play as he gets there, he runs over the bag, slows down and walks back.
       const last = track.findIndex((knot, k) => k && knot === actor.track.at(k - track.length) &&
         track.slice(k).every((later) => actor.track.includes(later)))
       if (last < 0) {
         ended++
         const [end, spot] = actor.track.at(-1)
-        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01, label + ' never comes back to the recording')
+        const before = poseAt(actor.track, end - 0.1).position.toArray()
+        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
         if (isFoul(play)) {
           assert.equal(track.at(-1)[0], end, label + ' runs on after the recording')
           const eased = easeDown(shown, park).actors[i]
