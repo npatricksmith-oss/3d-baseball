@@ -985,6 +985,30 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
     segs
 }
 
+/// How long a ball at level speed `sp` slides on `surf` until its slip (> 0) is gone ([`skid`]).
+pub fn slide_time(env: &FlightEnv, sp: f64, slip: f64, surf: &Surface) -> f64 {
+    let k = env.ball.inertia() / (env.ball.mass * env.ball.radius * env.ball.radius);
+    let decel = surf.mu * G;
+    // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
+    // found by bisection (the slip falls monotonically), within the slide without air.
+    let (t_rest, at) = roll_motion(sp, decel, 0.0, slide_air(env));
+    let slip_at = |dt: f64| at(dt).1 - (sp - slip) - decel * dt / k;
+    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(t_rest);
+    if slip_at(t_max) >= 0.0 {
+        return t_max;
+    }
+    let (mut lo, mut hi) = (0.0, t_max);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if slip_at(mid) > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
 /// The slide of a ball that reaches the ground still slipping (physics-spec §9.2, "Skid to
 /// roll"). Coulomb friction μ·g of the surface it lands on acts against the contact point's
 /// slip; for a sphere with I = k·m·r² the slip falls at (1 + 1/k)·μ·g while the ball itself
@@ -1007,24 +1031,10 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
     if slip <= 1e-6 {
         return None;
     }
-    let k = env.ball.inertia() / (env.ball.mass * rad * rad);
     let decel = surf.mu * G;
-    // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
-    // found by bisection (the slip falls monotonically), within the slide without air.
     let air = slide_air(env);
-    let (t_rest, at) = roll_motion(sp, decel, 0.0, air);
-    let slip_at = |dt: f64| at(dt).1 - (sp - slip) - decel * dt / k;
-    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(t_rest);
-    let t_s = if slip_at(t_max) >= 0.0 {
-        t_max
-    } else {
-        let (mut lo, mut hi) = (0.0, t_max);
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if slip_at(mid) > 0.0 { lo = mid } else { hi = mid }
-        }
-        hi
-    };
+    let t_s = slide_time(env, sp, slip, surf);
+    let (_, at) = roll_motion(sp, decel, 0.0, air);
     let (d, v) = at(t_s);
     // Stay in the field all the way along the slide.
     if !stays_in(field, r0, dir, d, rad) {

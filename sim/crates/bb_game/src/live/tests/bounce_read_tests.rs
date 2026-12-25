@@ -80,6 +80,30 @@ fn a_fielder_is_as_sure_of_a_sliding_ball_as_he_should_be() {
     }
 }
 
+/// With the ball's own speed and spin, the slide a fielder believes in ends when the ball's
+/// does: the air slows a fast one too, and it slides for less time.
+#[test]
+fn a_believed_slide_ends_when_the_slide_does() {
+    let fx = fixture(&[]);
+    let inp = hit(&fx, Vec3::new(0.0, 40.0, 0.0));
+    let (env, field, surf) = (inp.env, inp.field, bb_physics::ground::GRASS);
+    let r = Vec3::new(0.0, 60.0, env.ball.radius);
+    for speed in [8.0, 15.0, 22.0, 30.0, 38.0] {
+        for topspin in [0.0, 0.3, 0.6, 0.9] {
+            let v = Vec3::new(0.0, speed, 0.0);
+            let w = Vec3::new(-topspin * speed / env.ball.radius, 0.0, 0.0);
+            let Some((.., end)) = bb_physics::ground::skid(field, env, r, v, w, &surf, 1.0) else {
+                panic!("{speed} m/s, {topspin}: no slide");
+            };
+            let believed = Slide::new(env, &surf, v, 0.0, w, 1.0).end;
+            assert!(
+                (believed - end).abs() < 1e-9,
+                "{speed} m/s, {topspin}: {believed:.3} for {end:.3}"
+            );
+        }
+    }
+}
+
 /// A ball that bounces on the mound is as high as the mound there, and comes off its slope:
 /// a fielder sees that.
 #[test]
@@ -126,6 +150,11 @@ fn a_bounce_on_the_mound_is_seen_on_the_mound() {
             );
             let ground = bb_physics::ground::terrain::height(tr.r().x, tr.r().y);
             assert!((tr.r().z - ground - sim.inp.env.ball.radius).abs() < 1e-9);
+            // Where on the slope it bounced he does not know exactly, so neither how high.
+            let slope = bb_physics::ground::terrain::height(tr.r().x, tr.r().y + 0.01) - ground;
+            if slope.abs() > 1e-4 && !sim.rolling_after(tb) {
+                assert!(tr.blk(0, 0).r[2][2] > 0.0, "sure of the height on a slope");
+            }
             let true_v = path.at(tb + 1e-6).1;
             // Where the ground is flat under one and slopes under the other (the edge of the
             // mound or of its top), the two come off it differently.
