@@ -137,7 +137,6 @@ test('a runner who dives back on a ball in play is laid out, with his hand on th
 test('a runner who stops easily on second or third keeps a foot still on the bag', () => {
   let found = 0
   for (const { play: raw, park, base, next } of all) {
-    if (found >= 60) break
     if (!raw.pitch || !raw.actors.some((a) => !a.fielding && a.track.length > 3)) continue
     const play = stagedPlay(raw, park, next)
     const down = [...divesBack(play), ...(play.slides ?? [])].map((e) => e.runner)

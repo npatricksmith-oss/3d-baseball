@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
+import { studShift } from './legs.js'
 import { angle, bagDistance, fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -61,8 +62,11 @@ test('a runner who goes back to tag gets set on his base and watches the ball un
       // One shoe is on top of the bag, and the other one is off it toward the next.
       assert.ok(bagDistance(rear.ankle, base) < 0.2 && rear.ankle.z > 0.17, 'he has no foot on the base' + r.where(at))
       assert.ok(ahead(front.ankle) > 0.4 * r.stature && front.ankle.z < 0.12, 'his other foot is not down toward the next base' + r.where(at))
-      if (before) for (const i of [0, 1]) assert.ok(pose.legs[i].ankle.clone().sub(before.legs[i].ankle).setZ(0).length() < 0.005, 'a shoe slides' + r.where(at))
-      before = pose
+      // The studs under the ball of his foot stay where they are. His heel can
+      // come up over them as he gets ready to go, and that moves his ankle.
+      const studs = pose.legs.map(({ ankle, toe, heel }) => ankle.clone().addScaledVector(forward(toe), -studShift(heel)).setZ(0))
+      if (before) for (const i of [0, 1]) assert.ok(studs[i].distanceTo(before[i]) < 0.005, 'a shoe slides' + r.where(at))
+      before = studs
     }
     const last = until - 0.05
     const pose = r.pose(last)
