@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #815 · - While he runs to a ball on the ground, an outfielder now plans for the base he will throw to: he allows for the tag, the relay man, the cutoff man and a runner who is going back.
 - 2026-12-25 · #825 · The man on deck stays in his circle when a new pitcher comes in for the same hitter, and a man who strikes out brings his bat back more slowly.
 - 2026-12-25 · #798 · Clubs now count fielding at each position when they rate a player, with numbers measured from played seasons.
 - 2026-12-25 · #816 · A hitter who holds up his swing now looks the ball into the mitt and brings the bat back before he steps into his stance again, and a hitter who misses keeps both feet on the ground.
