@@ -866,7 +866,7 @@ impl League {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bootstrap::Person;
     use crate::bootstrap::{BootConfig, startup};
@@ -1009,36 +1009,39 @@ mod tests {
     /// no worth (§7.6 item 2, on one preseason with no games).
     #[test]
     fn cpu_clubs_trade_and_a_greedy_trader_gains_little() {
-        let mut w = world(7, 12);
+        // Clubs trade seldom, and some small leagues have no trade: look at several.
         let mut made = 0;
-        for _ in 0..3 {
-            let mut open = vec![true; 12];
-            for t in 0..12u16 {
-                if !open[t as usize] {
-                    continue;
-                }
-                let o = w.floor().cpu_trade(t, &open);
-                if let Some(o) = o {
-                    {
-                        let f = w.floor();
-                        assert_eq!((f.answer(o.a, &o), f.answer(o.b, &o)), (Verdict::Yes, Verdict::Yes));
-                        for (t, out, inc) in [(o.a, &o.a_gives, &o.b_gives), (o.b, &o.b_gives, &o.a_gives)] {
-                            let s = f.side(t, out, inc);
-                            assert!(s.get >= s.give + f.cfg.margin * s.give.abs() && s.get >= s.own);
-                        }
+        for seed in 7..=12 {
+            let mut w = world(seed, 12);
+            for _ in 0..3 {
+                let mut open = vec![true; 12];
+                for t in 0..12u16 {
+                    if !open[t as usize] {
+                        continue;
                     }
-                    open[o.a as usize] = false;
-                    open[o.b as usize] = false;
-                    swap(&mut w.clubs, &o);
-                    made += 1;
+                    let o = w.floor().cpu_trade(t, &open);
+                    if let Some(o) = o {
+                        {
+                            let f = w.floor();
+                            assert_eq!((f.answer(o.a, &o), f.answer(o.b, &o)), (Verdict::Yes, Verdict::Yes));
+                            for (t, out, inc) in [(o.a, &o.a_gives, &o.b_gives), (o.b, &o.b_gives, &o.a_gives)] {
+                                let s = f.side(t, out, inc);
+                                assert!(s.get >= s.give + f.cfg.margin * s.give.abs() && s.get >= s.own);
+                            }
+                        }
+                        open[o.a as usize] = false;
+                        open[o.b as usize] = false;
+                        swap(&mut w.clubs, &o);
+                        made += 1;
+                    }
                 }
+            }
+            for (t, club) in w.clubs.iter().enumerate() {
+                assert_eq!(club.len(), 46);
+                assert!(w.books.payroll(t as TeamId, club, 1) <= w.money.cap);
             }
         }
         assert!(made > 0, "the CPU clubs made no trade");
-        for (t, club) in w.clubs.iter().enumerate() {
-            assert_eq!(club.len(), 46);
-            assert!(w.books.payroll(t as TeamId, club, 1) <= w.money.cap);
-        }
         // The greedy trader is club 0.
         let mut l = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
         let (trades, surplus, moved) = greedy_weeks(&mut l, 3, true);
@@ -1181,11 +1184,20 @@ mod tests {
         (trades, surplus, moved)
     }
 
+    /// A small new league, with the fog off, whose CPU clubs trade before opening day. Clubs
+    /// trade seldom, so this looks for one.
+    pub(crate) fn trading_league() -> League {
+        (1..=20)
+            .map(|seed| League::with_fog(seed, 12, 12, crate::scout::FogConfig::off()).unwrap())
+            .find(|l| !l.clone().cpu_trades().is_empty())
+            .expect("the CPU clubs of 20 leagues made no trade before opening day")
+    }
+
     /// Trades in a league: the weekly CPU trades and a two-for-one trade keep every club
     /// whole, legal and able to play.
     #[test]
     fn a_league_stays_whole_through_trades() {
-        let mut l = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
+        let mut l = trading_league();
         let before = l.digest();
         assert!(l.trade_window_open());
         let made = l.cpu_trades();

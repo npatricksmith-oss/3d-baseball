@@ -23,7 +23,7 @@ pub struct ValueModel {
     /// Which measurement the weights come from (0: the first judgment of 2026-12-14).
     pub version: u32,
     /// A hitter's measured runs count this much in his Value (his bat, legs and glove alike),
-    /// so a hitter's Value run is about 2.7 runs on the field [C]. In plain runs our hitters
+    /// so a hitter's Value run is about 3.1 runs on the field [C]. In plain runs our hitters
     /// differ so much more than our pitchers that no pitcher would be among the 375 best paid.
     /// This number keeps the spread of the regulars' Values, and so the pitchers' part of all
     /// pay, as it was with the first weights.
@@ -81,47 +81,60 @@ impl ValueModel {
     pub fn first() -> Self {
         use Attr::*;
         let bat = vec![
-            (BatSpeed, 19.0),
-            (Adjustability, 11.8),
-            (Vision, 11.2),
-            (Timing, 5.3),
-            (BatControl, 3.3),
-            (Discipline, 2.1),
-            (QuickHands, 1.1),
-            (Speed, 3.7),
+            (BatSpeed, 18.3),
+            (Vision, 11.5),
+            (Adjustability, 11.0),
+            (Timing, 6.2),
+            (Speed, 4.9),
+            (BatControl, 2.7),
             (Acceleration, 2.2),
+            (QuickHands, 1.1),
+            (SpinRecognition, 0.8),
+            (Discipline, 0.7),
         ];
-        let legs = [(Speed, 0.2), (Acceleration, 0.5), (JumpRead, 0.2)];
-        // The glove. The three infielders between the bags share one measurement, and so do
-        // the three outfielders. A catcher's arm is the steals against him.
+        let legs = [(Acceleration, 0.6), (Speed, 0.5), (JumpRead, 0.2)];
+        // The glove. A catcher's arm is the steals against him.
         let catcher = [
-            (ArmStrength, 6.3),
-            (ArmAccuracy, 1.7),
-            (Transfer, 1.0),
-            (Speed, 1.3),
-            (Acceleration, 1.7),
+            (ArmStrength, 7.0),
+            (Transfer, 2.9),
+            (Speed, 1.6),
+            (Acceleration, 1.6),
+            (ArmAccuracy, 0.9),
+            (ReadSkill, 0.3),
         ];
         let first_base = [
-            (Speed, 8.0),
-            (Acceleration, 3.2),
-            (Agility, 8.0),
-            (Reaction, 10.0),
+            (Speed, 8.7),
+            (Acceleration, 7.4),
+            (Hands, 6.7),
+            (Agility, 5.4),
+            (ReadSkill, 4.4),
+            (Reaction, 4.3),
+            (Transfer, 0.8),
         ];
+        // Second base, third base and shortstop share one measurement, and so do the three
+        // outfielders: apart, they do not predict better.
         let infield = [
-            (Speed, 22.0),
-            (Acceleration, 9.0),
-            (Reaction, 3.0),
-            (ReadSkill, 3.4),
-            (Transfer, 4.3),
+            (Speed, 18.0),
+            (Acceleration, 10.4),
+            (ArmStrength, 5.2),
+            (Transfer, 3.2),
+            (Agility, 2.3),
+            (Hands, 1.7),
+            (Reaction, 1.4),
+            (ReadSkill, 0.8),
+            (Anticipation, 0.1),
         ];
         let outfield = [
-            (Speed, 11.0),
-            (Acceleration, 6.5),
-            (Agility, 7.0),
-            (Reaction, 4.4),
-            (Hands, 4.6),
-            (ReadSkill, 3.5),
-            (ArmStrength, 3.2),
+            (Speed, 14.0),
+            (Acceleration, 6.2),
+            (ReadSkill, 2.9),
+            (Hands, 2.6),
+            (Agility, 2.3),
+            (Reaction, 1.7),
+            (ArmStrength, 1.4),
+            (Transfer, 1.4),
+            (ArmAccuracy, 1.2),
+            (Anticipation, 0.9),
         ];
         let hitter = Role::ALL.map(|role| {
             let glove: &[(Attr, f64)] = match role {
@@ -142,7 +155,7 @@ impl ValueModel {
         });
         Self {
             version: 1,
-            hitter_scale: 0.37,
+            hitter_scale: 0.32,
             bat,
             hitter,
             pitcher: vec![
@@ -384,7 +397,8 @@ mod tests {
         }
         for role in hitters() {
             // The same bat is worth the same everywhere, and all of it counts.
-            assert_eq!(gain(role, Attr::BatSpeed), gain(Role::B1, Attr::BatSpeed));
+            let other = gain(Role::B1, Attr::BatSpeed);
+            assert!((gain(role, Attr::BatSpeed) - other).abs() < 1e-9);
             for (a, k) in &m.bat {
                 let whole = m.weights(role).iter().find(|(b, _)| a == b).unwrap().1;
                 assert!(whole >= *k);

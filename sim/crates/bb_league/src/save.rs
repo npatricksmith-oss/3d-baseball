@@ -3445,27 +3445,40 @@ mod tests {
     #[test]
     fn trades_are_saved() {
         let path = temp("trade");
-        let mut league = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
+        let mut league = crate::trade::tests::trading_league();
         let mut save = Save::create(&path, &league).unwrap();
         assert!(save.advance_day(&mut league, 4).unwrap());
         let cpu = league.trades.len();
         assert!(cpu > 0, "the CPU clubs made no trade in the first week");
-        // Club 0 sends its two cheapest pitchers for club 1's cheapest.
-        let cheap = |l: &League, t: usize, n: usize| {
-            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(|id| l.people[id].player.role.is_pitcher()).collect();
+        // Club 0 sends two players for one of the same kind (so the other club cuts a player
+        // and club 0 signs one), to the first club that says yes. The cheapest go first.
+        let cheap = |l: &League, t: usize, pitchers: bool| {
+            let kind = |id: &PlayerId| l.people[id].player.role.is_pitcher() == pitchers;
+            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(kind).collect();
             v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
-            v.truncate(n);
             v
         };
-        let offer = crate::trade::Offer { a: 0, b: 1, a_gives: cheap(&league, 0, 2), b_gives: cheap(&league, 1, 1) };
-        // Club 1 must say yes to an offer by hand; if it does not, look for two-for-one and
-        // one-for-one offers of pitchers it takes.
-        let offer = if league.floor().answer(1, &offer) == crate::trade::Verdict::Yes {
-            offer
-        } else {
-            let (a, b) = (cheap(&league, 0, 8), cheap(&league, 1, 8));
-            (0..8).flat_map(|i| (0..8).map(move |k| (i, k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![a[i]], b_gives: vec![b[k]] }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes).expect("club 1 takes no cheap pitcher")
-        };
+        let mut found = None;
+        let floor = league.floor();
+        'clubs: for (to, pitchers) in (1..12).flat_map(|t| [(t, true), (t, false)]) {
+            let (mine, theirs) = (cheap(&league, 0, pitchers), cheap(&league, to, pitchers));
+            for y in &theirs {
+                for pair in mine.windows(2) {
+                    let offer = crate::trade::Offer {
+                        a: 0,
+                        b: to as TeamId,
+                        a_gives: pair.to_vec(),
+                        b_gives: vec![*y],
+                    };
+                    if floor.answer(offer.b, &offer) == crate::trade::Verdict::Yes {
+                        found = Some(offer);
+                        break 'clubs;
+                    }
+                }
+            }
+        }
+        drop(floor);
+        let offer = found.expect("no club takes two players of club 0 for one of its own");
         let rec = save.trade(&mut league, &offer).unwrap().unwrap();
         assert_eq!(rec.cut.len(), rec.signed.len());
         assert_eq!(league.trades.len(), cpu + 1);

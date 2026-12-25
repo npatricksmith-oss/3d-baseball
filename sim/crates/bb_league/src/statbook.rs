@@ -420,13 +420,16 @@ pub struct EvidenceConfig {
     pub full_outs: f64,
     /// The league's own measure of how many runs a Value run is worth on the field is used
     /// only between these shares of the expected one [E]: with few games it is noise.
-    /// A full season measured 2.5 for hitters and 3.7 for relievers (2026-12-24).
+    /// A full season measured 3.0 for hitters (2026-12-25; [`ValueModel::hitter_scale`])
+    /// and 3.7 for relievers (2026-12-24).
     pub slope_bounds: (f64, f64),
     /// How far a player's results can truly differ from what his grades promise even when
     /// the grades are known exactly, in Value runs a season (a standard deviation) [E]. 0:
     /// the Value formula is taken as right, results only help to see through the fog, and
     /// with the fog off they add nothing. For hitters, starters and relievers, measured from
-    /// two seasons' games and rounded down to a half (docs/calibration/2026-12-24-results-and-pay.md).
+    /// seasons' games played again with other luck and rounded down to a half
+    /// (docs/calibration/2026-12-24-results-and-pay.md; hitters again with the measured Value
+    /// weights, 2026-12-25-value-weights.md).
     pub model_sd: [f64; 3],
     /// At most this much is added to or taken from one player's Value [E].
     pub cap: f64,
@@ -440,7 +443,7 @@ impl Default for EvidenceConfig {
             full_pa: 650.0,
             full_outs: 600.0,
             slope_bounds: (0.5, 4.0),
-            model_sd: [8.5, 6.5, 2.5],
+            model_sd: [4.5, 6.5, 2.5],
             cap: 6.0,
         }
     }

@@ -28,25 +28,16 @@ LEGS = ["Speed", "Acceleration", "JumpRead"]
 RANGE = ["Speed", "Acceleration", "Agility", "Reaction", "Hands", "ReadSkill", "Anticipation",
          "ArmStrength", "ArmAccuracy", "Transfer"]
 THROW = ["ArmStrength", "ArmAccuracy", "Transfer"]
-MOUND = ["ArmSpeed", "Command", "SpinCapacity", "Extension", "DeliveryTime"]
+# "Arsenal" is not a grade: ten points are one pitch more than two.
+MOUND = ["ArmSpeed", "Command", "SpinCapacity", "Extension", "DeliveryTime", "Arsenal"]
 FIELD = ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"]
 POSITION = {"C": 2, "1B": 3, "2B": 4, "3B": 5, "SS": 6, "LF": 7, "CF": 8, "RF": 9}
 GLOVES = [("C",), ("1B",), ("2B", "3B", "SS"), ("LF", "CF", "RF")]
-# The skills that count: those the fit to all leagues tells from nothing.
-KEEP = {
-    "bat": BAT,
-    "legs": LEGS,
-    ("C",): ["Speed", "Acceleration"],
-    ("1B",): ["Speed", "Acceleration", "Agility", "Reaction"],
-    ("2B", "3B", "SS"): ["Speed", "Acceleration", "Reaction", "ReadSkill", "Transfer"],
-    ("LF", "CF", "RF"): ["Speed", "Acceleration", "Agility", "Reaction", "Hands", "ReadSkill", "ArmStrength"],
-    "mound": ["ArmSpeed", "Command", "SpinCapacity", "Extension"],
-}
 # The weights in use until 2026-12-25.
 HITTER = {"BatSpeed": 7.0, "Vision": 6.0, "Timing": 3.0, "Discipline": 3.0, "BatControl": 2.0,
           "QuickHands": 1.5, "SpinRecognition": 1.0, "Adjustability": 1.0, "Speed": 2.0, "Reaction": 1.0,
           "Hands": 1.0, "ReadSkill": 1.0, "ArmStrength": 1.0, "Agility": 0.5, "Acceleration": 0.5}
-PITCHER = {"ArmSpeed": 9.0, "Command": 9.0, "SpinCapacity": 2.0, "Extension": 1.5}
+PITCHER = {"ArmSpeed": 9.0, "Command": 9.0, "SpinCapacity": 2.0, "Extension": 1.5, "Arsenal": 1.0}
 BEFORE = {role: HITTER for role in FIELD} | {"SP": PITCHER, "RP": PITCHER}
 
 
@@ -56,6 +47,7 @@ def load(path, league):
         r = {k: v if k == "role" else float(v) for k, v in r.items()}
         r["league"] = league
         r["g_Discipline"] = min(r["g_Discipline"], 50.0)
+        r["g_Arsenal"] = 30.0 + 10.0 * r["pitches"]
         rows.append(r)
     return rows
 
@@ -120,10 +112,11 @@ def show(title, part):
         print(f"    {n:16} {k:6.2f} +- {s:4.2f}")
 
 
-def slopes(part, keep):
-    """The fitted runs of the skills that are kept; one below zero counts as nothing."""
-    rs, _, y, w, groups = part
-    names = list(keep)
+def slopes(part):
+    """The fitted runs of each skill. More skill is never worse, so one that comes out below
+    zero counts as nothing and the others are fitted again without it."""
+    rs, names, y, w, groups = part
+    names = list(names)
     while names:
         b, _, _ = fit(grades(rs, names), y, w, groups)
         if min(b) >= 0:
@@ -133,13 +126,13 @@ def slopes(part, keep):
 
 
 def weights(rows):
-    """The weights of each role: {role: {skill: runs for ten grade points}}, and the bat's."""
-    at_bat, running = slopes(bat(rows), KEEP["bat"]), slopes(legs(rows), KEEP["legs"])
+    """The weights of each role: {role: {skill: runs for ten grade points}}."""
+    at_bat, running = slopes(bat(rows)), slopes(legs(rows))
     found = {}
     for roles in GLOVES:
-        gloves = [slopes(glove(rows, roles), KEEP[roles])]
+        gloves = [slopes(glove(rows, roles))]
         if roles == ("C",):
-            gloves.append(slopes(glove(rows, roles, what="throwing"), THROW))
+            gloves.append(slopes(glove(rows, roles, THROW, "throwing")))
         for role in roles:
             total = {}
             for part in [at_bat, running] + gloves:
@@ -147,8 +140,8 @@ def weights(rows):
                     total[n] = total.get(n, 0.0) + k
             found[role] = total
     for role in ("SP", "RP"):
-        found[role] = slopes(mound(rows, role), KEEP["mound"])
-    return found, at_bat
+        found[role] = slopes(mound(rows, role))
+    return found
 
 
 def promised(r, found):
@@ -189,16 +182,19 @@ def main():
     show("glove LF CF RF", glove(rows, ["LF", "CF", "RF"]))
     show("mound SP", mound(rows, "SP"))
     show("mound RP", mound(rows, "RP"))
-    found, at_bat = weights(rows)
-    print("\nWeights:\n  bat", {n: float(round(k, 1)) for n, k in at_bat.items()})
-    for role, w in found.items():
-        print(f"  {role}", {n: float(round(k, 1)) for n, k in w.items()})
+    print("\nWeights:")
+    parts = {"bat": bat(rows), "legs": legs(rows)}
+    parts |= {"glove " + " ".join(roles): glove(rows, roles) for roles in GLOVES}
+    parts |= {"throwing C": glove(rows, ["C"], THROW, "throwing")}
+    parts |= {"mound " + role: mound(rows, role) for role in ("SP", "RP")}
+    for name, part in parts.items():
+        print(f"  {name:14}", ", ".join(f"{n} {k:.1f}" for n, k in slopes(part).items()))
     if len(leagues) > 1:
         print("\nExplained in a league that the weights have not seen (R squared, runs for a Value run):")
         for name, roles in (("hitters", FIELD), ("starters", ["SP"]), ("relievers", ["RP"])):
             for i, league in enumerate(leagues):
-                others = weights([r for l in leagues if l is not league for r in l])[0]
-                alone = weights(leagues[(i + 1) % len(leagues)])[0]
+                others = weights([r for l in leagues if l is not league for r in l])
+                alone = weights(leagues[(i + 1) % len(leagues)])
                 print(f"  {name:9} {sys.argv[i + 1]}: ", ", ".join(
                     f"{what} {r2:.2f} ({scale:.2f})" for what, (r2, scale) in (
                         ("before", explained(league, roles, BEFORE)),
