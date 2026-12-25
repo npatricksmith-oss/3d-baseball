@@ -8,7 +8,7 @@ Measured on main with PR #810 (fielders' reach for low balls) and PR #815, befor
 - **The new gate is MLB's own record.** Statcast gives each ball a chance of a catch. The game's outfielders now play MLB's own balls of 2024, each with the run MLB's man had to make.
 - **They showed one large fault.** Runs to the side were right. Runs straight in, and above all straight back, were much too easy: of the balls straight back that MLB caught 33% of the time, the game caught 98%.
 - **The cause.** A ball hit straight at a man shows him only whether to go in or back, not how far, so he does not run flat out to a known spot (§4). The game's outfielder did.
-- **Now** he runs slower straight in and straight back under a ball in the air (`FielderAttrs::in_slow`, `back_slow`). The game then agrees with MLB in every group of all balls to within 3 points (§5). Fly balls fall for hits .110 of the time, before .076 (MLB .129), and runs are 4.45 a team-game, before 4.05 (MLB about 4.4).
+- **Now** he runs slower straight in and straight back under a ball in the air (`FielderAttrs::in_slow`, `back_slow`). The game then agrees with MLB in every group of all balls to within 3 points (§5). Fly balls fall for hits .109 of the time, before .076 (MLB .129), and runs are 4.42 a team-game, before 4.05 (MLB about 4.4).
 
 ## 2. Data
 
@@ -24,13 +24,13 @@ The handicap is the feet to add to every run so that Savant's grid gives the cat
 
 | Way he runs (0° = straight in) | Balls | MLB | Game before | Game now |
 | --- | --- | --- | --- | --- |
-| 0–30° in | 821 | +2.5 | −6.4 | +2.5 |
+| 0–30° in | 821 | +2.5 | −6.4 | +2.3 |
 | 30–60° | 986 | +0.2 | −4.8 | +0.5 |
-| 60–90° | 1,024 | −1.5 | −3.0 | −2.6 |
-| 90–120° | 1,485 | −3.6 | −3.3 | −3.0 |
-| 120–150° | 1,576 | −3.0 | −7.2 | −2.2 |
-| 150–165° | 599 | +6.9 | −9.9 | +8.5 |
-| 165–180° back | 429 | +9.6 | −11.4 | +7.6 |
+| 60–90° | 1,024 | −1.5 | −3.0 | −2.5 |
+| 90–120° | 1,485 | −3.6 | −3.3 | −2.8 |
+| 120–150° | 1,576 | −3.0 | −7.2 | −2.3 |
+| 150–165° | 599 | +6.9 | −9.9 | +7.2 |
+| 165–180° back | 429 | +9.6 | −11.4 | +7.3 |
 
 - The rise toward straight in and straight back is smooth in 5° to 15° steps, and it is there with the game's flight times in place of Savant's.
 - It is not the wall. Balls straight back that come down 20–35 ft and 35–60 ft short of the fence fall behind Savant's chance as much as those at the fence.
@@ -45,31 +45,31 @@ The handicap is the feet to add to every run so that Savant's grid gives the cat
 
 ## 5. What is built
 
-`line_loss` in `live.rs` takes a part of an outfielder's top speed while the ball is in the air: 1.1 m/s straight in (full within 40° of the line through home, none past 65°) and 2.9 m/s straight back (full within 10°, none past 38°). Once the ball is down he runs flat out, less the old 1 ft/s going back.
+`line_loss` in `live.rs` takes a part of an outfielder's top speed while the ball is in the air: 1.1 m/s straight in (full within 40° of the line through home, none past 65°) and 2.9 m/s straight back (full within 10°, none past 38°). Once the ball is down he runs flat out, less the old 1 ft/s going back. His plan counts the slower run too: where he can meet the ball, when he must turn from the wall, and when to call for it.
 
 Share caught:
 
 | Statcast's chance | Balls | MLB | Game before | Game now |
 | --- | --- | --- | --- | --- |
-| 3–25% | 1,005 | .116 | .252 | .095 |
-| 25–50% | 524 | .393 | .733 | .406 |
-| 50–75% | 1,079 | .655 | .841 | .650 |
-| 75–90% | 1,963 | .863 | .938 | .862 |
-| 90–95% | 2,127 | .952 | .975 | .946 |
-| 95% and more | 1,407 | .977 | .986 | .984 |
+| 3–25% | 1,005 | .116 | .252 | .094 |
+| 25–50% | 524 | .393 | .733 | .388 |
+| 50–75% | 1,079 | .655 | .841 | .658 |
+| 75–90% | 1,963 | .863 | .938 | .860 |
+| 90–95% | 2,127 | .952 | .975 | .958 |
+| 95% and more | 1,407 | .977 | .986 | .983 |
 
 The values were fitted on these same balls (with other random draws), so the table shows the fit. **Separate test: 2023,** which had no part in the fit (33,400 balls matched, 8,057 played):
 
 | 2023 | MLB | Game now |
 | --- | --- | --- |
-| 3–25% | .095 | .113 |
+| 3–25% | .095 | .115 |
 | 25–50% | .407 | .385 |
-| 50–75% | .664 | .638 |
-| 75–90% | .882 | .865 |
-| 90–95% | .952 | .944 |
-| 95% and more | .969 | .974 |
+| 50–75% | .664 | .641 |
+| 75–90% | .882 | .876 |
+| 90–95% | .952 | .947 |
+| 95% and more | .969 | .975 |
 
-By direction the handicaps of 2023 are +2.1, +0.8, −1.5, −4.6, −2.9, +5.9, +8.6 ft in MLB and +3.2, +0.4, −2.3, −3.1, −1.6, +6.8, +7.3 in the game, from straight in to straight back.
+By direction the handicaps of 2023 are +2.1, +0.8, −1.5, −4.6, −2.9, +5.9, +8.6 ft in MLB and +2.9, +0.4, −2.4, −3.1, −1.8, +6.0, +6.7 in the game, from straight in to straight back.
 
 Tried and dropped: a slower build-up of speed in place of a lower top speed. It fell too far below MLB on long flights.
 
@@ -77,7 +77,7 @@ Tried and dropped: a slower build-up of speed in place of a lower top speed. It 
 
 ## 6. Games
 
-300 games a set, seed 0 [seed 1000]: runs 4.05 → 4.48 [4.05 → 4.42], fly-ball hits .075 → .114 [.076 → .107], line-drive hits .659 → .698 [.633 → .664], ground-ball hits .262 → .270 [.269 → .270]. K, BB and home runs do not move beyond the noise.
+300 games a set, seed 0 [seed 1000]: runs 4.05 → 4.45 [4.05 → 4.39], fly-ball hits .075 → .113 [.076 → .104], line-drive hits .659 → .695 [.633 → .665], ground-ball hits .262 → .269 [.269 → .270]. K, BB and home runs do not move beyond the noise.
 
 ## 7. Limits and leads
 

@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.48 [4.05 → 4.42], K 19.6% [19.6%], BB 11.6% [11.8%], HR/PA 2.40% [2.42%], reached on BIP 31.1% [30.4%], FB hit .075 → .114 [.076 → .107] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
+**2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
 
 **2026-12-25, [fielders reach less far for a ball on the ground, and with a dive on the run](calibration/2026-12-25-infield-reach.md) (#139, PR #810).** Runs per team-game 3.69 → 4.04 [3.69 → 4.08], K 19.4% [19.6%], BB 11.8% [12.0%], HR/PA 2.32% [2.28%], reached on BIP 29.4% [29.1%], GB hit .246 → .262 [.239 → .270] (MLB .242). Both versions have PR #803. At the same speed and distance to go, .132 → .187 of ground balls get through (MLB .185); the hits above MLB's come from where our ground balls go (#167). Dives 2.3 → 1.4 a game (estimate for real games 2 to 3). No rules warnings. See §3.
 
@@ -368,15 +368,15 @@ While the ball is in the air an outfielder loses 1.1 m/s of top speed straight i
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 4.05 → 4.48 | 4.05 → 4.42 |
-| K% | 19.5 → 19.6 | 19.6 → 19.6 |
-| BB% | 11.7 → 11.6 | 12.0 → 11.8 |
-| HR/PA | 2.31 → 2.40 | 2.25 → 2.42 |
+| Runs/team-game | 4.05 → 4.45 | 4.05 → 4.39 |
+| K% | 19.5 → 19.7 | 19.6 → 19.6 |
+| BB% | 11.7 → 11.6 | 12.0 → 11.7 |
+| HR/PA | 2.31 → 2.39 | 2.25 → 2.38 |
 | Reached on BIP | 29.4 → 31.1 | 29.1 → 30.4 |
-| GB hit | .262 → .270 | .269 → .270 |
-| LD hit | .659 → .698 | .633 → .664 |
-| FB hit | .075 → .114 | .076 → .107 |
-| PU hit | .004 → .004 | .001 → .001 |
+| GB hit | .262 → .269 | .269 → .270 |
+| LD hit | .659 → .695 | .633 → .665 |
+| FB hit | .075 → .113 | .076 → .104 |
+| PU hit | .004 → .004 | .001 → .002 |
 | GB fielder's choice | .031 → .031 | .034 → .034 |
 | PA/team-game | 38.8 → 39.1 | 38.6 → 39.2 |
 | Pitches/game | 286 → 289 | 284 → 289 |
