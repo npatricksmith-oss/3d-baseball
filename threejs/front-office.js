@@ -86,7 +86,7 @@ export function clubTable(market, clubs, myClub) {
   const table = playerTable([
     ['Club', (c) => text(c.name), true], ['General manager', (c) => text(c.style), true], ['Plan', (c) => text(MODES[c.mode] ?? c.mode), true],
     ['Payroll', (c) => cash(c.payroll[0])], ['Released', (c) => cash(c.dead[0])],
-    ['Cap room', (c) => cash(market.cap - c.payroll[0])], ['Room next season', (c) => cash(market.cap - c.payroll[1])],
+    ['Cap room', (c) => cash(market.cap - c.payroll[0])], ['Room season ' + (market.season + 1), (c) => cash(market.cap - c.payroll[1])],
   ], market.clubs.map((c) => ({ ...c, name: clubs.get(c.id).name })))
   table.rows.forEach((row, i) => { row.mine = market.clubs[i].id === myClub })
   return { ...table, start: 5 }
@@ -136,6 +136,11 @@ export function consequences({ cut, signed, payroll }, cap, mine) {
   if (signed.length) lines.push((mine ? 'You sign ' : 'They sign ') + names(signed) + ' from the free agents to fill the open place.')
   lines.push((mine ? 'Your cap room after the trade: ' : 'Their cap room after the trade: ') + money(cap - payroll[0]) + '.')
   return lines
+}
+
+// The men who can go to another club: after the season, not those whose contracts are over.
+export function tradable(players, season) {
+  return players.filter((p) => p.last == null || p.last >= season)
 }
 
 // ---- The off-season ----
@@ -264,7 +269,7 @@ export function frontOffice(hub) {
       winter = null
       picks = new Map()
     }
-    const lists = view.complete ? ['Off-season', 'Contracts', 'General managers', 'Managers']
+    const lists = view.complete ? ['Off-season', 'Contracts', 'General managers', 'Managers', 'Trades']
       : ['Contracts', 'General managers', 'Managers', 'Trades', 'Free agents']
     if (!lists.includes(list)) list = lists[0]
     const kinds = el('div', 'news-scopes', ...lists.map((name) => {
@@ -409,9 +414,27 @@ export function frontOffice(hub) {
     return box
   }
 
+  // The trade that another club offers me.
+  function offered(name) {
+    const { club: other, get, give, advice, mine, theirs } = market.offer
+    const players = byId()
+    const line = (ids) => ids.map((id) => describe(players.get(id))).join(', ')
+    const reply = (yes) => {
+      if (yes && !confirm('Trade ' + give.map((id) => players.get(id).name).join(', ') + ' to ' + name(other) + ' for ' + get.map((id) => players.get(id).name).join(', ') + '?')) return
+      commit('answer', { yes }, yes ? 'Trade made with ' + name(other) + '.' : 'You refused the offer of ' + name(other) + '.')
+    }
+    return el('section', 'front-box front-offer', node('h2', 'The ' + name(other) + ' offer you a trade'), node('div', 'You get: ' + line(get)),
+      node('div', 'You give: ' + line(give)), node('b', advice),
+      el('ul', '', ...[...consequences(mine, market.cap, true), ...consequences(theirs, market.cap, false)].map((text) => node('li', text))),
+      actions(primary('Take the trade', () => reply(true)), button('Refuse', () => reply(false))))
+  }
+
   function trades() {
     const view = hub.view()
-    if (!market.tradeOpen) return hub.content.append(emptyNote('The trade window is closed. It opens again before the next season.'))
+    if (!market.tradeOpen) {
+      return hub.content.append(emptyNote(view.complete ? 'The trade window is closed in the off-season. It opens again before the next season.'
+        : 'The trade window is closed. It opens again after the playoffs.'))
+    }
     const players = byId()
     const name = (id) => view.clubs.find((c) => c.id === id).name
     if (!deal) newDeal()
@@ -420,9 +443,11 @@ export function frontOffice(hub) {
     if (!deal.give.every((id) => on(id, view.myClub)) || !deal.get.every((id) => on(id, deal.club))) newDeal({ give: [], get: [] })
     if (deal.shop && !on(deal.shop, view.myClub)) newDeal({ shop: null, offers: null })
 
+    const mine = tradable(own(), market.season)
+    if (market.offer) hub.content.append(offered(name))
     const shop = el('section', 'front-box', node('h2', 'Shop a player'),
       choose('Which of your players would you trade? The other clubs then make their offers.', 'shop',
-        [['Choose a player', null], ...own().map((p) => [describe(p), p.id])], deal.shop ?? null, (value) => value && shopPlayer(Number(value))))
+        [['Choose a player', null], ...mine.map((p) => [describe(p), p.id])], deal.shop ?? null, (value) => value && shopPlayer(Number(value))))
     if (deal.offers) {
       const { shop: id } = deal
       if (deal.offers.length) shop.append(actions(...deal.offers.map((offer) => button(
@@ -441,13 +466,14 @@ export function frontOffice(hub) {
         newDeal({ club: Number(value), get: [] })
         redraw('partner')
       }))
-    const theirs = market.players.filter((p) => p.club === deal.club).sort((a, b) => b.salary - a.salary)
-    form.append(el('div', 'hub-grid', side('You give', 'give', own()), side('You get', 'get', theirs)))
+    const theirs = tradable(market.players.filter((p) => p.club === deal.club), market.season).sort((a, b) => b.salary - a.salary)
+    form.append(el('div', 'hub-grid', side('You give', 'give', mine), side('You get', 'get', theirs)))
     const send = marked(primary('Ask their general manager', ask), 'ask')
     send.disabled = !deal.give.length && !deal.get.length || Boolean(deal.answer)
     form.append(actions(send))
     if (deal.answer) form.append(answered(name))
-    hub.content.append(shop, form, caption('Trades are open through day ' + market.deadline + '. Your scouts see their players less clearly than your own, and their general manager sees yours less clearly. The first number after a player’s age is his Overall.'))
+    hub.content.append(shop, form, caption((view.complete ? 'Trades are open until your off-season starts. A player whose contract is over cannot be traded. ' : 'Trades are open through day ' + market.deadline + '. ') +
+      (view.office.autoTrades ? 'Your front office answers the other clubs for you. To get their offers yourself, change Trades under Scouting. ' : '') + 'Your scouts see their players less clearly than your own, and their general manager sees yours less clearly. The first number after a player’s age is his Overall.'))
   }
 
   function answered(name) {
@@ -466,8 +492,8 @@ export function frontOffice(hub) {
     box.append(el('ul', '', ...lines.map((line) => node('li', line))), actions(primary('Make the trade', () => {
       const players = byId()
       const names = (ids) => ids.map((id) => players.get(id).name).join(', ') || 'nobody'
-      if (!confirm('Trade ' + names(give) + ' to ' + name(other) + ' for ' + names(get) + '? Your lineups and pitching staff go back to automatic.')) return
-      const done = 'Trade made with ' + name(other) + '. Look at your lineups and pitching staff.'
+      if (!confirm('Trade ' + names(give) + ' to ' + name(other) + ' for ' + names(get) + '?' + (hub.view().complete ? '' : ' Your lineups and pitching staff go back to automatic.'))) return
+      const done = 'Trade made with ' + name(other) + '.' + (hub.view().complete ? '' : ' Look at your lineups and pitching staff.')
       commit('trade', { deal: [other, give, get] }, done)
     })))
     return box
