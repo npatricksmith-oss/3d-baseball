@@ -757,8 +757,10 @@ his hand at **Throw**.
 
 The front cleat lands about 0.14 s before **Release**. The pitcher braces
 that leg, tucks the glove under the chest and follows through past the
-front knee. The rear cleat rises above the belt as the torso folds, then
-comes down to take the weight before the front foot steps back.
+front knee. His hips turn past the plate and swing the rear leg out on his
+throwing side, about as high as the belt. After a pitch that is not hit he
+lands beside the front foot, stays a moment and walks back up the mound. With
+a ball to field or a base to cover he gets out of it sooner.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays

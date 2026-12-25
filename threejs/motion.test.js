@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { setupStart, swingPose, swingBat } from './swing.js'
+import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
@@ -235,6 +236,14 @@ test('batters stand almost still in setup, with a small, slow bat rhythm', (t) =
   t.diagnostic(`${setups} setups; most movement ${JSON.stringify(worst, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v))}`)
 })
 
+// When his back foot comes down after the pitch.
+function backFootDown(at, back) {
+  let t = 0.4
+  while (at(t).legs[back].ankle.z > 0.092 + 1e-6 && t < 1) t += 0.002
+  assert.ok(t < 1, 'his back foot does not come down')
+  return t
+}
+
 test('the windup lifts above the belt and transfers weight before the recovery step', () => {
   for (const p of plays) {
     const actor = pitcher(p)
@@ -246,13 +255,14 @@ test('the windup lifts above the belt and transfers weight before the recovery s
     const balance = at(-0.74)
     if (deliveryStyle(p) === 'rocker') assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
     if (deliveryStyle(p) === 'stretch') assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
-    const print = at(0.55).legs[back].ankle
-    assert.equal(print.z, 0.092)
+    // The back foot lands sooner when he has a ball to field or a base to cover.
+    const lands = backFootDown(at, back)
+    const print = at(lands).legs[back].ankle
     for (let i = 0; i <= 840; i += 4) {
       const pose = at(i / 1000)
-      const foot = pose.legs[i < 540 ? lead : back]
+      const foot = pose.legs[i / 1000 < lands ? lead : back]
       assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)
-      if (i >= 540) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
+      if (i / 1000 >= lands) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
       for (const { elbow, hand, shoulder } of pose.arms) {
         for (const end of [hand, shoulder]) {
           const length = elbow.distanceTo(end) / stature
@@ -279,23 +289,27 @@ test('a pitcher staying on the mound picks up the planted front cleat before ste
     const at = (t) => playerPose(p, actor, t, timing?.contact ?? events[0]?.at ?? 0.4, events)
     const lead = at(0).gloveArm
     const plant = at(-0.14).legs[lead].ankle
-    const landing = at(1.04).legs[lead].ankle
+    // With nowhere to go he stays a moment, then walks back in short steps.
+    const lands = backFootDown(at, 1 - lead)
+    const landing = at(HOME_S).legs[lead].ankle
     assert.ok(plant.distanceTo(landing) > 1)
     assert.ok(at(-0.18).legs[lead].ankle.z > plant.z + 0.02)
     assert.ok(Math.abs(plant.z - 0.092) < 1e-6)
     assert.ok(Math.abs(landing.z - plant.z) < 1e-6)
     let lift = 0
-    for (let i = -14; i <= 104; i++) {
+    let prior = plant
+    for (let i = -14; i <= 100 * HOME_S; i++) {
       const { legs } = at(i / 100)
       const foot = legs[lead].ankle
       const height = foot.z - plant.z
       lift = Math.max(lift, height)
-      if (i <= 54) assert.ok(foot.distanceTo(plant) < 1e-6)
-      // The front cleat can move between prints only while the back one supports him.
-      if (foot.distanceTo(plant) > 0.01 && foot.distanceTo(landing) > 0.01) {
+      if (i / 100 <= lands) assert.ok(foot.distanceTo(plant) < 1e-6)
+      // The front cleat moves only off the ground, with the back one under him.
+      if (foot.distanceTo(prior) > 0.01) {
         assert.ok(height > 0.002)
         assert.ok(Math.abs(legs[1 - lead].ankle.z - 0.092) < 1e-6)
       }
+      prior = foot
     }
     assert.ok(lift > 0.12 && lift < 0.24)
     checked++
