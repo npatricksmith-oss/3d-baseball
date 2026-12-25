@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 as V } from 'three'
-import { ease, lerp } from './axes.js'
+import { clamp, ease, lerp } from './axes.js'
 import { CARRY_S } from './bat-carry.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { carriedBat } from './swing.js'
@@ -38,22 +38,49 @@ export function leaves(track) {
   return i > 0 ? track[i - 1][0] : null
 }
 
-// A hitter who holds up his swing brings the bat back the way it came
-// and steps back into his stance, ready for the next pitch. He waits
-// until the pitch is by him (CHECK_HOLD), then takes CHECK_BACK. Seconds.
-const CHECK_HOLD = 0.08
-const CHECK_BACK = 0.5
+// A hitter who holds up his swing stands over the stopped bat while the pitch
+// goes by (hold) and brings the bat back to his shoulder (back). His feet stay
+// where his stride put them while he looks at the ball in the mitt (watch).
+// Then he steps back into his stance (step). Seconds, one after the other, from
+// MLB clips: MOTION-REFERENCES.md, "A swing he starts and holds up".
+export const CHECK = Object.freeze({ hold: 0.2, back: 0.35, watch: 0.25, step: 0.6 })
+const STEPS_AT = CHECK.hold + CHECK.back + CHECK.watch
+// From the end of the bat's track until he is in his stance again.
+export const CHECK_S = STEPS_AT + CHECK.step
 
 // Where the swing's own clock stands at time `t` of the play. A swing
 // runs on with the play. A take is over when the bat's track ends. A
 // checked swing stops there too, then runs back to where it started.
 // scene.js (the bat) and swing.js (the hitter) read the same clock.
 export function swingClock(timing, t) {
-  const { finish, take, checked } = timing
+  const { launch, finish, take, checked, goes } = timing
   if (t <= finish || !(take || checked)) return t
   if (take) return finish
-  return finish * (1 - ease(t, finish + CHECK_HOLD, finish + CHECK_HOLD + CHECK_BACK))
+  const at = t - finish
+  // Given first base before he could step back, he goes from where he stands.
+  const stays = goes == null || goes >= finish + CHECK_S
+  const step = stays ? ease(at, STEPS_AT, CHECK_S) : 0
+  return lerp(finish, launch, ease(at, CHECK.hold, CHECK.hold + CHECK.back)) * (1 - step)
 }
+
+// The hips and shoulders of a hitter who holds up are too heavy to stop as
+// short as the bat. They slow down over the last of its way and just after it.
+const BRAKE_FROM = 0.04
+const BRAKE_S = 0.1
+const stopAt = (finish) => finish - BRAKE_FROM + BRAKE_S / 2
+
+// The clock of his body, from the clock of the bat. `t` is the time of the play.
+export function bodyClock({ launch, finish, checked }, clock, t, back) {
+  if (!checked) return clock
+  if (back && t >= finish - BRAKE_FROM + BRAKE_S || back && t < finish)
+    return clock <= launch ? clock : lerp(launch, stopAt(finish), (clock - launch) / (finish - launch))
+  const s = Math.max(0, t - finish + BRAKE_FROM)
+  return s ? finish - BRAKE_FROM + s - s * s / (2 * BRAKE_S) : clock
+}
+
+// How far the bat of a hitter who held up is back at his shoulder, 0 to 1.
+export const broughtBack = ({ launch, finish, checked }, clock) =>
+  checked ? clamp((finish - clock) / (finish - launch), 0, 1) : 0
 
 // When the bat leaves his bottom hand, for both scene.js (loose bat) and swing.js
 // (opening hands). Returns null when the batter stays in the box.

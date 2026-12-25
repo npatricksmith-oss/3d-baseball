@@ -1,12 +1,15 @@
 //! The one Value number (league-spec §7.1).
 //!
-//! Value is to be **fitted from the sim's own results**: at offseason step O1 the weights are
-//! refit by regressing run value from the season's games on the attributes players had, and
-//! stored by season (`value_model`). That fit is build step B5. Until a season has been
-//! played there is nothing to fit, so the league starts from the first weights below [E]:
-//! a judgment from the sensitivity lab's directions (`sim-cli sensitivity`, PLAN §13.3), in
-//! runs a season for a regular per 10 grade points. An attribute the game does not use yet
-//! (`Stamina`, `Composure`, ...) has no weight, so a dead attribute earns nothing.
+//! Value is runs a season for a regular, against an average one at his position. Its weights
+//! are **measured from the sim's own games**: `analysis/league/value_weights.py` fits what
+//! players did (batting, stolen-base and range runs; a pitcher's runs kept off the board) to
+//! the exact grades they had, over seasons played by
+//! `examples/results_weight.rs` (docs/calibration/2026-12-25-value-weights.md). Measure them
+//! again when a change to the game changes what a skill is worth.
+//!
+//! A hitter has three parts: his bat, his legs, and his glove **at his position**, because the
+//! same skill is worth many runs at shortstop and few at first base. An attribute the game
+//! does not use yet (`Composure`, ...) has no weight, so a dead attribute earns nothing.
 //!
 //! Weights are league-wide facts, the same for every club. A general manager applies them
 //! only to a scouting view (§7.2, §8); with the fog off, or for the league's own bookkeeping
@@ -17,10 +20,19 @@ use crate::role::{ROLE_COUNT, Role};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValueModel {
-    /// 0 for the first weights; the season of the fit after that.
+    /// Which measurement the weights come from (0: the first judgment of 2026-12-14).
     pub version: u32,
-    /// Runs per 10 grade points, hitters.
-    pub hitter: Vec<(Attr, f64)>,
+    /// A hitter's measured runs count this much in his Value (his bat, legs and glove alike),
+    /// so a hitter's Value run is about 3.1 runs on the field [C]. In plain runs our hitters
+    /// differ so much more than our pitchers that no pitcher would be among the 375 best paid.
+    /// This number keeps the spread of the regulars' Values, and so the pitchers' part of all
+    /// pay, as it was with the first weights.
+    pub hitter_scale: f64,
+    /// Runs per 10 grade points, what a hitter does at the plate.
+    pub bat: Vec<(Attr, f64)>,
+    /// Runs per 10 grade points for each role: bat, legs and glove together, one entry for
+    /// each attribute (empty for a pitcher).
+    pub hitter: [Vec<(Attr, f64)>; ROLE_COUNT],
     /// Runs per 10 grade points, a starting pitcher.
     pub pitcher: Vec<(Attr, f64)>,
     /// Runs for each pitch a pitcher has beyond two.
@@ -63,34 +75,148 @@ pub struct Evidence {
 }
 
 impl ValueModel {
-    /// The first weights [E].
+    /// The weights every league uses, as measured on 2026-12-25
+    /// (docs/calibration/2026-12-25-value-weights.md): runs a season for ten grade points.
+    /// Do not judge them by hand; run `analysis/league/value_weights.py`.
     pub fn first() -> Self {
         use Attr::*;
+        let bat = vec![
+            (BatSpeed, 18.3),
+            (Vision, 11.5),
+            (Adjustability, 11.0),
+            (Timing, 6.2),
+            (Speed, 4.9),
+            (BatControl, 2.7),
+            (Acceleration, 2.2),
+            (QuickHands, 1.1),
+            (SpinRecognition, 0.8),
+            (Discipline, 0.7),
+        ];
+        let legs = [(Acceleration, 0.6), (Speed, 0.5), (JumpRead, 0.2)];
+        // The glove. A catcher's arm is the steals against him.
+        let catcher = [
+            (ArmStrength, 7.0),
+            (Transfer, 2.9),
+            (Speed, 1.6),
+            (Acceleration, 1.6),
+            (ArmAccuracy, 0.9),
+            (ReadSkill, 0.3),
+        ];
+        let first_base = [
+            (Speed, 8.7),
+            (Acceleration, 7.4),
+            (Hands, 6.7),
+            (Agility, 5.4),
+            (ReadSkill, 4.4),
+            (Reaction, 4.3),
+            (Transfer, 0.8),
+        ];
+        // Second base, third base and shortstop share one measurement, and so do the three
+        // outfielders: apart, they do not predict better.
+        let infield = [
+            (Speed, 18.0),
+            (Acceleration, 10.4),
+            (ArmStrength, 5.2),
+            (Transfer, 3.2),
+            (Agility, 2.3),
+            (Hands, 1.7),
+            (Reaction, 1.4),
+            (ReadSkill, 0.8),
+            (Anticipation, 0.1),
+        ];
+        let outfield = [
+            (Speed, 14.0),
+            (Acceleration, 6.2),
+            (ReadSkill, 2.9),
+            (Hands, 2.6),
+            (Agility, 2.3),
+            (Reaction, 1.7),
+            (ArmStrength, 1.4),
+            (Transfer, 1.4),
+            (ArmAccuracy, 1.2),
+            (Anticipation, 0.9),
+        ];
+        let hitter = Role::ALL.map(|role| {
+            let glove: &[(Attr, f64)] = match role {
+                Role::SP | Role::RP => return Vec::new(),
+                Role::C => &catcher,
+                Role::B1 => &first_base,
+                Role::B2 | Role::B3 | Role::SS => &infield,
+                Role::LF | Role::CF | Role::RF => &outfield,
+            };
+            let mut whole = bat.clone();
+            for &(a, k) in legs.iter().chain(glove) {
+                match whole.iter_mut().find(|(b, _)| *b == a) {
+                    Some(w) => w.1 += k,
+                    None => whole.push((a, k)),
+                }
+            }
+            whole
+        });
         Self {
-            version: 0,
-            hitter: vec![
-                (BatSpeed, 7.0),
-                (Vision, 6.0),
-                (Timing, 3.0),
-                (Discipline, 3.0),
-                (BatControl, 2.0),
-                (QuickHands, 1.5),
-                (SpinRecognition, 1.0),
-                (Adjustability, 1.0),
-                (Speed, 2.0),
-                (Reaction, 1.0),
-                (Hands, 1.0),
-                (ReadSkill, 1.0),
-                (ArmStrength, 1.0),
-                (Agility, 0.5),
-                (Acceleration, 0.5),
+            version: 1,
+            hitter_scale: 0.32,
+            bat,
+            hitter,
+            pitcher: vec![
+                (ArmSpeed, 9.0),
+                (Command, 9.0),
+                (SpinCapacity, 2.0),
+                (Extension, 1.5),
             ],
-            pitcher: vec![(ArmSpeed, 9.0), (Command, 9.0), (SpinCapacity, 2.0), (Extension, 1.5)],
             per_pitch: 1.0,
             reliever_scale: 0.5,
             //            SP   RP    C    1B   2B   3B   SS   LF    CF   RF
             role_adjust: [0.0, -3.0, 6.0, -5.0, 2.0, 2.0, 5.0, -2.0, 3.0, 0.0],
             evidence: None,
+        }
+    }
+
+    /// The first weights [E], a judgment of 2026-12-14. Only a practice game uses them, to
+    /// pick its two clubs ([`crate::exhibition`]): a saved play and a play report open their
+    /// game again from its seed, so a seed must go on giving the same players.
+    pub fn practice() -> Self {
+        use Attr::*;
+        let bat = vec![
+            (BatSpeed, 7.0),
+            (Vision, 6.0),
+            (Timing, 3.0),
+            (Discipline, 3.0),
+            (BatControl, 2.0),
+            (QuickHands, 1.5),
+            (SpinRecognition, 1.0),
+            (Adjustability, 1.0),
+        ];
+        let rest = [
+            (Speed, 2.0),
+            (Reaction, 1.0),
+            (Hands, 1.0),
+            (ReadSkill, 1.0),
+            (ArmStrength, 1.0),
+            (Agility, 0.5),
+            (Acceleration, 0.5),
+        ];
+        let hitter = Role::ALL.map(|role| {
+            if role.is_pitcher() {
+                Vec::new()
+            } else {
+                bat.iter().chain(&rest).copied().collect()
+            }
+        });
+        Self {
+            version: 0,
+            hitter_scale: 1.0,
+            bat,
+            hitter,
+            pitcher: vec![
+                (ArmSpeed, 9.0),
+                (Command, 9.0),
+                (SpinCapacity, 2.0),
+                (Extension, 1.5),
+            ],
+            per_pitch: 1.0,
+            reliever_scale: 0.5,
+            ..Self::first()
         }
     }
 
@@ -109,8 +235,8 @@ impl ValueModel {
     /// to `u_max` of the half-width, so a grade's variance is `(u_max x half)^2 / 3`).
     pub fn scout_variance(&self, v: &crate::scout::View) -> f64 {
         let role = v.player.role;
-        let (weights, scale) = if role.is_pitcher() { (&self.pitcher, if role == Role::RP { self.reliever_scale } else { 1.0 }) } else { (&self.hitter, 1.0) };
-        weights.iter().map(|(a, k)| (scale * k / 10.0 * (v.grades[a.index()] - v.low[a.index()]) * v.u_max).powi(2) / 3.0).sum()
+        let scale = self.scale(role);
+        self.weights(role).iter().map(|(a, k)| (scale * k / 10.0 * (v.grades[a.index()] - v.low[a.index()]) * v.u_max).powi(2) / 3.0).sum()
     }
 
     /// The weight a club puts on a player's results: the best linear blend given what it
@@ -155,6 +281,24 @@ impl ValueModel {
         (self.stat_weight(v) * difference).clamp(-e.cap, e.cap)
     }
 
+    /// The weights that count for a role, one entry for each attribute.
+    pub fn weights(&self, role: Role) -> &[(Attr, f64)] {
+        if role.is_pitcher() {
+            &self.pitcher
+        } else {
+            &self.hitter[role.index()]
+        }
+    }
+
+    /// How much of a role's measured runs its Value counts.
+    fn scale(&self, role: Role) -> f64 {
+        match role {
+            Role::SP => 1.0,
+            Role::RP => self.reliever_scale,
+            _ => self.hitter_scale,
+        }
+    }
+
     /// The grade that counts: `Discipline` gives nothing above 50 (the cap of
     /// [`crate::game_spec`]: a batter at 50 is already an honest judge of the zone).
     fn counted(a: Attr, grade: f64) -> f64 {
@@ -165,20 +309,17 @@ impl ValueModel {
     /// hitter weights of the attributes a swing and a take use. The automatic batting order
     /// and the designated hitter use it ([`crate::lineup`]).
     pub fn batting(&self, grades: &[f64; ATTR_COUNT]) -> f64 {
-        use Attr::*;
-        const BAT: [Attr; 8] = [BatSpeed, Vision, Timing, Discipline, BatControl, QuickHands, SpinRecognition, Adjustability];
-        self.hitter.iter().filter(|(a, _)| BAT.contains(a)).map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0).sum()
+        self.bat
+            .iter()
+            .map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0)
+            .sum()
     }
 
     /// One grade for the whole player, 20 to 80 like the others: the mean of the grades that
     /// Value counts for his role, each with its weight. It rises with every one of them, so
     /// the low and high ends of a club's readings give the ends of its range.
     pub fn overall(&self, role: Role, grades: &[f64; ATTR_COUNT]) -> f64 {
-        let weights = if role.is_pitcher() {
-            &self.pitcher
-        } else {
-            &self.hitter
-        };
+        let weights = self.weights(role);
         let total: f64 = weights.iter().map(|(_, k)| k).sum();
         let counted = weights
             .iter()
@@ -189,13 +330,17 @@ impl ValueModel {
     /// A player's Value from a view of his grades (truth or a scouting view), runs a season
     /// against an average regular.
     pub fn value(&self, role: Role, grades: &[f64; ATTR_COUNT], pitches: usize) -> f64 {
-        let sum = |w: &[(Attr, f64)]| w.iter().map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0).sum::<f64>();
-        if role.is_pitcher() {
-            let v = sum(&self.pitcher) + self.per_pitch * (pitches as f64 - 2.0).max(0.0);
-            (if role == Role::RP { self.reliever_scale * v } else { v }) + self.role_adjust[role.index()]
+        let skills: f64 = self
+            .weights(role)
+            .iter()
+            .map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0)
+            .sum();
+        let more_pitches = if role.is_pitcher() {
+            self.per_pitch * (pitches as f64 - 2.0).max(0.0)
         } else {
-            sum(&self.hitter) + self.role_adjust[role.index()]
-        }
+            0.0
+        };
+        self.scale(role) * (skills + more_pitches) + self.role_adjust[role.index()]
     }
 }
 
@@ -212,9 +357,10 @@ mod tests {
             x[a.index()] = g;
             x
         };
-        assert_eq!(m.value(Role::RF, &base, 0), 0.0);
-        assert!(m.value(Role::RF, &with(Attr::BatSpeed, 60.0), 0) > 0.0);
-        assert_eq!(m.value(Role::RF, &with(Attr::Composure, 80.0), 0), 0.0);
+        let average = m.value(Role::RF, &base, 0);
+        assert_eq!(average, m.role_adjust[Role::RF.index()]);
+        assert!(m.value(Role::RF, &with(Attr::BatSpeed, 60.0), 0) > average);
+        assert_eq!(m.value(Role::RF, &with(Attr::Composure, 80.0), 0), average);
         assert_eq!(m.value(Role::SP, &with(Attr::Stamina, 80.0), 2), 0.0);
         assert!(m.value(Role::SP, &with(Attr::Command, 60.0), 4) > m.value(Role::RP, &with(Attr::Command, 60.0), 4));
         // The one grade for the whole player: average skills are an average player, a skill
@@ -228,6 +374,50 @@ mod tests {
         assert_eq!(m.overall(Role::SP, &with(Attr::BatSpeed, 60.0)), 50.0);
         // Position: the same bat is worth more at shortstop than at first base.
         assert!(m.value(Role::SS, &base, 0) > m.value(Role::B1, &base, 0));
+    }
+
+    /// A hitter is his bat, his legs and his glove at his own position (#317).
+    #[test]
+    fn the_glove_counts_by_position() {
+        let m = ValueModel::first();
+        let gain = |role: Role, a: Attr| {
+            let mut x = [50.0; ATTR_COUNT];
+            let before = m.value(role, &x, 0);
+            x[a.index()] = 60.0;
+            m.value(role, &x, 0) - before
+        };
+        let hitters = || Role::ALL.into_iter().filter(|r| !r.is_pitcher());
+        for role in Role::ALL {
+            // Each attribute once, or the doubt of a scouting range would be counted wrong.
+            let w = m.weights(role);
+            assert!(!w.is_empty() && w.iter().all(|(_, k)| *k > 0.0));
+            for (i, (a, _)) in w.iter().enumerate() {
+                assert!(w[..i].iter().all(|(b, _)| a != b), "{} twice", a.name());
+            }
+        }
+        for role in hitters() {
+            // The same bat is worth the same everywhere, and all of it counts.
+            let other = gain(Role::B1, Attr::BatSpeed);
+            assert!((gain(role, Attr::BatSpeed) - other).abs() < 1e-9);
+            for (a, k) in &m.bat {
+                let whole = m.weights(role).iter().find(|(b, _)| a == b).unwrap().1;
+                assert!(whole >= *k);
+            }
+            // Legs count for more than what they give at the plate.
+            let bat = m.bat.iter().find(|(a, _)| *a == Attr::Speed).unwrap().1;
+            assert!(
+                gain(role, Attr::Speed) > m.hitter_scale * bat,
+                "{}",
+                role.code()
+            );
+        }
+        // Range is worth most between the bases and least behind the plate; an arm is worth
+        // most there.
+        for role in hitters().filter(|r| *r != Role::C) {
+            assert!(gain(Role::SS, Attr::Speed) >= gain(role, Attr::Speed));
+            assert!(gain(role, Attr::Speed) > gain(Role::C, Attr::Speed));
+            assert!(gain(Role::C, Attr::ArmStrength) > gain(role, Attr::ArmStrength));
+        }
     }
 
     #[test]

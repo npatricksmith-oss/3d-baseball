@@ -9,7 +9,8 @@ import { umpireBreakPlan } from './umpire-break.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
-import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
+import { dugoutFloorZ, dugoutSpecs, gateHalfWidth } from './dugouts.js'
+import { SETTLE_S, clearWay, sendBack, sendToCircle, sendToPlate, strikeoutMover, walkersOf } from './hitter-walk.js'
 
 export { moverMotion }
 
@@ -21,11 +22,12 @@ export const SIDE_CHANGE_JOG_MPS = 4.8
 export const OUTFIELD_JOG_MPS = 6.2
 export const COACH_WALK_MPS = 2.6
 export const BATTER_WALK_MPS = 1.7
+// Out of the dugout, a little faster than from the circle.
+const COME_OUT_MPS = 2.1
 export const TURN_PAUSE_S = 0.25
 export const SETTLE_LEAD_S = 0.4
 
 const HOME = new V(0, 0, 0)
-const MOUND = new V(0, 18.44, 0)
 
 function fieldingTeamOf(play) {
   const f = play?.actors?.find((a) => a.fielding)
@@ -86,7 +88,8 @@ export function throwingSideOf(actor, events, counterpart) {
 }
 
 // Compute the complete deterministic changeover schedule between two half-innings.
-export function sideChangePlan(prevPlay, nextPlay, park) {
+// `deck` is the man on deck when the half ends, `following` the one on deck in the next (hitter-walk.js).
+export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, following = null } = {}) {
   if (!isSideChange(prevPlay, nextPlay)) return null
   const specs = dugoutSpecs(park)
   const base = park?.base ?? 27.432
@@ -143,11 +146,18 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
   }
 
   // 2. Outgoing batter and stranded runners (prevBatting = nextFielding) head to their dugout.
+  // One who struck out is on his way with his bat already.
+  const struck = strikeoutMover(prevPlay, park)
   for (const actor of prevPlay.actors ?? []) {
     if (actor.fielding) continue
     const team = (actor.id >> 8) & 1
     const dugout = specs[team]
     if (!dugout) continue
+    if (actor === struck?.actor) {
+      movers.push(struck)
+      exitsByTeam[team].push(struck)
+      continue
+    }
     const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
     const isBatter = actor.id === prevPlay.batter
     const to = doorwayPoint(dugout, from, isBatter ? -1.8 : 0.6)
@@ -215,8 +225,16 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
   const prevBatExits = exitsByTeam[nextFielding]
   const latestPrevBatExit = prevBatExits.reduce((max, e) => Math.max(max, e.arrive), 0)
 
-  for (const actor of nextPlay.actors ?? []) {
-    if (!actor.fielding || !nextFieldDugout) continue
+  // The man on deck takes his bat back past the men who come out. If he fields, he is the last of them.
+  const incoming = (nextPlay.actors ?? []).filter((a) => a.fielding && nextFieldDugout)
+  const waited = deck && incoming.find((a) => matchesIncoming(deck.actor, a))
+  for (const actor of [...incoming.filter((a) => a !== waited), ...(deck ? [waited] : [])]) {
+    if (actor === waited) {
+      const back = sendBack({ deck, movers, depart: 0.5, ahead: prevDur, park })
+      movers.push(back)
+      prevBatExits.push(back)
+      if (!actor) continue
+    }
     const pos = actor.id & 127
     const isCatcher = pos === 2
     const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
@@ -235,8 +253,11 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       // the home-plate path and dugout so the catcher can never overlap or duplicate.
       waitUntil = Math.max(waitUntil, latestPrevBatExit + TURN_PAUSE_S)
     }
-    const depart = waitUntil
     const route = stairRoute(from, to, nextFieldDugout, speed, true)
+    const length = route?.duration ?? travelTime(dist, speed)
+    // Nobody runs into a man who comes back with his bat.
+    const depart = struck ? clearWay([0, 1, 2, 3, 4, 5].map((wait) => () =>
+      ({ from, to, route, depart: waitUntil + wait, arrive: waitUntil + wait + length })), walkersOf([struck])).mover.depart : waitUntil
     const arrive = depart + (route?.duration ?? travelTime(dist, speed))
     const finalFacing = angle(HOME.clone().sub(to))
     const side = throwingSideOf(actor, nextEvents, matched?.actor)
@@ -292,9 +313,9 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     }
   }
 
-  // 6. Incoming leadoff hitter (nextPlay.batter): appears at the on-deck circle and walks
-  // to the plate 0.25 s AFTER both he (if he was fielding) AND the outgoing catcher enter
-  // the dugout (player-visuals.md §10, BbDirector.cpp:3080-3094).
+  // 6. Incoming leadoff hitter (nextPlay.batter): comes out of the dugout with his bat (#692) and
+  // walks by the on-deck circle to the plate, 0.25 s AFTER both he (if he was fielding) AND the
+  // outgoing catcher enter the dugout (player-visuals.md §10, BbDirector.cpp:3080-3094).
   const nextBatter = nextPlay.actors?.find((a) => !a.fielding && a.id === nextPlay.batter)
   let walkUpAt = TURN_PAUSE_S
   if (nextBatter) {
@@ -304,33 +325,20 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     if (outgoingCatcher) walkUpAt = Math.max(walkUpAt, outgoingCatcher.arrive + TURN_PAUSE_S)
     if (matchingFielder) walkUpAt = Math.max(walkUpAt, matchingFielder.arrive + TURN_PAUSE_S)
 
-    const from = onDeckCircle(nextBatting, park)
-    const to = new V(...nextBatter.track[0][1]).setZ(0)
-    const dist = Math.hypot(to.x - from.x, to.y - from.y)
-    const depart = walkUpAt
-    const arrive = depart + travelTime(dist, BATTER_WALK_MPS)
-    const finalFacing = angle(MOUND.clone().sub(to))
-    movers.push({
-      key: `enter-b-${nextBatter.id}-${nextBatter.playerId ?? 'x'}`,
-      kind: 'enter-batter',
-      actor: nextBatter,
-      team: nextBatting,
-      from,
-      to,
-      depart,
-      arrive,
-      speed: BATTER_WALK_MPS,
-      hideBeforeDepart: true,
-      stayAfterArrive: true,
-      finalFacing,
-      gloveArm: null,
-      carryBat: true,
-    })
+    const leadoff = sendToPlate({ actor: nextBatter, next: nextPlay, movers, depart: walkUpAt, ahead: prevDur, park, fromDugout: true, speed: COME_OUT_MPS })
+    leadoff.settle = SETTLE_S
+    movers.push(leadoff)
+    // The man after him goes to the circle.
+    if (following) {
+      const fielded = prevFieldExits.find((e) => matchesIncoming(e.actor, following.actor))
+      movers.push(sendToCircle({ deck: following, movers, park,
+        depart: Math.max(leadoff.depart + 1.5, (fielded?.arrive ?? 0) + TURN_PAUSE_S) }))
+    }
   }
 
   const duration = Math.max(
     6.0,
-    ...movers.map((m) => m.arrive + (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15)),
+    ...movers.map((m) => m.arrive + (m.settle ?? (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15))),
   )
 
   return {
@@ -379,6 +387,9 @@ export function sideChangeState(plan, changeT) {
     },
   }
 }
+
+// A hitter with his bat has his own way to move (hitter-walk.js).
+export const breakPose = (mover, changeT, plan) => mover.pose?.(changeT) ?? sideChangePose(mover, changeT, plan)
 
 // A step is shared by feet, belt, rib cage and hands. Keep the bat
 // attached to the actual hand even when the player stops and pivots.
