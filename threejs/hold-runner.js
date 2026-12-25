@@ -1,0 +1,192 @@
+import { Matrix4, Vector3 as V } from 'three'
+import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { legTarget, overFeet, withinReach } from './legs.js'
+import { COME_SET_S, setTime } from './swing.js'
+import { poseAt } from './tracks.js'
+import { wristFor } from './wrist.js'
+
+// The first baseman who holds the runner on first (#242, #437). He stands at
+// the bag with his right foot against it and faces the pitcher. As the pitcher
+// comes set he bends his knees and holds his mitt out as a target. When the
+// pitch goes home he shuffles off to his fielding spot with his face to the
+// hitter. For a throw over he stays where he is, takes the ball and tags.
+//
+// Coaches teach the foot, the target and the way off the bag, for left-handers
+// too (see MOTION-REFERENCES.md). The sizes and times here are estimates by
+// eye. Distances are metres, or shares of his height where `stature` comes in.
+const AT_BAG_M = 1
+const SHOE = { home: 0.32, second: 0.1 } // his right ankle from the middle of the bag, along its sides
+const WIDTH = 0.68 // from one ankle to the other
+const OPEN = 0.24 // how far he turns from the pitcher toward the plate, radians
+const READY = { hips: 0.76, back: 0.17, lean: 0.52 }
+const TALL = { hips: 0.885, back: 0.05, lean: 0.14 }
+// Until the runner has gone off the bag he leaves him room there: his weight is
+// over his other foot, this much to the side and forward. The runner leaves
+// just after the pitcher is set.
+const ROOM = { side: 0.17, ahead: 0.12 }
+const RUNNER_GOES_S = [0.25, 0.75]
+// Two hops to his right. Both feet are off the ground for part of each hop.
+// Every step is when it starts and lands, as shares of the time that the
+// recording gives him, and how much of the way the foot has then done.
+const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
+const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
+const HOP_M = 0.1
+const LOW_M = 0.07
+// He gives up the target for the ball over this time before he catches it.
+const CATCH = [-0.6, -0.1]
+
+const plans = new WeakMap()
+// How this man holds the runner on this play, or null.
+export function holdsRunner(play, actor, base) {
+  if (!actor.fielding || (actor.id & 127) !== 3 || !base || play.pitch?.before?.bases?.[0] == null) return null
+  if (plans.get(actor)?.play !== play) {
+    const plan = layOut(play, actor, base)
+    // For the rest of the play he is drawn from a copy of his recording.
+    if (plan) plan.stand = { ...actor, track: plan.track, hold: plan }
+    plans.set(actor, { play, plan })
+  }
+  return plans.get(actor).plan
+}
+
+function layOut(play, actor, base) {
+  const { track } = actor
+  const d = base / Math.SQRT2
+  const bag = new V(d, d)
+  const spot = new V(...track[0][1]).setZ(0)
+  const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  if (!pitcher || spot.distanceTo(bag) > AT_BAG_M) return null
+  const mound = new V(...pitcher.track[0][1]).setZ(0)
+  const home = bag.clone().negate().normalize()
+  const second = new V(-1, 1).normalize()
+  const face = angle(mound.clone().sub(bag)) - OPEN
+  const right = bag.clone().addScaledVector(home, SHOE.home).addScaledVector(second, SHOE.second)
+  const set = setTime(play)
+  const plan = { actor, bag, spot, mound, face, right, set, crouch: [set - COME_SET_S, set] }
+  if (play.pitch.call === 'Pickoff') {
+    // The recording takes him to the middle of the bag, where the runner is
+    // on his way to. The ball and the tag are within his reach from here.
+    const mine = play.catches?.find((c) => c.id === actor.id && !c.diving && c.throwAt == null)
+    const stays = mine && poseAt(track, mine.at).position.setZ(0).distanceTo(bag) < 0.3
+    if (stays) return { ...plan, ball: mine, track: [track[0]] }
+    return { ...plan, go: 0, track }
+  }
+  // The recording has him on his fielding spot when the pitch is let go.
+  const there = track.findIndex(([, p]) => new V(...p).setZ(0).distanceTo(spot) > 0.3)
+  if (there < 1 || track[there][0] > 0.1) return null
+  // The rest of the play is that of a man who has stood there all along,
+  // square to the hitter like the other infielders.
+  const [arrive, at, yaw] = track[there]
+  return { ...plan, go: play.deliveryCommit ?? track[there - 1][0], arrive, track: [[track[0][0], at, yaw], ...track.slice(there)] }
+}
+
+// What he does with the ball on this play, for the man in `plan.stand`.
+const cast = new WeakMap()
+export function inHold(plan, events) {
+  const own = (e) => {
+    if (e?.actor !== plan.actor) return e
+    if (cast.get(e)?.actor !== plan.stand) cast.set(e, { ...e, actor: plan.stand })
+    return cast.get(e)
+  }
+  return Array.isArray(events) ? events.map(own) : own(events)
+}
+
+const spine = (hips, face, lean, length) =>
+  point(hips, face, 0, length * Math.sin(lean), length * Math.cos(lean))
+
+function legsFrom(pose, prints, toes, hips, style, lifts = [0, 0]) {
+  return prints.map((print, i) => {
+    const side = i ? 1 : -1
+    const length = pose.legs[i].length
+    const hip = point(pose.pelvis, hips, side * style.build * 0.109, 0, 0)
+    const ankle = print.clone().setZ(0.092 + lifts[i])
+    withinReach(hip, ankle, length, lifts[i] > 0 ? 1 : 0)
+    return legTarget(hip, ankle, toes[i], 0.5 * lifts[i], hips, length, side * 0.09)
+  })
+}
+
+// Standing at the bag. `like` is the same man's pose in the field, for the
+// parts of a pose that do not change here.
+function atTheBag(like, plan, t, style) {
+  const { face, right, mound } = plan
+  const { stature: s, build } = style
+  const ready = ease(t, ...plan.crouch)
+  const size = (key) => lerp(TALL[key], READY[key], ready)
+  const left = right.clone().addScaledVector(across(face), -WIDTH * s)
+  const room = 1 - ease(t, plan.set + RUNNER_GOES_S[0], plan.set + RUNNER_GOES_S[1])
+  const pelvis = right.clone().lerp(left, 0.5)
+    .addScaledVector(across(face), -ROOM.side * room)
+    .addScaledVector(forward(face), 0.06 - size('back') * s + ROOM.ahead * room)
+    .setZ(size('hips') * s)
+  const neck = spine(pelvis, face, size('lean'), 0.515 * s)
+  const toMound = angle(mound.clone().sub(neck))
+  const pose = {
+    ...like, pelvis, neck, hips: face, chest: face, head: turn(face, toMound, 1), look: -0.04 - 0.05 * ready,
+    stride: 0, hipPitch: 0, glove: { ...like.glove, weight: 0 },
+  }
+  pose.legs = legsFrom({ ...pose, legs: like.legs }, [left, right], [face - 0.2, face + 0.16], face, style)
+  pose.arms = like.arms.map((arm, i) => {
+    const side = i ? 1 : -1
+    const glove = i === like.gloveArm
+    const shoulder = point(neck, face, side * build * 0.203, 0, 0)
+    const hand = glove
+      ? point(neck, face, side * 0.25, 0.27 * s, -0.4).lerp(point(neck, face, side * 0.13, 0.55 * s, -0.17), ready)
+      : point(neck, face, side * 0.24, 0.24 * s, -0.42).lerp(point(neck, face, side * 0.17, 0.33 * s, -0.36), ready)
+    const pole = point(new V(), face, side, -0.4, -0.8)
+    return { ...arm, shoulder, hand, elbow: joint(shoulder, hand, pole, 0.343 * s), guide: undefined }
+  })
+  // The open pocket to the pitcher, with the fingers up.
+  const side = like.gloveArm ? 1 : -1
+  const back = forward(toMound).setZ(0.12).normalize().negate()
+  const fingers = new V(0, 0, 1).addScaledVector(back, -back.z).normalize()
+  const frame = new Matrix4().makeBasis(back, fingers.clone().cross(back), fingers)
+  const loose = { roll: 0.35, hinge: 0.2, deviation: 0 }
+  Object.assign(pose.glove, wristFor(pose, pose.arms[like.gloveArm], side, s, frame, loose, 0, ready), { turn: 0, close: 0.25 * (1 - ready) })
+  return pose
+}
+
+// How far a foot has got, and how high it is in its step.
+function stepAt(steps, u) {
+  let done = 0, lift = 0, last = 0
+  for (const [from, to, share] of steps) {
+    const swing = ease(u, from, to)
+    done += (share - last) * swing
+    lift += Math.sin(Math.PI * swing)
+    last = share
+  }
+  return { done, lift }
+}
+
+const lower = (pose, by) => {
+  for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(by)
+}
+
+// Draw him holding the runner over `pose`, the one he has on the rest of the
+// play. `blend` hands the body from one pose to the next (defense.js).
+export function holdRunner(pose, plan, t, style, blend) {
+  const { go, arrive, ball } = plan
+  if (go != null && t >= (arrive ?? 0.45)) return pose
+  const hold = atTheBag(pose, plan, t, style)
+  if (ball) {
+    const [from, to] = CATCH.map((s) => ball.at + s)
+    if (t <= from) return hold
+    // Both shoes stay where they are, and his weight goes with the ball.
+    const body = blend(hold, pose, (t - from) / (to - from), turn(0, pose.hips - hold.hips, 1))
+    const prints = hold.legs.map((leg) => leg.print), toes = hold.legs.map((leg) => leg.toe)
+    const legs = () => legsFrom({ ...body, legs: hold.legs }, prints, toes, body.hips, style)
+    lower(body, overFeet(legs()).clampLength(0, 0.4))
+    body.legs = legs()
+    return body
+  }
+  if (t <= go) return hold
+  if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
+  const u = (t - go) / (arrive - go)
+  const body = blend(hold, pose, u, turn(0, pose.hips - hold.hips, 1))
+  const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))
+  // Low all the way across, and a little higher in the middle of each hop.
+  lower(body, new V(0, 0, style.stature * (0.025 * (moves[0].lift + moves[1].lift) - LOW_M * ease(u, 0, 0.2) * (1 - ease(u, 0.75, 1)))))
+  body.legs = legsFrom({ ...body, legs: hold.legs },
+    moves.map(({ done }, i) => hold.legs[i].print.clone().lerp(pose.legs[i].print, done)),
+    moves.map(({ done }, i) => turn(hold.legs[i].toe, pose.legs[i].toe, done)),
+    body.hips, style, moves.map(({ lift }) => HOP_M * lift))
+  return body
+}
