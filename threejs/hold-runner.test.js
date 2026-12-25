@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoulderCap, segmentDistance, solveArm } from './arms.js'
 import { bodyCapsules } from './body-tag.js'
-import { soleHeight } from './legs.js'
+import { soleHeight, studShift } from './legs.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { angle, forward, turn } from './motion.js'
 import { profile } from './profiles.js'
@@ -13,10 +13,11 @@ import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
 // The first baseman who holds a runner, as the viewer shows him (#242, #437).
-// About one game in five has a throw over, so play games until three have one.
+// About one game in five has a throw over, so play games until three have one
+// and there are pitches enough.
 const held = []
 let overs = 0
-for (let seed = 1; seed <= 48 && (overs < 3 || seed < 9); seed += 4) {
+for (let seed = 1; seed <= 48 && (overs < 3 || held.filter((p) => !p.throwOver).length <= 100); seed += 4) {
   for (const { plays, park } of await wholeGames([seed, seed + 1, seed + 2, seed + 3])) {
     let over = false
     plays.forEach((recorded, i) => {
@@ -110,14 +111,18 @@ test('he goes to his fielding spot with his face to the hitter and is set for th
   }
 })
 
+// Where the studs under the ball of the foot are. They stay on their spot when
+// his heel comes up as he goes down on that knee for the tag.
+const studs = (leg) => leg.ankle.clone().addScaledVector(forward(leg.toe), -studShift(leg.heel))
+
 test('on a throw over he takes the ball and tags with both shoes where they were', () => {
   for (const p of some(throws, 'a throw over')) {
     const event = p.info.events.find((e) => e.actor === p.actor)
-    const before = p.pose(-0.1).legs.map((leg) => leg.ankle)
+    const before = p.pose(-0.1).legs.map(studs)
     const until = event.tags[0]?.at ?? event.at
     for (let t = 0; t <= until; t += 1 / 60)
       for (const [i, leg] of p.pose(t).legs.entries())
-        assert.ok(flat(leg.ankle, before[i]) < 0.09, `${p.label}: shoe ${i} moves ${flat(leg.ankle, before[i]).toFixed(2)} m at ${t.toFixed(2)}`)
+        assert.ok(flat(studs(leg), before[i]) < 0.06, `${p.label}: shoe ${i} moves ${flat(studs(leg), before[i]).toFixed(2)} m at ${t.toFixed(2)}`)
     const pose = p.pose(event.at)
     assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.play.ball, event.at)) < 0.02, p.label + ': the mitt misses the ball')
   }
