@@ -1838,6 +1838,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return section
   }
 
+  // The orders to the front office as they are saved.
+  function orders() {
+    const { board, autoDraft, autoTrades, autoMoves, offers, autoContracts, autoSignings, autoCuts } = view.office
+    return { board, autoDraft, autoTrades, autoMoves, offers, autoContracts, autoSignings, autoCuts, scouting: null }
+  }
+
   // What the clubs do on their own, and how well all scouts see.
   function assistant() {
     const { office } = view
@@ -1855,11 +1861,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
       office.autoTrades ? 'yes' : office.offers ? 'offers' : 'no', 'If you choose offers, at most one comes each week. You answer it in Front office, Trades.')
     const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
       office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
+    // The three jobs of the off-season, in the order of its steps.
+    const winter = [['Contracts that end', 'autoContracts', 'He keeps the players who are worth what they ask, and lets the others go.'],
+      ['Free agents', 'autoSignings', 'He makes the offers in the five rounds of free agency. During the season you sign free agents yourself.'],
+      ['Last cuts', 'autoCuts', 'He gets the club down to 46 players and fills the open places.']]
+      .map(([label, job, note]) => [job, pick(label, [['I choose in Front office, Off-season', 'no'], ['My assistant does it', 'yes']], office[job] ? 'yes' : 'no', note)])
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
     const level = pick('Scouting difficulty', office.scouting ? levels : [['As this league was made', ''], ...levels], office.scouting ?? '',
       'This changes what the scouts of every club see, not how good the players are.')
     submit(form, 'Save', () => load('office', {
-      ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
+      ...saved(), ...orders(), ...Object.fromEntries(winter.map(([job, select]) => [job, select.value === 'yes'])), autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
       autoMoves: moves.value === 'yes', offers: trades.value === 'offers' || trades.value === 'yes' && office.offers, scouting: level.value || null,
     }, 'Scouting', { done: 'Saved.' }))
     const rest = node('section')
@@ -1871,7 +1882,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(automatic())
       rest.append(actions)
     }
-    rest.append(caption('Your front office handles contracts, free agents and cuts in the off-season, unless you choose yourself in Front office.'))
+    rest.append(caption('If you start the next season from the Hub without going through your off-season, your assistant does all of these winter jobs.'))
     content.append(form, rest)
   }
 
@@ -1909,7 +1920,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       const save = button('Save draft board', () => load('office', {
-        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, autoMoves: office.autoMoves, offers: office.offers, scouting: null,
+        ...saved(), ...orders(), board,
       }, 'Scouting', { done: 'Saved your draft board.' }))
       save.className = 'primary'
       actions.append(save, button('Undo changes', () => { draft = null; redraw() }))

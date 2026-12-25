@@ -1248,7 +1248,7 @@ impl League {
     /// before opening day.
     pub fn trade_window_open(&self) -> bool {
         if self.season_over() {
-            return self.offices.values().all(|o| o.winter.keep.is_none());
+            return self.offices.values().all(|o| !o.winter.begun());
         }
         self.playoffs.is_none() && self.day <= self.trade_cfg.deadline(self.schedule.days)
     }
@@ -2576,6 +2576,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// For [`all_cpu_seasons`] with `PEOPLE=<folder>`: one row for each player of a club at the end
+    /// of a season, with his true Value and his playing time in the big leagues.
+    /// `analysis/league/hall_of_fame.py` makes careers of them.
+    fn write_people(file: &mut std::fs::File, l: &League) {
+        use std::io::Write;
+        let model = ValueModel::first();
+        let book = &l.book.now[crate::statbook::Level::Big as usize];
+        let mut rows = String::new();
+        if l.season == 1 {
+            rows += "season,player,role,age,value,pa,outs\n";
+        }
+        for id in l.clubs.iter().flatten() {
+            let p = &l.people[id];
+            rows += &format!(
+                "{},{id},{},{},{:.2},{},{}\n",
+                l.season,
+                p.player.role.code(),
+                p.player.age(l.season),
+                p.value(&model),
+                book.player_bat(*id).pa,
+                book.player_pit(*id).outs
+            );
+        }
+        file.write_all(rows.as_bytes()).unwrap();
+    }
+
     /// For [`all_cpu_seasons`] with `SHOW=1`: the trades after the first `made`, on the day they were
     /// made, with what each thing in them is worth (millions of dollars of true worth, a pick as the
     /// public sees the class).
@@ -2637,7 +2663,7 @@ pub(crate) mod tests {
     /// The all-CPU league of §7.6 item 1 with made-up results, so that 50 seasons of full length
     /// take minutes: the best win rate of a club over ten seasons, the clubs' payrolls, and the
     /// true talent of the league. Run it on purpose; SEED, SEEDS, CLUBS, GAMES and SEASONS in the
-    /// environment change it.
+    /// environment change it, and PEOPLE names a folder for the players' rows ([`write_people`]).
     #[test]
     #[ignore = "a measurement of an hour, not a check"]
     fn all_cpu_seasons() {
@@ -2660,6 +2686,9 @@ pub(crate) mod tests {
             l.trade_cfg.pick_care =
                 num("PICK_CARE", (100.0 * l.trade_cfg.pick_care) as u64) as f64 / 100.0;
             let mut shown = [0.0; 2];
+            let mut people = std::env::var("PEOPLE").ok().map(|folder| {
+                std::fs::File::create(format!("{folder}/people-{seed}.csv")).unwrap()
+            });
             for _ in 0..seasons {
                 while !l.regular_season_over() {
                     let made = l.trades.len();
@@ -2712,6 +2741,9 @@ pub(crate) mod tests {
                     l.trades.len(),
                     with_picks(&l)
                 );
+                if let Some(file) = &mut people {
+                    write_people(file, &l);
+                }
                 made_up_work(&mut l);
                 l.offseason(&crate::offseason::OffConfig::default())
                     .unwrap();
