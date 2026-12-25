@@ -959,8 +959,8 @@ throws. When the ball gets by him, the glove comes down short of it or too late.
 When he only knocks it down, he goes after it on his hands and knees and picks it
 up there. The recording has the time the glove is at the ball, where he stops
 and when he is up. The shape in between is drawn by eye, not measured. `missedDives`
-lists each dive that did not hold the ball. Its `glove` is null when the ball was
-in reach without a step.
+lists each dive that did not hold the ball. Its `glove` is his own spot when the ball
+was in reach without a step.
 
 Over his last steps a fielder turns his chest to where the ball came from,
 steps across to get behind it and bends his knees. The rules for how he

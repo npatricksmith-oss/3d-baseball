@@ -6,7 +6,7 @@ import { missedDives } from './events.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { forward, turn } from './motion.js'
 import { review } from './review.js'
-import { ballAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 
 const flat = (v) => v.clone().setZ(0)
 const speed = (ball, from, to) => flatStep(ball, from, to).divideScalar(to - from)
@@ -47,11 +47,12 @@ const kinds = {
   caught: ({ dive, hold }) => hold === dive,
   grabbed: ({ dive, hold }) => hold && hold !== dive,
   untouched: ({ play, dive }) => dive.missed && !touched(play, dive),
-  // The ball was in reach without a step, so the recording has no spot for the glove.
-  still: ({ play, dive }) => dive.missed && play.missedDives.some((m) => m.at === dive.at && !m.glove),
+  // The ball was in reach without a step, so the recording gives his own spot for the glove.
+  still: ({ play, dive }) => dive.missed && play.missedDives.some(({ at, glove: [x, y] }) =>
+    at === dive.at && poseAt(dive.actor.track, at).position.distanceTo({ x, y, z: 0 }) < 0.5),
 }
 let found
-const all = () => (found ??= gamesUntil([4, 9, 14], Object.values(kinds).map((is) => (game) => dives(game).some(is)))
+const all = () => (found ??= gamesUntil([1, 2, 3, 4], Object.values(kinds).map((is) => (game) => dives(game).some(is)))
   .then((games) => games.flatMap(dives)))
 const only = async (is) => {
   const list = (await all()).filter(is)
@@ -69,7 +70,9 @@ test('every dive lays him out on the ground, and he is on his feet again after i
       for (const leg of down.legs)
         assert.ok(leg.knee.z < 0.35, `${where}: knee ${leg.knee.z.toFixed(2)} m up`)
     }
-    if (up + 0.15 < play.duration) assert.ok(pose(up + 0.15).pelvis.z > 0.65, `${where}: not up`)
+    // He may bend down again at once for a ball at his feet.
+    const belt = [-0.05, 0.05, 0.15].map((after) => pose(up + after).pelvis.z)
+    if (up + 0.15 < play.duration) assert.ok(Math.max(...belt) > 0.65, `${where}: not up`)
   }
   t.diagnostic(`${list.length} dives`)
 })

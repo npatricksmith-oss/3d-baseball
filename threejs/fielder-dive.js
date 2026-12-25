@@ -373,7 +373,7 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
     const foot = shape.feet[i]
     const print = leg.print ?? leg.ankle
     const ankle = foot.ankle.clone().lerp(print, u)
-    const swing = Math.sin(Math.PI * u)
+    const swing = u < 1 ? Math.sin(Math.PI * u) : 0
     const heel = lerp(foot.heel, leg.pitch ?? leg.heel, t < at ? u : ease(u, 0.2, 0.85))
     // Feet turn with the hips, so that the knees do not cross over.
     const toe = hips + lerp(turn(0, foot.toe - shape.hips, 1), turn(0, leg.toe - base.hips, 1), u)
@@ -381,12 +381,14 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
       ankle.addScaledVector(across(shape.hips), s * 0.13 * swing)
       ankle.z += 0.05 * swing
     }
-    ankle.z = Math.max(ankle.z, soleHeight(heel) + (u < 1 && t >= at ? 0.05 * swing : 0))
+    // He picks the foot up and does not drag it under him.
+    const clear = t >= at ? 0.09 * Math.min(1, 2.4 * swing) : 0
+    ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
     // No leg is longer than it is.
     const span = ankle.clone().sub(hip)
     const most = 2.015 * leg.length
     if (span.length() > most) ankle.copy(hip).add(span.setLength(most))
-    const drawn = legTarget(hip, ankle, toe, heel, hips, leg.length, lerp(leg.opening, s * 0.03, 1 - u))
+    const drawn = legTarget(hip, ankle, toe, heel, hips, leg.length, lerp(leg.opening, s * 0.03, 1 - u), clear)
     if (w > 0) offTheGround(drawn, right, s)
     return { ...leg, ...drawn }
   })

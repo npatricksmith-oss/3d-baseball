@@ -88,8 +88,9 @@ export function missedDives(play) {
     missed.set(play, play.missedDives.map(({ id, at, up, glove }) => {
       const actor = play.actors.find((a) => a.id === id)
       const event = reception(play.ball, actor, at)
-      // With the ball within his arm's reach the recording has no spot for the glove.
-      const [x, y] = glove ?? event.point.toArray()
+      // With the ball within his arm's reach the recording gives his own spot: the glove is at the ball.
+      const beside = Math.hypot(glove[0] - root(actor, at).x, glove[1] - root(actor, at).y) < 0.5
+      const [x, y] = beside ? event.point.toArray() : glove
       event.point = new Vector3(x, y, Math.min(Math.max(event.height, 0.131), 1.2))
       event.facing = event.point.clone().sub(root(actor, at)).setZ(0)
       event.offset = event.facing.length()

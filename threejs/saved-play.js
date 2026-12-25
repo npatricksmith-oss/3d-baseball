@@ -311,8 +311,8 @@ function missedDives({ markers }) {
     .filter(({ dive, up }) => !markers.some((m) => m.kind === 'Catch' && m.agent === dive.agent && Math.abs(m.t - dive.t) < 1e-3))
     .flatMap(({ dive, up }) => {
       const far = apart(dive.p, up.p)
-      if (far < 1e-6) return [{ id: dive.agent, at: dive.t, up: up.t, glove: null }]
-      const glove = [0, 1].map((k) => up.p[k] + ((up.p[k] - dive.p[k]) / far) * DIVE_REACH_M)
+      // With the ball within his arm's reach his body stays where it is.
+      const glove = [0, 1].map((k) => up.p[k] + (far < 1e-6 ? 0 : ((up.p[k] - dive.p[k]) / far) * DIVE_REACH_M))
       return [{ id: dive.agent, at: dive.t, up: up.t, glove }]
     })
 }
