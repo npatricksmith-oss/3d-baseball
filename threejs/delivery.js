@@ -65,7 +65,7 @@ const pelvisKeys = [
   [-0.3, 0.05, 0.49, 0.785],
   // Build speed before the plant, then brake through release as the leg firms.
   [-0.22, 0.07, 0.665, 0.755],
-  [-0.14, 0.08, 0.865, 0.752],
+  [-0.14, 0.08, 0.865, 0.76],
   [-0.07, 0.1, 1.0, 0.8],
   [0, 0.12, 1.1, 0.878],
   // Up and out over the front leg, which carries him alone until the
@@ -85,9 +85,9 @@ const hipKeys = [
   [-0.5, 98],
   [-0.36, 93],
   [-0.26, 82],
-  [-0.2, 70],
-  [-0.14, 46],
-  [-0.08, 24],
+  [-0.2, 67],
+  [-0.14, 38],
+  [-0.08, 20],
   [-0.03, 8],
   [0, 0],
   // His back leg follows the hips round, so they turn well past the plate.
@@ -120,8 +120,8 @@ const tiltKeys = [
   [-0.22, -7, -4],
   [-0.14, -3, -3],
   [-0.07, 12, 9],
-  [-0.03, 20, 15],
-  [0, 26, 20],
+  [-0.03, 20, 18],
+  [0, 26, 24],
   [0.105, 43, 25],
   [0.21, 55, 25],
   [0.32, 54, 22],

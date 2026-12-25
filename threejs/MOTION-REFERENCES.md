@@ -403,11 +403,11 @@ The first is a lab study of 19 American professionals:
 | --- | --- | --- | --- |
 | Stride, share of his height | 82 ± 6% | 88% | 82% |
 | Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 11 cm |
-| Front knee bend as the foot lands | 45 ± 10° | 30° | 52° |
-| Front knee bend at release | 38 ± 13° | 10° | 40° |
+| Front knee bend as the foot lands | 45 ± 10° | 30° | 47° |
+| Front knee bend at release | 38 ± 13° | 10° | 41° |
 | Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 30° |
 | Trunk forward at release | 31 ± 6° | 42° | 35° |
-| Trunk forward just after | 41 ± 8° | 52° | 42° |
+| Trunk forward just after | 41 ± 8° | 52° | 43° |
 
 The front leg used to land nearly straight and then bend after the pitch, up
 to 35°. A real one does the opposite. The slope was the reason: the front foot

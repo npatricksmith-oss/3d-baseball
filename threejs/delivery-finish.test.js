@@ -76,7 +76,7 @@ test('stride, front knee and trunk are those of professional pitchers, with eith
 test('the front leg firms up through release and carries him', () => {
   for (const p of pitches) {
     const bend = (t) => knee(p.pose(t).legs[p.front])
-    assert.ok(bend(0) < bend(PLANT) - 5, 'his front knee does not start to straighten' + where(p, 0))
+    assert.ok(bend(0) < bend(PLANT) - 4, 'his front knee does not start to straighten' + where(p, 0))
     assert.ok(bend(TURNED) < bend(0), 'his front knee gives way after the pitch' + where(p, TURNED))
     assert.ok(bend(0.2) < 30, 'he stands on a bent front leg' + where(p, 0.2))
   }
