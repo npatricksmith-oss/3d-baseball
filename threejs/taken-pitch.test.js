@@ -16,7 +16,7 @@ let stayed = 0
 let given = 0
 
 for (const seed of [1, 2, 3]) {
-  test('a hitter who takes a pitch keeps his feet down and is given first base at a jog, game ' + seed, () => {
+  test('a hitter who takes a pitch strides as on a swing, holds still and is given first base at a jog, game ' + seed, () => {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const { batting } = review(play)
@@ -25,7 +25,10 @@ for (const seed of [1, 2, 3]) {
       const { stature } = profile(hitter)
       const pose = (t) => swingPose(play, hitter, t, batting, park.base)
       const at = (t) => ' at ' + t.toFixed(2) + ' s of play ' + play.index + ' (' + play.summary + ')'
-      const stance = pose(0)
+      const stance = pose(-0.6)
+      // When the ball is at the front of the plate.
+      const plate = play.ball.find(([, p]) => p[1] < 0.44)?.[0] ?? batting.finish
+      let up = 0
       const [x, y] = hitter.track[0][1]
       const moved = hitter.track.findIndex(([, p]) => p[0] !== x || p[1] !== y)
       // He stands where he is until the recording sends him, if it does.
@@ -34,10 +37,14 @@ for (const seed of [1, 2, 3]) {
       for (let t = 0; t <= end; t += 0.01) {
         const now = pose(t)
         if (t < went) {
-          // No stride, no hop and no swing: the pitch went by.
-          for (const leg of now.legs)
-            assert.ok(leg.ankle.z < flat + 0.005, 'a foot is off the ground' + at(t))
-          assert.ok(Math.abs(now.hips - stance.hips) < 0.6, 'his hips turn as in a swing' + at(t))
+          // The same stride as on a swing (Q42), and no swing: the pitch went by.
+          assert.ok(now.legs[0].ankle.z < flat + 0.005, 'his back foot is off the ground' + at(t))
+          up = Math.max(up, now.legs[1].ankle.z - flat)
+          if (t > plate - 0.05)
+            assert.ok(now.legs[1].ankle.z < flat + 0.005, 'his front foot is still up' + at(t))
+          // His hips turn away as he loads and hardly open.
+          const opened = now.hips - stance.hips
+          assert.ok(opened > -0.95 && opened < 0.25, 'his hips turn as in a swing' + at(t))
         } else {
           // An easy jog to first, upright. He is not beating out a grounder.
           assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
@@ -46,11 +53,17 @@ for (const seed of [1, 2, 3]) {
             assert.ok(leg.ankle.z < 0.5, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
         }
       }
+      assert.ok(up > 0.03, 'he does not stride' + at(0))
       if (moved < 0) {
-        // The take ends as it began, in his stance, ready for the next pitch.
+        // He holds still over the plate, closed, with the bat back.
         const last = pose(batting.finish)
-        assert.ok(last.pelvis.distanceTo(stance.pelvis) < 0.01, 'he does not settle back' + at(batting.finish))
-        assert.ok(Math.abs(last.hips - stance.hips) < 0.05, 'he ends turned' + at(batting.finish))
+        assert.ok(last.pelvis.distanceTo(pose(batting.finish - 0.1).pelvis) < 0.02, 'he is still moving' + at(batting.finish))
+        assert.ok(last.hips < stance.hips + 0.05, 'he ends turned to the pitcher' + at(batting.finish))
+        // Then he steps back into his stance.
+        const back = swingPose(play, hitter, 0, batting, park.base, true)
+        for (const [i, leg] of back.legs.entries())
+          assert.ok(leg.ankle.distanceTo(stance.legs[i].ankle) < 0.04, 'he does not step back' + at(batting.finish))
+        assert.ok(back.pelvis.distanceTo(stance.pelvis) < 0.04, 'he does not settle back' + at(batting.finish))
         stayed++
       } else given++
     }
