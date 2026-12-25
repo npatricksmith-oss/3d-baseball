@@ -343,7 +343,10 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
 
   return {
     duration,
-    umpires: umpireBreakPlan(prevPlay, nextPlay, prevEvents, movers, duration, base),
+    // A pickoff has no bat, but its throw moves the umpires all the same.
+    umpires: umpireBreakPlan(prevPlay, nextPlay,
+      prevPlay.pitch?.call === 'Pickoff' && prevPlay.ball?.length ? review(prevPlay).events : prevEvents,
+      movers, duration, base),
     walkUpAt,
     prevBatting,
     prevFielding,

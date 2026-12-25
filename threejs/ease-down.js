@@ -208,7 +208,7 @@ export function keepRunning(play, base) {
 
 export function easeDown(play, park, nextPlay) {
   const { pitch, duration } = play
-  if (!pitch || !play.actors) return play
+  if (!play.actors) return play
   const foul = isFoul(play)
   // In a live game the next pitch is not there yet. A foul still has its three seconds.
   const wait = foul ? FOUL_BREAK_S
