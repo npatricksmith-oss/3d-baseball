@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { keepRunning } from './ease-down.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { review } from './review.js'
 import { scoreFrame } from './park-board.js'
@@ -102,13 +103,16 @@ test('the call, the outs and the score are the same as in the game', () => {
 
 // The viewer lets a runner brake onto a base over a few steps (#204), walks a man who has scored
 // off the field, gives the pivot man a step away from the slide and has a fielder leave the bag to
-// the runner who is on it (#240, bag-room.test.js) and the lane to one he tags (#244, body-tag.test.js). The rest stay on their paths.
-function movedOnPurpose({ recorded, play }, actor, t) {
+// the runner who is on it (#240, bag-room.test.js) and the lane to one he tags (#244, body-tag.test.js). A man on the run goes on past the last sample of a
+// recording that ends between two others (#247, ease-down.test.js). The rest stay on their paths.
+function movedOnPurpose({ recorded, play, park }, actor, t) {
   const own = recorded.actors.find((a) => a.id === actor.id).track
   if (t > own.at(-1)[0] && own.length > 1) return 'done'
   if (actor.scoredAt != null && t > actor.scoredAt) return 'scored'
   if (play.pivotSlide?.fielder === actor.id && t > play.pivotSlide.at) return 'pivot'
   if (actor.beside) return 'beside'
+  const cut = keepRunning(recorded, park.base).actors.find((a) => a.id === actor.id).track
+  if (cut !== own && t > cut.at(-1)[0]) return 'runs on'
   if (t > actor.asideFrom) return 'aside'
   return actor.fielding || actor.track === own ? null : 'runner'
 }
@@ -142,7 +146,7 @@ test('the ball and the players on the screen are where the game has them', () =>
         } else if (why === 'runner') {
           assert.ok(off < 2, `${at}: runner ${id} is ${off} m away`)
           seen.runner++
-        }
+        } else if (why === 'runs on') assert.ok(off < 1, `${at}: ${id} is ${off} m ahead of the last sample`)
         // He has the ball in his hand or glove, in reach of where the game has him.
         if (id === holder && line.duration > t && !why) {
           assert.ok(moment.ballVisible && apart(moment.ball.toArray(), place) < 2.6, `${at}: ${id} has the ball`)

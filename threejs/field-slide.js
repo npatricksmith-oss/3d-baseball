@@ -434,6 +434,11 @@ export function slideIn(actor, slide) {
   }
 }
 
+// A man who is on the ground at a base, after a slide or a dive back, gets up
+// from there. The gait does not plan where his feet stay (#247).
+export const goesDown = (play, actor) =>
+  [...(play.slides ?? []), ...divesBack(play)].some((e) => e.runner === actor.id) || Boolean(stealSlide(play, actor))
+
 // Head first into a base (MOTION-REFERENCES.md, "Head first, feet first and
 // round a tag"). His hand is on the base when his foot would have been, and
 // his body comes on a little behind it as the arm gives. With a man and the

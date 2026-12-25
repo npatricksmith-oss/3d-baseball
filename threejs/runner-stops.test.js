@@ -3,13 +3,15 @@ import assert from 'node:assert/strict'
 import { stopOnBases } from './base-stop.js'
 import { playerPose } from './defense.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { momentAt, stagedPlay } from './moment.js'
+import { fitToBase } from './motion.js'
 import { wholeGames } from './replay-fixtures.js'
 import { easeDown, isFoul } from './ease-down.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
 const games = await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1))
-const all = games.flatMap(({ park, plays }) => plays.map((play) => ({ play, park, base: park.base })))
+const all = games.flatMap(({ park, plays }) => plays.map((play, i) => ({ play, park, base: park.base, next: plays[i + 1] })))
 const distance = ([a, b], [c, d]) => Math.hypot(a - c, b - d)
 
 function bagsOf(base) {
@@ -128,4 +130,65 @@ test('a runner who dives back on a ball in play is laid out, with his hand on th
     }
   }
   assert.ok(found >= 5, 'need dives back on balls in play: ' + found)
+})
+
+// Issue #247: he comes onto the bag with one foot, and it stays there while the
+// other one steps up beside it.
+test('a runner who stops easily on second or third keeps a foot still on the bag', () => {
+  let found = 0
+  for (const { play: raw, park, base, next } of all) {
+    if (!raw.pitch || !raw.actors.some((a) => !a.fielding && a.track.length > 3)) continue
+    const play = stagedPlay(raw, park, next)
+    const down = [...divesBack(play), ...(play.slides ?? [])].map((e) => e.runner)
+    for (const actor of play.actors) {
+      const { id, track, fielding } = actor
+      if (fielding || track.length < 4 || down.includes(id) || play.pivotSlide?.runner === id || stealSlide(play, actor)) continue
+      const where = (t) => poseAt(track, t).position.toArray()
+      for (const bag of bagsOf(base).slice(1)) {
+        const k = track.findIndex(([t, spot], i) => i && t > 0.5 && distance(spot, bag) < 0.05 && distance(track[i - 1][1], bag) >= 0.05)
+        if (k < 0) continue
+        const at = track[k][0] + 0.1
+        // He has run in, and stays for a second.
+        if (at + 1 > play.duration || distance(where(at), where(at + 1)) > 0.01 ||
+          distance(where(at), where(at + 0.5)) > 0.01 || distance(where(at - 1.6), where(at - 1.4)) / 0.2 < 6.5) continue
+        found++
+        const info = review(play)
+        const shoes = (t) => {
+          const pose = momentAt(play, t, info, park).poseOf(actor)
+          return pose.legs.map((leg) => {
+            fitToBase(leg, base)
+            return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
+          })
+        }
+        const set = shoes(at)
+        const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
+        for (let t = at; t < at + 1; t += 0.05)
+          shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
+        assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
+      }
+    }
+  }
+  assert.ok(found >= 40, 'need runners who stop on second or third: ' + found)
+})
+
+test('a runner who gets home from third on a foul slows down on the way to the plate', () => {
+  let found = 0
+  for (const { play, base } of all) {
+    if (!isFoul(play)) continue
+    const shown = stopOnBases(play, base)
+    for (const [i, { id, track, fielding }] of play.actors.entries()) {
+      const k = fielding ? -1 : track.findIndex(([t, spot], n) => n > 2 && t > 0.5 && Math.hypot(...spot) < 0.05)
+      if (k < 0 || k === track.length - 1) continue
+      const pace = (from, a, b) => distance(poseAt(from, a).position.toArray(), poseAt(from, b).position.toArray()) / (b - a)
+      const at = track[k][0]
+      if (pace(track, at - 0.3, at - 0.1) < 5) continue
+      found++
+      const label = `play ${play.index} runner ${id}`
+      const route = shown.actors[i].track
+      assert.equal(route.at(-1)[0], track.at(-1)[0], label + ' is not back in the hands of the recording at its end')
+      for (let t = at - 3; t < route.at(-1)[0] - 0.2; t += 0.05)
+        assert.ok(pace(route, t, t + 0.1) - pace(route, t + 0.1, t + 0.2) < 1.2, `${label} stops dead ${(t - at).toFixed(2)} s from the plate`)
+    }
+  }
+  assert.ok(found >= 3, 'need runners who get home on a foul: ' + found)
 })

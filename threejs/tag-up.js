@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
 import { across, angle, clamp, ease, faceOnward, forward, lerp, point, turn } from './motion.js'
+import { cleatRise } from './cleat.js'
 import { divesBack } from './field-slide.js'
 import { soleHeight, studShift } from './legs.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
@@ -39,6 +40,7 @@ const OUTSIDE = 0.37
 const PASS = 0.3 // between the ankles as one shoe goes past the other, m
 const BEYOND = 0.18 // his first step lands at least this far past the front shoe, m
 const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
+const OVER_EDGE = 0.1 // how high he picks up a shoe that stands on the base before it goes to its place, m
 
 const plans = new WeakMap()
 const next = (base) => {
@@ -145,11 +147,19 @@ export function getSet(run, plan, t, stature, gaitAt) {
   plan.exit ??= new Map()
   if (Number.isFinite(leave) && !plan.exit.has(stature)) plan.exit.set(stature, wayOut(plan, own, gaitAt, stature))
   const out = plan.exit.get(stature)
+  // The shoe that goes to his stride can stand partly on the base. He picks it
+  // up first, or it scrapes off the edge.
+  const strideAt = from + 0.2 * quick
+  plan.onBag ??= new Map()
+  if (!plan.onBag.has(stature)) {
+    const { ankle, toe, heel } = gaitAt(strideAt).foot(-foot)
+    plan.onBag.set(stature, clamp(cleatRise({ ankle, toe, heel, bank: 0 }, ankle.clone().sub(bag)) / 0.09, 0, 1))
+  }
   const step = run.foot
   run.foot = (side) => {
     const back = side === foot
     // The foot on the base first, then the stride.
-    const start = from + (back ? -0.06 : 0.2) * quick
+    const start = back ? from - 0.06 * quick : strideAt
     const land = start + (back ? 0.32 : 0.36) * quick
     const go = out?.[back ? 'back' : 'front']
     const ran = step(side)
@@ -166,7 +176,13 @@ export function getSet(run, plan, t, stature, gaitAt) {
       const u = (t - go.lift) / (go.land - go.lift)
       const other = back ? planted(own(-side), out.front.heel, t, out.front).ankle : out.back.print?.ankle
       if (other) goRound(shoe.ankle, other, line, side, u)
-    } else if (!back && t < land) goRound(shoe.ankle, planted(own(-side)).ankle, line, side, (t - start) / (land - start))
+    } else if (!back && t < land) {
+      const u = (t - start) / (land - start)
+      goRound(shoe.ankle, planted(own(-side)).ankle, line, side, u)
+      const over = OVER_EDGE * plan.onBag.get(stature) * ease(u, 0, 0.13) * (1 - ease(u, 0.5, 0.95))
+      shoe.clear = Math.max(shoe.clear, over)
+      shoe.ankle.z = Math.max(shoe.ankle.z, soleHeight(shoe.heel) + over)
+    }
     return shoe
   }
 }
