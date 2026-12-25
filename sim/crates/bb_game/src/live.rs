@@ -4878,7 +4878,7 @@ fn closed_gap(pos: Vec3, vel: Vec3, fd: &Fielder, goal: Vec3, reach: f64) -> imp
         let u = vel.dot(to) / d;
         (u, (vel - to * (u / d)).norm())
     };
-    let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
+    let vmax = if d < 1e-9 { a.speed } else { a.speed - line_loss(a, pos, to * (1.0 / d)) };
     let tau = a.tau_a;
     let speed = vel.norm();
     let stops_first = speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed;
@@ -4929,23 +4929,23 @@ const TURN_CAP_S: f64 = 2.5;
 /// He has turned, and runs straight at his goal, below this speed across it, m/s [E].
 const TURNED_MPS: f64 = 0.05;
 
-/// Straight back starts this far off the line from home through him, and the full loss is
-/// reached this far in (degrees; Statcast's "going back" is ±30° about straight back, and no
-/// other direction differs; the 15° edge keeps his top speed continuous) [E, edge].
-const BACK_FULL_DEG: f64 = 30.0;
-const BACK_EDGE_DEG: f64 = 45.0;
+/// Straight in and straight back (agent-models §5.3, "in line with the ball"): the loss is full
+/// within the first angle of the line from home through him and gone past the second, degrees
+/// [E, fitted to Statcast 2024 by direction; linear in the cosine between].
+const IN_LINE_DEG: (f64, f64) = (40.0, 65.0);
+const BACK_LINE_DEG: (f64, f64) = (10.0, 38.0);
 
 /// The top speed a fielder at `pos` loses running along `dir` (level unit vector): his
-/// [`FielderAttrs::back_slow`] within `BACK_FULL_DEG` of straight away from home plate, none
-/// past `BACK_EDGE_DEG`, linear in the cosine between (agent-models §5.3, "going back").
-pub(crate) fn back_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
+/// [`FielderAttrs::in_slow`] toward home plate, his [`FielderAttrs::back_slow`] away from it.
+pub(crate) fn line_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
     let r = m::hypot(pos.x, pos.y);
-    if a.back_slow == 0.0 || r < 1e-6 {
+    let cos = (dir.x * pos.x + dir.y * pos.y) / r;
+    let (slow, (full, edge)) = if cos < 0.0 { (a.in_slow, IN_LINE_DEG) } else { (a.back_slow, BACK_LINE_DEG) };
+    if slow == 0.0 || r < 1e-6 {
         return 0.0;
     }
-    let cos = (dir.x * pos.x + dir.y * pos.y) / r;
-    let (c_full, c_edge) = (BACK_FULL_DEG.to_radians().cos(), BACK_EDGE_DEG.to_radians().cos());
-    a.back_slow * ((cos - c_edge) / (c_full - c_edge)).clamp(0.0, 1.0)
+    let (c_full, c_edge) = (full.to_radians().cos(), edge.to_radians().cos());
+    slow * ((cos.abs() - c_edge) / (c_full - c_edge)).clamp(0.0, 1.0)
 }
 
 /// The fastest a fielder may come at a wall `dist` away (his body's clearance), m/s: what he
@@ -5529,7 +5529,7 @@ fn step_within(
         return (pos + vel * DT, vel);
     }
     let dir = to * (1.0 / d);
-    let top = a.speed - back_loss(a, pos, dir);
+    let top = a.speed - line_loss(a, pos, dir);
     let mut want = if early { top.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { top };
     want = want.min(pace);
     if arrive.is_finite() {
@@ -9954,6 +9954,12 @@ impl<'a> Sim<'a> {
     fn move_fielders(&mut self) {
         self.heed_first_base_call();
         self.cover_feeds();
+        // Once the ball is down he sees where it is and runs flat out to it.
+        if !self.ball_still_up() {
+            for fd in &mut self.f {
+                fd.a = fd.a.ball_down();
+            }
+        }
         let (t, t_contact) = (self.t, self.inp.t_contact);
         let field = self.inp.field;
         #[cfg(test)]
