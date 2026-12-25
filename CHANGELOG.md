@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #836 · Steals now look right from the jump to the next pitch: the runner crosses over and stays low, the umpire waits for the tag, and the ball goes back to the pitcher.
 - 2026-12-25 · #837 · The automatic test of the first baseman who holds a runner now checks every such pitch, not one in five.
 - 2026-12-25 · #829 · Clubs can trade again after the playoffs, and once a week another club can bring you a trade offer in the League Hub.
 - 2026-12-25 · #835 · The first baseman who holds a runner now stands with his foot against the bag and his mitt up for the pitcher, then hops off to his fielding spot as the pitch goes home.

@@ -129,6 +129,43 @@ function route({ from, heading, speed, at, yaw, gone = -from.length() }, to, str
   return knots
 }
 
+// Where one of the umpires is, each moment looked up once.
+function umpireAt(play, base, role) {
+  const { events } = review(play)
+  const signals = umpireSignals(play, events, base)
+  const spots = new Map()
+  return (t) => {
+    if (!spots.has(t)) spots.set(t, umpireSpot(role, play, t, events, signals, base).position)
+    return spots.get(t)
+  }
+}
+
+// The first way to his dugout that keeps clear of everyone, or the clearest.
+function clearRoute(actors, actor, start, to, straights, end, umpires) {
+  let best = null
+  for (const veer of VEER) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of straights) {
+    const knots = route(start, to, straight, radius, runOn, veer, end)
+    let room = Infinity
+    for (const [t, xyz] of knots) {
+      const p = new V(...xyz)
+      // The plate itself is the simulator's business.
+      if (p.length() < 1) continue
+      for (const umpire of umpires) room = Math.min(room, p.distanceTo(umpire(t)))
+      for (const other of actors)
+        if (other.id !== actor.id) room = Math.min(room, p.distanceTo(poseAt(other.track, t).position))
+    }
+    if (!best || room > best.room) best = { knots, room }
+    if (room >= SCORER_ROOM_M) return knots
+  }
+  return best.knots
+}
+
+// A man who is out on the bases walks straight to his dugout from where he got up.
+export function walkOff(play, park, actor, start, to, end) {
+  const base = park?.base ?? 27.432
+  return clearRoute(play.actors, actor, start, to, [0], end, [1, 2, 3].map((role) => umpireAt(play, base, role)))
+}
+
 export function finishScorers(play, park, nextPlay) {
   const men = scorers(play)
     .map((actor) => ({ actor, start: letGo(play, actor) }))
@@ -137,41 +174,19 @@ export function finishScorers(play, park, nextPlay) {
   if (!men.length) return play
   const base = park?.base ?? 27.432
   const specs = dugoutSpecs(park)
-  const { events } = review(play)
-  const signals = umpireSignals(play, events, base)
   // He is still walking while the viewer waits for the next batter.
   const end = (play.recordedEnd ?? play.duration) + (nextPlay ? breakLength([play, nextPlay], 0) : LAST_WAIT_S)
   const moved = new Map()
-  const umpire = new Map()
-  const umpireAt = (t) => {
-    if (!umpire.has(t)) umpire.set(t, umpireSpot(0, play, t, events, signals, base).position)
-    return umpire.get(t)
-  }
+  const plate = [umpireAt(play, base, 0)]
   for (const { actor, start } of men) {
     const team = (actor.id >> 8) & 1
     const dugout = specs[team]
     if (!dugout) continue
-    const to = dugout.threshold.clone().setZ(0)
-    let best = null
-    search: for (const veer of VEER) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of STRAIGHT[team]) {
-      const knots = route(start, to, straight, radius, runOn, veer, end)
-      let room = Infinity
-      for (const [t, xyz] of knots) {
-        const p = new V(...xyz)
-        // The plate itself is the simulator's business.
-        if (p.length() < 1) continue
-        room = Math.min(room, p.distanceTo(umpireAt(t)))
-        for (const other of play.actors) {
-          if (other.id === actor.id) continue
-          room = Math.min(room, p.distanceTo(poseAt(moved.get(other.id)?.track ?? other.track, t).position))
-        }
-      }
-      if (!best || room > best.room) best = { knots, room }
-      if (room >= SCORER_ROOM_M) break search
-    }
+    const others = play.actors.map((a) => moved.get(a.id) ?? a)
+    const knots = clearRoute(others, actor, start, dugout.threshold.clone().setZ(0), STRAIGHT[team], end, plate)
     // `recorded` keeps the cameras and the score box on the simulator's route.
     moved.set(actor.id, { ...actor, recorded: actor.track, scoredAt: start.at,
-      track: [...start.keep, ...best.knots] })
+      track: [...start.keep, ...knots] })
   }
   return { ...play, actors: play.actors.map((a) => moved.get(a.id) ?? a) }
 }
