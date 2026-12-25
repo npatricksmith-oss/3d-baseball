@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-24 · #802 · Pitchers now land on a bent front leg that firms up, swing the back leg out wide after the pitch and walk back up the mound, as real pitchers do.
 - 2026-12-24 · #797 · Runners now slide into home when the play there is close.
 - 2026-12-24 · #793 · Runners who are not in a rundown now take the next base when they can while the fielders chase the runner who is.
 - 2026-12-24 · #799 · Pitchers in the viewer start their leg lift when the game says they do, lift the knee less when they hurry, and show the whole windup.

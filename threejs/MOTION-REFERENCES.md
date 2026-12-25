@@ -386,10 +386,60 @@ arm turns as the elbow opens. Shoulder and elbow angles guide the hand.
 The body leans toward the recorded release point and the hand reaches that
 point at time zero. The ball follows its original recorded flight.
 
-On a pitch with no fielding move, the lead foot stays planted from 0.14 s
-before release to 0.54 s after it. The back foot lands first. The lead shoe
-then lifts about 16 cm, steps back and takes the weight for the final step.
-A play back to the pitcher shortens this recovery.
+The lead foot stays planted from 0.14 s before release until the back foot
+is down. The next section has the finish.
+
+### Stride, front leg and finish
+
+For [#230](https://github.com/npatricksmith-oss/3d-baseball/issues/230) the
+delivery was measured as it is drawn, on the slope of the mound, for 41
+pitchers and situations in six games, left- and right-handed. It was compared
+with two sources.
+
+The first is a lab study of 19 American professionals:
+[Oi et al. 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6512154), Table 2.
+
+| Measure | Study | Viewer before | Viewer now |
+| --- | --- | --- | --- |
+| Stride, share of his height | 82 ± 6% | 88% | 82% |
+| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 11 cm |
+| Front knee bend as the foot lands | 45 ± 10° | 30° | 47° |
+| Front knee bend at release | 38 ± 13° | 10° | 41° |
+| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 30° |
+| Trunk forward at release | 31 ± 6° | 42° | 35° |
+| Trunk forward just after | 41 ± 8° | 52° | 43° |
+
+The front leg used to land nearly straight and then bend after the pitch, up
+to 35°. A real one does the opposite. The slope was the reason: the front foot
+lands about 12 cm lower than the rubber, and the poses had been set on flat
+ground. The moment after release is taken 0.04 s after it [E]. A study of 315
+professionals has a shorter mean stride,
+[78.3 ± 5.3%](https://doi.org/10.1080/02640414.2021.1949190) (from its
+abstract).
+
+The second is 21 MLB strikeout clips from May to August 2026 (11 left-handers,
+10 right-handers), found through the MLB stats API and read at 20 frames a
+second from the center field camera:
+
+- The hips turn on well past the plate after the pitch. They carry the back
+  leg up and out on the side of the throwing arm, to about the height of the
+  belt, 0.3 to 0.45 s after release, over a nearly straight front leg. The
+  viewer lifted that leg straight up behind him and set it down behind him.
+- The back foot lands beside the front one 0.6 to 1.05 s after release, about
+  0.75 s in the middle. The viewer put it down at 0.53 s. It is now 0.72 s.
+- Some pitchers swing that leg right across in front of them. The viewer does
+  not show that (#232).
+
+After the finish he stands a moment, then walks back up in three steps and is
+on the rubber 1.9 s after release, before the catcher's throw reaches him. The
+times of that walk are estimates [E]. When he has a ball to field, a base to
+cover or any other move in the recording, the back foot still lands at 0.53 s,
+nearer the rubber, because the recording has him start from there.
+
+The four videos Nathan named could not be opened from the cloud. The notes
+made from them in
+[the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
+agree with the clips on the order of the finish.
 
 With runners on, the pitcher takes the sign before he comes set
 ([#595](https://github.com/npatricksmith-oss/3d-baseball/issues/595)).
