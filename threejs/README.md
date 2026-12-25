@@ -631,6 +631,15 @@ An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
 the ball rolls across the line.
 
+The simulator sends the hitter and the runners on until the foul is called. In the
+viewer's copy they see it sooner (`foul-read.js`, #248). When the ball is well outside
+the line, a hitter who can tell in the first 0.8 s stays at the plate. He brings his bat
+back, turns to the ball with the bat down in one hand, and gets set for the next pitch
+(`foulWait` in `hitter-walk.js`). If he can tell only later, he slows down and
+walks back. The runners stop and go back to their bases, at a run under a high foul with
+less than two outs. Fielders who come past the plate go round him. A ball near the line is
+run out as recorded. On a foul that is caught the runners tag up as recorded.
+
 The game supplies the bat and ball tracks. The viewer adds a catch cue
 only when an ordinary pitch reaches glove depth. A pitch that hits the
 batter disappears at his depth or the last incoming sample. The replay
@@ -757,7 +766,7 @@ The recording ends when the play is over, often with men still on the run.
 steps (4.5 m/s² if nobody is in the way, up to 2 s) before the teams change
 sides or the next pitch. After a foul there are three seconds (`FOUL_BREAK_S`):
 the ball falls, hops and rolls on, the umpire keeps his arms up, and the batter
-and runners turn and walk back. The braking and the ball's hops are estimates.
+and runners turn and walk back, or jog if they are more than four metres away. The braking and the ball's hops are estimates.
 `play.recordedEnd` is when the recording stopped. The simulator's part of every
 route is unchanged, but for one sample. A recording that ends between two samples
 repeats the last place of everyone, so men on the run seemed to stop for a moment.
