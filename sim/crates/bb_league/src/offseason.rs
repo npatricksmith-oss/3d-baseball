@@ -846,7 +846,11 @@ pub fn turn_over(
             let mut after = front.books.clone();
             let stay: Vec<PlayerId> = club.iter().copied().filter(|x| *x != id).collect();
             let pitchers = pitchers_of(&stay, people);
-            let dead = if stay.len() < club.len() { after.cut(t as TeamId, id, next).ok() } else { None };
+            let dead = if stay.len() < club.len() {
+                after.cut(t as TeamId, id, next).ok()
+            } else {
+                None
+            };
             let Some(dead) = dead.filter(|_| {
                 pitchers >= min_kind
                     && stay.len() - pitchers >= min_kind
@@ -1522,9 +1526,16 @@ mod tests {
             assert!((all - f(&start)).abs() < from_start, "{name}: {all} from {}", f(&start));
         }
         // The hitters and pitchers start as good as they stay, in runs a season.
-        for (name, f) in [("hitters", (|l| l.hitter_value) as fn(&Level) -> f64), ("pitchers", |l| l.pitcher_value)] {
+        for (name, f) in [
+            ("hitters", (|l| l.hitter_value) as fn(&Level) -> f64),
+            ("pitchers", |l| l.pitcher_value),
+        ] {
             let all = mean(10..=50, &f);
-            assert!((all - f(&start)).abs() < 2.0, "{name}: {all} from {}", f(&start));
+            assert!(
+                (all - f(&start)).abs() < 2.0,
+                "{name}: {all} from {}",
+                f(&start)
+            );
         }
     }
 
@@ -1796,10 +1807,20 @@ mod tests {
     /// is too small as well, the offseason is refused and nothing panics.
     #[test]
     fn a_retirement_spike_is_filled_from_the_class_or_refused() {
-        let spike = OffConfig { retire_age: 21, ..OffConfig::default() };
+        let spike = OffConfig {
+            retire_age: 21,
+            ..OffConfig::default()
+        };
         let signed = many_offseasons(9, 4, &[0, 1, 2, 3], &spike, 6).unwrap();
-        assert!(signed > 0, "the spike did not empty the pool: the test does not test the emergency signing");
-        let starved = OffConfig { retire_age: 21, class_per_club: 5, ..OffConfig::default() };
+        assert!(
+            signed > 0,
+            "the spike did not empty the pool: the test does not test the emergency signing"
+        );
+        let starved = OffConfig {
+            retire_age: 21,
+            class_per_club: 5,
+            ..OffConfig::default()
+        };
         let refused = many_offseasons(9, 4, &[0, 1, 2, 3], &starved, 12);
         assert!(matches!(refused, Err((_, OffError::Roster { .. }))), "{refused:?}");
     }
@@ -2000,7 +2021,10 @@ mod tests {
         plan(&mut l, mine.clone());
         let (after, one) = l.winter(0, &cfg).unwrap();
         assert_eq!(one.refused, []);
-        assert_eq!(one.awaiting.as_ref().unwrap().step, WinterStep::FreeAgents(1));
+        assert_eq!(
+            one.awaiting.as_ref().unwrap().step,
+            WinterStep::FreeAgents(1)
+        );
         assert!(one.fa_signed.iter().any(|s| (s.1, s.2) == (wanted, 0)));
         let got = &after.books.contracts[&wanted];
         assert!(got.salary * u32::from(got.years) >= salary);
@@ -2028,7 +2052,10 @@ mod tests {
             moves.iter().filter(|m| m.0 == 0).map(|m| m.1).collect()
         };
         let advice = of(&theirs.cut);
-        assert_eq!(advice.len(), before.clubs[0].len().saturating_sub(cfg.club_size));
+        assert_eq!(
+            advice.len(),
+            before.clubs[0].len().saturating_sub(cfg.club_size)
+        );
         // His own cuts: as many of each kind, and one hitter more, but other players.
         let pitcher = |id: &PlayerId| before.people[id].player.role.is_pitcher();
         let mut cuts = BTreeSet::new();

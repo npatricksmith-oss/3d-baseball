@@ -569,11 +569,19 @@ mod tests {
         let view = winter(&league, 0).unwrap();
         assert_eq!(view["step"], rounds + 1);
         let roster = list(&view, "roster");
-        let advice: Vec<_> = roster.iter().filter(|p| p["advice"] == true).map(id).collect();
+        let advice: Vec<_> = roster
+            .iter()
+            .filter(|p| p["advice"] == true)
+            .map(id)
+            .collect();
         let places = view["places"].as_u64().unwrap() as usize;
         assert_eq!(advice.len(), roster.len().saturating_sub(places));
         let cuts = |ids: &[PlayerId]| -> Choice {
-            (rounds + 1, ids.iter().map(|id| (*id, 0, 1)).collect(), false)
+            (
+                rounds + 1,
+                ids.iter().map(|id| (*id, 0, 1)).collect(),
+                false,
+            )
         };
         let answer = check(&league, 0, cuts(&[stranger])).unwrap();
         assert_eq!(id(&answer["refused"][0]), stranger);

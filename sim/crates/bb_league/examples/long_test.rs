@@ -6,6 +6,7 @@
 //! MLB, pitcher use (pitchers a game, starter innings, saves), rest (starts on short rest,
 //! relievers used days in a row), the standings spread, and the checks for the impossible:
 //! box scores against season totals, players on two clubs, roster sizes, and so on.
+//! After them comes one line for each finished season of the save.
 //! It reads only; it changes nothing in the save.
 
 use bb_league::role::Role;
@@ -382,6 +383,38 @@ fn main() {
     println!("\nLEADERS: qualified {} hitters, best AVG {:.3}, worst {:.3}; HR leader {}; K leader {}; W leader {}; most IP {:.1}", q.len(), best_avg, worst_avg, hr_max, k_max, w_max, sp_outs[0] as f64 / 3.0);
     let champ = l.playoffs.as_ref().and_then(|p| p.champion);
     println!("  champion {:?}; playoff games {}", champ.map(|c| l.teams[c as usize].name()), l.games.iter().filter(|g| g.playoff).count());
+
+    if !l.history.is_empty() {
+        println!("\nFINISHED SEASONS (players on a club; speeds in m/s)");
+        println!(
+            "  season  games  runs    K%   BB%    HR   age  fastball    bat  sprint  hitters  pitchers  best  worst  champion"
+        );
+        for h in &l.history {
+            let v = &h.level;
+            let pct = |r: &bb_league::season::ClubRecord| r.w as f64 / (r.w + r.l).max(1) as f64;
+            let best = h.records.iter().map(pct).fold(0.0, f64::max);
+            let worst = h.records.iter().map(pct).fold(1.0, f64::min);
+            println!(
+                "  {:>6} {:>6} {:>5.2} {:>5.1} {:>5.1} {:>5.2} {:>5.2} {:>9.2} {:>6.2} {:>7.3} {:>8.2} {:>9.2} {:>5.3}  {:>5.3}  {}",
+                h.season,
+                h.games,
+                h.runs_per_team_game,
+                h.k_pct,
+                h.bb_pct,
+                h.hr_per_team_game,
+                v.mean_age,
+                v.fastball_mps,
+                v.bat_speed_mps,
+                v.sprint_mps,
+                v.hitter_value,
+                v.pitcher_value,
+                best,
+                worst,
+                h.champion
+                    .map_or("none".to_string(), |c| l.teams[c as usize].name())
+            );
+        }
+    }
 
     println!("\nPROBLEMS FOUND: {}", problems.len());
     for p in problems.iter().take(60) {

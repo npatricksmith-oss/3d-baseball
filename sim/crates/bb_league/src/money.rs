@@ -360,7 +360,11 @@ impl Books {
     ) -> bool {
         (first..first + 5).all(|season| {
             let (n, _) = self.live(club, season);
-            let places = if season == first { places } else { cfg.offseason_contracts };
+            let places = if season == first {
+                places
+            } else {
+                cfg.offseason_contracts
+            };
             let fill = cfg.min_salary * places.saturating_sub(n);
             self.payroll(team, club, season) + fill <= cfg.cap
         })

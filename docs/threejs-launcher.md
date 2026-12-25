@@ -229,11 +229,15 @@ When the season is complete, press **Run my off-season myself** on the Hub. The 
    make their offers at the same time. A player takes the offer with the most total money, which is
    salary times seasons. One who gets no offer asks 10% less in the next round. After each round you see who
    signed and where.
-4. **Your club for next season** shows the result. Press **Start season**.
+4. **Last cuts.** A club keeps at most 46 players, with at least 21 pitchers and 21 hitters. Choose the
+   players to release. **Advice** shows whom your front office would release. Half of what a released
+   player is still owed stays on your cap. Your front office fills open places with free agents, but not
+   with a player you released.
+5. **Your club for next season** shows the result. Press **Start season**.
 
 Each step is saved, and you cannot change it later. You can stop at any step: press **Let my front
-office do the rest**, or press **Make no more offers** in a round. Your front office still makes the last
-cuts to 46 players. It releases the players you signed this winter only when nobody else can go.
+office do the rest**, or press **Make no more offers** in a round. If your front office makes the last cuts, it releases the
+players you signed this winter only when nobody else can go.
 The screen keeps $1.5M of your cap free for the last places on the roster.
 
 ### Alerts

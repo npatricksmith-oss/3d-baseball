@@ -3895,7 +3895,11 @@ mod tests {
             club.iter().filter(of_kind).copied().collect::<Vec<_>>()
         };
         let (pitchers, hitters) = (kind(true), kind(false));
-        let more = if pitchers.len() > hitters.len() { pitchers } else { hitters };
+        let more = if pitchers.len() > hitters.len() {
+            pitchers
+        } else {
+            hitters
+        };
         let over = club.len().saturating_sub(cfg.club_size).max(1);
         let cuts: BTreeSet<PlayerId> = more.into_iter().rev().take(over).collect();
         plan.cuts = Some(cuts.clone());

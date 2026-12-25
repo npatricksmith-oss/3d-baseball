@@ -39,7 +39,11 @@ pub struct Person {
 impl Person {
     /// His Value on the truth (the view with the fog off).
     pub fn value(&self, model: &ValueModel) -> f64 {
-        model.value(self.player.role, &self.attrs.grades(self.player.role), self.player.arsenal.len())
+        model.value(
+            self.player.role,
+            &self.attrs.grades(self.player.role),
+            self.player.arsenal.len(),
+        )
     }
 
     pub fn encode(&self, e: &mut Enc) {
@@ -72,7 +76,16 @@ pub struct BootConfig {
 impl BootConfig {
     pub fn for_teams(teams: u16) -> Self {
         let t = teams as u32;
-        Self { classes: 40, winters: 12, class_size: 9 * t, pros_per_class: 5 * t, club_size: 46, pool_extra: 5 * t, low_share: 0.6, retire_age: 35 }
+        Self {
+            classes: 40,
+            winters: 12,
+            class_size: 9 * t,
+            pros_per_class: 5 * t,
+            club_size: 46,
+            pool_extra: 5 * t,
+            low_share: 0.6,
+            retire_age: 35,
+        }
     }
 }
 
@@ -126,7 +139,10 @@ impl Startup {
 }
 
 /// (id, Value) of every player of each role, best first; an exact tie goes to the lower id.
-fn ranked_by_role<'a>(people: impl Iterator<Item = &'a Person>, model: &ValueModel) -> Vec<Vec<(PlayerId, f64)>> {
+fn ranked_by_role<'a>(
+    people: impl Iterator<Item = &'a Person>,
+    model: &ValueModel,
+) -> Vec<Vec<(PlayerId, f64)>> {
     let mut by: Vec<Vec<(PlayerId, f64)>> = vec![Vec::new(); ROLE_COUNT];
     for p in people {
         by[p.player.role.index()].push((p.player.id, p.value(model)));
@@ -142,7 +158,9 @@ fn ranked_by_role<'a>(people: impl Iterator<Item = &'a Person>, model: &ValueMod
 pub fn role_quota(total: u32) -> [u32; ROLE_COUNT] {
     let whole: u32 = CLUB_SHAPE.iter().map(|x| *x as u32).sum();
     let mut q: [u32; ROLE_COUNT] = core::array::from_fn(|i| total * CLUB_SHAPE[i] as u32 / whole);
-    let mut rest: Vec<(u32, usize)> = (0..ROLE_COUNT).map(|i| (total * CLUB_SHAPE[i] as u32 % whole, i)).collect();
+    let mut rest: Vec<(u32, usize)> = (0..ROLE_COUNT)
+        .map(|i| (total * CLUB_SHAPE[i] as u32 % whole, i))
+        .collect();
     rest.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let short = total - q.iter().sum::<u32>();
     for (_, i) in rest.into_iter().take(short as usize) {
@@ -160,11 +178,18 @@ pub(crate) fn typical_farm_rank(rostered: usize) -> usize {
 /// The Value of the last rostered player of each role: the replacement level. Value over it
 /// compares a hitter with a pitcher (the first weights are not on one scale, and a young
 /// hitter is further below his peak than a young pitcher).
-pub fn replacement_levels<'a>(people: impl Iterator<Item = &'a Person>, teams: u16, model: &ValueModel) -> [f64; ROLE_COUNT] {
+pub fn replacement_levels<'a>(
+    people: impl Iterator<Item = &'a Person>,
+    teams: u16,
+    model: &ValueModel,
+) -> [f64; ROLE_COUNT] {
     let by = ranked_by_role(people, model);
     core::array::from_fn(|r| {
         let n = CLUB_SHAPE[r] as usize * teams as usize;
-        by[r].get(n.saturating_sub(1)).or(by[r].last()).map_or(0.0, |x| x.1)
+        by[r]
+            .get(n.saturating_sub(1))
+            .or(by[r].last())
+            .map_or(0.0, |x| x.1)
     })
 }
 
@@ -176,7 +201,15 @@ pub fn replacement_levels<'a>(people: impl Iterator<Item = &'a Person>, teams: u
 /// with pitchers, because a young hitter is further below his peak than a young pitcher and
 /// the first Value weights do not put the two on one scale; the league needs 23 of each per
 /// club (§3.1).
-pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, generator: &GenConfig, dev: &DevConfig, model: &ValueModel) -> (BTreeMap<PlayerId, Person>, PlayerId, Vec<u32>) {
+pub fn history(
+    seeds: &Seeds,
+    teams: u16,
+    first_season: i32,
+    cfg: &BootConfig,
+    generator: &GenConfig,
+    dev: &DevConfig,
+    model: &ValueModel,
+) -> (BTreeMap<PlayerId, Person>, PlayerId, Vec<u32>) {
     let stream = seeds.stream();
     let pro_quota = role_quota(cfg.pros_per_class);
     let cap = role_quota(cfg.club_size * teams as u32 + cfg.pool_extra);
@@ -193,7 +226,14 @@ pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, g
                 let g = generate(stream, next_id, season, generator, &mut names);
                 next_id += 1;
                 let attrs = scheduled(g.player.role, &g.blueprint, g.player.draft_age as i32);
-                (g.player.id, Person { player: g.player, blueprint: g.blueprint, attrs })
+                (
+                    g.player.id,
+                    Person {
+                        player: g.player,
+                        blueprint: g.blueprint,
+                        attrs,
+                    },
+                )
             })
             .collect();
         let by = ranked_by_role(class.values(), model);
@@ -203,7 +243,11 @@ pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, g
         for (r, list) in by.iter().enumerate() {
             let q = pro_quota[r] as usize;
             pros.extend(list.iter().take(q).map(|x| x.0));
-            spare.extend(list.iter().skip(q).map(|x| (x.0, x.1, Role::ALL[r].is_pitcher())));
+            spare.extend(
+                list.iter()
+                    .skip(q)
+                    .map(|x| (x.0, x.1, Role::ALL[r].is_pitcher())),
+            );
             short[Role::ALL[r].is_pitcher() as usize] += q.saturating_sub(list.len()) as u32;
         }
         // A role the class is short of is filled by the best left of the same kind.
@@ -239,7 +283,9 @@ pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, g
         let mut left = 0u32;
         for (r, list) in ranked_by_role(pool.values(), model).iter().enumerate() {
             let rostered = CLUB_SHAPE[r] as usize * teams as usize;
-            let farm = list.get(typical_farm_rank(rostered)).map_or(f64::NEG_INFINITY, |x| x.1);
+            let farm = list
+                .get(typical_farm_rank(rostered))
+                .map_or(f64::NEG_INFINITY, |x| x.1);
             let mut kept = 0usize;
             for (id, v) in list {
                 let old = pool[id].player.age(season + 1) >= cfg.retire_age && *v < farm;
@@ -275,35 +321,53 @@ fn settle(
     dev: &DevConfig,
     model: &ValueModel,
 ) -> (BTreeSet<PlayerId>, Vec<u32>) {
-    let (cfg, money, gm_cfg) = (OffConfig::default(), MoneyConfig::default(), GmConfig::default());
+    let (cfg, money, gm_cfg) = (
+        OffConfig::default(),
+        MoneyConfig::default(),
+        GmConfig::default(),
+    );
     let mut season = first_season - winters as i32;
     let order: Vec<TeamId> = (0..teams).collect();
     let repl = replacement_levels(people.values(), teams, model);
     let candidates: Vec<(PlayerId, Role, f64)> = people
         .values()
-        .map(|p| (p.player.id, p.player.role, p.value(model) - repl[p.player.role.index()]))
+        .map(|p| {
+            (
+                p.player.id,
+                p.player.role,
+                p.value(model) - repl[p.player.role.index()],
+            )
+        })
         .collect();
     let (picks, mut pool) = snake_draft(&order, &candidates, &CLUB_SHAPE);
-    let mut clubs: Vec<Vec<PlayerId>> =
-        picks.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
+    let mut clubs: Vec<Vec<PlayerId>> = picks
+        .iter()
+        .map(|c| c.iter().map(|p| p.player).collect())
+        .collect();
     let mut gms: Vec<Gm> = personalities(seeds.stream(), teams)
         .into_iter()
-        .map(|personality| Gm { personality, mode: Mode::Balanced })
+        .map(|personality| Gm {
+            personality,
+            mode: Mode::Balanced,
+        })
         .collect();
     let mut books = None;
     let mut left = Vec::new();
     while season < first_season {
-        let lineups: Option<Vec<_>> =
-            clubs.iter().map(|c| auto_lineup_of(people, c, model)).collect();
+        let lineups: Option<Vec<_>> = clubs
+            .iter()
+            .map(|c| auto_lineup_of(people, c, model))
+            .collect();
         let Some(lineups) = lineups else { break };
         let active: Vec<Vec<PlayerId>> = clubs
             .iter()
             .zip(&lineups)
             .map(|(c, l)| auto_active(people, c, l, model, season))
             .collect();
-        let Ok(farm) = farm_lineups(people, &clubs, &active, model) else { break };
-        let plays: BTreeSet<PlayerId> =
-            lineups.iter().chain(&farm).flat_map(|l| l.order).collect();
+        let Ok(farm) = farm_lineups(people, &clubs, &active, model) else {
+            break;
+        };
+        let plays: BTreeSet<PlayerId> = lineups.iter().chain(&farm).flat_map(|l| l.order).collect();
         let pitchers: BTreeSet<PlayerId> = people
             .values()
             .filter(|p| p.player.role.is_pitcher())
@@ -332,7 +396,13 @@ fn settle(
             exposure: &BTreeMap::new(),
             pause: None,
         };
-        let share = |id| if plays.contains(&id) || pitchers.contains(&id) { 1.0 } else { 0.0 };
+        let share = |id| {
+            if plays.contains(&id) || pitchers.contains(&id) {
+                1.0
+            } else {
+                0.0
+            }
+        };
         let Ok(rep) = turn_over(
             &mut people_next,
             &mut clubs_next,
@@ -406,8 +476,12 @@ pub fn snake_draft_by_club(
     for (_, role, _) in boards.first().into_iter().flatten() {
         left_at[role.index()] += 1;
     }
-    let role_of: BTreeMap<PlayerId, Role> =
-        boards.first().into_iter().flatten().map(|&(id, role, _)| (id, role)).collect();
+    let role_of: BTreeMap<PlayerId, Role> = boards
+        .first()
+        .into_iter()
+        .flatten()
+        .map(|&(id, role, _)| (id, role))
+        .collect();
     let mut has = vec![[0usize; ROLE_COUNT]; boards.len()];
     for round in 0..rounds {
         for k in 0..teams {
@@ -431,7 +505,11 @@ pub fn snake_draft_by_club(
                 }
                 best.map(|(r, id, _)| (r, id))
             };
-            let needed: Vec<Role> = Role::ALL.iter().copied().filter(|r| need[club][r.index()] > 0).collect();
+            let needed: Vec<Role> = Role::ALL
+                .iter()
+                .copied()
+                .filter(|r| need[club][r.index()] > 0)
+                .collect();
             if needed.is_empty() {
                 continue;
             }
@@ -440,42 +518,50 @@ pub fn snake_draft_by_club(
             let least = |r: Role| min_of(r).min(shape[r.index()] as usize);
             let open = |r: &Role| {
                 let i = r.index();
-                let wanted = has.iter().map(|h| least(*r).saturating_sub(h[i])).sum::<usize>();
+                let wanted = has
+                    .iter()
+                    .map(|h| least(*r).saturating_sub(h[i]))
+                    .sum::<usize>();
                 has[club][i] < least(*r) || left_at[i] > wanted
             };
             let club_queues = &mut queues[club];
-            let (slot, player) =
-                if let Some((r, id)) =
-                    best_of(&mut needed.iter().copied().filter(open), club_queues, &taken)
-                {
-                    (r, id)
-                } else {
-                    // The best of the same kind for the club's most-needed open slot, then anyone.
-                    let slot = *needed
+            let (slot, player) = if let Some((r, id)) = best_of(
+                &mut needed.iter().copied().filter(open),
+                club_queues,
+                &taken,
+            ) {
+                (r, id)
+            } else {
+                // The best of the same kind for the club's most-needed open slot, then anyone.
+                let slot = *needed
+                    .iter()
+                    .max_by_key(|r| (need[club][r.index()], core::cmp::Reverse(r.index())))
+                    .expect("a need");
+                let same_kind = best_of(
+                    &mut Role::ALL
                         .iter()
-                        .max_by_key(|r| (need[club][r.index()], core::cmp::Reverse(r.index())))
-                        .expect("a need");
-                    let same_kind = best_of(
-                        &mut Role::ALL
-                            .iter()
-                            .copied()
-                            .filter(|r| r.is_pitcher() == slot.is_pitcher() && open(r)),
-                        club_queues,
-                        &taken,
-                    );
-                    match same_kind
-                        .or_else(|| best_of(&mut Role::ALL.iter().copied(), club_queues, &taken))
-                    {
-                        Some((_, id)) => (slot, id),
-                        None => continue, // nobody is left at all
-                    }
-                };
+                        .copied()
+                        .filter(|r| r.is_pitcher() == slot.is_pitcher() && open(r)),
+                    club_queues,
+                    &taken,
+                );
+                match same_kind
+                    .or_else(|| best_of(&mut Role::ALL.iter().copied(), club_queues, &taken))
+                {
+                    Some((_, id)) => (slot, id),
+                    None => continue, // nobody is left at all
+                }
+            };
             taken.insert(player);
             let role = role_of[&player].index();
             left_at[role] -= 1;
             has[club][role] += 1;
             need[club][slot.index()] -= 1;
-            clubs[club].push(Pick { player, slot, overall });
+            clubs[club].push(Pick {
+                player,
+                slot,
+                overall,
+            });
         }
     }
     let mut left: Vec<(PlayerId, f64)> = public
@@ -528,7 +614,10 @@ pub fn startup_with_fog(
     fog: FogConfig,
 ) -> Startup {
     let winters = cfg.winters.min(cfg.classes);
-    let early = BootConfig { classes: cfg.classes - winters, ..*cfg };
+    let early = BootConfig {
+        classes: cfg.classes - winters,
+        ..*cfg
+    };
     let settled_from = first_season - winters as i32;
     let (mut people, mut next_player_id, mut left_by_year) =
         history(seeds, teams, settled_from, &early, generator, dev, model);
@@ -545,7 +634,10 @@ pub fn startup_with_fog(
     );
     left_by_year.extend(left);
     let mut draft_order: Vec<u16> = (0..teams).collect();
-    shuffle(&mut rng(seeds.stream(), Purpose::Bootstrap, 0, 0, 0), &mut draft_order);
+    shuffle(
+        &mut rng(seeds.stream(), Purpose::Bootstrap, 0, 0, 0),
+        &mut draft_order,
+    );
     // Before clubs exist, nobody is owned by any club; each survivor has one farm season of
     // exposure per season since his draft class (build rule [C], league-spec §12.1 B7).
     let exposure = startup_exposure(&people, &[], first_season);
@@ -599,7 +691,10 @@ pub fn startup_with_fog(
             .map(|r| CLUB_SHAPE[r.index()] as usize * teams as usize)
             .sum();
         let short = places - in_draft.iter().filter(|id| kind(id)).count();
-        let spare = ranked.iter().map(|p| p.0).filter(|id| kind(id) && !in_draft.contains(id));
+        let spare = ranked
+            .iter()
+            .map(|p| p.0)
+            .filter(|id| kind(id) && !in_draft.contains(id));
         let fill: Vec<PlayerId> = spare.take(short).collect();
         in_draft.extend(fill);
     }
@@ -619,7 +714,15 @@ pub fn startup_with_fog(
         })
         .collect();
     let (clubs, free_agents) = snake_draft_by_club(&draft_order, &boards, &public, &CLUB_SHAPE);
-    Startup { first_season, people, next_player_id, draft_order, clubs, free_agents, left_by_year }
+    Startup {
+        first_season,
+        people,
+        next_player_id,
+        draft_order,
+        clubs,
+        free_agents,
+        left_by_year,
+    }
 }
 
 #[cfg(test)]
@@ -627,7 +730,15 @@ mod tests {
     use super::*;
 
     fn small(seed: u64, teams: u16) -> Startup {
-        startup(&Seeds::new(seed), teams, 1, &BootConfig::for_teams(teams), &GenConfig::default(), &DevConfig::default(), &ValueModel::first())
+        startup(
+            &Seeds::new(seed),
+            teams,
+            1,
+            &BootConfig::for_teams(teams),
+            &GenConfig::default(),
+            &DevConfig::default(),
+            &ValueModel::first(),
+        )
     }
 
     #[test]
@@ -665,15 +776,32 @@ mod tests {
             }
             assert_eq!(seen.len(), s.people.len());
             assert!(s.people.len() <= (cfg.club_size * teams as u32 + cfg.pool_extra) as usize);
-            assert!(s.free_agents.len() >= 3 * teams as usize, "{} free agents", s.free_agents.len());
+            assert!(
+                s.free_agents.len() >= 3 * teams as usize,
+                "{} free agents",
+                s.free_agents.len()
+            );
             // Few players fill another role's slot.
             assert!(off_role <= 4 * teams as u32, "{off_role} off-role picks");
             // Snake order: the first two rounds mirror each other.
             let n = teams as usize;
-            let first: Vec<u32> = s.draft_order.iter().map(|t| s.clubs[*t as usize][0].overall).collect();
+            let first: Vec<u32> = s
+                .draft_order
+                .iter()
+                .map(|t| s.clubs[*t as usize][0].overall)
+                .collect();
             assert_eq!(first, (1..=n as u32).collect::<Vec<_>>());
-            let second: Vec<u32> = s.draft_order.iter().map(|t| s.clubs[*t as usize][1].overall).collect();
-            assert_eq!(second, (1..=n as u32).map(|k| 2 * n as u32 + 1 - k).collect::<Vec<_>>());
+            let second: Vec<u32> = s
+                .draft_order
+                .iter()
+                .map(|t| s.clubs[*t as usize][1].overall)
+                .collect();
+            assert_eq!(
+                second,
+                (1..=n as u32)
+                    .map(|k| 2 * n as u32 + 1 - k)
+                    .collect::<Vec<_>>()
+            );
         }
     }
 
@@ -690,18 +818,40 @@ mod tests {
         assert!(*ages.iter().max().unwrap() >= 33, "no veterans");
         let n = s.left_by_year.len();
         let late: f64 = s.left_by_year[n - 5..].iter().sum::<u32>() as f64 / 5.0;
-        assert!((100.0..=160.0).contains(&late), "{late} leave a year, 150 enter");
+        assert!(
+            (100.0..=160.0).contains(&late),
+            "{late} leave a year, 150 enter"
+        );
         // The rostered players are better than the free agents.
         let m = ValueModel::first();
-        let rostered: Vec<f64> = s.clubs.iter().flatten().map(|p| s.people[&p.player].value(&m)).collect();
-        let fa: Vec<f64> = s.free_agents.iter().map(|p| s.people[p].value(&m)).collect();
+        let rostered: Vec<f64> = s
+            .clubs
+            .iter()
+            .flatten()
+            .map(|p| s.people[&p.player].value(&m))
+            .collect();
+        let fa: Vec<f64> = s
+            .free_agents
+            .iter()
+            .map(|p| s.people[p].value(&m))
+            .collect();
         let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
         assert!(avg(&rostered) > avg(&fa) + 3.0);
         // Clubs are close in total Value (a snake draft): the best is not far above the worst.
-        let totals: Vec<f64> = s.clubs.iter().map(|c| c.iter().map(|p| s.people[&p.player].value(&m)).sum()).collect();
-        let (lo, hi) = (totals.iter().cloned().fold(f64::MAX, f64::min), totals.iter().cloned().fold(f64::MIN, f64::max));
+        let totals: Vec<f64> = s
+            .clubs
+            .iter()
+            .map(|c| c.iter().map(|p| s.people[&p.player].value(&m)).sum())
+            .collect();
+        let (lo, hi) = (
+            totals.iter().cloned().fold(f64::MAX, f64::min),
+            totals.iter().cloned().fold(f64::MIN, f64::max),
+        );
         let spread = (hi - lo) / 46.0;
-        assert!(spread < 1.5, "club totals differ by {spread:.2} runs a player");
+        assert!(
+            spread < 1.5,
+            "club totals differ by {spread:.2} runs a player"
+        );
     }
 
     /// The clubs' own offseasons end every history, also in the smallest leagues: no winter is
@@ -711,7 +861,11 @@ mod tests {
         for (seed, teams) in (1..=12).map(|seed| (seed, 2 + 2 * (seed as u16 % 3))) {
             let s = small(seed, teams);
             let cfg = BootConfig::for_teams(teams);
-            assert_eq!(s.left_by_year.len(), cfg.classes as usize, "seed {seed}, {teams} clubs");
+            assert_eq!(
+                s.left_by_year.len(),
+                cfg.classes as usize,
+                "seed {seed}, {teams} clubs"
+            );
             assert_eq!(s.next_player_id, 1 + cfg.classes * cfg.class_size);
             let classes: BTreeSet<i32> = s.people.values().map(|p| p.player.class_season).collect();
             assert_eq!(classes.last(), Some(&1));
