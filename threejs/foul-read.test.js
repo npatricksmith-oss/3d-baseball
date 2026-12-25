@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { foulSeenAt, FOUL_READ, isFoul } from './foul-read.js'
+import { foulSeenAt, FOUL_READ, isFoul, wayRound } from './foul-read.js'
 import { foulWait } from './hitter-walk.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -119,6 +119,28 @@ test('nobody runs through the hitter who stays', () => {
     }
   }
   assert.ok(passes > 3, 'need men who go round him: ' + passes)
+})
+
+test('a man who comes near the hitter and goes back again keeps off without a jump', () => {
+  // From every side, at a run or a walk, turning back anywhere from beside him to right on top of him.
+  for (const speed of [1, 2, 4]) for (const nearest of [0, 0.01, 0.04, 0.06, 0.3, 0.7]) for (let k = 0; k < 8; k++) for (const bend of [0, 0.6]) {
+    const [x, y] = [0.9, 0.1]
+    const turn = 3
+    const track = Array.from({ length: 121 }, (_, i) => {
+      const t = i / 20
+      const gap = nearest + speed * Math.abs(t - turn)
+      const angle = (k * Math.PI) / 4 + bend * Math.max(-1, Math.min(1, (t - turn) / 0.4))
+      return [t, [x + gap * Math.cos(angle), y + gap * Math.sin(angle), 0], 0]
+    })
+    const moved = wayRound(track, x, y, 0.4, [])
+    assert.ok(moved, 'he is left where he was')
+    const spot = (t) => poseAt(moved, t).position
+    const label = `${speed} m/s, ${nearest} m, side ${k}, bend ${bend}`
+    for (let t = 0.4; t < 5.98; t += 0.01) {
+      assert.ok(Math.hypot(spot(t).x - x, spot(t).y - y) > 0.8, `${label}: too near at ${t.toFixed(2)}`)
+      assert.ok(spot(t + 0.01).distanceTo(spot(t)) < 0.01 * 10.5, `${label}: jumps at ${t.toFixed(2)}`)
+    }
+  }
 })
 
 test('the hitter who stays keeps his bat, watches the ball and is set for the next pitch', (ctx) => {
