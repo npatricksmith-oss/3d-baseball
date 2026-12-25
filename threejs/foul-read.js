@@ -113,7 +113,17 @@ function wayRound(track, x, y, contact, catches) {
   if (!near) return null
   // The way he runs there, and the side of the hitter he is on already.
   const go = at(Math.min(end, near.t + 0.15)).sub(at(near.t - 0.15)).setZ(0)
-  if (go.length() < 0.05) return null
+  if (go.length() < 0.05) {
+    // He comes near and goes back again: he stays that far off instead.
+    const times = new Set(track.map(([t]) => t))
+    for (let t = near.t - 1.2; t < Math.min(end, near.t + 1.2); t += FINE_S) if (t > contact) times.add(t)
+    return [...times].sort((a, b) => a - b).map((t) => {
+      const { position: p, yaw } = poseAt(track, t)
+      const gap = Math.hypot(p.x - x, p.y - y)
+      const out = t > contact && gap > 0.05 ? Math.max(1, ROOM_M / gap) : 1
+      return [t, [x + (p.x - x) * out, y + (p.y - y) * out, p.z], yaw]
+    })
+  }
   go.normalize()
   const across = { x: go.y, y: -go.x }
   const along = (p) => (p.x - near.p.x) * go.x + (p.y - near.p.y) * go.y

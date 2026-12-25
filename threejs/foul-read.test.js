@@ -7,7 +7,15 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
+// A hitter who is on his way before he can tell comes about once a game, so
+// read on until there are some.
+const late = (raw) => {
+  const seen = isFoul(raw) ? foulSeenAt(raw) : null
+  return seen != null && seen - raw.pitch.contact > FOUL_READ.stays && raw.duration >= seen + 2.5
+}
 const games = await wholeGames([1, 2, 3, 4])
+for (let next = 5; next < 45 && games.flatMap(({ plays }) => plays.filter(late)).length < 6; next += 4)
+  games.push(...await wholeGames([next, next + 1, next + 2, next + 3]))
 const fouls = games.flatMap(({ park, plays }) => plays.flatMap((raw, i) =>
   isFoul(raw) ? [{ raw, park, next: plays[i + 1], play: stagedPlay(raw, park, plays[i + 1]), seen: foulSeenAt(raw) }] : []))
 const hitterOf = (play) => play.actors.find((a) => a.id === play.batter)
@@ -68,8 +76,16 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < 0.6 * park.base, `${raw.summary}: ${id} runs on`)
-      if (raw.duration > seen + 1.5) assert.ok(off(raw.duration) < off(seen + 1), `${raw.summary}: ${id} is not on his way back`)
+      // Counted from where he is when he sees it: with the pitch he can be on his way already.
+      for (let t = 0; t <= play.duration; t += 0.1)
+        assert.ok(off(t) < off(seen) + 0.36 * park.base, `${raw.summary}: ${id} runs on`)
+      // He needs a second or two to stop and turn, and then he only comes nearer.
+      if (raw.duration > seen + 1.5) {
+        let far = 0
+        for (let t = seen; t <= raw.duration; t += 0.05) far = Math.max(far, off(t))
+        assert.ok(off(raw.duration) < far, `${raw.summary}: ${id} has not turned back`)
+        assert.ok(off(play.duration) < Math.max(1.6, off(seen + 1)), `${raw.summary}: ${id} is not on his way back`)
+      }
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
         flies++

@@ -376,6 +376,7 @@ function bringBack(play, finish) {
 // leans after them (upper-body.test.js).
 const PULLED = 0.045 // of his size: the pull that he leaves in his shoulders
 const HALF_CHEST = 0.2 // m
+const LONG_BACK = 0.585 // of his size, as he leans out
 function easeShoulders(pose, stature, share) {
   if (share <= 0) return pose
   const caps = pose.arms.map((own, i) => {
@@ -395,7 +396,9 @@ function easeShoulders(pose, stature, share) {
     eased = moveChest(eased, lean, twist)
   }
   const { neck, chest } = eased
-  return moveChest(pose, neck.clone().sub(pose.neck).multiplyScalar(share), (chest - pose.chest) * share)
+  // His back stays its own length (swing.js).
+  const to = pose.neck.clone().lerp(neck, share).sub(pose.pelvis).clampLength(0, LONG_BACK * stature).add(pose.pelvis)
+  return moveChest(pose, to.sub(pose.neck), (chest - pose.chest) * share)
 }
 
 function moveChest(pose, lean, twist) {
