@@ -5,15 +5,20 @@
 //! never stored. Who holds a pick follows from the trades of the season, which the save keeps.
 //!
 //! **What a pick is worth** ([`crate::trade::Floor::pick_worth`]). The draft class is known
-//! (§5.1), so a pick is worth what the public view expects of the prospect who is chosen at
-//! that turn, over the seasons of his rookie deal. Until the season is over nobody knows the
-//! draft order: a pick then counts as the mean of the turns that its club can still end at.
+//! (§5.1), so a pick is worth the best prospect who is left at that turn, over the seasons of his
+//! rookie deal, when the clubs before it choose by the public view. Each club reads the prospects
+//! through its own scouts, as it does any player: with full care at the high end of the range
+//! for a pick that it gives and at the low end for a pick that it gets. Until the season is over
+//! nobody knows the draft order: a pick then counts as the mean of the turns that its club can
+//! still end at.
 
 use crate::attr::ATTR_COUNT;
+use crate::bootstrap::Person;
 use crate::offseason::OffConfig;
 use crate::player::{Player, PlayerId, TeamId};
-use crate::scout::PUBLIC;
+use crate::scout::{FogConfig, Lens, PUBLIC};
 use crate::season::{ClubRecord, League};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -50,11 +55,28 @@ impl Pick {
     }
 }
 
-/// The next draft as every club knows it.
+/// What a prospect is worth above the least salary, over his rookie deal: in his first season,
+/// and in the later ones together.
+pub(crate) type Worth = (f64, f64);
+
+/// The next draft class and the clubs' reports on it.
+#[derive(Debug)]
+struct Class {
+    people: BTreeMap<PlayerId, Person>,
+    /// All of them, in the order that the public view would choose them.
+    board: Vec<PlayerId>,
+    seed: u64,
+    fog: FogConfig,
+    season: i32,
+    /// What each turn is worth to a club, by the club and by how far from the center of its
+    /// ranges it reads (in thousandths of the way to the end).
+    turns: RefCell<BTreeMap<(TeamId, i32), Rc<Vec<Worth>>>>,
+}
+
+/// The next draft as the clubs know it.
 #[derive(Clone, Debug)]
 pub struct DraftSheet {
-    /// The prospects who would be chosen, best first, as the public view grades them.
-    pub class: Rc<Vec<(Player, [f64; ATTR_COUNT])>>,
+    class: Rc<Class>,
     pub rounds: u8,
     /// The picks that are no longer with their own clubs, and who holds them.
     pub moved: BTreeMap<Pick, TeamId>,
@@ -65,6 +87,41 @@ pub struct DraftSheet {
 }
 
 impl DraftSheet {
+    /// What each turn of the draft is worth to club `t`: the best prospect by its reports whom
+    /// the public view has not sent off the board before. `shift` moves a grade from the center
+    /// of its range (0) to the high end (1) or the low end (-1). `worth` prices a prospect.
+    pub(crate) fn turns(
+        &self,
+        t: TeamId,
+        shift: f64,
+        worth: impl Fn(&Player, &[f64; ATTR_COUNT]) -> Worth,
+    ) -> Rc<Vec<Worth>> {
+        let class = &self.class;
+        let key = (t, (shift * 1000.0).round() as i32);
+        if let Some(turns) = class.turns.borrow().get(&key) {
+            return turns.clone();
+        }
+        let none = BTreeMap::new();
+        let lens = Lens::new(&class.people, &[], none, class.seed, class.fog, class.season);
+        let mut best = (0.0, 0.0);
+        let mut turns: Vec<Worth> = Vec::with_capacity(class.board.len());
+        for id in class.board.iter().rev() {
+            let view = lens.view(t, *id);
+            let grades = core::array::from_fn(|i| {
+                view.grades[i] + shift * (view.grades[i] - view.low[i])
+            });
+            let his = worth(view.player, &grades);
+            if his.0 + his.1 > best.0 + best.1 {
+                best = his;
+            }
+            turns.push(best);
+        }
+        turns.reverse();
+        let turns = Rc::new(turns);
+        class.turns.borrow_mut().insert(key, turns.clone());
+        turns
+    }
+
     pub fn holder(&self, pick: Pick) -> TeamId {
         self.moved.get(&pick).copied().unwrap_or(pick.club)
     }
@@ -89,34 +146,33 @@ impl League {
         moved
     }
 
-    /// The draft class as the public view sees it: the prospects who would be chosen.
-    pub(crate) fn public_class(&self) -> Rc<Vec<(Player, [f64; ATTR_COUNT])>> {
-        let class = self.prospects();
-        let lens = self.class_lens(&class);
-        let picks = OffConfig::default().draft_rounds as usize * self.teams.len();
-        let board: Vec<PlayerId> = self.draft_board(&lens, PUBLIC);
-        let seen = board.into_iter().take(picks).map(|id| {
-            let view = lens.view(PUBLIC, id);
-            (view.player.clone(), view.grades)
-        });
-        Rc::new(seen.collect())
-    }
-
+    /// The next draft. During one round of trades a sheet is made from the last one
+    /// ([`League::draft_sheet_after`]), so that the class is read once.
     pub fn draft_sheet(&self) -> DraftSheet {
-        self.draft_sheet_with(self.public_class())
-    }
-
-    /// The same with a class that was read before. It does not change during a season.
-    pub(crate) fn draft_sheet_with(
-        &self,
-        class: Rc<Vec<(Player, [f64; ATTR_COUNT])>>,
-    ) -> DraftSheet {
+        let people = self.prospects();
+        let board = self.draft_board(&self.class_lens(&people), PUBLIC);
+        let class = Class {
+            people,
+            board,
+            seed: self.seeds.stream(),
+            fog: self.fog,
+            season: self.season + 1,
+            turns: RefCell::default(),
+        };
         DraftSheet {
-            class,
+            class: Rc::new(class),
             rounds: OffConfig::default().draft_rounds as u8,
             moved: self.moved_picks(),
             order: self.season_over().then(|| self.draft_order()),
             pct: self.records.iter().map(ClubRecord::pct).collect(),
+        }
+    }
+
+    /// The same draft after more trades on the same day.
+    pub(crate) fn draft_sheet_after(&self, sheet: &DraftSheet) -> DraftSheet {
+        DraftSheet {
+            moved: self.moved_picks(),
+            ..sheet.clone()
         }
     }
 
@@ -241,8 +297,8 @@ mod tests {
     }
 
     /// An early pick is worth more than a late one, to every club, and a bad club's pick more
-    /// than a good club's. With care for the doubt, a club asks more for its own pick than
-    /// another club pays.
+    /// than a good club's. With care for the doubt, a club asks more for its own pick than its
+    /// reports say, and pays less for the pick of another club.
     #[test]
     fn an_early_pick_is_worth_more() {
         let l = league();
@@ -267,9 +323,13 @@ mod tests {
             }
         }
         assert!(even.plain_pick(0, pick(0, 0)) > 0.0);
-        let own = careful.plain_pick(1, pick(0, 1));
-        assert!(own > careful.plain_pick(2, pick(0, 1)));
         assert_eq!(careful.item_worth(3, Item::Pick(pick(0, 1))), careful.pick_worth(3, pick(0, 1)));
+
+        let l = League::with_fog(5, 8, 14, FogConfig::default()).unwrap();
+        let (even, careful) = (l.floor_of(l.lens(), &plain), l.floor());
+        let on = |f: &crate::trade::Floor, t: TeamId| f.plain_pick(t, pick(0, 1));
+        assert!(on(&careful, 1) > on(&even, 1));
+        assert!(on(&careful, 2) < on(&even, 2));
     }
 
     /// The club that holds a pick makes it, at the turn of the club that it came from, and every
