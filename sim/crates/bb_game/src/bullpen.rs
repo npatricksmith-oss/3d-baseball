@@ -609,29 +609,29 @@ mod tests {
         }
     }
 
-    /// Without a designated hitter, and with one rested reliever left whatever his role, the
-    /// computer bats for its pitcher only when that man will be ready to follow him.
+    /// Without a designated hitter, with a full bullpen or with only the closer left, the
+    /// computer bats for its pitcher only when a man will be ready to follow him.
     #[test]
     fn the_man_who_follows_a_pinch_hitter_is_ready() {
         use crate::spec::PenRole;
-        for role in [PenRole::Closer, PenRole::Middle] {
+        for only_closer in [false, true] {
             let (mut hit, mut followed, mut short) = (0, 0, 0);
-            for seed in 0..8 {
+            // Play until enough pitchers have been batted for.
+            for seed in 0..60 {
+                if followed >= 16 {
+                    break;
+                }
                 let mut g = Game::new(seed, false);
-                for side in 0..2 {
+                for side in (0..2).filter(|_| only_closer) {
                     let l = &mut g.st.lineups.as_mut().unwrap().sides[side];
-                    let mut kept = false;
                     for m in &g.staffs[side].members {
                         let crate::bench::Job::Pen(r) = m.job else {
                             continue;
                         };
-                        if r == role && !kept {
-                            kept = true;
-                            continue;
+                        if r != PenRole::Closer {
+                            l.available.retain(|&id| id != m.spec.who.player_id);
                         }
-                        l.available.retain(|&id| id != m.spec.who.player_id);
                     }
-                    assert!(kept);
                 }
                 let batted_for = |g: &Game, side: usize| {
                     let l = &g.st.lineups.as_ref().unwrap().sides[side];
@@ -648,7 +648,7 @@ mod tests {
                         hit += 1;
                         assert!(
                             g.pen_busy(up) || tired >= 0.9,
-                            "{role:?} seed {seed}: nobody gets ready"
+                            "only the closer {only_closer}, seed {seed}: nobody gets ready"
                         );
                     }
                     if was[fielding] {
@@ -661,12 +661,12 @@ mod tests {
                 }
             }
             assert!(
-                hit > 0 && followed > 0,
-                "{role:?}: no pinch hitter for a pitcher"
+                hit > 0 && followed >= 16,
+                "only the closer {only_closer}: {followed} pitchers batted for"
             );
             assert!(
                 8 * short <= followed,
-                "{role:?}: {short} of {followed} were cold"
+                "only the closer {only_closer}: {short} of {followed} were cold"
             );
         }
     }
