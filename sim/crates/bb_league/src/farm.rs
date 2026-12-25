@@ -20,6 +20,7 @@
 
 use crate::bootstrap::Person;
 use crate::lineup::{ACTIVE, Lineup, auto_lineup_seen};
+use crate::moves::Move;
 use crate::player::{PlayerId, TeamId};
 pub use crate::schedule::is_farm;
 use crate::schedule::{FARM_N, FARM_N_MAX, Schedule, ScheduleError, ScheduledGame, Series, game_id};
@@ -292,10 +293,21 @@ impl League {
     /// active players, 11 to 15 of them pitchers and 11 to 15 hitters, and a farm club with at
     /// least eight pitchers and eight hitters.
     pub fn levels_whole(&self, club: TeamId) -> bool {
+        self.levels_fit(club, &self.active[club as usize])
+    }
+
+    /// The same if these were its active players.
+    pub(crate) fn levels_fit(&self, club: TeamId, active: &[PlayerId]) -> bool {
         let pitcher = |id: &PlayerId| self.people[id].player.role.is_pitcher();
-        let active = &self.active[club as usize];
-        let farm = self.farm_players(club);
-        let (ap, fp) = (active.iter().filter(|id| pitcher(id)).count(), farm.iter().filter(|id| pitcher(id)).count());
+        let farm: Vec<PlayerId> = self.clubs[club as usize]
+            .iter()
+            .copied()
+            .filter(|id| !active.contains(id))
+            .collect();
+        let (ap, fp) = (
+            active.iter().filter(|id| pitcher(id)).count(),
+            farm.iter().filter(|id| pitcher(id)).count(),
+        );
         let in_band = |n: usize| (ACTIVE_KIND.0..=ACTIVE_KIND.1).contains(&n);
         active.len() == ACTIVE && in_band(ap) && in_band(active.len() - ap) && fp >= FARM_KIND_MIN && farm.len() - fp >= FARM_KIND_MIN
     }
@@ -358,6 +370,12 @@ impl League {
         self.active[c] = active;
         self.return_day.remove(&up);
         self.return_day.insert(down, next_day + RECALL_DAYS);
+        self.moves.push(Move {
+            day: self.next_day(),
+            club,
+            up,
+            down,
+        });
         Ok(())
     }
 }
