@@ -3,7 +3,7 @@
 // drawn, and how far a hand is inside his own clothes or body. The checks in
 // upper-body.test.js measure every frame of a game with it.
 import { Vector3 as V } from 'three'
-import { across } from './axes.js'
+import { across, sideOf } from './axes.js'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { swingArm } from './bat-arm.js'
 import { fittedBody, profile } from './profiles.js'
@@ -52,7 +52,7 @@ export function bodyAngles(pose, actor) {
   const spine = pose.neck.clone().sub(pose.pelvis)
   const trunk = spine.length()
   const up = spine.clone().normalize()
-  const right = across(pose.chest)
+  const right = sideOf(pose, pose.chest)
   right.addScaledVector(up, -right.dot(up)).normalize()
   const ahead = cross(up, right)
   const body = fittedBody(actor)
