@@ -36,6 +36,11 @@ gap (27.5 against 26.5) and made the hitters too good, so it was not kept.
 The hitters still lose about 1.5 of Value after the start; before the change they lost about 3.
 The startup of 30 clubs takes about 1 second.
 
+One more effect: the clubs make fewer trades in the week before opening day, 1.9 on average against
+4.0 before (30 clubs, 8 leagues; 0.4 against 0.8 with 12 clubs, 30 leagues). The players now fit their
+clubs' rules from the start. Earlier runs showed the same after season 1: 32 trades in season 1, then
+7 and 8 ([league-spec](../league-spec.md) 12.1, B7).
+
 ## 4. Result: 20 short seasons with games
 
 One league of 8 clubs with 10 games each (seed 31), from a save file, all clubs run by the

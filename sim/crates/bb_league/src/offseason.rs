@@ -845,16 +845,21 @@ pub fn turn_over(
         for &id in plan(t).and_then(|p| p.cuts.as_ref()).into_iter().flatten() {
             let mut after = front.books.clone();
             let stay: Vec<PlayerId> = club.iter().copied().filter(|x| *x != id).collect();
+            // Only his own kind must stay whole: the free places can fill the other one.
+            let pitcher = people.get(&id).is_some_and(|p| p.player.role.is_pitcher());
             let pitchers = pitchers_of(&stay, people);
+            let kind = if pitcher {
+                pitchers
+            } else {
+                stay.len() - pitchers
+            };
             let dead = if stay.len() < club.len() {
                 after.cut(t as TeamId, id, next).ok()
             } else {
                 None
             };
             let Some(dead) = dead.filter(|_| {
-                pitchers >= min_kind
-                    && stay.len() - pitchers >= min_kind
-                    && after.holds(t as TeamId, &stay, next, places, money)
+                kind >= min_kind && after.holds(t as TeamId, &stay, next, places, money)
             }) else {
                 rep.refused.push((t as TeamId, id));
                 continue;
@@ -2014,8 +2019,22 @@ mod tests {
                 .all(|a| a.0 == kept || ask(&pool, a.0).is_some())
         );
 
+        // The cheapest free agents of one kind, and which kind the club has more of.
+        let cheapest = |l: &League, asks: &[(PlayerId, Money, u8)], pitcher: bool| {
+            let kind = |id: &PlayerId| l.people[id].player.role.is_pitcher() == pitcher;
+            let mut v: Vec<_> = asks.iter().filter(|a| kind(&a.0)).copied().collect();
+            v.sort_by_key(|a| (a.1, a.0));
+            v
+        };
+        let pitchers = |l: &League| {
+            let club = l.clubs[0].iter();
+            club.filter(|id| l.people[*id].player.role.is_pitcher())
+                .count()
+        };
+        let more_pitchers = |l: &League| 2 * pitchers(l) > l.clubs[0].len();
+
         // A fair offer: he signs with this club, or for at least as much with another.
-        let &(wanted, salary, _) = pool.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
+        let (wanted, salary, _) = cheapest(&market, &pool.asks, !more_pitchers(&market))[0];
         assert!(pool.room[0] >= salary);
         mine.offers.push(BTreeMap::from([(wanted, (salary, 1))]));
         plan(&mut l, mine.clone());
@@ -2036,7 +2055,17 @@ mod tests {
             );
         }
 
-        // No more offers. The rounds before stay as they were.
+        // Then enough of the kind he has more of that he can release one later. After them no
+        // more offers. The rounds before stay as they were.
+        let many = more_pitchers(&after);
+        let has = if many {
+            pitchers(&after)
+        } else {
+            after.clubs[0].len() - pitchers(&after)
+        };
+        let second = cheapest(&after, &one.awaiting.unwrap().asks, many);
+        let offers = second.iter().take((cfg.max_kind() - 1).saturating_sub(has));
+        mine.offers.push(offers.map(|a| (a.0, (a.1, 1))).collect());
         mine.offers
             .resize(l.money.fa_rounds as usize, BTreeMap::new());
         plan(&mut l, mine.clone());
@@ -2056,14 +2085,28 @@ mod tests {
             advice.len(),
             before.clubs[0].len().saturating_sub(cfg.club_size)
         );
-        // His own cuts: as many of each kind, and one hitter more, but other players.
+        // His own cuts: as many of each kind, and one more of the kind with more to spare, but
+        // other players. The dearest go first, so the cap has room for the open place.
         let pitcher = |id: &PlayerId| before.people[id].player.role.is_pitcher();
+        let salary = |id: &PlayerId| before.books.contracts[id].salary;
+        let count = |ids: &mut dyn Iterator<Item = &PlayerId>, kind: bool| {
+            ids.filter(|id| pitcher(id) == kind).count()
+        };
+        let cut_by_kind = |kind| count(&mut advice.iter(), kind);
+        let stay = |kind| count(&mut before.clubs[0].iter(), kind) - cut_by_kind(kind);
+        let spare = stay(true) > stay(false);
+        assert!(stay(spare) > cfg.min_kind, "no player to release");
         let mut cuts = BTreeSet::new();
         for kind in [true, false] {
-            let many = advice.iter().filter(|id| pitcher(id) == kind).count() + usize::from(!kind);
             let club = before.clubs[0].iter().copied();
-            let free = club.filter(|id| pitcher(id) == kind && !advice.contains(id) && *id != kept);
-            cuts.extend(free.take(many));
+            let mut free: Vec<PlayerId> = club
+                .filter(|id| pitcher(id) == kind && !advice.contains(id) && *id != kept)
+                .collect();
+            free.sort_by_key(|id| (std::cmp::Reverse(salary(id)), *id));
+            cuts.extend(
+                free.into_iter()
+                    .take(cut_by_kind(kind) + usize::from(kind == spare)),
+            );
         }
         mine.cuts = Some(cuts.clone());
         plan(&mut l, mine);
