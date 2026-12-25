@@ -1,8 +1,9 @@
 import { Vector3 as V } from 'three'
 import { HEAD_FIRST_UP_S, divesBack, stealSlide } from './field-slide.js'
-import { angle, clamp, forward, turn } from './motion.js'
+import { angle, clamp, ease, forward, turn } from './motion.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
+import { isFoul } from './foul-read.js'
 import { isSideChange } from './side-change.js'
 import { scorers } from './scorer-finish.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -23,10 +24,13 @@ const BRAKE_RAMP_S = 0.2
 const WALL_ROOM_M = 0.6
 const MOVING_MPS = 0.5
 const RUNNING_MPS = 2
+// How fast a man goes back after a foul when he is far from his base, and how fast
+// a runner does while the ball can still be caught (m/s). Both are estimates.
+export const TROT_BACK_MPS = 2.8
+export const HURRY_BACK_MPS = 4.5
+const FAR_M = 4
 const DT = 0.05
 const G = 9.81
-
-export const isFoul = (play) => play.pitch?.call === 'Foul' && play.pitch.contact != null
 
 // How far a spot is from a wall.
 export function nearest([ax, ay], [bx, by], x, y) {
@@ -72,8 +76,9 @@ function coast(track, velocity, brake, bend, until) {
   return knots
 }
 
-// After a foul he slows to a walk, comes round and walks back to his place.
-function walkBack(track, velocity, to, until, { brake, bend }) {
+// After a foul he slows to a walk, comes round and goes back to his place. Until
+// `hurry` he runs, so that he is on the base for a catch. Far off he trots.
+function walkBack(track, velocity, to, until, { brake, bend, hurry = 0 }) {
   const [start, xyz, yaw] = track.at(-1)
   const p = new V(...xyz)
   const knots = []
@@ -85,10 +90,12 @@ function walkBack(track, velocity, to, until, { brake, bend }) {
     if (left < 0.05) break
     const aim = turn(way, angle(to.clone().sub(p)), 1) - way
     const back = Math.cos(aim) < 0.5
-    const most = Math.min(EASE_WALK_MPS, Math.sqrt(3 * left))
+    const fast = Math.abs(aim) > 0.6 ? EASE_WALK_MPS : t < hurry ? HURRY_BACK_MPS
+      : EASE_WALK_MPS + (TROT_BACK_MPS - EASE_WALK_MPS) * ease(left, 1, FAR_M)
+    const most = Math.min(fast, Math.sqrt((t < hurry ? 5 : 3) * left))
     speed = speed > most
       ? Math.max(most, speed - brake * Math.min(1, (t - start) / BRAKE_RAMP_S) * DT)
-      : Math.min(most, speed + 2 * DT)
+      : Math.min(most, speed + (t < hurry ? 4 : 2) * DT)
     // Hold the line until he is nearly down to a walk, then make the turn.
     const rate = speed > 3 && back ? 0 : 2.4
     way += rate ? clamp(aim, -rate * DT, rate * DT) : (bend * DT) / running
@@ -225,6 +232,8 @@ export function easeDown(play, park, nextPlay) {
   let slides = play.slides
   const tracks = new Map(play.actors.map((a) => [a.id, a.track]))
   let end = foul ? until : duration
+  // Somebody could still catch it.
+  const foulFly = foul && play.ball.some(([t, [, , z]]) => t > pitch.contact && z > 3)
 
   // Everyone's place at each moment, looked up once for each route.
   const from = Math.min(...play.actors.map((a) => a.track.at(-1)[0]))
@@ -286,6 +295,20 @@ export function easeDown(play, park, nextPlay) {
     return route
   }
 
+  // A hitter who sees on his way that the ball is foul slows down, waits there
+  // until the ball is dead and walks back to the plate.
+  const stopAndBack = (id, track, velocity, to, side) => {
+    const stop = clearest(id, BEND.flatMap((bend) => BRAKE.map((brake) => () =>
+      coast(track, velocity, brake, bend, until))))
+    const [t, xyz, yaw] = stop.at(-1) ?? track.at(-1)
+    const stood = [...stop, ...(t < duration ? [[duration, xyz, yaw]] : [])]
+    const from = [...track, ...stood]
+    tracks.set(id, from)
+    const back = waitShort(id, clearest(id, AROUND.map((off) => () =>
+      walkBack(from, new V(), to.clone().addScaledVector(side, off), until, { brake: BRAKE[0], bend: 0 }))))
+    return [...stood, ...back]
+  }
+
   // Fielders keep out of the way of men walking back, so the runners go first.
   const order = [...play.actors].sort((a, b) => Number(a.fielding) - Number(b.fielding))
   for (const actor of order) {
@@ -318,8 +341,15 @@ export function easeDown(play, park, nextPlay) {
       const here = new V(...track.at(-1)[1])
       if (speed < MOVING_MPS && here.distanceTo(to) < 1) continue
       const side = new V(here.y - to.y, to.x - here.x, 0).normalize()
+      if (start < 0 && last < duration - 0.1) {
+        knots = stopAndBack(id, track, velocity, to, side)
+        if (!knots.length) continue
+        tracks.set(id, [...track, ...knots])
+        continue
+      }
+      const hurry = foulFly && pitch.before.outs < 2 ? duration : 0
       knots = waitShort(id, clearest(id, BRAKE.flatMap((brake) => BEND.flatMap((bend) => AROUND.map((off) => () =>
-        walkBack(track, velocity, to.clone().addScaledVector(side, off), until, { brake, bend }))))))
+        walkBack(track, velocity, to.clone().addScaledVector(side, off), until, { brake, bend, hurry }))))))
       // With men in every way back he slows down where he is and lets them pass.
       const room = roomOn(id, knots)
       if (room < EASE_ROOM_M) {

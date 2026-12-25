@@ -4,6 +4,7 @@ import { Vector3 } from 'three'
 import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { playerPose } from './defense.js'
 import { divesBack } from './field-slide.js'
+import { isFoul, readFouls } from './foul-read.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
 import { nextWait } from './manager.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -19,9 +20,10 @@ import { umpireSignals } from './umpires.js'
 const games = await wholeGames([1, 2, 3, 4])
 const speedAt = (track, t) =>
   poseAt(track, t).position.distanceTo(poseAt(track, t - 0.08).position) / 0.08
-const isFoul = (play) => play.pitch?.call === 'Foul' && play.pitch.contact != null
 
-const eased = games.flatMap(({ park, plays }) => plays.map((raw, i) => {
+// On a clear foul the men stop when they see it, before the recording ends (foul-read.js).
+const eased = games.flatMap(({ park, plays }) => plays.map((own, i) => {
+  const raw = readFouls(own)
   const recorded = finishRunners(raw, park.base)
   return { raw, recorded, next: plays[i + 1], play: easeDown(recorded, park, plays[i + 1]), park }
 }))
@@ -52,7 +54,8 @@ test('nobody stops dead when the recording ends, after a third out or a foul', (
       if (speedAt(old, stop) < 2.5) continue
       before++
       const end = Math.min(actor.track.at(-1)[0], play.duration)
-      assert.ok(speedAt(actor.track, end) < 2.5, `${play.summary}: ${actor.id} stops from a run`)
+      // He can still be on his way back at a jog when the next pitch comes.
+      assert.ok(speedAt(actor.track, end) < (isFoul(raw) ? 2.9 : 2.5), `${play.summary}: ${actor.id} stops from a run`)
       // The dirt and the bag stop a sliding man more quickly, partly in the recording itself.
       const sliding = raw.slides?.some((s) => s.runner === actor.id)
       // Never from a run to a stop in one step.
