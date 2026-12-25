@@ -747,15 +747,24 @@ impl League {
         games: u16,
         fog: crate::scout::FogConfig,
     ) -> Result<League, ScheduleError> {
-        Self::with_startup(league_seed, clubs, games, fog, &ValueModel::first())
+        Self::with_startup(
+            league_seed,
+            clubs,
+            games,
+            fog,
+            &BootConfig::for_teams(clubs),
+            &ValueModel::first(),
+        )
     }
 
-    /// A new league whose startup history, draft and first lineups go by a given Value model.
+    /// A new league with the numbers of its startup history given too, and the Value model that
+    /// its startup history, draft and first lineups go by.
     pub fn with_startup(
         league_seed: u64,
         clubs: u16,
         games: u16,
         fog: crate::scout::FogConfig,
+        boot: &BootConfig,
         model: &ValueModel,
     ) -> Result<League, ScheduleError> {
         // The club list has 30 names, and a season's games must fit the game ids of one level.
@@ -778,7 +787,7 @@ impl League {
             &seeds,
             clubs,
             season,
-            &BootConfig::for_teams(clubs),
+            boot,
             &GenConfig::default(),
             &DevConfig::default(),
             model,

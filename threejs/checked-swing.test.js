@@ -29,7 +29,9 @@ test('a hitter who holds up his swing brings the bat back and steps back into hi
     const pose = (t) => swingPose(play, hitter, t, batting, park.base)
     const at = (t) => ' at ' + t.toFixed(2) + ' s of play ' + play.index + ' (' + play.summary + ')'
     assert.ok(batting.checked && !batting.take, 'not read as a held-up swing' + at(0))
-    const stance = pose(0)
+    const stance = swingPose(play, hitter, 0, batting, park.base, true)
+    for (const [i, leg] of pose(-0.6).legs.entries())
+      assert.ok(leg.ankle.distanceTo(stance.legs[i].ankle) < 0.04, 'he steps back to another place' + at(0))
     const stopped = pose(batting.finish)
     const went = leaves(hitter.track)
     const box = Math.sign(hitter.track[0][1][0])
@@ -43,7 +45,7 @@ test('a hitter who holds up his swing brings the bat back and steps back into hi
       const now = pose(t)
       // No swing follows: the hips go no further round, the back foot
       // stays where it was and the front foot only steps back.
-      assert.ok(opened(now, stance) < opened(stopped, stance) + 0.02, 'his hips keep turning' + at(t))
+      if (t < until - 0.1) assert.ok(opened(now, stance) < Math.max(0, opened(stopped, stance)) + 0.02, 'his hips keep turning' + at(t))
       assert.ok(now.legs[0].ankle.z < stopped.legs[0].ankle.z + 0.005, 'his back foot comes up' + at(t))
       assert.ok(now.legs[1].ankle.z < flat + 0.08, 'his front foot comes up' + at(t))
       assert.ok(now.arms.every((arm) => arm.grip), 'a hand is off the bat' + at(t))

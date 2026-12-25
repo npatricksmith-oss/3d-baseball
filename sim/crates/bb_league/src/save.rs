@@ -593,7 +593,7 @@ fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveEr
 /// A club's own winter ([`WinterPlan`]) as keys of the sealed settings, which hold whole
 /// numbers: the finished season, how many steps are chosen, and one key for each player of a
 /// step (step 0 the players it keeps, then the rounds of free agency) with his salary and
-/// seasons.
+/// seasons. The last cuts have a key of their own, and one for each player.
 fn write_winter(
     tx: &rusqlite::Transaction,
     club: TeamId,
@@ -623,6 +623,12 @@ fn write_winter(
             put(format!("{}_{id}", round + 1), terms)?;
         }
     }
+    if let Some(cuts) = &plan.cuts {
+        put("cuts".into(), cuts.len() as i64)?;
+        for id in cuts {
+            put(format!("cut_{id}"), 1)?;
+        }
+    }
     Ok(())
 }
 
@@ -645,13 +651,18 @@ fn read_winter(
     };
     let mut keep = BTreeMap::new();
     let mut offers = vec![BTreeMap::new(); steps.min(64) - 1];
+    let mut cuts = get("cuts").map(|_| BTreeSet::new());
     for (name, value) in &rows {
         let Some((step, id)) = name[key.len()..].split_once('_') else {
             continue;
         };
         let bad = || SaveError::Damaged(format!("winter choice {name}"));
-        let step: usize = step.parse().map_err(|_| bad())?;
         let id: PlayerId = id.parse().map_err(|_| bad())?;
+        if step == "cut" {
+            cuts.as_mut().ok_or_else(bad)?.insert(id);
+            continue;
+        }
+        let step: usize = step.parse().map_err(|_| bad())?;
         let years = (value & 0xff) as u8;
         if step == 0 {
             keep.insert(id, years);
@@ -663,6 +674,7 @@ fn read_winter(
     Ok(Some(WinterPlan {
         keep: Some(keep),
         offers,
+        cuts,
     }))
 }
 
@@ -1882,6 +1894,8 @@ impl Save {
             || old.keep.is_some() && old.keep != plan.keep
             || !plan.offers.starts_with(&old.offers)
             || plan.offers.len() > l.money.fa_rounds as usize
+            || old.cuts.is_some()
+            || plan.cuts.is_some() && plan.offers.len() < l.money.fa_rounds as usize
         {
             return Err(SaveError::Damaged("Invalid winter choices".into()));
         }
@@ -2791,6 +2805,7 @@ impl Save {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::offseason::WinterStep;
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("bbl-test-{}-{name}", std::process::id()));
@@ -3450,37 +3465,39 @@ mod tests {
         assert!(save.advance_day(&mut league, 4).unwrap());
         let cpu = league.trades.len();
         assert!(cpu > 0, "the CPU clubs made no trade in the first week");
-        // Club 0 sends two players for one of the same kind (so the other club cuts a player
-        // and club 0 signs one), to the first club that says yes. The cheapest go first.
-        let cheap = |l: &League, t: usize, pitchers: bool| {
-            let kind = |id: &PlayerId| l.people[id].player.role.is_pitcher() == pitchers;
-            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(kind).collect();
-            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
-            v
+        // One club sends two pitchers for one, so the other must cut a man. That club must say
+        // yes to an offer by hand. The cheapest pitchers come first.
+        let pitchers: Vec<Vec<PlayerId>> = league
+            .clubs
+            .iter()
+            .map(|club| {
+                let pitcher = |id: &PlayerId| league.people[id].player.role.is_pitcher();
+                let mut v: Vec<PlayerId> = club.iter().copied().filter(pitcher).collect();
+                v.sort_by_key(|id| (league.books.contracts[id].salary, *id));
+                v
+            })
+            .collect();
+        let offer = {
+            let (n, floor) = (pitchers.len(), league.floor());
+            (0..n)
+                .flat_map(|a| (0..n).filter(move |b| *b != a).map(move |b| (a, b)))
+                .flat_map(|(a, b)| {
+                    let (mine, theirs) = (&pitchers[a], &pitchers[b]);
+                    let pairs = (1..mine.len()).flat_map(|i| (0..i).map(move |k| (i, k)));
+                    pairs.flat_map(move |(i, k)| {
+                        theirs.iter().map(move |one| crate::trade::Offer {
+                            a: a as TeamId,
+                            b: b as TeamId,
+                            a_gives: vec![mine[i], mine[k]],
+                            b_gives: vec![*one],
+                        })
+                    })
+                })
+                .find(|o| floor.answer(o.b, o) == crate::trade::Verdict::Yes)
+                .expect("no club takes two pitchers for one")
         };
-        let mut found = None;
-        let floor = league.floor();
-        'clubs: for (to, pitchers) in (1..12).flat_map(|t| [(t, true), (t, false)]) {
-            let (mine, theirs) = (cheap(&league, 0, pitchers), cheap(&league, to, pitchers));
-            for y in &theirs {
-                for pair in mine.windows(2) {
-                    let offer = crate::trade::Offer {
-                        a: 0,
-                        b: to as TeamId,
-                        a_gives: pair.to_vec(),
-                        b_gives: vec![*y],
-                    };
-                    if floor.answer(offer.b, &offer) == crate::trade::Verdict::Yes {
-                        found = Some(offer);
-                        break 'clubs;
-                    }
-                }
-            }
-        }
-        drop(floor);
-        let offer = found.expect("no club takes two players of club 0 for one of its own");
         let rec = save.trade(&mut league, &offer).unwrap().unwrap();
-        assert_eq!(rec.cut.len(), rec.signed.len());
+        assert_eq!((rec.cut.len(), rec.signed.len()), (1, 1));
         assert_eq!(league.trades.len(), cpu + 1);
         // A trade that is not legal writes nothing.
         let chain = save.state_digest().unwrap();
@@ -3821,7 +3838,7 @@ mod tests {
         let mut save = Save::create(&path, &league).unwrap();
         let none = WinterPlan {
             keep: Some(BTreeMap::new()),
-            offers: vec![],
+            ..WinterPlan::default()
         };
         assert!(save.set_winter(&mut league, 1, none.clone(), &cfg).is_err());
         while save.advance_day(&mut league, 4).unwrap() {}
@@ -3838,16 +3855,19 @@ mod tests {
         let chain = save.state_digest().unwrap();
         let wrong = WinterPlan {
             keep: Some(BTreeMap::from([(kept, years + 1)])),
-            offers: vec![],
+            ..WinterPlan::default()
         };
         assert_eq!(
             save.set_winter(&mut league, 1, wrong, &cfg).unwrap(),
             [kept]
         );
         assert_eq!(save.state_digest().unwrap(), chain);
+        // The four cheapest players stay, so the club has nearly all of its places filled.
+        let mut asks = awaiting(&league).asks;
+        asks.sort_by_key(|a| (a.1, a.0));
         let mut plan = WinterPlan {
-            keep: Some(BTreeMap::from([(kept, years)])),
-            offers: vec![],
+            keep: Some(asks.iter().take(4).map(|a| (a.0, a.2)).collect()),
+            ..WinterPlan::default()
         };
         assert!(
             save.set_winter(&mut league, 1, plan.clone(), &cfg)
@@ -3867,6 +3887,11 @@ mod tests {
         plan.offers.push(BTreeMap::from([(wanted, (salary, 1))]));
         plan.offers
             .resize(league.money.fa_rounds as usize, BTreeMap::new());
+        // The last cuts come after the last round.
+        let mut early = plan.clone();
+        early.offers.pop();
+        early.cuts = Some(BTreeSet::new());
+        assert!(save.set_winter(&mut league, 1, early, &cfg).is_err());
         assert!(
             save.set_winter(&mut league, 1, plan.clone(), &cfg)
                 .unwrap()
@@ -3876,7 +3901,34 @@ mod tests {
 
         let (mut save, mut league) = Save::open(&path).unwrap();
         assert_eq!(league.offices[&1].winter, plan);
+        let (before, rep) = league.winter(1, &cfg).unwrap();
+        assert_eq!(rep.awaiting.unwrap().step, WinterStep::Cuts);
+        // The last ones on the list go, of the kind that the club has more of.
+        let club = &before.clubs[1];
+        let kind = |pitcher: bool| {
+            let of_kind = |id: &&PlayerId| before.people[id].player.role.is_pitcher() == pitcher;
+            club.iter().filter(of_kind).copied().collect::<Vec<_>>()
+        };
+        let (pitchers, hitters) = (kind(true), kind(false));
+        let more = if pitchers.len() > hitters.len() {
+            pitchers
+        } else {
+            hitters
+        };
+        let over = club.len().saturating_sub(cfg.club_size).max(1);
+        let cuts: BTreeSet<PlayerId> = more.into_iter().rev().take(over).collect();
+        plan.cuts = Some(cuts.clone());
+        let refused = save.set_winter(&mut league, 1, plan.clone(), &cfg);
+        assert!(refused.unwrap().is_empty());
+        save.close().unwrap();
+
+        let (mut save, mut league) = Save::open(&path).unwrap();
+        assert_eq!(league.offices[&1].winter, plan);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        plan.cuts = Some(BTreeSet::new());
+        assert!(save.set_winter(&mut league, 1, plan, &cfg).is_err());
         let (shown, rep) = league.winter(1, &cfg).unwrap();
+        assert!(cuts.iter().all(|id| rep.cut.contains(&(1, *id))));
         assert!(rep.awaiting.is_none());
         save.offseason(&mut league, &cfg).unwrap();
         save.close().unwrap();

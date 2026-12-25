@@ -991,8 +991,10 @@ fn export_log(a: ExportLogArgs) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bb_league::player::PlayerId;
     use bb_league::save::Save;
     use bb_league::season::{League, PlayoffSeries};
+    use bb_league::trade::Offer;
 
     fn series(wins: [u8; 2]) -> PlayoffSeries {
         PlayoffSeries { name: "Championship".to_string(), high: 4, low: 9, best_of: 7, wins, games: Vec::new() }
@@ -1054,9 +1056,36 @@ mod tests {
     fn the_league_page_names_a_released_player() {
         let mut l = League::new(3, 2, 3).unwrap();
         assert!(l.play_day(1).unwrap());
-        let o = bb_league::trade::Offer { a: 1, b: 0, a_gives: vec![712, 664], b_gives: vec![681] };
-        l.trade(&o).unwrap();
-        assert!(l.free_agents.contains(&664) && l.stats.bat.contains_key(&664));
+        // Two players for one, so that a club must cut a man who has batted.
+        let (offer, cut) = {
+            let floor = l.floor();
+            let batted = |id: &PlayerId| l.stats.bat.contains_key(id);
+            let cut_by = |o: &Offer| -> Option<PlayerId> {
+                floor.legal(o).ok()?;
+                let cut = floor.settle(o.b, &o.b_gives, &o.a_gives).cut;
+                cut.into_iter().find(|id| batted(id))
+            };
+            [(0, 1), (1, 0)]
+                .into_iter()
+                .flat_map(|(a, b)| {
+                    let (from, to) = (&l.clubs[a as usize], &l.clubs[b as usize]);
+                    let pairs = from.iter().enumerate();
+                    let pairs =
+                        pairs.flat_map(move |(i, x)| from[..i].iter().map(move |y| [*x, *y]));
+                    pairs.flat_map(move |two| {
+                        to.iter().map(move |one| Offer {
+                            a,
+                            b,
+                            a_gives: two.to_vec(),
+                            b_gives: vec![*one],
+                        })
+                    })
+                })
+                .find_map(|o| cut_by(&o).map(|cut| (o, cut)))
+                .expect("a trade that cuts a man who has batted")
+        };
+        l.trade(&offer).unwrap();
+        assert!(l.free_agents.contains(&cut) && l.stats.bat.contains_key(&cut));
         l.play_out(1).unwrap();
         print_league(&l);
     }

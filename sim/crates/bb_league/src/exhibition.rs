@@ -5,9 +5,11 @@
 //! differ from one another exactly as league players do, and there is one player maker (D3).
 //! The clubs are picked by the first Value weights ([`ValueModel::practice`]), so that the seed
 //! of a saved play still gives the players it had.
+//! Only the startup's last winters are left out ([`BootConfig::winters`]): they set the ages for
+//! the seasons that follow, and here no season follows.
 
 use crate::attr::{Attr, Attrs};
-use crate::bootstrap::Person;
+use crate::bootstrap::{BootConfig, Person};
 use crate::lineup::ROTATION;
 use crate::nationality::Nationality;
 use crate::player::PlayerId;
@@ -64,7 +66,12 @@ pub struct Exhibition {
 /// The exhibition of this seed: the same seed always gives the same two clubs. The starters
 /// share a place in their rotations, drawn by the seed, so not every game is ace against ace.
 pub fn exhibition(seed: u64) -> Result<Exhibition, ScheduleError> {
-    let league = League::with_startup(seed, 2, 2, FogConfig::off(), &ValueModel::practice())?;
+    let boot = BootConfig {
+        winters: 0,
+        ..BootConfig::for_teams(2)
+    };
+    let league =
+        League::with_startup(seed, 2, 2, FogConfig::off(), &boot, &ValueModel::practice())?;
     let turn = (seed % ROTATION as u64) as usize;
     let starters = [0, 1].map(|club: usize| league.lineups[club].starter(turn));
     let teams = [0, 1].map(|club: usize| {

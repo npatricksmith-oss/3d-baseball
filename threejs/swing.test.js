@@ -5,6 +5,7 @@ import { Vector3 } from 'three'
 import { batAt, poseAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
 import { forward } from './motion.js'
+import { profile } from './profiles.js'
 import { soleHeight, studShift } from './legs.js'
 
 const { park, plays } = reel()
@@ -23,14 +24,23 @@ for (const play of plays) {
       assert.ok(launch > 0 && launch < contact && contact < finish)
       assert.equal(play.ball.filter(([t]) => t === contact).length, 2)
       const planted = pose(launch).legs[1].ankle
-      assert.ok(pose(launch - 0.11).legs[1].ankle.z > planted.z + 0.14)
+      // He picks the foot up before the ball is thrown, by as much as he does.
+      let top = 0
+      for (let t = -0.45; t < launch; t += 0.01) top = Math.max(top, pose(t).legs[1].ankle.z)
+      assert.ok(top > planted.z + 0.04 && top < planted.z + 0.45, 'the front foot comes up to ' + top)
+      assert.ok(pose(0).legs[1].ankle.z > planted.z + 0.03, 'the front foot is down as the ball is thrown')
       assert.ok(pose(launch + 0.05).hips > pose(launch + 0.05).chest)
       for (const t of [0, launch, contact, ...play.bat.map(([t]) => t)]) {
         const p = pose(t)
         if (t >= launch && t <= contact + 0.13)
           assert.ok(p.legs[1].ankle.distanceTo(planted) < 1e-6)
         const bat = batAt(play.bat, t)
-        p.arms.forEach(({ hand }, i) => {
+        p.arms.forEach(({ hand, grip: holds }, i) => {
+          // Some take the top hand off once the bat has come round.
+          if (!i && !holds) {
+            assert.ok(profile(actor).stance.oneHand && t > contact + 0.14, 'the top hand is off the bat at ' + t)
+            return
+          }
           const grip = new Vector3(i ? 0.077 : 0.177, 0, 0)
             .applyQuaternion(bat.rotation)
             .add(bat.position)

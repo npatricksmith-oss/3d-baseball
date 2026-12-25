@@ -1184,13 +1184,15 @@ pub(crate) mod tests {
         (trades, surplus, moved)
     }
 
-    /// A small new league, with the fog off, whose CPU clubs trade before opening day. Clubs
-    /// trade seldom, so this looks for one.
+    /// A league of 12 clubs, with no fog, whose CPU clubs trade before opening day. Not every
+    /// league has such a trade, so this looks for one.
     pub(crate) fn trading_league() -> League {
-        (1..=20)
-            .map(|seed| League::with_fog(seed, 12, 12, crate::scout::FogConfig::off()).unwrap())
+        (1..=40)
+            .map(|seed| {
+                League::with_fog(seed, 12, 12, crate::scout::FogConfig::off()).expect("a league")
+            })
             .find(|l| !l.clone().cpu_trades().is_empty())
-            .expect("the CPU clubs of 20 leagues made no trade before opening day")
+            .expect("a league whose clubs trade before opening day")
     }
 
     /// Trades in a league: the weekly CPU trades and a two-for-one trade keep every club
@@ -1201,7 +1203,7 @@ pub(crate) mod tests {
         let before = l.digest();
         assert!(l.trade_window_open());
         let made = l.cpu_trades();
-        assert!(!made.is_empty(), "the CPU clubs made no trade before opening day");
+        assert!(!made.is_empty());
         assert_eq!(l.trades, made);
         assert_ne!(l.digest(), before);
         // A club trades at most once a week.

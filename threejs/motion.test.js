@@ -36,7 +36,8 @@ test('the setup waggle converges to the first sample and never replaces a record
 
 test('style and stance stay with the player across seeks', (t) => {
   const styles = plays.map((p) => profile(batter(p)))
-  assert.equal(new Set(styles.map((s) => s.stance)).size, 3)
+  // Each man has a stance of his own.
+  assert.equal(new Set(styles.map((s) => s.stance)).size, new Set(plays.map((p) => batter(p).playerId ?? batter(p).id)).size)
   for (const field of ['build', 'jaw', 'stature', 'skin', 'beard'])
     assert.ok(new Set(styles.map((s) => s[field])).size >= 3)
   // Every hitter who comes back on a later play as a runner keeps the
@@ -55,8 +56,10 @@ test('style and stance stay with the player across seeks', (t) => {
   }
   assert.ok(returning, 'no hitter came back as a runner in the sampled reels')
   t.diagnostic(returning + ' hitters seen again as runners')
-  const widths = plays.map((p) => {
-    const s = swingPose(p, batter(p), -1, review(p).timing)
+  // Nine hitters of a team stand differently.
+  const nine = Array.from({ length: 9 }, (_, i) => ({ ...batter(plays[0]), playerId: 400 + i }))
+  const widths = nine.map((man) => {
+    const s = swingPose(plays[0], man, -1, review(plays[0]).timing)
     return s.legs[1].ankle.y - s.legs[0].ankle.y
   })
   assert.ok(Math.max(...widths) - Math.min(...widths) > 0.09)

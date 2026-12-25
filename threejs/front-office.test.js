@@ -88,6 +88,16 @@ test('choices that the rules refuse get a plain reason', () => {
   assert.equal(says([], { room: [0, 0, 0, 0, 0] }), '')
 })
 
+test('the last cuts leave a club that the league allows', () => {
+  const club = { places: 4, maxKind: 3, minKind: 1, roster: [1, 2, 3, 4, 5].map((id) => player(id, { pitcher: id > 1 })) }
+  const says = (ids, more) => front.cutProblem({ ...club, ...more }, new Map(ids.map((id) => [id, {}])))
+  assert.match(says([]), /3 pitchers.*1 more/)
+  assert.equal(says([2]), '')
+  assert.equal(says([2, 3]), '')
+  assert.match(says([1, 2]), /at least 1 hitters/)
+  assert.match(says([2], { places: 2 }), /2 contracts.*2 more/)
+})
+
 test('each offer shows how it ended', () => {
   const offers = [1, 2, 3, 4].map((id) => ({ round: id === 4 ? 2 : 1, id, name: 'P' + id, salary: 100, years: 2 }))
   const signings = [
