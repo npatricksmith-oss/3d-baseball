@@ -32,10 +32,10 @@ mod pivot_slide;
 mod rounding;
 mod rundown_behind;
 mod sun_glare;
-pub use sun_glare::lost_in_sun;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
+pub use sun_glare::lost_in_sun;
 pub use pivot_slide::PivotSlide;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
@@ -16079,7 +16079,10 @@ mod tests {
             play: 3,
             record: false,
             runner_start: Default::default(),
-            tag_up: Default::default(), advance: Default::default(), of_home: None, sun: None,
+            tag_up: Default::default(),
+            advance: Default::default(),
+            of_home: None,
+            sun: None,
         }
     }
 

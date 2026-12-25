@@ -13,7 +13,10 @@ fn play(seed: u64, park: u16, weather: Conditions) -> Tally {
     let mut t = Tally::default();
     let mut g = Game::with_park(seed, false, &Default::default(), weather, park);
     while let Some(step) = g.step_pitch() {
-        let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
+        let caught = step
+            .rules_events
+            .iter()
+            .any(|e| matches!(e, Event::Catch { .. }));
         t.0[0] += u32::from(step.batted.is_some());
         t.0[1] += u32::from(caught);
         t.0[2] += u32::from(step.viz.lost_in_sun.is_some());
@@ -24,7 +27,9 @@ fn play(seed: u64, park: u16, weather: Conditions) -> Tally {
 }
 
 fn main() {
-    let mut a = std::env::args().skip(1).map(|s| s.parse::<u64>().expect("a number"));
+    let mut a = std::env::args()
+        .skip(1)
+        .map(|s| s.parse::<u64>().expect("a number"));
     let (first, games) = (a.next().unwrap_or(0), a.next().unwrap_or(100));
     let (mut day, mut sunny) = (0, 0);
     let mut sums = [Tally::default(); 2];
@@ -36,7 +41,13 @@ fn main() {
             continue;
         }
         sunny += 1;
-        for (sum, w) in sums.iter_mut().zip([weather, Conditions { sunny: false, ..weather }]) {
+        for (sum, w) in sums.iter_mut().zip([
+            weather,
+            Conditions {
+                sunny: false,
+                ..weather
+            },
+        ]) {
             let t = play(seed, park, w);
             sum.0.iter_mut().zip(t.0).for_each(|(s, n)| *s += n);
         }

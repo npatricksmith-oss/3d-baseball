@@ -31,8 +31,18 @@ const DAY_SHARE: [f64; 7] = [0.13, 0.05, 0.39, 0.48, 0.07, 0.50, 0.94];
 /// Opening day is a Thursday, as MLB's usually is [C].
 const OPENING_WEEKDAY: u16 = 3;
 /// First pitches, minutes after midnight, with their shares (MLB, parks without a roof).
-const DAY_STARTS: [(u16, f64); 4] = [(12 * 60 + 10, 0.12), (13 * 60 + 10, 0.67), (14 * 60 + 10, 0.03), (16 * 60 + 5, 0.18)];
-const NIGHT_STARTS: [(u16, f64); 4] = [(18 * 60 + 10, 0.12), (18 * 60 + 40, 0.31), (19 * 60 + 5, 0.52), (19 * 60 + 40, 0.05)];
+const DAY_STARTS: [(u16, f64); 4] = [
+    (12 * 60 + 10, 0.12),
+    (13 * 60 + 10, 0.67),
+    (14 * 60 + 10, 0.03),
+    (16 * 60 + 5, 0.18),
+];
+const NIGHT_STARTS: [(u16, f64); 4] = [
+    (18 * 60 + 10, 0.12),
+    (18 * 60 + 40, 0.31),
+    (19 * 60 + 5, 0.52),
+    (19 * 60 + 40, 0.05),
+];
 /// Of the dry day games in parks without a roof, the share that MLB's own game report calls
 /// sunny, clear or partly cloudy.
 const SUNNY_SHARE: f64 = 0.73;
@@ -94,7 +104,11 @@ impl Conditions {
             return None;
         }
         let minute = self.first_pitch_min as f64 + play as f64 * PITCH_MIN;
-        crate::sun::toward(crate::sun::site(park), DAYS_BEFORE_APRIL + self.league_day as f64, minute)
+        crate::sun::toward(
+            crate::sun::site(park),
+            DAYS_BEFORE_APRIL + self.league_day as f64,
+            minute,
+        )
     }
 
     /// Approximate outdoor climates [E]. Day 1 is opening day in early spring.
@@ -138,9 +152,20 @@ impl Conditions {
             ..Self::default()
         };
         let weekday = (day + 6 + OPENING_WEEKDAY) % 7;
-        let starts = if rng.uniform() < DAY_SHARE[weekday as usize] { DAY_STARTS } else { NIGHT_STARTS };
+        let starts = if rng.uniform() < DAY_SHARE[weekday as usize] {
+            DAY_STARTS
+        } else {
+            NIGHT_STARTS
+        };
         let mut u = rng.uniform();
-        c.first_pitch_min = starts.iter().find(|s| { u -= s.1; u < 0.0 }).unwrap_or(&starts[3]).0;
+        c.first_pitch_min = starts
+            .iter()
+            .find(|s| {
+                u -= s.1;
+                u < 0.0
+            })
+            .unwrap_or(&starts[3])
+            .0;
         c.sunny = rng.uniform() < SUNNY_SHARE && !rain;
         c
     }

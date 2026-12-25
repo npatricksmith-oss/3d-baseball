@@ -100,8 +100,14 @@ mod tests {
             let s = site(park);
             let (h, b) = height_and_bearing(s, day, minute);
             let north_b = (b + s.faces_deg).rem_euclid(360.0);
-            assert!((h - up).abs() < 0.7, "park {park} day {day}: {h:.2} up, not {up}");
-            assert!((north_b - north).abs() < 1.5, "park {park} day {day}: bearing {north_b:.2}, not {north}");
+            assert!(
+                (h - up).abs() < 0.7,
+                "park {park} day {day}: {h:.2} up, not {up}"
+            );
+            assert!(
+                (north_b - north).abs() < 1.5,
+                "park {park} day {day}: bearing {north_b:.2}, not {north}"
+            );
         }
     }
 

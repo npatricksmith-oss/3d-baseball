@@ -199,7 +199,10 @@ fn league_games_start_by_day_or_at_night_and_clear_days_have_a_sun() {
             by_weekday[weekday][0] += 1;
             by_weekday[weekday][1] += u32::from(by_day);
             let sun = c.sun(park, 60);
-            assert!(sun.is_none() || (c.sunny && !c.rain), "a sun in the rain or under cloud");
+            assert!(
+                sun.is_none() || (c.sunny && !c.rain),
+                "a sun in the rain or under cloud"
+            );
             // The summer sun still shines on the start of a night game, never on its end.
             assert!(by_day || c.sun(park, 290).is_none(), "a sun late at night");
             suns += u32::from(sun.is_some() && by_day);
@@ -207,23 +210,46 @@ fn league_games_start_by_day_or_at_night_and_clear_days_have_a_sun() {
     }
     let share = |d: usize| f64::from(by_weekday[d][1]) / f64::from(by_weekday[d][0]);
     assert!(share(6) > 0.85, "Sundays: {:.2} by day", share(6));
-    assert!((0..5).all(|d| share(d) < 0.6), "weekdays: {:?}", (0..5).map(share).collect::<Vec<_>>());
+    assert!(
+        (0..5).all(|d| share(d) < 0.6),
+        "weekdays: {:?}",
+        (0..5).map(share).collect::<Vec<_>>()
+    );
     let day_games: u32 = by_weekday.iter().map(|d| d[1]).sum();
     let games: u32 = by_weekday.iter().map(|d| d[0]).sum();
     let day_share = f64::from(day_games) / f64::from(games);
-    assert!((0.33..0.43).contains(&day_share), "{day_share:.2} of games by day (MLB 0.38)");
-    assert!(suns * 2 > day_games && suns < day_games, "{suns} of {day_games} day games with a sun");
+    assert!(
+        (0.33..0.43).contains(&day_share),
+        "{day_share:.2} of games by day (MLB 0.38)"
+    );
+    assert!(
+        suns * 2 > day_games && suns < day_games,
+        "{suns} of {day_games} day games with a sun"
+    );
     // A game with no start time, as in the lab, has none.
-    assert!(Conditions { sunny: true, ..Conditions::default() }.sun(0, 60).is_none());
+    assert!(
+        Conditions {
+            sunny: true,
+            ..Conditions::default()
+        }
+        .sun(0, 60)
+        .is_none()
+    );
 }
 
 /// The log keeps what the sun needs, so a game played again from its log has the same sun.
 #[test]
 fn the_log_keeps_the_start_time_the_day_and_the_sun() {
     let park = 4;
-    let c = (1..60).map(|day| Conditions::seeded(1, park, day)).find(|c| c.sun(park, 0).is_some()).unwrap();
+    let c = (1..60)
+        .map(|day| Conditions::seeded(1, park, day))
+        .find(|c| c.sun(park, 0).is_some())
+        .unwrap();
     let game = Game::with_park(5, false, &Default::default(), c, park);
     let log = game.log_through(0);
     let saved = bb_stats::GameWeather::read(bb_schema::log::read(&log).unwrap().header).unwrap();
-    assert_eq!((saved.first_pitch_min, saved.league_day, saved.sunny), (c.first_pitch_min, c.league_day, true));
+    assert_eq!(
+        (saved.first_pitch_min, saved.league_day, saved.sunny),
+        (c.first_pitch_min, c.league_day, true)
+    );
 }

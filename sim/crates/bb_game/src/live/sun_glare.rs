@@ -93,13 +93,22 @@ impl Sim<'_> {
         let up = self.ball_still_up();
         for fd in &mut self.f {
             let eye = fd.pos + Vec3::new(0.0, 0.0, EYE_H);
-            let hidden = up && fd.track.is_some_and(|tr| tr.ball == self.ball_gen && tr.looks > 0) && hides(sun, eye, b, radius);
+            let hidden = up
+                && fd
+                    .track
+                    .is_some_and(|tr| tr.ball == self.ball_gen && tr.looks > 0)
+                && hides(sun, eye, b, radius);
             fd.glare.see(self.t, hidden);
         }
         if !up && !self.down_in_sun {
             self.down_in_sun = true;
             let far = |fd: &Fielder| m::hypot(fd.pos.x - b.x, fd.pos.y - b.y);
-            self.out.sun_in_eyes = self.f.iter().min_by(|p, q| far(p).total_cmp(&far(q))).filter(|fd| fd.glare.longest > HAND_DELAY_S).map(|fd| (self.t, fd.id));
+            self.out.sun_in_eyes = self
+                .f
+                .iter()
+                .min_by(|p, q| far(p).total_cmp(&far(q)))
+                .filter(|fd| fd.glare.longest > HAND_DELAY_S)
+                .map(|fd| (self.t, fd.id));
         }
     }
 
@@ -113,7 +122,9 @@ impl Sim<'_> {
             return (view, [0.0; 2]);
         }
         let seen = g.view(self.t, view);
-        let Some(tr) = self.track_now(i) else { return (seen, [0.0; 2]) };
+        let Some(tr) = self.track_now(i) else {
+            return (seen, [0.0; 2]);
+        };
         let (b, bv) = self.ball_at(self.t);
         let (_, _, level, up) = sight_frame(b, b + bv);
         let off = tr.r() - b;
@@ -125,9 +136,17 @@ impl Sim<'_> {
 /// The fielder who lost a fly ball in the sun, and when it came down: the sun hid it from the man
 /// nearest to it, no one caught it, and the same play without the sun is a catch. What the play
 /// is called, nothing more. `before` is the rules' state when the ball was hit.
-pub fn lost_in_sun(inp: &LiveInput, before: &RulesState, out: &LiveOutput) -> Option<(f64, AgentId)> {
+pub fn lost_in_sun(
+    inp: &LiveInput,
+    before: &RulesState,
+    out: &LiveOutput,
+) -> Option<(f64, AgentId)> {
     let caught = |o: &LiveOutput| o.events.iter().any(|e| matches!(e, Event::Catch { .. }));
     let who = out.sun_in_eyes.filter(|_| !caught(out))?;
-    let shaded = LiveInput { sun: None, record: false, ..inp.clone() };
+    let shaded = LiveInput {
+        sun: None,
+        record: false,
+        ..inp.clone()
+    };
     caught(&simulate_live(&shaded, &mut before.clone())).then_some(who)
 }

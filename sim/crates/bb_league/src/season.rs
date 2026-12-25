@@ -545,11 +545,15 @@ impl DerivedGame {
                 let density_mg_m3 = d.u32()?;
                 let (first_pitch_min, league_day, sunny) = match version {
                     1 => (0, 0, false),
-                    _ => (d.u16()?, d.u16()?, match d.u8()? {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(DecodeError("invalid sun flag")),
-                    }),
+                    _ => (
+                        d.u16()?,
+                        d.u16()?,
+                        match d.u8()? {
+                            0 => false,
+                            1 => true,
+                            _ => return Err(DecodeError("invalid sun flag")),
+                        },
+                    ),
                 };
                 Some(bb_stats::GameWeather {
                     park_index,
@@ -1018,11 +1022,20 @@ impl League {
     pub fn replay_today(&self, club: TeamId) -> Option<bb_game::game::Game> {
         let g = self.games.iter().find(|g| g.day == self.day && (g.home == club || g.away == club))?;
         let job = Job { game_id: g.game_id, day: g.day, home: g.home, away: g.away, starters: g.starters, playoff: g.playoff };
-        let weather = g.weather.map(|w| Conditions {
-            wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
-            elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
-            first_pitch_min: w.first_pitch_min, league_day: w.league_day, sunny: w.sunny,
-        }).unwrap_or_default();
+        let weather = g
+            .weather
+            .map(|w| Conditions {
+                wind_mph: w.wind_mph,
+                toward_deg: w.toward_deg,
+                temp_f: w.temp_f,
+                elevation_ft: w.elevation_ft,
+                humidity_pct: w.humidity_pct,
+                rain: w.rain,
+                first_pitch_min: w.first_pitch_min,
+                league_day: w.league_day,
+                sunny: w.sunny,
+            })
+            .unwrap_or_default();
         // A saved game without a named park used the original reference field
         // and hop detection, even if its local weather was at altitude.
         let seed = self.seeds.game(self.season as u32, g.game_id);
@@ -2284,16 +2297,35 @@ mod tests {
     /// A save from before games had a start time still reads, and its games have no sun.
     #[test]
     fn a_first_version_derived_row_reads_with_no_start_time() {
-        let weather = bb_stats::GameWeather { park_index: Some(4), temp_f: 71, first_pitch_min: 790, league_day: 12, sunny: true, ..Default::default() };
-        let row = DerivedGame { weather: Some(weather), outings: vec![], fielding: vec![] };
+        let weather = bb_stats::GameWeather {
+            park_index: Some(4),
+            temp_f: 71,
+            first_pitch_min: 790,
+            league_day: 12,
+            sunny: true,
+            ..Default::default()
+        };
+        let row = DerivedGame {
+            weather: Some(weather),
+            outings: vec![],
+            fielding: vec![],
+        };
         let new = row.encode();
         assert_eq!(DerivedGame::decode(&new).unwrap().weather, Some(weather));
         // The three new facts take five bytes, ahead of the two empty lists.
         let end = new.len() - 8;
         let mut old = [&new[..end - 5], &new[end..]].concat();
         old[0] = 1;
-        let old_weather = bb_stats::GameWeather { first_pitch_min: 0, league_day: 0, sunny: false, ..weather };
-        assert_eq!(DerivedGame::decode(&old).unwrap().weather, Some(old_weather));
+        let old_weather = bb_stats::GameWeather {
+            first_pitch_min: 0,
+            league_day: 0,
+            sunny: false,
+            ..weather
+        };
+        assert_eq!(
+            DerivedGame::decode(&old).unwrap().weather,
+            Some(old_weather)
+        );
         assert!(DerivedGame::decode(&[DERIVED_ROW_VERSION + 1]).is_err());
     }
 }
