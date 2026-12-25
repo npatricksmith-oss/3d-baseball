@@ -24,7 +24,7 @@ pub struct Conditions {
 /// January 1 is day 1 of the year, and league day 1 is April 1.
 const DAYS_BEFORE_APRIL: f64 = 90.0;
 /// How long a pitch takes with everything between it and the next, minutes: a nine-inning game
-/// of 2024 took 2 h 36 min for about 292 pitches [SOURCED].
+/// of 2024 took 2 h 36 min [SOURCED: AP, 2024-10-01], for about 292 pitches [E].
 const PITCH_MIN: f64 = 156.0 / 292.0;
 /// The share of games that start before 5 PM, Monday to Sunday (9,888 MLB games, 2022 to 2025).
 const DAY_SHARE: [f64; 7] = [0.13, 0.05, 0.39, 0.48, 0.07, 0.50, 0.94];

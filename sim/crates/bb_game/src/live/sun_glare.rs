@@ -9,12 +9,12 @@
 use super::*;
 use bb_math::units::DEG;
 
-/// Sunlight at the eye with the sun clear of cloud, lx [SOURCED: about 100,000 lx].
+/// Sunlight at the eye with the sun clear of cloud, lx [SOURCED: about 100,000 to 120,000 lx].
 const SUN_LUX: f64 = 1.0e5;
 /// The veil's luminance for each lux at the eye, 1° from the sun, cd/m²; it falls with the square
 /// of the angle [SOURCED: the Stiles–Holladay law of disability glare, CIE 146:2002, 1° to 30°].
 const VEIL: f64 = 10.0;
-/// How bright a clear day sky is, cd/m² [SOURCED: 7,000 on average].
+/// How bright a clear day sky is, cd/m² [SOURCED: 7,000 to 8,000 on average].
 const SKY_CD: f64 = 7000.0;
 /// The ball's own contrast with that sky with no glare [E]: near the sun he sees its shaded side.
 const BALL_CONTRAST: f64 = 0.5;
@@ -26,11 +26,6 @@ const FAR_DEG: f64 = 40.0;
 /// Sight lost for less than this just before the catch costs nothing: his glove is on its way
 /// already, s [E: the delay from eye to hand, 0.1 to 0.2 s].
 const HAND_DELAY_S: f64 = 0.12;
-
-/// A ball that comes down this near a man who had lost it, or had found it for less than
-/// `LOST_LATE_S`, is called lost in the sun, m and s [E; what the play is called, nothing more].
-const LOST_NEAR_M: f64 = 5.0;
-const LOST_LATE_S: f64 = 0.4;
 
 /// What a man can see of the ball in the sun.
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,11 +72,6 @@ impl Glare {
         }
     }
 
-    /// He is without it, or was until a moment before `t`.
-    fn lost_by(&self, t: f64) -> bool {
-        self.lost.is_some_and(|l| t - l > HAND_DELAY_S) || self.found.is_some_and(|f| t - f < LOST_LATE_S && self.longest > HAND_DELAY_S)
-    }
-
     /// For how long he has seen the ball's flight when it comes to his glove at `t`, given that
     /// it has been on its present path for `view` (agent-models §5.4).
     fn view(&self, t: f64, view: f64) -> f64 {
@@ -101,19 +91,15 @@ impl Sim<'_> {
         let (b, _) = self.ball_at(self.t);
         let radius = self.inp.env.ball.radius;
         let up = self.ball_still_up();
-        let mut dropped_near = None;
         for fd in &mut self.f {
-            // It comes down beside a man who was going for it and cannot see it, or has only
-            // just found it again.
-            if !up && self.taken.is_none() && fd.role == Role::Chase && fd.glare.lost_by(self.t) && (Vec3::new(b.x, b.y, 0.0) - fd.pos).norm() < LOST_NEAR_M {
-                dropped_near = Some((self.t, fd.id));
-            }
             let eye = fd.pos + Vec3::new(0.0, 0.0, EYE_H);
             let hidden = up && fd.track.is_some_and(|tr| tr.ball == self.ball_gen && tr.looks > 0) && hides(sun, eye, b, radius);
             fd.glare.see(self.t, hidden);
         }
-        if self.out.lost_in_sun.is_none() && self.out.secured.is_empty() {
-            self.out.lost_in_sun = dropped_near;
+        if !up && !self.down_in_sun {
+            self.down_in_sun = true;
+            let far = |fd: &Fielder| m::hypot(fd.pos.x - b.x, fd.pos.y - b.y);
+            self.out.sun_in_eyes = self.f.iter().min_by(|p, q| far(p).total_cmp(&far(q))).filter(|fd| fd.glare.longest > HAND_DELAY_S).map(|fd| (self.t, fd.id));
         }
     }
 
@@ -134,4 +120,14 @@ impl Sim<'_> {
         let by_belief = phi((VIEW_NEED_S - seen) / VIEW_SPREAD_S);
         (seen, [off.dot(level) * by_belief, off.dot(up) * by_belief])
     }
+}
+
+/// The fielder who lost a fly ball in the sun, and when it came down: the sun hid it from the man
+/// nearest to it, no one caught it, and the same play without the sun is a catch. What the play
+/// is called, nothing more. `before` is the rules' state when the ball was hit.
+pub fn lost_in_sun(inp: &LiveInput, before: &RulesState, out: &LiveOutput) -> Option<(f64, AgentId)> {
+    let caught = |o: &LiveOutput| o.events.iter().any(|e| matches!(e, Event::Catch { .. }));
+    let who = out.sun_in_eyes.filter(|_| !caught(out))?;
+    let shaded = LiveInput { sun: None, record: false, ..inp.clone() };
+    caught(&simulate_live(&shaded, &mut before.clone())).then_some(who)
 }

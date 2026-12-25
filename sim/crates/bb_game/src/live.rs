@@ -32,6 +32,7 @@ mod pivot_slide;
 mod rounding;
 mod rundown_behind;
 mod sun_glare;
+pub use sun_glare::lost_in_sun;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
@@ -3359,6 +3360,7 @@ enum OverrunPhase {
     Back,
 }
 
+#[derive(Clone)]
 pub struct LiveInput<'a> {
     pub env: &'a FlightEnv,
     pub field: &'a Field,
@@ -3468,9 +3470,9 @@ pub struct LiveOutput {
     pub dives: Vec<(f64, AgentId, Vec3, Vec3)>,
     /// Every runner's dive back to a bag, in time order (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<RunnerDive>,
-    /// The first fielder who missed a ball in the air because he lost it in the sun, and when
-    /// (agent-models §5.1, "Lost in the sun").
-    pub lost_in_sun: Option<(f64, AgentId)>,
+    /// The man nearest to where the ball first came down, when the sun had hidden it from him, and
+    /// when it did (agent-models §5.1, "Lost in the sun").
+    pub sun_in_eyes: Option<(f64, AgentId)>,
     /// Every runner's slide into the base ahead, in time order (agent-models §6.2, "Coming
     /// into a base").
     pub runner_slides: Vec<RunnerSlide>,
@@ -5858,6 +5860,8 @@ struct Sim<'a> {
     secured_at: f64,
     /// When and where a glove last took the ball (`record`: the track's catch point).
     taken: Option<(f64, Vec3)>,
+    /// The ball in the air has come down, and `out.sun_in_eyes` is settled.
+    down_in_sun: bool,
     /// Public catch and no-catch ruling times. The rules take effect on the fact;
     /// a runner who is still reading it carries his movement through his reaction.
     caught_at: Option<f64>,
@@ -10612,8 +10616,12 @@ impl<'a> Sim<'a> {
             let sg = fd.a.hands * glove_sigma_mult(view, out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
-            let (gx, gz) = (sg * ex + off[0], sg * ez + off[1]);
-            let d = m::hypot(gx, gz);
+            let (gx, gz, d) = if off == [0.0; 2] {
+                (ex, ez, sg * m::hypot(ex, ez))
+            } else {
+                let (gx, gz) = (sg * ex + off[0], sg * ez + off[1]);
+                (gx, gz, m::hypot(gx, gz))
+            };
             if read_trace::on() {
                 let thrown = matches!(self.ball, Ball::Thrown { .. });
                 let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown };
@@ -10635,10 +10643,6 @@ impl<'a> Sim<'a> {
                 fd.lunge = Some((self.t, fd.pos, land));
                 let (id, from) = (fd.id, fd.pos);
                 self.out.dives.push((self.t, id, from, land));
-            }
-            // Without the sun he would have had it.
-            if d > POCKET && sg * m::hypot(ex, ez) <= POCKET && self.out.lost_in_sun.is_none() {
-                self.out.lost_in_sun = Some((self.t, fd.id));
             }
             if d <= RIM && self.out.first_handling.is_none() {
                 self.out.first_handling = Some((self.t, fd.id));
@@ -15443,7 +15447,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             effort: Vec::new(),
             dives: Vec::new(),
             runner_dives: Vec::new(),
-            lost_in_sun: None,
+            sun_in_eyes: None,
             runner_slides: Vec::new(),
             calls: Vec::new(),
         },
@@ -15452,6 +15456,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
         taken: None,
+        down_in_sun: false,
         caught_at: None,
         no_catch_at: None,
         flight_secured_at: None,
@@ -15496,6 +15501,7 @@ impl<'a> Sim<'a> {
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
             taken: self.taken,
+            down_in_sun: self.down_in_sun,
             caught_at: self.caught_at,
             no_catch_at: self.no_catch_at,
             flight_secured_at: self.flight_secured_at,
@@ -15538,7 +15544,7 @@ impl<'a> Sim<'a> {
                     effort: o.effort.clone(),
                     dives: o.dives.clone(),
                     runner_dives: o.runner_dives.clone(),
-                    lost_in_sun: o.lost_in_sun,
+                    sun_in_eyes: o.sun_in_eyes,
                     runner_slides: o.runner_slides.clone(),
                     calls: o.calls.clone(),
                 }
@@ -15924,6 +15930,7 @@ mod tests {
     mod rounding_tests;
     mod rundown_behind_tests;
     mod shuffle_stop_tests;
+    mod sun_glare_tests;
     mod throw_effort_tests;
     mod throw_read_tests;
     use super::*;

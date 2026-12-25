@@ -240,7 +240,7 @@ pub struct PlayViz {
     pub dives: Vec<(f64, u16, bb_math::Vec3, bb_math::Vec3)>,
     /// Runners' dives back to a bag (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<crate::live::RunnerDive>,
-    /// The fielder who lost the ball in the sun, and when.
+    /// The fielder who lost the ball in the sun, and when. Also set in games with no recording.
     pub lost_in_sun: Option<(f64, u16)>,
     /// Runners' slides into the base ahead (agent-models §6.2, "Coming into a base").
     pub runner_slides: Vec<crate::live::RunnerSlide>,
@@ -930,8 +930,7 @@ impl Game {
             // And the swing's lead: how long before the pitch reached the plate the bat started
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
-            let out = crate::live::simulate_live(
-                &crate::live::LiveInput {
+                        let live = crate::live::LiveInput {
                     env: &mu.env,
                     field: &self.field,
                     ball,
@@ -963,9 +962,10 @@ impl Game {
                     advance,
                     of_home: None,
                     sun: weather.sun(self.park_index, play),
-                },
-                st,
-            );
+            };
+            let before = live.sun.is_some().then(|| st.clone());
+            let out = crate::live::simulate_live(&live, st);
+            viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;
             let first_touch = out.facts.iter().find_map(|f| match f {
@@ -1022,7 +1022,6 @@ impl Game {
                 viz.hurry = out.hurry.clone();
                 viz.dives = out.dives.clone();
                 viz.runner_dives = out.runner_dives.clone();
-                viz.lost_in_sun = out.lost_in_sun;
                 viz.runner_slides = out.runner_slides.clone();
             }
             // Balls out of play, by what they were (lab diagnostic).

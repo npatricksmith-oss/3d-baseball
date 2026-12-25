@@ -2280,4 +2280,20 @@ mod tests {
             }
         }
     }
+
+    /// A save from before games had a start time still reads, and its games have no sun.
+    #[test]
+    fn a_first_version_derived_row_reads_with_no_start_time() {
+        let weather = bb_stats::GameWeather { park_index: Some(4), temp_f: 71, first_pitch_min: 790, league_day: 12, sunny: true, ..Default::default() };
+        let row = DerivedGame { weather: Some(weather), outings: vec![], fielding: vec![] };
+        let new = row.encode();
+        assert_eq!(DerivedGame::decode(&new).unwrap().weather, Some(weather));
+        // The three new facts take five bytes, ahead of the two empty lists.
+        let end = new.len() - 8;
+        let mut old = [&new[..end - 5], &new[end..]].concat();
+        old[0] = 1;
+        let old_weather = bb_stats::GameWeather { first_pitch_min: 0, league_day: 0, sunny: false, ..weather };
+        assert_eq!(DerivedGame::decode(&old).unwrap().weather, Some(old_weather));
+        assert!(DerivedGame::decode(&[DERIVED_ROW_VERSION + 1]).is_err());
+    }
 }
