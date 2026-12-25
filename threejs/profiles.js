@@ -114,7 +114,7 @@ const HEAD_FIRST = { 2: 0.3, 3: 0.48, 4: 0.38 }
 const LEFT_LEG = 0.35
 const slidingForm = (id) => ({
   leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1,
-  headFirst: (base) => share(id, 0x5a13) < HEAD_FIRST[base],
+  headFirst: [2, 3, 4].filter((base) => share(id, 0x5a13) < HEAD_FIRST[base]),
 })
 
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the

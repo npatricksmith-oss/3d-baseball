@@ -20,7 +20,7 @@ const flat = (v) => v.clone().setZ(0)
 
 const roster = Array.from({ length: 26 }, (_, slot) => [slot, 256 + slot]).flat()
 const man = (wanted, no) => {
-  const id = roster.find((i) => profile({ id: i }).sliding.headFirst(no) === wanted)
+  const id = roster.find((i) => profile({ id: i }).sliding.headFirst.includes(no) === wanted)
   assert.ok(id != null, `nobody goes in ${wanted ? 'head' : 'feet'} first at ${no}`)
   return id
 }
@@ -62,11 +62,11 @@ test('a man slides the same way each time, and a team has every kind', () => {
   const ways = roster.map((id) => profile({ id }).sliding)
   for (const leg of [0, 1]) assert.ok(ways.some((w) => w.leg === leg), `leg ${leg} never leads`)
   for (const id of roster) {
-    const [a, b] = [profile({ id }).sliding, profile({ id }).sliding]
-    assert.equal(a.leg, b.leg)
-    for (const no of [2, 3, 4]) assert.equal(a.headFirst(no), b.headFirst(no))
+    const { headFirst } = profile({ id }).sliding
+    assert.deepEqual(profile({ id }).sliding, profile({ id }).sliding)
     // Third has the largest share, then home, then second.
-    assert.ok(a.headFirst(3) >= a.headFirst(4) && a.headFirst(4) >= a.headFirst(2))
+    assert.ok(headFirst.includes(3) || !headFirst.length)
+    assert.ok(headFirst.includes(4) || !headFirst.includes(2))
   }
   for (const no of [2, 3, 4]) for (const way of [true, false]) man(way, no)
 })
@@ -90,7 +90,7 @@ test('head first, his hand is on the base at the touch and he is up again on tim
 
 test('feet first, his own leg leads', () => {
   for (const lead of [0, 1]) {
-    const id = roster.find((i) => profile({ id: i }).sliding.leg === lead && !profile({ id: i }).sliding.headFirst(2))
+    const id = roster.find((i) => profile({ id: i }).sliding.leg === lead && !profile({ id: i }).sliding.headFirst.includes(2))
     const { slide, dir, pose } = slidePlay(id, 2)
     assert.ok(!slide.headFirst)
     const { legs, arms, pelvis } = pose(slide.at)

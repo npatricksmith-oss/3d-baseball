@@ -46,7 +46,7 @@ export function chooseSlides(play) {
   let changed = false
   const slides = play.slides.map((slide) => {
     const actor = play.actors.find((a) => !a.fielding && a.id === slide.runner)
-    if (slide.at == null || !actor || !profile(actor).sliding.headFirst(slide.base)) return slide
+    if (slide.at == null || !actor || !profile(actor).sliding.headFirst.includes(slide.base)) return slide
     const drawn = slideIn(actor, slide)
     const next = movesOn(actor, slide.end)
     if (!drawn || slide.at - slide.start < 0.3 || next < slide.end + QUICK_S) return slide
