@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fielderLine, liveGame, managerMoment, managerPanel, newPitcher, nextWait, penLine, pitcherLine, playerLine, warmLine, warmNames } from './manager.js'
+import { fielderLine, liveGame, managerMoment, managerPanel, newPitcher, nextWait, penLine, pitcherLine, playerLine, theirPenLine, warmLine, warmNames } from './manager.js'
 
 const state = (at, name, over = false) => ({ at, over, pitcher: { name } })
 
@@ -210,6 +210,15 @@ test('the bullpen shows who is ready and who is getting ready', () => {
   assert.deepEqual(pen.map(warmLine), ['Ready', 'Ready in about 1 pitch', 'Not warm'])
   assert.equal(warmNames(pen), ' · Ready: A · Warming up: B')
   assert.equal(warmNames([pen[2]]), '')
+})
+
+test('the line says which hands the other club has warming up or ready', () => {
+  assert.equal(theirPenLine({ warming: ['L'], ready: [] }), 'Warming up for them: a lefty')
+  assert.equal(theirPenLine({ warming: ['R', 'L'], ready: [] }), 'Warming up for them: a lefty and a righty')
+  assert.equal(theirPenLine({ warming: [], ready: ['R', 'R'] }), 'Ready for them: two righties')
+  assert.equal(theirPenLine({ warming: ['L'], ready: ['R', 'R', 'R'] }), 'Warming up for them: a lefty · Ready for them: 3 righties')
+  assert.equal(theirPenLine({ warming: [], ready: [] }), '')
+  assert.equal(theirPenLine(undefined), '')
 })
 
 test('the game stops once for each important moment, and always when the computer hands it back', async () => {

@@ -157,18 +157,16 @@ fn refusal(r: SubReject) -> &'static str {
 impl Game {
     /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
-        if !std::mem::replace(&mut self.person[side], true) {
-            self.take_over_pen(side);
-        }
+        self.person[side] = true;
     }
 
-    /// The computer manages this side from now on. A person can take over again.
+    /// The computer manages this side from now on. A person can take over again. Whoever is
+    /// throwing in the bullpen goes on.
     pub fn computer_manages(&mut self, side: usize) {
         self.person[side] = false;
         self.signs[side] = StealSign::Free;
         self.board.sides[side] = Default::default();
         self.board.throw_to = None;
-        self.pens[side].empty();
     }
 
     /// Nothing has happened yet in this half-inning.
@@ -189,15 +187,12 @@ impl Game {
         let change = crate::manager::advice(self, side).iter().find_map(|sub| {
             Some(match *sub {
                 Sub::PitchingChange { player } => {
-                    // The computer picks as if every reliever were ready.
+                    // `player` is the man for the spot, warm or not.
                     let pen = self.pen_view(side);
-                    let ready = pen.iter().find(|p| p.warmth.wait == 0).map(|p| p.id);
                     let throwing = pen.iter().find(|p| p.warmth.throwing).map(|p| p.id);
-                    let best = if wait(player) == 0 {
-                        Some(player)
-                    } else {
-                        ready
-                    };
+                    let best = crate::manager::entering(self, side).filter(|&id| wait(id) == 0);
+                    let ready = pen.iter().find(|p| p.warmth.wait == 0).map(|p| p.id);
+                    let best = best.or(ready);
                     match (best, throwing) {
                         (Some(id), _) => format!("Bring in {}.", name(id)?),
                         (None, Some(id)) => format!("Bring in {} when he is ready.", name(id)?),
@@ -331,9 +326,7 @@ impl Game {
         if !self.mound_open(side) {
             batch.push(Sub::PitchingChange { player });
         }
-        self.substitute(side, &batch).map_err(refusal)?;
-        self.enter_from_pen(side, player);
-        Ok(())
+        self.substitute_from_pen(side, &batch).map_err(refusal)
     }
 
     /// The defense `side` takes the field with: open places as the computer would fill them.
@@ -381,7 +374,7 @@ impl Game {
         }
         let mut batch = crate::manager::fill_open_places(self, side, None);
         batch.extend(subs);
-        self.substitute(side, &batch).map_err(refusal)
+        self.substitute_from_pen(side, &batch).map_err(refusal)
     }
 
     /// Put `player` from the bench in at `position`. He takes the batting place of the man who
@@ -550,7 +543,7 @@ impl Game {
         }
         let batch = crate::manager::fill_open_places(self, side, None);
         if !batch.is_empty() {
-            self.substitute(side, &batch).map_err(refusal)?;
+            self.substitute_from_pen(side, &batch).map_err(refusal)?;
         }
         self.walk_batter(side);
         Ok(())
@@ -978,7 +971,10 @@ mod tests {
             g.person_manages(1);
             while !g.finished() {
                 // A call to warm up comes before the computer does anything (`crate::bullpen`).
-                let advice = g.advice(1).filter(|a| !a.contains("start to warm up"));
+                // So does one to bring in a man who is not ready.
+                let advice = g
+                    .advice(1)
+                    .filter(|a| !a.contains("warm up") && !a.contains("when he is ready"));
                 if let Some(advice) = advice {
                     heard += 1;
                     let mut other = g.clone();

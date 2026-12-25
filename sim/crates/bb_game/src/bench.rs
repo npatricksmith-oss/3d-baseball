@@ -79,7 +79,7 @@ impl Arm {
     /// What tiredness does to his next pitch. A cold arm is as far from its best as a worn-out
     /// one [E], and gets nearer with each pitch.
     pub fn tired(&self) -> Tired {
-        let cold = F0 + X_MAX * self.cold / f64::from(crate::bullpen::READY_PITCHES);
+        let cold = cold_as_tired(self.cold);
         let fatigue = self.fatigue();
         Tired::at(if self.cold > 0.0 {
             fatigue.max(cold)
@@ -87,6 +87,11 @@ impl Arm {
             fatigue
         })
     }
+}
+
+/// The fatigue that a pitcher who lacks this many warm-up pitches throws like [E].
+pub(crate) fn cold_as_tired(lacks: f64) -> f64 {
+    F0 + X_MAX * lacks / f64::from(crate::bullpen::READY_PITCHES)
 }
 
 /// One pitcher's work in one game: what the manager watches and what the league's load
@@ -367,6 +372,20 @@ impl Game {
         self.res.substitutions += events.len() as u32;
         self.pending_rules.extend(events.iter().cloned());
         self.log.extend(events);
+        Ok(())
+    }
+
+    /// [`Game::substitute`] in a managed game: a new pitcher starts as warm as he is.
+    pub(crate) fn substitute_from_pen(
+        &mut self,
+        side: usize,
+        batch: &[Sub],
+    ) -> Result<(), SubReject> {
+        let before = self.staffs[side].work.len();
+        self.substitute(side, batch)?;
+        if self.staffs[side].work.len() > before {
+            self.enter_from_pen(side, self.staffs[side].on_mound().player_id);
+        }
         Ok(())
     }
 

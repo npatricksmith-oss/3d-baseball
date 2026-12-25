@@ -1,10 +1,10 @@
-//! Warm-ups in the bullpen and mound visits, for a side that a person manages (PLAN §10.1;
-//! agent-models §2.5, §7).
+//! Warm-ups in the bullpen, by the same rules for a person and for the computer (PLAN §10.1;
+//! agent-models §2.5, §7), and a person's mound visits.
 //!
 //! A reliever gets ready by throwing, and that takes game time. One who comes in before he is
 //! ready throws like a worn-out pitcher until he has thrown enough. The clock here counts
-//! pitches and breaks, never how fast the person watches. The computer's relievers come in ready
-//! (`crate::manager`): it is taken to have warmed them up in time.
+//! pitches and breaks, never how fast the person watches. When the computer gets a man throwing is
+//! in `crate::manager`.
 
 use crate::game::Game;
 use bb_rules::Half;
@@ -35,8 +35,8 @@ const VISIT_S: u32 = 30;
 /// Mound visits in nine innings [S: MLB glossary, "Mound Visit"].
 const VISITS: u8 = 4;
 /// A usual inning of a pitcher [C]: about 4.3 batters and 16 pitches in MLB.
-const INNING_PITCHES: f64 = 16.0;
-const INNING_BATTERS: u32 = 4;
+pub(crate) const INNING_PITCHES: u32 = 16;
+pub(crate) const INNING_BATTERS: u32 = 4;
 
 /// One reliever who has thrown in the bullpen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,8 +57,6 @@ pub(crate) struct Bullpen {
     visits_left: u8,
     /// The pitcher visited last, and the inning.
     visited: Option<(PlayerId, u8)>,
-    /// Time since the computer took over, s.
-    away_s: u32,
 }
 
 impl Default for Bullpen {
@@ -67,7 +65,6 @@ impl Default for Bullpen {
             arms: Vec::new(),
             visits_left: VISITS,
             visited: None,
-            away_s: 0,
         }
     }
 }
@@ -102,18 +99,11 @@ pub struct Warmth {
 }
 
 impl Bullpen {
-    /// The computer takes over: it has its relievers ready in its own way.
-    pub(crate) fn empty(&mut self) {
-        self.arms.clear();
-        self.away_s = 0;
-    }
-
     fn arm(&self, player: PlayerId) -> Option<&WarmArm> {
         self.arms.iter().find(|a| a.player == player)
     }
 
     fn pass(&mut self, seconds: u32) {
-        self.away_s += seconds;
         self.arms.iter_mut().for_each(|a| a.pass(seconds));
     }
 
@@ -171,9 +161,9 @@ impl Game {
         later.st.inning += 1;
         if work.starter {
             let staff = &mut later.staffs[side];
-            staff.arm.effort += INNING_PITCHES;
+            staff.arm.effort += f64::from(INNING_PITCHES);
             let work = staff.work.last_mut().expect("a pitcher");
-            work.pitches += INNING_PITCHES as u32;
+            work.pitches += INNING_PITCHES;
             work.batters += INNING_BATTERS;
             if !crate::manager::should_pull(&later, side) {
                 return None;
@@ -182,20 +172,37 @@ impl Game {
         crate::manager::choose_reliever(&later, side)
     }
 
-    /// The computer gives `side` back to the person. If a reliever will be needed soon, the
-    /// computer has had him throw while it managed.
-    pub(crate) fn take_over_pen(&mut self, side: usize) {
-        let Some(player) = self.time_to_warm_up(side) else {
-            return;
+    /// The relievers of `side` who are throwing or still loose and have not come in.
+    pub(crate) fn busy_arms(&self, side: usize) -> Vec<PlayerId> {
+        let Some(l) = &self.st.lineups else {
+            return Vec::new();
         };
-        let warm_s = self.pens[side].away_s.min(READY_S);
-        self.pens[side].arms.push(WarmArm {
-            player,
-            throwing: warm_s < READY_S,
-            warm_s,
-            total_s: warm_s,
-            idle_s: 0,
-        });
+        let arms = self.pens[side].arms.iter();
+        arms.filter(|a| a.throwing || a.warm_s >= READY_S)
+            .map(|a| a.player)
+            .filter(|id| l.sides[side].available.contains(id))
+            .collect()
+    }
+
+    /// The warm-up pitches `player` would still lack on the mound if he came in now.
+    pub(crate) fn lacks(&self, side: usize, player: PlayerId) -> f64 {
+        self.pens[side].at_entry(player).0
+    }
+
+    /// The throwing hands of the relievers of `side` who are warming up, and of those who are
+    /// ready. Anyone in the park can see them.
+    pub fn seen_warming_up(&self, side: usize) -> [Vec<bb_observe::Hand>; 2] {
+        let hands = |throwing: bool| {
+            self.busy_arms(side)
+                .into_iter()
+                .filter(|&id| self.warmth(side, id).throwing == throwing)
+                .filter_map(|id| {
+                    let staff = &self.staffs[side];
+                    Some(staff.members[staff.member(id)?].spec.who.throws)
+                })
+                .collect()
+        };
+        [hands(true), hands(false)]
     }
 
     /// Have a reliever start to throw in the bullpen, or, with `false`, stop.
@@ -232,7 +239,7 @@ impl Game {
         Ok(())
     }
 
-    /// The new pitcher of `side`, whom a person brought in, starts as warm as he is.
+    /// The new pitcher of `side` starts as warm as he is.
     pub(crate) fn enter_from_pen(&mut self, side: usize, player: PlayerId) {
         let (cold, effort) = self.pens[side].at_entry(player);
         let arm = &mut self.staffs[side].arm;
@@ -422,52 +429,138 @@ mod tests {
         assert_eq!(g.visits_left(1), 1, "one more in the ninth");
     }
 
-    #[test]
-    fn the_computers_relievers_come_in_ready() {
-        let mut changes = 0;
-        for seed in 0..4 {
-            let mut g = Game::new(seed, false);
-            while g.step_action().is_some() {
-                assert!((0..2).all(|side| g.staffs[side].arm.cold == 0.0));
+    /// Whole games between two computer managers of each style, and `look` at each moment: before
+    /// the managers' calls for the pitch, and after them.
+    fn watch(seeds: std::ops::Range<u64>, mut look: impl FnMut(&Game, &Game)) {
+        use crate::style::Style;
+        for seed in seeds {
+            let mut spec = crate::spec::average_spec(seed);
+            let style = |i: u64| Style::ALL[i as usize % Style::ALL.len()];
+            spec.teams[0].manager = Some(style(seed));
+            spec.teams[1].manager = Some(style(seed + 3));
+            let mut g = Game::from_spec(seed, false, &spec).unwrap();
+            while !g.finished() {
+                let before = g.clone();
+                g.managers_call();
+                look(&before, &g);
+                g.step_action();
             }
-            changes += g.staff(0).work.len() + g.staff(1).work.len() - 2;
+            assert!(g.res.warnings.is_empty(), "{:?}", g.res.warnings);
         }
-        assert!(changes > 0);
     }
 
     #[test]
-    fn the_computer_gives_the_club_back_with_a_man_ready_when_he_is_needed() {
-        let (mut ready, mut calm) = (0, 0);
+    fn the_computers_relievers_must_warm_up_too() {
+        let (mut loose, mut cold) = (0, 0);
+        watch(0..7, |before, after| {
+            for side in 0..2 {
+                if after.staffs[side].work.len() == before.staffs[side].work.len() {
+                    continue;
+                }
+                // He starts as warm as a person's reliever would.
+                let man = after.staffs[side].on_mound().player_id;
+                let (lacks, extra) = before.pens[side].at_entry(man);
+                let arm = after.staffs[side].arm;
+                assert_eq!(arm.cold, lacks);
+                let carried = after.staffs[side].members[arm.member].spec.load.residual;
+                assert_eq!(arm.effort, carried + extra);
+                if lacks == 0.0 {
+                    loose += 1;
+                } else {
+                    cold += 1;
+                    // Nobody else was looser.
+                    let others = before.busy_arms(side);
+                    assert!(
+                        lacks <= 4.0 || others.iter().all(|&id| before.lacks(side, id) >= lacks)
+                    );
+                }
+            }
+        });
+        assert!(loose > 20, "{loose} loose, {cold} cold");
+        assert!(loose > 5 * cold, "{loose} loose, {cold} cold");
+    }
+
+    /// A worn-out pitcher is never on the mound with rested relievers sitting down.
+    #[test]
+    fn somebody_is_throwing_when_the_pitcher_is_worn_out() {
+        let mut worn = 0;
+        watch(20..34, |_, g| {
+            for side in 0..2 {
+                let tired = g.mound_view(side).condition == "Tired"
+                    || crate::manager::should_pull(g, side);
+                let over = g.st.inning >= 9
+                    && g.st.half.batting() == side
+                    && (side == 1 || g.st.inning > 9)
+                    && g.lead(side) != 0;
+                if tired && !over && crate::manager::reliever_for_now(g, side).is_some() {
+                    worn += 1;
+                    assert!(g.pen_busy(side), "inning {} side {side}", g.st.inning);
+                }
+            }
+        });
+        assert!(worn > 20, "{worn}");
+    }
+
+    /// With nobody loose, the manager waits for a pitcher who can go on, and takes a cold arm
+    /// before one who cannot.
+    #[test]
+    fn he_waits_or_takes_the_risk_when_nobody_is_loose() {
+        let (mut waited, mut risked) = (0, 0);
         for seed in 0..4 {
             let mut g = Game::new(seed, false);
-            let mut steps = 0;
-            while g.step_action().is_some() && !g.finished() {
-                steps += 1;
-                let mut mine = g.clone();
-                mine.computer_manages(1);
-                mine.person_manages(1);
-                assert!(
-                    mine.pen_view(1).iter().all(|p| p.warmth.wait > 0),
-                    "no time went by"
-                );
-                let wanted = g.time_to_warm_up(1);
-                g.person_manages(1);
-                let warm = g
-                    .pen_view(1)
-                    .iter()
-                    .find(|p| p.warmth.wait == 0)
-                    .map(|p| p.id);
-                if steps > 30 {
-                    assert_eq!(warm, wanted);
-                    ready += u32::from(warm.is_some());
-                    calm += u32::from(warm.is_none());
+            while !g.finished() {
+                let side = 1 - g.st.half.batting();
+                let new_batter = (g.st.balls, g.st.strikes) == (0, 0);
+                if new_batter
+                    && g.staff(side).on_mound().starter
+                    && g.pitcher_must_stay(side).is_none()
+                    // Nobody batted for him.
+                    && g.st.lineups.as_ref().unwrap().sides[side].complete()
+                {
+                    let mut cold = g.clone();
+                    cold.pens[side].arms.clear();
+                    let i = cold.staffs[side].work.len();
+                    // Three runs more than he allows, but not a tired arm.
+                    let mut hit = cold.clone();
+                    hit.staffs[side].work[0].runs = 8;
+                    hit.staffs[side].arm.effort = 0.0;
+                    hit.managers_call();
+                    assert_eq!(hit.staffs[side].work.len(), i, "he waits");
+                    assert!(hit.pen_busy(side), "with somebody throwing");
+                    waited += 1;
+                    let mut spent = cold;
+                    spent.staffs[side].arm.effort = 1.5 * spent.staffs[side].arm.stamina;
+                    spent.managers_call();
+                    assert_eq!(spent.staffs[side].work.len(), i + 1, "he cannot wait");
+                    assert!(spent.staffs[side].arm.cold > 0.0);
+                    risked += 1;
                 }
-                // Back to the computer, as if nothing had been asked.
-                g.person[1] = false;
-                g.pens[1].arms.clear();
+                g.step_action();
             }
         }
-        assert!(ready > 0 && calm > 0);
+        assert!(waited > 20 && risked > 20, "{waited} {risked}");
+    }
+
+    #[test]
+    fn whoever_is_throwing_goes_on_when_the_manager_changes() {
+        let mut throwing = 0;
+        for seed in 0..4 {
+            let mut g = Game::new(seed, false);
+            while g.step_action().is_some() && !g.finished() {
+                let pen = g.pen_view(1);
+                let busy = pen.iter().any(|p| p.warmth.throwing);
+                throwing += u32::from(busy);
+                let mut mine = g.clone();
+                mine.person_manages(1);
+                assert_eq!(mine.pen_view(1), pen);
+                mine.computer_manages(1);
+                assert_eq!(mine.pen_view(1), pen);
+                let [warming, ready] = g.seen_warming_up(1);
+                assert_eq!(!warming.is_empty(), busy);
+                assert_eq!(!ready.is_empty(), pen.iter().any(|p| p.warmth.wait == 0));
+            }
+        }
+        assert!(throwing > 0);
     }
 
     #[test]

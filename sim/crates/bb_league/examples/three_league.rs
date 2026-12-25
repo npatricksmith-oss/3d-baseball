@@ -1384,6 +1384,7 @@ impl Live {
                 "batters": mound.batters, "runs": mound.runs, "condition": mound.condition
             },
             "stays": g.pitcher_must_stay(self.side), "pen": pen,
+            "theirPen": their_pen(g, 1 - self.side),
             "visits": g.visits_left(self.side), "noVisit": g.cannot_visit(self.side),
             "batter": g.batter_view().map(|b| person(&b)),
             "runners": g.runners_view().iter().map(|(base, r)| {
@@ -1540,6 +1541,16 @@ impl Live {
         self.orders.push(kept);
         Ok(json!({"state": self.state()}))
     }
+}
+
+/// The hands of the other club's relievers who throw in the bullpen or are ready, as anyone in
+/// the park can see them.
+fn their_pen(g: &Game, side: usize) -> Value {
+    let [warming, ready] = g.seen_warming_up(side).map(|hands| {
+        let letter = |h| if h == bb_observe::Hand::Left { "L" } else { "R" };
+        hands.into_iter().map(letter).collect::<Vec<_>>()
+    });
+    json!({"warming": warming, "ready": ready})
 }
 
 /// Set up My club's practice game and play its first pitch.
@@ -3189,7 +3200,14 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
     let man = state["pen"][0]["id"].clone();
     let (mut visited, mut entered) = (false, false);
     let mut told = false;
-    while state["over"] == false && !(visited && entered) {
+    let (mut warming, mut ready) = (0, 0);
+    while state["over"] == false && !(visited && entered && warming > 0 && ready > 0) {
+        // He sees which hands the other club has throwing, and no names.
+        for (key, seen) in [("warming", &mut warming), ("ready", &mut ready)] {
+            let hands = state["theirPen"][key].as_array().unwrap();
+            assert!(hands.iter().all(|h| h == "L" || h == "R"));
+            *seen += hands.len();
+        }
         let at = state["at"].clone();
         let mut order = |fields: Value| {
             let mut order = json!({"at": at});
@@ -3219,14 +3237,14 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
                 assert_eq!(visit.unwrap_err(), state["noVisit"].as_str().unwrap());
             }
         }
-        if state["pen"][0]["wait"] == 0 && state["fielding"] == true && state["stays"].is_null() {
+        if !entered && state["pen"][0]["wait"] == 0 && state["fielding"] == true && state["stays"].is_null() {
             let after = order(json!({"do": "pitcher", "player": man})).unwrap()["state"].clone();
             assert_eq!(after["pitcher"]["condition"], state["pen"][0]["condition"]);
             entered = true;
         }
         state = order(json!({"do": "next"})).unwrap()["state"].clone();
     }
-    assert!(visited && entered);
+    assert!(visited && entered && warming > 0 && ready > 0);
 
     // Every word he can tell his players comes back as what they do now, and each is refused
     // for the side it is not for. So is each throw to a base that cannot be made.
