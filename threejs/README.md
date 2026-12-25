@@ -1344,7 +1344,7 @@ A new `*.test.js` file is included without a change to the workflow.
   his hand must be at the recorded release when the ball goes. It repeats the
   checks for a left-hander and for a mirrored throw to third.
 - `hold-runner.test.js` plays whole games until three have a throw over, and
-  checks the first baseman on every throw over and on one pitch in five with a held
+  checks the first baseman on every throw over and on every pitch with a held
   runner. His right shoe is against the bag and stays there, the open mitt faces the
   pitcher, he goes to his spot with his chest toward the hitter, he catches and tags
   without a step, he moves without jumps, and he does not touch the runner.

@@ -440,14 +440,14 @@ for line in sys.stdin:
         name = "Office"
         view = self.post(dict(action="create", name=name, seed="1"))
         good = dict(action="office", name=name, revision=view["revision"], board=[2**32 - 1, 3], autoDraft=False,
-                    autoTrades=True, autoMoves=True, scouting="Hard")
+                    autoTrades=True, autoMoves=True, offers=False, scouting="Hard")
         for key, wrong in (("board", (None, 3, {}, [3, 3], [-1], [True], ["3"], [2**32], list(range(16)))),
-                           ("autoDraft", (None, 1, "yes")), ("autoTrades", (None, 0)), ("autoMoves", (None, 1)), ("scouting", ("hard", 1, True, []))):
+                           ("autoDraft", (None, 1, "yes")), ("autoTrades", (None, 0)), ("autoMoves", (None, 1)), ("offers", (None, 1)), ("scouting", ("hard", 1, True, []))):
             for bad in wrong:
                 self.post(dict(good, **{key: bad}), 409)
         self.execute.assert_called_once()
         path = str(self.saves / (name + ".bbl"))
-        for change, card in (({}, '[[4294967295,3],false,true,true,"Hard"]'), ({"board": [], "scouting": None}, "[[],false,true,true,null]")):
+        for change, card in (({}, '[[4294967295,3],false,true,true,false,"Hard"]'), ({"board": [], "scouting": None}, "[[],false,true,true,false,null]")):
             saved = self.post(dict(good, revision=view["revision"], **change))
             self.assertEqual(self.execute.call_args.args[2], ["office", path, card])
             self.assertNotEqual(saved["revision"], view["revision"])
@@ -466,6 +466,19 @@ for line in sys.stdin:
         self.assertEqual(self.execute.call_args.args[2], ["manager", path, "Quick hook"])
         self.assertNotEqual(saved["revision"], view["revision"])
         self.post(good, 409)
+
+    def test_a_trade_offer_is_answered_with_yes_or_no(self):
+        name = "Offers"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        path = str(self.saves / (name + ".bbl"))
+        for bad in (None, 1, "true", [True], {}):
+            self.post(dict(action="answer", name=name, revision=view["revision"], yes=bad), 409)
+        self.execute.assert_called_once()
+        for yes, card in ((False, "false"), (True, "true")):
+            good = dict(action="answer", name=name, revision=view["revision"], yes=yes)
+            view = self.post(good)
+            self.assertEqual(self.execute.call_args.args[2], ["answer", path, card])
+            self.post(good, 409)
 
     def test_front_office_cards_are_checked_before_a_question_or_a_write(self):
         name = "Front"

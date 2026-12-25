@@ -217,6 +217,14 @@ scouts know your own players best. The game never shows the true ratings.
   the cost before you confirm.
 
 The trade window closes about three quarters of the way through the season. The screen shows the last day.
+It opens again after the playoffs, until you make the first choice of your off-season or start the next
+season. A player whose contract is over cannot be traded then.
+
+Another club can offer you a trade, at most once a week. To get offers, open **Scouting**, then
+**Assistant and difficulty**, and choose **I trade, and other clubs send me offers** under **Trades**.
+The Hub tells you about an offer. Open **Front office**, then **Trades**, and press **Take the trade** or
+**Refuse**. An offer stands for a week. Your assistant says what he thinks of it, but his scouts
+can be wrong.
 
 ### Run your own off-season
 

@@ -1056,6 +1056,9 @@ pub struct Office {
     pub auto_draft: bool,
     /// The assistant makes the club's call-ups too.
     pub auto_moves: bool,
+    /// The other clubs send him no trade offers. (They send none either while his assistant
+    /// makes the trades: he answers them himself.)
+    pub no_offers: bool,
     pub priority: Vec<PlayerId>,
     /// The owner's own choices of the coming winter.
     pub winter: WinterPlan,
@@ -1121,7 +1124,7 @@ impl League {
         };
         let (big_starts, farm_starts) = (starts(&self.games), starts(&self.farm.games));
         let mut out = BTreeMap::new();
-        for (t, club) in self.clubs.iter().enumerate() {
+        for (t, club) in self.clubs_in_season().iter().enumerate() {
             let games = |r: &ClubRecord| (r.w + r.l) as f64;
             let levels = [
                 (&self.stats, &big_starts, games(&self.records[t])),
@@ -1223,6 +1226,7 @@ impl League {
         let model = self.stat_model();
         let summary = self.summary();
         let shares = self.shares();
+        let played_for = self.clubs_in_season();
         let order = self.draft_order();
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
@@ -1282,6 +1286,13 @@ impl League {
             return Ok(rep);
         }
         rep.development.retain(|id, _| self.people.contains_key(id));
+        for (t, club) in played_for.iter().enumerate() {
+            for id in club {
+                if let Some(growth) = rep.development.get_mut(id) {
+                    growth.team = Some(t as TeamId);
+                }
+            }
+        }
         self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
@@ -1357,6 +1368,7 @@ impl League {
         self.day_logs.clear();
         self.trades.clear();
         self.day_trades.clear();
+        self.offers.clear();
         self.moves.clear();
         self.ledger = rep.ledger.clone();
         Ok(rep)
