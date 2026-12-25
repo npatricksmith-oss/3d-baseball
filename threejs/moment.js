@@ -21,6 +21,7 @@ import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
 import { offTheWall } from './wall-room.js'
+import { goToThrows } from './wide-throw.js'
 
 // Where the ball and the players are at one moment of a play, without
 // anything of the page or the graphics card. scene.js draws it, and
@@ -28,13 +29,13 @@ import { offTheWall } from './wall-room.js'
 
 // The recording as the viewer shows it. After a man's own recording ends he
 // slows down, walks off or gets the ball back. On a clear foul the hitter stays
-// at the plate and the runners go back. An outfielder hops into his throw. A
-// runner goes round a base on a curve
+// at the plate and the runners go back. An outfielder hops into his throw.
+// A man goes to a throw that is off line. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park)
+  const roomy = goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf

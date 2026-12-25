@@ -1,5 +1,5 @@
-import { Vector3 } from 'three'
-import { across, angle } from './motion.js'
+import { MathUtils, Vector3 } from 'three'
+import { across, angle, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 import { setForm } from './catch-form.js'
 
@@ -122,6 +122,35 @@ export function poppedCatches(play) {
       return [event]
     }))
   return popped.get(play)
+}
+
+// A throw that got by a man, or came off his glove (wide-throw.js). Like a dive
+// that missed, only his body needs it. The glove is at `point`.
+const LUNGE_TURN = 0.5
+const reached = new WeakMap()
+export function reachesFor(play) {
+  if (!play.reaches) return []
+  if (!reached.has(play))
+    reached.set(play, play.reaches.map(({ id, at, point, knocked }) => {
+      const actor = play.actors.find((a) => a.id === id)
+      const event = reception(play.ball, actor, at)
+      event.point = point.clone()
+      event.height = point.z
+      event.offset = distance(point, root(actor, at))
+      Object.assign(event, { reached: true, knocked, terminal: false, throwingSide: actor.throwingSide })
+      setForm(event)
+      // At full reach he opens to the ball and lunges at it off his back foot.
+      event.lunge = MathUtils.smoothstep(event.offset, 0.7, 1.05)
+      const { form } = event
+      form.kind = event.lunge ? 'one' : form.kind
+      const open = turn(form.facing, angle(point.clone().sub(root(actor, at))), 1) - form.facing
+      form.facing += event.lunge * MathUtils.clamp(open, -LUNGE_TURN, LUNGE_TURN)
+      // He turns to the thrower first, and from there to the ball.
+      event.beyond = turn(0, form.facing - form.from, 1)
+      event.facing = forward(form.facing)
+      return event
+    }))
+  return reached.get(play)
 }
 
 // When the ball lost most of its speed beside him, shortly before the catch.
