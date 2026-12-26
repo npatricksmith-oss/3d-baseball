@@ -7,6 +7,7 @@ import {
   ballFlight,
   ballGlint,
   ballPixels,
+  ballReferenceHeight,
   trailRibbon,
   trailShape,
   trailShown,
@@ -37,6 +38,39 @@ test('the glint never draws a ball of 2 px or more larger than it is', () => {
       assert.ok(opacity <= last + 1e-12, 'the glint fades as the ball grows')
       last = opacity
     }
+  }
+})
+
+test('the far ball scales with the field in both phone orientations', () => {
+  const desktop = [1440, 657]
+  const upright = [390, 652]
+  const sideways = [844, 238]
+  for (const above of [false, true]) {
+    // These are the camera's width limits when a portrait layout widens the lens.
+    const aspect = above ? 1.66 : 1.28
+    for (const height of [0, 20]) {
+      for (const [width, h] of [desktop, upright, sideways]) {
+        const reference = ballReferenceHeight(width, h, 2, above)
+        const fovScale = 0.6 * Math.max(1, aspect * h / width)
+        const diameter = ballPixels(90, fovScale, reference)
+        const { opacity, core } = ballGlint(diameter, above, height)
+        const glow = core / diameter
+        const desktopPx = ballPixels(90, 0.6, desktop[1])
+        const expected = ballGlint(desktopPx, above, height).core / desktopPx
+        assert.equal(opacity, 1)
+        assert.ok(Math.abs(glow / expected - 1) < 0.1, [width, h, above, glow, expected])
+      }
+    }
+  }
+})
+
+test('lower drawing resolution still leaves a visible ball as the glint fades', () => {
+  for (const ratio of [0.65, 1, 1.5, 2]) {
+    const scale = 238 / ballReferenceHeight(844, 238, ratio, false)
+    assert.ok(scale <= 1, 'never exceed desktop size')
+    assert.ok(ballGlint(0.1).core * scale * ratio >= 1.5, 'far core')
+    assert.ok(ballGlint(0.1, false, 15).core * scale * ratio >= 2.75, 'high fly')
+    assert.ok(2 * scale * ratio >= Math.min(1.5, 2 * ratio), 'fade-out point')
   }
 })
 

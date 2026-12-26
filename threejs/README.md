@@ -197,11 +197,14 @@ fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
 
-The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
-smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
-(3 in the Birds-eye views) so it does not disappear. The glint fades out as the ball
-grows and is never wider than a ball of 2 pixels or more. In flight the
-ball leaves a short white trail: ball-wide at the ball, narrowing and
+The ball is drawn at its true size, 7.4 cm across (OBR 3.01). A soft glint
+keeps a distant ball visible. On a large screen its bright centre is about
+2.5 pixels across (3 in the Birds-eye views). It fades as the ball comes
+closer. A high fly keeps a dark edge longer so it stands out against clouds.
+On a phone the glint, trail and shadow shrink with the field, down to a
+minimum that depends on how many pixels the browser is drawing.
+
+In flight the ball leaves a short white trail, ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
 shows it after contact and on throws. Stands and Birds-eye also show it on
 the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
