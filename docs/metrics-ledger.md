@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, four changes in one merge (PR #926, `2d34892a`):** [backing up the ball](calibration/2026-12-26-behind-the-ball.md) (#160, #698), [steals and throws to hold runners](calibration/2026-12-26-picking-his-pitch.md) (#886), [double plays](calibration/2026-12-26-first-base-double-plays.md) (#159, PR #912), and [harder throws on triples](calibration/2026-12-26-hard-throw-on-triples.md) with [normal walls in Denver](calibration/2026-12-26-denver-walls.md) (PR #919). Runs per team-game 4.71 → 4.65 [4.66 → 4.57], K 20.7% [20.7%], BB 12.3% [12.2%], HR/PA 2.36% [2.40%], reached on BIP 31.8% [31.9%], GB hit .248 [.245] (MLB .242), LD hit .676 [.672], FB hit .104 [.111] (MLB .129), steal attempts 1.44 [1.50] a game, 82.4% [84.9%] safe. Before is main `81496e6f`. No rules warnings. See §3.
+
 **2026-12-26, [thin tips slide off the bat](calibration/2026-12-26-thin-tips-slide.md) (#166, PR #884).** On main with this work and all before it (`81496e6f`): runs per team-game 4.71 [4.66], K 20.7% [20.6%], BB 12.2% [12.3%], HR/PA 2.33% [2.39%], reached on BIP 32.4% [32.0%], GB hit .256 [.249] (MLB .242), LD hit .681 [.671], FB hit .109 [.113] (MLB .129), fouls 34.0 [33.2] a game. The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.75], fouls 30.3 → 33.7 [30.2 → 33.4]. No rules warnings. See §3.
 
 **2026-12-26, [the cutoff man steps to a throw that comes past him](calibration/2026-12-26-step-to-the-cut.md) (#155, PR #905).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.6% [19.3%], BB 11.7% [12.0%], HR/PA 2.28% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .112 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889, and neither has #888, #894 or #901. Throws with no play that go past the cutoff man: 23 → 6 of 131 in 100 games. No rules warnings. See §3.
@@ -389,6 +391,55 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (four changes in one merge, PR #926)
+
+[backing up the ball](calibration/2026-12-26-behind-the-ball.md) (#160, #698), [steals and throws to hold runners](calibration/2026-12-26-picking-his-pitch.md) (#886), [double plays](calibration/2026-12-26-first-base-double-plays.md) (#159, PR #912), and [harder throws on triples](calibration/2026-12-26-hard-throw-on-triples.md) with [normal walls in Denver](calibration/2026-12-26-denver-walls.md) (PR #919). They were measured alone in their notes, and here together. Before is main `81496e6f`, after is `2d34892a`; 300 games per set. They were measured just before the last commits of the merge, which change only the recording, the viewer and a case that no player has. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.71 → 4.65 | 4.66 → 4.57 |
+| K% | 20.7 → 20.7 | 20.6 → 20.7 |
+| BB% | 12.2 → 12.3 | 12.3 → 12.2 |
+| HR/PA | 2.33 → 2.36 | 2.39 → 2.40 |
+| Reached on BIP | 32.4 → 31.8 | 32.0 → 31.9 |
+| GB hit | .256 → .248 | .249 → .245 |
+| LD hit | .681 → .676 | .671 → .672 |
+| FB hit | .109 → .104 | .113 → .111 |
+| PU hit | .002 → .002 | .003 → .003 |
+| GB fielder's choice | .029 → .028 | .031 → .032 |
+| GB with 2+ outs | .062 → .059 | .060 → .059 |
+| Steal attempts/game | 1.54 → 1.44 | 1.54 → 1.50 |
+| Safe steals | 79.0% → 82.4% | 80.3% → 84.9% |
+| Pickoff outs/game | 0.040 → 0.093 | 0.020 → 0.083 |
+| Pickoff throws/game | 0.18 → 3.75 | 0.13 → 3.63 |
+| Triples in 300 games | 66 → 29 | not counted |
+| PA/team-game | 39.9 → 39.5 | 39.6 → 39.6 |
+| Pitches/game | 300 → 297 | 296 → 297 |
+
+Cause: with a middle infielder behind each ground ball a few more are stopped, so fewer become hits. Runners wait for a pitch they like, so they go a little less often and are safe more often. Pitchers now also throw to hold a runner, not only for an out. Triples fall because an outfielder throws with his whole arm while the race to third is close. Open: triples of average players are now below MLB.
+
+### 2026-12-26 (double plays the first baseman starts, PR #912, #159)
+
+After a first baseman's throw the turn at second takes 0.12 s longer; he goes back to first for the return throw; the men who judge the double play time the turn and the stretched glove at first correctly ([note](calibration/2026-12-26-first-base-double-plays.md)). Before is `b020d42` (PRs 884 and 887 on main), after is `fdbd597`; both without the other changes that went into main with it in PR #926 (`2d34892a`); 300 games per set. No rules warnings. `dp_probe`, 600 games: first basemen's throws to second that become a double play 47% → 30% (MLB 35%), double plays per opportunity 10.1 → 9.9% (MLB 9.8%). Runs do not move.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.71 → 4.75 | 4.66 → 4.63 |
+| K% | 20.7 → 20.7 | 20.5 → 20.5 |
+| BB% | 12.3 → 12.3 | 12.3 → 12.2 |
+| HR/PA | 2.32 → 2.37 | 2.39 → 2.35 |
+| Reached on BIP | 32.4 → 32.4 | 31.9 → 32.2 |
+| GB hit | .257 → .257 | .249 → .252 |
+| LD hit | .682 → .677 | .670 → .674 |
+| FB hit | .109 → .109 | .113 → .116 |
+| PU hit | .002 → .002 | .003 → .003 |
+| GB fielder's choice | .029 → .030 | .031 → .032 |
+| GB with 2+ outs | .063 → .061 | .060 → .060 |
+| PA/team-game | 40.0 → 39.8 | 39.5 → 39.7 |
+| Pitches/game | 301 → 299 | 296 → 296 |
+
+Open: the double play "first base, then second" does not exist in the game; the turn at second is quicker than on video while feeds reach second late.
 
 ### 2026-12-26 (thin tips slide off the bat, #166, PR #884)
 
