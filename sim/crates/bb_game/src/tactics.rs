@@ -124,6 +124,9 @@ pub enum Outfield {
 pub struct FieldCall {
     pub infield: Infield,
     pub outfield: Outfield,
+    /// The park's height above the sea, ft: outfielders stand deeper where the air is thin
+    /// ([`THIN_AIR_BACK_FT`]).
+    pub elevation_ft: i16,
 }
 
 /// The three-man shift, `(depth_ft, angle_deg)` for `(1B, 2B, 3B, SS)` as in
@@ -145,6 +148,14 @@ const GUARD_LINE_M: f64 = 2.0;
 /// How much shallower or deeper than usual the outfield stands when told to, ft [E]. Regular
 /// outfielders' own average depths differ by about 10 ft either way (Savant 2024).
 const OUTFIELD_MOVE_FT: f64 = 20.0;
+/// How much deeper the outfield stands for each 1,000 ft of the park's height above
+/// [`USUAL_ELEVATION_FT`], ft. Savant 2023-2025, starting spots by plate appearance: at Coors
+/// Field (5,190 ft) left, center and right stand 10.0, 10.8 and 7.7 ft (± 1) deeper than the
+/// league (docs/calibration/2026-12-26-outfield-depth-by-park.md).
+const THIN_AIR_BACK_FT: f64 = 2.0;
+/// The mean height of the major league parks, ft (MLB Stats API): the usual spots are for it.
+/// Nobody stands shallower in a lower park: that would be 1 ft at most.
+const USUAL_ELEVATION_FT: f64 = 500.0;
 
 impl FieldCall {
     /// The spots this call gives in place of the usual `home` (`play::home_positions_for`).
@@ -187,13 +198,17 @@ impl FieldCall {
                 }
             }
         }
-        let back = match self.outfield {
-            Outfield::Normal => return,
-            Outfield::Shallow => -OUTFIELD_MOVE_FT * 0.3048,
-            Outfield::Deep => OUTFIELD_MOVE_FT * 0.3048,
+        let told = match self.outfield {
+            Outfield::Normal => 0.0,
+            Outfield::Shallow => -OUTFIELD_MOVE_FT,
+            Outfield::Deep => OUTFIELD_MOVE_FT,
         };
-        for p in &mut home[6..] {
-            *p *= 1.0 + back / p.norm();
+        let above_ft = (f64::from(self.elevation_ft) - USUAL_ELEVATION_FT).max(0.0);
+        let back_ft = told + THIN_AIR_BACK_FT * above_ft / 1000.0;
+        if back_ft != 0.0 {
+            for p in &mut home[6..] {
+                *p *= 1.0 + back_ft * 0.3048 / p.norm();
+            }
         }
     }
 }
@@ -363,7 +378,10 @@ impl Game {
     }
 
     pub(crate) fn field_call(&self) -> FieldCall {
-        self.board.sides[1 - self.st.half.batting()].field
+        FieldCall {
+            elevation_ft: self.res.weather.elevation_ft,
+            ..self.board.sides[1 - self.st.half.batting()].field
+        }
     }
 
     /// What both managers want on the next pitch.
@@ -457,6 +475,7 @@ mod tests {
         let field = FieldCall {
             infield: Infield::In,
             outfield: Outfield::Deep,
+            ..Default::default()
         };
         let (mut same, mut next, mut halves) = (0, 0, 0);
         at_each_pitch(|g, batting| {
@@ -609,10 +628,40 @@ mod tests {
     }
 
     #[test]
+    fn outfielders_stand_deeper_in_thin_air() {
+        for bats in [Hand::Left, Hand::Right] {
+            let usual = crate::play::home_positions_for(bats, false, false, 0);
+            let at = |elevation_ft| {
+                let mut home = usual;
+                FieldCall {
+                    elevation_ft,
+                    ..Default::default()
+                }
+                .place(&mut home, bats, false);
+                home
+            };
+            assert_eq!(at(0), usual);
+            assert_eq!(at(500), usual);
+            let high = at(5190);
+            assert_eq!(high[..6], usual[..6], "infielders stay");
+            for i in 6..9 {
+                let back_ft = (high[i].norm() - usual[i].norm()) / 0.3048;
+                assert!((back_ft - 9.38).abs() < 1e-9, "{i}: {back_ft}");
+                assert!(high[i].cross(usual[i]).norm() < 1e-9, "straight back");
+            }
+        }
+    }
+
+    #[test]
     fn the_fielders_stand_where_they_are_told() {
         let spots = |bats, holds, infield, outfield| {
             let mut home = crate::play::home_positions_for(bats, holds, false, 0);
-            FieldCall { infield, outfield }.place(&mut home, bats, holds);
+            FieldCall {
+                infield,
+                outfield,
+                elevation_ft: 0,
+            }
+            .place(&mut home, bats, holds);
             home
         };
         // How far a spot is past the line from first or third to second, m.
