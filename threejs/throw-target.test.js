@@ -10,7 +10,7 @@ const DEG = 180 / Math.PI
 const MOST_BACK = 20
 // A ball farther to the side of the bag than this, in metres, he reaches for across his
 // body with one foot on the bag. Then he may bend more.
-const BESIDE = 0.7
+const BESIDE = 0.6
 
 test('a man who waits for a throw shows his glove and does not lean back from a ball close to him', async () => {
   let waits = 0

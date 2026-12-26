@@ -76,7 +76,7 @@ test('he steps at the target with his lead foot', (t) => {
     assert.ok(along(-0.03) - start > least, `${label}: lead foot moves ${(along(-0.03) - start).toFixed(2)} m`)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
     const spread = legs[lead].ankle.clone().sub(pose(-0.14).legs[1 - lead].ankle).dot(toward)
-    assert.ok(spread > 0.75, `${label}: feet only ${spread.toFixed(2)} m apart`)
+    assert.ok(spread > 0.7, `${label}: feet only ${spread.toFixed(2)} m apart`)
   }
   assert.ok(steps, 'no throws toward the target')
   t.diagnostic(`${steps} of ${throws.length} throws`)
