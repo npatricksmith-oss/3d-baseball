@@ -107,11 +107,13 @@ checkEvents('a short force keeps a foot on first',
   },
 )
 
+// Not one who takes a throw in his last step to the bag: that step is already on its way.
+const CARRIED_S = 0.25
 checkEvents('a fielder carrying the ball to first plants on the recorded touch',
-  (e) => !e.throwAt && e.touches.some((touch) => touch.base === 1 && touch.at > e.at + 0.108),
+  (e) => !e.throwAt && e.touches.some((touch) => touch.base === 1 && touch.at > e.at + CARRIED_S),
   (pickup, game, index) => {
     const { pose, park, cues, play } = game
-    const touch = play.catches[index].touches.find((c) => c.base === 1 && c.at > pickup.at + 0.108)
+    const touch = play.catches[index].touches.find((c) => c.base === 1 && c.at > pickup.at + CARRIED_S)
     // A runner at third can get a sign after this touch.
     assert.ok(cues.some((cue) => cue.name === 'Touch' && cue.t === touch.at))
     assert.ok(!onFirst(pose(pickup, pickup.at), park))

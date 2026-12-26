@@ -271,7 +271,8 @@ test('the windup lifts above the belt and transfers weight before the recovery s
     // The back foot lands sooner when he has a ball to field or a base to cover.
     const lands = backFootDown(at, back)
     const print = at(lands).legs[back].ankle
-    for (let i = 0; i <= 840; i += 4) {
+    // Until he lets go of the ground with the back one.
+    for (let i = 0; i <= 812; i += 4) {
       const pose = at(i / 1000)
       const foot = pose.legs[i / 1000 < lands ? lead : back]
       assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)

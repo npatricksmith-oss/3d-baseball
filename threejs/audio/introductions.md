@@ -22,17 +22,28 @@ facing the same batter doesn't start another introduction.
 ## The voice
 
 OpenAI Sound generated the synthetic stadium announcer for this game.
-The 76 recordings include 63 full names, nine batting order calls, three
+The 76 original recordings include 63 full names, nine batting order calls, three
 versions of “Now batting” and “Pinch hitting”. The three phone exhibitions
 have name coverage, including their substitutes. For other rosters the PA
 can announce the batting spot alone if a name is missing. An unknown name
 without a valid spot stays quiet.
 
-The voice takes were trimmed, levelled and packed with 80 ms gaps into
-one 16 kHz mono MP3. The decoded recording uses about 8 MB.
-[The recording index](../batter-bank.js) gives offsets and lengths
-in milliseconds. Match the exact full name in the game before adding a
-take. Keep the file gapless and update both together.
+For both teams, the announcer uses the full take when he has it.
+For every other generated name he joins the exact given name and
+surname in one audio buffer. That keeps both words together on a
+slow frame and lets a seek resume partway through a name. The 111
+given names and 147 surnames cover all 5,204 combinations in the
+four roster pools, including each team's first hitter. A name outside
+those lists needs a complete recording or both matching parts.
+
+OpenAI Sound continued the same announcer session for the name parts.
+Both 16 kHz mono MP3 files contain trimmed, levelled takes with 80 ms
+gaps. They use about 24 MB together when decoded. The indexes for
+[complete calls](../batter-bank.js) and [name parts](../roster-bank.js)
+give offsets and lengths in milliseconds. Update each gapless file
+together with its index. From the viewer folder, run
+`node --test roster-intros.test.js` to check the name lists against
+the game.
 
 Batter calls and park notices share the [stadium PA](../pa-system.js).
 A bandpass filter gives the speakers their characteristic midrange sound.
