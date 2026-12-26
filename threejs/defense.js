@@ -1816,8 +1816,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // a high reach the glove shoulder goes up and the trunk bends away under it.
     const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
     const bare = across(heading).multiplyScalar(throwingSide)
+    const long = neck.distanceTo(pelvis)
     neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.12 + 0.12 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
     pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, -(0.08 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.sub(pelvis).setLength(long).add(pelvis)
+    // Never so far that his arm is too short for the ball.
+    const near = ease(dt, -0.25, -0.03) * (1 - ease(dt, 0.02, 0.15))
+    if (near) {
+      const reach = pocket.clone().sub(shoulderAt(-throwingSide))
+      const short = reach.clone().normalize().multiplyScalar(near * Math.max(0, reach.length() - 0.7 * style.stature))
+      neck.add(short)
+      pelvis.add(short)
+    }
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
@@ -2553,7 +2563,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S
         if (out) hand.addScaledVector(front, 0.3 * out).z += 0.14 * out
       } else hand.lerp(facing(shoulder, ...at3(bareAt(fly, dt), side, S)), bareShare(fly, dt, release))
-      hand.sub(shoulder).clampLength(0, 0.7 * S).add(shoulder)
+      hand.sub(shoulder).clampLength(0, 0.72 * S).add(shoulder)
     }
     if (throwMove || whip) {
       const aim = (x, y, z) => point(neck, heading, side * x, y, z)
@@ -2702,9 +2712,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         field * (1 - 0.81 * high * ease(dt, 0.024, 0.19)),
       )
       // Under a fly his elbow is below the glove, not out to the side of it.
-      if (fly) pole.lerp(facing(new V(), side * 0.45, -0.2, -1), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
+      // Down from over his head it bends out to his side and ahead, not behind his face.
+      const above = (fly?.high ?? 0) * ease(hand.z - shoulder.z, 0.1, 0.4)
+      if (fly) pole.lerp(facing(new V(), side * lerp(0.45, 1, above), lerp(-0.2, 0.5, above), lerp(-1, -0.4, above)), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
       // Far across his body, the elbow hangs under the arm, clear of his chin.
-      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15))
+      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15) * (1 - above))
     } else if (flip) {
       const through = ease(release, -0.145, 0.008)
       const enter = 1 - ease(release, 0.4, 0.75)
