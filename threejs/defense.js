@@ -1760,6 +1760,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const pushed = glove ? 0 : throwMove * ease(release, -0.13, -0.03)
     const free = Math.max(1 - Math.min(1, held), airborne(ankle, heel), pushed)
     withinReach(hip, ankle, 0.443 * style.stature, free, Math.min(1, 2 * run.walk))
+    // The back leg gives a little before the foot leaves the ground. Straight
+    // up to the last moment, the knee would fold in a single frame.
+    withinReach(hip, ankle, 0.43 * style.stature, pushed)
     // His shoes stay where they were at the catch, the back one until it
     // steps off. At full stretch the shifting hips would drag them along.
     if (planted) {
@@ -1826,7 +1829,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
   const throws = event?.throwAt != null && !flip && !event.pickoff
-  const whip = throws ? ease(release, role === 2 ? -0.4 : -0.5, -0.24) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  const whip = throws ? ease(release, -0.5, -0.24) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)

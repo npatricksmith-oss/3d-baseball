@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { clamp, ease, forward } from './axes.js'
+import { across, clamp, ease, forward } from './axes.js'
 import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
@@ -64,7 +64,7 @@ function clear(point, sides, room) {
   return moved
 }
 
-// Turn an elbow or a knee that is still in the wall round to the field side.
+// Turn an elbow that is still in the wall round to the field side.
 function fold(from, bend, to, length, sides) {
   const middle = from.clone().lerp(to, 0.5)
   for (let i = 0; i < 6; i++) {
@@ -73,6 +73,23 @@ function fold(from, bend, to, length, sides) {
     const pole = inside.clone().addScaledVector(inside.sub(bend), 0.6).sub(middle)
     bend.copy(joint(from, to, pole, length))
   }
+}
+
+// A knee with no room in front of it opens out to its own side, never back.
+const OPEN = 1.3
+function openKnee(leg, sides, side) {
+  const { hip, knee, ankle } = leg
+  const at = knee.clone()
+  const past = clear(at, sides, JOINT_M)
+  if (!past) return
+  const middle = hip.clone().lerp(ankle, 0.5)
+  const bend = knee.clone().sub(middle)
+  // As far round as takes the bend out of the wall.
+  const turn = OPEN * ease(past / Math.max(0.05, bend.length()), 0, 1.2)
+  const axis = hip.clone().sub(ankle).normalize()
+  const out = across(leg.toe).multiplyScalar(side)
+  const way = Math.sign(axis.clone().cross(bend).dot(out)) || 1
+  knee.copy(middle).add(bend.applyAxisAngle(axis, way * turn))
 }
 
 // Swing an elbow round the line from the shoulder to the hand, only as far as it
@@ -145,7 +162,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     if (moved || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
     fold(shoulder, elbow, hand, length, sides)
   }
-  for (const leg of pose.legs) {
+  for (const [i, leg] of pose.legs.entries()) {
     if (!leg.print) continue
     const before = leg.print.clone()
     clear(leg.print, sides, SHOE_M)
@@ -154,7 +171,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     clear(toe, sides, SHOE_M)
     leg.print.add(toe.sub(at))
     if (shift.lengthSq() || leg.print.distanceTo(before) > 1e-6) solveLeg(leg)
-    fold(leg.hip, leg.knee, leg.ankle, leg.length, sides)
+    openKnee(leg, sides, i ? 1 : -1)
   }
   handToTheWall(pose, actor, t, park, plan, {
     clear: (at, room) => clear(at, sides, room),
