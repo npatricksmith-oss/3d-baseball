@@ -65,6 +65,7 @@
       <button id="highlights" type="button" aria-haspopup="dialog" title="The key plays of the game, and of earlier games (H)" hidden>Highlights</button>
       <button id="saved-plays" type="button" aria-haspopup="dialog" title="Watch one saved play">Saved plays</button>
       <button id="stats" type="button" aria-haspopup="dialog" title="Box score and season statistics (B)" hidden>Stats</button>
+      <button id="tracking-toggle" type="button" aria-pressed="false" aria-controls="tracking" title="Show or hide the measurements of each pitch, swing, hit and run (S)" hidden>Tracking</button>
       <button id="ratings-toggle" type="button" aria-pressed="false" aria-controls="ratings" title="Show or hide the players' ratings (R)" hidden>Ratings</button>
     </header>
     <dialog id="hub" aria-labelledby="hub-title">
@@ -184,6 +185,7 @@
       <small id="saved-warning"></small>
       <button type="button" id="saved-moment" title="Go to the moment and the camera of the flag">Go to the flagged moment</button>
     </aside>
+    <aside id="tracking" hidden aria-label="Tracking"></aside>
     <aside id="ratings" hidden aria-label="Player ratings"></aside>
     <aside id="manager" hidden aria-label="Manager">
       <div id="manager-line"></div>

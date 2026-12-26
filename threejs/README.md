@@ -86,6 +86,25 @@ has loaded.
   remembers whether you left them on. League and practice games have no button, because a club knows its
   players only through its scouts ([league spec](../docs/league-spec.md) §8). Recordings saved before
   ratings existed have none either.
+- **Tracking** (or the **S** key) shows the measurements of each pitch, in the way of MLB's Statcast (`tracking.js`,
+  `tracking-panel.js`, `tracking-lines.js`). Each number appears when it is known, the newest on top, and stays until the
+  next pitch gets to the plate. It works in every recording, live games and saved plays too, because everything comes from
+  the recorded movements. On a phone it is under **More**, and the field makes room for it.
+  - **The pitch.** Its speed from the hand and at the plate, its spin, and the part of the spin that moves it (active spin).
+    The spin axis is a clock as the pitcher sees it: 12:00 is pure backspin, 6:00 pure topspin. The chart shows how far the
+    spin moved each of this pitcher's pitches so far, against the same pitch with no spin, as the catcher sees it. That is
+    over the whole flight ([physics spec](../docs/physics-spec.md) §12), so it is not exactly Savant's figure. The gold dot is this pitch.
+  - **Against the last pitch** to the same hitter in this turn at bat: how far the two went before they looked a ball's
+    width apart to him, and how far apart they were when he had to decide and at the plate. He has to decide about 150 ms
+    before the plate ([Baseball Prospectus](https://www.baseballprospectus.com/?p=37436)). On the field this pitch is gold,
+    the last one is blue beside it, and the white ring is where they stopped looking the same.
+  - **The swing.** Bat speed 6 in from the end of the bat, the angle the barrel goes up or down at the ball, and how far
+    the end of the bat traveled. That last one starts with the swing, earlier than Statcast's, so it is longer than MLB's 7 ft.
+    The white area is what the barrel swept. On a miss they are taken where the bat came nearest to the ball.
+  - **The ball in play.** Exit speed, launch angle, where it came down or was caught, its highest point and its time in the
+    air. The first man to the ball: how far he ran, how straight, and his top speed. Each throw's speed and length. When the
+    play is over, each runner's top speed. Top speed is a man's fastest second, as in Statcast: 27 ft/s is average there.
+    The routes are drawn as in **Straight down, with routes**, in every wide view.
 - **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
   it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
   batter, substitute and pitcher up to the moment on screen, so it never gives away the play being

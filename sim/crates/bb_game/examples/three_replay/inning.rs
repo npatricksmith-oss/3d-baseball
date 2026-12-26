@@ -294,6 +294,12 @@ fn pitch_replay(
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32)
     });
+    // The live track holds the ball's position every 1/30 s, so a ball beaten into the ground right
+    // away has bounced before its next point. These are the figures as it left the bat.
+    if let Some((speed, angle, _)) = rec.batted {
+        p["pitch"]["exitSpeed"] = json!(speed as f32);
+        p["pitch"]["launchAngle"] = json!(angle as f32);
+    }
     // When an umpire called an infield fly, whether or not the ball was then caught.
     if let Some(at) = step.rules_events.iter().find_map(|e| match e {
         Event::InfieldFly { t } => Some(*t),

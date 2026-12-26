@@ -94,12 +94,14 @@ header {
 }
 #zone-toggle,
 #ratings-toggle,
+#tracking-toggle,
 #fielder-toggle {
   flex-shrink: 0;
   white-space: nowrap;
 }
 #zone-toggle[aria-pressed='true'],
 #ratings-toggle[aria-pressed='true'],
+#tracking-toggle[aria-pressed='true'],
 #fielder-toggle[aria-pressed='true'] {
   border-color: #ffffff80;
   background: #364c62;
@@ -386,7 +388,7 @@ p {
   }
 }
 
-canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note {
+canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #tracking, #saved-note {
   grid-area: 2 / 1;
 }
 #runner-inset {
@@ -2429,6 +2431,167 @@ body:has(#change-banner:not([hidden])) #manager:has(#manager-panel:not([hidden])
 }
 #ratings .man small {
   white-space: nowrap;
+}
+/* The measurements of the play (tracking-panel.js). Gold is this pitch and blue the last one,
+   here and on the field (tracking-lines.js). */
+#tracking {
+  --now: var(--gold);
+  --before: #5fd0ff;
+  z-index: 2;
+  place-self: start end;
+  box-sizing: border-box;
+  width: min(248px, calc(100vw - 24px));
+  max-height: calc(100% - 24px);
+  margin: 12px 12px 12px 0;
+  padding: 9px 12px 11px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: #0c1a27e6;
+  border: 1px solid #ffffff22;
+  border-radius: 9px;
+  font: 500 12.5px/1.35 system-ui, sans-serif;
+}
+#tracking[hidden] {
+  display: none;
+}
+/* Ratings and the open Manager menu have the same corner. */
+body:has(#ratings:not([hidden])) #tracking {
+  margin-right: 288px;
+}
+body:has(#manager-panel:not([hidden])) #tracking {
+  display: none;
+}
+#tracking h2, #tracking h3, #tracking h4, #tracking p, #tracking dl, #tracking dd {
+  margin: 0;
+}
+#tracking h2 {
+  color: var(--soft);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#tracking h3 {
+  font-size: 15px;
+}
+#tracking h4 {
+  margin-top: 5px;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+#tracking p {
+  position: static;
+  text-align: left;
+}
+#tracking section + section {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid #ffffff22;
+}
+#tracking dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 1px 10px;
+}
+#tracking dt {
+  color: var(--soft);
+}
+#tracking dd {
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* A man and what he did take a line each. */
+#tracking .field dl {
+  display: block;
+}
+#tracking .field dd {
+  text-align: left;
+  white-space: normal;
+}
+#tracking dt:empty {
+  display: none;
+}
+#tracking .side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#tracking .side dl {
+  flex: 1;
+}
+#tracking svg {
+  display: block;
+  width: 100%;
+  max-height: 170px;
+}
+#tracking .track-spin {
+  flex: none;
+  width: 58px;
+}
+#tracking svg text {
+  fill: var(--soft);
+  font: 600 3.4px system-ui, sans-serif;
+}
+#tracking svg .kind {
+  fill: #fff;
+  paint-order: stroke;
+  stroke: var(--ink);
+  stroke-width: 0.7px;
+}
+#tracking .grid {
+  fill: none;
+  stroke: #ffffff30;
+  stroke-width: 0.3;
+}
+#tracking .track-spin .grid {
+  stroke: #ffffff80;
+  stroke-width: 1;
+}
+#tracking .axis {
+  stroke: var(--soft);
+  stroke-width: 2;
+}
+#tracking .ball {
+  fill: #fffdf2;
+}
+#tracking .seam {
+  fill: none;
+  stroke: #b3232f;
+  stroke-width: 1.2;
+}
+#tracking .push {
+  fill: var(--now);
+  stroke: var(--now);
+  stroke-width: 2;
+}
+#tracking .other {
+  fill: #9fb2c3;
+  fill-opacity: 0.7;
+}
+#tracking .track-move .now {
+  fill: var(--now);
+  stroke: var(--ink);
+  stroke-width: 0.6;
+}
+#tracking .legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 4px;
+}
+#tracking .legend span::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
+  background: var(--now);
+}
+#tracking .legend .before::before {
+  background: var(--before);
 }
 #hub .lineup-place {
   display: flex;
