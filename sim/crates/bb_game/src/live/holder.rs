@@ -21,6 +21,10 @@ pub(super) struct HolderOption {
     pub weight: f64,
     pub value: f64,
     pub continuation: Option<(f64, f64)>, // (p(second force), completion time)
+    /// A carry: whether he runs across the bag or slows onto it, and how he moves as he
+    /// touches it (`Sim::carry_run`).
+    pub crosses: bool,
+    pub bag_vel: Vec3,
 }
 
 /// Two options whose values differ by less than this are the same play to a fielder, value
@@ -30,6 +34,13 @@ pub(super) struct HolderOption {
 /// points of out probability (scaled by the weight of the out) are below what a fielder can
 /// tell apart; at 0.99 against 0.999 he takes the play he does not have to throw.
 pub(super) const NEAR_TIE_VALUE: f64 = 0.02;
+
+/// How much more another play must be worth, in outs (scaled by the weight of the out as
+/// [`NEAR_TIE_VALUE`] is), before a man who is on his way to a bag with the ball gives that up
+/// [E, unsourced]. Closing on the bag his chance there moves a point or two from tick to tick;
+/// a third baseman with two out ran 7 m at third and, 3 m from it with a sure out, threw across
+/// the diamond (Nathan's saved play 5593/56, #151, #362).
+pub(super) const KEEP_CARRY_VALUE: f64 = 0.1;
 
 /// The index of the option to play among `options` (each paired with its index in the caller's
 /// list). The band is measured from the best value over ALL of them, not pairwise, so a chain of
@@ -84,6 +95,25 @@ pub(super) struct ThrowRace {
     pub ball_at: f64,
     pub set_ball_at: f64,
     pub through: bool,
+}
+
+/// The most a carry is stepped, s; beyond it he is taken at top speed. (No carry chosen takes as
+/// long: a fielder covers 20 m in it.)
+const CARRY_STEP_CAP_S: f64 = 4.0;
+
+/// The movement step of a man running to touch `bag` with the ball (agent-models §5.5, A4): flat
+/// out across it, or slowing to stop on it. One rule for the world and his own estimate of it.
+pub(super) fn carry_step(
+    pos: Vec3,
+    vel: Vec3,
+    bag: Vec3,
+    a: &FielderAttrs,
+    turn_back: f64,
+    crosses: bool,
+) -> (Vec3, Vec3) {
+    let there = m::hypot(bag.x - pos.x, bag.y - pos.y) <= BAG_TOUCH_M;
+    plant_step(pos, vel, bag, turn_back)
+        .unwrap_or_else(|| step_toward(pos, vel, bag, a, !crosses || there, 0.0, f64::INFINITY))
 }
 
 impl Sim<'_> {
@@ -256,12 +286,7 @@ impl Sim<'_> {
             let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
             let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
             let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift) };
-            let vel_at_bag = if (bag - fd.pos).norm() < BAG_TOUCH_M {
-                fd.vel
-            } else {
-                Vec3::new(bag.x - fd.pos.x, bag.y - fd.pos.y, 0.0).normalized() * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)
-            };
-            let post_touch = carry_touch_extra_s(vel_at_bag, fd.face, to, fd.a.throws);
+            let post_touch = carry_touch_extra_s(option.bag_vel, fd.face, to, fd.a.throws);
             let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
             (
                 by,
@@ -274,17 +299,13 @@ impl Sim<'_> {
             let pivot = if option.carry { by } else { option.receiver };
             let pf = &self.f[pivot];
             let bag = base_pos(2);
-            let approach = Vec3::new(bag.x - pf.pos.x, bag.y - pf.pos.y, 0.0).normalized();
             // He gets the bag at the later of the feed's arrival and his own arrival there, by
-            // the movement he will make (`cover_reach`, timed to this feed); a feed receiver
-            // stepping onto it brakes at √(2·BRAKE·BAG_TOUCH_M) at the touch radius.
+            // the movement he will make (`cover_reach`, timed to this feed; `carry_run` for a
+            // feed receiver stepping onto it).
             let (t_bag, arriving) = if (bag - pf.pos).norm() < BAG_TOUCH_M {
                 (option.ball_at, None)
             } else if option.carry {
-                (
-                    option.ball_at,
-                    Some(approach * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)),
-                )
+                (option.ball_at, Some(option.bag_vel))
             } else {
                 let (t_touch, v_touch) =
                     self.cover_reach(pivot, 2, option.ball_at - 0.05, BAG_TOUCH_M);
@@ -402,7 +423,7 @@ impl Sim<'_> {
             let target = base_pos(base);
             let distance = (target - fd.pos).norm();
             let race = self.throw_race(by, base);
-            let mut add = |carry: bool, ball_at, set_ball_at| {
+            let option = |carry: bool, crosses, bag_vel, ball_at, set_ball_at| {
                 let p_out = phi((runner_at - ball_at) / RACE_SIGMA_S);
                 let weight = self.out_weight(k, base);
                 let mut option = HolderOption {
@@ -423,6 +444,8 @@ impl Sim<'_> {
                     weight,
                     value: p_out * p_out * weight,
                     continuation: None,
+                    crosses,
+                    bag_vel,
                 };
                 option.continuation = self.force_continuation(by, &option);
                 // Only a second out whose throw would be attempted (the pivot man's own gate:
@@ -433,7 +456,7 @@ impl Sim<'_> {
                     let w_second = if self.st.outs + 1 >= 2 { 1.0 } else { 0.9 };
                     option.value += params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
                 }
-                options.push(option);
+                option
             };
             let carry_ready = if fd.dove { fd.ready_at } else { fd.up_at };
             // Touching his base with the ball is enough on a runner who has not retouched it
@@ -444,7 +467,10 @@ impl Sim<'_> {
             } else {
                 fd.a.tag_apply_s + crate::play::tag_extra_at(base)
             };
-            let carry_ball_at = self.t.max(carry_ready) + run_time_to(self.inp.field, fd, target, 0.6) + carry_tag;
+            // No run gets him there sooner than this.
+            let soonest = self.t.max(carry_ready)
+                + run_time_to(self.inp.field, fd, target, BAG_TOUCH_M)
+                + carry_tag;
             let throw_tag = if touch {
                 0.0
             } else {
@@ -468,16 +494,51 @@ impl Sim<'_> {
             // Admitted within `carry_max_m`, or from further away (e.g. 1B playing Standard
             // depth ~11.1 m off first) when carrying reaches the bag sooner than throwing to
             // the covering receiver.
-            if params.carry_max_m > 0.0 && (distance < params.carry_max_m || carry_ball_at < throw_ball_at) {
-                add(true, carry_ball_at, carry_ball_at);
+            if params.carry_max_m > 0.0
+                && (distance < params.carry_max_m || soonest < throw_ball_at)
+            {
+                let carry = |crosses| {
+                    let (at, vel) = self.carry_run(by, base, crosses);
+                    option(true, crosses, vel, at + carry_tag, at + carry_tag)
+                };
+                // He slows onto the bag, unless running across it is clearly worth more: with
+                // the runner close, or a second out to throw for. A tag he makes at the bag.
+                let onto = carry(false);
+                let across = touch
+                    .then(|| carry(true))
+                    .filter(|o| o.value > onto.value + NEAR_TIE_VALUE * onto.weight);
+                let best = across.unwrap_or(onto);
+                if distance < params.carry_max_m || best.ball_at < throw_ball_at {
+                    options.push(best);
+                }
             }
-            add(
+            options.push(option(
                 false,
+                false,
+                Vec3::ZERO,
                 throw_ball_at,
                 race.set_ball_at.max(touch_at) + throw_tag,
-            );
+            ));
         }
         options
+    }
+
+    /// When holder `by` touches base `b` if he runs there with the ball, and how he is moving
+    /// then: the movement he will make ([`carry_step`]) from where he is, once he is up.
+    pub(super) fn carry_run(&self, by: usize, b: u8, crosses: bool) -> (f64, Vec3) {
+        let fd = &self.f[by];
+        let bag = base_pos(b);
+        let gap = |p: Vec3| m::hypot(bag.x - p.x, bag.y - p.y);
+        let mut t = self.t.max(if fd.dove { fd.ready_at } else { fd.up_at });
+        let (mut pos, mut vel) = (fd.pos, if fd.dove { Vec3::ZERO } else { fd.vel });
+        while gap(pos) > BAG_TOUCH_M {
+            if t > self.t + CARRY_STEP_CAP_S {
+                return (t + (gap(pos) - BAG_TOUCH_M) / fd.a.speed, vel);
+            }
+            (pos, vel) = carry_step(pos, vel, bag, &fd.a, fd.turn_back_mps2, crosses);
+            t += DT;
+        }
+        (t, vel)
     }
 }
 
@@ -510,7 +571,27 @@ impl HolderOption {
 mod tests {
     use super::*;
     fn opt(carry: bool, value: f64, margin: f64) -> HolderOption {
-        HolderOption { runner: 0, base: 1, carry, force: true, through: false, receiver: 0, runner_at: margin, ball_at: 0.0, set_ball_at: 0.0, direct_at: 0.0, via_at: 0.0, receiver_at: 0.0, distance: 1.0, p_out: value, weight: 1.0, value, continuation: None }
+        HolderOption {
+            runner: 0,
+            base: 1,
+            carry,
+            force: true,
+            through: false,
+            receiver: 0,
+            runner_at: margin,
+            ball_at: 0.0,
+            set_ball_at: 0.0,
+            direct_at: 0.0,
+            via_at: 0.0,
+            receiver_at: 0.0,
+            distance: 1.0,
+            p_out: value,
+            weight: 1.0,
+            value,
+            continuation: None,
+            crosses: false,
+            bag_vel: Vec3::ZERO,
+        }
     }
     fn best(opts: &[HolderOption]) -> Option<usize> {
         pick(opts.iter().enumerate())

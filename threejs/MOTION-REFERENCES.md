@@ -751,6 +751,32 @@ shuffles at the target. The back-foot, front-foot order is from the infield
 manuals in the table. When he starts (0.26 s after the pickup) and the pace of
 the shuffle are our choice, with no source.
 
+## Underhand tosses (#256)
+
+An infielder near second or first tosses the ball underhand when that is
+quicker. Coaches agree on how it looks:
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Infielder roles and mechanics](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/infielder_roles_and_mechanics.pdf) | Show the ball early and hide the glove. Stiff wrist, hand below the waist. Keep the body low. Reach the arm to the target and follow the throw. | The glove goes to the waist. He stays low until 0.4 s after the toss, then comes up. |
+| [Cal Ripken youth coaching, underhand flip](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/entire%20book/cr_wll_coaching%201.pdf) | Move the feet at the target first. Separate the hands. Stay crouched. Do not swing the arm behind the leg. Leave the hand at the target's face. | The hand passes the thigh, then stays up in front of him for 0.4 s. |
+| [6-4-3 underhand drill](https://cdn2.sportngin.com/attachments/document/0148/6447/6-4-3_Double_Play_Underhand_Drill.docx) | Keep moving to second with the hand left in the air after the toss. | The same, as far as the game moves him. |
+
+Measured on all 32 tosses in 32 games, middle value:
+
+| | Before | Now |
+| --- | --- | --- |
+| Lean of the trunk at the target at release | 8 degrees back | 31 degrees forward |
+| Height of the belt 0.25 s after release | 0.91 m | 0.80 m |
+| Highest point of the glove against the base of the neck, last 0.2 s before release | 7 cm above | 36 cm below |
+| Hand against the base of the neck 0.35 s after release | 36 cm below | 8 cm above |
+
+The game gives the place and time of the release (about 0.9 m up, often right
+over the spot where he is recorded), and the viewer keeps both. So his body is
+drawn a little behind that spot at the toss, and comes forward after it.
+The angles, the 0.4 s and the length of the step are by eye. No reference video
+was measured.
+
 ## A relay man waiting for the throw (#192)
 
 [CoachUp, Hitting the Cutoff Man](https://www.coachup.com/nation/?p=1787): the
