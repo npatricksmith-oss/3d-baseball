@@ -37,6 +37,8 @@ const games = await gamesUntil([1, 2, 3, 4], [
 const all = games.flatMap(comebackers)
 
 test('a pitcher with time in hand turns and runs at first with the ball', () => {
+  assert.ok(all.some(({ toss }) => toss), 'no pitcher runs at first and tosses it')
+  assert.ok(all.some(({ toss }) => !toss), 'no pitcher runs at first and throws it overhand')
   for (const { e, toward, toss, pose, label } of all) {
     // An overhand throw starts side-on, so there he is done running sooner.
     for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.2 : 0.55); t += 0.05) {
