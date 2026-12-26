@@ -32,6 +32,7 @@ import { breakAfter, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { playStart } from './swing.js'
+import { batterChanged, entersToHit } from './batter-pa.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
 import { showSpeed, speedForKey } from './playback-speed.js'
@@ -723,6 +724,11 @@ async function start(initial = null) {
         if (on) run(true)
         return
       }
+      const substitute = !!replaced && replaced.index === data.plays[newest].index && batterChanged(replaced, data.plays[newest])
+      // A tactical order can replace a pitch without replacing either player.
+      // Leave an introduction in progress alone in that case.
+      if (replaced && sideChange && !substitute && !relieved && from === newest - 1 &&
+          replaced.actors.every(a => data.plays[newest].actors.some(b => a.id === b.id && a.playerId === b.playerId))) return
       // The next hitter sets off from here. The others start with their break.
       const since = Math.max(0, t - play.duration)
       sideChange = from === newest - 1
@@ -730,19 +736,21 @@ async function start(initial = null) {
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
-        select()
+        select({ substitute, takenBack: !!replaced })
         if (on) run(true)
         return
       }
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       // In a live game the viewer learns about this break only now.
-      sound.planMusic(play, data.plays[newest], sideChange, data.seed)
+      sound.planMusic(play, data.plays[newest], sideChange, data.seed, substitute || entersToHit(data.plays, newest))
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
       if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
       // An order during the break does not start it again, unless it brought in another pitcher.
       else if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
+      // A late order during a side change needs just the entrance again.
+      else if (substitute) elapsed = t = Math.min(t, maxTime - 7.9)
       last = performance.now()
       schedule()
     })
@@ -856,7 +864,7 @@ async function start(initial = null) {
       ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
       : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, weather?.firstPitch ?? FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
-  function select() {
+  function select({ substitute = false, takenBack = false } = {}) {
     card.hide()
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
@@ -872,9 +880,16 @@ async function start(initial = null) {
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
-    sound.select(play, info, data.park, nextPlay, data.seed, sideChange)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = playStart(play)
+    if (substitute) startTime = Math.min(startTime, -5.9)
+    const prev = data.plays[list.selectedIndex - 1]
+    const legacy = prev && !isSideChange(prev, play) && batterChanged(prev, play) &&
+      !play.actors.some(a => !a.fielding && a.id === play.batter && a.playerId != null)
+    const opening = substitute || !takenBack && inning && !reel && everyPitch() && (!prev || legacy)
+      ? { at: startTime, substitute } : null
+    const pinch = sideChange && entersToHit(data.plays, list.selectedIndex + 1)
+    sound.select(play, info, data.park, nextPlay, data.seed, sideChange, { opening, pinch })
     maxTime = sideChange ? play.duration + sideChange.duration
       : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
     time.min = startTime

@@ -1633,12 +1633,16 @@ replay. On a foul ball you hear the bat and see the umpire signal.
 A caught foul tip still gets a strike call. Use Mute or the volume
 slider to adjust sound.
 
-Listen for the organist after a home out, short entrance music for home
-hitters, and longer numbers while the teams change sides. The inning
-breaks mix rock, pop, rap beats and reggaetón with the ballpark band.
+Choose **Every pitch** to hear the organ after a home out or during a
+rally. Each home lineup spot has its own walk-up song. Listen for applause
+as the hitter starts in, the PA announcement over the music, and cheers
+as his name rings out. A replacement hitter gets a fresh introduction,
+even if the previous hitter was already announced. Inning breaks mix
+longer tracks of rock, pop, rap beats and reggaetón with the ballpark band.
 Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
-See [Stadium music](audio/music.md) for the recordings and listening checks.
+See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
+for the original recordings, name coverage and listening checks.
 
 The [original sounds](audio/README.md) ship with the viewer. To replace
 field effects, choose **Sound kit**, then select the local `sfx` folder

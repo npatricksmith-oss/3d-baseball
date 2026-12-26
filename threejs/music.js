@@ -1,108 +1,150 @@
 // One mono recording, decoded once at 24 kHz. Start and length in ms, with
 // 100 ms of silence between pieces. The PA reflections are in each recording.
 export const musicBank = {
-  skip: [0, 2740],
-  answer: [2840, 2860],
-  flutter: [5800, 2740],
-  slide: [8640, 2600],
-  sweep: [11340, 2820],
-  bounce: [14260, 4200],
-  climb: [18560, 5270],
-  steps: [23930, 6770],
-  stomp: [30800, 5190],
-  brass: [36090, 4450],
-  guitar: [40640, 6770],
-  funk: [47510, 6920],
-  dance: [54530, 4370],
-  relay: [59000, 15720],
-  rock: [74820, 14800],
-  latin: [89720, 15620],
-  bullpen: [105440, 14870],
-  roll: [120410, 9420],
-  stretch: [129930, 13880],
-  garage: [143910, 15190],
-  pop: [159200, 15700],
-  hipHop: [175000, 15600],
-  reggaeton: [190700, 15650],
+  hop: [0, 3050],
+  run: [3150, 3140],
+  jab: [6390, 3100],
+  swell: [9590, 3090],
+  skip: [12780, 2740],
+  answer: [15620, 2860],
+  flutter: [18580, 2740],
+  slide: [21420, 2600],
+  sweep: [24120, 2820],
+  bounce: [27040, 4200],
+  climb: [31340, 5270],
+  marimba: [36710, 6850],
+  twang: [43660, 5890],
+  trap: [49650, 7310],
+  steps: [57060, 6770],
+  stomp: [63930, 5190],
+  brass: [69220, 4450],
+  guitar: [73770, 6770],
+  funk: [80640, 6920],
+  dance: [87660, 4370],
+  relay: [92130, 23340],
+  rock: [115570, 22080],
+  latin: [137750, 23370],
+  bullpen: [161220, 14870],
+  roll: [176190, 25280],
+  pedal: [201570, 22690],
+  shuffle: [224360, 9420],
+  stretch: [233880, 20470],
+  garage: [254450, 22470],
+  pop: [277020, 23440],
+  hipHop: [300560, 25820],
+  reggaeton: [326480, 25350],
 }
 
-const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep']
-const entrances = ['steps', 'stomp', 'brass', 'guitar', 'funk', 'dance', 'slide', 'skip', 'flutter']
+const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
+const entrances = ['steps', 'stomp', 'brass', 'guitar', 'funk', 'dance', 'marimba', 'twang', 'trap']
 const intermissions = [
-  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'bullpen',
+  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'pedal',
 ]
 
-// The same batter gets his own walk-up, even after a jump. The organist
-// varies responses by the half and the batter's position in the order.
-export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
+// Alternative starts on the beat, in seconds. For a shorter break the DJ
+// can come in on a later phrase and still play through the recorded ending.
+const starts = {
+  relay: [1.89, 3.8, 5.7, 7.61, 9.5, 11.42], rock: [1.74, 3.58, 5.39, 7.21, 9.03, 10.84],
+  latin: [1.88, 3.82, 5.74, 7.69, 9.62, 11.56],
+  roll: [3.29, 6.63, 9.96, 13.29], pedal: [3.56, 7.18, 10.8], stretch: [1.62, 3.28, 6.56, 9.85],
+  garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
+  hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
+  reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
+  marimba: [2.05], twang: [1.87], trap: [1.27, 2.58], steps: [1.72, 3.5], stomp: [1.42],
+  guitar: [1.88, 3.8], funk: [1.9, 3.85], dance: [1.8], brass: [1.35],
+}
+
+// A change of sides can have two songs: the longer intermission and the
+// first home hitter's own entrance. During a rally a short organ cue can
+// pass the baton to a walk-up. All times are on the viewer's play clock.
+export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   const before = play.pitch?.before
   const next = nextPlay?.pitch?.before
-  if (!before?.score || !next?.score || !change || play.pitch.lineScore?.final || !(rate > 0 && rate <= 2)) return null
+  if (!before?.score || !next?.score || !change || play.pitch.lineScore?.final || !(rate > 0 && rate <= 2)) return []
   const half = before.inning * 2 - Number(before.top)
   const close = before.inning >= 7 && Math.abs(before.score[0] - before.score[1]) <= 2
   const runners = state => state.bases?.filter(id => id != null).length ?? 0
   const scored = next.score.some((runs, i) => runs > before.score[i])
   const slot = (nextPlay.batter & 127) || 1
   const game = Number(gameSeed) >>> 0
-  const key = game + half * 3 + slot
-  const answer = organ[(key + (play.index ?? 0)) % organ.length]
-  // The cue must fit in real time at this speed. Leave room at both ends
-  // for the call, the settling crowd and the next pitcher getting set.
-  function fit(kind, delay, ...choices) {
+  const key = game + half * 3 + slot + (play.index ?? 0)
+  const answer = organ[key % organ.length]
+  const signature = entrances[(slot - 1) % entrances.length]
+  const cues = []
+  const end = change.duration - .55 * rate
+  function add(kind, delay, until, ...choices) {
     const at = play.duration + delay
     for (const track of choices) {
       const [offset, ms] = musicBank[track]
-      const length = rate * ms / 1000
-      if (delay + length + .55 * rate <= change.duration)
-        return { kind, track, at, length, offset: offset / 1000, seconds: ms / 1000 }
+      for (const start of [0, ...(starts[track] ?? [])]) {
+        const seconds = ms / 1000 - start
+        const length = rate * seconds
+        if (delay + length <= until) {
+          cues.push({ kind, track, at, length, offset: offset / 1000 + start, seconds })
+          return delay + length
+        }
+      }
     }
-    return null
   }
-  if (change.pitchers) {
-    const entrance = change.pitchers.relief?.depart ?? 6
+
+  if (change.pitchers && before.top) {
+    // Give a visiting rally some air before the new home pitcher comes in.
+    if (!scored && !(close && runners(before)))
+      add('pitcher', change.pitchers.relief?.depart ?? 6, end, 'bullpen', 'stomp')
+  } else if (change.walkUp) {
+    if (play.pitch.hitBatter || play.pitch.call === 'HitByPitch') return []
+    let delay = Math.max(1.35 * rate, change.walkUp.depart ?? 0)
     if (before.top) {
-      // Give a visiting rally some air before the new home pitcher comes in.
-      if (scored || close && runners(before)) return null
-      return fit('pitcher', entrance, 'bullpen', 'stomp')
+      // Play the defense off after an out, never cheer a visiting hit.
+      // A late, close call or a runner in scoring position gets more air.
+      if (!scored && next.outs > before.outs && !(close && runners(next)) &&
+          (next.outs === 2 || (game + before.inning) % 3 !== 0))
+        add('organ', Math.max(delay, (close ? 3.4 : 1.8) * rate), end,
+          next.outs === 2 ? ['hop', 'jab', 'run', 'swell'][key % 4] : answer, answer)
+    } else {
+      if (scored) delay = Math.max(3.7 * rate, delay)
+      if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
+        // Save at least five seconds for the introduction and a distinct
+        // song. Don't squeeze a full rally into a brief change of hitters.
+        const finish = add('rally', delay, end - 5 * rate,
+          key % 2 ? 'climb' : 'bounce', answer, 'slide')
+        if (finish) delay = finish + .28 * rate
+      }
+      add('walkUp', delay, end, signature)
     }
-    // No entrance theme for a visiting pitcher. The organ picks up again
-    // when the home batter heads for the plate.
-    if (!change.walkUp || close || scored) return null
-    return fit('organ', change.walkUp.depart, answer)
-  }
-  if (change.walkUp) {
-    if (scored || play.pitch.hitBatter || play.pitch.call === 'HitByPitch') return null
-    const delay = Math.max(1.35 * rate, change.walkUp.depart ?? 0)
-    // At visiting at-bats the response is to a home out, never a
-    // visiting hit. Let the crowd carry the late, high-pressure outs.
-    if (before.top) {
-      if (before.outs !== 0 || next.outs !== 1 || close) return null
-      return fit('organ', delay, organ[(game + before.inning) % organ.length])
+  } else if (!change.pitchers) {
+    // Reserve the last part of the break for the home leadoff hitter.
+    // The first public address message has usually finished by 12 s.
+    const room = Math.max(6.1, musicBank[signature][1] / 1000 + .59) * rate
+    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room,
+      half === 1 ? 12.5 * rate : 0)
+    const leadoff = !next.top && change.walkUpAt != null && entrance + 4.6 * rate <= end
+    const until = leadoff ? entrance - .45 * rate : end
+    const pa = play.pitch.lineScore && (half === 1 || half === 8)
+    if (!pa && !(scored && before.top)) {
+      if (half === 13) {
+        add('change', (close ? 5 : 3.5) * rate, until, 'stretch', 'shuffle', 'climb')
+      } else if (!(close && runners(before)) && half % 4 !== 0) {
+        // Fixed quiet breaks and the stretch don't use up a song.
+        const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
+        const pick = (game + slotNumber) % intermissions.length
+        add('change', (close || runners(before) ? 4.55 : 2.7) * rate, until, intermissions[pick], 'shuffle', answer)
+      }
     }
-    const occupied = runners(next)
-    if (occupied === 3 || (close && occupied >= 2)) return null
-    if (occupied && next.outs === before.outs)
-      return fit('rally', Math.max(delay, 2.4 * rate), ['bounce', 'climb', answer][key % 3], answer)
-    if (key % 4 === 0) return null
-    return fit('walkUp', delay, entrances[(slot - 1) % entrances.length], answer)
+    if (leadoff) add('walkUp', entrance, end, signature)
   }
-  // Leave the announcer the whole break. Favor the sounds of the crowd
-  // after a late escape, and leave some ordinary innings to the fans.
-  if (play.pitch.lineScore && (half === 1 || half === 8)) return null
-  if (scored && before.top) return null
-  if (half === 13) return fit('change', (close ? 8 : 3.5) * rate, 'stretch', 'roll', 'climb')
-  if (close && runners(before)) return null
-  if (half % 4 === 0) return null
-  // Count past the fixed quiet breaks and seventh-inning stretch without
-  // using up a song. Derive the slot from the inning so seeking, skipping
-  // or replaying a break always gets the same music.
-  const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
-  const pick = (game + slotNumber) % intermissions.length
-  const delay = (close || runners(before) ? 5 : 2.8) * rate
-  return fit('change', delay, intermissions[pick], 'roll', answer)
+  return cues
 }
 
-// Decode to a single mono buffer at its native rate (about 20 MB). The
+// The main song remains individually accessible for playback checks. On
+// a side change it is the intermission, independent of a leadoff entrance.
+export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
+  const [first] = musicCues(play, nextPlay, change, gameSeed, rate)
+  if (!change?.walkUp && first?.kind === 'walkUp') return null
+  return first ?? null
+}
+
+// Decode to a single mono buffer at its native rate (about 34 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null
@@ -115,7 +157,7 @@ async function loadMusic() {
 }
 
 export function stadiumMusic(volume) {
-  let recording, plan, speed, cue, playing
+  let recording, plan, speed, cues, playing
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
     if (!playing) return
@@ -128,18 +170,20 @@ export function stadiumMusic(volume) {
   }
   function select(play, nextPlay, change, seed) {
     stop()
-    plan = change && (rate => musicCue(play, nextPlay, change, seed, rate))
-    speed = cue = null
+    plan = change && (rate => musicCues(play, nextPlay, change, seed, rate))
+    speed = cues = null
   }
-  function update(context, master, skip, elapsed, rate) {
+  function update(context, master, skip, elapsed, rate, duck = 1) {
     if (!plan) return false
     if (playing && playing.context !== context) stop()
     if (rate !== speed) {
       stop()
       speed = rate
-      cue = plan(rate)
+      cues = plan(rate)
     }
-    if (skip || !cue || !recording || elapsed < cue.at || elapsed >= cue.at + cue.length) {
+    const cue = cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
+    if (playing && playing.cue !== cue) stop()
+    if (skip || !cue || !recording) {
       stop()
       return false
     }
@@ -154,9 +198,9 @@ export function stadiumMusic(volume) {
       gain.gain.value = 0
       source.connect(gain).connect(master)
       source.start(0, cue.offset + age, cue.seconds - age)
-      playing = { context, source, level: gain.gain }
+      playing = { context, source, level: gain.gain, cue }
     }
-    playing.level.setTargetAtTime(Number(volume.value) * .42, context.currentTime, .016)
+    playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)
     // Hold the vendor during this slot even when only the music is muted.
     return true
   }
