@@ -54,10 +54,13 @@ Average players, 300 games from seed 0 [300 from seed 1000], on top of [PR 915](
 | Strikeouts | 20.9% [20.5%] | 20.9% [20.6%] | |
 | Walks | 12.2% [12.5%] | 12.3% [12.4%] | |
 
+Together with the [backups on hits](2026-12-26-backups-on-hits.md), on top of the second shared run (`8f87e71a`): runs 4.58 → 4.53 [4.65 → 4.70], ground balls that are hits .243 → .243 [.237 → .244], reached on a ball in play 31.3% → 31.1% [30.7% → 30.9%].
+
 ## 6. Open
 
 - After a catch on the run our outfielders brake at once. Real ones run on for a second or more (seen in MLB replays by the thread on outfield catches).
 - Middle infielders do not fake a play to slow a runner.
+- In 63 games no outfielder took a ball higher than 0.37 m in a dive. In one real clip (Trout) the ball is at about 0.6 m. This needs more film before anything changes.
 - The bounce decides at 1/60 s where a throw to first is taken, so a stretched first baseman takes it 1.43 to 2.03 m from the bag.
 
 ## 7. To repeat it
