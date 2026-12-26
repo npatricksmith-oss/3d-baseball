@@ -12,7 +12,7 @@ import { curve } from './kinetics.js'
 import { freeHand, slotOf } from './throw-arm.js'
 import { flyHands } from './fly-hands.js'
 import { poseAt } from './tracks.js'
-import { HEIGHT, onTheRun as throwsRunning, RISES, TRUNK } from './run-throw.js'
+import { HEIGHT, onTheRun as throwsRunning, rises, stoops, TRUNK } from './run-throw.js'
 
 // A fielder starts down this long before he has the ball, when he has the time.
 const DOWN_S = 1
@@ -371,14 +371,15 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
   const lean = forward(heading).multiplyScalar(f).addScaledVector(across(heading), s)
   if (throwAt != null) {
     const [toward, over] = curve(t - throwAt, line)
+    const low = line === TRUNK ? stoops(t - throwAt, event) : 1
     // In a hurry he is bent already as his arm goes back, and does not sit up before he throws.
     const stoop = curve(0, line)[0] * size + rush
     const bends = (most, more) => clamp(most - toward * size, 0, more * rush)
     const bent = lerp(bends(Math.max(BOWED, stoop), 1), bends(stoop, 1.8), t < throwAt ? made.hurries : 0) *
       (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
-    const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
+    const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * low * size * tilt)
     // An infielder is up out of the pickup before he takes the ball back.
-    lean.lerp(through, line === TRUNK ? ease(t, throwAt + RISES[0], throwAt + RISES[1]) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
+    lean.lerp(through, line === TRUNK ? ease(t - throwAt, ...rises(event)) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
       : ease(t, throwAt - Math.min(0.62, 0.72 * time), throwAt - Math.min(0.34, 0.38 * time)))
   }
   lean.clampLength(0, LEVEL)

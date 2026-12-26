@@ -36,8 +36,8 @@ export function pickBare(pose, event, t) {
   const span = throwAt == null ? 1.2 : throwAt - at
   const down = ease(dt, ...DOWN) * (1 - ease(dt, 0.05, Math.min(0.42, 0.62 * span)))
   // His hand is on its way out to the side before he is up.
-  const grips = onTheRun(event) ? ease(dt, ...DOWN) * (1 - ease(dt, 0.03, 0.33 * span)) : down
-  const out = ease(dt, ...OUT) * (1 - ease(dt, ...(onTheRun(event) ? [0, 0.4 * span] : [0.4 * span, 0.85 * span])))
+  const grips = onTheRun(event) ? ease(dt, ...DOWN) * (1 - ease(dt, -0.02, 0.52 * span)) : down
+  const out = ease(dt, ...OUT) * (1 - ease(dt, ...(onTheRun(event) ? [0, 0.62 * span] : [0.4 * span, 0.85 * span])))
   if (!down && !out) return pose
   const side = pose.gloveArm ? -1 : 1
   const hand = pose.arms[1 - pose.gloveArm]

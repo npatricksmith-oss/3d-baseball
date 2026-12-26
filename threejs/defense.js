@@ -1355,7 +1355,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // square to the target, with no shoulder to throw from.
   const whole = sideOn && turnFrom < -0.5 ? ease(round, 2.3, 2.9) : 0
   const runs = onTheRun(event)
-  const windUp = runs * ease(release, -0.5, -0.28) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
+  const windUp = runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -2337,7 +2337,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
-  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick + 0.5 * runs)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  // With the ball in his bare hand he has nothing to take it out of.
+  const parted = event?.bare ? runs : 0
+  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick + 0.5 * parted)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
@@ -2359,7 +2361,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint, hard) }
   }
   // And the arm with the glove.
-  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.9 * circle + 0.8 * quick + runs), lerp(-0.26, -0.4, long + 0.9 * circle + 0.8 * quick + runs)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
+  // After a pickup with the glove it stays at his chest until his hands part.
+  const leading = throws ? (runs && !parted ? ease(release, -0.33, -0.15) : ease(release, lerp(-0.46, -0.56, long + 0.9 * circle + 0.8 * quick + parted), lerp(-0.26, -0.4, long + 0.9 * circle + 0.8 * quick + parted))) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
   function leadAction(shoulder) {
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
     return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1, runs }, hard, quick, turns ? 1 : 0)
