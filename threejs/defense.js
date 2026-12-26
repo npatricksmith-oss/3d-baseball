@@ -1416,6 +1416,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? pelvis.clone().add(runTorso)
     : pelvis.clone().add(fieldTorso.lerp(runTorso, moving * (1 - ready)))
   if (!actor.fielding) neck.z += breath
+  // Turning a double play he bends at the hips over the ball until he throws.
+  const turnTwo = event?.bag && event.throwAt != null && !event.receive && !event.tags?.length && role > 2
+    ? ease(dt, -0.42, -0.02) * (1 - ease(release, -0.4, -0.13)) * (1 - reach) * (1 - high) : 0
+  if (turnTwo) {
+    const spine = neck.clone().sub(pelvis)
+    const length = spine.length()
+    neck.copy(pelvis).add(spine.addScaledVector(forward(heading), 0.42 * length * turnTwo).setLength(length))
+    pelvis.addScaledVector(forward(heading), -0.05 * turnTwo)
+    neck.addScaledVector(forward(heading), -0.05 * turnTwo)
+  }
   const freeStride = (1 - set) * (1 - field) * (1 - throwMove) * (1 - shuffle)
   loadStride(run, pelvis, neck, heading, freeStride)
   // Let the glove-side hip and shoulder lead a long stretch. Staying
