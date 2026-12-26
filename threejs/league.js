@@ -2163,7 +2163,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editLineups() {
     const players = new Map([...view.lineup.vsRight, ...view.lineup.bench].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save lineups', () => {
       if (unsaved()) return load('lineup', { ...saved(), ...draft }, 'Lineups')
       draft = null
@@ -2271,7 +2271,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editPitching() {
     const players = new Map([...view.pitching.rotation, ...view.pitching.bullpen].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save pitching staff', () => {
       if (unsaved()) return load('pitching', { ...saved(), ...draft }, 'Pitching')
       draft = null
@@ -2551,7 +2551,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (champRows.length) {
       content.append(sortableTable({
         key: 'history:champions',
-        headers: ['Season', 'Champion', 'Record', 'Games'],
+        headers: ['Season', 'Champion', 'Record', 'League games'],
         rows: champRows,
         leftCols: [0, 1],
         defaultDirs: ['desc', 'asc', 'desc', 'desc'],

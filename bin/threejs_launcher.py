@@ -592,12 +592,17 @@ def _load_saved_game(folder, name):
         ) from error
 
 
+PRACTICE_IS_GONE = "A practice game is not saved, and this play has no good recording. It can't be shown again."
+
+
 def _saved_play_status(record, saved_games, play_archives=()):
     archive_name = record.get("play_archive")
     if archive_name and archive_name in play_archives:
         return True, True, "", "archive"
     league = record.get("league")
     if isinstance(league, dict):
+        if threejs_flags.league_game(league)[0]:
+            return False, False, PRACTICE_IS_GONE, "league"
         if archive_name:
             return False, False, "The standalone saved play archive is missing or damaged. Open it from the League Hub for that day.", "league"
         return False, False, "League game — open it from the League Hub for that day.", "league"
@@ -724,9 +729,12 @@ def describe_saved_play(play):
     """Short plain words for a saved play: 'Seed 42, inning 3 (top) · Play 41 · 2.346 s · Action cam'."""
     league = play.get("league")
     if isinstance(league, dict):
-        day = f"day {league['day']}" if league.get("day") is not None else "league"
-        teams = league.get("teams") or ""
-        parts = [f"League ({day}{', ' + teams if teams else ''})"]
+        practice, day, clubs = threejs_flags.league_game(league)
+        if practice:
+            parts = ["Practice game" + (f" ({clubs})" if clubs else "")]
+        else:
+            day = f"day {day}" if day is not None else "league"
+            parts = [f"League ({day}{', ' + clubs if clubs else ''})"]
     else:
         parts = [describe(play)]
     play_label = (play.get("play_label") or "").strip()
@@ -1087,11 +1095,12 @@ class Session:
                 raise
         league = record.get("league")
         if league is not None:
-            where = ""
-            if league.get("day") is not None:
-                where = f" (day {league['day']}{', ' + league['teams'] if league.get('teams') else ''})"
-            elif league.get("teams"):
-                where = f" ({league['teams']})"
+            practice, day, clubs = threejs_flags.league_game(league)
+            if practice:
+                raise LaunchError("A practice game can't be played again with today's code." if resimulate
+                                  else PRACTICE_IS_GONE)
+            where = ", ".join(filter(None, [f"day {day}" if day is not None else "", clubs]))
+            where = f" ({where})" if where else ""
             raise LaunchError(
                 f"This saved play came from a league game{where}. "
                 "Open a game, go to the League Hub, and replay that day."
@@ -1155,7 +1164,7 @@ class Session:
         issue_meta = dict(self.meta, seed=archive["meta"]["seed"]) if archive else self.meta
         title = threejs_flags.title(report, issue_meta)
         body = threejs_flags.body(report, issue_meta, commit=archive["meta"]["game_commit"] if archive else self.commit,
-                                  saved=saved, hash_link=link)
+                                  saved=saved, hash_link=link, archive=play_archive)
         url, problem = threejs_flags.file_issue(title, body, root=ROOT, env=tool_env())
         picture_url = None
         if picture and url:
@@ -1565,7 +1574,8 @@ def _run_gui():
                                       subtitle=GLib.markup_escape_text(describe_saved_play(play)))
                 if play.get("league") and not play.get("has_play_archive"):
                     info = Adw.ActionRow(
-                        title="Open from the League Hub",
+                        title="No recording" if threejs_flags.league_game(play["league"])[0]
+                        else "Open from the League Hub",
                         subtitle=GLib.markup_escape_text(play["saved_game_error"]),
                         activatable=False,
                     )
