@@ -42,6 +42,7 @@ mod pivot_slide;
 mod relay_depth;
 mod rounding;
 mod rundown_behind;
+mod step_to_cut;
 mod sun_glare;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
@@ -11261,6 +11262,9 @@ impl<'a> Sim<'a> {
         #[cfg(test)]
         iso_check(self, "receiver_reads");
         self.receiver_reads();
+        #[cfg(test)]
+        iso_check(self, "cutoff_men_step_to_the_throw");
+        self.cutoff_men_step_to_the_throw();
         let Ball::Thrown { path, .. } = &self.ball else { return };
         if self.t >= path.last().t {
             let (s, t_end, at_wall) = (path.last().s, path.last().t, path.stop == Some(1));
@@ -15779,6 +15783,7 @@ impl<'a> Sim<'a> {
             "close_reads" => self.close_reads(),
             "dive_reads" => self.dive_reads(),
             "receiver_reads" => self.receiver_reads(),
+            "cutoff_men_step_to_the_throw" => self.cutoff_men_step_to_the_throw(),
             "back_up_throw" => {
                 // Just after a release in `holder_act`: the thrower and the base of his throw.
                 let Ball::Thrown { to_base, .. } = self.ball else { unreachable!("back_up_throw without a throw") };
@@ -16160,6 +16165,7 @@ mod tests {
     mod rounding_tests;
     mod rundown_behind_tests;
     mod shuffle_stop_tests;
+    mod step_to_cut_tests;
     mod sun_glare_tests;
     mod throw_effort_tests;
     mod throw_read_tests;
