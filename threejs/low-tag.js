@@ -19,7 +19,7 @@ const DOWN = 0.42 // how long he takes to get down, and up again
 const UP = 0.62
 const STAYS = 0.6 // after the tag
 const HIPS = 0.48
-const KNEE = { side: 0.13, back: -0.13, ankle: 0.16, heel: 1.42 }
+const KNEE = { side: 0.13, back: -0.23, ankle: 0.16, heel: 1.42 }
 // The other foot is flat, out to the side, with the knee up over it.
 const FOOT = { side: 0.47, ahead: 0, open: 1 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
