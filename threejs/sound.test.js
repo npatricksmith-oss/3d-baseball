@@ -8,6 +8,8 @@ function mixer(t) {
   const contexts = []
   class AudioContext {
     sampleRate = 8000
+    currentTime = 0
+    decodeAudioData(data) { return data }
     state = 'running'
     nodes = []
     constructor() { contexts.push(this) }
@@ -23,7 +25,7 @@ function mixer(t) {
       return {
         playbackRate: {},
         connect(gain) { return gain },
-        start() { nodes.push(this) },
+        start(at) { this.at = at; nodes.push(this) },
         stop() { this.stopped = true },
       }
     }
@@ -31,14 +33,15 @@ function mixer(t) {
   globalThis.window = { AudioContext }
   t.after(() => { delete globalThis.window })
   const mute = { setAttribute() {} }
-  const sound = stadiumSound(mute, { value: '.37' }, {}, {})
+  const files = {}
+  const sound = stadiumSound(mute, { value: '.37' }, {}, files)
   const wallContacts = [{ at: .1, speed: 12 }, { at: .3, speed: 8 }]
   sound.select({ ball: [], wallContacts }, { events: [] }, {})
   sound.enable()
   sound.update(true, 0, .7, 0)
   sound.update(true, 0, .7, .15)
   sound.update(false, 0, .7, .15)
-  return { sound, mute, contexts }
+  return { sound, mute, contexts, files }
 }
 
 for (const state of ['running', 'suspended', 'interrupted', 'closed']) {
@@ -144,4 +147,55 @@ test('a failed resume retries during playback without trying every frame', async
   sound.update(true, 0, .7, .25)
   assert.equal(requests, 2)
   assert.equal(current.state, 'running')
+})
+
+async function load(files, ...paths) {
+  files.files = paths.map(path => ({
+    name: path.split('/').at(-1), webkitRelativePath: path, arrayBuffer: () => path,
+  }))
+  await files.onchange()
+}
+
+test('a vendor waits through action and small crowds, sounds once during a lull and stops on mute', async t => {
+  const { contexts, mute, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  const vendor = 'kit/sfx/vendor/vendor.wav'
+  await load(files, vendor)
+  sound.select({ ball: [], duration: 5 }, { events: [] }, {})
+  const calls = () => ctx.nodes.filter(n => n.buffer === vendor)
+  function ticks(strength, attendance) {
+    for (let i = 0; i < 200; i++) {
+      ctx.currentTime += .3
+      sound.update(true, strength, attendance, -1)
+    }
+  }
+  ticks(0, .45)
+  ticks(.8, .95)
+  assert.equal(calls().length, 0)
+  ticks(0, .95)
+  assert.equal(calls().length, 1)
+  mute.onclick()
+  assert.ok(calls().every(c => c.stopped))
+})
+
+test('consecutive plate calls vary, replay repeats a take and a skip cancels a pending call', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  await load(files, 'kit/umpire/strike_1.wav', 'kit/umpire/strike_2.wav')
+  const take = index => ({ index, ball: [], duration: .6, pitch: { call: 'CalledStrike', decision: .45 } })
+  function pitch(index) {
+    sound.select(take(index), { events: [] }, {}, take(index + 1), 42)
+    sound.update(true, 0, .8, .2)
+    sound.update(true, 0, .8, .6)
+    return ctx.nodes.at(-1)
+  }
+  const first = pitch(1)
+  assert.ok(first.at > ctx.currentTime, 'let the mitt pop first')
+  const second = pitch(2)
+  assert.ok(!first.stopped, 'automatic advance lets a call finish')
+  assert.notEqual(first.buffer, second.buffer)
+  assert.equal(pitch(1).buffer, first.buffer)
+  assert.ok(first.stopped && second.stopped)
+  sound.update(true, 0, .8, 1.3)
+  assert.ok(ctx.nodes.at(-1).stopped)
 })

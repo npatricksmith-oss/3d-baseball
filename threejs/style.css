@@ -427,6 +427,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   color: #fff;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  position: relative;
 }
 /* Center the capitals and digits themselves, whichever font is found. */
 #scoreboard span {
@@ -449,6 +450,22 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Gold, at the left end of the title strip, so that it covers no more of the picture. */
+#scoreboard .bug-replay {
+  position: absolute;
+  z-index: 1;
+  padding: 0.22em 0.5em 0.18em;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 1.05em;
+  text-transform: uppercase;
+}
+#scoreboard .bug-replay[hidden] {
+  display: none;
+}
+#scoreboard .bug-replay:not([hidden]) + .bug-title {
+  padding-left: 4.6em;
 }
 #scoreboard .bug-panel {
   display: grid;
@@ -586,6 +603,15 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 #scoreboard .bug-footer :is(.bug-batter-day, .bug-pitcher-speed) {
   margin-left: auto;
 }
+/* The pitch count gives way to a long name or pitch type: the box above has it too. */
+#scoreboard .bug-pitcher-count {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+#scoreboard .bug-footer :is(.bug-pitcher, .bug-pitcher-number, .bug-pitcher-speed) {
+  flex-shrink: 0;
+}
 #scoreboard .bases-diamond {
   width: 3.1em;
   /* Home has no base here, but a runner's dot still travels to it. */
@@ -656,6 +682,12 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
     order: 1;
     flex-basis: 100%;
     text-align: center;
+  }
+}
+/* No room for it beside the matchup and the weather, and a second row would resize the picture. */
+@media (min-width: 681px) and (max-width: 900px) and (min-height: 541px) {
+  #game-info .bug-due-up {
+    display: none;
   }
 }
 #steps {
