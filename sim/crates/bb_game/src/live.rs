@@ -30625,9 +30625,10 @@ mod tests {
             carry3.ball_at - fd.up_at > fd.a.transfer + 0.2,
             "setup: he is set before the touch"
         );
+        // The first baseman is set on his bag: he takes the ball at the end of his stretch.
         let flight = throw_time(
             THROW_EFFORT * fd.a.arm * infield_share(B3, base_pos(3), 1),
-            (base_pos(1) - base_pos(3)).norm(),
+            (base_pos(1) - base_pos(3)).norm() - RECEIVE_REACH - BAG_STRETCH_GAIN_M,
         );
         let expect = carry3.ball_at + CARRY_THROW_S + flight + 0.05;
         assert!(
