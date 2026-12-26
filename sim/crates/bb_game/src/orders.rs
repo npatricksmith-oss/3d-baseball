@@ -159,6 +159,10 @@ impl Game {
     pub fn person_manages(&mut self, side: usize) {
         if !std::mem::replace(&mut self.person[side], true) {
             self.take_over_pen(side);
+            // The computer's signs were for one pitch.
+            self.signs[side] = StealSign::Free;
+            self.board.sides[side].batting = Default::default();
+            self.board.sides[side].pitching = Default::default();
         }
     }
 

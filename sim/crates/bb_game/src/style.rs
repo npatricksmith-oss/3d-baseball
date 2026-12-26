@@ -1,6 +1,6 @@
 //! A computer manager's own style (PLAN §10.4; agent-models §7): how soon he changes his
 //! starter, how readily he uses his bench, when he walks a batter on purpose, when his infield
-//! comes in, and how boldly his runners go.
+//! comes in, how boldly his runners go, and which signs he gives.
 //!
 //! The habits move the numbers of `crate::manager`'s rules. They never change what a manager may
 //! do or can see. How far they move them is set so that clubs differ about as much as the 30
@@ -26,6 +26,16 @@ pub struct Habits {
     pub infield_in_from: Option<u8>,
     /// Added to his runners' caution, in spreads of their doubt about the race.
     pub caution_z: f64,
+    /// He gives signs before each pitch (`crate::signs`).
+    pub signs: bool,
+    /// How much faster the batter's bat must be than the next batter's, m/s, before he is
+    /// pitched around with two out, first base open and a runner in scoring position.
+    pub around_edge_mps: Option<f64>,
+    /// How many times better than average a hitter must control his bat for a hit and run.
+    /// `None`: he never calls one, as most big-league managers today hardly do.
+    pub hit_and_run: Option<f64>,
+    /// From this inning his outfield plays deep with a lead of one, against the tying run.
+    pub deep_from: Option<u8>,
 }
 
 impl Habits {
@@ -37,6 +47,10 @@ impl Habits {
         walk_edge_mps: None,
         infield_in_from: None,
         caution_z: 0.0,
+        signs: false,
+        around_edge_mps: None,
+        hit_and_run: None,
+        deep_from: None,
     };
 
     pub(crate) fn advance(&self, p: AdvanceParams) -> AdvanceParams {
@@ -92,6 +106,9 @@ impl Style {
         let usual = Habits {
             walk_edge_mps: Some(1.5),
             infield_in_from: Some(7),
+            signs: true,
+            around_edge_mps: Some(1.8),
+            deep_from: Some(9),
             ..Habits::COMMON
         };
         match self {
@@ -112,6 +129,7 @@ impl Style {
             },
             Style::BoldRunning => Habits {
                 caution_z: -0.25,
+                hit_and_run: Some(1.6),
                 ..usual
             },
             Style::ByNumbers => Habits {
@@ -119,6 +137,8 @@ impl Style {
                 bench: 0.75,
                 walk_edge_mps: None,
                 infield_in_from: Some(9),
+                around_edge_mps: Some(2.3),
+                deep_from: None,
                 ..usual
             },
             Style::OldSchool => Habits {
@@ -127,6 +147,9 @@ impl Style {
                 walk_edge_mps: Some(1.0),
                 infield_in_from: Some(5),
                 caution_z: 0.1,
+                around_edge_mps: Some(1.3),
+                hit_and_run: Some(1.6),
+                deep_from: Some(8),
                 ..usual
             },
         }
