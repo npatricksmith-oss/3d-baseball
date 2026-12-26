@@ -18,15 +18,15 @@ const FAR = 1.1 // farther than this from the catch to that place he has to run
 const DOWN = 0.42 // how long he takes to get down, and up again
 const UP = 0.62
 const STAYS = 0.6 // after the tag
-const HIPS = 0.44
+const HIPS = 0.48
 const KNEE = { side: 0.13, back: -0.13, ankle: 0.16, heel: 1.42 }
 // The other foot is flat, out to the side, with the knee up over it.
 const FOOT = { side: 0.47, ahead: 0, open: 1 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
 // and how far he goes. His other knee comes down too.
 const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.1, back: 0.1 }
-const ARM = 0.95 // from his hips to the glove at the tag, along the ground
-const BESIDE = 0.78 // from the runner's way
+const ARM = 1.06 // from his hips to the glove at the tag, along the ground
+const BESIDE = 0.88 // from the runner's way
 const NEARER = 0.62
 const SLIDING = 0.62 // a runner's hips are lower than this
 
@@ -71,7 +71,7 @@ function layOut(event, runner, runnerAt) {
   return {
     at, tag, from, shoe, lane, facing, runnerAt, point: event.point, height: event.height, ball,
     // At the catch he is turned part of the way to the throw.
-    open: early ? clamp(0.7 * to, -1.2, 1.2) : 0,
+    open: early ? clamp(0.4 * to, -0.8, 0.8) : 0,
     go: Math.max(0, way.length() - ARM),
     start: early ? at - DOWN - 0.02 : at + 0.02,
     rises: tag + STAYS,
@@ -114,7 +114,7 @@ function kneeling(pose, plan, t, style, room) {
   const out = ease(t, Math.max(at + 0.04, tag - 0.42), tag)
   const after = ease(t, tag + 0.03, tag + 0.42)
   const hips = plan.facing + plan.open * (1 - turned) + plan.after * FOLLOWS.hips * after
-  const pelvis = point(from, plan.facing, 0, -0.1 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
+  const pelvis = point(from, plan.facing, 0, -0.16 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
     .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -(FOLLOWS.back + room) * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
