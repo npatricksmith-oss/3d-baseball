@@ -16,6 +16,8 @@ Source: MLB's own clips of 2024. In the clips of 2,421 games, 28 have a title or
 | Height of the hand | 2.40 m | 1.6 to 3.1 m |
 | Caught on a bounce or scooped | 8 of 17 | |
 
+The highest values, 2.6 to 3.1 m, are probably errors of the measurement: in the films of Lindor and Peña the hand is at the height of the cap or a little above it.
+
 **How long.** On seven of these clips I read the time from the ball in the glove to the release, by eye, at 30 frames a second: 0.75 to 0.9 s, about 0.82 s in the middle. All seven men ran on to the take-off and drifted on after it.
 
 **How often.** A throw let go above 2.2 m is nearly always a jump: 121 of 20,387 throws to first in 2024, or one in 20 games. Among shortstops' throws, 4% of those of 40 to 44 m and 15% of the longer ones leave from above 2.15 m; under 35 m it is 0.3%.
@@ -40,7 +42,7 @@ A man who had no time and ran away from his base braked, and threw off balance w
 - the base is 35 m away or more [S: 16 of the 17];
 - he took the ball while he ran, and not toward the base, faster than he can stop in one exchange (`PLANT_FREE_MPS`, 3.2 m/s): deep in the hole he runs across the line to first more than straight away from it.
 
-If he believes that a throw with his feet set comes too late, and an earlier one gains time, he runs on at his speed. He lets go 0.82 s after the pickup [E, the film above], at 0.87 of his usual speed over that length, from 1.29 of his height (spread 0.15) [S], and slows down over a few strides after that. If the runner gives him the time after all, he stops and plants as before.
+If he believes that a throw with his feet set comes too late, and an earlier one gains time, he runs on at his speed. He lets go 0.82 s after the pickup [E, the film above], at 0.87 of his usual speed over that length, from 1.29 of his height (spread 0.15) [S] and no higher than 1.37, or 2.5 m for a man of 1.83 m [E], and slows down over a few strides after that. If the runner gives him the time after all, he stops and plants as before.
 
 He throws to the ground 2.4 m in front of the bag, where the middle one of the real throws lands. He is wholly off balance, as he does not brake, so the throw misses by as much as a hurried one can.
 

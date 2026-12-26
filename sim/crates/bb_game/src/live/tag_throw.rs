@@ -16,7 +16,7 @@ pub(super) const SHORT_HOP_S: f64 = crate::play::IF_REACTION_S;
 const LONG_HOP_FROM_M: f64 = 50.0;
 /// ... coming down this far before the bag, m [E]: far enough that a throw which carries a
 /// little more or less than he meant is still no short hop.
-const LONG_HOP_OUT_M: f64 = 6.0;
+pub(super) const LONG_HOP_OUT_M: f64 = 6.0;
 /// What the hop costs a throw, s for each metre of its length: 0.05 s at 60 m, 0.08 s at 88 m
 /// [E, from the same flights].
 const LONG_HOP_COST_S_PER_M: f64 = 0.0009;

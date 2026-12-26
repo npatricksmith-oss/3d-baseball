@@ -1,6 +1,6 @@
 //! Arm slots (agent-models §5.5, "Arm slot").
 use super::*;
-use crate::live::arm_slot::{aim_with_spin, slot_spin};
+use crate::live::arm_slot::{aim_with_spin, hop_share, long_lower_m, slot_spin};
 
 /// The acceleration a throw of `len` m has across its way (+ to the right) and up, m/s², let go
 /// `z` m up at `speed` and meant to reach first base 1.05 m up; and by how much it misses.
@@ -85,4 +85,15 @@ fn he_throws_over_the_top_from_the_hole_and_from_low_going_to_his_left() {
             "{by}: {left:.2} {stands:.2} {hole:.2}"
         );
     }
+}
+
+/// The longer the throw to first, the lower he aims it and the more often he bounces it, and a man
+/// in a hurry bounces it from closer in.
+#[test]
+fn long_throws_to_first_go_low_or_on_a_hop() {
+    assert!(long_lower_m(30.0) == 0.0 && long_lower_m(38.0) > 0.1);
+    assert!(long_lower_m(50.0) == long_lower_m(42.0));
+    assert!(hop_share(38.0, 1.0) == 0.0);
+    assert!(hop_share(44.0, 0.0) > 0.1 && hop_share(44.0, 1.0) > hop_share(44.0, 0.0));
+    assert!(hop_share(80.0, 1.0) == 0.5);
 }

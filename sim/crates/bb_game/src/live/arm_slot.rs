@@ -35,6 +35,49 @@ const LEAN_RANGE_DEG: (f64, f64) = (40.0, 95.0);
 const FLICK_M: (f64, f64) = (17.0, 27.0);
 const FLICK_SPIN: f64 = 0.1;
 
+/// The longer an infielder's throw across to first, the lower he aims it, as a bounce can be
+/// caught and a high throw cannot: nothing up to the first length, m, then `LONG_LOWER` m for each
+/// m more, up to the second length [S: how many of MLB's throws come in high and low at each
+/// length, 2024; docs/calibration/2026-12-26-arm-slot.md §5].
+const LONG_FROM_M: (f64, f64) = (34.0, 42.0);
+const LONG_LOWER: f64 = 0.06;
+/// From this length, m, he throws some of them on one long hop: `HOP_SHARE` more of them for each
+/// m, up to half. A man in a hurry does it as from `HOP_HURRY_M` m farther away [S: the share of
+/// MLB's throws that bounce 4.6 m or more before the bag, by length and by how close the play is].
+const HOP_FROM_M: f64 = 40.5;
+const HOP_SHARE: f64 = 0.065;
+const HOP_SHARE_MAX: f64 = 0.5;
+const HOP_HURRY_M: f64 = 1.5;
+/// The sub-index of the draw for it, clear of those of the throws themselves.
+const HOP_DRAW: u32 = 3000;
+
+/// How much lower than usual he aims a throw of `len` m to first, m.
+pub(super) fn long_lower_m(len: f64) -> f64 {
+    LONG_LOWER * (len.min(LONG_FROM_M.1) - LONG_FROM_M.0).max(0.0)
+}
+
+/// How many of his throws of `len` m to first at `hurry` he means to bounce.
+pub(super) fn hop_share(len: f64, hurry: f64) -> f64 {
+    (HOP_SHARE * (len + HOP_HURRY_M * hurry - HOP_FROM_M)).clamp(0.0, HOP_SHARE_MAX)
+}
+
+impl Sim<'_> {
+    /// Whether infielder `by` throws a ball he fielded on the ground to first on one long hop,
+    /// from `len` m at `hurry`.
+    pub(super) fn hops_it_to_first(&self, by: usize, len: f64, hurry: f64) -> bool {
+        let fd = &self.f[by];
+        let sub = HOP_DRAW + fd.throws;
+        let mut r = rng(
+            self.inp.seed,
+            self.inp.play,
+            fd.id,
+            Purpose::ThrowExecution,
+            sub,
+        );
+        self.off_the_ground(by) && r.uniform() < hop_share(len, hurry)
+    }
+}
+
 /// The spin of a throw going `v`, let go `z` m up by an arm on side `arm` (1 right, -1 left),
 /// `len` m from where it is going.
 pub(super) fn slot_spin(v: Vec3, z: f64, len: f64, arm: f64) -> Vec3 {

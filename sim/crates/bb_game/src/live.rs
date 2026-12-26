@@ -15183,10 +15183,17 @@ impl<'a> Sim<'a> {
         let aim_env = throw_frame(self.inp.env, tgt - r0);
         // Where the ball is to come down or pass, and how high there: the bag, or the hop he
         // means to take before it.
-        let (reach, z) = match (relay, if jump { Some(jump_throw::JUMP_HOP_M) } else { self.long_hop_m(by, b, d) }) {
+        let hop = if jump {
+            Some(jump_throw::JUMP_HOP_M)
+        } else if slot && b == 1 && self.hops_it_to_first(by, d, hurry) {
+            Some(tag_throw::LONG_HOP_OUT_M)
+        } else {
+            self.long_hop_m(by, b, d)
+        };
+        let (reach, z) = match (relay, hop) {
             (true, _) => (d, THROW_CATCH_Z),
             (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
-            (false, None) => (d, self.bag_aim_z(b)),
+            (false, None) => (d, self.bag_aim_z(b) - if slot && b == 1 { arm_slot::long_lower_m(d) } else { 0.0 }),
         };
         let elev = match cut {
             Some(out) => cut_elev(&aim_env, release_z, z, CUT_HEIGHT_M, reach, out, v_aim),

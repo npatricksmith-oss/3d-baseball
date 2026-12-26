@@ -95,5 +95,8 @@ fn a_man_who_runs_away_from_home_and_first_stops() {
 fn a_ball_in_his_bare_hand_leaves_low() {
     let bare = throw(Vec3::new(0.7, -0.7, 0.0), 15.0, true).2;
     let height = FielderAttrs::average(THIRD).height;
-    assert!((0.5 * height..0.78 * height + 0.01).contains(&bare), "{bare:.2} m");
+    assert!(
+        (0.5 * height..0.78 * height + 0.01).contains(&bare),
+        "{bare:.2} m"
+    );
 }

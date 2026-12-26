@@ -17,10 +17,12 @@ const JUMP_S: f64 = 0.82;
 /// The share of his arm that is left in the air, against the 0.95 of a man off balance who has a
 /// foot down [S: the same 17 throws, 0.87 of what each man throws over that length].
 const JUMP_ARM: f64 = 0.87;
-/// How high he lets it go, as a share of his height, its spread, and the range [S: the same].
+/// How high he lets it go, as a share of his height, its spread [S: the same], and the range [S
+/// the low end; E the high end: on film the hand is no more than a little above the cap, so the
+/// few throws measured from 2.6 to 3.1 m are taken for errors of the measurement].
 const JUMP_RELEASE: f64 = 1.29;
 const JUMP_RELEASE_SIGMA: f64 = 0.15;
-const JUMP_RELEASE_RANGE: (f64, f64) = (1.05, 1.62);
+const JUMP_RELEASE_RANGE: (f64, f64) = (1.05, 1.37);
 /// He throws to the ground this far in front of the bag, m: half of the throws let go from so high
 /// came in on a bounce or a scoop, and only one in 20 high [S: Savant, 73 throws of 38 m or more by
 /// shortstops and third basemen, let go above 2.2 m].
