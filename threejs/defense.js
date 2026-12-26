@@ -123,6 +123,18 @@ function playEnds(event, next) {
 }
 
 // Turn to the ball over the last steps, or on pulling up under a fly.
+// Down in a squat for a low throw at a base he reaches out over the knee on his glove side.
+// That knee opens outward, so that his arm has room beside it.
+const OPENS = 0.5 // radians
+function openKnee(pose, { bag, at, height, diving, form }, t) {
+  if (!bag || diving || form?.kind !== 'one') return
+  const weight = (1 - ease(height, 0.3, 0.6)) * ease(t - at, -0.45, -0.12) * (1 - ease(t - at, 0.05, 0.35))
+  if (!weight) return
+  const leg = pose.legs[pose.gloveArm]
+  leg.opening = (leg.opening ?? 0) + (pose.gloveArm ? 1 : -1) * OPENS * weight
+  solveLeg(leg)
+}
+
 // A pitcher finishes his delivery first, and a man on a bag turns with
 // the steps of his stretch.
 const squareFrom = (event) => {
@@ -296,11 +308,15 @@ function phases(event, t, flip) {
   const stay = event?.reachOnly || (event?.terminal && !keepsGoing(event))
   // On a long stretch the glove goes out last (footwork.js).
   const lastly = event?.bag && event.throwAt == null ? ease(event.stretchDistance, 1.1, 2.1) : 0
+  // He comes up out of a squat for a low ball at a base with his whole body, and that takes
+  // longer than to bring in his hands, if he has the time before he throws.
+  const deep = event?.bag && !event.diving
+    ? (1 - ease(event.height, 0.3, 0.7)) * (event.throwAt == null ? 1 : ease(event.throwAt - event.at, 0.55, 0.75)) : 0
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     // The man who holds a runner goes for a throw over from his target, so he starts sooner.
     ease(dt, (event?.actor.hold?.ball ? -0.5 : -0.4) + 0.15 * lastly, -0.028 + 0.024 * lastly) *
-    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * lastly : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
+    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * Math.max(lastly, deep) : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : field * (event?.lunge ?? 0)
@@ -313,7 +329,7 @@ function phases(event, t, flip) {
   const exchange =
     stay || event?.diving || event?.reached
       ? 0
-      : ease(dt - hang, 0.035, 0.24 + 0.088 * overhead) *
+      : ease(dt - hang, 0.035 + 0.05 * deep, 0.24 + 0.088 * overhead + 0.13 * deep) *
         (1 - ease(dt, 0.37, 0.72)) *
         (1 - ease(release, -0.34, -0.13))
   // A rushed throw must still let the glove reach the pickup first.
@@ -325,9 +341,9 @@ function phases(event, t, flip) {
   const hold =
     event?.heldAt == null
       ? 0
-      : ease(t - hang, event.heldAt + 0.025, event.heldAt + 0.24 + 0.062 * overhead) *
+      : ease(t - hang, event.heldAt + 0.025 + 0.06 * deep, event.heldAt + 0.24 + 0.062 * overhead + 0.13 * deep) *
         (1 - ease(release, -0.32 - 0.144 * gather, -0.126 - 0.141 * gather))
-  return { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold }
+  return { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold, deep }
 }
 
 // A clean grounder gives the fielder a step to gather the ball.
@@ -1032,6 +1048,7 @@ function playPose(play, actor, t, contact, event, base) {
     glove.deviation = grip.deviation * glove.weight
   }
   if (event?.actor === actor && bareHanded(event)) pickBare(pose, event, t)
+  if (event?.actor === actor) openKnee(pose, event, t)
   if (play.firstBaseCall) drawWaveOff(pose, play, actor, event, t, profile(actor))
   if (t < 0 && actor.fielding && (actor.id & 127) === 1) {
     // He nods at the catcher's sign, or shakes his head at it.
@@ -1198,7 +1215,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rock = catcher && (1 - ease(t, -0.85, -0.12)) *
     Math.sin((3.6 + 0.4 * squat) * t + squat + (play.index ?? 0) * 1.7)
   const flip = isFlip(play, event)
-  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured } = phases(
+  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured, deep } = phases(
     event,
     t,
     flip,
@@ -1712,7 +1729,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       }
       // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))
-      const leave = gatherLow * ease(dt, 0.003, 0.15)
+      const leave = gatherLow * ease(dt, 0.003 + 0.06 * deep, 0.15 + 0.2 * deep)
       // He takes a low ball well away from him with a nearly straight arm.
       const arm = 0.686 + 0.026 * low * ease(event.offset ?? 0, 0.5, 0.65) * (event.bag || event.diving ? 0 : 1)
       const lean = Math.max(0, need.length() - arm * style.stature) * field * (1 - leave)

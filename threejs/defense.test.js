@@ -594,8 +594,13 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
           segmentDistance(arm.elbow, arm.wrist, s.pelvis, s.neck) > 0.08,
           `${label} ai=${ai} t=${(t - e.at).toFixed(2)}: forearm clips torso`,
         )
-        for (const leg of s.legs) {
-          for (const [a, b] of [[caps[ai], arm.elbow], [arm.elbow, arm.wrist]]) {
+      }
+      // Beside his legs, as the picture has him: his hands bring the ball up between his knees.
+      const drawn = fieldingAt(play, events, t, timing.contact, park.base)?.pose ?? s
+      for (const [ai, arm] of drawn.arms.entries()) {
+        const cap = shoulderCap(drawn, arm)
+        for (const leg of drawn.legs) {
+          for (const [a, b] of [[cap, arm.elbow], [arm.elbow, arm.hand]]) {
             for (const [la, lb] of [[leg.hip, leg.knee], [leg.knee, leg.ankle]]) {
               assert.ok(segmentDistance(a, b, la, lb) >= 0.08, `${label} ai=${ai}: arm clips leg`)
             }

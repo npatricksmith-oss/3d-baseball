@@ -431,7 +431,7 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
         if (!drawn || t <= drawn.start - 0.25 || t >= (drawn.up ?? drawn.end + 1.18))
           // His hips go in with the chest on a turn, a step's width at most.
           assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 0.3, `hips off his path at ${t}`)
-        assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+        assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2 * profile(a).stature)
         for (const [i, { ankle, hip }] of p.legs.entries()) {
           assert.ok(ankle.distanceTo(hip) < 0.98 * profile(a).stature)
           if (prev && ankle.z === 0.092 && prev.legs[i].ankle.z === 0.092)
