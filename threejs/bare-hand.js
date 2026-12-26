@@ -19,6 +19,8 @@ const TILT = 0.085
 // His hips stay high: he bends at the waist over nearly straight legs. Their height by
 // stature, and when they start and stop to be up there.
 const HIGH = 0.82
+const LATE = 0.45 // how much taller he runs up to it, in radians
+const DOWN_LOOK = -0.45
 const UP = [-0.45, -0.2]
 const ARM = 0.69 // his longest reach, by stature
 const PALM = 0.05 // his palm is this far above the middle of the ball
@@ -49,6 +51,14 @@ export function pickBare(pose, event, t) {
   const lateral = across(pose.chest).multiplyScalar(side)
   const ball = placeOf(event, t)
 
+  // He runs up to it tall and folds late.
+  const tall = LATE * ease(dt, -0.55, -0.32) * (1 - ease(dt, -0.24, -0.06))
+  const rises = pose.neck.clone()
+  pose.neck.sub(pose.pelvis).applyAxisAngle(across(pose.chest), tall).add(pose.pelvis)
+  rises.sub(pose.neck).negate()
+  for (const arm of pose.arms) for (const v of [arm.shoulder, arm.elbow, arm.hand]) v.add(rises)
+  // His eyes are on the ball, not on the plate.
+  pose.look = lerp(pose.look, Math.min(pose.look, DOWN_LOOK), ease(dt, -0.6, -0.35) * (1 - ease(dt, 0.08, 0.3)))
   highHips(pose, HIGH * stature, ease(dt, ...UP) * (1 - ease(dt, 0.2, Math.min(0.5, 0.9 * span))))
   const over = Math.max(-MOST, Math.min(MOST, ball.clone().sub(hand.shoulder).dot(lateral) - BESIDE)) * down
   const move = lateral.clone().multiplyScalar(over)
@@ -68,7 +78,7 @@ export function pickBare(pose, event, t) {
   mitt.shoulder.z += TILT * stature * down
 
   bring(hand, ball.setZ(ball.z + PALM + 0.7 * Math.max(0, -dt)), grips, point(new V(), pose.chest, side * 0.5, -0.8, 0.1), stature)
-  const away = mitt.shoulder.clone().add(point(new V(), pose.chest, -side * 0.34 * stature, 0.04, -0.4 * stature))
+  const away = mitt.shoulder.clone().add(point(new V(), pose.chest, -side * 0.22 * stature, 0.02, -0.42 * stature))
   bring(mitt, away, out, point(new V(), pose.chest, -side, -0.5, 0.35), stature)
   hand.ballGrip = Math.max(hand.ballGrip ?? 0, ease(dt, -0.02, 0.08) * (throwAt == null ? 1 : 1 - ease(t, throwAt - 0.12, throwAt)))
   return pose
