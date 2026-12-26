@@ -31,7 +31,8 @@ import { goToThrows } from './wide-throw.js'
 // The recording as the viewer shows it. After a man's own recording ends he
 // slows down, walks off or gets the ball back. On a clear foul the hitter stays
 // at the plate and the runners go back. An outfielder hops into his throw.
-// A man goes to a throw that is off line. A runner goes round a base on a curve
+// A man goes to a throw that is off line. A man in the way of a teammate goes
+// round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
