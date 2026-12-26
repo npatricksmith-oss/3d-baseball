@@ -1,6 +1,7 @@
 import { HOP } from './crow-hop.js'
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
+import { swingShoe } from './stride.js'
 import { groundDistance } from './tracks.js'
 
 // Keep alternating from the catch through the turn. Once the play is
@@ -138,6 +139,33 @@ const HOP_PAST = 0.24
 
 // His front foot is down this long before an underhand toss leaves his hand, in seconds.
 const TOSS_STEP = 0.09
+
+// How far one leg's stride is a plain step of a run or a walk, and where his hip
+// goes during it. A step into a throw, off a bag or in a deep crouch has a path
+// of its own.
+function plainStride(a, b, side, sample) {
+  const time = b.land - a.off
+  const [from, middle, to] = [a.off, (a.off + b.land) / 2, b.land].map(sample)
+  const travel = to.pelvis.clone().sub(from.pelvis).setZ(0)
+  const pace = travel.length() / time
+  const way = angle(travel)
+  const special = [a, b].some((s) => s.drive || s.hop || s.stride || s.anchored) || a.brace || a.hops || b.brace
+  const weight = special ? 0 : ease(pace, 0.9, 2) *
+    (1 - Math.max(a.near, b.near)) *
+    ease(Math.min(from.pelvis.z, middle.pelvis.z, to.pelvis.z) / from.stature, 0.7, 0.82) *
+    ease(Math.cos(way - middle.heading), 0.5, 0.85) *
+    (1 - ease(Math.abs(turn(0, b.toe - a.toe, 1)), 0.7, 1.3))
+  const hip = (s) => {
+    const at = from.pelvis.clone().multiplyScalar((1 - s) * (1 - 2 * s))
+      .addScaledVector(middle.pelvis, 4 * s * (1 - s)).addScaledVector(to.pelvis, s * (2 * s - 1))
+    return {
+      joint: at.addScaledVector(across(way), side * 0.109 * from.stature),
+      ahead: forward(way),
+      out: across(way).multiplyScalar(side),
+    }
+  }
+  return { weight, pace, time, hip, stature: from.stature }
+}
 
 const pickups = new WeakMap()
 function plan(event, pose, base) {
@@ -354,6 +382,8 @@ function plan(event, pose, base) {
       low,
       drive,
       hop: drive && hops,
+      anchored: Boolean(anchor),
+      hops: prints[i].hops,
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
@@ -380,6 +410,14 @@ function plan(event, pose, base) {
       const back = Math.min(a.late, short * (a.late / (a.late + b.early || 1)))
       a.off -= back
       b.land += Math.min(b.early, short - back)
+    }
+  // A plain stride between two of these prints swings as any other stride does.
+  for (const [k, list] of steps.entries())
+    for (let i = 0; i + 1 < list.length; i++) {
+      const [a, b] = [list[i], list[i + 1]]
+      if (a.off < join - 0.5 || b.land <= a.off) continue
+      const plain = plainStride(a, b, k ? 1 : -1, sample)
+      if (plain.weight) a.plain = plain
     }
   // Change each leg's stride only while it is recovering, with the
   // opposite foot in support. A flat print never slides into another.
@@ -427,6 +465,28 @@ export function pickupSteps(event, t, sample, split, base) {
       return ease(t - switchAt[side > 0 ? 1 : 0], -0.105, 0.105)
     },
     foot(side, pelvis, hips) {
+      const own = this.ownFoot(side, pelvis, hips)
+      const { from, to, plain, roll } = own
+      if (!plain) return own
+      const u = clamp((t - from.off) / plain.time, 0, 1)
+      const shoe = (heel) => ({
+        ankle: from.ankle.clone().addScaledVector(forward(from.toe), studShift(heel)).setZ(soleHeight(heel)),
+        heel,
+      })
+      const last = shoe(roll(from.off))
+      const velocity = last.ankle.clone().sub(shoe(roll(from.off - 0.01)).ankle).multiplyScalar(100)
+      const strike = heelStrike(to)
+      const end = to.ankle.clone().addScaledVector(forward(to.toe), studShift(strike)).setZ(soleHeight(strike))
+      const down = -0.8 * ease(plain.pace, 1.7, 3) - 0.3
+      const swung = swingShoe(u, plain.time, plain.pace, plain.stature, plain.hip, { ...last, velocity },
+        { ankle: end, heel: strike, velocity: forward(to.toe).multiplyScalar(0.16 * plain.pace).setZ(down) })
+      own.ankle.lerp(swung.ankle, plain.weight)
+      own.heel = lerp(own.heel, swung.heel, plain.weight)
+      const gap = (print) => Math.hypot(own.ankle.x - print.ankle.x, own.ankle.y - print.ankle.y)
+      own.clear = Math.min(0.3 * Math.min(gap(from), gap(to)), 0.05)
+      return own
+    },
+    ownFoot(side, pelvis, hips) {
       const list = steps[side > 0 ? 1 : 0]
       const i = Math.max(
         0,
@@ -442,17 +502,19 @@ export function pickupSteps(event, t, sample, split, base) {
         (0.414 * a.push + a.rolling * (0.46 + 0.3 * a.jog)) * ease(a.off - a.land, 0.04, 0.13),
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
       )
+      // In a quick shuffle he stays on the ball of his foot. The shoe
+      // starts to roll as soon as it is down.
+      const quick = 1 - ease(a.off - a.land, 0.2, 0.3)
+      const roll = lerp(Math.max(a.land, a.off - 0.137), a.land, quick)
+      const heelAt = (at) => push * ease(at, roll, a.off) +
+        heelStrike(a) * (1 - ease(at, a.land, a.land + 0.089))
       if (!b || t <= a.off) {
-        // In a quick shuffle he stays on the ball of his foot. The shoe
-        // starts to roll as soon as it is down.
-        const quick = 1 - ease(a.off - a.land, 0.2, 0.3)
-        const roll = lerp(Math.max(a.land, a.off - 0.137), a.land, quick)
-        const heel = push * ease(t, roll, a.off) +
-          heelStrike(a) * (1 - ease(t, a.land, a.land + 0.089))
+        const heel = heelAt(t)
         if (!heel) return { ankle: a.ankle, toe: a.toe, heel: 0 }
         const ankle = a.ankle.clone().addScaledVector(forward(a.toe), studShift(heel))
         return { ankle: ankle.setZ(soleHeight(heel)), toe: a.toe, heel }
       }
+      const swing = { from: a, to: b, plain: a.plain, roll: heelAt }
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
       const travel = ease(u, 0, 1)
       if (a.returning === 1 && b.returning === 1 && !a.near && !b.near) {
@@ -461,14 +523,14 @@ export function pickupSteps(event, t, sample, split, base) {
         const toe = stepTurn(a.toe, b.toe, u, travel)
         const jog = lerp(a.jog, b.jog, travel)
         const lift = ease(a.ankle.distanceTo(b.ankle), 0, 0.23)
-        const swing = Math.sin(Math.PI * u) * lift
-        const fold = Math.sin(Math.PI * (u + 0.18 * swing)) ** 2 * lift
+        const swinging = Math.sin(Math.PI * u) * lift
+        const fold = Math.sin(Math.PI * (u + 0.18 * swinging)) ** 2 * lift
         const heel = lerp(push, heelStrike(b), ease(u, 0.18, 0.79)) +
-          (0.22 + 0.27 * jog) * fold - 0.035 * swing
+          (0.22 + 0.27 * jog) * fold - 0.035 * swinging
         const ankle = a.ankle.clone().lerp(b.ankle, travel)
         ankle.addScaledVector(forward(toe), studShift(heel))
-        const clear = (0.039 + 0.105 * jog) * fold + (0.021 + 0.064 * jog) * swing
-        return { ankle: ankle.setZ(soleHeight(heel) + clear), toe, heel, clear }
+        const clear = (0.039 + 0.105 * jog) * fold + (0.021 + 0.064 * jog) * swinging
+        return { ...swing, ankle: ankle.setZ(soleHeight(heel) + clear), toe, heel, clear }
       }
       const run = lerp(a.run, b.run, travel)
       const low = Math.max(lerp(a.low, b.low, travel), 1 - ease(pelvis.z, 0.545, 0.763))
@@ -572,15 +634,15 @@ export function pickupSteps(event, t, sample, split, base) {
         const pitch = heelStrike(b) * ease(u, 0.65, 1)
         ankle.addScaledVector(forward(b.toe), studShift(pitch))
         ankle.z += soleHeight(pitch) - soleHeight(0)
-        return { ankle, toe, heel: heel + pitch, clear }
+        return { ...swing, ankle, toe, heel: heel + pitch, clear }
       }
       if (push && u < 0.48) {
         const residual = push * (1 - ease(u, 0, 0.48))
         ankle.addScaledVector(forward(a.toe), studShift(residual))
         ankle.z += soleHeight(residual) - soleHeight(0)
-        return { ankle, toe, heel: heel + residual, clear }
+        return { ...swing, ankle, toe, heel: heel + residual, clear }
       }
-      return { ankle, toe, heel, clear }
+      return { ...swing, ankle, toe, heel, clear }
     },
   }
 }

@@ -55,7 +55,7 @@ function plan(event, { stature, contact, side, throws, sample, effort }) {
   const down = DESCENT.map(([s, share]) => [at + s * quick, share])
   const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
   const heights = down.map(([t, share]) => [t, tall - drop * share])
-  const trunk = down.map(([t, share]) => [t, lean(share ** 1.2), aside * share])
+  const trunk = down.map(([t, share]) => [t, lean(share ** 0.7), aside * share])
   if (!throws) {
     const end = at + 0.9
     // He brings the ball up with him and stands.

@@ -7,7 +7,7 @@
 // project was obtained from mocap.cs.cmu.edu. The database was created with
 // funding from NSF EIA-0196217. The sprint follows published sprint
 // kinematics. See MOTION-REFERENCES.md.
-import { clamp, ease } from './axes.js'
+import { clamp, ease, lerp } from './axes.js'
 
 const DEG = Math.PI / 180
 
@@ -164,6 +164,10 @@ export function bounce(age, hold, before, after) {
 // A difference in speed at either end is over within the first or last part of
 // the step: the higher this is, the sooner.
 const SETTLE = 6
+// How much longer than in the recording the swinging leg can get, by stature.
+const SLACK = 0.012
+// A shoe comes off the ground fast. It keeps only this much of its slow roll.
+const OFF_THE_TOE = 0.4
 export function swingShoe(u, time, speed, stature, hip, leave, land) {
   const at = (s) => {
     const { joint, ahead, out } = hip(s)
@@ -180,9 +184,19 @@ export function swingShoe(u, time, speed, stature, hip, leave, land) {
   const last = pace(at(1 - h), end.clone(), land.velocity)
   const ankle = at(u)
     .addScaledVector(leave.ankle.clone().sub(start), (1 + 2 * u) * (1 - u) ** 2)
-    .addScaledVector(first, u * (1 - u) ** SETTLE)
+    .addScaledVector(first, OFF_THE_TOE * u * (1 - u) ** SETTLE)
     .addScaledVector(land.ankle.clone().sub(end), u * u * (3 - 2 * u))
     .addScaledVector(last, -(u ** SETTLE) * (1 - u))
+  // Behind him the leg folds as it does in the recording. Left to trail a hip
+  // that moves away, it would stay straight for a few frames and then snap.
+  const { joint } = hip(u)
+  const span = ankle.clone().sub(joint)
+  const long = at(u).distanceTo(joint)
+  const from = Math.max(long, leave.ankle.distanceTo(hip(0).joint))
+  const most = lerp(from, long, ease(u, 0, 0.16)) + SLACK * stature
+  const over = span.length() - most
+  if (over > 0 && u < 0.5)
+    ankle.copy(joint).add(span.setLength(most + SLACK * stature * (1 - Math.exp(-over / (SLACK * stature)))))
   const heel = swingLeg(u, speed).heel +
     (leave.heel - swingLeg(0, speed).heel) * (1 - ease(u, 0, 0.45)) +
     (land.heel - swingLeg(1, speed).heel) * ease(u, 0.6, 1)

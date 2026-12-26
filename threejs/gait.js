@@ -599,6 +599,10 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
 const REACH_BEHIND = 0.62
 const REACH_LOW = 0.69
 const PUSH_HEEL = 0.92
+// The longest the pushing leg gets, hip to ankle by stature, and the most its
+// heel comes up for that.
+const TOE_OFF_REACH = 0.862
+const TOE_OFF = 1.25
 // How much farther back the runner places and recovers his foot on
 // a steady trot, in metres at standard stature.
 const TROT_SHIFT = 0.03
@@ -1268,9 +1272,22 @@ export function gait(
       print.flat * (1 - ease(support, 0, 0.265 + 0.162 * print.fast)) +
       (stays ? 0 : print.push * ease(support, 0.68 - 0.238 * print.fast, 1))
     const reached = stays ? 0 : print.rise * ease(past, print.heelStart, print.off)
-    const heel = Math.max(timed + Math.max(0, reached - Math.max(0, timed)), print.tilt ?? -Infinity)
-    const ankle = print.ankle.clone().addScaledVector(forward(print.toe), studShift(heel))
-    ankle.z = soleHeight(heel)
+    let heel = Math.max(timed + Math.max(0, reached - Math.max(0, timed)), print.tilt ?? -Infinity)
+    const shoe = () => {
+      const ankle = print.ankle.clone().addScaledVector(forward(print.toe), studShift(heel))
+      return ankle.setZ(soleHeight(heel))
+    }
+    let ankle = shoe()
+    // Off the toe with a little bend left in the knee, as a real leg does. The
+    // heel comes up farther when the hips are farther past it.
+    if (past > 0.2 && !stays) {
+      const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + (at === t ? bob : 0))
+      for (let i = 0; i < 3 && heel < TOE_OFF; i++) {
+        const over = ankle.distanceTo(hip) / stature - TOE_OFF_REACH
+        heel = Math.min(TOE_OFF, heel + 0.012 * Math.log1p(Math.exp(over / 0.012)) * stature / 0.11)
+        ankle = shoe()
+      }
+    }
     return { ankle, heel }
   }
 

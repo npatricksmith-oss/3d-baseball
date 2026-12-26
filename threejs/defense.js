@@ -39,6 +39,7 @@ import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
 import { HOP_RISE } from './crow-hop.js'
 import { fieldingBody, fieldsFreely } from './fielding-body.js'
+import { throwingArm } from './throw-arm.js'
 import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
@@ -853,6 +854,16 @@ function neckFollows(pelvis, neck, stature, long) {
 // his shoe does not leave the ground before the ball is hit (#164).
 const FIRST_STEP_S = 0.2
 
+// How his body is at the release. The arm that throws is planned back from it.
+const releases = new WeakMap()
+function released(play, actor, contact, event, base) {
+  const made = releases.get(event)
+  if (made?.base === base && made.track === actor.track) return made.pose
+  const pose = poseFor(play, actor, event.throwAt, contact, event, base, null)
+  releases.set(event, { base, track: actor.track, pose })
+  return pose
+}
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -1471,6 +1482,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       neck,
       hips,
       heading,
+      chest,
+      shoulder: shoulderAt(throwingSide),
+      stature: style.stature,
       throwingSide,
       speed,
       low,
@@ -1805,9 +1819,27 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
+  // His throwing arm through an overhand throw: `whip` is how much of it that is.
+  const throws = throwMove && !flip && !event.pickoff
+  const whip = throws ? ease(release, -0.42, -0.25) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  function throwAction() {
+    const now = weightShift?.now ?? new V()
+    const then = released(play, actor, contact, event, base)
+    const length = 0.343 * style.stature
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length })
+    const last = then.shoulder.clone().addScaledVector(now, 0.8)
+    const own = shoulderAt(throwingSide)
+    // The shoulder goes with the hand at the end of its reach.
+    const far = releasePoint.clone().sub(last)
+    far.setLength(clamp(far.length() - 1.9 * length, 0, 0.1))
+    last.add(far)
+    own.addScaledVector(far, release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16))
+    return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint) }
+  }
   function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
+    const action = whip && !glove ? throwAction() : null
     const stroke = runningArm(shoulder, heading, side, run, style)
     if (!actor.fielding) return stroke
     const swing = motion * (1 - catcher)
@@ -2087,10 +2119,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         target.z += 0.117 * pull - 0.132 * drop
         target.addScaledVector(across(heading), side * (0.069 * drop - 0.024 * pull))
       }
-      hand.lerp(target, throwMove)
-      if (!glove && !flip) hand.addScaledVector(across(heading), -side * 0.034 * finish)
+      if (action) {
+        shoulder.copy(action.shoulder)
+        hand.lerp(action.hand, whip)
+      } else hand.lerp(target, throwMove)
     }
-    if (throwMove && !glove) {
+    if (throwMove && !glove && !action) {
       const reach = hand.clone().sub(shoulder)
       const extend = 0.1 * ease(reach.length(), 0.7, 0.92)
       shoulder.addScaledVector(reach.normalize(), extend * throwMove)
@@ -2098,7 +2132,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // Straighten through release. An interpolated hand path alone
     // can go slack between two keys and bend the elbow a second time.
     // Both correction weights vanish at the recorded release.
-    if (throwMove && !glove && !flip) {
+    if (throwMove && !glove && !flip && !action) {
       const load = ease(release, -0.094, -0.046) * (1 - ease(release, -0.021, 0))
       const whip = ease(release, 0, 0.013) * (1 - ease(release, 0.037, 0.093))
       const cap = shoulderCap({ pelvis, neck }, { shoulder })
@@ -2182,6 +2216,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const enter = 1 - ease(release, 0.4, 0.75)
       const pendulum = facing(new V(), side * (0.59 - 0.56 * through), -1.18, -0.6 - 0.8 * through)
       pole.lerp(pendulum, throwMove * enter)
+    } else if (action) {
+      pole.normalize().lerp(action.pole.normalize(), whip)
     } else if (throwMove) {
       // Keep the pole with the rib cage while turning. Drive the
       // elbow first, then straighten, pronate and finish across the body.
