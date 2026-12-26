@@ -499,7 +499,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         step.scorer_ruling,
         step.credits.as_ref(),
     );
-    if let Some(l) = step.viz.loose.as_ref().filter(|_| !step.viz.contests.is_empty()) {
+    if let Some(l) = step
+        .viz
+        .loose
+        .as_ref()
+        .filter(|_| !step.viz.contests.is_empty())
+    {
         text.push_str(match l.charged() {
             bb_rules::Loose::WildPitch => ", wild pitch",
             bb_rules::Loose::PassedBall => ", passed ball",
@@ -515,7 +520,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             }
             continue;
         }
-        let base = match c.base { 2 => "second", 3 => "third", _ => "home" };
+        let base = match c.base {
+            2 => "second",
+            3 => "third",
+            _ => "home",
+        };
         let result = if c.choice { "defensive indifference at" }
             else if c.t_tag < c.t_touch { if c.loose { "out at" } else { "caught stealing" } }
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }

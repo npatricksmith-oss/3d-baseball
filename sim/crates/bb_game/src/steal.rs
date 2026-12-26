@@ -570,9 +570,20 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         &mut r,
     );
     let flight = if held {
-        let (cover_track, _) =
-            cover_motion(inp.first_pos, bag, inp.first_attrs, t_cover_go, f64::INFINITY);
-        TagThrow { t_tag: f64::INFINITY, out_of_play: false, ball: vec![], cover_track, ..flight }
+        let (cover_track, _) = cover_motion(
+            inp.first_pos,
+            bag,
+            inp.first_attrs,
+            t_cover_go,
+            f64::INFINITY,
+        );
+        TagThrow {
+            t_tag: f64::INFINITY,
+            out_of_play: false,
+            ball: vec![],
+            cover_track,
+            ..flight
+        }
     } else {
         flight
     };
@@ -783,8 +794,10 @@ mod tests {
             batter_box: Vec3::new(-0.92, -0.05, 0.0),
             v_max: 8.2,
             tau: bb_agents::running::LEAGUE_TAU_S,
-            pitch_at_plate: Vec3::new(0.0, 0.0, 0.05),
+            recovery_s: 0.3,
             t_plate: 0.43,
+            t_ball: 0.43,
+            may_hold: false,
         };
         let clean = uncaught_third_race(&base);
         assert!(!clean.safe && clean.t_out.is_finite() && clean.t_out < clean.t_touch);

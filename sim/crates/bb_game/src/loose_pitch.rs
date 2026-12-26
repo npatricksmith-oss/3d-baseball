@@ -22,8 +22,8 @@ const READ_SUB: u32 = 491;
 /// From the ball in his hand to the start of his throw, s [E]: he stands bent over it.
 pub const BEND_S: f64 = 0.26;
 /// The catcher's own tag at home, from the ball in his hand to the glove down, without his run,
-/// s [E]: he turns with the ball and dives or reaches.
-pub const OWN_TAG_S: f64 = 0.5;
+/// s: as long as his tag after a throw (Nathan, Q86).
+pub const OWN_TAG_S: f64 = 0.55;
 /// Where the pitcher waits for a throw to home plate, m [E]: in front of it, out of the runner's way.
 pub const PITCHER_WAITS: Vec3 = Vec3::new(0.7, 1.6, 0.0);
 /// How hard he slows down to stop there, m/s² [E].
@@ -144,7 +144,11 @@ impl LoosePitch {
     /// called 54 of 64 there passed balls, and 27 of 579 elsewhere]. All others are wild pitches.
     pub fn charged(&self) -> bb_rules::Loose {
         let easy = self.came.x.abs() < 0.5 && (0.37..1.22).contains(&self.came.z);
-        if easy && !self.bounced { bb_rules::Loose::PassedBall } else { bb_rules::Loose::WildPitch }
+        if easy && !self.bounced {
+            bb_rules::Loose::PassedBall
+        } else {
+            bb_rules::Loose::WildPitch
+        }
     }
 }
 
@@ -192,26 +196,38 @@ impl Receiving<'_> {
         let (by_him, kicked) = match bounce {
             Some(&(_, _, y)) => {
                 let off = p.hop_sigma * (y - front);
-                let by = (at.x + off * hop.0).abs() > p.block_half_m || at.z + off * hop.1 > p.block_top_m;
+                let by = (at.x + off * hop.0).abs() > p.block_half_m
+                    || at.z + off * hop.1 > p.block_top_m;
                 (by, !by && off * m::hypot(hop.0, hop.1) > p.clean_m)
             }
             None => {
                 let past = (at.x.abs() - p.glove_side_m).max(at.z - p.glove_top_m);
                 let aside = at.x / p.drop_side_m;
-                (past + p.glove_sigma_m * glove > 0.0, sure < p.drop * (1.0 + aside * aside))
+                (
+                    past + p.glove_sigma_m * glove > 0.0,
+                    sure < p.drop * (1.0 + aside * aside),
+                )
             }
         };
         if !by_him && !kicked {
             return None;
         }
         let start = if by_him {
-            BallState { r: at, v: v * p.glance, w: Vec3::ZERO }
+            BallState {
+                r: at,
+                v: v * p.glance,
+                w: Vec3::ZERO,
+            }
         } else {
             let speed = v.norm() * p.kick * m::exp(p.kick_log_sigma * kick);
             // Off his right side it goes to his right, off his left side to his left.
             let way = p.kick_angle * (angle + at.x / p.block_half_m);
             let out = Vec3::new(m::sin(way), m::cos(way), 0.25 * up);
-            BallState { r: Vec3::new(at.x, at.y, at.z.max(self.env.ball.radius)), v: out * speed, w: Vec3::ZERO }
+            BallState {
+                r: Vec3::new(at.x, at.y, at.z.max(self.env.ball.radius)),
+                v: out * speed,
+                w: Vec3::ZERO,
+            }
         };
         let path = batted_path(self.env, self.field, start, t_loose, |_, _| (0.0, 0.0));
         let go = t_loose + if by_him { p.turn_s } else { p.up_s };
@@ -280,7 +296,13 @@ pub struct LooseReadParams {
 
 impl Default for LooseReadParams {
     fn default() -> Self {
-        Self { react_s: 0.3, sigma_s: 0.2, spare_s: 0.4, throw_s: 0.9, tag_s: 0.35 }
+        Self {
+            react_s: 0.3,
+            sigma_s: 0.2,
+            spare_s: 0.4,
+            throw_s: 0.9,
+            tag_s: 0.35,
+        }
     }
 }
 
@@ -297,7 +319,13 @@ pub struct Reader<'a> {
 
 impl Reader<'_> {
     /// Whether he goes on the loose ball.
-    pub fn goes(&self, r: &Receiving, loose: &LoosePitch, pitcher: Vec3, p: &LooseReadParams) -> bool {
+    pub fn goes(
+        &self,
+        r: &Receiving,
+        loose: &LoosePitch,
+        pitcher: Vec3,
+        p: &LooseReadParams,
+    ) -> bool {
         let mut z = KeyedRng::new(RngKey {
             game_seed: r.seed,
             play_index: r.play,
@@ -310,7 +338,13 @@ impl Reader<'_> {
     }
 
     /// When the throw to the next base can put a tag down there.
-    fn throw_tag(&self, r: &Receiving, loose: &LoosePitch, pitcher: Vec3, p: &LooseReadParams) -> f64 {
+    fn throw_tag(
+        &self,
+        r: &Receiving,
+        loose: &LoosePitch,
+        pitcher: Vec3,
+        p: &LooseReadParams,
+    ) -> f64 {
         let bag = base_pos(self.from + 1);
         let throw = (bag - loose.at).norm() / (0.93 * r.attrs.arm);
         let mut ball = loose.t_got + p.throw_s + throw;
@@ -323,18 +357,204 @@ impl Reader<'_> {
     }
 
     /// Whether the catcher does better to run back to home plate with the ball than to throw it.
-    pub fn catcher_keeps(&self, r: &Receiving, loose: &LoosePitch, pitcher: Vec3, p: &LooseReadParams) -> bool {
+    pub fn catcher_keeps(
+        &self,
+        r: &Receiving,
+        loose: &LoosePitch,
+        pitcher: Vec3,
+        p: &LooseReadParams,
+    ) -> bool {
         self.from == 3 && loose.own_tag(&r.attrs) <= self.throw_tag(r, loose, pitcher, p)
     }
 
     /// By how much he beats the tag at the next base, s, if he breaks for it at `go`.
-    pub fn margin(&self, r: &Receiving, loose: &LoosePitch, pitcher: Vec3, go: f64, p: &LooseReadParams) -> f64 {
-        let sh = ShuffleParams { steal_go_s: go, ..*self.shuffle };
-        let there = crate::steal::touch_time(self.from, self.primary_s, &sh, self.v_max, self.tau, false);
+    pub fn margin(
+        &self,
+        r: &Receiving,
+        loose: &LoosePitch,
+        pitcher: Vec3,
+        go: f64,
+        p: &LooseReadParams,
+    ) -> f64 {
+        let sh = ShuffleParams {
+            steal_go_s: go,
+            ..*self.shuffle
+        };
+        let there =
+            crate::steal::touch_time(self.from, self.primary_s, &sh, self.v_max, self.tau, false);
         let mut tag = self.throw_tag(r, loose, pitcher, p);
         if self.from == 3 {
             tag = tag.min(loose.own_tag(&r.attrs));
         }
         tag - there
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bb_agents::running::{LEAGUE_TAU_S, LeadSize};
+
+    const N: u32 = 400;
+
+    fn with(play: u32, f: impl FnOnce(&Receiving)) {
+        let env = FlightEnv::default_env();
+        let field = Field::default();
+        let home = crate::play::positions_called(
+            bb_observe::Hand::Right,
+            true,
+            false,
+            0,
+            Default::default(),
+        );
+        f(&Receiving {
+            env: &env,
+            field: &field,
+            seed: 1,
+            play,
+            catcher: 0x182,
+            attrs: FielderAttrs::average(1),
+            pos: home[1],
+        });
+    }
+
+    /// The pitches of `N` plays that get away: over the front of the plate at `x`, `z`, m.
+    fn lost(x: f64, z: f64, down: f64) -> Vec<LoosePitch> {
+        let s0 = BallState {
+            r: Vec3::new(x, 1.0, z),
+            v: Vec3::new(0.0, -38.0, -down),
+            w: Vec3::ZERO,
+        };
+        let mut out = Vec::new();
+        for play in 0..N {
+            with(play, |r| {
+                out.extend(r.gets_away(s0, 0.4, &CatcherParams::default()))
+            });
+        }
+        out
+    }
+
+    fn share(l: &[LoosePitch]) -> f64 {
+        l.len() as f64 / N as f64
+    }
+
+    #[test]
+    fn he_holds_a_strike_and_a_pitch_over_his_head_goes_by_him() {
+        assert!(share(&lost(0.1, 0.8, 2.0)) < 0.03);
+        let high = lost(0.0, 2.6, 0.0);
+        assert!(share(&high) > 0.95);
+        assert!(
+            high.iter()
+                .all(|l| l.by_him && l.charged() == bb_rules::Loose::WildPitch)
+        );
+    }
+
+    #[test]
+    fn a_wide_ball_in_the_dirt_gets_away_more_often_than_one_in_front_of_him() {
+        let (middle, wide) = (lost(0.1, 0.1, 4.0), lost(1.3, 0.1, 4.0));
+        assert!(
+            share(&wide) > 0.7 && share(&wide) > share(&middle) + 0.2,
+            "{} {}",
+            share(&wide),
+            share(&middle)
+        );
+        assert!(
+            wide.iter()
+                .chain(&middle)
+                .all(|l| l.bounced && l.charged() == bb_rules::Loose::WildPitch)
+        );
+    }
+
+    #[test]
+    fn he_has_the_ball_where_his_run_and_its_way_meet() {
+        for l in lost(1.3, 0.1, 4.0).iter().chain(&lost(0.0, 2.6, 0.0)) {
+            assert!(l.t_got > l.t_loose);
+            let (t, ball) = *l.ball.last().unwrap();
+            let (u, man) = *l.track.last().unwrap();
+            assert!((t - l.t_got).abs() < 1e-9 && (u - l.t_got).abs() < 1e-9);
+            assert!(
+                m::hypot(ball.x - man.x, ball.y - man.y) < 1.5,
+                "{ball:?} {man:?}"
+            );
+            assert!(
+                l.track
+                    .windows(2)
+                    .all(|w| w[1].0 > w[0].0 && (w[1].1 - w[0].1).norm() < 9.5 * (w[1].0 - w[0].0))
+            );
+        }
+    }
+
+    #[test]
+    fn a_runner_goes_when_the_ball_is_far_and_holds_when_it_is_near() {
+        let loose = |t_got: f64, y: f64| LoosePitch {
+            t_loose: 0.45,
+            by_him: true,
+            bounced: true,
+            came: Vec3::ZERO,
+            t_got,
+            at: Vec3::new(0.0, y, 0.0),
+            ball: Vec::new(),
+            track: Vec::new(),
+        };
+        let (near, far) = (loose(1.2, -1.5), loose(3.6, -14.0));
+        let p = LooseReadParams::default();
+        let sh = ShuffleParams {
+            commit_s: 0.0,
+            ..Default::default()
+        };
+        let pitcher = Vec3::new(0.0, 18.3, 0.0);
+        for from in 1..=3u8 {
+            let (mut goes_near, mut goes_far) = (0, 0);
+            for play in 0..100 {
+                with(play, |r| {
+                    let runner = Reader {
+                        id: 1,
+                        from,
+                        primary_s: crate::live::primary_s(from, LeadSize::Normal),
+                        shuffle: &sh.off(from),
+                        v_max: 8.3,
+                        tau: LEAGUE_TAU_S,
+                    };
+                    goes_near += runner.goes(r, &near, pitcher, &p) as u32;
+                    goes_far += runner.goes(r, &far, pitcher, &p) as u32;
+                    if from == 3 {
+                        // Near home plate he runs back with it. From the backstop he throws.
+                        assert!(runner.catcher_keeps(r, &near, pitcher, &p));
+                        assert!(!runner.catcher_keeps(r, &far, pitcher, &p));
+                    }
+                });
+            }
+            assert!(
+                goes_near < 10 && goes_far > 90,
+                "from {from}: {goes_near} {goes_far}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pitch_in_the_air_that_he_could_hold_is_a_passed_ball() {
+        let mut l = lost(0.0, 2.6, 0.0).swap_remove(0);
+        l.came = Vec3::new(0.2, -0.6, 0.8);
+        assert_eq!(l.charged(), bb_rules::Loose::PassedBall);
+        for (x, z) in [(0.9, 0.8), (0.0, 1.6), (0.0, 0.2)] {
+            l.came = Vec3::new(x, -0.6, z);
+            assert_eq!(l.charged(), bb_rules::Loose::WildPitch);
+        }
+        l.came = Vec3::new(0.2, -0.6, 0.8);
+        l.bounced = true;
+        assert_eq!(l.charged(), bb_rules::Loose::WildPitch);
+    }
+
+    #[test]
+    fn the_pitcher_comes_to_a_stop_in_front_of_home_plate() {
+        let a = FielderAttrs::average(0);
+        let track = pitcher_comes_in(Vec3::new(0.0, 18.3, 0.0), &a, 0.6);
+        let speeds: Vec<f64> = track
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0))
+            .collect();
+        assert!((track.last().unwrap().1 - PITCHER_WAITS).norm() < 0.03);
+        assert!(speeds.iter().all(|v| *v <= a.speed + 1e-9));
+        assert!(*speeds.last().unwrap() < 1.0 && speeds.iter().any(|v| *v > 5.0));
     }
 }
