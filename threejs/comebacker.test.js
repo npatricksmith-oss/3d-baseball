@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { playerPose } from './defense.js'
+import { angle, forward } from './motion.js'
+import { gamesUntil } from './movement-fixtures.js'
+import { wholeGames } from './replay-fixtures.js'
+import { review } from './review.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// Pitchers who go toward first with a ball hit back to them, and then throw it there (#258).
+const cache = new WeakMap()
+function comebackers(game) {
+  if (cache.has(game)) return cache.get(game)
+  const found = []
+  for (const play of game.plays) {
+    if (!play.catches?.length) continue
+    const { timing, events } = review(play)
+    const e = timing && events[0]
+    if (!e || (e.actor.id & 127) !== 1 || e.throwAt == null || !e.target || e.diving || e.throwAt - e.at < 1.4) continue
+    const at = (t) => poseAt(e.actor.track, t).position
+    const toward = forward(angle(e.target))
+    if (at(e.throwAt).sub(at(e.at)).dot(toward) < 4) continue
+    found.push({
+      e, toward,
+      toss: ballAt(play.ball, e.throwAt).z < 1.25,
+      pose: (t) => playerPose(play, e.actor, t, timing.contact, events, game.park.base),
+      label: `play ${play.index}`,
+    })
+  }
+  cache.set(game, found)
+  return found
+}
+const games = await gamesUntil([1, 2, 3, 4], [
+  (game) => comebackers(game).some(({ toss }) => toss),
+  (game) => comebackers(game).some(({ toss }) => !toss),
+], 100, wholeGames)
+const all = games.flatMap(comebackers)
+
+test('a pitcher with time in hand turns and runs at first with the ball', () => {
+  for (const { e, toward, toss, pose, label } of all) {
+    // An overhand throw starts side-on, so there he is done running sooner.
+    for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.2 : 0.55); t += 0.05) {
+      const { legs, arms } = pose(t)
+      const hips = legs[1].hip.clone().sub(legs[0].hip).setZ(0).normalize()
+      const chest = arms[1].shoulder.clone().sub(arms[0].shoulder).setZ(0).normalize()
+      // Square to his way, his hips and shoulders lie across it.
+      for (const [name, line] of Object.entries({ hips, chest }))
+        assert.ok(Math.abs(line.dot(toward)) < 0.6, `${label}: his ${name} are side-on at ${(t - e.at).toFixed(2)} s`)
+    }
+  }
+})

@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the pitcher with a ball hit back to him goes toward first and tosses it](calibration/2026-12-26-pitcher-comebacker.md) (#258, PR #888).** Runs per team-game 4.66 → 4.66 [4.49 → 4.50], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.39% [2.35%], reached on BIP 31.5% [30.8%], GB hit .242 [.234] (MLB .242). Before is PR #876. No rules warnings. See §3.
+
 **2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
 **2026-12-25, [errors are no longer hits](calibration/2026-12-25-putouts-assists-errors.md) (#331, PR #869).** Play is the same in all 600 games; only the rulings changed. GB hit .275 → .243 [.268 → .235] (MLB .242), LD hit .700 → .697 [.680 → .677], FB hit .122 → .120 [.109 → .107] (MLB .129). Errors 95 a club and season (MLB 84), fielding percentage .984 (MLB .985), unearned runs 7.3% (MLB 8.1%). **Do not compare a hit rate across this row:** before it, an error counted as a hit. Runs, K%, BB%, HR/PA and reached on BIP compare as before. See §3.
@@ -373,6 +375,26 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (the pitcher with a ball hit back to him, #258, PR #888)
+
+With time in hand he holds the ball until the first baseman is on the bag, and mostly he runs toward first with it and tosses it ([note](calibration/2026-12-26-pitcher-comebacker.md)). The outs are the same, so the numbers stay where they were; the small moves are games that go another way after such a play. Before is main `89162d2`; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.50 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.6 | 12.0 → 12.0 |
+| HR/PA | 2.38 → 2.39 | 2.34 → 2.35 |
+| Reached on BIP | 31.5 → 31.5 | 30.7 → 30.8 |
+| GB hit | .243 → .242 | .235 → .234 |
+| LD hit | .696 → .694 | .677 → .679 |
+| FB hit | .120 → .120 | .107 → .107 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .029 → .029 | .030 → .030 |
+| GB 2+ outs | .058 → .058 | .057 → .058 |
+| PA/team-game | 39.4 → 39.3 | 39.0 → 39.1 |
+| Pitches/game | 291 → 291 | 289 → 289 |
 
 ### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
 

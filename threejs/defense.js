@@ -116,6 +116,22 @@ const tagAfter = (event) =>
   event?.throwAt == null && !event?.bag && event?.tagToward?.length() > 0.3 &&
     event.tags[0].at - event.at > 0.3 ? event.tags[0].at : null
 
+// With time in hand a man runs at his target with the ball before he lets it go, as a pitcher
+// does with a ball hit back to him (#258). He turns and runs, he does not go there side-on:
+// so do the pitchers in MLB video (docs/calibration/2026-12-26-pitcher-comebacker.md).
+const RUN_AT_IT = { ground: [2, 3.5], pace: [2, 2.8], turn: [0.08, 0.62] }
+const runsAtIt = new WeakMap()
+function runsAtTarget(event) {
+  if (event?.throwAt == null || !event.target || event.bag || event.pickoff || event.diving || event.riseAt) return 0
+  if (!runsAtIt.has(event)) {
+    const at = (t) => poseAt(event.actor.track, t).position
+    const time = event.throwAt - event.at
+    const along = at(event.throwAt).sub(at(event.at)).dot(forward(angle(event.target)))
+    runsAtIt.set(event, ease(time, 0.9, 1.2) * ease(along, ...RUN_AT_IT.ground) * ease(along / time, ...RUN_AT_IT.pace))
+  }
+  return runsAtIt.get(event)
+}
+
 function headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
   function headingAt(at) {
@@ -143,8 +159,12 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     const reset = headingAt(end + 0.41)
     const returnTo = turn(aim, reset, 1) + heading - reset
     heading = lerp(heading, receive, square)
-    if (event.throwAt != null)
-      heading = lerp(heading, aim, ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08))
+    if (event.throwAt != null) {
+      const late = ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08)
+      const runs = runsAtTarget(event)
+      const soon = runs && ease(t - event.at, ...RUN_AT_IT.turn)
+      heading = lerp(heading, aim, lerp(late, Math.max(late, soon), runs))
+    }
     // Watch a stationary throw all the way in before turning away. Count the
     // ground he has covered, not how far off he is: a loop can bring him back
     // to the spot, and he would spin round to the target again.
@@ -371,7 +391,7 @@ function throwForm(play, event) {
     // pickup, not at the last moment, and shuffles at the target from there.
     // Seconds before the release.
     const early = (actor.id & 127) <= 6 && sideOn
-      ? clamp(throwAt - event.at - RISE, 0.5, 1.4) : 0.5
+      ? lerp(clamp(throwAt - event.at - RISE, 0.5, 1.4), 0.5, runsAtTarget(event)) : 0.5
     const turnTime = lerp(0.25, 0.46, ease(early, 0.5, 0.9))
     throwForms.set(event, { sideOn, effort, planted, carry, turnFrom: -early, turnTo: turnTime - early })
   }
