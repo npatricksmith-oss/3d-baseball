@@ -73,7 +73,7 @@ const SET_HIPS = 0.82
 // it between them while his hips go on slowly. How much of that he does, from the
 // height of the ball (`low`) and his recorded pace:
 export const setBase = (event, low, pace) =>
-  event.bag || event.touches?.length || event.diving || event.riseAt || event.form?.kind !== 'two' || (event.actor.id & 127) > 6
+  event.bag || event.touches?.length || event.diving || event.riseAt || event.form?.kind !== 'two' || ![3, 4, 5, 6].includes(event.actor.id & 127)
     ? 0 : low * (1 - ease(pace, 3.4, 5))
 // How fast his hips still go then, in metres a second, and how far they may be
 // from their recorded way for it.
@@ -206,7 +206,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
       : [[after(0.08, 0.1), reachOff.x, reachOff.y]],
     [before(0.24, 0.3), back.x, back.y],
     [throwAt, letGo.x, letGo.y],
-    [throwAt + 0.2, letGo.x + 0.22 * size * way.x, letGo.y + 0.22 * size * way.y],
+    [throwAt + 0.2, letGo.x + (infield ? 0.28 : 0.22) * size * way.x, letGo.y + (infield ? 0.28 : 0.22) * size * way.y],
     [throwAt + 0.95, 0, 0],
   )
   const gather = Math.max(low, lerp(low, GATHER * stature, ease(time, 0.35, 0.75)))

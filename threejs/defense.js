@@ -997,7 +997,7 @@ function released(actor, event, base, body) {
 }
 
 // How far the head goes down to look at something `down` radians below level.
-const LOWEST_FACE = 0.24
+const LOWEST_FACE = 0.28
 const headDip = (up) => (up < 0 ? LOWEST_FACE * Math.tanh(up / LOWEST_FACE) : up)
 
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
@@ -1634,7 +1634,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       sample: (at) => poseFor(play, actor, at, contact, event, base, null, undefined, { raw: true }),
     })
     if (body) {
-      const own = body.weight * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
+      // A pitcher has to come out of his finish first. A ball that is on him
+      // sooner he takes as he is.
+      const free = role === 1 ? ease(t, 0.85, 1.12) * ease(event.at, 1.1, 1.4) : 1
+      const own = body.weight * free * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
       if (event.hop) {
         const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
         body.pelvis.z += rise
