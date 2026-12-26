@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the first baseman leaves the second baseman his ball, and two outfielders do not run to one spot](calibration/2026-12-26-throws-and-covering.md) (#152, #359, PR #880).** Runs per team-game 4.65 → 4.74 [4.50 → 4.52], K 19.5% [19.3%], BB 11.6% [11.9%], HR/PA 2.39% [2.33%], reached on BIP 31.7% [30.7%], GB hit .245 [.236] (MLB .242), FB hit .126 [.109] (MLB .129). Before is PR #869, without PRs #867, #871 and #876. No rules warnings. See §3.
+
 **2026-12-25, [outfielders no longer loop under easy flies](calibration/2026-12-25-easy-flies.md) (#149, PR #871).** Runs per team-game 4.43 → 4.45 [4.50 → 4.52], K 19.7% [19.4%], BB 11.7% [12.0%], HR/PA 2.28% [2.41%], reached on BIP 31.1% [30.7%], GB hit .273 [.266] (MLB .242), FB hit .111 [.105] (MLB .129). Both versions have PR #867. Flies on which the outfielder runs more than 5 m too far: 7.4% → 1.5%. Measured without PR #869, so an error still counts as a hit here. No rules warnings. See §3.
 
 **2026-12-25, [a fielder trusts the speed he sees at his first look](calibration/2026-12-25-first-look.md) (#147, PR #867).** Runs per team-game 4.65 → 4.43 [4.50 → 4.50], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.27% [2.39%], reached on BIP 31.1% [30.7%], GB hit .271 [.267] (MLB .242), FB hit .113 [.106] (MLB .129). Both versions have PR #858. On the same 23,237 MLB balls the batter reaches 8,810 → 8,821 times, so the reads are better and play is the same. No rules warnings. See §3.
@@ -377,6 +379,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (throws and covering, #152, #359, PR #880)
+
+The first baseman leaves a ground ball that he expects the second baseman to field in time, and goes to first; of two outfielders about to meet at a fly that neither has called, the later one turns off and backs up ([note](calibration/2026-12-26-throws-and-covering.md)). Before is the row of PR #869; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.74 | 4.50 → 4.52 |
+| K% | 19.6 → 19.5 | 19.4 → 19.3 |
+| BB% | 11.6 → 11.6 | 11.9 → 11.9 |
+| HR/PA | 2.37 → 2.39 | 2.35 → 2.33 |
+| Reached on BIP | 31.6 → 31.7 | 30.7 → 30.7 |
+| GB hit | .243 → .245 | .235 → .236 |
+| LD hit | .697 → .695 | .677 → .674 |
+| FB hit | .120 → .126 | .107 → .109 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .030 → .030 | .031 → .031 |
+| PA/team-game | 39.4 → 39.4 | 39.1 → 39.0 |
+| Pitches/game | 291 → 291 | 289 → 289 |
+
+With PRs #867, #871 and #876 in as well, seed 0 gives 4.50 runs, GB hit .242 and FB hit .113 (seed 1000 not run).
+
+Cause: nothing moves beyond chance. On 4,000 of MLB's own ground balls to the right side the batter is out as often as before; the first baseman fields 34% of them (was 39%, MLB 30%). Open: our second baseman reaches fewer of the balls far to his left than MLB's.
 
 ### 2026-12-26 (the infield fly, #352, #261, PR #889)
 
