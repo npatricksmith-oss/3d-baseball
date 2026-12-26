@@ -788,7 +788,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         }
         // In the air it comes back under him.
         const aside = ankle.clone().sub(hip).dot(across(heading))
-        ankle.addScaledVector(across(heading), -0.12 * aside * first * ease(heel, 1, 1.8))
+        ankle.addScaledVector(across(heading), -0.18 * aside * first * ease(heel, 1, 1.8))
       }
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
