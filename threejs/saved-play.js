@@ -87,7 +87,7 @@ function readPlayers(save) {
       const p = fields(text)
       const player = {
         id: whole(p.id), number: whole(p.number), throws: whole(p.throws),
-        name: `${p.given ?? ''} ${p.family ?? ''}`.trim(),
+        name: `${p.given ?? ''} ${p.family ?? ''}`.trim(), family: p.family,
       }
       for (const agent of [whole(p.bat), whole(p.field)])
         if (agent != null && agent !== NOBODY) players.set(agent, player)
@@ -391,7 +391,7 @@ function makePlay(save, line, players, before) {
       return {
         id, fielding: !!(id & 128), track,
         throwingSide: player ? (player.throws === 1 ? -1 : 1) : null,
-        ...(player ? { playerId: player.id, number: player.number } : {}),
+        ...(player ? { playerId: player.id, number: player.number, family: player.family } : {}),
       }
     }),
     ...(back.length ? { divesBack: back } : {}),

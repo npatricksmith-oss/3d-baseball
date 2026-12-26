@@ -2227,6 +2227,7 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         let number = actor["number"].as_u64().unwrap();
         // He is drawn to his own height and weight, and nothing his scouts judge is sent.
         assert_eq!(actor["physique"], league_body(&loaded.people[&player]));
+        assert_eq!(actor["family"], loaded.people[&player].player.family);
         let country = loaded.nationality(&loaded.people[&player].player);
         assert_eq!(actor["country"], country.code());
         assert_eq!(*numbers.entry(player).or_insert(number), number);
@@ -3059,6 +3060,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
             for actor in actors {
                 let id = actor["playerId"].as_u64().unwrap() as u32;
                 assert_eq!(actor["physique"], league_body(&league.people[&id]));
+                assert_eq!(actor["family"], league.people[&id].player.family);
                 let country = league.nationality(&league.people[&id].player);
                 assert_eq!(actor["country"], country.code());
             }

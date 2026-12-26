@@ -7,7 +7,7 @@ import { uniformsFor } from './league.js'
 import { layout } from './lettering.js'
 import { playerRig } from './rig.js'
 import { sideChangePose } from './side-change.js'
-import { cuts, kits, pinColor } from './uniform.js'
+import { cuts, kits, pinColor, uniform } from './uniform.js'
 
 const bytes = readFileSync('public/models/athlete.glb')
 const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
@@ -86,6 +86,44 @@ test('the home club wears its nickname and visitors their city, on the chest and
       assert.ok(wide > 0.05 && low < -0.05, `${kit.word} spans the placket`)
       assert.ok(wide < 0.215 && low > -0.215, `${kit.word} stops short of the sleeves`)
     }
+  }
+})
+
+test('the surname reads left to right above the number on either hand', () => {
+  const plain = { ...clubs[0], cut: undefined }
+  for (const uniforms of [kits, uniformsFor([plain, plain])]) {
+    for (const mirror of [-1, 1]) {
+      const back = (family) => inColor(dress(uniforms, { family, mirror }).jersey,
+        uniforms[1].numeral ?? '#fff9e9').filter((v) => v.x > 0.06 && v.z < 0.51)
+      const old = back()
+      const marked = back('L')
+      const number = marked.filter((v) => v.z < 0.41)
+      const name = marked.filter((v) => v.z >= 0.41)
+      assert.ok(name.length > 8 && number.length > 8)
+      assert.equal(number.length, old.length, 'same digits on older shirts')
+      assert.ok(Math.min(...old.map((v) => v.z)) > Math.min(...number.map((v) => v.z)))
+      // From behind, an L's foot points right (+y before mirroring).
+      const right = (list) => Math.max(...list.map((v) => v.y * mirror))
+      assert.ok(right(name.filter((v) => v.z < 0.45)) > right(name.filter((v) => v.z > 0.46)) + 0.01)
+    }
+  }
+})
+
+test('a wide surname stays beneath the shoulder panel, clear of the digits and straps', () => {
+  const kit = { ...kits[0], cut: 'yoke', numeral: '#ffd88b' }
+  const style = { body: { chest: 1, depth: 1, waist: 1 }, family: 'WWWWWWWWWW' }
+  for (const catcher of [false, true]) {
+    const marks = (number) => {
+      const { body } = uniform(new Group(), { ...style, number }, kit, catcher, 1)
+      return inColor(body.parent, kit.numeral).filter((v) => v.x > 0.06)
+    }
+    // The line at the edge of the panel uses the same colour and is sewn first.
+    const back = marks(42).slice(marks(null).length)
+    const letters = back.filter((v) => v.z >= 0.36)
+    const digits = back.filter((v) => v.z < 0.36)
+    assert.ok(letters.length > 100 && digits.length > 10)
+    assert.ok(Math.min(...letters.map((v) => v.z)) > Math.max(...digits.map((v) => v.z)) + 0.008)
+    assert.ok(letters.every((v) => v.z < 0.448 && Math.abs(v.y) < (catcher ? 0.1 : 0.178)))
   }
 })
 

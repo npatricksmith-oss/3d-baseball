@@ -121,6 +121,7 @@ fn forget_ids(plays: &mut [Value]) {
             if let Some(actor) = actor.as_object_mut() {
                 actor.remove("playerId");
                 actor.remove("number");
+                actor.remove("family");
             }
         }
     }
@@ -181,6 +182,8 @@ fn every_man_on_the_field_has_his_ratings() {
                 let p = find(&actor["playerId"]).expect("a player without ratings");
                 assert_eq!(p["side"], side);
                 assert_eq!(p["number"], actor["number"]);
+                let player = actor["playerId"].as_u64().unwrap() as u32;
+                assert_eq!(actor["family"], clubs.people[&player].player.family);
                 if id & 0xFF == 0x81 {
                     assert_eq!(p["name"], play["pitch"]["pitcher"]);
                     assert!(

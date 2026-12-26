@@ -60,6 +60,10 @@ test('the board, the bases and the teams are the ones in the save', () => {
     assert.ok(after.outs >= before.outs && after.outs <= 3, name)
     assert.ok(play.pitch.batter && play.pitch.pitcher, name)
     assert.ok(play.actors.every((a) => a.playerId != null && a.throwingSide != null), name)
+    for (const actor of play.actors) {
+      const roster = Object.values(words).find((row) => row.startsWith(`id=${actor.playerId};`))
+      assert.equal(actor.family, /;family=([^;]+)/.exec(roster)?.[1], name)
+    }
   }
 })
 
@@ -169,6 +173,7 @@ test('a save from before the park and the names were kept opens in a park like i
   assert.throws(() => savedPlayRecording(old, bytes), /no ballpark/)
   const recording = savedPlayRecording(old, bytes, { spare: data.park })
   assert.match(recording.saved.warning, /no names and no park/)
+  assert.ok(recording.plays.every((play) => play.actors.every((a) => !a.family)))
   assert.equal((await validateReplay(JSON.parse(JSON.stringify(recording)))).ok, true)
   assert.deepEqual(recording.plays[0].ball, data.plays[0].ball)
 })
