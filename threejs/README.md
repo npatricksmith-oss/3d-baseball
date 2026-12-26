@@ -132,7 +132,8 @@ has loaded.
     When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
     bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
     When a new hitter comes up, **Broadcast** follows him from the on-deck circle to the box. After a
-    strikeout it first shows the man who walks off.
+    strikeout it stays with the retiring hitter for his first steps, then cuts to the other
+    side of the field to catch the new hitter walking in. On the third out it shows the change of sides.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
