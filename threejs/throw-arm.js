@@ -111,7 +111,8 @@ const paced = (release, hard) => {
 }
 
 function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0 }, hard) {
-  const at = paced(release, hard)
+  // On film an infielder's arm takes a little longer to come down past his chest.
+  const at = paced(release, hard) * (1 - 0.28 * short * ease(release, 0, 0.05) * (1 - ease(release, 0.12, 0.3)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)

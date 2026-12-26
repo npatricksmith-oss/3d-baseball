@@ -426,6 +426,37 @@ const throwChest = [
   [0.2, -34],
 ]
 
+// An infielder turns farther: on film his back shows a little to the target's side while he
+// still steps toward it. He starts to unwind sooner, as the front foot goes out.
+const infieldHips = [
+  [-0.45, 92],
+  [-0.32, 104],
+  [-0.24, 96],
+  [-0.175, 72],
+  [-0.14, 52],
+  [-0.103, 28],
+  [-0.07, 11],
+  [-0.035, 1],
+  [0, -4],
+  [0.1, -19],
+  [0.2, -24],
+]
+const infieldChest = [
+  [-0.6, 84],
+  [-0.42, 112],
+  [-0.3, 124],
+  [-0.24, 122],
+  [-0.18, 107],
+  [-0.14, 90],
+  [-0.105, 70],
+  [-0.071, 47],
+  [-0.035, 25],
+  [0, 9],
+  [0.05, -4],
+  [0.1, -15],
+  [0.2, -34],
+]
+
 // How far a fielder turns side-on before he throws, and how hard the throw
 // is. The harder it is, the bigger the turn and the step: a third baseman
 // going across the diamond or an outfielder going for a base uses all of
@@ -1435,13 +1466,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     windUp
       ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / lerp(1.3, 1, effort), keys)[0] * Math.PI / 180, windUp)
       : from
+  const inside = role <= 6 && role !== 2
   const hipTurn = twist(
     heading + 0.039 * sway +
     0.937 * open +
     run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
-    throwHips, 0,
+    inside ? infieldHips : throwHips, 0,
   )
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded
@@ -1464,8 +1496,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // An outfielder with time turns his chest a little more away from the target
   // while his hips already open, and unwinds from there.
   const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
-  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06)) + wind
-  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06) + wind
+  const chestKeys = inside ? infieldChest : throwChest
+  const chest = twist(upperTurn(1.38 * lag), chestKeys, 1.38 * (lag - 0.06)) + wind
+  const shoulders = twist(upperTurn(1.55 * lag), chestKeys, 1.55 * lag - 1.38 * 0.06) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
