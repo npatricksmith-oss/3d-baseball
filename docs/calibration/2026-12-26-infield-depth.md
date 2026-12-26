@@ -41,6 +41,8 @@ An infielder with time in hand already came in under control (2026-12-22). But h
 
 In the unit test, 279 ground balls are played with and without the rule: the same man takes each ball, 97 of them later, and the outs are 329 in both.
 
+**A check that was not fitted: the first baseman and the pitcher.** With first base empty, MLB's first baseman makes 55% of these outs alone and gives the other 45% to the pitcher who covers (4,199 outs of 2024, Savant's play text). Ours made 69% alone; now 54% (478 outs). With a runner on first: MLB 79%, ours 71% before and 68% now (186 outs, too few to tell).
+
 ## 3. Cause 2, open: our ground ball gets to him late
 
 This is the larger part. The same speed, angle and depth, timed frame by frame on 24 MLB highlight clips (two samples, 11 and 13 clips; `gb_video_check`, 2,000 rpm):
@@ -55,7 +57,18 @@ It cannot be corrected alone. With a ball as quick as that, our infielders let .
 
 ## 4. In games
 
-TABLE
+Runs, walks, strikeouts and hits do not move (300 games, seeds 0 to 299; base `8473aab5`; no rules warnings):
+
+| | Before | After |
+|---|---:|---:|
+| Runs a team-game | 5.04 | 5.00 |
+| K% / BB% | 19.9 / 11.2 | 20.0 / 11.2 |
+| HR/PA | 2.87% | 2.83% |
+| Hits on ground balls | .247 | .246 |
+| Ground balls with two outs or more | .058 | .058 |
+| Hits on line drives / fly balls | .689 / .105 | .690 / .102 |
+
+SECOND
 
 ## 5. Again
 
