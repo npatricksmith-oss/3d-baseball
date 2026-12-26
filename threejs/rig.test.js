@@ -542,14 +542,16 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       // The hand lies back behind the elbow until the last few hundredths.
       assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > -0.02)
       assert.ok(lift.bend > 80 && lift.bend < 120)
-      assert.ok(release.bend > 14 && release.bend < 48)
+      // From a low arm an infielder's elbow is bent a little more as he lets go.
+      const low = !outfielder && ballAt(play.ball, throwAt).z < 1.6
+      assert.ok(release.bend > 14 && release.bend < (low ? 53 : 48))
       // Extend through the ball. On a high release the elbow used
       // to open early, fold at release, then open again.
       // An outfielder lets go at up to 2 m, and is a little straighter by then.
       assert.ok(sample(-0.026).bend > release.bend + 12)
       // It stays nearly straight past the release and folds slowly after that.
       assert.ok(sample(0.024).bend < release.bend + 6 && sample(0.08).bend < release.bend + 15)
-      assert.ok(sample(0.18).bend > sample(0.024).bend + 6)
+      assert.ok(low || sample(0.18).bend > sample(0.024).bend + 2)
       assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
       assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
       assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)

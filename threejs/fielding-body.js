@@ -282,10 +282,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     slot: infield ? slotOf(ball.z, stature) : 0,
   })
   const off = ball.clone().sub(hand)
-    // An infielder lets go from the height of his arm. An outfielder sits into his
-    // legs for a low one and stands taller for a high one.
-    if (infield) off.setZ(0)
-    else off.z = Math.min(SIT * off.z, Math.max(0, TALLEST * stature - shoulders.z))
+  // For a low one he sits into his legs, and for a high one he stands taller, so that
+  // his arm is as long as on any throw.
+  off.z = Math.min((infield ? 1 : SIT) * off.z, Math.max(0, TALLEST * stature - shoulders.z))
   shoulders.add(off)
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, (infield ? 0.99 : 0.9) * stature)
