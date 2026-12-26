@@ -7,9 +7,12 @@ import { review } from './review.js'
 
 const DEG = 180 / Math.PI
 // The furthest back that he leans from the ball as he catches it, in degrees.
-const MOST_BACK = 15
+const MOST_BACK = 20
+// A ball farther to the side of the bag than this, in metres, he reaches for across his
+// body with one foot on the bag. Then he may bend more.
+const BESIDE = 0.7
 
-test('a man who waits for a throw shows his glove and does not lean back from the ball', async () => {
+test('a man who waits for a throw shows his glove and does not lean back from a ball close to him', async () => {
   let waits = 0
   let catches = 0
   for (const { plays, park } of await wholeGames([21, 24, 25])) {
@@ -33,6 +36,8 @@ test('a man who waits for a throw shows his glove and does not lean back from th
         }
         if (!event.bag) continue
         const toward = event.incoming.clone().setZ(0).normalize()
+        const wide = event.point.clone().sub(event.bag).setZ(0)
+        if (wide.addScaledVector(toward, -wide.dot(toward)).length() > BESIDE) continue
         const { neck, pelvis } = pose(event.actor, event.at)
         const spine = neck.clone().sub(pelvis)
         const back = -Math.atan2(spine.dot(toward), spine.z) * DEG

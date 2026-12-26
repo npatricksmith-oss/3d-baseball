@@ -129,6 +129,9 @@ const tagAfter = (event) =>
   event?.throwAt == null && !event?.bag && event?.tagToward?.length() > 0.3 &&
     event.tags[0].at - event.at > 0.3 ? event.tags[0].at : null
 
+// How far back from the ball a man at a base leans as he takes it, at most: 5 degrees.
+const LEAN_BACK = 0.09
+
 // The way he goes when nothing else turns him.
 function headingAlong(actor, contact, cover) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
@@ -1528,6 +1531,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     neck.addScaledVector(split.infield, Math.min(0.8 * hipRoom, free))
   }
   if (split?.aside && dt <= 0) hipsFollow(pelvis, neck, style.stature)
+  // For a ball that comes close to his chest he brings his hips back under him.
+  if (split?.stepThrough && dt <= 0) {
+    const toward = forward(incoming)
+    const back = pelvis.clone().sub(neck).dot(toward) - LEAN_BACK * (neck.z - pelvis.z)
+    pelvis.addScaledVector(toward, -Math.max(0, back) * ease(dt, -0.32, -0.04))
+  }
   if (inSet) {
     // He turns over his back foot first. Only then do the hips travel, so
     // that they do not run to the recorded root and back before the throw.
