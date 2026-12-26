@@ -195,7 +195,40 @@ impl AdvanceValues {
     pub fn weighted(&self, w: f64) -> Self {
         Self { safe: self.hold + w * (self.safe - self.hold), ..*self }
     }
+
+    /// The same for a steal on this count (`STEAL_BY_COUNT`).
+    pub fn on_count(&self, count: bb_observe::Count) -> Self {
+        let (gain, loss) = STEAL_BY_COUNT[(count.balls as usize).min(3)][(count.strikes as usize).min(2)];
+        Self {
+            hold: self.hold,
+            safe: self.hold + gain * (self.safe - self.hold),
+            out: self.hold - loss * (self.hold - self.out),
+        }
+    }
 }
+
+/// What the steal gains and what the out costs on each count against the average count, `[balls]
+/// [strikes]` [SOURCED]: runs to the end of the inning in every major-league game of 2021–24,
+/// with the runner on first, on second, and out (`analysis/retrosheet/steal_count_values.py`).
+/// An out costs most with the count in the hitter's favor; an extra base is worth less when
+/// the pitcher may walk or strike out the hitter on the next pitch.
+pub const STEAL_BY_COUNT: [[(f64, f64); 3]; 4] = [
+    [(1.07, 1.01), (1.10, 0.94), (0.95, 0.83)],
+    [(1.05, 1.07), (1.01, 0.99), (0.88, 0.87)],
+    [(1.02, 1.21), (1.04, 1.07), (0.74, 0.97)],
+    [(0.82, 1.41), (1.00, 1.27), (0.53, 1.14)],
+];
+
+/// The chance that a runner on first who stays has another pitch to go on from there,
+/// `[balls][strikes][outs]` [SOURCED, as `STEAL_BY_COUNT`].
+pub const ANOTHER_PITCH: [[[f64; 3]; 3]; 4] = [
+    [[0.900, 0.905, 0.867], [0.848, 0.854, 0.805], [0.842, 0.850, 0.627]],
+    [[0.874, 0.877, 0.823], [0.834, 0.841, 0.789], [0.828, 0.832, 0.578]],
+    [[0.876, 0.876, 0.824], [0.840, 0.840, 0.763], [0.804, 0.807, 0.551]],
+    [[0.634, 0.625, 0.599], [0.570, 0.551, 0.476], [0.568, 0.580, 0.118]],
+];
+/// The same on all counts together, by outs.
+pub const ANOTHER_PITCH_ANY: [f64; 3] = [0.842, 0.846, 0.759];
 
 /// What the extra base is worth against the out, by the scoreboard [E]: 1 is the run table's
 /// own trade. `margin` is the batting team's runs less the fielding team's before the play.
@@ -428,9 +461,21 @@ pub struct StealParams {
     /// Caution saved for a known route and per spread of aggression [E].
     pub fixed_route_z: f64,
     pub aggression_z: f64,
-    /// Extra time in hand he wants on a neutral or hitter's count [E].
-    pub neutral_s: f64,
-    pub protect_hitter_s: f64,
+    /// How sure of his start he feels changes from pitch to pitch: he has the pitcher's rhythm
+    /// or he has not. σ of that feeling, s, and how far it is true (its correlation with the
+    /// start he then gets) [E, fitted to big-league attempts and their safe share by the
+    /// pitches seen and the throws over, note 2026-12-26-picking-his-pitch].
+    pub feel_sigma_s: f64,
+    pub feel_truth: f64,
+    /// Caution of a man who has just reached the base and has not seen this pitcher from
+    /// there, in spreads of doubt; half of it is gone after `unread_half` pitches. A throw
+    /// over shows him the move itself: it counts as `throw_looks` pitches [E, fitted as above].
+    pub unread_z: f64,
+    pub unread_half: f64,
+    pub throw_looks: f64,
+    /// Caution saved for each throw the pitcher has used, in spreads of doubt [E, fitted as
+    /// above]: a third that gets no out is a balk (OBR 6.02(a)).
+    pub throw_used_z: f64,
     /// Credit for a forced walk or avoiding the double play on 3–2 [E].
     pub full_count_credit_s: f64,
 }
@@ -441,8 +486,9 @@ impl Default for StealParams {
             pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27,
             arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3,
             delivery_sigma_s: 0.025, jump_sigma_s: 0.09, anticipation_s: 0.11,
-            fixed_route_z: 0.47, aggression_z: 0.15,
-            neutral_s: 0.10, protect_hitter_s: 0.16, full_count_credit_s: 0.075,
+            fixed_route_z: 0.52, aggression_z: 0.15,
+            feel_sigma_s: 0.12, feel_truth: 0.25, unread_z: 1.0, unread_half: 3.0,
+            throw_looks: 3.0, throw_used_z: 0.05, full_count_credit_s: 0.075,
         }
     }
 }
@@ -458,13 +504,42 @@ impl StealParams {
         }
     }
 
-    pub fn count_cost_s(&self, count: bb_observe::Count, first_alone: bool) -> f64 {
-        match (count.balls, count.strikes) {
-            (3, 2) if first_alone => -self.full_count_credit_s,
-            (2.., 0) => self.protect_hitter_s,
-            (balls, strikes) if strikes > balls => 0.0,
-            _ => self.neutral_s,
+    /// Caution, in spreads of doubt, for what he does not know of this pitcher after `looks`
+    /// pitches from his base.
+    pub fn unread(&self, looks: f64) -> f64 {
+        self.unread_z * self.unread_half / (self.unread_half + looks)
+    }
+
+    /// Whether he goes on this pitch, or waits for a better one (agent-models §6.1, "He picks
+    /// his pitch"). `margin_s` is the race as he knows it on any pitch, `felt_s` how much
+    /// better this one feels (`feel_sigma_s`), `looks` what he has seen of the pitcher. He
+    /// goes when going now is worth more than staying, and more than the chance to go later,
+    /// which he has only if there is a later pitch.
+    pub fn picks_this_pitch(&self, adv: &AdvanceParams, margin_s: f64, felt_s: f64, looks: f64, values: &AdvanceValues, outs: u8, count: bb_observe::Count) -> bool {
+        let worth = |felt: f64, looks: f64, v: &AdvanceValues| {
+            let p = phi((margin_s + felt) / adv.sigma_race_s - adv.caution_z - self.unread(looks));
+            p * v.safe + (1.0 - p) * v.out - v.hold
+        };
+        let now = worth(felt_s, looks, &values.on_count(count));
+        if now <= 0.0 {
+            return false;
         }
+        let later = |wait: f64| {
+            let (mut sum, mut all) = (0.0, 0.0);
+            for i in -6..=6 {
+                let z = 0.4 * i as f64;
+                let w = bb_math::m::exp(-0.5 * z * z);
+                sum += w * worth(z * self.feel_sigma_s, looks + 1.0, values).max(wait);
+                all += w;
+            }
+            sum / all
+        };
+        let outs = (outs as usize).min(2);
+        let mut wait = 0.0;
+        for _ in 0..24 {
+            wait = ANOTHER_PITCH_ANY[outs] * later(wait);
+        }
+        now > ANOTHER_PITCH[(count.balls as usize).min(3)][(count.strikes as usize).min(2)][outs] * later(wait)
     }
 
     /// Time between commitment and the runner's intended first step.
@@ -542,7 +617,7 @@ pub struct LeadSituation {
     /// His own top speed, m/s (he knows it).
     pub speed_mps: f64,
     /// What he believes of this pitcher's pickoff move, in spreads of the league's moves
-    /// (0: average), updated after a throw over.
+    /// (0: average).
     pub pickoff_belief: f64,
 }
 
@@ -567,6 +642,11 @@ pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 3.85, 2.1];
 pub const SHUFFLE_ACCEL_MPS2: [f64; 4] = [0.0, 5.0, 6.2, 2.9];
 /// How much farther a big lead is than a normal one, m [E].
 pub const BIG_LEAD_EXTRA_M: f64 = 0.6;
+/// How much farther off first he goes once the pitcher has used one throw over, and two, m
+/// [fitted to tracking data]: the pitcher may not throw a third time without an out (OBR
+/// 6.02(a)). Mean leads of 9.5, 10.3 and 11.0 ft in 2023 (arXiv 2601.15608); the rest of the
+/// difference is that fast runners, with the big leads, draw the throws.
+pub const LEAD_AFTER_THROWS_M: [f64; 3] = [0.0, 0.13, 0.22];
 /// How much shorter a close lead is than a normal one, m [E].
 pub const CLOSE_LEAD_SHORT_M: f64 = 1.0;
 
@@ -616,6 +696,47 @@ pub fn primary_lead_m(base: u8, size: LeadSize) -> f64 {
         LeadSize::Close => normal - CLOSE_LEAD_SHORT_M,
         LeadSize::Normal => normal,
         LeadSize::Big => normal + BIG_LEAD_EXTRA_M,
+    }
+}
+
+/// How often the pitcher throws to first only to hold the runner, for each look at him
+/// (agent-models §2.6) [SOURCED slopes, fitted level]: a logistic rule in the runner's speed,
+/// his lead, the throws used and the count. Speed: big-league throws before a pitch, 2023–24,
+/// by the runner's sprint speed (1.2% at 25 ft/s to 18% at 30;
+/// `analysis/retrosheet/throws_by_speed.py`). The
+/// other slopes are Table 1 of arXiv 2601.15608 (tracking data, 2022–23).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HoldThrowParams {
+    /// Log odds for a league-average runner with a normal lead at 0 balls.
+    pub base: f64,
+    /// Per m/s of the runner's top speed over the league's.
+    pub per_mps: f64,
+    /// Per m of lead over the normal one.
+    pub per_lead_m: f64,
+    /// Once a throw has been used.
+    pub used: f64,
+    /// With two or more balls: he works on the hitter.
+    pub behind: f64,
+}
+
+impl Default for HoldThrowParams {
+    fn default() -> Self {
+        Self { base: -2.95, per_mps: 1.8, per_lead_m: 0.72, used: -0.68, behind: -0.38 }
+    }
+}
+
+impl HoldThrowParams {
+    /// The chance of a throw on this look. A third throw is never made for this.
+    pub fn chance(&self, speed_mps: f64, lead_m: f64, throws: u8, balls: u8) -> f64 {
+        if throws >= 2 {
+            return 0.0;
+        }
+        let x = self.base
+            + self.per_mps * (speed_mps - LEAGUE_TOP_SPEED_MPS)
+            + self.per_lead_m * (lead_m - PRIMARY_LEAD_M[1])
+            + if throws == 1 { self.used } else { 0.0 }
+            + if balls >= 2 { self.behind } else { 0.0 };
+        1.0 / (1.0 + bb_math::m::exp(-x))
     }
 }
 
@@ -1051,6 +1172,60 @@ mod lead_tests {
         assert_eq!(choose_lead(&LeadSituation { pickoff_belief: 1.5, ..s }), LeadSize::Close);
         assert!(primary_lead_m(1, LeadSize::Close) < primary_lead_m(1, LeadSize::Normal));
         assert!(primary_lead_m(1, LeadSize::Normal) < primary_lead_m(1, LeadSize::Big));
+    }
+
+    fn picks(p: &StealParams, margin: f64, felt: f64, looks: f64, outs: u8, balls: u8, strikes: u8) -> bool {
+        let adv = p.caution(AdvanceParams::default(), 0.0);
+        p.picks_this_pitch(&adv, margin, felt, looks, &steal_values(1, outs), outs, bb_observe::Count { balls, strikes })
+    }
+
+    /// The least he must feel before he goes, s.
+    fn needs(margin: f64, looks: f64, outs: u8, balls: u8, strikes: u8) -> f64 {
+        let p = StealParams::default();
+        (-100..200).map(|i| i as f64 * 0.005).find(|&f| picks(&p, margin, f, looks, outs, balls, strikes)).unwrap_or(1.0)
+    }
+
+    // #886: a good runner does not go on the first pitch he can; he waits for a pitch he
+    // likes, and goes more freely as he learns the pitcher and as the pitches run out.
+    #[test]
+    fn a_runner_waits_for_his_pitch() {
+        let margin = 0.25;
+        let now = needs(margin, 6.0, 1, 1, 1);
+        let p = StealParams::default();
+        let adv = p.caution(AdvanceParams::default(), 0.0);
+        let sigma = adv.sigma_race_s;
+        // A race he would run if this were his only pitch.
+        let (be, z) = (steal_values(1, 1).break_even(), |felt: f64| (margin + felt) / sigma - adv.caution_z - p.unread(6.0));
+        assert!(phi(z(now - 0.02)) > be, "he passes up a pitch worth going on");
+        assert!(needs(margin, 0.0, 1, 1, 1) > now + 0.02, "he has not seen the pitcher yet");
+        assert!(needs(margin, 6.0, 2, 1, 2) < needs(margin, 6.0, 2, 1, 1), "two outs and two strikes: it may be his last chance");
+        assert!(needs(margin, 6.0, 1, 3, 0) > now, "an out hurts most with the hitter ahead");
+    }
+
+    #[test]
+    fn steal_values_by_count_average_to_the_run_table() {
+        let v = steal_values(1, 0);
+        for balls in 0..4 {
+            for strikes in 0..3 {
+                let c = v.on_count(bb_observe::Count { balls, strikes });
+                assert!(c.hold == v.hold && c.safe > v.hold && c.out < v.hold);
+                assert!((0.65..0.90).contains(&c.break_even()), "{balls}-{strikes}: {:.3}", c.break_even());
+            }
+        }
+    }
+
+    // Big-league throws to first before a pitch, 2023-24: 6.3% of pitches with a man on first
+    // alone; about 1% for the slowest runners and 18% for the fastest.
+    #[test]
+    fn the_pitcher_throws_over_for_the_man_who_may_run() {
+        let h = HoldThrowParams::default();
+        let lead = PRIMARY_LEAD_M[1];
+        let at = |ft: f64, throws, balls| h.chance(ft * 0.3048, lead, throws, balls);
+        assert!((0.03..0.08).contains(&at(27.0, 0, 0)));
+        assert!(at(25.0, 0, 0) < 0.03 && at(30.0, 0, 0) > 0.12);
+        assert!(at(28.0, 1, 0) < at(28.0, 0, 0) && at(28.0, 0, 2) < at(28.0, 0, 0));
+        assert_eq!(at(30.0, 2, 0), 0.0);
+        assert!(h.chance(8.5, lead + 0.6, 0, 0) > h.chance(8.5, lead, 0, 0));
     }
 
     // Statcast's leads for runners who stay, 2023-2026 (`analysis/statcast/runner_leads.py`):

@@ -1134,6 +1134,8 @@ pub struct RunnerStartParams {
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
+    /// Ground past those leads, m (`bb_agents::running::LEAD_AFTER_THROWS_M`).
+    pub extra_lead_m: [f64; 4],
     pub shuffle: bb_agents::running::ShuffleParams,
     /// What each base's runner does on the pitch (shuffle or go); `None`: each decides from
     /// the rules state before the pitch (`pitch_moves`).
@@ -15357,7 +15359,7 @@ impl<'a> Sim<'a> {
             let on = going[r.start as usize];
             let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh.off(r.start) };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
-            let primary = primary_s(r.start, sizes[r.start as usize]);
+            let primary = primary_s(r.start, sizes[r.start as usize]) + self.inp.runner_start.extra_lead_m[r.start as usize];
             r.s = primary + gain;
             r.v = v.min(r.vmax);
             r.hold_s = None;
