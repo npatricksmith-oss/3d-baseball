@@ -382,6 +382,10 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-26 (Denver gets normal walls)
+
+Denver's walls go from 29.5 ft to 13/12/14 ft and its foul ground goes back to its first design, because the limit that they were built for is removed (owner, 2026-12-26; [note](calibration/2026-12-26-denver-walls.md)). **No effect on the standard run**, which plays at Cedar Hollow. In Denver (300 games, seeds 0 to 299, both teams): runs 13.22 → 13.32, home runs 1.34 → 2.47, doubles 5.65 → 4.56, triples 2.66 → 2.26 a game. Open: Denver scores 1.48 times normal (Coors Field 1.25), and did so before this change (1.47); it was 1.23 on 2026-12-20. Not explained.
+
 ### 2026-12-26 (men with time in hand slow down slowly, #151, PR #894)
 
 A man who only covers a base, backs up or goes to a cutoff spot runs no faster than he needs and slows down at 2.5 m/s² while the play cannot need him yet ([note](calibration/2026-12-26-no-hurry.md)). Before is main at 251fa003, with PRs #867, #869, #871, #876, #880 and #889 all in; 300 games per set. No rules warnings.
