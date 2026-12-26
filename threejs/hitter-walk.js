@@ -32,7 +32,7 @@ const RAISE_S = 2.1
 // Room to the catcher, the umpire and anyone else on his way, in metres.
 export const WAY_ROOM_M = 0.95
 // More for a man who walks to the plate with the bat ahead of him.
-const BAT_ROOM_M = 0.25
+const BAT_ROOM_M = 0.4
 
 const MOUND = new V(0, 18.44, 0)
 const WATCH = new V(0, 18.44, 1.7)

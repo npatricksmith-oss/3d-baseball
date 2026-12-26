@@ -42,7 +42,9 @@ use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{DerivedGame, GameRecord, League};
 use crate::statbook::{Book, Level, PastSeason, month_of};
-use bb_stats::game::{game_book, game_book_v1, game_book_v2, game_book_v9, game_book_v10};
+use bb_stats::game::{
+    game_book, game_book_v1, game_book_v2, game_book_v9, game_book_v10, game_book_v11,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -488,6 +490,17 @@ pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
     rebuild_with(conn, season, game_book)
 }
 
+/// A season as an earlier scorer stored it: no version before 12 kept the scoring by park.
+fn rebuild_old(
+    conn: &Connection,
+    season: i32,
+    score: fn(&[u8]) -> Result<bb_stats::game::GameBook, bb_schema::log::LogError>,
+) -> Result<[Book; 3], SaveError> {
+    let mut books = rebuild_with(conn, season, score)?;
+    books.iter_mut().for_each(|book| book.grounds.clear());
+    Ok(books)
+}
+
 fn rebuild_with(conn: &Connection, season: i32, score: fn(&[u8]) -> Result<bb_stats::game::GameBook, bb_schema::log::LogError>) -> Result<[Book; 3], SaveError> {
     let mut books: [Book; 3] = Default::default();
     let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.playoff, l.log FROM game_result r JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
@@ -753,8 +766,9 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
         // run environment can change when a double is rescored as a single.
         let mut before_chase_change = None;
         let mut before_errors = None;
+        let mut before_running = None;
         let mut legacy = (schema_version == 1)
-            .then(|| rebuild_with(conn, season, game_book_v1))
+            .then(|| rebuild_old(conn, season, game_book_v1))
             .transpose()?;
         for level in Level::ALL {
             let mut have: BTreeMap<(PlayerId, TeamId), Vec<u8>> = BTreeMap::new();
@@ -783,6 +797,7 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 [
                     CURRENT,
                     V2,
+                    Versioned(11),
                     Versioned(10),
                     Versioned(9),
                     Versioned(8),
@@ -807,15 +822,21 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             };
             let current = &made[level as usize];
             if matches!(format, CacheFormat::Versioned(9 | 10)) && before_errors.is_none() {
-                before_errors = Some(rebuild_with(conn, season, game_book_v10)?);
+                before_errors = Some(rebuild_old(conn, season, game_book_v10)?);
             }
             let errors_as_made = before_errors.as_ref().map(|made| &made[level as usize]);
             let book = match format {
                 CacheFormat::V1 | CacheFormat::V2 => {
                     if legacy.is_none() {
-                        legacy = Some(rebuild_with(conn, season, game_book_v2)?);
+                        legacy = Some(rebuild_old(conn, season, game_book_v2)?);
                     }
                     &legacy.as_ref().unwrap()[level as usize]
+                }
+                CacheFormat::Versioned(11) => {
+                    if before_running.is_none() {
+                        before_running = Some(rebuild_old(conn, season, game_book_v11)?);
+                    }
+                    &before_running.as_ref().unwrap()[level as usize]
                 }
                 CacheFormat::Versioned(10) => errors_as_made.unwrap(),
                 // Scorer 9 wrote both conventions. Require one complete reconstruction
@@ -829,7 +850,7 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 }
                 CacheFormat::Versioned(7..=9) => {
                     if before_chase_change.is_none() {
-                        before_chase_change = Some(rebuild_with(conn, season, game_book_v9)?);
+                        before_chase_change = Some(rebuild_old(conn, season, game_book_v9)?);
                     }
                     &before_chase_change.as_ref().unwrap()[level as usize]
                 }
@@ -1272,7 +1293,8 @@ mod tests {
         let (save, _) = Save::open(&path).unwrap();
         let conn = save.conn();
         let current = rebuild(conn, 1).unwrap();
-        let original = rebuild_with(conn, 1, game_book_v1).unwrap();
+        let original = rebuild_old(conn, 1, game_book_v1).unwrap();
+        let rescored = rebuild_old(conn, 1, game_book_v10).unwrap();
         let mut missing = 0;
         for level in Level::ALL {
             let i = level as usize;
@@ -1311,12 +1333,12 @@ mod tests {
                         .is_none()
                 );
             }
-            store(CacheFormat::Versioned(9), &current[i]);
+            store(CacheFormat::Versioned(9), &rescored[i]);
             assert!(save.verify().unwrap().faults.is_empty());
 
             // Even a matching checksum cannot excuse old pitching lines
             // paired with current batting lines.
-            let mut mixed = current[i].clone();
+            let mut mixed = rescored[i].clone();
             mixed.pit.clone_from(&original[i].pit);
             mixed.pit_split.clone_from(&original[i].pit_split);
             store(CacheFormat::Versioned(9), &mixed);
@@ -1333,12 +1355,42 @@ mod tests {
         );
     }
 
+    /// A save from before extra bases, outs on the bases and the parks were counted verifies, and
+    /// its statistics are made again. The new numbers under an old scorer's name are a fault.
+    #[test]
+    fn a_save_from_before_the_parks_were_counted_verifies_and_is_scored_again() {
+        let path = temp("before-parks");
+        let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        let (save, _) = Save::open(&path).unwrap();
+        let conn = save.conn();
+        let (now, old) = (
+            rebuild(conn, 1).unwrap(),
+            rebuild_old(conn, 1, game_book_v11).unwrap(),
+        );
+        let (now, old) = (&now[0], &old[0]);
+        assert!(!now.grounds.is_empty() && old.grounds.is_empty());
+        assert!(now.totals().0.xb_chances > 0 && old.totals().0.xb_chances == 0);
+        for (book, sound) in [(old, true), (now, false)] {
+            write_book(conn, 1, Level::Big, book).unwrap();
+            let sum = book_checksum(CacheFormat::Versioned(11), 1, Level::Big, book);
+            conn.execute(
+                "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0",
+                [sum],
+            )
+            .unwrap();
+            assert_eq!(save.verify().unwrap().faults.is_empty(), sound);
+        }
+        let read = load_checked(conn, 1, Level::Big, now.games, true).unwrap();
+        assert!(read.is_none());
+    }
+
     fn check_versioned_cache(version: u16) {
         let path = temp(&format!("scorer-{version}"));
         let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
         std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
-        // Upgrade the layout, then use the original versioned checksum on
-        // the same rows. Keep the unrescored environment as a negative case.
+        // Upgrade the layout, then store the older scorer's rows with its
+        // versioned checksum. Keep the unrescored environment as a negative case.
         let level = Level::Post;
         let old_env = {
             let conn = Connection::open(&path).unwrap();
@@ -1365,6 +1417,8 @@ mod tests {
         };
         let made = {
             let (save, _) = Save::open(&path).unwrap();
+            let old = rebuild_old(save.conn(), 1, game_book_v9).unwrap();
+            write_book(save.conn(), 1, level, &old[level as usize]).unwrap();
             sign(save.conn());
             rebuild(save.conn(), 1).unwrap()
         };

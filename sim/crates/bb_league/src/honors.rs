@@ -25,6 +25,7 @@
 //! the bar. News is derived: nothing of it is stored (§9.2).
 
 use crate::bootstrap::Person;
+use crate::parks::Yardstick;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::Role;
 use crate::scout::Exposure;
@@ -32,7 +33,7 @@ use crate::season::{BatStat, FieldStat, League, PitchStat, Stats};
 use crate::statbook::{Book, Level};
 use bb_schema::ev::{self, EventBody};
 use bb_schema::log::{self, LogError};
-use bb_stats::rates::{self, Constants};
+use bb_stats::rates;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The awards' numbers [C].
@@ -256,15 +257,17 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, u8, FieldStat)>,
 /// replacement of the Stats screen times the runs a win costs. A hitter's part counts for a
 /// player with a batting line and a pitcher's part for one with a pitching line, as the
 /// screen's batting and pitching tables list them.
-pub fn scores(book: &Book, c: &Constants) -> BTreeMap<PlayerId, f64> {
+pub fn scores(book: &Book, yard: &Yardstick) -> BTreeMap<PlayerId, f64> {
     let hitters: BTreeSet<PlayerId> = book.bat.keys().map(|k| k.0).collect();
     let pitchers: BTreeSet<PlayerId> = book.pit.keys().map(|k| k.0).collect();
     let mut out: BTreeMap<PlayerId, f64> = book.fld.keys().map(|k| (k.0, 0.0)).collect();
     for id in hitters {
+        let c = &yard.player(book, id);
         *out.entry(id).or_default() +=
             rates::batter_war(&book.player_bat(id), &book.player_fld(id), c).war * c.rpw;
     }
     for id in pitchers {
+        let c = &yard.player(book, id);
         *out.entry(id).or_default() += rates::pitcher_war(&book.player_pit(id), c) * c.rpw;
     }
     out
@@ -282,6 +285,7 @@ pub fn decide(
     season: i32,
     stats: &Stats,
     book: &Book,
+    yard: &Yardstick,
     people: &BTreeMap<PlayerId, Person>,
     clubs: &[Vec<PlayerId>],
     league_of: &[u8],
@@ -289,8 +293,8 @@ pub fn decide(
     games: u32,
     cfg: &HonorConfig,
 ) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
-    let c = book.constants();
-    let score = scores(book, &c);
+    let c = &yard.league;
+    let score = scores(book, yard);
     let club_of: BTreeMap<PlayerId, TeamId> = clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId))).collect();
     let lines: Vec<(PlayerId, SeasonLine)> = score
         .iter()
@@ -346,7 +350,7 @@ pub fn decide(
                     .into_iter()
                     .find(|(p, _)| *p == position)?
                     .1;
-                (line.g as f64 >= need).then(|| rates::range_runs(&line, position, &c))
+                (line.g as f64 >= need).then(|| rates::range_runs(&line, position, c))
             };
             if let Some((score, player, team)) = best(league, &glove) {
                 awards.push(Award { season, league, kind: AwardKind::GoldGlove, role, player, team, score });
@@ -361,11 +365,12 @@ pub fn decide(
 pub fn farm_awards(
     season: i32,
     book: &Book,
+    yard: &Yardstick,
     people: &BTreeMap<PlayerId, Person>,
     clubs: &[Vec<PlayerId>],
     league_of: &[u8],
 ) -> Vec<Award> {
-    let score = scores(book, &book.constants());
+    let score = scores(book, yard);
     let leagues: BTreeSet<u8> = league_of.iter().copied().collect();
     let kinds = [
         (AwardKind::FarmPlayer, false),
@@ -419,10 +424,15 @@ impl League {
     pub(crate) fn close_season_honors(&mut self) {
         let league_of: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
         let clubs = self.clubs_in_season();
+        let [big, small] = [Level::Big, Level::Farm].map(|level| {
+            self.yardstick(self.season, level)
+                .expect("the season's book")
+        });
         let (lines, awards) = decide(
             self.season,
             &self.stats,
             &self.book.now[Level::Big as usize],
+            &big,
             &self.people,
             &clubs,
             &league_of,
@@ -435,7 +445,7 @@ impl League {
         }
         self.awards.extend(awards);
         let farm = &self.book.now[Level::Farm as usize];
-        let farm = farm_awards(self.season, farm, &self.people, &clubs, &league_of);
+        let farm = farm_awards(self.season, farm, &small, &self.people, &clubs, &league_of);
         self.awards.extend(farm);
     }
 
@@ -675,12 +685,13 @@ mod tests {
         // One man who bats and pitches has both parts.
         hitter(&mut book, 7, 9, 200, 60, 8, 60);
         pitcher(&mut book, 7, 10, 200, 20, 5);
-        let c = book.constants();
-        let s = scores(&book, &c);
+        let yard = Yardstick::new(&book, Default::default());
+        let c = &yard.league;
+        let s = scores(&book, &yard);
         let war = |id: PlayerId| {
-            crate::statbook::bat_value("war", &book.player_bat(id), &book.player_fld(id), &c)
+            crate::statbook::bat_value("war", &book.player_bat(id), &book.player_fld(id), c)
         };
-        let pitching = |id: PlayerId| crate::statbook::pit_value("pwar", &book.player_pit(id), &c);
+        let pitching = |id: PlayerId| crate::statbook::pit_value("pwar", &book.player_pit(id), c);
         for id in 1..=4 {
             assert!((s[&id] / c.rpw - war(id)).abs() < 1e-9, "hitter {id}");
         }
@@ -692,7 +703,7 @@ mod tests {
         assert!((s[&5] - s[&6] - 40.0).abs() < 1e-9);
         // The published numbers for a shortstop and a first baseman, 20 runs a season apart.
         let fielding =
-            |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, &c);
+            |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, c);
         let apart = (s[&1] - fielding(1, 6)) - (s[&3] - fielding(3, 3));
         let season = book.player_fld(1)[0].1.outs as f64 / rates::FULL_SEASON_OUTS;
         assert!((apart - 20.0 * season).abs() < 1e-9, "{apart}");
@@ -742,6 +753,7 @@ mod tests {
             l.season,
             &l.stats,
             book,
+            &l.yardstick(l.season, Level::Big).unwrap(),
             &l.people,
             &l.clubs,
             &league_of,
@@ -838,7 +850,8 @@ mod tests {
     fn the_farm_league_has_its_own_awards() {
         let l = League::new(2, 4, 81).unwrap();
         let league_of = [0u8, 0, 1, 1];
-        let of = |book: &Book| farm_awards(1, book, &l.people, &l.clubs, &league_of);
+        let yard = |book: &Book| Yardstick::new(book, Default::default());
+        let of = |book: &Book| farm_awards(1, book, &yard(book), &l.people, &l.clubs, &league_of);
         assert!(of(&Book::default()).is_empty());
         let mut book = Book::default();
         for id in l.clubs.iter().flatten() {
@@ -857,7 +870,7 @@ mod tests {
                 );
             }
         }
-        let score = scores(&book, &book.constants());
+        let score = scores(&book, &yard(&book));
         let awards = of(&book);
         assert_eq!(awards.len(), 4);
         for a in &awards {
@@ -903,6 +916,7 @@ mod tests {
             1,
             &Stats::default(),
             &book,
+            &Yardstick::new(&book, Default::default()),
             &l.people,
             &l.clubs,
             &league_of,
@@ -987,6 +1001,7 @@ mod tests {
             1,
             &l.stats,
             &l.book.now[Level::Big as usize],
+            &l.yardstick(l.season, Level::Big).unwrap(),
             &l.people,
             &l.clubs,
             &league_of,
