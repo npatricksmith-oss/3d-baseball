@@ -49,7 +49,9 @@ fn throw(way: Vec3, gone: f64, bare: bool) -> (f64, f64, f64) {
         let before = sim.f[THIRD].vel.norm();
         sim.holder_act();
         if !matches!(sim.ball, Ball::Held { .. }) {
-            let Ball::Thrown { path, .. } = &sim.ball else { unreachable!() };
+            let Ball::Thrown { path, .. } = &sim.ball else {
+                unreachable!()
+            };
             return (before, brake, path.first().s.r.z);
         }
         let fd = sim.f[THIRD].clone();
@@ -91,5 +93,8 @@ fn a_man_who_runs_away_from_home_and_first_stops() {
 fn a_ball_in_his_bare_hand_leaves_low() {
     let home = Vec3::new(0.7, -0.7, 0.0);
     let (bare, glove) = (throw(home, 15.0, true).2, throw(home, 15.0, false).2);
-    assert!((0.9..1.5).contains(&bare) && glove > 1.5, "{bare:.2} m, from the glove {glove:.2} m");
+    assert!(
+        (0.9..1.5).contains(&bare) && glove > 1.5,
+        "{bare:.2} m, from the glove {glove:.2} m"
+    );
 }

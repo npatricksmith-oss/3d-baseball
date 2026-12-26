@@ -115,8 +115,8 @@ fn main() {
     let mut n = [0u32; 5];
     let mut sums: Sums = [[[(0.0, 0.0); 8]; CELLS]; 3];
     for (s, m) in &parts {
-        for i in 0..5 {
-            n[i] += m[i];
+        for (total, part) in n.iter_mut().zip(m) {
+            *total += part;
         }
         for g in 0..3 {
             for c in 0..CELLS {

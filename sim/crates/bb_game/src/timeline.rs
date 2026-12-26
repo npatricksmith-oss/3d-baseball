@@ -783,7 +783,10 @@ mod tests {
                 }
             }
         }
-        assert!(checked >= 3, "too few early breaks to cover a steal on contact: {checked}");
+        assert!(
+            checked >= 3,
+            "too few early breaks to cover a steal on contact: {checked}"
+        );
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
@@ -964,7 +967,12 @@ mod tests {
             let mut game = Game::new(seed, true);
             while let Some(step) = game.step_pitch() {
                 let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == step.batter));
-                let runners_on = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0 && *id != step.batter).count();
+                let runners_on = step
+                    .viz
+                    .standing
+                    .iter()
+                    .filter(|(id, _)| id & 0x80 == 0 && *id != step.batter)
+                    .count();
                 if !awarded || runners_on == 0 {
                     continue;
                 }
@@ -981,9 +989,17 @@ mod tests {
                     .iter()
                     .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
                     .collect();
-                let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0).expect("the batter goes to first");
+                let first_move = knots
+                    .windows(2)
+                    .find(|w| (w[1].1 - w[0].1).norm() > 1e-6)
+                    .map(|w| w[0].0)
+                    .expect("the batter goes to first");
                 let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
-                assert!((first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3, "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s", step.play);
+                assert!(
+                    (first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3,
+                    "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s",
+                    step.play
+                );
                 checked += 1;
             }
         }
