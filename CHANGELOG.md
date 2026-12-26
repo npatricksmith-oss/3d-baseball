@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #888 · With time in hand on a ball hit back to him, the pitcher now runs toward first and tosses the ball to the first baseman.
 - 2026-12-26 · #913 · The viewer shows who is due up, the batter's and pitcher's numbers, the batter's position, the type of each pitch, and a Replay tag.
 - 2026-12-26 · #921 · The record of game numbers now has the results of the change to who goes out as relay man.
 - 2026-12-26 · #891 · Hear the game from the stands, with nearby fans, the crack of a wooden bat, calls across the field and a crowd that rises with a long drive.
