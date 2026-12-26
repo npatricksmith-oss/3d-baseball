@@ -175,7 +175,9 @@ const LEAD_OUT_EASY = 0.12
 // How much higher his back shoe goes as it swings out round the front one (m).
 const SKIM = 0.05
 // How much farther to its own side it stays until it is past that foot (m).
-const WIDE = 0.05
+const WIDE = 0.06
+// How far the heel of that shoe is up when his leg is at its longest.
+const PEEL = 0.95
 // How high a hitter who held up his swing lifts his front foot to step
 // back into his stance, in metres.
 const STEP_BACK = 0.07
@@ -658,7 +660,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
     (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit - trunk.belt * (1 - exit))
-  if (run.box && mirror === 1 && t > finish && gone < 1.2) {
+  if (run.box && mirror === 1 && t > finish && gone < 2) {
     // He reaches out past his front foot with that first step. His hips go
     // out after the shoe, as far as the leg needs.
     const step = run.foot(-1)
@@ -667,7 +669,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const past = Math.hypot(reach.x, reach.y) - spread
     // They start and stop without a jerk.
     const short = (past + Math.hypot(past, 0.04)) / 2
-    reach.setZ(0).setLength(short * (step.initial ? ease(step.travel, 0, 1) : 1 - ease(gone, 0.5, 1.2)))
+    // Once they are over that shoe they run on past it.
+    const ahead = ease(reach.dot(forward(heading)), 0, 0.3)
+    reach.setZ(0).setLength(short * ahead * (step.initial ? ease(step.travel, 0, 1) : 1))
     pelvis.add(reach)
     neck.add(reach)
   }
@@ -766,6 +770,24 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       ankle.copy(step.ankle)
       toe = step.toe
       heel = step.heel
+      if (!lead && mirror === 1 && run.box && gone < 2.4) {
+        const first = 1 - ease(gone, 1.6, 2.4)
+        // His hips go away from that first print to the side. The heel comes up
+        // as the leg gets long, before the toe pushes off.
+        const flat = ankle.clone().addScaledVector(forward(toe), -studShift(heel))
+        flat.z -= soleHeight(heel) - soleHeight(0)
+        const long = ease(hip.distanceTo(flat) / (0.88 * stature), 0.95, 1.04)
+        const since = step.landed == null ? 1 : ease(t, step.landed + 0.02, step.landed + 0.12)
+        const peel = PEEL * long * since * first
+        if (peel > heel) {
+          ankle.addScaledVector(forward(toe), studShift(peel) - studShift(heel))
+          ankle.z += soleHeight(peel) - soleHeight(heel)
+          heel = peel
+        }
+        // In the air it comes back under him.
+        const aside = ankle.clone().sub(hip).dot(across(heading))
+        ankle.addScaledVector(across(heading), -0.12 * aside * first * ease(heel, 1, 1.8))
+      }
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
     // Keep the whole sole clear through the crossover as well as in the run.

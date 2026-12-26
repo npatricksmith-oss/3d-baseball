@@ -1461,7 +1461,7 @@ export function gait(
     if (!from.speed && !to.speed && from.toe === to.toe && from.ankle.equals(to.ankle))
       return { ...from, heel: 0 }
     if (u === 0 || to.stays)
-      return { ...from, ...onPrint(from, steps[i], t, to.stays, to.stays ? 0 : freely(side, from, to, off, next, true).weight) }
+      return { ...from, landed: steps[i], ...onPrint(from, steps[i], t, to.stays, to.stays ? 0 : freely(side, from, to, off, next, true).weight) }
 
     // Fold the heel behind the hip, then sweep the cleat down and back
     // to strike under the body. During flight measure reach from the
