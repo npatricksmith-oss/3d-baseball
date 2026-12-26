@@ -83,12 +83,23 @@ a hush as the ball comes in. The same count in a lopsided game draws much
 less attention. Close games build toward the later innings. The number of
 fans in the seats affects both the hum and the reactions.
 
+At normal speed, listen between pitches for a section of home fans to
+start a chant. With runners on second or third, they might call “Bring
+him home!” With two strikes on a visiting hitter you can hear “Strike him
+out!” or, late in the game with two away, “One more!” The section can
+answer a nearby fan, clap twice after each call, or start a round of
+claps that get faster as the pitcher gets set. They leave the first
+pitch to the new hitter and finish before the ball leaves the hand.
+
 The seats and the sound follow the same events. A deep drive draws
 attention as it carries. Fans wait for the catch or the ball clearing
 the fence. A hit through the infield and a runner scoring on it can
 draw two distinct responses. The second out of a double play, a diving
 catch and a big strikeout with runners aboard get extra cheers. A
 visiting homer draws groans and a stray whoop from the visitors' fans.
+The home fans applaud their hitter for fouling off a two-strike pitch.
+A routine safe call lets a scoring cheer continue. An out on the next
+runner can turn the mood. A home loss leaves the stands subdued.
 If the home team walks it off, the roar lasts through the celebration.
 
 The listening position stays fixed through camera cuts. Field sounds pan
@@ -112,7 +123,12 @@ browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
 layer use a seamless WAV in `crowd`, `stands`, `breeze`, `rain`, `applause`,
 `cheer` or `roar`. The viewer loops the first readable take in each. The groups
 `groan`, `eruption`, `clapping`, `whoop`, `whistle`, `surge`, `aisle`, `vendor`
-and `pa` take one or more individual effects. Files stay on the device.
+and `pa` take one or more individual effects. For the coordinated claps,
+put single beats up to 560 ms long in `rallyClap`. For `chant`, use pairs
+of calls up to 1.66 seconds each. Name the eight files in order from
+`01.wav` to `08.wav`, two each for “Let's go!”, “Bring him home!”,
+“One more!” and “Strike him out!”
+Files stay on the device.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 

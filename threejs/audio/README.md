@@ -11,11 +11,12 @@ audio, third-party recordings or samples from the listening references.
   fielders, the vendor and the public address announcer. The physical effects include a wood bat, a foul
   tip, a catcher's mitt, a fielder's glove, the return, a ball skipping in
   dirt and runners sliding. There are also scuffs and rustles in the aisle.
-- **stands.mp3** holds 20 stereo takes. Nearby conversations and the
+- **stands.mp3** holds 33 stereo takes. Nearby conversations and the
   far sections run on different clocks, with separate layers for applause,
   cheering, a distant roar, wind and rain. Separate sounds cover the groan,
   a home run, a burst of cheers after a big play, four clapping patterns,
-  three whoops and three whistles.
+  three whoops and three whistles. Eight chant takes and five group
+  handclaps let a section of fans get a rhythm going before the pitch.
 
 The owner's clarification of Q123 on December 26, 2026 allows the original
 sounds to ship with Three.js. Separately licensed placeholder recordings
@@ -33,6 +34,12 @@ stay outside the public repository.
   1-104089-A-22. One pair of hands comes through before many overlap.
 - [The project's bat acoustics notes](../../docs/sound.md#1-physical-sounds-made-in-code)
   summarize Russell's measurements of the bending modes of wood bats.
+
+The chants start with one generated fan voice. We layered different
+readings of each phrase across the seats, varying the pitch, distance
+and timing. The leader comes through most clearly on the first call.
+On the answer, the section takes over. Each group clap starts with
+nearby hands and spreads into the stands over about a tenth of a second.
 
 For the bat we layered two kinds of generated hits. We kept the low
 thump very short, staggered the sharper attacks over about 11 ms and
@@ -78,3 +85,7 @@ in `threejs/` after setting up the viewer. Listen to a mix of situations.
    room for the mitt. With the visitors batting and a runner on second,
    a strikeout should bring the home fans to their feet. Compare that
    release with a walk-off, which should carry to the final card.
+6. At 1×, listen between pitches in a close game. On some two-strike
+   counts the home fans start chanting for a strikeout. With runners
+   on, there's time for a second call. Check that the handclaps finish
+   before release. Switch to 2× during a chant to stop the voices.

@@ -27,11 +27,67 @@ function situation(before) {
   // When batting, the fans build more on a full count and men in scoring position.
   const count = (balls + strikes) * .027 + (strikes === 2 ? (top ? .26 : .07) : 0) +
     (balls === 3 ? .12 : 0) + (balls === 3 && strikes === 2 ? .12 : 0)
-  const pressure = .44 * late * close + danger * (.35 + .65 * close) +
+  const walkOffChance = !top && inning >= 9 && tyingRunUp
+  const lastOut = top && inning >= 9 && outs === 2 && behind > 0
+  const pressure = .44 * late * close + danger * (.22 + .78 * close) +
+    (walkOffChance ? .14 : 0) + (lastOut ? .16 : 0) +
     count * (.21 + .79 * close) + (tyingRunUp && outs === 2 ? .055 : 0)
   // Even a 0–2 count in the ninth leaves room to grow on a full count.
   const tension = top == null ? 0 : unit(Math.min(pressure, .52 + .34 * pressure))
   return { top, outs, behind, runners, inRange, stakes, tension }
+}
+
+// A section of home fans can start a chant only from information on the
+// scoreboard before the pitch. Leave several pitches between attempts, and
+// give a new batter's introduction the first pitch to itself.
+const chants = ["Let's go!", 'Bring him home!', 'One more!', 'Strike him out!']
+export function crowdLead(play) {
+  const before = play.pitch?.before
+  if (!before?.score || before.top == null || !Number.isInteger(play.index)) return null
+  const { top, balls, strikes, inning, outs, score, bases = [] } = before
+  if (!balls && !strikes) return null
+  const runners = bases.filter(id => id != null).length
+  const margin = score[1] - score[0]
+  const lastStrike = top && inning >= 9 && outs === 2 && strikes === 2 &&
+    (margin > 0 || (margin === 0 && balls === 3 && runners > 0))
+  const close = Math.abs(margin) <= 2
+  const chance = margin < 0 && -margin <= runners + 1
+  if (!lastStrike && !close && !(chance && !top)) return null
+  if (top ? strikes !== 2 : !(runners || inning >= 7 || balls === 3)) return null
+  // A row gets another turn about once every dozen pitches, unless
+  // the home pitcher is one strike from a win or a late escape.
+  const phase = lastStrike ? 0 : (play.index + Math.floor(play.index / 17)) % 13
+  if (phase === 6) return { kind: 'rallyClap', at: -2.84 }
+  if (phase !== 0) return null
+  const needOne = inning >= 7 && outs === 2
+  const inRange = bases[1] != null || bases[2] != null
+  const phrase = top ? (needOne ? 2 : 3) : (inRange ? 1 : 0)
+  // While the pitcher checks the runner, there's room for a second call.
+  return { kind: 'chant', at: runners ? -4.74 : -2.84, phrase: chants[phrase] }
+}
+
+function leadSection(cues, lead, index, tension) {
+  const { at, phrase } = lead
+  const volume = .21 + .13 * tension
+  let hand = index
+  function clap(at, level) {
+    cues.push({ kind: 'rallyClap', at, level: level * volume * .65, take: hand++, coordinated: true })
+  }
+  if (phrase) {
+    const call = chants.indexOf(phrase) * 2
+    const repeats = at < -4 ? 2 : 1
+    for (let i = 0; i < repeats; i++) {
+      const t = at + 2.15 * i
+      cues.push({ kind: 'chant', at: t, take: call + i,
+        level: volume * (i ? 1.1 : .93), coordinated: true })
+      clap(t + 1.30, 1.25)
+      clap(t + 1.60, 1.45)
+    }
+  } else {
+    // One row sets a pulse. Other rows join and speed it up as he sets.
+    for (const [i, beat] of [0, .48, .93, 1.32, 1.65, 1.92].entries())
+      clap(at + beat, .96 + i * .12)
+  }
 }
 
 // A high drive gains interest as it carries. A catch, bounce or foul
@@ -67,7 +123,7 @@ function throughInfield(play, info) {
 // Never infer a run solely from someone passing the plate on a third out,
 // or play a second score when a home run reaches the plate.
 function moments(play, info, calls, top) {
-  const action = calls.filter(s => s.kind === 'out' || s.kind === 'strike' ||
+  const action = calls.filter(s => s.kind === 'out' || s.kind === 'strike' || s.kind === 'foul' ||
     s.kind === 'safe' || s.kind === 'homeRun')
   const { before, after, call } = play.pitch ?? {}
   if (action.some(s => s.kind === 'homeRun') || !before || !after) return action
@@ -111,36 +167,40 @@ function responses(play, info, calls, state) {
     const escape = out && outs + retired === 3 && inRange
     const final = play.pitch?.lineScore?.final
     const win = final && home && (ahead || (out && outs + retired === 3))
+    const loss = final && !top && out && outs + retired === 3
     const great = out && (base === 4 || retired > 1 ||
       info.events?.some(e => e.at <= at && e.diving && !e.missed))
     let size
-    if (scoring) size = .44 + .28 * stakes + (tying || ahead ? .21 : 0) + (homer ? .15 : 0)
+    if (loss) size = .63 + .36 * stakes
+    else if (scoring) size = .38 + .34 * stakes + (tying || ahead ? .24 : 0) + (homer ? .15 : 0)
     else if (out) size = .17 + .22 * stakes + (strikeThree ? .13 : 0) +
       (outs + retired === 3 ? .11 : 0) + (escape ? .24 * stakes : 0) + (great ? .28 : 0)
     else if (kind === 'safe') size = .32 + .32 * stakes + (base === 4 ? .25 : 0)
     else if (kind === 'hit') size = .31 + .22 * stakes
-    else if (kind === 'walk') size = .16 + .24 * stakes
+    else if (kind === 'walk') size = .16 + .24 * stakes + (runners === 2 ? .14 : 0)
+    else if (kind === 'foul') size = play.pitch?.before?.strikes === 2 ? .06 + .24 * stakes : 0
     else size = .035 + .07 * stakes
-    return { kind, at, home, homer, win, strikeThree, scoring, size: win ? (out ? .64 + .36 * stakes : 1) : unit(size) }
+    return { kind, at, home, homer, win, loss, strikeThree, scoring, size: win ? (out ? .64 + .36 * stakes : 1) : unit(size) }
   })
 }
 
 // Each pitch has a repeatable local rhythm. Space out close-up sounds
 // so the same row doesn't whistle or break into applause on every pitch.
-function accents(action, tension, index) {
+function accents(action, tension, index, lead) {
   const cues = []
   const pan = index % 2 ? -.58 : .57
   const shift = Math.sin(index * 4.71) * .35
   const add = (kind, at, level, pan = 0) => cues.push({ kind, at, level, pan })
-  if (tension > .47 && index % 3 !== 0) add('clapping', -2.58 + shift, .09 + tension * .11, pan)
+  if (lead) leadSection(cues, lead, index, tension)
+  else if (tension > .47 && index % 3 !== 0) add('clapping', -2.58 + shift, .09 + tension * .11, pan)
   let last = -Infinity
-  for (const { at, home, size, scoring, homer, win, strikeThree } of action) {
+  for (const { at, home, size, scoring, homer, win, loss, strikeThree } of action) {
     if (!win && at - last < 2.4) continue
     const delay = strikeThree ? .78 : .22
     if (!home) {
       if (scoring || size > .51) {
         add('groan', at + (strikeThree ? .45 : .07), .072 + .207 * size)
-        if (scoring) add('whoop', at + .36, .084, -.6)
+        if (scoring || loss) add('whoop', at + (loss ? 1.07 : .36), .084, -.6)
       } else continue
     } else {
       if (homer) add('eruption', at, .54 * size)
@@ -169,7 +229,8 @@ function responsePlan(play, info, calls) {
   const contact = play.pitch?.contact ?? info.timing?.contact
   const flight = flightOf(play, contact, info.events ?? [])
   const index = play.index ?? 0
-  const reactions = accents(action, tension, index)
+  const lead = crowdLead(play)
+  const reactions = accents(action, tension, index, lead)
   const after = play.pitch?.after
   // Keep the crowd in a long at-bat engaged between pitches. The next
   // count becomes audible only after the ball arrives or is ruled foul.
@@ -195,22 +256,31 @@ function responsePlan(play, info, calls) {
     const impact = contact != null && t >= contact
       ? release * .23 * ease(t - contact, .08, .38) * Math.exp(-Math.max(0, t - contact - .8) / 1.2) : 0
     let cheer = 0, hush = 0
-    if (call) {
-      const age = t - call.at
-      const { home, size, homer, win, scoring, strikeThree } = call
+    // A routine safe signal shouldn't interrupt a cheer for the tying
+    // run. A throw that cuts down the next runner can change the mood.
+    for (const event of action) {
+      const age = t - event.at
+      if (age < 0) break
+      const { home, size, homer, win, loss, scoring, strikeThree } = event
       const rise = ease(age, .05, strikeThree ? .94 : .49)
       const hold = homer ? 3 + runners * .6 : .7 + size
       const length = homer ? 10 + runners * 2 : 2 + 7 * size
       const tail = win ? 1 - .21 * ease(age, 4, 15) : 1 - ease(age, hold, hold + length)
-      if (home) cheer = size * rise * tail
-      else hush = size * rise * (1 - ease(age, 1.2, scoring ? 8 : 4))
+      if (home) {
+        cheer = Math.max(cheer, size * rise * tail)
+        hush *= 1 - rise
+      } else {
+        hush = Math.max(hush, size * rise * (loss ? 1 : 1 - ease(age, 1.2, scoring ? 8 : 4)))
+        cheer *= 1 - rise
+      }
     }
     // Fans quiet down for the pitch, but stay on their feet to see it.
     const standing = tension * .46 * ease(t, -4.7, -.48) * (1 - ease(t, .45, 1.45))
-    const energy = Math.max(standing, .48 * anticipation, .78 * drive, impact, cheer, .08 * hush)
+    const section = lead ? (.20 + .17 * tension) * ease(t - lead.at, 0, .8) * (1 - ease(t, 0, .9)) : 0
+    const energy = Math.max(standing, section, .48 * anticipation, .78 * drive, impact, cheer, .08 * hush)
     return { anticipation, drive, impact, cheer, hush, energy }
   }
-  return { at, reactions, stakes, tension }
+  return { at, reactions, stakes, tension, lead }
 }
 
 // Umpire signals are already cached per play. Drawing and listening

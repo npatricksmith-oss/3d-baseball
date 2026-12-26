@@ -43,6 +43,8 @@ export const standBank = {
   whoop: [201500, 1840, 3],
   whistle: [207320, 1200, 3],
   surge: [211220, 4470, 1],
+  chant: [215790, 1660, 8],
+  rallyClap: [229870, 560, 5],
 }
 
 export function unpack(context, audio, layout) {

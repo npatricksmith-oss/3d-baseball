@@ -3,7 +3,7 @@ import { crowdResponse } from './fan-reactions.js'
 import { umpireSignals } from './umpires.js'
 import { ballAt } from './tracks.js'
 
-export const standSounds = ['crowd', 'stands', 'cheer', 'applause', 'groan', 'aisle', 'vendor', 'rain', 'breeze', 'roar', 'eruption', 'pa', 'clapping', 'whoop', 'whistle', 'surge']
+export const standSounds = ['crowd', 'stands', 'cheer', 'applause', 'groan', 'aisle', 'vendor', 'rain', 'breeze', 'roar', 'eruption', 'pa', 'clapping', 'whoop', 'whistle', 'surge', 'chant', 'rallyClap']
 
 // Only react to what the spectator has seen. A long fly and a home run
 // sound alike until the catch or the ball reaching the seats.
@@ -16,7 +16,7 @@ export function listenTo(play, info, park) {
   // breaks and the end of the game never reach these announcements.
   const half = before?.inning * 2 - Number(before?.top)
   const message = play.pitch?.lineScore && !play.pitch.lineScore.final ? [1, 8].indexOf(half) : -1
-  const lull = t => message < 0 && crowd.stakes < .36 && crowd.tension < .25 &&
+  const lull = t => message < 0 && !crowd.lead && crowd.stakes < .36 && crowd.tension < .25 &&
     before?.strikes !== 2 && (t < -.65 || t > play.duration)
   const reactions = [...crowd.reactions]
   if (message >= 0) reactions.push({ kind: 'pa', at: play.duration + 4.5, level: .24, message })
@@ -104,7 +104,7 @@ export function standEffect(context, master, kit, cue, key) {
   const takes = kit.get(cue.kind)
   if (!takes?.length) return null
   const source = context.createBufferSource()
-  source.buffer = takes[key % takes.length]
+  source.buffer = takes[(cue.take ?? key) % takes.length]
   const gain = context.createGain()
   gain.gain.value = cue.level
   source.connect(gain)

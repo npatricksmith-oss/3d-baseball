@@ -1025,7 +1025,7 @@ async function start(initial = null) {
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
