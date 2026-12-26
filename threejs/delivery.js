@@ -208,9 +208,9 @@ const throwKeys = (split) => [
   [-0.028, 103, 28, 162, 78],
   [0, 104, 28, 90, 25],
   [0.045, 98, 68, 34, 23],
-  [0.09, 96, 84, -14, 28],
-  [0.17, 82, 86, -36, 40],
-  [0.25, 64, 80, -48, 52],
+  [0.09, 96, 81, -14, 28],
+  [0.17, 82, 80, -36, 40],
+  [0.25, 64, 77, -48, 52],
   [0.36, 54, 70, -20, 54],
   [0.51, 48, 52, 10, 58],
   [0.655, 34, 32, 10, 58],
@@ -704,8 +704,10 @@ export function delivery(play, actor, now, style, pose, weight,
   const held = weight * b.joined
   // As he reaches out he turns the thumb down, and the glove hangs from its wrist.
   const shows = ease(t, -0.46, -0.31) * (1 - ease(t, -0.2, -0.1))
-  pose.glove.roll = lerp(pose.glove.roll, -0.75 - 0.79 * stride - 1.2 * shows + 1.2 * brace - 0.25 * finish, held)
-  pose.glove.hinge = lerp(pose.glove.hinge, 0.5 - 0.02 * stride - 0.42 * brace - 0.3 * shows, held)
+  // The whole arm turns for that, more than the forearm can alone.
+  pose.glove.turn = lerp(pose.glove.turn ?? 0, 1.1 * shows, held)
+  pose.glove.roll = lerp(pose.glove.roll, -0.75 - 0.79 * stride - 0.12 * shows + 1.2 * brace - 0.25 * finish, held)
+  pose.glove.hinge = lerp(pose.glove.hinge, 0.5 - 0.02 * stride - 0.42 * brace - 0.1 * shows, held)
   pose.glove.deviation = lerp(pose.glove.deviation, 0.065 * stride, held)
   pose.glove.close = lerp(pose.glove.close, 0.74 - 0.52 * lifted, weight)
 
