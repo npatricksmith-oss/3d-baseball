@@ -8,6 +8,7 @@
 use crate::tactics::{PitchCall, Pitching, SwingCall};
 use bb_agents::batter::{self, Bank, Decision, Discipline, OwnExecution, Perception, PitcherMemory, Scouting, eye_point, type_model};
 use bb_agents::count_swing::CountSwing;
+use bb_agents::runners_swing::RunnersSwing;
 use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_release, execute_swing};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release, plan_release_seeded};
 use bb_agents::swing::{BatterAttrs, SwingTemplate, apply_placement, plan_swing};
@@ -679,8 +680,9 @@ pub fn simulate_pitch_called(
     tired: bb_agents::fatigue::Tired,
     call: PitchCall,
 ) -> PitchRecord {
-    // His swing for this count (agent-models §3.6).
+    // His swing for this count, the runners and the outs (agent-models §3.6).
     let (hitter, template) = CountSwing::at(count).apply(&mu.batter, &mu.template);
+    let (hitter, template) = RunnersSwing::at(hitter.bats, call.situation).apply(&hitter, &template);
     let intent = choose_pitch_told(mu, count, seed, play, call.pitching);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let worn;
