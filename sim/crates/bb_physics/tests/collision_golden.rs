@@ -418,3 +418,65 @@ fn a10a_kns_tee_spin() {
     println!("A10a: {slope:.0} rpm per degree of launch (KNS Fig. 3: 179)");
     assert!((slope - 179.0).abs() <= 18.0, "spin per degree {slope:.0} outside 179 ± 18");
 }
+
+#[test]
+fn a_ball_that_only_clips_the_bat_keeps_most_of_the_pitch_speed() {
+    // physics-spec §8.2.2. A level bat at 72 mph (6 in from the tip) clips the bottom of an
+    // 84 mph pitch, 65–80° round the barrel: a tip that goes up and back. Statcast's fouls at
+    // launch angles of 50° and more leave at 71 / 76 / 82 mph (quartiles; middle 80%: 65–86).
+    let ball = BallParams::default();
+    let prof = BatProfile::default_34in();
+    let mp = prof.mass_props();
+    let u = prof.length() - 6.0 * INCH;
+    let rb = prof.radius(u);
+    let rate = 72.0 * MPH / u;
+    let bat = BatKinematics {
+        knob: Vec3::ZERO,
+        axis: Vec3::X,
+        v_cm: Vec3::new(0.0, rate * mp.u_cm, 0.0),
+        omega: Vec3::new(0.0, 0.0, rate),
+    };
+    let speeds = |params: &BatBallParams| -> Vec<f64> {
+        [65.0, 70.0, 75.0, 80.0_f64]
+            .iter()
+            .map(|psi| {
+                let (s, c) = psi.to_radians().sin_cos();
+                let n = Vec3::new(0.0, c, s);
+                let state = BallState {
+                    r: bat.point(u) + n * (rb + ball.radius),
+                    v: Vec3::new(0.0, -84.0 * MPH, 0.0),
+                    w: Vec3::ZERO,
+                };
+                resolve_contact(
+                    &ContactPoint {
+                        t: 0.0,
+                        u,
+                        n,
+                        ball: state,
+                        bat,
+                    },
+                    &prof,
+                    &mp,
+                    params,
+                    &ball,
+                )
+                .ball_after
+                .v
+                .norm()
+                    / MPH
+            })
+            .collect()
+    };
+    let now = speeds(&BatBallParams::default());
+    let gripped = speeds(&BatBallParams {
+        mu: 0.5,
+        ..BatBallParams::default()
+    });
+    println!("clipped ball, exit mph at 65/70/75/80°: {now:.1?}; with friction 0.5: {gripped:.1?}");
+    assert!(now.iter().all(|v| (65.0..86.0).contains(v)), "{now:.1?}");
+    assert!(
+        (now.iter().sum::<f64>() / 4.0 - 76.0).abs() < 5.0,
+        "{now:.1?}"
+    );
+    assert!(gripped.iter().sum::<f64>() / 4.0 < 65.0, "{gripped:.1?}");
+}

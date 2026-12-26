@@ -12,7 +12,10 @@ import { swingBat, swingPose } from './swing.js'
 import { ballAt } from './tracks.js'
 
 const flat = soleHeight(0)
-const sampleSeeds = Array.from({ length: 15 }, (_, i) => i + 1)
+// Fifteen games, and on from there until one of them has a hit batter: he is
+// rarer than one in six games.
+const sampleGames = 15
+const mostGames = 60
 const flipY = new Quaternion(0, 1, 0, 0)
 let sample
 
@@ -20,7 +23,7 @@ function loadSample() {
   if (sample) return sample
   const hbps = []
   const ordinary = []
-  for (const seed of sampleSeeds) {
+  for (let seed = 1; seed <= sampleGames || (!hbps.length && seed <= mostGames); seed++) {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const pitch = play.pitch

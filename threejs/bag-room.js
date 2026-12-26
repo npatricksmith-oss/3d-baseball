@@ -20,6 +20,7 @@ const AROUND_M = [0, 0.4, -0.4, 0.8, -0.8] // how far to a side he goes round a 
 const ROUND_S = 0.8 // he starts round him this long before he goes back
 const WAIT_S = [0, 0.4, 0.8] // and how long he can wait for him to get up
 const WAYS = 24
+const PULL_M = AT_BAG_M + 1.4 // from anywhere on the bag to the farthest spot
 const STEP_MPS = 1.35 // slower than this he keeps his face to the ball (motion.js)
 const HASTE_MPS = 2.4 // with a runner on his way in there is less time
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
@@ -29,6 +30,9 @@ const HELD_S = 0.1 // a ball he keeps: no arm to follow through
 const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
 const REACH_M = 0.72 // to a ball he takes or lets go of
+// If that leaves him only the bag with the runner on it, he keeps a little nearer
+// and leans out for the ball.
+const LEANS = { steps: [0.87], reach: 0.88 }
 const DT = 0.05
 
 const flat = (track, t) => poseAt(track, t).position.setZ(0)
@@ -147,13 +151,13 @@ export function leaveRoom(play, park) {
     }
     const steps = []
     // The best spot beside the bag from `a` to `b`, or null.
-    const spotFor = ({ bag, body }, [a, b], busy) => {
+    const spotFor = ({ bag, body }, [a, b], busy, { steps: fars, reach } = { steps: STEPS_M, reach: REACH_M }) => {
       const taken = busy.filter(({ from, to, ball }) => ball && from < b && to > a).flatMap(({ ball }) => ball)
       const held = busy.filter(({ ball }) => !ball)
       const before = Math.max(0, ...held.filter((e) => e.to <= a + 1e-6).map((e) => e.to), steps.at(-1)?.home ?? 0)
       const after = Math.min(Infinity, ...held.filter((e) => e.from >= b - 1e-6).map((e) => e.from))
       let best = null
-      for (const far of STEPS_M) for (let k = 0; k < WAYS; k++) {
+      for (const far of fars) for (let k = 0; k < WAYS; k++) {
         const angle = (2 * Math.PI * k) / WAYS
         const off = new V(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(far)
         const least = (1.5 * far) / HASTE_MPS
@@ -168,7 +172,7 @@ export function leaveRoom(play, park) {
             around: new V(-off.y, off.x, 0).setLength(1).multiplyScalar(around),
           }
           const place = (t) => moved(flat(track, t), step, t)
-          if (taken.some((t) => place(t).distanceTo(ballAt(play.ball, t).setZ(0)) > REACH_M)) continue
+          if (taken.some((t) => place(t).distanceTo(ballAt(play.ball, t).setZ(0)) > reach)) continue
           let room = Infinity
           let passing = BAG_ROOM_M
           for (let t = step.out; t <= Math.min(step.home, end); t += 2 * DT) {
@@ -191,7 +195,8 @@ export function leaveRoom(play, park) {
     for (const stay of stays) {
       const busy = duties(play, actor.id, (at) => at > stay.from && at < stay.to)
       const whole = busy.some(({ ball, from, to }) => ball && from < stay.to && to > stay.from) &&
-        !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) && spotFor(stay, [stay.from, stay.to], busy)
+        !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) &&
+        (spotFor(stay, [stay.from, stay.to], busy) ?? spotFor(stay, [stay.from, stay.to], busy, LEANS))
       if (whole) {
         steps.push(whole)
         for (const { ball, catching } of busy) if (ball && catching.at > whole.out && catching.at < whole.home) beside.add(catching)
@@ -220,7 +225,10 @@ const roundFrom = ({ there, back }) => Math.max(there, back - ROUND_S)
 // back he can go round a runner who is in his way.
 function moved(position, step, t) {
   const { spot, out, there, back, home, around } = step
-  position.lerp(spot, ease(t, out, there) * (1 - ease(t, back, home)))
+  const pull = spot.clone().sub(position)
+  // Still on his way to the bag, he runs as the recording has him, not faster.
+  if (t < there) pull.clampLength(0, PULL_M)
+  position.addScaledVector(pull, ease(t, out, there) * (1 - ease(t, back, home)))
   return position.addScaledVector(around, Math.sin(Math.PI * ease(t, roundFrom(step), home)))
 }
 

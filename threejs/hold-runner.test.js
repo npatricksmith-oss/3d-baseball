@@ -133,7 +133,11 @@ test('on a throw over he takes the ball and tags with both shoes where they were
   for (const p of some(throws, 'a throw over')) {
     const event = p.info.events.find((e) => e.actor === p.actor)
     const before = p.pose(-0.1).legs.map(studs)
-    const until = event.tags[0]?.at ?? event.at
+    const [tag] = event.tags
+    // He steps out to a man he cannot reach from his spot, once he has the ball.
+    const far = tag && poseAt(p.play.actors.find((a) => a.id === tag.runner).track, tag.at).position
+      .distanceTo(poseAt(p.actor.track, tag.at).position) > p.scale
+    const until = far ? event.at : tag?.at ?? event.at
     for (let t = 0; t <= until; t += 1 / 60)
       for (const [i, leg] of p.pose(t).legs.entries())
         assert.ok(flat(studs(leg), before[i]) < 0.06, `${p.label}: shoe ${i} moves ${flat(studs(leg), before[i]).toFixed(2)} m at ${t.toFixed(2)}`)
