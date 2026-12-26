@@ -55,7 +55,7 @@ main {
 }
 header {
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-end;
   box-shadow: 0 5px 18px #00162630;
   z-index: 1;
 }
