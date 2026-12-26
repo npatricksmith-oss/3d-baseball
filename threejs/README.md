@@ -1534,6 +1534,10 @@ A new `*.test.js` file is included without a change to the workflow.
   his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
   game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
   side, the ball stays in that hand, and nothing jumps.
+- `jump-throw.test.js` follows two saved throws in the air from deep in the hole
+  (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
+  He goes up from the foot on his glove side, the other leg kicks out behind him, both feet
+  are off the ground as the ball leaves his hand, and nothing jumps. It checks a left-hander too.
 - `low-tag.test.js` follows three saved tags on runners who slide after a throw
   (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
   way, the glove stays low from the catch to the tag with both hands at it, it stays on the

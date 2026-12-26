@@ -23,7 +23,7 @@ function guide(arm, target, weight, chest, side, length, own = 0) {
 
 // When the hands part in a jump throw, from the release, and where the glove is before
 // that: from his neck to the throwing side, ahead and up, by stature.
-const PART = [-0.23, -0.15]
+const PART = [-0.255, -0.18]
 const AT_SHOULDER = [0.2, 0.25, -0.05]
 
 export function gatherBall(pose, event, t) {
@@ -75,7 +75,7 @@ export function gatherBall(pose, event, t) {
       // From the ball he brings them to his belt first.
       pocket.z -= 0.2 * stature * rise * (1 - ease(dt, span - 0.4, span - 0.26))
       const [aside, ahead, up] = AT_SHOULDER
-      pocket.lerp(point(pose.neck, pose.chest, side * aside * stature, ahead * stature, up * stature), ease(dt, span - 0.38, span - 0.2))
+      pocket.lerp(point(pose.neck, pose.chest, side * aside * stature, ahead * stature, up * stature), ease(dt, span - 0.41, span - 0.24))
     }
     // Roll the pocket toward the bare wrist before the grip closes.
     const roll = ease(dt, 0.022, 0.78 * meet) * (1 - separate)

@@ -352,7 +352,7 @@ function plan(event, pose, base) {
     if (prints[i].runs) {
       const down = event.jump ? TAKE_OFF : PLANT
       if (event.jump) {
-        ankle.copy(point(pelvis, angle(event.target), side * 0.05, -0.12 * frame.stature, 0).setZ(0.092))
+        ankle.copy(point(pelvis, angle(event.target), side * 0.05, -0.17 * frame.stature, 0).setZ(0.092))
         toe = turn(toe, hips + side * 0.2, 1)
       }
       land = throwAt + down.land

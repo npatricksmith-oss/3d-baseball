@@ -1424,6 +1424,27 @@ different:** the feet come together about 0.1 s later than on film, he looks at 
 rests on one close film, in which the glove goes up in front of the face. Ours keeps it in front of the chest.
 All angles are **by eye**.
 
+**The jump throw from the hole.** Six plays of 2024, chosen by the thrower and the height of the release: Peña
+([September 22](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-09/22/c66b1339-af8c2629-edabe0de-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), slow replay, release at 12.62 s, and
+[May 20](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-05/20/6db5b7bd-59ef0659-e8a37215-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay, 15.79 s), [Lindor](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-05/20/690d115d-d9c561ed-12be24d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) (5.33 s),
+[Ornelas](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/23/42ef25c7-91f4176c-bbf4c631-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Kreidler](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-08/31/b6f5838a-d0c86269-9ef267a8-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) and
+[Anderson](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-04/22/5cbb42f3-ad90565f-772190ee-csvm-diamondx64-asset_1280x720_59_4000K.mp4) (these three from behind). All throw right-handed.
+
+| In the films | In the viewer (`jump-throw.js`) |
+| --- | --- |
+| He plants the foot on his glove side 0.36 s before the release, in front of him on his way, and goes up from it at 0.17 s | `PLANT` |
+| The other knee comes up past that leg and out to the side, and the leg kicks out long behind him, away from the target. The belt tips up over it. | `KICK`, `KICK_OUT`, `BELT` |
+| The leg he went up from hangs straight, then swings to the target. He lands on it. | `HANG` |
+| Both hands go from his belt to the back shoulder, and part there 0.18 s before the release. The ball goes straight up beside the cap, with no swing down and back. | `ARM`, `AT_SHOULDER` in `exchange.js` |
+| The glove stays in front of the chin and the front shoulder, and goes up to the height of his face after the ball | `GLOVE` |
+| He is side-on as he leaves the ground, and turns to the target in the air | `HIPS`, `CHEST` |
+
+His hips fly as any thrown body does: `flight` puts the top near the release, higher for a higher ball. Three rounds of
+checkers against Lindor and both Peña plays: 4 to 6 large differences at first, 2 to 4 at the end, and 5 between Lindor and
+Peña. **Still different:** the hand is over the cap at the release, where two of the three men still have it a little
+behind, he looks at the target from the start, and he is less low as he plants. How he lands and runs on is not on the
+films, so that part is **by eye**, as all angles are.
+
 ## Outfielders taking a fly
 
 Compared in December 2026 in rows of eight frames, real over ours, at the same moments and from the same angle. A
