@@ -73,3 +73,7 @@ Plate appearances per team-game 39.4 [38.9] before and 39.5 [38.9] after; pitche
 - With average arms, runners on third still go too often at 250–300 ft (87% and 100%; MLB about half and 90%).
 - The rule uses the throw home for every base. A relay toward third uses the same depth.
 - The distance does not change with the wind. The outfielder's own choice of throw does use the wind.
+
+## Viewer: men who rush to a base
+
+The changed games gave the viewer tests a new play (game 11, play 39). There a shortstop was drawn at 9.1 m/s on his way to a base with a runner on it. The recording had him at 6.4 m/s. `threejs/bag-room.js` moves such a man to a spot beside the base, and it pulled him toward that spot from several metres away. Now the pull is never longer than the distance from the base to the spot. In games 1 to 48 this part of the viewer drew 16 of 125 such men faster than 8.5 m/s and faster than recorded. Now it is 3.
