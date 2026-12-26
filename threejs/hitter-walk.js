@@ -457,7 +457,7 @@ function planExit(play, park) {
     if (t < home) return { ...swinging(t), carriedBat: heldBat(t) }
     const walk = inMirror(sideChangePose(mover, t, { specs }), mirror)
     const body = t < depart ? turning.pose(up, walk, t) : walk
-    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1))
+    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1.2))
     return holdBat(body, hold, k)
   }
   return { actor, team, mover, from: finish, home, pose }

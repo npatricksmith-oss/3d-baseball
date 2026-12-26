@@ -1811,8 +1811,8 @@ export function strideArm(shoulder, heading, side, run, style) {
   const quick = run.weights.jog + run.weights.sprint
   const hand = segment(joint, upper + bend, inward)
   // The drawn arm starts lower than this shoulder (arms.js). Loose, it hangs
-  // its whole length down from there.
-  hand.z -= 0.04 * (1 - quick)
+  // its whole length down from there. A bent arm of a run does not.
+  hand.z -= 0.04 * (1 - ease(bend, 0.7, 1.25))
   return {
     shoulder, elbow: joint, hand,
     open: lerp(0.57, 0.34, quick), roll: 0.12 * quick * going, hinge: 0,
@@ -1844,7 +1844,8 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   const out = across(hips).multiplyScalar(side)
   const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
   const length = arm.shoulder.distanceTo(arm.elbow)
-  const most = Math.max(1.98 * length, arm.hand.distanceTo(arm.shoulder) * (1 - share))
+  const lower = arm.elbow.distanceTo(arm.hand)
+  const most = Math.max(0.99 * (length + lower), arm.hand.distanceTo(arm.shoulder) * (1 - share))
   // Twice, because the end of his reach can bring the hand back toward the thigh.
   for (let i = 0; i < 2; i++) {
     const gap = arm.hand.clone().sub(hip)
@@ -1860,11 +1861,12 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
     arm.hand.copy(arm.shoulder).add(span).addScaledVector(out, wide)
   }
   const axis = arm.hand.clone().sub(arm.shoulder)
-  const half = axis.length() / 2
+  const reach = axis.length()
+  const along = clamp((reach ** 2 + length ** 2 - lower ** 2) / (2 * reach), -length, length)
   axis.normalize()
   const bend = arm.elbow.clone().sub(arm.shoulder)
-  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(Math.max(0, length ** 2 - half ** 2)))
-  arm.elbow.lerp(arm.shoulder.clone().lerp(arm.hand, 0.5).add(bend), Math.min(1, 3 * share))
+  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(length ** 2 - along ** 2))
+  arm.elbow.lerp(arm.shoulder.clone().addScaledVector(axis, along).add(bend), Math.min(1, 3 * share))
   return arm
 }
 

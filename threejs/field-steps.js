@@ -153,7 +153,7 @@ const HOP_PAST = 0.24
 const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
-const LEAST_STRIDE = 0.83
+const LEAST_STRIDE = 0.93
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
 // goes during it. A step into a throw, off a bag or in a deep crouch has a path
@@ -296,7 +296,7 @@ function plan(event, pose, base) {
         // An outfielder who comes round on the spot has no pace to stride out with.
         const goes = pelvis.clone().sub(sample(t - 0.4).pelvis).dot(forward(aim))
         const strides = sideOn * planted * (outfield ? ease(goes, 0.1, 0.4) : 1)
-        ankle.addScaledVector(forward(aim), strides * clamp(LEAST_STRIDE * release.stature - stride, 0, 0.2))
+        ankle.addScaledVector(forward(aim), strides * clamp(LEAST_STRIDE * release.stature - stride, 0, 0.3))
       }
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
