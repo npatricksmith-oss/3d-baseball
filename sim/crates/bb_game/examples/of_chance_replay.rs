@@ -14,18 +14,40 @@
 //! distance from home, whether a wall came first, whether it was caught, by whom, when, how high,
 //! and with a dive. Average fielders, bases empty, none out, four threads.
 //!
-//! `-- [first ball's play number]`. Analysed by `analysis/statcast/outfield_chances.py`.
+//! `-- [first ball's play number] [m/s of top speed more] [times his time constant]`: the last two
+//! for the three outfielders (#801). Analysed by `analysis/statcast/outfield_chances.py`.
 use std::io::BufRead;
 
 #[path = "../tests/support/of_chance.rs"]
 mod of_chance;
-use of_chance::{Ball, play_all};
+use of_chance::{Ball, play_all_by};
+use bb_game::play::FielderAttrs;
 
 fn main() {
     let plays: u32 = std::env::args()
         .nth(1)
         .and_then(|x| x.parse().ok())
         .unwrap_or(0);
+    let arg = |i: usize, or: f64| {
+        std::env::args()
+            .nth(i)
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(or)
+    };
+    let (faster, slower_start) = (arg(2, 0.0), arg(3, 1.0));
+    let men = core::array::from_fn(|i| {
+        let a = FielderAttrs::average(i);
+        if i < 6 {
+            return a;
+        }
+        FielderAttrs {
+            speed: a.speed + faster,
+            tau_a: a.tau_a * slower_start,
+            in_slow: a.in_slow * (a.speed + faster) / a.speed,
+            back_slow: a.back_slow * (a.speed + faster) / a.speed,
+            ..a
+        }
+    });
     let balls: Vec<Ball> = std::io::stdin()
         .lock()
         .lines()
@@ -33,7 +55,7 @@ fn main() {
         .filter_map(|l| Ball::parse(&l))
         .collect();
     println!("id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove,of_dive");
-    for p in play_all(&balls, plays, 4) {
+    for p in play_all_by(&men, &balls, plays, 4) {
         println!(
             "{},{:.3},{:.2},{},{},{},{:.3},{:.2},{},{}",
             p.id,
