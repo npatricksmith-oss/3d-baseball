@@ -15,9 +15,8 @@ function savedAs(recording, saved) {
   const teams = recording.matchup?.split(' @ ')
   if (teams?.length === 2) {
     // Reports from before #734 have the word practice after the clubs, and the league's next day.
-    const [home, word] = teams[1].split(' ')
-    copy.codes = [teams[0], home]
-    if (word === 'practice') copy.practice = true
+    copy.codes = [teams[0], teams[1].split(' ')[0]]
+    if (/ practice\b/.test(teams[1])) copy.practice = true
   }
   return copy
 }
