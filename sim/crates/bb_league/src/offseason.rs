@@ -1677,7 +1677,8 @@ mod tests {
             let idle: Vec<&PlayerId> = club
                 .iter()
                 .filter(|id| l.people[*id].player.role.is_pitcher())
-                .filter(|id| [&l.stats, &l.farm.stats].iter().all(|s| !s.pit.contains_key(*id)))
+                .filter(|id| !l.stats.pit.contains_key(*id))
+                .filter(|id| !l.farm.stats.pit.contains_key(*id))
                 .collect();
             assert!(!idle.is_empty(), "every pitcher worked on the first day");
             assert!(idle.iter().all(|id| shares[*id] == 0.0));
