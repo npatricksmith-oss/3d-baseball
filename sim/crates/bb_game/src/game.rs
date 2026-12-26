@@ -280,6 +280,8 @@ pub struct PitchStep {
     pub rules_events: Vec<Event>,
     /// Scorer's ruling for a completed plate appearance, with or without presentation.
     pub scorer_ruling: Option<bb_stats::scorer::PlayRuling>,
+    /// Who made each out and error of a live play, for the caption (only when recording).
+    pub credits: Option<crate::credits::PlayCredits>,
     /// Every fact sent to the rules engine for this pitch.
     pub facts: Vec<Input>,
     /// Every out on this pitch, in time order, as the umpire calls it.
@@ -1140,6 +1142,10 @@ impl Game {
         } else {
             None
         };
+        let credits = scorer_evidence.as_ref().filter(|_| record).and_then(|e| {
+            let play = self.writer.latest_play()?;
+            Some(crate::credits::PlayCredits::read(play, &e.credits))
+        });
         if record {
             let who = if side == 0 { "Away" } else { "Home" };
             let name = self
@@ -1225,7 +1231,21 @@ impl Game {
         self.play += 1;
         self.sign_used(side);
         self.expire_tactics(true);
-        Some(crate::running::Action::Pitch(PitchStep { play, log_index, outs_before: outs_before as u8, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
+        Some(crate::running::Action::Pitch(PitchStep {
+            play,
+            log_index,
+            outs_before: outs_before as u8,
+            batter,
+            record: rec,
+            pitch_flight,
+            batted,
+            rules_events,
+            scorer_ruling,
+            credits,
+            facts,
+            calls,
+            viz,
+        }))
     }
 
     /// Game-time conditions, with mean wind before individual gusts.

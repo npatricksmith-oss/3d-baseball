@@ -252,7 +252,11 @@ The matchup, the last
 play and the weather are in the line under the picture. Over-the-fence home runs
 show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
-call (within 0.15 s). The pitch speed is beside the named moments, or in that
+call (within 0.15 s). The line names the men: who made an error, what kind and which
+bases it gave; who was out on a fielder's choice or on the bases, and who threw to
+whom; and whom a runner passed. The game writes it from the scorer's rulings
+(`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
+gets his first initial. The pitch speed is beside the named moments, or in that
 line on a narrow screen.
 
 ## Weather

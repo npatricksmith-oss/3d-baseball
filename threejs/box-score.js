@@ -65,7 +65,7 @@ function parsePlateAppearance(play) {
   if (/^Single\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0, hrHit: false }
   }
-  if (/^(?:Reached on an error|Reached on a throw out of play)\b/i.test(body)) {
+  if (/^Reached on an? (?:(?:throwing |fielding |missed catch )?error|throw out of play)\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0, hrHit: false }
   }
   if (/^(?:Double play|Triple play):/i.test(body)) {
