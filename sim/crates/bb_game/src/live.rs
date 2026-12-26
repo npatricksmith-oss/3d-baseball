@@ -14638,16 +14638,17 @@ impl<'a> Sim<'a> {
             // Nobody holds a batter from first with a throw in to another man.
             let ahead = ((r.s / BASE_L).floor() as u8 + 1).max(2);
             let v = (r.direction * r.v).max(0.0);
-            let (n, eta) = (ahead..=4)
-                .map(|n| (n, runner_eta_to(r.s, n, v)))
-                .find(|&(n, eta)| {
-                    let margin = if v > SEEN_MOVING_MPS {
-                        -HOLD_MARGIN_S
-                    } else {
-                        SAFE_MARGIN_S
-                    };
-                    ball_at(1.0, n) + margin <= eta
-                })?;
+            let (n, eta) =
+                (ahead..=4)
+                    .map(|n| (n, runner_eta_to(r.s, n, v)))
+                    .find(|&(n, eta)| {
+                        let margin = if v > SEEN_MOVING_MPS {
+                            -HOLD_MARGIN_S
+                        } else {
+                            SAFE_MARGIN_S
+                        };
+                        ball_at(1.0, n) + margin <= eta
+                    })?;
             Some(
                 (0..=steps)
                     .find(|&i| ball_at(effort(i), n) + HOLD_MARGIN_S <= eta)
