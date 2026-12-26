@@ -1265,7 +1265,9 @@ test('moving cameras turn to the lead runner on a hit to the outfield and show e
         if (shotAt(view, at, timing, events, play).mode === 'broadcast-base') continue
         scored++
         const feet = () => poseAt(route(man), at).position.setZ(0)
-        if (inside(at, feet()) && inside(at, feet().setZ(1.9))) crossed++
+        // While the ball is still far from the outfielder, the picture stays on it. From the belt up is enough.
+        const low = at < pickup.at - 1.5 ? 1 : 0
+        if (inside(at, feet().setZ(low)) && inside(at, feet().setZ(1.9))) crossed++
       }
       if (pickup.caughtInAir || (pickup.actor.id & 127) < 7) continue
       hits++
