@@ -14627,10 +14627,12 @@ impl<'a> Sim<'a> {
 
     /// A throw to ground point `to` with no out to try for (agent-models §5.5). An outfielder lobs
     /// it in (`throwing::LOB_EFFORT`), harder only as far as he must to reach on the fly or to hold
-    /// a runner he sees moving: for each, the next base his hardest throw would still keep him from (the ball in,
-    /// a relay man's turn and a typical throw on) is one the throw he makes must keep him from
-    /// too. An infielder with the ball and a runner moving throws it as hard as he can; with
-    /// every runner standing, the floor.
+    /// a runner he sees moving: for each, the next base he does not give up is one the throw he
+    /// makes must keep him from too. He judges it by the ball in from his hardest throw, a relay
+    /// man's turn and a typical throw on. He gives up a base only when a runner whom he sees go
+    /// forward would beat that ball by more than `HOLD_MARGIN_S`: a closer one can still be held
+    /// or slip, so he throws hard. An infielder with the ball and a runner moving throws it as
+    /// hard as he can; with every runner standing, the floor.
     fn no_play_effort(&self, by: usize, to: Vec3) -> f64 {
         let moving = |r: &Runner| {
             !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)
@@ -14660,11 +14662,20 @@ impl<'a> Sim<'a> {
             throwing::LOB_EFFORT + (1.0 - throwing::LOB_EFFORT) * i as f64 / steps as f64
         };
         let least = |r: &Runner| {
-            let ahead = (r.s / BASE_L).floor() as u8 + 1;
+            // Nobody holds a batter from first with a throw in to another man.
+            let ahead = ((r.s / BASE_L).floor() as u8 + 1).max(2);
             let v = (r.direction * r.v).max(0.0);
-            let (n, eta) = (ahead..=4)
-                .map(|n| (n, runner_eta_to(r.s, n, v)))
-                .find(|&(n, eta)| ball_at(1.0, n) + SAFE_MARGIN_S <= eta)?;
+            let (n, eta) =
+                (ahead..=4)
+                    .map(|n| (n, runner_eta_to(r.s, n, v)))
+                    .find(|&(n, eta)| {
+                        let margin = if v > SEEN_MOVING_MPS {
+                            -HOLD_MARGIN_S
+                        } else {
+                            SAFE_MARGIN_S
+                        };
+                        ball_at(1.0, n) + margin <= eta
+                    })?;
             Some(
                 (0..=steps)
                     .find(|&i| ball_at(effort(i), n) + HOLD_MARGIN_S <= eta)

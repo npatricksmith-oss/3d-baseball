@@ -40,6 +40,18 @@ fn an_outfielder_lobs_it_in_unless_a_runner_could_go_on() {
 }
 
 #[test]
+fn an_outfielder_throws_hard_at_a_runner_he_could_only_just_miss() {
+    // The batter past second at full speed, step by step on his way to third.
+    let to_third: Vec<f64> = (0..=9)
+        .map(|k| lob((2.0 + 0.1 * k as f64) * BASE_L, 8.0))
+        .collect();
+    // Third is not given up while the race is close: his whole arm. Once the runner is all but
+    // there, home is the base to hold, and the ball comes in softly.
+    assert_eq!(to_third[0], 1.0, "{to_third:?}");
+    assert!(to_third.contains(&throwing::LOB_EFFORT), "{to_third:?}");
+}
+
+#[test]
 fn a_hurried_feed_is_no_harder_than_a_set_one() {
     // A feed to second is thrown under the arm he has: letting go early costs him speed only
     // once what is left of his arm is less than that.
