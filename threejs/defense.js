@@ -1755,7 +1755,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     // Shorten an overextended step on a cut, preserving sole height.
     // Up on his toes for a high throw he keeps his feet where they are.
-    const spread = event?.diving || event?.riseAt ? 1.01 : lerp(0.915, 1.01, ease(hip.z / style.stature, 0.9, 0.95))
+    // In a full stretch the leg to the bag goes nearly straight, so that the
+    // shoe is not pulled along the bag.
+    const back = stance && split && !glove && !pivot ? stance : 0
+    const spread = event?.diving || event?.riseAt ? 1.01
+      : lerp(lerp(0.915, 0.96, back), 1.01, ease(hip.z / style.stature, 0.9, 0.95))
     const span = ankle.clone().sub(hip).setZ(0)
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
