@@ -8,6 +8,7 @@ import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
+import { fitMound } from './mound.js'
 import { pitchingForm, profile } from './profiles.js'
 
 const { park, plays } = reel()
@@ -16,6 +17,11 @@ const batter = (p) => p.actors.find((a) => a.id === p.batter)
 const pose = (p, actor, t) => {
   const { timing, events } = review(p)
   return playerPose(p, actor, t, timing.contact, events)
+}
+// The arms as they are drawn: the mound lifts the man, but not the pitch.
+const drawnArms = (current, t) => {
+  fitMound(current, park, t)
+  return current.arms
 }
 
 test('the setup waggle converges to the first sample and never replaces a recorded bat', () => {
@@ -139,17 +145,20 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
     const { timing, events } = review(p)
     const at = (t) => playerPose(p, actor, t, timing.contact, events)
     const lead = at(0).gloveArm
-    const arm = (t) => at(t).arms[1 - lead]
-    assert.ok(arm(-0.095).elbow.y < arm(-0.095).hand.y - 0.12)
+    const arm = (t) => drawnArms(at(t), t)[1 - lead]
+    // The forearm lies farthest back 0.03 to 0.05 s before the release.
+    for (const t of [-0.06, -0.04]) assert.ok(arm(t).elbow.y < arm(t).hand.y - 0.2)
     assert.ok(arm(-0.012).hand.y > arm(0).hand.y + 0.29)
     assert.deepEqual(at(-0.12).legs[lead].ankle, at(0.4).legs[lead].ankle)
     const { stature } = profile(actor)
     let prior
     for (let i = -650; i <= 890; i += 2) {
       const current = at(i / 1000)
-      for (const [j, a] of current.arms.entries()) {
+      const arms = drawnArms(at(i / 1000), i / 1000)
+      for (const [j, a] of arms.entries()) {
         assert.ok(a.hand.distanceTo(a.shoulder) < 0.735 * stature)
-        if (prior) assert.ok(a.elbow.distanceTo(prior.arms[j].elbow) < 0.036)
+        // The hand goes at about 40 m/s at the release, the elbow at half of that.
+        if (prior) assert.ok(a.elbow.distanceTo(prior[j].elbow) < 0.044)
         const { ankle, hip, heel } = current.legs[j]
         // Both the studs and the curved toe box must clear the dirt.
         for (const [height, depth] of [
@@ -160,7 +169,7 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
           assert.ok(ankle.z >= height * Math.cos(heel) + depth * Math.sin(heel) - 1e-6)
         assert.ok(ankle.distanceTo(hip) < 1.01 * stature)
       }
-      prior = current
+      prior = arms
     }
   }
 })
@@ -276,7 +285,7 @@ test('the windup lifts above the belt and transfers weight before the recovery s
       const foot = pose.legs[i / 1000 < lands ? lead : back]
       assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)
       if (i / 1000 >= lands) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
-      for (const { elbow, hand, shoulder } of pose.arms) {
+      for (const { elbow, hand, shoulder } of drawnArms(at(i / 1000), i / 1000)) {
         for (const end of [hand, shoulder]) {
           const length = elbow.distanceTo(end) / stature
           assert.ok(length > 0.33 && length < 0.37)

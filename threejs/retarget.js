@@ -1,6 +1,7 @@
 import { basis, sideOf } from './axes.js'
 import { gripShapes, batSlant as slant } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
+import { headAngles } from './head.js'
 import { across, forward } from './motion.js'
 
 const up = new V(0, 0, 1)
@@ -196,7 +197,7 @@ export function retarget(skeleton, style, far) {
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
     pose.head = new M()
-      .makeRotationFromEuler(new Euler(0, p.look, -p.head, 'ZYX'))
+      .makeRotationFromEuler(headAngles(p))
       .multiply(facing(0))
       .scale(new V(1.04 + (style.jaw - 1) * 0.25, 1.04, 1.04))
       .setPosition(pivot)

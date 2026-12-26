@@ -71,7 +71,7 @@ const TO_FACE = 0.36 // hands go up in front of the face
 const SPINS_OFF = 0.12 // back leg swings right across in front of him
 const workings = {
   top: [-0.88, -0.68],
-  climb: [0.3, 0.44], // from foot off the dirt to the top
+  climb: [0.37, 0.54], // from foot off the dirt to the top
   pace: [1, 1.25], // of the steps before the lift
   // The rest are estimates, in statures and degrees.
   width: [0.32, 0.42], // front foot in the set
@@ -79,11 +79,15 @@ const workings = {
   coil: [-9, 8],
   stride: [0.965, 1.035],
   closed: [-0.035, 0.05],
-  bent: [42, 50], // front knee as that foot lands
+  bent: [45, 56], // front knee as that foot lands
   side: [-4, 4], // trunk over to the glove side, beside what his arm slot needs
-  lead: [-7, 7], // glove arm
-  kickUp: [1.02, 1.14], // back foot after the pitch
-  lands: [0.65, 0.82], // and when it is down
+  lead: [-6, 26], // glove arm: how high he reaches with it
+  kickUp: [0.92, 1.28], // back foot after the pitch
+  lands: [0.64, 0.8], // and when it is down
+  show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
+  flies: [0, 1], // glove stays on the chest after the pitch, or swings out
+  trail: [-0.1, 0.12], // back toe drags to his glove side or throwing side
+  falls: [0, 0.14], // off to his glove side at the end, in metres
 }
 const motions = new Map()
 export function pitchingForm(id) {

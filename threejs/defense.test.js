@@ -29,11 +29,11 @@ for (const play of plays) {
       start.arms[side].hand.distanceTo(new Vector3(...play.ball[0][1])) < 1e-6,
     )
     assert.deepEqual(start.legs[1 - side].ankle, finish.legs[1 - side].ankle)
-    // The hips carry the rear leg out on his throwing side, about as high
-    // as the belt, as on MLB clips (#230). delivery-finish.test.js has the rest.
+    // The hips carry the rear leg out on his throwing side, from the height
+    // of the belt to the height of the shoulders, as on MLB clips (#230). delivery-finish.test.js has the rest.
     const trail = finish.legs[side]
     const rise = (trail.ankle.z - trail.hip.z) / profile(pitcher).stature
-    assert.ok(rise > -0.08 && rise < 0.2, `his foot is ${rise.toFixed(2)} from the height of his hip`)
+    assert.ok(rise > -0.08 && rise < 0.55, `his foot is ${rise.toFixed(2)} from the height of his hip`)
     assert.ok((trail.ankle.x - trail.hip.x) * (side ? -1 : 1) > 0.35, 'his rear leg is not out to the side')
     for (let i = 14; i <= 48; i++) {
       const p = pose(pitcher, i / 100)
