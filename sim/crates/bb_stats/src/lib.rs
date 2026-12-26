@@ -7,7 +7,6 @@ pub mod game;
 pub mod line;
 pub mod rates;
 pub mod scorer;
-pub mod running;
 mod scorer_v1;
 pub mod streak;
 pub mod tracking;

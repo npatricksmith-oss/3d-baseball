@@ -367,7 +367,10 @@ impl Browser {
             .map(|id| (id, book.player_bat(id)))
             .filter(|(_, b)| b.pa > 0)
             .map(|(id, b)| {
-                let mut row = joined(who(league, book, id), batting(&b, &book.player_fld(id), &yard.player(book, id)));
+                let mut row = joined(
+                    who(league, book, id),
+                    batting(&b, &book.player_fld(id), &yard.player(book, id)),
+                );
                 row["qualified"] = json!(f64::from(b.pa) >= QUALIFY_PA * games(id));
                 row
             })
@@ -389,7 +392,10 @@ impl Browser {
         let fielders: Vec<_> = spots
             .iter()
             .map(|((id, position), line)| {
-                joined(who(league, book, *id), fielding(line, *position, &yard.league))
+                joined(
+                    who(league, book, *id),
+                    fielding(line, *position, &yard.league),
+                )
             })
             .collect();
         json!({

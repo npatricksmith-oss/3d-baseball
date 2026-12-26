@@ -150,7 +150,9 @@ fn main() {
         let book = l
             .stat_book(l.season, Level::Big)
             .expect("the season's book");
-        let yard = l.yardstick(l.season, Level::Big).expect("the season's book");
+        let yard = l
+            .yardstick(l.season, Level::Big)
+            .expect("the season's book");
         // The season score of the awards and of the Hall of Fame (runs above a spare player).
         let scores = bb_league::honors::scores(book, &yard);
         add(&mut whole, book);

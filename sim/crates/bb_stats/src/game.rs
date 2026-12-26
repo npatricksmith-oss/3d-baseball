@@ -491,7 +491,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
 
     let unearned = match scorer {
         BookScorer::Current(options) => Some(crate::earned::unearned_runs(&v.plays, options)),
-        BookScorer::V11 => Some(crate::earned::unearned_runs(&v.plays, ScorerOptions::default())),
+        BookScorer::V11 => Some(crate::earned::unearned_runs(
+            &v.plays,
+            ScorerOptions::default(),
+        )),
         _ => None,
     };
     for (index, play) in v.plays.iter().enumerate() {
@@ -585,7 +588,9 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         // A walk in a hitter's count and the runner both belong to the pitcher who left (9.16(h)).
         let walk_of = r.left_in_count.filter(|_| ruling.is_some_and(|r| r.outcome == Outcome::Walk));
         let ran = match (&ruling, &scorer) {
-            (Some(ruling), BookScorer::Current(_)) if p.in_play => running::read(*play, ruling, &r.on, before.1),
+            (Some(ruling), BookScorer::Current(_)) if p.in_play => {
+                running::read(*play, ruling, &r.on, before.1)
+            }
             _ => Vec::new(),
         };
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
@@ -633,7 +638,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     let chase = p.swung
                         && match p.in_zone {
                             Some(inside) => !inside,
-                            None => matches!(scorer, BookScorer::Current(_) | BookScorer::V10 | BookScorer::V11),
+                            None => matches!(
+                                scorer,
+                                BookScorer::Current(_) | BookScorer::V10 | BookScorer::V11
+                            ),
                         };
                     let dms = (p.speed * 10.0).round() as u32;
                     if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {

@@ -1363,7 +1363,10 @@ mod tests {
         std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
         let (save, _) = Save::open(&path).unwrap();
         let conn = save.conn();
-        let (now, old) = (rebuild(conn, 1).unwrap(), rebuild_old(conn, 1, game_book_v11).unwrap());
+        let (now, old) = (
+            rebuild(conn, 1).unwrap(),
+            rebuild_old(conn, 1, game_book_v11).unwrap(),
+        );
         let (now, old) = (&now[0], &old[0]);
         assert!(!now.grounds.is_empty() && old.grounds.is_empty());
         assert!(now.totals().0.xb_chances > 0 && old.totals().0.xb_chances == 0);

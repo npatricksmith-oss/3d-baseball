@@ -219,7 +219,9 @@ fn lines(save: &Save, league: &League, season: i32, kind: Kind) -> Result<String
         out.row(who.into_iter().chain(cells));
     };
     for (level, book) in books(save, season)? {
-        let yard = league.yardstick(season, level).unwrap_or_else(|| Yardstick::new(&book, Default::default()));
+        let yard = league
+            .yardstick(season, level)
+            .unwrap_or_else(|| Yardstick::new(&book, Default::default()));
         if kind == Kind::Bat {
             for (&(id, club), b) in &book.bat {
                 let c = yard.club(club);

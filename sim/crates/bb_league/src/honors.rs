@@ -26,7 +26,6 @@
 
 use crate::bootstrap::Person;
 use crate::player::{Enc, PlayerId, TeamId};
-use crate::parks::Yardstick;
 use crate::role::Role;
 use crate::scout::Exposure;
 use crate::season::{BatStat, FieldStat, League, PitchStat, Stats};
@@ -424,8 +423,10 @@ impl League {
     pub(crate) fn close_season_honors(&mut self) {
         let league_of: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
         let clubs = self.clubs_in_season();
-        let [big, small] = [Level::Big, Level::Farm]
-            .map(|level| self.yardstick(self.season, level).expect("the season's book"));
+        let [big, small] = [Level::Big, Level::Farm].map(|level| {
+            self.yardstick(self.season, level)
+                .expect("the season's book")
+        });
         let (lines, awards) = decide(
             self.season,
             &self.stats,

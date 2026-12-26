@@ -48,7 +48,9 @@ pub const MLB_RE: [f64; 24] = [
 /// extra base is worth 0.21 runs from first to third on a single, 0.40 from second to home and
 /// 0.39 from first to home on a double (the mean of the three out counts), weighed by how often
 /// MLB took each in 2024; an out on the bases costs 0.41 to 0.89 the same way.
-pub const MLB_LW: [f64; EVENTS] = [-0.27, 0.31, 0.34, 0.47, 0.77, 1.04, 1.40, 0.20, -0.42, 0.32, -0.65];
+pub const MLB_LW: [f64; EVENTS] = [
+    -0.27, 0.31, 0.34, 0.47, 0.77, 1.04, 1.40, 0.20, -0.42, 0.32, -0.65,
+];
 /// A state's run expectancy counts the league's visits against this many visits of the scaled
 /// MLB table [E].
 pub const RE_PRIOR_VISITS: f64 = 50.0;
@@ -154,7 +156,15 @@ impl RunEnv {
         let at = |i: usize| v.get(i).copied().unwrap_or(0);
         // Where the events of `e`'s group begin, how many it has, and `e`'s place in it.
         let group = |e: usize| {
-            if e < FIRST_EVENTS { (48, FIRST_EVENTS, e) } else { (48 + 50 * FIRST_EVENTS, EVENTS - FIRST_EVENTS, e - FIRST_EVENTS) }
+            if e < FIRST_EVENTS {
+                (48, FIRST_EVENTS, e)
+            } else {
+                (
+                    48 + 50 * FIRST_EVENTS,
+                    EVENTS - FIRST_EVENTS,
+                    e - FIRST_EVENTS,
+                )
+            }
         };
         let count = |e: usize, table: usize| {
             let (base, n, i) = group(e);
@@ -675,19 +685,34 @@ mod tests {
         assert!(close(wraa(&b, &c), raa, 1e-9));
         assert!(close(wrc(&b, &c), raa + 72.0, 1e-9));
         // wRC+ in a neutral park = 100 x (wRAA / PA + 0.12) / 0.12.
-        assert!(close(wrc_plus(&b, &c), 100.0 * (raa / 600.0 + 0.12) / 0.12, 1e-9));
+        assert!(close(
+            wrc_plus(&b, &c),
+            100.0 * (raa / 600.0 + 0.12) / 0.12,
+            1e-9
+        ));
         // OPS+ = 100 x (OBP / 0.320 + SLG / 0.400 - 1).
-        assert!(close(ops_plus(&b, &c), 100.0 * ((226.0 / 600.0) / 0.320 + (272.0 / 520.0) / 0.400 - 1.0), 1e-9));
+        assert!(close(
+            ops_plus(&b, &c),
+            100.0 * ((226.0 / 600.0) / 0.320 + (272.0 / 520.0) / 0.400 - 1.0),
+            1e-9
+        ));
         // A hitter's park (factor 1.05) lowers both. OPS+ divides the league-relative sum by
         // the factor before taking 1 off (Baseball-Reference adjusts the league's OBP and SLG):
         // 100 x ((OBP / 0.320 + SLG / 0.400) / 1.05 - 1), not 100 x (... - 1) / 1.05.
-        let hot = Constants { park: 1.05, ..c.clone() };
+        let hot = Constants {
+            park: 1.05,
+            ..c.clone()
+        };
         let rel = (226.0 / 600.0) / 0.320 + (272.0 / 520.0) / 0.400;
         assert!(close(ops_plus(&b, &hot), 100.0 * (rel / 1.05 - 1.0), 1e-9));
         assert!(!close(ops_plus(&b, &hot), 100.0 * (rel - 1.0) / 1.05, 1.0));
         assert!(ops_plus(&b, &hot) < ops_plus(&b, &c) && wrc_plus(&b, &hot) < wrc_plus(&b, &c));
         // wRC+ in that park = 100 x (wRAA / PA + 0.12 + (0.12 - 1.05 x 0.12)) / 0.12.
-        assert!(close(wrc_plus(&b, &hot), 100.0 * (raa / 600.0 + 0.12 + (0.12 - 1.05 * 0.12)) / 0.12, 1e-9));
+        assert!(close(
+            wrc_plus(&b, &hot),
+            100.0 * (raa / 600.0 + 0.12 + (0.12 - 1.05 * 0.12)) / 0.12,
+            1e-9
+        ));
         // wSB = 12 x 0.20 - 4 x 0.40 - 0.004 x (96 + 60 + 5) = 2.4 - 1.6 - 0.644.
         assert!(close(sb_runs(&b, &c), 0.156, 1e-9));
     }
@@ -728,7 +753,11 @@ mod tests {
         let clean = PitLine { g: 1, outs: 21, bf: 24, ab: 23, h: 3, bb: 1, k: 8, ..Default::default() };
         let good = PitLine { g: 1, outs: 21, bf: 26, ab: 24, h: 5, bb: 2, k: 6, r: 1, er: 1, ..Default::default() };
         assert_eq!(era(&clean), 0.0);
-        assert!(era_plus(&clean, &c) == f64::INFINITY && era_plus(&clean, &c) > era_plus(&good, &c) && era_plus(&good, &c) > 100.0);
+        assert!(
+            era_plus(&clean, &c) == f64::INFINITY
+                && era_plus(&clean, &c) > era_plus(&good, &c)
+                && era_plus(&good, &c) > 100.0
+        );
         // Three batters, three runs, nobody out: every rate against him is infinite (it sorts
         // after every real ERA), his ERA+ is 0, and his WAR is a finite, negative number.
         let blown = PitLine { g: 1, bf: 3, ab: 2, h: 2, hr: 1, bb: 1, r: 3, er: 3, ..Default::default() };
@@ -741,8 +770,18 @@ mod tests {
         assert!(close(pitcher_fip_war(&blown, &c), -16.0 / 9.0 / 10.0, 1e-12) && close(pitcher_war(&blown, &c), -0.3, 1e-12));
         // One batter hit by a pitch and nothing else: no innings and nothing given up that
         // these rates count, so no ERA and no ERA+ (not a perfect 0.00).
-        let nothing = PitLine { g: 1, bf: 1, hbp: 1, ..Default::default() };
-        assert!(era(&nothing).is_nan() && whip(&nothing).is_nan() && era_plus(&nothing, &c).is_nan() && fip(&nothing, &c) == f64::INFINITY);
+        let nothing = PitLine {
+            g: 1,
+            bf: 1,
+            hbp: 1,
+            ..Default::default()
+        };
+        assert!(
+            era(&nothing).is_nan()
+                && whip(&nothing).is_nan()
+                && era_plus(&nothing, &c).is_nan()
+                && fip(&nothing, &c) == f64::INFINITY
+        );
     }
 
     /// A league that has played but not scored (the first half-innings of a new league) keeps
