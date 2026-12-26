@@ -178,9 +178,15 @@ export function receivingStance(event) {
   // that comes up the lane, where the hitter is running at him.
   const upLane = infield ? ease(forward(incoming).dot(new V(-1, -1, 0).normalize()), 0.9, 0.98) : 0
   const aside = Math.max(short, upLane)
+  // How far his body is on the hitter's side of the bag, from 0 to 1.
+  let near = 0
   if (infield) {
     const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
-    under.addScaledVector(infield, aside * Math.max(0, 0.5 - land.dot(infield)))
+    // A ball on the hitter's side of the bag takes his body there too. A foot far out
+    // on the other side would make him bend over backwards.
+    const over = event.point.clone().sub(bag).addScaledVector(forward(incoming), -0.39).dot(infield)
+    near = 1 - ease(over, -0.4, -0.1)
+    under.addScaledVector(infield, aside * Math.max(0, lerp(0.5, 0.2, near) - land.dot(infield)))
   }
   // After a force the back foot still comes well clear of the bag. Go
   // off its front or back, not far out to the side: that would leave his
@@ -200,6 +206,7 @@ export function receivingStance(event) {
     stepHeading,
     short,
     aside,
+    near,
     mound,
     pivot:
       relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
