@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151).** Runs per team-game 4.66 → 4.66 [4.49 → 4.47], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.32%], reached on BIP 31.5% [30.7%], GB hit .243 [.234] (MLB .242). Before is PR #876. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,427 → 18 in 40 games. No rules warnings. See §3.
+
 **2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
 **2026-12-25, [errors are no longer hits](calibration/2026-12-25-putouts-assists-errors.md) (#331, PR #869).** Play is the same in all 600 games; only the rulings changed. GB hit .275 → .243 [.268 → .235] (MLB .242), LD hit .700 → .697 [.680 → .677], FB hit .122 → .120 [.109 → .107] (MLB .129). Errors 95 a club and season (MLB 84), fielding percentage .984 (MLB .985), unearned runs 7.3% (MLB 8.1%). **Do not compare a hit rate across this row:** before it, an error counted as a hit. Runs, K%, BB%, HR/PA and reached on BIP compare as before. See §3.
@@ -373,6 +375,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (men with time in hand slow down slowly, #151)
+
+A man who only covers a base, backs up or goes to a cutoff spot runs no faster than he needs and slows down at 2.5 m/s² while the play cannot need him yet ([note](calibration/2026-12-26-no-hurry.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.47 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.6 | 12.0 → 12.0 |
+| HR/PA | 2.38 → 2.38 | 2.34 → 2.32 |
+| Reached on BIP | 31.5 → 31.5 | 30.7 → 30.7 |
+| GB hit | .243 → .243 | .235 → .234 |
+| LD hit | .696 → .697 | .677 → .677 |
+| FB hit | .120 → .120 | .107 → .108 |
+| PU hit | .003 → .003 | .003 → .002 |
+| GB fielder's choice | .029 → .029 | .030 → .030 |
+| PA/team-game | 39.4 → 39.4 | 39.0 → 39.0 |
+| Pitches/game | 291 → 291 | 289 → 288 |
+
+Cause: none of the shifts is larger than what one changed play does to the games after it. The change is in what the plays look like.
 
 ### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
 
