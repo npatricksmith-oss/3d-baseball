@@ -31,11 +31,11 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-26, [the first baseman leaves the second baseman his ball, and two outfielders do not run to one spot](calibration/2026-12-26-throws-and-covering.md) (#152, #359, PR #880).** Runs per team-game 4.65 → 4.74 [4.50 → 4.52], K 19.5% [19.3%], BB 11.6% [11.9%], HR/PA 2.39% [2.33%], reached on BIP 31.7% [30.7%], GB hit .245 [.236] (MLB .242), FB hit .126 [.109] (MLB .129). Before is PR #869, without PRs #867, #871 and #876. No rules warnings. See §3.
 
-**2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
-
 **2026-12-25, [outfielders no longer loop under easy flies](calibration/2026-12-25-easy-flies.md) (#149, PR #871).** Runs per team-game 4.43 → 4.45 [4.50 → 4.52], K 19.7% [19.4%], BB 11.7% [12.0%], HR/PA 2.28% [2.41%], reached on BIP 31.1% [30.7%], GB hit .273 [.266] (MLB .242), FB hit .111 [.105] (MLB .129). Both versions have PR #867. Flies on which the outfielder runs more than 5 m too far: 7.4% → 1.5%. Measured without PR #869, so an error still counts as a hit here. No rules warnings. See §3.
 
 **2026-12-25, [a fielder trusts the speed he sees at his first look](calibration/2026-12-25-first-look.md) (#147, PR #867).** Runs per team-game 4.65 → 4.43 [4.50 → 4.50], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.27% [2.39%], reached on BIP 31.1% [30.7%], GB hit .271 [.267] (MLB .242), FB hit .113 [.106] (MLB .129). Both versions have PR #858. On the same 23,237 MLB balls the batter reaches 8,810 → 8,821 times, so the reads are better and play is the same. No rules warnings. See §3.
+
+**2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
 **2026-12-25, [errors are no longer hits](calibration/2026-12-25-putouts-assists-errors.md) (#331, PR #869).** Play is the same in all 600 games; only the rulings changed. GB hit .275 → .243 [.268 → .235] (MLB .242), LD hit .700 → .697 [.680 → .677], FB hit .122 → .120 [.109 → .107] (MLB .129). Errors 95 a club and season (MLB 84), fielding percentage .984 (MLB .985), unearned runs 7.3% (MLB 8.1%). **Do not compare a hit rate across this row:** before it, an error counted as a hit. Runs, K%, BB%, HR/PA and reached on BIP compare as before. See §3.
 
@@ -401,27 +401,6 @@ The first baseman leaves a ground ball that he expects the second baseman to fie
 
 Cause: nothing moves beyond chance. On 4,000 of MLB's own ground balls to the right side the batter is out as often as before; the first baseman fields 34% of them (was 39%, MLB 30%). Open: our second baseman reaches fewer of the balls far to his left than MLB's.
 
-### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
-
-His estimate of the run is the run he makes (he came up to 0.26 s later than he thought), he runs across the bag when the race is close, and he gives up a run he has started only for a clearly better play ([note](calibration/2026-12-26-carry-to-a-bag.md)). Before is the row of PR #869; 300 games per set. No rules warnings.
-
-| Measure | Seed 0 | Seed 1000 |
-| --- | --- | --- |
-| Runs/team-game | 4.65 → 4.66 | 4.50 → 4.49 |
-| K% | 19.6 → 19.6 | 19.4 → 19.4 |
-| BB% | 11.6 → 11.6 | 11.9 → 12.0 |
-| HR/PA | 2.37 → 2.38 | 2.35 → 2.34 |
-| Reached on BIP | 31.6 → 31.5 | 30.7 → 30.7 |
-| GB hit | .243 → .243 | .235 → .235 |
-| LD hit | .697 → .696 | .677 → .677 |
-| FB hit | .120 → .120 | .107 → .107 |
-| PU hit | .003 → .003 | .003 → .003 |
-| GB fielder's choice | .030 → .029 | .031 → .030 |
-| PA/team-game | 39.4 → 39.4 | 39.1 → 39.0 |
-| Pitches/game | 291 → 291 | 289 → 289 |
-
-Cause: none of the shifts is larger than what one changed play does to the games after it. The change is in what the plays look like.
-
 ### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 
 A fielder with time under a ball in the air runs only as fast as brings him there 0.4 s before it, with one spread of his doubt to spare ([note](calibration/2026-12-25-easy-flies.md)). Before is the row of PR #867; 300 games per set. No rules warnings.
@@ -462,6 +441,27 @@ What the unseen spin and drag have done to a ball since contact no longer counts
 | Pitches/game | 291 → 290 | 289 → 285 |
 
 Cause: none found beyond chance. The change does not touch the pitch or the bat, yet home runs move as much as the rest: a changed play gives other games after it. The same MLB balls, played by both versions, show no difference (reached 8,810 → 8,821 of 23,237; 99 only before, 110 only after). Open: nothing.
+
+### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
+
+His estimate of the run is the run he makes (he came up to 0.26 s later than he thought), he runs across the bag when the race is close, and he gives up a run he has started only for a clearly better play ([note](calibration/2026-12-26-carry-to-a-bag.md)). Before is the row of PR #869; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.66 | 4.50 → 4.49 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.6 | 11.9 → 12.0 |
+| HR/PA | 2.37 → 2.38 | 2.35 → 2.34 |
+| Reached on BIP | 31.6 → 31.5 | 30.7 → 30.7 |
+| GB hit | .243 → .243 | .235 → .235 |
+| LD hit | .697 → .696 | .677 → .677 |
+| FB hit | .120 → .120 | .107 → .107 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .030 → .029 | .031 → .030 |
+| PA/team-game | 39.4 → 39.4 | 39.1 → 39.0 |
+| Pitches/game | 291 → 291 | 289 → 289 |
+
+Cause: none of the shifts is larger than what one changed play does to the games after it. The change is in what the plays look like.
 
 ### 2026-12-25 (putouts, assists and errors, #331, PR #869)
 
@@ -1177,7 +1177,6 @@ An infielder who might get a ball now runs at it and dives, where he stopped bef
 | Fouls/game | 29.4 → 29.1 | 28.8 → 28.7 |
 
 Dives (`dive_probe`, seeds 1000–1299) 1.7 → 3.1 a game, 49% → 38% caught. Ground-ball hits fall because he now also gets to balls near the end of his full dive, which his plan (0.6 of the dive) had him leave. Both sets move further below B3.1 (3.5 runs). The fall of 0.21 [0.11] is about the size of the difference between seed sets, so its exact size is not settled. Fly-ball hits also fall .006 in both sets; not explained.
-
 
 ### 2026-12-22 (#175, #176, PR #560)
 
