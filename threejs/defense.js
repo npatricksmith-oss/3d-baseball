@@ -113,7 +113,7 @@ const ends = new WeakMap()
 function playEnds(event, next) {
   const last = event.throwAt ?? event.touches?.at(-1)?.at ?? event.at
   if (!next) return Infinity
-  return last + clamp(next.at - 1 - last, event.reached ? REACH_ENDS_S : 0.5, event.reached ? REACH_ENDS_S : 0.95)
+  return last + clamp(next.at - 1.24 - last, event.reached ? REACH_ENDS_S : 0.5, event.reached ? REACH_ENDS_S : 0.95)
 }
 
 // Turn to the ball over the last steps, or on pulling up under a fly.

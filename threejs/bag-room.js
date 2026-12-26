@@ -163,12 +163,18 @@ export function leaveRoom(play, park) {
       for (const far of fars) for (let k = 0; k < WAYS; k++) {
         const angle = (2 * Math.PI * k) / WAYS
         const off = new V(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(far)
-        const least = (1.5 * far) / HASTE_MPS
-        const time = Math.max(least, Math.min((1.5 * far) / STEP_MPS, a - before))
+        const spot = bag.clone().add(off)
+        // A man who only runs past the bag has farther to go than one who stands on it.
+        const way = (t) => Math.max(far, flat(track, t).distanceTo(spot) - AT_BAG_M)
+        const quickest = (t) => (1.5 * way(t)) / HASTE_MPS
+        const least = quickest(b)
+        const time = Math.max(quickest(a), Math.min((1.5 * way(a)) / STEP_MPS, a - before))
         const out = Math.max(before, a - time)
         const back = after === Infinity ? b : Math.max(out + time, Math.min(b, after - least))
-        const straight = { spot: bag.clone().add(off), out, there: out + time, back, home: after === Infinity ? back + time : after }
+        const straight = { spot, out, there: out + time, back, home: after === Infinity ? back + Math.max(time, (1.5 * way(b)) / STEP_MPS) : after }
         if (straight.home - straight.back < least - 1e-6) continue
+        // One he cannot get to in time would pull him there in a jump.
+        if (flat(track, straight.there).distanceTo(straight.spot) > PULL_M) continue
         for (const wait of after === Infinity ? WAIT_S : [0]) for (const around of AROUND_M) {
           const step = {
             ...straight, back: straight.back + wait, home: straight.home + wait,
