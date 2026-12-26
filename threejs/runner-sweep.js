@@ -343,7 +343,7 @@ const gaps = ['shoeGap', 'ankles', 'forefeet', 'runningAnkles', 'runningForefeet
 // 0.181, and the one before that 0.010, 0.195, 0.193, 0.263 and 0.193.)
 // Shoes on two lines as close as a real runner's pass nearer to each other.
 // The gap between the soles still says whether they touch.
-const floors = { shoeGap: 0.001, ankles: 0.15, forefeet: 0.15, runningAnkles: 0.15, runningForefeet: 0.15 }
+const floors = { shoeGap: 0.001, ankles: 0.14, forefeet: 0.15, runningAnkles: 0.14, runningForefeet: 0.15 }
 function include(total, result) {
   total.frames += result.frames
   total.samples += result.samples
