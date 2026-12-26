@@ -1,6 +1,9 @@
 import { Vector3 } from 'three'
 import { across, clamp, ease, forward, turn } from './axes.js'
 
+// Half the distance between the centres of the hip joints, in metres.
+export const HIP_HALF = 0.092
+
 // Radians in replay space. At a full squat the knee approaches 145°.
 // A small bend at extension prevents the straight-leg singularity.
 const maxBend = (145 * Math.PI) / 180

@@ -1,5 +1,5 @@
 import { curve, followThrough, motionConfig, phaseLag, spring } from './kinetics.js'
-import { airborne, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { clamp } from './axes.js'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
@@ -699,7 +699,7 @@ export function delivery(play, actor, now, style, pose, weight,
     leg.heel = lerp(leg.heel, heel, footWeight)
     leg.hip
       .copy(pose.pelvis)
-      .addScaledVector(across(pose.hips), side * (0.109 - 0.004 * weight) * style.build)
+      .addScaledVector(across(pose.hips), side * HIP_HALF * style.build)
     // The hips pull the back toe off the rubber and along the dirt once
     // that leg is straight. Nothing moves the front shoe while it is down.
     if (back && t < 0.1) {

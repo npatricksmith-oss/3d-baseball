@@ -4,6 +4,7 @@ import { reel } from './pool-games.js'
 import { Vector3 } from 'three'
 import { batAt, poseAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
+import { across } from './axes.js'
 import { forward } from './motion.js'
 import { profile } from './profiles.js'
 import { soleHeight, studShift } from './legs.js'
@@ -91,8 +92,11 @@ for (const play of plays) {
     // Draw him as the viewer does, on the field with its bases.
     const { finish } = timing
     const pose = (t) => swingPose(play, actor, t, timing, park.base)
-    const studs = ({ ankle, toe, heel }) =>
-      ankle.clone().addScaledVector(forward(toe), -studShift(heel)).setZ(ankle.z - soleHeight(heel))
+    // Rolled onto its inside edge, a shoe has its ankle a little to the side.
+    const studs = ({ ankle, toe, heel, bank = 0 }) =>
+      ankle.clone().addScaledVector(forward(toe), -studShift(heel))
+        .addScaledVector(across(toe), 0.092 * Math.sin(bank) - 0.042 * Math.sign(bank) * (Math.cos(bank) - 1))
+        .setZ(ankle.z - soleHeight(heel))
     // The front foot turns on the ball of the foot, 13 cm ahead of the ankle.
     const ball = ({ ankle, toe, heel }) =>
       ankle.clone().addScaledVector(forward(toe), 0.13 - studShift(heel)).setZ(ankle.z - soleHeight(heel))

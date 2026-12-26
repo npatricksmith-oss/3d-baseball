@@ -13,7 +13,7 @@ import {
   stepTurn,
   turn,
 } from './motion.js'
-import { soleHeight, studShift } from './legs.js'
+import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { cleatRise } from './cleat.js'
 import { TAG_UP } from './tag-up.js'
 import { locomotion } from './locomotion.js'
@@ -626,7 +626,30 @@ const KICK = 0.1
 const SWEEP = 0.4
 // Offset the runner's foot path outwards by this fraction of the
 // shoulders' inward bank. Use the same line for landing and recovery.
-const RUNNER_BANK = 0.72
+const RUNNER_BANK = 1.05
+// How far the belt rolls into a turn, as a share of the body's lean from the
+// shoe. A sprinter on a bend tips his pelvis about three quarters as far as his
+// body (Churchill, Salo & Trewartha 2011, Table 1: lean of the body less the
+// spread of the hips). MOTION-REFERENCES.md, "Leaning into a turn".
+const BELT_ROLL = 0.75
+// How far the legs lean from shoe to hip, as a share of the trunk's lean.
+const LEG_LEAN = 0.9
+
+// Half the distance between the lines of his left and right shoes, in metres.
+// A man who stands or shuffles has them apart. A walker's are about 10 cm from
+// each other, a jogger's 4 cm and a sprinter's 8 cm, and he is wider while he
+// drives up to speed. MOTION-REFERENCES.md, "How close the legs pass".
+const HALF_WIDTH = [[0.4, 0.159], [1.2, 0.055], [1.8, 0.05], [3, 0.022], [5, 0.016], [8, 0.036]]
+function halfWidth(speed, gain) {
+  const i = HALF_WIDTH.findIndex(([at]) => speed < at)
+  const [a, b] = i < 0 ? [HALF_WIDTH.at(-1), HALF_WIDTH.at(-1)] : [HALF_WIDTH[Math.max(0, i - 1)], HALF_WIDTH[i]]
+  return lerp(a[1], b[1], ease(speed, a[0], b[0] + 1e-9)) + 0.07 * ease(gain, 1, 4.5) * ease(speed, 0.4, 1.8)
+}
+
+// How far his neck leans into a turn, by stature, at `speed` in m/s with
+// `omega` the turn in rad/s: as far as the pull of the turn asks for.
+const bankFor = (speed, omega) =>
+  clamp(0.44 * Math.sin(Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)), -0.24, 0.24)
 
 export function gait(
   actor,
@@ -728,8 +751,8 @@ export function gait(
   const turningAt = (at) => (direction(at + 0.24) - direction(at - 0.24)) / 0.48
   // Physical bank lean into a curve scales with centripetal acceleration v * omega / g.
   const omega = turningAt(t)
-  const bankAngle = Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)
-  const bank = clamp(0.44 * Math.sin(bankAngle), -0.24, 0.24)
+  const bank = bankFor(speed, omega)
+  const offBag = (place) => base ? ease(bagDistance(place, base), 0.5, 2.4) : 1
   // A batter who is running out a ball he has hit, not one who has taken
   // a pitch, missed it or fouled it off and stays at the plate, and not
   // one jogging to a base he was given (`hit` false).
@@ -926,7 +949,7 @@ export function gait(
     // The step that brings him to a stop lands where he is going to wait.
     const waiting = watching(velocity(end) < 0.01 ? mid + 0.4 : mid)
     const width =
-      lerp(lerp(0.159, 0.082, ease(settling, 0.5, 5)), WATCH_STANCE * stature, waiting) +
+      lerp(halfWidth(settling, accel(mid) * possible(mid)), WATCH_STANCE * stature, waiting) +
       0.108 * pivot * clearOfBag
     const straighten = base
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
@@ -935,11 +958,7 @@ export function gait(
     // On a banked curve, shift off-bag footprints slightly toward the outside
     // so the whole body leans from the cleat into the turn rather than hinging at the waist.
     const omegaAt = turningAt(mid)
-    const bankAt = clamp(
-      0.44 * Math.sin(Math.atan2(settling * omegaAt, 9.81) * ease(settling, 1.4, 3.8)),
-      -0.24,
-      0.24,
-    )
+    const bankAt = bankFor(settling, omegaAt)
     const running = runningStride(settling, accelAt)
     const curveShift = -lerp(0.12, RUNNER_BANK, running) * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
     // A foot pushes the body the way the ground pushes back. To gain
@@ -991,7 +1010,7 @@ export function gait(
     const ankle = point(
       center(mid),
       facing,
-      side * (lerp(width, 0.111, line) + (base ? 0.015 * clearOfBag : 0)) + curveShift,
+      side * lerp(width, 0.052, line) + curveShift,
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line) - pushBack,
       0.092,
     )
@@ -1174,6 +1193,7 @@ export function gait(
     // the print once, not the planted shoe as the other foot swings past.
     let offset = 0
     let stagger = 0
+    const apart = print.ankle.clone().setScalar(0)
     print.restart = 0
     const out = across(print.toe).multiplyScalar(side)
     for (const k of [j - 1, j + 1]) {
@@ -1207,15 +1227,21 @@ export function gait(
         offset,
         give(lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
       )
+      const away = gap.clone().setZ(0).normalize()
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
       // room for the inturned toe as the trailing heel lifts.
       const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
+      // He turns on the spot with his feet close: sideways of one shoe is then
+      // along the other. Take the two straight apart.
+      // Beside a bag the prints have their own room.
+      const open = base ? ease(bagDistance(print.ankle, base), 0.53, 0.78) : 1
+      apart.addScaledVector(away, 0.9 * open * pivot * Math.max(0, 0.3 - ankles))
       const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
       offset = Math.max(offset, give((0.34 - distance) * 1.2) + extra)
     }
-    print.ankle.addScaledVector(out, offset)
+    print.ankle.addScaledVector(out, offset).add(apart)
     // A short track can end during the first plant. The next running
     // print is then a poor guide to the front shoe still in the box.
     // Keep the back ankle at least 22 cm outside swing.js's planted
@@ -1263,8 +1289,13 @@ export function gait(
     // bevel catches, place this print one shoulder radius farther in.
     if (extent < 0.39) {
       const toward = bagOffset(print.ankle, base)
-      const rise = cleatRise({ ...print, heel: 0, bank: 0 }, toward)
-      if (rise > 0 && rise < 0.072) print.ankle.addScaledVector(toward.normalize(), -0.026)
+      const rise = () => cleatRise({ ...print, heel: 0, bank: 0 }, bagOffset(print.ankle, base))
+      const caught = rise()
+      if (caught > 0 && caught < 0.072) {
+        print.ankle.addScaledVector(toward.normalize(), -0.026)
+        // Still not quite on the flat top, it would rock on and off the edge.
+        if (rise() < 0.0885) print.ankle.addScaledVector(toward, -0.02)
+      }
     }
     return print
   }
@@ -1325,8 +1356,17 @@ export function gait(
     const shoe = swingShoe(u, time, pace, stature, (s) => {
       const at = lerp(off, next, s)
       const way = direction(at)
-      const joint = center(at).addScaledVector(across(way), side * 0.109 * stature)
-      return { joint: joint.setZ(0.92 * stature + (s === u ? bob : 0)), ahead: forward(way), out: across(way).multiplyScalar(side) }
+      const place = center(at)
+      const pace = velocity(at)
+      // The leg swings in the plane of his lean, from a hip that has gone with it.
+      const lean = turnLean({ bank: bankFor(pace, turningAt(at)), shuffle, speed: pace, drive, offBag: offBag(place) }, stature)
+      const hip = tipHips(across(way).multiplyScalar(HIP_HALF * stature), lean.roll)
+      const joint = place.setZ(0.92 * stature - lean.drop + (s === u ? bob : 0))
+        .addScaledVector(across(way), lean.inside).addScaledVector(hip, side)
+      return {
+        joint, ahead: forward(way), out: across(way).multiplyScalar(side),
+        up: across(way).multiplyScalar(Math.sin(lean.legs)).setZ(Math.cos(lean.legs)),
+      }
     }, last, { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
     box ? 0.22 * (1 - ease(middle, first + 0.8, first + 1.4)) : 0)
     return { ...shoe, weight, last }
@@ -1414,23 +1454,26 @@ export function gait(
     const support = other?.turns == null ? other : onStuds(other, t)
     const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking) * (1 - (support?.clearance ?? 0))
     const outside = RUNNER_BANK * bank * running
+    // The higher the shoe, the nearer it is to the hips on his leaning line.
+    const slant = running * Math.tan(LEG_LEAN * Math.asin(bank / 0.52))
     // Keep more knee lift at full speed than on a home run trot.
     const through = running * lift ** 2
     // Carry the footprint shift through the swing, letting the leading
     // knee come up and forward while the other foot pushes off.
     const back = lerp(from.driveThrough, to.driveThrough, travel)
+    const up = 0.092 - (0.12 - 0.10 * open) * through +
+      (0.131 + 0.264 * sprint) * recovery * (1 - 0.6 * starting) +
+      0.116 * lift * (1 - 0.45 * starting) +
+      (0.09 + 0.10 * back) * frontDrive * (1 - open) +
+      open * trailing * KICK * (1 - ease(-drive, 0.35, 0.85)) * Math.sin(Math.PI * clamp(u / 0.62, 0, 1)) ** 2 -
+      open * OPEN_KNEE * Math.sin(Math.PI * clamp((u - 0.44) / 0.38, 0, 1)) ** 2
     const flight = point(
       root,
       heading,
-      side * 0.103 - outside,
+      side * lerp(HIP_HALF, 0.075, running) - outside + (up - 0.092) * slant,
       swingReach * sweep + (0.11 + 0.06 * back) * frontDrive -
         (0.15 - 0.10 * open) * through - TROT_SHIFT * stature * back,
-      0.092 - (0.12 - 0.10 * open) * through +
-        (0.131 + 0.264 * sprint) * recovery * (1 - 0.6 * starting) +
-        0.116 * lift * (1 - 0.45 * starting) +
-        (0.09 + 0.10 * back) * frontDrive * (1 - open) +
-        open * trailing * KICK * (1 - ease(-drive, 0.35, 0.85)) * Math.sin(Math.PI * clamp(u / 0.62, 0, 1)) ** 2 -
-        open * OPEN_KNEE * Math.sin(Math.PI * clamp((u - 0.44) / 0.38, 0, 1)) ** 2,
+      up,
     )
     // Push over the front studs before lifting the knee. Ease away from
     // the planted toe and sweep back toward the next strike.
@@ -1566,7 +1609,7 @@ export function gait(
       const wide = across(plan ? plan.along + (heading - plan.along) * (1 - shuffle) : heading)
       // Measure clearance from the banked stride line, or the inside
       // foot gets pushed back under the hip on every passing step.
-      const lateral = side * (ankle.clone().sub(root).dot(wide) + outside)
+      const lateral = side * (ankle.clone().sub(root).dot(wide) + outside - (ankle.z - 0.092) * slant)
       const toeIn = Math.max(0, -side * forward(toe).dot(wide))
       // Pass wider alongside a raised print, without diverting a toe
       // that's still reaching for the bag as the play ends.
@@ -1575,12 +1618,13 @@ export function gait(
       // The other foot can be planted on the bag even when both ends
       // of this stride are clear of it. Swing wider around its raised heel.
       const turnRoom = 0.045 * support.wall * turning * (1 - bag)
-      const room = Math.max(0, lerp(0.195, 0.11, free.weight) + 0.05 * bag + turnRoom + 0.13 * toeIn - lateral)
+      const room = Math.max(0, lerp(0.17, 0.07, free.weight) + 0.05 * bag + turnRoom + 0.13 * toeIn - lateral)
       // Settle early beside the bag on a through stride. On a reversal
       // finish swinging past the other shoe before lowering the foot.
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
+      ankle.addScaledVector(wide, side * besideShoe(ankle, toe, support, wide, side) * ease(lift, 0, 0.35))
       // When the shuffle turns into a run the trailing heel can cross
       // the planted toe. Bow the swing away without moving either print.
       if (from.lead || to.lead) {
@@ -1716,6 +1760,7 @@ export function gait(
     hipPitch,
     drive,
     bank,
+    offBag: offBag(root),
     bob,
     ...beats,
     armPace,
@@ -1934,6 +1979,51 @@ function ownArm(shoulder, heading, side, run, style) {
     roll: pump * (0.12 + 0.175 * side * wristBeat),
     hinge: 0.065 * behind * pump,
   }
+}
+
+// How far a swinging shoe must move out (m) to pass a planted one. Each shoe
+// is a line from its heel to its toe. Where the two lines are side by side
+// along the way he goes, the swinging one keeps SHOES_APART between them:
+// the width of a shoe and a finger more.
+const SHOES_APART = 0.135
+const shoeEnds = (ankle, toe, wide) =>
+  [-0.09, 0.2].map((ahead) => {
+    const end = ankle.clone().addScaledVector(forward(toe), ahead)
+    return [end.x * -wide.y + end.y * wide.x, end.x * wide.x + end.y * wide.y]
+  })
+function besideShoe(ankle, toe, planted, wide, side) {
+  const [swing, stand] = [shoeEnds(ankle, toe, wide), shoeEnds(planted.ankle, planted.toe, wide)]
+  for (const ends of [swing, stand]) ends.sort((a, b) => a[0] - b[0])
+  const from = Math.max(swing[0][0], stand[0][0])
+  const to = Math.min(swing[1][0], stand[1][0])
+  const middle = (from + to) / 2
+  const at = ([a, b], along) => lerp(a[1], b[1], clamp((along - a[0]) / Math.max(0.05, b[0] - a[0]), 0, 1))
+  const gap = (along) => side * (at(swing, along) - at(stand, along))
+  const least = to > from ? Math.min(gap(from), gap(to)) : gap(middle)
+  return Math.max(0, SHOES_APART - least) * ease(to - from, -0.35, 0.02)
+}
+
+// A runner leans into a turn as one piece, from the shoe up. The prints lie to
+// the outside of his path and his hips a little to the inside, the inside hip
+// lower. Gives the way in and the drop of the hips, in metres, and the lean of
+// the legs and of the belt, in radians, positive toward his right.
+export function turnLean(run, stature) {
+  const bank = run.bank * (1 - run.shuffle)
+  const legs = LEG_LEAN * Math.asin(bank / 0.52)
+  const prints = RUNNER_BANK * bank * runningStride(run.speed, run.drive)
+  return {
+    legs,
+    inside: 0.92 * stature * Math.sin(legs) - prints,
+    // A print on a bag cannot move out, so that leg stands more upright.
+    drop: 0.7 * stature * (1 - Math.cos(legs)) * run.offBag,
+    roll: BELT_ROLL * legs,
+  }
+}
+
+// Tip the line of the hips, `apart` toward the right hip, by the roll of the belt.
+export const tipHips = (apart, roll) => {
+  const level = apart.length()
+  return apart.multiplyScalar(Math.cos(roll)).setZ(-level * Math.sin(roll))
 }
 
 // Keep the head over the feet at a check. Lean forward hardest during
