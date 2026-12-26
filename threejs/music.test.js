@@ -9,6 +9,8 @@ import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { listenTo } from './stands-sound.js'
 
+const genreTracks = ['garage', 'pop', 'hipHop', 'reggaeton']
+
 test('the music file has one bounded slot per cut and a quiet gap between them', () => {
   const audio = readFileSync(new URL('./audio/music.mp3', import.meta.url))
   assert.ok(audio.length > 100000)
@@ -50,6 +52,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
         assert.equal(cue.seconds * rate, cue.length)
         if (cue.kind === 'walkUp' || cue.kind === 'rally') assert.equal(next.pitch.before.top, false)
         if (cue.kind === 'pitcher') assert.equal(play.pitch.before.top, true)
+        if (genreTracks.includes(cue.track)) assert.equal(cue.kind, 'change')
         tracks.add(cue.track)
         counts[cue.kind] = (counts[cue.kind] ?? 0) + 1
       }
@@ -57,12 +60,44 @@ test('whole games leave the PA and live action clear at normal and double speed'
   }
   for (const [kind, n] of Object.entries(counts)) assert.ok(n > 0, kind)
   assert.ok(tracks.size > 1)
+  assert.ok(genreTracks.some(track => tracks.has(track)))
 })
 
 const state = { inning: 3, top: true, score: [0, 1], outs: 2, bases: [null, 9, null] }
 const play = { duration: 7, pitch: { before: state } }
 const next = { batter: 259, pitch: { before: { ...state, top: false, outs: 0 } } }
 const change = { duration: 32, walkUpAt: 14 }
+
+test('inning breaks rotate nine tracks, reserve the stretch and replay the same music after a seek', () => {
+  const starts = new Set()
+  for (let seed = 0; seed < 9; seed++) {
+    const rotation = []
+    for (let inning = 1; inning <= 8; inning++) {
+      for (const top of [true, false]) {
+        const before = { ...state, inning, top, score: [0, 6], bases: [null, null, null] }
+        const after = { ...before, top: !top, inning: inning + Number(!top), outs: 0 }
+        const last = { ...play, pitch: { before, lineScore: {} } }
+        const first = { pitch: { before: after } }
+        const pick = () => musicCue(last, first, change, seed)
+        const cue = pick()
+        if ((inning === 1 && top) || (!top && inning % 2 === 0)) {
+          assert.equal(cue, null)
+        } else if (inning === 7 && top) {
+          assert.equal(cue.track, 'stretch')
+        } else {
+          assert.equal(cue.kind, 'change')
+          rotation.push({ cue, pick })
+        }
+      }
+    }
+    const firstRound = new Set(rotation.slice(0, 9).map(({ cue }) => cue.track))
+    assert.equal(firstRound.size, 9)
+    for (const track of genreTracks) assert.ok(firstRound.has(track), track)
+    starts.add(rotation[0].cue.track)
+    for (const { cue, pick } of rotation.reverse()) assert.deepEqual(pick(), cue)
+  }
+  assert.ok(starts.size > 1)
+})
 
 test('save the cheers for home, and leave room for the crowd after a tight escape', () => {
   const late = { ...play, pitch: { before: { ...state, inning: 9 } } }

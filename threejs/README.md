@@ -1634,8 +1634,9 @@ A caught foul tip still gets a strike call. Use Mute or the volume
 slider to adjust sound.
 
 Listen for the organist after a home out, short entrance music for home
-hitters, and longer numbers while the teams change sides. Some breaks
-stay quiet. **Music** adjusts just the music, down to silence at the left.
+hitters, and longer numbers while the teams change sides. The inning
+breaks mix rock, pop, rap beats and reggaetón with the ballpark band.
+Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) for the recordings and listening checks.
 

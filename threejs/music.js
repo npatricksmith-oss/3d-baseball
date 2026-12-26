@@ -20,11 +20,17 @@ export const musicBank = {
   bullpen: [105440, 14870],
   roll: [120410, 9420],
   stretch: [129930, 13880],
+  garage: [143910, 15190],
+  pop: [159200, 15700],
+  hipHop: [175000, 15600],
+  reggaeton: [190700, 15650],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep']
 const entrances = ['steps', 'stomp', 'brass', 'guitar', 'funk', 'dance', 'slide', 'skip', 'flutter']
-const intermissions = ['relay', 'roll', 'rock', 'latin', 'bullpen']
+const intermissions = [
+  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'bullpen',
+]
 
 // The same batter gets his own walk-up, even after a jump. The organist
 // varies responses by the half and the batter's position in the order.
@@ -87,12 +93,16 @@ export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
   if (half === 13) return fit('change', (close ? 8 : 3.5) * rate, 'stretch', 'roll', 'climb')
   if (close && runners(before)) return null
   if (half % 4 === 0) return null
-  const pick = (half + game) % intermissions.length
+  // Count past the fixed quiet breaks and seventh-inning stretch without
+  // using up a song. Derive the slot from the inning so seeking, skipping
+  // or replaying a break always gets the same music.
+  const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
+  const pick = (game + slotNumber) % intermissions.length
   const delay = (close || runners(before) ? 5 : 2.8) * rate
   return fit('change', delay, intermissions[pick], 'roll', answer)
 }
 
-// Decode to a single mono buffer at its native rate (about 14 MB). The
+// Decode to a single mono buffer at its native rate (about 20 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null
