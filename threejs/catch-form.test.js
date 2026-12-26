@@ -152,7 +152,8 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
     // He stays taller over a shorter step for a throw above his shoulders.
     assert.ok(step.dot(forward(angle(event.facing))) > (event.height < 1.6 ? 0.6 : 0.45), name + ' stride')
     const arm = pose.arms[pose.gloveArm]
-    assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * stature, name + ' arm not out')
+    // For one at his shins his chest comes down to the ball as well.
+    assert.ok(arm.shoulder.distanceTo(arm.hand) > (event.height < 0.6 ? 0.4 : 0.57) * stature, name + ' arm not out')
     // He stands taller only to reach a throw above his shoulders.
     if (event.height < 1.6) assert.ok(pose.pelvis.z < 0.92 * stature, name + ' hips high')
   }

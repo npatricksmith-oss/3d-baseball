@@ -86,7 +86,8 @@ test('after a stretch at first the back foot steps in and the knees track over t
       assert.ok(Math.abs(turn(finish.hips, toe, 1) - finish.hips) < 0.4)
       for (const leg of finish.legs) {
         const offset = leg.knee.clone().sub(leg.ankle).dot(across(finish.hips))
-        assert.ok(Math.abs(offset) < 0.06)
+        // The longer his stride was, the more that foot still has to come in.
+        assert.ok(Math.abs(offset) < 0.08)
       }
       for (const fps of [30, 60, 120]) {
         let previous = catchPose

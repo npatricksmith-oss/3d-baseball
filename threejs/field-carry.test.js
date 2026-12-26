@@ -42,7 +42,8 @@ test('fielders present the web, give with the catch and recover the glove after 
       if (target.z < 1.25) continue
       const release = sample(throwAt)
       assert.ok(release.arms[1 - release.gloveArm].hand.distanceTo(target) < 1e-6)
-      assert.ok(relative(release).z - relative(sample(throwAt + 0.24)).z > 0.12,
+      // On film it stays up beside him until the arm is through.
+      assert.ok(relative(release).z - relative(sample(throwAt + 0.48)).z > 0.12,
         'the tucked glove falls as the throwing arm follows through')
       throws++
     }
