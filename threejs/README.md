@@ -652,6 +652,7 @@ Steals keep the straddle of the bag, and dives back their own step (`bag-room.js
 
 A fielder who runs after a runner caught between two bases, and then throws, holds
 the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
+The hand stays clear above the shoulder when he runs bent over.
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
@@ -1049,7 +1050,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
-| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
 | Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
