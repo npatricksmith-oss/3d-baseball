@@ -722,7 +722,12 @@ mod tests {
     #[test]
     fn covering_infielder_breaks_the_same_on_contact_and_a_miss() {
         let mut checked = 0;
-        for seed in 0..6 {
+        // Runners who go on a ball that is hit, with an early cover, are rare: play on
+        // until there are three.
+        for seed in 0..60 {
+            if checked >= 3 {
+                break;
+            }
             let mut game = Game::new(seed, true);
             while game.st.inning <= 2 {
                 let Some(hit) = game.step_pitch() else { break };
@@ -778,7 +783,7 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 0, "no early breaks to cover a steal on contact");
+        assert!(checked >= 3, "too few early breaks to cover a steal on contact: {checked}");
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
