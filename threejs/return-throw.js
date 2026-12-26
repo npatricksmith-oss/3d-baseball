@@ -9,7 +9,7 @@ import { profile } from './profiles.js'
 import { review } from './review.js'
 import { playStart } from './swing.js'
 import { fieldingAt } from './tags.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 
 // After a pitch that ends in his mitt the catcher stands up and throws the
 // ball back, and the pitcher takes it and gets ready again (#191, #234). The
@@ -128,7 +128,7 @@ export function nextSetup(play, nextPlay, catcher, pitcher) {
   const setup = (from) => {
     if (!setups.has(from)) {
       const { timing, events, ballEnd } = review(from)
-      const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, from.ball.at(-1)[0])
+      const contact = timing?.contact ?? pitchEnd(from, events) ?? Math.min(ballEnd, from.ball.at(-1)[0])
       setups.set(from, { start: playStart(from), contact, events })
     }
     return setups.get(from)

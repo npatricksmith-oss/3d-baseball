@@ -133,13 +133,16 @@ export function readPitch(play, event, contact) {
   // A foul tip only brushes the bat: he catches it as any other pitch.
   const hit = pitch ? pitch.contact != null && pitch.call !== 'FoulTip' : true
   const struck = pitch?.hitBatter || pitch?.call === 'HitByPitch'
-  const held = !hit && event ? event.at : null
-  const until = held ?? (hit ? contact : ball.at(-1)[0])
+  // One that got away from him came to him long before he had it.
+  const loose = pitch?.loose
+  const held = !hit && !loose && event ? event.at : null
+  const until = held ?? loose?.at ?? (hit ? contact : ball.at(-1)[0])
   const plate = crossing(ball, STRIKE_ZONE.plateY, until)
   if (!plate) return read
   // The sim stops a pitch where it lands. Hits on a batter fly on.
-  const landed = !hit && !struck && !event && pitch && ball.at(-1)[1][2] < 0.05
-  const mitt = held != null ? { at: event.at, point: event.point.clone() } : crossing(ball, CATCHER.gloveDepth, until)
+  const landed = !hit && !struck && !event && !loose && pitch && ball.at(-1)[1][2] < 0.05
+  const mitt = held != null ? { at: event.at, point: event.point.clone() }
+    : loose ? { at: loose.at, point: ballAt(ball, loose.at) } : crossing(ball, CATCHER.gloveDepth, until)
   // A ball hit over the plate never gets as far as his mitt.
   if (!mitt) return read
   read.plate = plate.point
@@ -166,7 +169,7 @@ export function readPitch(play, event, contact) {
   read.palmUp = held != null && !read.block && !read.thrown && low > 0 &&
     read.point.z < CATCHER.palmUpHeight && Math.hypot(Math.max(0, wide), low) > CATCHER.palmUpMiss
   // Frame only what could be called a strike.
-  if (!read.block && !read.thrown && !read.palmUp) {
+  if (!read.block && !read.thrown && !read.palmUp && !loose) {
     const near = 1 - ease(Math.max(wide, high, low), ...CATCHER.frameOutside)
     read.corner = -side * band(wide) * near
     read.lift = band(low) * near
@@ -213,6 +216,9 @@ export function dirtBallAt(play, event, contact, t) {
 export function catcherDown(play, actor, event, t, contact) {
   if (role(actor) !== 2) return 0
   if (event?.receive) return 1
+  // Up and after a pitch that got away from him.
+  const loose = play.pitch?.loose
+  if (loose) return 1 - ease(t, loose.go - 0.2, loose.go + 0.25)
   // Another fielder's play, or a ball still in the dirt in front of him.
   if (!event && readPitch(play, event, contact).landed) return 1
   // To throw he comes up with the ball, and is on his feet half way to the release.

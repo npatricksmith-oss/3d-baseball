@@ -3510,6 +3510,7 @@ fn fact_time(f: &Input) -> Option<f64> {
         | Input::BallReleasedFromGlove { t, .. }
         | Input::BaseTouched { t, .. }
         | Input::BaseLeft { t, .. }
+        | Input::PitchGotAway { t, .. }
         | Input::TagContact { t, .. }
         | Input::PlayEndCheck { t } => Some(t),
     }

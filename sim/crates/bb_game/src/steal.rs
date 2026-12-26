@@ -499,8 +499,13 @@ pub(crate) struct UncaughtStrikeInput<'a> {
     pub batter_box: Vec3,
     pub v_max: f64,
     pub tau: f64,
-    pub pitch_at_plate: Vec3,
+    /// From the ball in his hand until he can throw, s.
+    pub recovery_s: f64,
     pub t_plate: f64,
+    /// When the catcher has the ball.
+    pub t_ball: f64,
+    /// He keeps the ball when the batter is far ahead of it.
+    pub may_hold: bool,
 }
 
 pub(crate) struct UncaughtStrikeRace {
@@ -512,6 +517,8 @@ pub(crate) struct UncaughtStrikeRace {
     pub t_release: f64,
     pub t_receive: f64,
     pub out_of_play: bool,
+    /// He did not throw.
+    pub held: bool,
     pub ball: Vec<(f64, Vec3)>,
     pub cover_track: Vec<(f64, Vec3)>,
     pub batter_track: Vec<(f64, Vec3)>,
@@ -523,7 +530,6 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
     let d_run = m::hypot(bag.x - inp.batter_box.x, bag.y - inp.batter_box.y);
     let t_touch = t_go + bb_agents::running::accel_time(d_run, 0.0, inp.v_max, inp.tau);
 
-    let recovery = recovery_s(inp.pitch_at_plate, true);
     let mut r = KeyedRng::new(RngKey {
         game_seed: inp.seed,
         play_index: inp.play,
@@ -532,7 +538,7 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         sub_index: 1,
     });
     let scale = inp.catcher_attrs.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
-    let exchange_s = recovery
+    let exchange_s = inp.recovery_s
         + (CATCHER_EXCHANGE_50_S * scale
             + CATCHER_EXCHANGE_SIGMA_S * r.truncated_normal(bb_agents::motor::TRUNC_SIGMA))
         .max(0.3);
@@ -544,7 +550,9 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
     let d_throw = m::hypot(bag.x - inp.catcher_pos.x, bag.y - inp.catcher_pos.y);
     let est_flight_s = d_throw / (0.9 * inp.catcher_attrs.arm);
     let wait_until = (t_cover_bag - est_flight_s).min(t_touch - est_flight_s);
-    let t_release = (inp.t_plate + exchange_s).max(wait_until);
+    let t_release = (inp.t_ball + exchange_s).max(wait_until);
+    let held = inp.may_hold
+        && inp.t_ball + exchange_s + est_flight_s > t_touch + crate::loose_pitch::FAR_AHEAD_S;
     let flight = base_throw(
         inp.env,
         inp.field,
@@ -561,6 +569,13 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         false,
         &mut r,
     );
+    let flight = if held {
+        let (cover_track, _) =
+            cover_motion(inp.first_pos, bag, inp.first_attrs, t_cover_go, f64::INFINITY);
+        TagThrow { t_tag: f64::INFINITY, out_of_play: false, ball: vec![], cover_track, ..flight }
+    } else {
+        flight
+    };
     let t_out = flight.t_tag;
     let safe = t_touch <= t_out;
     let end = t_touch.min(t_out).min(
@@ -590,6 +605,7 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         t_release,
         t_receive: flight.t_receive,
         out_of_play: flight.out_of_play,
+        held,
         ball: flight.ball,
         cover_track: flight.cover_track,
         batter_track,

@@ -13,6 +13,7 @@ import { stealSlide } from './field-slide.js'
 import { playerRig } from './rig.js'
 import { wholeGame } from './replay-fixtures.js'
 import { playStart } from './swing.js'
+import { pitchEnd } from './tracks.js'
 
 // Run both viewers on the very same tracks. A supplied snapshot also
 // works in an archive or shallow checkout without origin/main.
@@ -169,7 +170,7 @@ function handTouch(play, actor, base) {
   const bag = slide.from ? 3 : 2
   if (!slide.touched) return { bag, on: !play.pitch.after.bases.includes(actor.id) }
   const { timing, events } = current.review(play)
-  const { arms } = current.playerPose(play, actor, slide.end, timing?.contact ?? events[0].at, events, base)
+  const { arms } = current.playerPose(play, actor, slide.end, timing?.contact ?? pitchEnd(play, events), events, base)
   const on = arms.some(({ hand }) => Math.hypot(hand.x - slide.spot.x, hand.y - slide.spot.y) < 0.23 && hand.z < 0.16)
   return { bag, on }
 }
@@ -179,7 +180,7 @@ function measure(view, play, actor, base, route) {
   // clock with them while still measuring each viewer's own footwork.
   const clock = play.pitch.call === 'Pickoff' ? current : view
   const { batting, timing, events, ballEnd, fieldEnd } = clock.review(play)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const batter = actor.id === play.batter
   const d = base / Math.SQRT2
   const toes = [new V(), new V()]

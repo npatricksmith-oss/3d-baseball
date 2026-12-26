@@ -328,6 +328,10 @@ fn pitch_replay(
         "contact": rec.contact_state.map(|c| c.0 as f32),
         "pitchType": format!("{:?}", rec.ty)
     });
+    // The pitch got away from the catcher: when it left him, and when he went after it.
+    if let Some(l) = &step.viz.loose {
+        p["pitch"]["loose"] = json!({"at": l.t_loose as f32, "go": l.track[1].0 as f32, "byHim": l.by_him});
+    }
     // When an umpire called an infield fly, whether or not the ball was then caught.
     if let Some(at) = step.rules_events.iter().find_map(|e| match e {
         Event::InfieldFly { t } => Some(*t),

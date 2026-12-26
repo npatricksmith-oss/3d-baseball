@@ -21,7 +21,7 @@ import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
-import { ballAt } from './tracks.js'
+import { ballAt, pitchEnd } from './tracks.js'
 import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
 import { goToThrows } from './wide-throw.js'
@@ -55,7 +55,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
   const fieldTime = Math.min(playTime, fieldEnd)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const received = events[0]?.receive
   // So does the man with the last tag, until he has shown the glove.
   const tagged = taggedLast(events)

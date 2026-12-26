@@ -3,7 +3,7 @@ import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.
 import { HIP_HALF, legTarget } from './legs.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 import { between, gazeAt, partTurn } from './crew-look.js'
 import { umpireBreakAt } from './umpire-break.js'
 import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
@@ -398,7 +398,7 @@ function computeSignals(play, events, base) {
   const firstField = events.find((e) => !e.receive)
 
   if (isStrike) {
-    const receive = foulTipReceive ?? events.find((e) => e.receive)?.at ?? events[0]?.at
+    const receive = foulTipReceive ?? events.find((e) => e.receive)?.at ?? pitchEnd(play, events)
     let callBase = receive
     if (callBase == null && play.ball?.length) {
       const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
@@ -1031,7 +1031,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // Pitch set crouch: umpires go down with hands on knees as the pitch is thrown,
   // then rise once the ball is hit, caught, or a signal begins.
   const pickoff = play?.pitch?.call === 'Pickoff'
-  const firstReceive = events.find((e) => e.receive)?.at ?? events[0]?.at
+  const firstReceive = events.find((e) => e.receive)?.at ?? pitchEnd(play, events)
   const setEnd = contact ?? firstReceive ?? 0.55
   const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + 0.28))
   const setWeight = calls.reduce((w, c) => w * (1 - c.weight), rawSet) * (1 - moveWeight)
