@@ -772,7 +772,7 @@ export function delivery(play, actor, now, style, pose, weight,
     const reset = throwOver ? 0 : walk ? walk.gone : back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       // Down again before the hips pull at the back one.
-      : ease(t, 0.54 - 0.037 * hurry, resetAt - 0.045)
+      : ease(t, 0.54 - 0.037 * hurry, resetAt - 0.03)
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
     // Swing around the other shoe on the way back. With a throw
