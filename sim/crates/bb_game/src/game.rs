@@ -1229,7 +1229,21 @@ impl Game {
         self.play += 1;
         self.sign_used(side);
         self.expire_tactics(true);
-        Some(crate::running::Action::Pitch(PitchStep { play, log_index, outs_before: outs_before as u8, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, credits, facts, calls, viz }))
+        Some(crate::running::Action::Pitch(PitchStep {
+            play,
+            log_index,
+            outs_before: outs_before as u8,
+            batter,
+            record: rec,
+            pitch_flight,
+            batted,
+            rules_events,
+            scorer_ruling,
+            credits,
+            facts,
+            calls,
+            viz,
+        }))
     }
 
     /// Game-time conditions, with mean wind before individual gusts.

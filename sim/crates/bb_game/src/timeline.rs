@@ -488,11 +488,22 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         if c.t_tag.is_finite() { t_end = t_end.max(c.t_tag + 0.25); }
     }
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
-    let mut text = crate::describe::describe_credited(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling, step.credits.as_ref());
+    let mut text = crate::describe::describe_credited(
+        rec.call,
+        rec.batted.map(|b| b.1.to_degrees()),
+        &step.rules_events,
+        &step.facts,
+        Some(rosters),
+        step.scorer_ruling,
+        step.credits.as_ref(),
+    );
     for c in &step.viz.contests {
         if c.uncaught_third {
             if c.throwing_error() {
-                text.push_str(&format!(", throwing error{}", crate::credits::by(c.thrower, rosters)));
+                text.push_str(&format!(
+                    ", throwing error{}",
+                    crate::credits::by(c.thrower, rosters)
+                ));
             }
             continue;
         }
@@ -502,7 +513,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }
             else { "advanced to" };
         text.push_str(&format!(", {result} {base}"));
-        if c.throwing_error() { text.push_str(&format!(", throwing error{}", crate::credits::by(c.thrower, rosters))); }
+        if c.throwing_error() {
+            text.push_str(&format!(
+                ", throwing error{}",
+                crate::credits::by(c.thrower, rosters)
+            ));
+        }
     }
     if step.viz.lost_in_sun.is_some() {
         text.push_str(", lost in the sun");

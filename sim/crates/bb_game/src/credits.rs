@@ -8,7 +8,17 @@ use bb_stats::errors::FieldingError;
 use crate::roster::{Player, Rosters};
 use crate::scorekeeping::OutCredit;
 
-const POSITION_NAME: [&str; 9] = ["pitcher", "catcher", "first baseman", "second baseman", "third baseman", "shortstop", "left fielder", "center fielder", "right fielder"];
+const POSITION_NAME: [&str; 9] = [
+    "pitcher",
+    "catcher",
+    "first baseman",
+    "second baseman",
+    "third baseman",
+    "shortstop",
+    "left fielder",
+    "center fielder",
+    "right fielder",
+];
 
 /// What the scorer read from the play's log. Presentation only.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,7 +117,11 @@ impl Teller<'_> {
 
     /// The batter's name starts the line already.
     fn runner(&self, id: AgentId) -> String {
-        if id == self.batter { "batter".to_string() } else { self.name(id) }
+        if id == self.batter {
+            "batter".to_string()
+        } else {
+            self.name(id)
+        }
     }
 
     fn is_out(&self, id: AgentId) -> bool {
@@ -266,7 +280,11 @@ impl Teller<'_> {
                 continue;
             }
             let last = men.pop().unwrap_or_default();
-            let list = if men.is_empty() { last } else { format!("{} and {last}", men.join(", ")) };
+            let list = if men.is_empty() {
+                last
+            } else {
+                format!("{} and {last}", men.join(", "))
+            };
             text.push_str(", ");
             text.push_str(&list);
             if !named {
