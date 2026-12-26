@@ -180,7 +180,7 @@ test('voice fallbacks resolve properly and missing voices stay silent with no sy
   for (const kind of [
     'umpire/strike', 'umpire/strike_three', 'umpire/ball', 'umpire/ball_low', 'umpire/ball_high',
     'umpire/ball_inside', 'umpire/ball_outside', 'umpire/ball_four', 'umpire/hit_by_pitch',
-    'umpire/out', 'umpire/safe', 'umpire/foul', 'fielder/i_got_it', 'fielder/take_it',
+    'umpire/out', 'umpire/safe', 'fielder/i_got_it', 'fielder/take_it',
   ]) {
     assert.equal(isVoice(kind), true)
     assert.equal(playEffect(context, {}, empty, new Map(), { kind, at: .5, speed: 0 }, 7), null)
@@ -221,6 +221,7 @@ test('pitch location classifies low, high, inside and outside relative to batter
     summary: 'Foul tip',
   }
   assert.deepEqual(voiceCues(foulTip, { events: [{ at: .55, receive: true }] }, park).map(c => c.kind), ['umpire/strike'])
+  assert.deepEqual(voiceCues(foulTip, { events: [] }, park), [])
   const foulTipOut = {
     ...foulTip,
     pitch: { call: 'FoulTip', contact: .48, before: state(0, 2, 0), after: state(0, 0, 1) },
@@ -279,7 +280,7 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
   const counts = {
     'umpire/strike': 0, 'umpire/strike_three': 0, 'umpire/ball': 0, 'umpire/ball_low': 0,
     'umpire/ball_high': 0, 'umpire/ball_inside': 0, 'umpire/ball_outside': 0, 'umpire/ball_four': 0,
-    'umpire/hit_by_pitch': 0, 'umpire/out': 0, 'umpire/safe': 0, 'umpire/foul': 0,
+    'umpire/hit_by_pitch': 0, 'umpire/out': 0, 'umpire/safe': 0, silentFouls: 0,
     'fielder/i_got_it': 0, 'fielder/take_it': 0, 'fielder/cut': 0,
     insideLeft: 0, insideRight: 0, outsideLeft: 0, outsideRight: 0,
   }
@@ -296,6 +297,11 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
         counts[cue.kind]++
       }
       const kindsSet = new Set(cues.map(c => c.kind))
+      if (p.pitch?.call === 'Foul') {
+        counts.silentFouls++
+        assert.ok(!cues.some(c => c.kind.startsWith('umpire/')), 'ordinary fouls have no spoken call')
+        assert.ok(sfx.some(c => c.kind.startsWith('bat_')), 'contact is still audible')
+      }
       if (p.pitch?.hitBatter || p.pitch?.call === 'HitByPitch') {
         assert.deepEqual(cues.map(c => c.kind), ['umpire/hit_by_pitch'])
         continue

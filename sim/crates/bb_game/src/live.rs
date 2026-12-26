@@ -20,6 +20,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
+mod close_in;
 mod come_in;
 pub mod cut_trace;
 mod dive_reach;
@@ -41,6 +42,7 @@ mod pivot_slide;
 mod relay_depth;
 mod rounding;
 mod rundown_behind;
+mod step_to_cut;
 mod sun_glare;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
@@ -3205,6 +3207,9 @@ struct Fielder {
     jog_in: bool,
     /// Stepping toward his throw while he gets set, at most this fast, m/s (agent-models §5.5).
     step_in: Option<f64>,
+    /// A pitcher holding a ball hit back to him with time in hand: whether he goes toward first
+    /// with it (`live/close_in.rs`). `None` until he sees that he has the time.
+    closes_in: Option<bool>,
     /// Holding the ball in a rundown: he runs at the runner flat out, not braking for his
     /// target (agent-models §6.4, "The rundown"). Set by `Sim::holder_act` each tick it applies.
     chase_runner: bool,
@@ -10767,6 +10772,7 @@ impl<'a> Sim<'a> {
                 fd.catch_vel = fd.vel;
                 fd.catch_seen_vel = fd.vel;
                 fd.two_out = holder::TwoOut::Open;
+                fd.closes_in = None;
                 fd.catch_heading = Some(toward(fd.vel).or(toward(-bv)).unwrap_or(Vec3::new(-fd.pos.x, -fd.pos.y, 0.0)));
                 fd.catch_received_throw = receiver.is_some();
                 fd.catch_shown_relay = receiver.is_some() && shown_relay;
@@ -11256,6 +11262,9 @@ impl<'a> Sim<'a> {
         #[cfg(test)]
         iso_check(self, "receiver_reads");
         self.receiver_reads();
+        #[cfg(test)]
+        iso_check(self, "cutoff_men_step_to_the_throw");
+        self.cutoff_men_step_to_the_throw();
         let Ball::Thrown { path, .. } = &self.ball else { return };
         if self.t >= path.last().t {
             let (s, t_end, at_wall) = (path.last().s, path.last().t, path.stop == Some(1));
@@ -14098,6 +14107,12 @@ impl<'a> Sim<'a> {
             && let Some(slide) = self.current_slide(by)
         {
             self.f[by].target = slide.clear_to;
+        } else if let Some(pace) = best
+            .filter(|_| self.t >= fd.up_at)
+            .and_then(|i| self.close_in(by, &options[i]))
+        {
+            self.f[by].target = base_pos(b);
+            self.f[by].step_in = Some(pace);
         } else if self.steps_into_throw(by, base_pos(b)) {
             // What speed he took the ball with toward his target he keeps, up to the crow hop's.
             let to = base_pos(b) - fd.pos;
@@ -14114,6 +14129,11 @@ impl<'a> Sim<'a> {
             Some(i) if through => self.return_aim(by, i, b, 1.0),
             _ => tgt,
         };
+        // A ball hit back to the pitcher with time in hand (`live/close_in.rs`): he holds it.
+        if best.is_some_and(|i| self.holds_comebacker(by, &options[i])) {
+            self.f[by].two_out.settle(pair);
+            return;
+        }
         // Get set, or hurry? (agent-models §5.5) With no play on, and with time in hand, he
         // gets set. Short of time he lets go as soon as waiting longer would cost him his
         // margin, and as soon as he can if he has none; but only if that gets the ball
@@ -14594,8 +14614,10 @@ impl<'a> Sim<'a> {
         let flip_flight = solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, FLIP_MPS)?.t_flight;
         let snap_flight = solve_throw(&env, THROW_RELEASE_Z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
+        // Jogging at first with time in hand he tosses it: there is no race to win.
+        let easy = fd.closes_in == Some(true) && b == 1;
         let flip = SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange);
-        (flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
+        (easy || flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
     }
 
     /// A throw to ground point `to` with no out to try for (agent-models §5.5). An outfielder lobs
@@ -15232,9 +15254,9 @@ impl<'a> Sim<'a> {
             let feed = match self.f[i].role {
                 Role::Cover(b) if self.f[i].target == base_pos(b) && self.force_pending_at(b) => match self.ball {
                     // A holder visibly running at that bag with the ball is carrying it there
-                    // himself: no throw to time (Opus dp-cover review P3-3).
-                    Ball::Held { by } if by != i && self.carrying_seen(by, b) => f64::INFINITY,
-                    Ball::Held { by } if by != i => self.feed_seen(by, b),
+                    // himself (Opus dp-cover review P3-3), and a pitcher with time in hand waits
+                    // for his man: no throw to time (`feed_expected`).
+                    Ball::Held { by } if by != i => self.feed_expected(by, b),
                     Ball::Thrown { to_base, receiver, read_t, relay: false, .. } if receiver == i && to_base == b => {
                         if read_t.is_finite() { read_t } else { self.f[i].feed_at }
                     }
@@ -15528,6 +15550,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 chase_runner: false,
                 rundown_value: None,
                 two_out: holder::TwoOut::Open,
+                closes_in: None,
             }
         })
         .collect();
@@ -15760,6 +15783,7 @@ impl<'a> Sim<'a> {
             "close_reads" => self.close_reads(),
             "dive_reads" => self.dive_reads(),
             "receiver_reads" => self.receiver_reads(),
+            "cutoff_men_step_to_the_throw" => self.cutoff_men_step_to_the_throw(),
             "back_up_throw" => {
                 // Just after a release in `holder_act`: the thrower and the base of his throw.
                 let Ball::Thrown { to_base, .. } = self.ball else { unreachable!("back_up_throw without a throw") };
@@ -16118,6 +16142,7 @@ mod tests {
     mod beside_fielder_tests;
     mod bounce_read_tests;
     mod carry_tests;
+    mod close_in_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod easy_fly_tests;
@@ -16140,6 +16165,7 @@ mod tests {
     mod rounding_tests;
     mod rundown_behind_tests;
     mod shuffle_stop_tests;
+    mod step_to_cut_tests;
     mod sun_glare_tests;
     mod throw_effort_tests;
     mod throw_read_tests;

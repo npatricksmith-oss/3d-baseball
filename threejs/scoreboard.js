@@ -344,6 +344,12 @@ export function exitMetrics(play, contactAt) {
   }
 }
 
+// Speed and type: "81 mph Slider". An older recording has no type.
+function pitchName(play) {
+  const type = formatPitchType(play.pitch?.pitchType ?? play.pitchType)
+  return `${Math.round(play.speed * MPS_TO_MPH)} mph${type ? ' ' + type : ''}`
+}
+
 // Pure time-aware HUD readout from (play, t, info). Hides pitch speed and type
 // until the pitch crosses the plate, reaches contact, or ends in a catch/HBP,
 // and reveals batted-ball exit speed and launch angle at/after contact.
@@ -363,9 +369,7 @@ export function pitchReadout(play, t = 0, info = null) {
   if (revealAt == null || t < revealAt - 1e-7) {
     return { ...empty, revealAt, contactAt }
   }
-  const pitchMph = Math.round(play.speed * MPS_TO_MPH)
-  const pitchType = formatPitchType(play.pitch?.pitchType ?? play.pitchType)
-  const pitchText = pitchType ? `${pitchMph} mph ${pitchType}` : `${pitchMph} mph`
+  const pitchText = pitchName(play)
 
   let exitText = ''
   if (contactAt != null && t >= contactAt - 1e-7) {
@@ -528,54 +532,33 @@ export function batterDay(plays, index, done = false) {
   return { ...line, text: formatBatterDay(line) }
 }
 
-function normalizeDueEntry(entry) {
-  if (typeof entry === 'string') return { order: null, name: entry.trim(), number: null, position: null }
-  if (!entry || typeof entry !== 'object') return null
-  const name = typeof entry.name === 'string' ? entry.name.trim() : ''
-  if (!name) return null
-  return {
-    order: entry.order ?? null,
-    name,
-    number: entry.number ?? null,
-    position: entry.position ?? null,
-  }
-}
-
-// Next `count` hitters due up from play `index` (uses explicit `pitch.dueUp` when
-// supplied, otherwise reads forward in the recording without repeating batters).
+// The next hitters after the pitch on screen: the batting club's while its half goes on (`onDeck`,
+// exported with every play), then the other club's (`dueUp`, on the play that ends a half).
+// An older recording has no `onDeck`: there they are read from the pitches that follow, if none is missing.
 export function dueUp(plays, index, count = 3, done = false) {
   const current = plays?.[index]
   if (!current || count <= 0) return { side: null, hitters: [], text: '' }
-  const explicit = current.pitch?.dueUp
-  if (Array.isArray(explicit) && explicit.length) {
-    const hitters = explicit.map(normalizeDueEntry).filter(Boolean).slice(0, count)
-    const side = current.pitch?.before?.top ? 0 : 1
-    const text = hitters.length ? 'Due up: ' + hitters.map((h) => formatPlayerTag(h)).join(', ') : ''
-    return { side, hitters, text }
-  }
+  const over = done && current.pitch?.lineScore?.final
   const switching = done && isHalfEnded(current.pitch?.before, current.pitch?.after)
-  const targetPlay = switching ? plays[index + 1] : current
-  if (!targetPlay?.pitch?.before) return { side: null, hitters: [], text: '' }
-  const side = targetPlay.pitch.before.top ? 0 : 1
-  const seen = new Set()
-  if (!switching && current.batter != null) seen.add(current.batter)
-  const hitters = []
-  for (let j = index + 1; j < plays.length && hitters.length < count; j++) {
-    const play = plays[j]
-    const pitch = play?.pitch
-    if (!pitch?.before || (pitch.before.top ? 0 : 1) !== side) continue
-    if (!pitch.batter || play.batter == null || seen.has(play.batter)) continue
-    seen.add(play.batter)
-    const actor = play.actors?.find((a) => !a.fielding && a.id === play.batter)
-    hitters.push({
-      order: (play.batter & 127) || null,
-      name: pitch.batter,
-      number: pitch.batterNumber ?? actor?.number ?? null,
-      position: pitch.batterPosition ?? actor?.position ?? null,
-    })
+  const batting = switching ? plays[index + 1] ?? current : current
+  const top = switching && batting === current ? !current.pitch.before.top : batting.pitch?.before?.top
+  const side = top == null ? null : top ? 0 : 1
+  const exported = switching ? current.pitch.dueUp?.map(({ name }) => name) : current.pitch?.onDeck
+  const names = over ? [] : exported ?? hittersAfter(plays, index, side, switching)
+  const hitters = names.slice(0, count)
+  return { side, hitters, text: hitters.length ? 'Due up: ' + hitters.map(lastName).join(', ') : '' }
+}
+
+function hittersAfter(plays, index, side, switching) {
+  if (!startsGame(plays)) return []
+  const seen = new Set(switching ? [] : [plays[index].batter])
+  const names = []
+  for (const { pitch, batter } of plays.slice(index + 1)) {
+    if (!pitch?.batter || (pitch.before?.top ? 0 : 1) !== side || seen.has(batter)) continue
+    seen.add(batter)
+    names.push(pitch.batter)
   }
-  const text = hitters.length ? 'Due up: ' + hitters.map((h) => formatPlayerTag(h)).join(', ') : ''
-  return { side, hitters, text }
+  return names
 }
 
 // Whether the recording begins with the first pitch of the game and leaves no play out
@@ -615,16 +598,23 @@ export function pitchesThrown(plays, counts, i, t, done) {
   return counts[i] + Number(released)
 }
 
-// Speed in mph of the newest pitch by the man on the mound, or null before his first
+// The newest pitch by the man on the mound, such as "81 mph Slider", or null before his first
 // in this recording. The pitch in progress counts once its own speed is shown (pitchReadout).
-export function lastPitchMph(plays, i, t, done, info = null) {
+export function lastPitch(plays, i, t, done, info = null) {
   const shown = t == null ? done : pitchReadout(plays[i], t, info).visible
   const key = pitcherKey(plays[i])
   for (let j = shown ? i : i - 1; j >= 0; j--) {
     const { pitch, speed } = plays[j]
-    if (speed != null && !isNonPitch(pitch) && pitcherKey(plays[j]) === key) return Math.round(speed * MPS_TO_MPH)
+    if (speed != null && !isNonPitch(pitch) && pitcherKey(plays[j]) === key) return pitchName(plays[j])
   }
   return null
+}
+
+// Whether the moment on screen has been seen before: a close play shown again, a highlight, or in
+// a live game anything before the latest moment he has watched (`seen`, on play `newest`).
+// Stepping back through a recording is not a replay: nothing in it is live.
+export function isReplay({ again, reel, live, index, newest, t, end, seen }) {
+  return !!(again || reel || live && t < end && (index < newest || t < seen))
 }
 
 // Dark letters on a pale club color, white on the rest.
@@ -653,7 +643,7 @@ function fitNames(board) {
 // whom and the last play. The box itself holds only what a broadcast shows.
 // `batting` holds each man's season hits and at-bats before this game, by player id.
 // `thrown` holds the pitch counts that were kept with a saved play (pitchCounts of its whole game).
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel, batting, thrown: kept } = {}) {
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, batting, thrown: kept } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
@@ -710,8 +700,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const thrown = pitchesThrown(plays, counts, i, t, done)
     put('.bug-pitches', 'P: ' + (thrown ?? '–'))
     putOptional('.bug-pitcher-count', thrown == null ? '' : `${thrown} ${thrown === 1 ? 'pitch' : 'pitches'}`)
-    const mph = lastPitchMph(plays, i, t, done, info)
-    putOptional('.bug-pitcher-speed', mph == null ? '' : `Last ${mph} mph`)
+    putOptional('.bug-pitcher-speed', lastPitch(plays, i, t, done, info) ?? '')
     const hrAt = t != null ? homeRunCallAt(play) : null
     const hrCalled = !done && hrAt != null && t >= hrAt - 1e-7
     const activeClose = !done && t != null && signals?.length
@@ -733,8 +722,6 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const matchupText = formatMatchup(play)
     const day = batterDay(plays, i, done)
     const nextUp = dueUp(plays, i, 3, done)
-    const commentText = comment ?? play.comment ?? ''
-    const replayText = replayLabel ?? play.replayLabel ?? (play.replay ? 'REPLAY' : '')
     previous = {
       ...totals,
       state,
@@ -746,8 +733,6 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       matchupText,
       batterDay: day,
       dueUp: nextUp,
-      comment: commentText,
-      replayLabel: replayText,
     }
     if (colors) {
       const playTop = play.pitch.before?.top ?? top
@@ -789,15 +774,16 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     put('.score-count', `${balls}-${strikes}`)
     putOptional('.bug-batter', lastName(matchup.batter.name))
     putOptional('.bug-pitcher', lastName(matchup.pitcher.name))
+    putOptional('.bug-batter-about', formatPlayerTag({ ...matchup.batter, name: '' }))
+    putOptional('.bug-pitcher-number', formatNumber(matchup.pitcher.number))
     const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
     putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
     putOptional('.bug-batter-day', day?.text ?? '')
-    putOptional('.bug-due-up', nextUp.text)
-    putOptional('.bug-comment', commentText)
-    putOptional('.bug-replay', replayText)
     if (strip) {
       const matchupEl = find('.bug-matchup', strip)
       if (matchupEl) matchupEl.textContent = matchupText
+      const dueEl = find('.bug-due-up', strip)
+      if (dueEl) dueEl.textContent = nextUp.text
       const lastEl = find('.last-play', strip)
       // The whole line on hover too, for a window that cuts it.
       if (lastEl) lastEl.title = lastEl.textContent = 'Last  ·  ' + previous.result
