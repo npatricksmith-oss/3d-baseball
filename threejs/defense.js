@@ -30,6 +30,7 @@ const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
+import { bareHanded, pickBare } from './bare-hand.js'
 import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
@@ -1020,6 +1021,7 @@ function playPose(play, actor, t, contact, event, base) {
     glove.turn = grip.turn * glove.weight
     glove.deviation = grip.deviation * glove.weight
   }
+  if (event?.actor === actor && bareHanded(event)) pickBare(pose, event, t)
   if (play.firstBaseCall) drawWaveOff(pose, play, actor, event, t, profile(actor))
   if (t < 0 && actor.fielding && (actor.id & 127) === 1) {
     // He nods at the catcher's sign, or shakes his head at it.

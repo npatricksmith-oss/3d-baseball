@@ -12,16 +12,16 @@ const rad = Math.PI / 180
 // leans. Fortenbaugh 2011, 33 professionals against live pitching, with the
 // lean at contact from Welch et al. 1995 (docs/research/swing).
 const TURN = [
-  [-0.25, -21, -18, 17, 2],
-  [-0.186, -17, -22, 17, 2],
-  [-0.15, -7, -19, 16, 1],
-  [-0.093, 21, 3, 12, -2],
-  [-0.045, 50, 38, 11, -4],
-  [0, 76, 74, 15, -3],
-  [0.05, 90, 99, 13, -2],
-  [0.12, 95, 119, 8, -3],
-  [0.2, 97, 128, 4, 1],
-  [0.3, 98, 133, 2, 4],
+  [-0.25, -21, -34, 18, -6, 11],
+  [-0.186, -17, -38, 19, -11, 14],
+  [-0.15, -5, -31, 20, -13, 15],
+  [-0.093, 21, 1, 22, -13, 16],
+  [-0.045, 50, 38, 25, -16, 21],
+  [0, 76, 74, 28, -18, 27],
+  [0.05, 90, 99, 29, -17, 25],
+  [0.12, 97, 121, 28, -14, 22],
+  [0.2, 102, 142, 25, -12, 20],
+  [0.3, 104, 154, 23, -11, 18],
 ]
 
 // When the ball is level with where he would hit it. He judges every pitch by
@@ -70,11 +70,11 @@ export function loading({ up, down }, t, back = false) {
 // `brought` is how far one who held up his swing has the bat back, 0 to 1.
 export function trunkTurn(clock, { take, checked, finish }, t, stance, { load, stride }, back, brought = 0) {
   const at = t - clock.plate
-  const set = [8 + stance.open / rad, -2 + 0.5 * stance.open / rad, stance.lean, 2]
+  const set = [8 + stance.open / rad, -20 + 0.5 * stance.open / rad, stance.lean, 0, 4]
   let swing = curve(at, TURN)
   // A hitter who leaves the pitch alone stays closed and follows it into the
   // mitt with his chest over the plate.
-  const hold = [-6, -17, 27, 0]
+  const hold = [-6, -22, 27, -4, 8]
   if (take) {
     // He starts to open as on a swing, sees it is not his pitch and holds.
     const quit = back ? 1 : ease(at, -0.17, -0.08)
@@ -91,12 +91,14 @@ export function trunkTurn(clock, { take, checked, finish }, t, stance, { load, s
     swing = swing.map((v, i) => i < 2 ? Math.max(v, Math.min(set[i] - 14 * i, stopped[i])) : v)
   }
   const u = back ? load : Math.max(0.55 * load, load * ease(t, clock.up + 0.15, clock.down - 0.02))
-  const [hips, chest, over, toward] = set.map((v, i) => lerp(v, swing[i], u))
+  const [hips, chest, over, toward, belt] = set.map((v, i) => lerp(v, swing[i], u))
   return {
     hips: (hips - coil) * rad,
     chest: (chest - 0.8 * coil) * rad,
     over: over * rad,
     toward: toward * rad,
+    // His front hip is this much higher than the back one.
+    belt: belt * rad,
     // How far the back foot has pivoted: it follows the hips.
     pivot: take ? 0 : clamp((hips + 17) / 112, 0, 1) * u * ease(at, -0.18, -0.12),
     stride,

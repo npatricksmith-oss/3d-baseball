@@ -3,12 +3,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
+import { drawnBat } from './bat-look.js'
 import { playStart, setupStart, swingPose, swingBat } from './swing.js'
 import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { pitchingForm, profile } from './profiles.js'
+import { BOTTOM_GRIP, TOP_GRIP } from './grips.js'
 
 const { park, plays } = reel()
 const pitcher = (p) => p.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -18,17 +20,18 @@ const pose = (p, actor, t) => {
   return playerPose(p, actor, t, timing.contact, events)
 }
 
-test('the setup waggle converges to the first sample and never replaces a recorded bat', () => {
+test('the setup waggle converges to the first sample and never replaces the bat of the swing', () => {
   for (const p of plays) {
     const hitter = batter(p)
     const one = swingBat(p, hitter, -1)
     const two = swingBat(p, hitter, -0.8)
     assert.ok(one.rotation.angleTo(two.rotation) > 0.02)
     const setup = swingBat(p, hitter, -0.0001)
-    const first = batAt(p.bat, 0)
+    const drawn = drawnBat(p)
+    const first = batAt(drawn, 0)
     assert.ok(setup.rotation.angleTo(first.rotation) < 1e-6)
     assert.ok(setup.position.distanceTo(first.position) < 1e-6)
-    for (const [t] of p.bat) assert.deepEqual(swingBat(p, hitter, t), batAt(p.bat, t))
+    for (const [t] of p.bat) assert.deepEqual(swingBat(p, hitter, t), batAt(drawn, t))
     assert.equal(swingBat(p, hitter, p.bat.at(-1)[0] + 1e-6), null)
   }
 })
@@ -180,7 +183,7 @@ test('setup waggles clear the helmet while both hands stay on the grip', () => {
       const along = Math.max(0, Math.min(0.8636, head.clone().sub(bat.position).dot(axis)))
       assert.ok(bat.position.clone().addScaledVector(axis, along).distanceTo(head) > 0.17)
       for (const [j, arm] of s.arms.entries()) {
-        const grip = bat.position.clone().addScaledVector(axis, j ? 0.077 : 0.177)
+        const grip = bat.position.clone().addScaledVector(axis, j ? BOTTOM_GRIP : TOP_GRIP)
         grip.x *= s.mirror
         assert.ok(grip.distanceTo(arm.hand) < 1e-6)
       }
