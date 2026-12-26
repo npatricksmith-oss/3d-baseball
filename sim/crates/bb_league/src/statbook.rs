@@ -1498,9 +1498,14 @@ mod tests {
         let book = &l.book.now[0];
         let c = book.constants();
         let one = pa_variance(&c);
-        // MLB's run values give about 0.18; this league scores less, so its run values and
-        // their spread are smaller.
-        assert!(one > 0.05 && one < 0.3, "{one}");
+        // MLB's run values give about 0.18. Twelve games are too few to tell: eight such leagues
+        // ranged from 0.11 to 0.32. So the mean of three.
+        let others = [7, 8].map(|seed| {
+            let league = played(seed, 4, 6, FogConfig::default());
+            pa_variance(&league.book.now[0].constants())
+        });
+        let mean = (one + others.iter().sum::<f64>()) / 3.0;
+        assert!(mean > 0.05 && mean < 0.3, "{mean}: {one}, {others:?}");
         let mut in_field = 0.0;
         for r in &rows {
             assert!((r.residual - (r.played - r.promised) / r.per_value_run).abs() < 1e-12 && r.noise > 0.0);
