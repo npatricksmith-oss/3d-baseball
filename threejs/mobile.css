@@ -33,6 +33,10 @@
   .brand {
     display: none;
   }
+  /* There is no title strip. The tag hangs under the box, in the corner of the picture. */
+  #scoreboard .bug-replay {
+    top: 100%;
+  }
   header {
     grid-area: 1 / 2;
     justify-content: flex-end;
