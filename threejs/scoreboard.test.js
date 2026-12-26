@@ -212,6 +212,14 @@ test('a runner holding or leading off his base is the lit base alone, and a dot 
   ]) assert.deepEqual(dotsOffBase([dot], on), [dot])
 })
 
+// Speed (m/s) and angle (rad) of the last recorded point at contact, which is the ball going out.
+function leavingBat(play, contact) {
+  const [vx, vy, vz] = play.ball.findLast(([t]) => t <= contact + 1e-5)[2]
+  return { speed: Math.hypot(vx, vy, vz), angle: Math.atan2(vz, Math.hypot(vx, vy)) }
+}
+const exitLine = (speed, angle) =>
+  `Exit ${Math.round(speed * 2.23694)} mph · ${Math.round((angle * 180) / Math.PI) || 0}°`
+
 test('pitchReadout hides speed until plate/contact, reveals exit speed and launch angle on contact, and scrubs deterministically', () => {
   const { plays } = exportReplay(1, 1)
   const taken = plays.filter((p) => p.pitch && (p.pitch.call === 'Ball' || p.pitch.call === 'CalledStrike'))
@@ -256,19 +264,16 @@ test('pitchReadout hides speed until plate/contact, reveals exit speed and launc
     assert.equal(atContact.text, `${atContact.pitchText} · ${atContact.exitText}`)
     assert.ok(!atContact.exitText.includes('-0°'), 'should never format -0°')
 
-    // Compare against the outgoing ball velocity knot (last knot at contact).
-    let outIdx = -1
-    for (let i = 0; i < play.ball.length; i++) {
-      if (play.ball[i][0] <= contact + 1e-5) outIdx = i
-      else break
+    const { exitSpeed, launchAngle, ...older } = play.pitch
+    assert.equal(atContact.exitText, exitLine(exitSpeed, launchAngle))
+    // The ball's own flight agrees, unless the ground met it before its next recorded point.
+    const flown = leavingBat(play, contact)
+    if (launchAngle > 0) {
+      assert.ok(Math.abs(exitSpeed - flown.speed) * 2.23694 < 1.5, `${exitSpeed} and ${flown.speed} m/s`)
+      assert.ok(Math.abs(launchAngle - flown.angle) < 0.01, `${launchAngle} and ${flown.angle} rad`)
     }
-    const [vx, vy, vz] = play.ball[outIdx][2]
-    const expectedMph = Math.round(Math.hypot(vx, vy, vz) * 2.23694)
-    const expectedDeg = Math.round((Math.atan2(vz, Math.hypot(vx, vy)) * 180) / Math.PI)
-    assert.equal(
-      atContact.exitText,
-      `Exit ${expectedMph} mph · ${Object.is(expectedDeg, -0) ? 0 : expectedDeg}°`,
-    )
+    // An older recording has only the flight.
+    assert.equal(pitchReadout({ ...play, pitch: older }, contact, info).exitText, exitLine(flown.speed, flown.angle))
 
     // Rewinding before contact hides both pitch speed and exit metrics.
     const rewound = pitchReadout(play, 0, info)
@@ -329,16 +334,6 @@ test('long club names shrink together to fit, and short ones stay full size', ()
   assert.equal(nameFit(100, [0, 0]), 1)
 })
 
-function expectedExitMph(play, contact) {
-  let outIdx = -1
-  for (let i = 0; i < play.ball.length; i++) {
-    if (play.ball[i][0] <= contact + 1e-5) outIdx = i
-    else break
-  }
-  const [vx, vy, vz] = play.ball[outIdx][2]
-  return Math.round(Math.hypot(vx, vy, vz) * 2.23694)
-}
-
 test('home run captions reveal hitter, distance, and exit speed at the call and scrub back cleanly', () => {
   let checked = 0
   for (let seed = 1; seed <= 6; seed++) {
@@ -358,7 +353,7 @@ test('home run captions reveal hitter, distance, and exit speed at the call and 
       // The projected distance, which a ball that stops in the seats does not reach.
       const expectedDist = Math.round(play.pitch.projectedDistanceM * 3.28084)
       assert.ok(expectedDist >= Math.floor(Math.hypot(last[1][0], last[1][1]) * 3.28084))
-      const expectedMph = expectedExitMph(play, contact)
+      const expectedMph = Math.round(play.pitch.exitSpeed * 2.23694)
 
       // Before the ball clears/lands, do not spoil the home run.
       assert.equal(show(i, false, Math.max(0, last[0] - 0.1), info, signals).result, prevCaption)

@@ -19,6 +19,7 @@ import { framing, runnerInset, shotAt } from './camera.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
 import { routeLines } from './overhead.js'
+import { trackingLines } from './tracking-lines.js'
 import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
@@ -51,6 +52,11 @@ function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up
   return 2 * Math.tan((fov * Math.PI) / 360)
 }
 
+// How wide the routes are on the grass when the camera is not straight above, as the size of a pixel.
+const ROUTE_PIXEL_M = 0.045
+// Close to the men the lines would hide their feet.
+const ROUTE_SHOTS = /^(action|broadcast-high|stands-|birds-eye)/
+
 export function createViewer(canvas, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
@@ -74,7 +80,7 @@ function createScene(renderer, canvas, data, athlete) {
   const closeup = camera.clone()
   const insetFrame = document.getElementById('runner-inset')
   const scoreboard = document.getElementById('scoreboard')
-  const panels = ['saved-note', 'ratings', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
+  const panels = ['saved-note', 'ratings', 'tracking', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
   // Where they are in the picture. A hidden one has no size.
   const panelBoxes = () => {
     const view = renderer.domElement.getBoundingClientRect()
@@ -117,6 +123,7 @@ function createScene(renderer, canvas, data, athlete) {
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
   const drawRoutes = routeLines(world)
+  const drawTracking = trackingLines(world)
   const drawBounce = bounceEffects(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
@@ -305,7 +312,11 @@ function createScene(renderer, canvas, data, athlete) {
     // Straight down, the camera is hundreds of metres up: no haze at all.
     scene.fog.near = shot.mode === 'overhead' ? main.far : wideView ? 140 : 68
     scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
-    drawRoutes(shot.mode === 'overhead' && !changing ? play : null, playTime, data.park, main.height / height)
+    // With Tracking on, a ball in play has its routes in every wide view too.
+    const routes = !changing && (shot.mode === 'overhead' || extra?.tracking &&
+      play.pitch?.call === 'InPlay' && playTime > timing?.contact && ROUTE_SHOTS.test(shot.mode))
+    drawRoutes(routes ? play : null, playTime, data.park, main.height ? main.height / height : ROUTE_PIXEL_M)
+    drawTracking(extra?.tracking && !changing ? play : null, playTime, main.position, fovScale / height, extra?.tracking?.previous)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
