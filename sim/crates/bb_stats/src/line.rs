@@ -76,6 +76,9 @@ counters! {
         /// hard; the sum of their exit speeds in tenths of a metre a second.
         bbe, gb, ld, fb, pu, hard, ev_dms,
         pickoffs,
+        /// As a runner on another man's hit ([`crate::running`]): chances for an extra base,
+        /// those he took, and the outs he made on the bases.
+        xb_chances, xb_taken, outs_on_bases,
     }
 }
 

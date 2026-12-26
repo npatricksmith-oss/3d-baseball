@@ -341,18 +341,25 @@ fn leaders(a: LeadersArgs) {
 
 /// Every club's batting and pitching.
 pub fn team_text(l: &League, season: i32, level: Level) -> String {
-    let (Some(rows), Some(book)) = (l.stat_teams(season, level), l.stat_book(season, level)) else { return format!("no statistics for season {season}\n") };
-    let c = book.constants();
+    let (Some(rows), Some(yard)) = (l.stat_teams(season, level), l.yardstick(season, level)) else { return format!("no statistics for season {season}\n") };
+    let c = &yard.league;
     let mut out = format!("Season {season}, {}: club batting\n", level.name());
-    let _ = writeln!(out, "{:<26}{:>4}{:>6}{:>6}{:>5}{:>5}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}", "", "G", "R", "H", "HR", "SB", "BB", "SO", "AVG", "OBP", "SLG", "OPS", "wOBA", "wRC+");
+    let _ = writeln!(out, "{:<26}{:>4}{:>6}{:>6}{:>5}{:>5}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}", "", "G", "R", "H", "HR", "SB", "BB", "SO", "AVG", "OBP", "SLG", "OPS", "wOBA", "wRC+", "XBT%", "OOB");
     for r in &rows {
         let b = &r.bat;
-        let _ = writeln!(out, "{:<26}{:>4}{:>6}{:>6}{:>5}{:>5}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6.0}", r.name, r.games, b.r, b.h, b.hr, b.sb, b.bb, b.k, avg3(rates::avg(b)), avg3(rates::obp(b)), avg3(rates::slg(b)), avg3(rates::ops(b)), avg3(rates::woba(b, &c)), rates::wrc_plus(b, &c, statbook::PARK_FACTOR));
+        let _ = writeln!(out, "{:<26}{:>4}{:>6}{:>6}{:>5}{:>5}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6.0}{:>6.0}{:>6}", r.name, r.games, b.r, b.h, b.hr, b.sb, b.bb, b.k, avg3(rates::avg(b)), avg3(rates::obp(b)), avg3(rates::slg(b)), avg3(rates::ops(b)), avg3(rates::woba(b, c)), rates::wrc_plus(b, &yard.club(r.team)), rates::xbt_pct(b), b.outs_on_bases);
     }
     let _ = writeln!(out, "\nClub pitching and fielding\n{:<26}{:>8}{:>6}{:>6}{:>5}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}{:>6}", "", "IP", "R", "ER", "HR", "BB", "SO", "ERA", "FIP", "WHIP", "K/9", "BB/9", "oAVG", "DER");
     for r in &rows {
         let p = &r.pit;
-        let _ = writeln!(out, "{:<26}{:>8}{:>6}{:>6}{:>5}{:>6}{:>6}{:>6.2}{:>6.2}{:>6.2}{:>6.1}{:>6.1}{:>6}{:>6}", r.name, rates::innings_text(p.outs), p.r, p.er, p.hr, p.bb, p.k, rates::era(p), rates::fip(p, &c), rates::whip(p), rates::per9(p.k, p), rates::per9(p.bb, p), avg3(rates::opp_avg(p)), avg3(r.der));
+        let _ = writeln!(out, "{:<26}{:>8}{:>6}{:>6}{:>5}{:>6}{:>6}{:>6.2}{:>6.2}{:>6.2}{:>6.1}{:>6.1}{:>6}{:>6}", r.name, rates::innings_text(p.outs), p.r, p.er, p.hr, p.bb, p.k, rates::era(p), rates::fip(p, c), rates::whip(p), rates::per9(p.k, p), rates::per9(p.bb, p), avg3(rates::opp_avg(p)), avg3(r.der));
+    }
+    let _ = writeln!(out, "\nParks: scoring against an average park, 100. As played, and the best estimate that the adjusted statistics use\n{:<26}{:>6}{:>9}{:>9}{:>9}{:>9}", "", "G", "runs", "estimate", "HR", "estimate");
+    for r in &rows {
+        if let Some(p) = yard.parks.get(&r.team) {
+            let [runs, runs_kept, homers, homers_kept] = [p.raw_runs, p.runs, p.raw_homers, p.homers].map(|f| 100.0 * f);
+            let _ = writeln!(out, "{:<26}{:>6}{runs:>9.0}{runs_kept:>9.0}{homers:>9.0}{homers_kept:>9.0}", r.name, p.games);
+        }
     }
     out
 }
@@ -375,13 +382,15 @@ pub fn league_text(l: &League, season: i32, level: Level) -> String {
         c.era,
         errors,
         fielding,
+        o.running.0,
+        o.running.1,
     ];
-    let _ = writeln!(out, "{:<28}{:>9}{:>12}", "", "league", "recent MLB");
+    let _ = writeln!(out, "{:<32}{:>9}{:>12}", "", "league", "recent MLB");
     for ((name, mlb), ours) in MLB_REFERENCE.iter().zip(ours) {
         let digits = if *mlb < 1.0 { 3 } else if *mlb < 10.0 { 2 } else { 1 };
-        let _ = writeln!(out, "{:<28}{:>9.*}{:>12.*}", name, digits, ours, digits, mlb);
+        let _ = writeln!(out, "{:<32}{:>9.*}{:>12.*}", name, digits, ours, digits, mlb);
     }
-    let _ = writeln!(out, "{:<28}{:>9.2}\n{:<28}{:>9.2}\n{:<28}{:>9}", "WHIP", o.whip, "stolen bases a team a game", o.sb_per_team_game, "balls in play made outs", avg3(o.der));
+    let _ = writeln!(out, "{:<32}{:>9.2}\n{:<32}{:>9.2}\n{:<32}{:>9}", "WHIP", o.whip, "stolen bases a team a game", o.sb_per_team_game, "balls in play made outs", avg3(o.der));
     let _ = writeln!(out, "\nThe league's own constants (stats-engine-spec §4), from its {} plate appearances:", c.bat.pa);
     let _ = writeln!(out, "  runs a plate appearance {:.4}, runs an out {:.4}, runs a win {:.2}", c.r_pa, c.r_out, c.rpw);
     let _ = writeln!(out, "  run value: out {:+.3}, walk {:+.3}, hit batter {:+.3}, single {:+.3}, double {:+.3}, triple {:+.3}, home run {:+.3}, stolen base {:+.3}, caught stealing {:+.3}", c.lw[0], c.lw[1], c.lw[2], c.lw[3], c.lw[4], c.lw[5], c.lw[6], c.lw[7], c.lw[8]);

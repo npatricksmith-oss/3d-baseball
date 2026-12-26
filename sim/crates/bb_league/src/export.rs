@@ -9,6 +9,7 @@
 use crate::codec::Dec;
 use crate::ledger::Kind as Deal;
 use crate::money::{MILLION, Money};
+use crate::parks::Yardstick;
 use crate::player::{Player, PlayerId, TeamId};
 use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
@@ -218,9 +219,10 @@ fn lines(save: &Save, league: &League, season: i32, kind: Kind) -> Result<String
         out.row(who.into_iter().chain(cells));
     };
     for (level, book) in books(save, season)? {
-        let c = book.constants();
+        let yard = league.yardstick(season, level).unwrap_or_else(|| Yardstick::new(&book, Default::default()));
         if kind == Kind::Bat {
             for (&(id, club), b) in &book.bat {
+                let c = yard.club(club);
                 // A pitcher or a late fielder who neither batted nor ran has no batting line.
                 if b.pa + b.r + b.sb + b.cs + b.pickoffs == 0 {
                     continue;
@@ -232,6 +234,7 @@ fn lines(save: &Save, league: &League, season: i32, kind: Kind) -> Result<String
             }
         } else {
             for (&(id, club), p) in &book.pit {
+                let c = yard.club(club);
                 let rate = |key: &str| pit_value(key, p, &c);
                 row(level, id, club, columns.cells(&p.values(), rate));
             }

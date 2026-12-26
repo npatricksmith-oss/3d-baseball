@@ -18,6 +18,7 @@
 //! the player and the sample is large ([`ValueModel::stat_adjust`]). With the fog off it
 //! changes nothing.
 
+use crate::parks::{self, Yardstick};
 use crate::player::{PlayerId, TeamId};
 use crate::role::Role;
 use crate::schedule::is_farm;
@@ -101,6 +102,8 @@ pub struct Book {
     pub bat_split: BTreeMap<(PlayerId, TeamId, Split), BatLine>,
     pub pit_split: BTreeMap<(PlayerId, TeamId, Split), PitLine>,
     pub env: RunEnv,
+    /// The scoring in each club's park and on its road trips.
+    pub grounds: parks::AllGrounds,
 }
 
 impl Book {
@@ -108,6 +111,7 @@ impl Book {
     pub fn add_game(&mut self, g: &GameBook, teams: [TeamId; 2], month: u8, touched: &mut BTreeSet<(PlayerId, TeamId)>) {
         self.games += 1;
         self.env.add(&g.env);
+        parks::count(&mut self.grounds, g, teams, true);
         for (side, team) in teams.into_iter().enumerate() {
             *self.team_games.entry(team).or_default() += 1;
             let place = if side == 1 { SPLIT_HOME } else { SPLIT_AWAY };
@@ -153,6 +157,7 @@ impl Book {
         let mut book = self.without_splits();
         book.games -= 1;
         book.env.take(&g.env);
+        parks::count(&mut book.grounds, g, teams, false);
         for (side, team) in g.sides.iter().zip(teams) {
             *book.team_games.entry(team).or_default() -= 1;
             for b in &side.batters {
@@ -268,14 +273,15 @@ impl Book {
             // Keep pre-pickoff rows byte-for-byte when the appended counters
             // are zero. Verification compares the original bytes and checksum.
             // Missing trailing counters already read as zero (line.rs).
-            let original = match tag {
-                1 => 34, // batting through ev_dms
-                2 => 45, // pitching through fbv_dms
-                3 => 8 + 2 * bb_stats::line::BUCKETS, // fielding through made
+            // The lengths a line has had, the shortest that leaves nothing out.
+            let lengths: &[usize] = match tag {
+                1 => &[34, 35], // batting through ev_dms, through pickoffs
+                2 => &[45], // pitching through fbv_dms
+                3 => &[8 + 2 * bb_stats::line::BUCKETS], // fielding through made
                 _ => unreachable!(),
             };
-            let counts = if v[original..].iter().all(|&n| n == 0) { &v[..original] } else { &v };
-            write_counts(&mut out, counts);
+            let kept = lengths.iter().find(|&&n| v[n..].iter().all(|&x| x == 0));
+            write_counts(&mut out, &v[..kept.copied().unwrap_or(v.len())]);
         };
         if let Some(l) = self.bat.get(&(id, team)) {
             section(1, SPLIT_TOTAL, l.values());
@@ -327,6 +333,7 @@ impl Book {
             write_varint(&mut out, *t as u64);
             write_varint(&mut out, *g as u64);
         }
+        parks::write(&self.grounds, &mut out);
         out
     }
 
@@ -343,6 +350,7 @@ impl Book {
             let g = read_varint(&mut b).ok_or("a run environment row ends early")?;
             self.team_games.insert(t as TeamId, g as u32);
         }
+        self.grounds = parks::read(&mut b).ok_or("a run environment row ends early")?;
         Ok(())
     }
 }
@@ -532,7 +540,7 @@ impl League {
         let base = ValueModel::first();
         let lens = self.lens();
         // The last three seasons, newest first, each with its constants.
-        let seasons: Vec<(&Book, Constants)> = (0..3).filter_map(|k| self.stat_book(self.season - k, Level::Big)).map(|b| (b, b.constants())).collect();
+        let seasons: Vec<(&Book, Yardstick)> = (0..3).map(|k| self.season - k).filter_map(|s| Some((self.stat_book(s, Level::Big)?, self.yardstick(s, Level::Big)?))).collect();
         // For each player of the league now: his runs above average and his sample, the older
         // seasons counted for less, and the noise of one plate appearance or out.
         struct Raw {
@@ -550,13 +558,15 @@ impl League {
         for p in self.people.values() {
             let (id, role) = (p.player.id, p.player.role);
             let mut r = Raw { id, role, n: 0.0, n2: 0.0, runs: 0.0, var: 0.0, value: 0.0 };
-            for (k, (book, c)) in seasons.iter().enumerate() {
+            for (k, (book, yard)) in seasons.iter().enumerate() {
+                // In his own parks: what a park gave him is not his doing.
+                let c = &yard.player(book, id);
                 // `luck`: the variance of his runs from the size of the sample alone.
                 let (w, sample, runs, luck) = if role.is_pitcher() {
                     let l = book.player_pit(id);
                     // Runs kept off the board against the league's rate: half by the runs he
                     // allowed, half by his FIP (walks, strikeouts and home runs alone).
-                    let by_runs = c.r_out * l.outs as f64 - l.r as f64;
+                    let by_runs = c.park * c.r_out * l.outs as f64 - l.r as f64;
                     let by_fip = rates::fip_runs_saved(&l, c);
                     // An out's noise: a plate appearance's, for the batters an out takes.
                     let per_out = if c.pit.outs > 0 {
@@ -577,7 +587,7 @@ impl League {
                     (
                         cfg.hitter_weights[k] / cfg.hitter_weights[0],
                         l.pa as f64,
-                        rates::wraa(&l, c) + rates::sb_runs(&l, c) + field_total(&fld, c),
+                        rates::park_wraa(&l, c) + rates::baserunning_runs(&l, c) + field_total(&fld, c),
                         pa_variance(c) * l.pa as f64 + luck_in_field,
                     )
                 };
@@ -708,7 +718,11 @@ pub const STATS: &[Stat] = &[
     stat("woba", "wOBA", Kind::Bat, 3, false, true),
     stat("wrc+", "wRC+", Kind::Bat, 0, false, true),
     stat("wraa", "batting runs above average", Kind::Bat, 1, false, false),
-    stat("bsr", "stolen-base runs", Kind::Bat, 1, false, false),
+    stat("bsr", "baserunning runs", Kind::Bat, 1, false, false),
+    stat("wsb", "stolen-base runs", Kind::Bat, 1, false, false),
+    stat("xb", "extra bases taken on hits", Kind::Bat, 0, false, false),
+    stat("xbt%", "extra bases taken, % of chances", Kind::Bat, 0, false, true),
+    stat("oob", "outs on the bases", Kind::Bat, 0, true, false),
     stat("ev", "average exit speed, mph", Kind::Bat, 1, false, true),
     stat("hard%", "hard-hit rate", Kind::Bat, 1, false, true),
     stat("chase%", "chase rate", Kind::Bat, 1, true, true),
@@ -751,7 +765,8 @@ fn pct(a: u32, b: u32) -> f64 {
     if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 }
 }
 
-/// A batting statistic by key. `fld`: the player's fielding lines (for WAR).
+/// A batting statistic by key. `fld`: the player's fielding lines (for WAR). `c`: the season's
+/// constants as the player sees them ([`Yardstick::player`]).
 pub fn bat_value(key: &str, b: &BatLine, fld: &[(u8, FldLine)], c: &Constants) -> f64 {
     match key {
         "g" => b.g as f64,
@@ -772,15 +787,19 @@ pub fn bat_value(key: &str, b: &BatLine, fld: &[(u8, FldLine)], c: &Constants) -
         "obp" => rates::obp(b),
         "slg" => rates::slg(b),
         "ops" => rates::ops(b),
-        "ops+" => rates::ops_plus(b, c, PARK_FACTOR),
+        "ops+" => rates::ops_plus(b, c),
         "iso" => rates::iso(b),
         "babip" => rates::babip(b),
         "k%" => 100.0 * rates::k_pct(b),
         "bb%" => 100.0 * rates::bb_pct(b),
         "woba" => rates::woba(b, c),
-        "wrc+" => rates::wrc_plus(b, c, PARK_FACTOR),
+        "wrc+" => rates::wrc_plus(b, c),
         "wraa" => rates::wraa(b, c),
-        "bsr" => rates::sb_runs(b, c),
+        "bsr" => rates::baserunning_runs(b, c),
+        "wsb" => rates::sb_runs(b, c),
+        "xb" => b.xb_taken as f64,
+        "xbt%" => rates::xbt_pct(b),
+        "oob" => b.outs_on_bases as f64,
         "ev" => rates::avg_exit_mph(b.bbe, b.ev_dms),
         "hard%" => pct(b.hard, b.bbe),
         "chase%" => pct(b.chases, b.pitches - b.zone.min(b.pitches)),
@@ -803,7 +822,7 @@ pub fn pit_value(key: &str, p: &PitLine, c: &Constants) -> f64 {
         "era" => rates::era(p),
         "ra9" => rates::ra9(p),
         "fip" => rates::fip(p, c),
-        "era+" => rates::era_plus(p, c, PARK_FACTOR),
+        "era+" => rates::era_plus(p, c),
         "whip" => rates::whip(p),
         "k/9" => rates::per9(p.k, p),
         "bb/9" => rates::per9(p.bb, p),
@@ -817,10 +836,6 @@ pub fn pit_value(key: &str, p: &PitLine, c: &Constants) -> f64 {
         _ => f64::NAN,
     }
 }
-
-/// Club parks affect play. Rate statistics still use a neutral adjustment until
-/// we have season estimates that account for the player's actual mix of parks.
-pub const PARK_FACTOR: f64 = 1.0;
 
 /// Plate appearances and innings a rate leader needs for each game of his club [S: OBR 9.22].
 pub const QUALIFY_PA: f64 = 3.1;
@@ -867,6 +882,8 @@ pub struct Overview {
     /// Errors a team a game and fielding percentage; nothing when games do not say who made
     /// each out ([`Constants::credited`]).
     pub fielding: Option<(f64, f64)>,
+    /// Extra bases taken for each hundred chances, and outs on the bases a team a game.
+    pub running: (f64, f64),
 }
 
 /// One season of a player at one level, with one club (or all his clubs: `team` is `None`).
@@ -885,7 +902,7 @@ pub struct CareerRow {
     /// The parts of his wins above replacement that season (a pitcher: `pitching`).
     pub war: rates::WarParts,
     pub pitching_war: f64,
-    /// That season's constants at that level, for the rates (a career row: those of the last
+    /// That season's constants at that level in his parks, for the rates (a career row: those of the last
     /// season; its league-relative rates are in `adjusted`).
     pub constants: Constants,
     /// The rates that are measured against a league. A career's are made season by season,
@@ -908,6 +925,8 @@ pub struct Adjusted {
 struct CareerSums {
     /// The league's OBP and SLG, each season's weighed by his plate appearances in it.
     pa: f64,
+    /// His parks, by his plate appearances.
+    park: f64,
     lg_obp: f64,
     lg_slg: f64,
     /// His wOBA by the plate appearances it is taken over.
@@ -916,7 +935,7 @@ struct CareerSums {
     /// His runs created with the park taken out, and the league's runs for his plate appearances.
     wrc: f64,
     lg_runs: f64,
-    /// The league's ERA and FIP constant, each season's weighed by his outs in it.
+    /// The league's ERA in his parks and its FIP constant, each season's weighed by his outs.
     outs: f64,
     lg_era: f64,
     fip_c: f64,
@@ -926,14 +945,15 @@ impl CareerSums {
     fn add(&mut self, bat: &BatLine, pit: &PitLine, c: &Constants) {
         let (pa, outs) = (bat.pa as f64, pit.outs as f64);
         self.pa += pa;
+        self.park += c.park * pa;
         self.lg_obp += c.obp * pa;
         self.lg_slg += c.slg * pa;
         self.woba += rates::woba(bat, c) * rates::woba_pa(bat);
         self.woba_pa += rates::woba_pa(bat);
-        self.wrc += rates::wrc_park(bat, c, PARK_FACTOR);
+        self.wrc += rates::wrc_park(bat, c);
         self.lg_runs += c.r_pa * pa;
         self.outs += outs;
-        self.lg_era += c.era * outs;
+        self.lg_era += c.park * c.era * outs;
         self.fip_c += c.fip_c * outs;
     }
 
@@ -948,10 +968,10 @@ impl CareerSums {
         let core = rates::fip_core(pit);
         Adjusted {
             woba: per(self.woba, self.woba_pa),
-            ops_plus: rates::ops_plus_of(rates::obp(bat), rates::slg(bat), bat.pa, per(self.lg_obp, self.pa), per(self.lg_slg, self.pa), PARK_FACTOR),
+            ops_plus: rates::ops_plus_of(rates::obp(bat), rates::slg(bat), bat.pa, per(self.lg_obp, self.pa), per(self.lg_slg, self.pa), per(self.park, self.pa)),
             wrc_plus: 100.0 * per(self.wrc, self.lg_runs),
             fip: if pit.outs > 0 { core / rates::innings(pit) + fip_c } else if core > 0.0 { f64::INFINITY } else { f64::NAN },
-            era_plus: rates::era_plus_of(rates::era(pit), per(self.lg_era, self.outs), PARK_FACTOR),
+            era_plus: rates::era_plus_of(rates::era(pit), per(self.lg_era, self.outs), 1.0),
         }
     }
 }
@@ -998,7 +1018,8 @@ impl League {
     /// unless `everyone` is set. `None`: no such season or statistic.
     pub fn stat_leaders(&self, season: i32, level: Level, key: &str, top: usize, everyone: bool) -> Option<Vec<LeaderRow>> {
         let (book, def) = (self.stat_book(season, level)?, stat_def(key)?);
-        let c = book.constants();
+        let yard = self.yardstick(season, level)?;
+        let c = &yard.league;
         // A club's games: a player with two clubs needs the most of them.
         let games = |id: PlayerId| book.clubs_of(id).iter().map(|t| book.team_games.get(t).copied().unwrap_or(0)).max().unwrap_or(0) as f64;
         let mut rows: Vec<LeaderRow> = match def.kind {
@@ -1008,7 +1029,7 @@ impl League {
                     .filter_map(|id| {
                         let b = book.player_bat(id);
                         let ok = everyone || !def.rate || b.pa as f64 >= QUALIFY_PA * games(id);
-                        (ok && b.pa > 0).then(|| LeaderRow { player: id, name: self.name_of(id), team: self.clubs_text(book, id), value: bat_value(key, &b, &book.player_fld(id), &c) })
+                        (ok && b.pa > 0).then(|| LeaderRow { player: id, name: self.name_of(id), team: self.clubs_text(book, id), value: bat_value(key, &b, &book.player_fld(id), &yard.player(book, id)) })
                     })
                     .collect()
             }
@@ -1018,7 +1039,7 @@ impl League {
                     .filter_map(|id| {
                         let p = book.player_pit(id);
                         let ok = everyone || !def.rate || rates::innings(&p) >= QUALIFY_INNINGS * games(id);
-                        (ok && p.bf > 0).then(|| LeaderRow { player: id, name: self.name_of(id), team: self.clubs_text(book, id), value: pit_value(key, &p, &c) })
+                        (ok && p.bf > 0).then(|| LeaderRow { player: id, name: self.name_of(id), team: self.clubs_text(book, id), value: pit_value(key, &p, &yard.player(book, id)) })
                     })
                     .collect()
             }
@@ -1039,7 +1060,7 @@ impl League {
                             "putouts" => f.putouts as f64,
                             "assists" => f.assists as f64,
                             "errors" => f.errors as f64,
-                            _ => rates::range_runs(&f, pos, &c),
+                            _ => rates::range_runs(&f, pos, c),
                         };
                         LeaderRow { player: id, name: self.name_of(id), team: format!("{} {}", self.clubs_text(book, id), POSITION_CODES[(pos as usize).min(10)]), value }
                     })
@@ -1093,6 +1114,7 @@ impl League {
                     rates::fielding_pct(&fielding),
                 )
             }),
+            running: (rates::xbt_pct(&c.bat), f64::from(c.bat.outs_on_bases) / team_games),
             constants: c,
         })
     }
@@ -1118,11 +1140,12 @@ impl League {
                 if clubs.is_empty() {
                     continue;
                 }
-                let c = book.constants();
+                let yard = self.yardstick(season, level).expect("a season with a book");
                 let row = |team: Option<TeamId>, bat: BatLine, pit: PitLine, fld: Vec<(u8, FldLine)>| {
+                    let c = team.map_or_else(|| yard.player(book, id), |t| yard.club(t));
                     let mut one = CareerSums::default();
                     one.add(&bat, &pit, &c);
-                    CareerRow { season, level, team, clubs: if team.is_some() { 1 } else { clubs.len() }, age: age(season), war: rates::batter_war(&bat, &fld, &c), pitching_war: rates::pitcher_war(&pit, &c), adjusted: one.adjusted(&bat, &pit), bat, pit, fld, constants: c.clone() }
+                    CareerRow { season, level, team, clubs: if team.is_some() { 1 } else { clubs.len() }, age: age(season), war: rates::batter_war(&bat, &fld, &c), pitching_war: rates::pitcher_war(&pit, &c), adjusted: one.adjusted(&bat, &pit), bat, pit, fld, constants: c }
                 };
                 if clubs.len() > 1 {
                     for t in &clubs {
@@ -1131,7 +1154,7 @@ impl League {
                     }
                 }
                 let whole = row(if clubs.len() == 1 { Some(clubs[0]) } else { None }, book.player_bat(id), book.player_pit(id), book.player_fld(id));
-                sums.add(&whole.bat, &whole.pit, &c);
+                sums.add(&whole.bat, &whole.pit, &whole.constants);
                 match &mut total {
                     None => total = Some(CareerRow { team: None, ..whole.clone() }),
                     Some(t) => {
@@ -1234,8 +1257,10 @@ pub const POSITION_CODES: [&str; 11] = ["", "P", "C", "1B", "2B", "3B", "SS", "L
 /// reference values for 2023 to 2025, an orientation and never a target): runs a team a game,
 /// AVG, OBP, SLG, K%, BB%, BABIP, home runs a team a game. ERA is not in that table: 4.05 is
 /// 92% of 4.4 runs [E]. Errors and fielding percentage: the mean of the same three seasons [S:
-/// statsapi.mlb.com, team fielding].
-pub const MLB_REFERENCE: [(&str, f64); 11] = [
+/// statsapi.mlb.com, team fielding]. Extra bases and outs on the bases: 2024 and 2025 [S:
+/// baseball-reference.com, "Baserunning/Misc": 13,247 of 31,371 chances, 2,665 outs in 9,718
+/// team games].
+pub const MLB_REFERENCE: [(&str, f64); 13] = [
     ("runs a team a game", 4.4),
     ("AVG", 0.243),
     ("OBP", 0.312),
@@ -1247,6 +1272,8 @@ pub const MLB_REFERENCE: [(&str, f64); 11] = [
     ("ERA", 4.05),
     ("errors a team a game", 0.52),
     ("fielding percentage", 0.985),
+    ("extra bases taken, % of chances", 42.2),
+    ("outs on the bases a team a game", 0.27),
 ];
 
 #[cfg(test)]
@@ -1270,6 +1297,18 @@ mod tests {
         let mut back = Book::default();
         back.take_row(1, 0, &book.row(1, 0), true).unwrap();
         assert_eq!(back, book);
+        // A counter that came later costs a line without it nothing: a row that an earlier
+        // scorer stored is still the same bytes.
+        let mut stored = |bat: BatLine| {
+            book.bat.insert((1, 0), bat);
+            let row = book.row(1, 0);
+            back.take_row(1, 0, &row, true).unwrap();
+            assert_eq!(back.bat, book.bat);
+            row.len()
+        };
+        let line = |pickoffs, outs_on_bases| BatLine { g: 1, pickoffs, outs_on_bases, ..Default::default() };
+        let [plain, picked, ran] = [line(0, 0), line(1, 0), line(0, 1)].map(&mut stored);
+        assert_eq!((picked, ran), (plain + 1, plain + 4));
     }
 
     /// Taking a game out gives the book, and so the league's constants, from before it.
@@ -1498,6 +1537,13 @@ mod tests {
             .stat_leaders(season, Level::Big, "putouts", 1, true)
             .unwrap();
         assert!(most[0].value > 0.0);
+        // The league's extra bases and outs on the bases are its players'.
+        let bat = |of: fn(&BatLine) -> u32| f64::from(book.bat.values().map(of).sum::<u32>());
+        let (taken, chances) = (bat(|b| b.xb_taken), bat(|b| b.xb_chances));
+        let running = l.stat_overview(season, Level::Big).unwrap().running;
+        assert!(taken > 0.0 && taken < chances);
+        assert!((running.0 - 100.0 * taken / chances).abs() < 1e-9);
+        assert!((running.1 * 24.0 - bat(|b| b.outs_on_bases)).abs() < 1e-9);
         let teams = l.stat_teams(season, Level::Big).unwrap();
         assert_eq!(teams.len(), 4);
         assert_eq!(teams.iter().map(|t| t.bat.r).sum::<u32>(), l.records.iter().map(|r| r.rs).sum::<u32>());
@@ -1521,7 +1567,7 @@ mod tests {
         assert_eq!(before.rows.len(), 1);
         assert_eq!(before.rows[0].bat, book.player_bat(hitter));
         assert!(!before.splits.is_empty() && before.career.len() == 1);
-        assert!((before.rows[0].war.war - rates::batter_war(&before.rows[0].bat, &before.rows[0].fld, &book.constants()).war).abs() < 1e-12);
+        assert!((before.rows[0].war.war - rates::batter_war(&before.rows[0].bat, &before.rows[0].fld, &l.yardstick(season, Level::Big).unwrap().player(&book, hitter)).war).abs() < 1e-12);
         l.book.close_season(season);
         l.season += 1;
         let after = l.stat_player(hitter);
@@ -1826,12 +1872,12 @@ mod tests {
         let a = career.adjusted;
         let lg = |x: f64, y: f64| (x * 300.0 + y * 600.0) / 900.0;
         assert!((a.ops_plus - 100.0 * (rates::obp(&all) / lg(c1.obp, c2.obp) + rates::slg(&all) / lg(c1.slg, c2.slg) - 1.0)).abs() < 1e-9);
-        assert!((a.wrc_plus - 100.0 * (rates::wrc_park(&b1, &c1, 1.0) + rates::wrc_park(&b2, &c2, 1.0)) / (c1.r_pa * 300.0 + c2.r_pa * 600.0)).abs() < 1e-9);
-        let (s1, s2) = (rates::wrc_plus(&b1, &c1, 1.0), rates::wrc_plus(&b2, &c2, 1.0));
+        assert!((a.wrc_plus - 100.0 * (rates::wrc_park(&b1, &c1) + rates::wrc_park(&b2, &c2)) / (c1.r_pa * 300.0 + c2.r_pa * 600.0)).abs() < 1e-9);
+        let (s1, s2) = (rates::wrc_plus(&b1, &c1), rates::wrc_plus(&b2, &c2));
         assert!(a.wrc_plus > s1.min(s2) && a.wrc_plus < s1.max(s2), "{} {s1} {s2}", a.wrc_plus);
-        assert!((a.wrc_plus - rates::wrc_plus(&all, &c2, 1.0)).abs() > 1.0 && (a.ops_plus - rates::ops_plus(&all, &c2, 1.0)).abs() > 1.0);
+        assert!((a.wrc_plus - rates::wrc_plus(&all, &c2)).abs() > 1.0 && (a.ops_plus - rates::ops_plus(&all, &c2)).abs() > 1.0);
         // A season row's are that season's.
-        assert!((rows[3].adjusted.ops_plus - rates::ops_plus(&b1, &c1, 1.0)).abs() < 1e-9 && (rows[3].adjusted.wrc_plus - s1).abs() < 1e-9 && (rows[3].adjusted.woba - rates::woba(&b1, &c1)).abs() < 1e-12);
+        assert!((rows[3].adjusted.ops_plus - rates::ops_plus(&b1, &c1)).abs() < 1e-9 && (rows[3].adjusted.wrc_plus - s1).abs() < 1e-9 && (rows[3].adjusted.woba - rates::woba(&b1, &c1)).abs() < 1e-12);
         // His wins add season by season (as before).
         assert!((career.war.war - (rows[3].war.war + page.rows[4].war.war)).abs() < 1e-9);
 
@@ -1844,7 +1890,7 @@ mod tests {
         let a = career.adjusted;
         assert!((a.fip - (rates::fip_core(&all) / 300.0 + (c1.fip_c * 300.0 + c2.fip_c * 600.0) / 900.0)).abs() < 1e-9);
         assert!((a.era_plus - 100.0 * ((c1.era * 300.0 + c2.era * 600.0) / 900.0) / rates::era(&all)).abs() < 1e-9);
-        assert!((a.fip - rates::fip(&all, &c2)).abs() > 0.05 && (a.era_plus - rates::era_plus(&all, &c2, 1.0)).abs() > 1.0);
+        assert!((a.fip - rates::fip(&all, &c2)).abs() > 0.05 && (a.era_plus - rates::era_plus(&all, &c2)).abs() > 1.0);
         // Runs-saved form: his FIP runs are the sum of his seasons'.
         assert!(((c1.era - rates::fip(&p1, &c1)) / 27.0 * 300.0 - rates::fip_runs_saved(&p1, &c1)).abs() < 1e-9);
 

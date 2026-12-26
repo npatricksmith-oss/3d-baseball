@@ -15,6 +15,7 @@
 
 use crate::line::{BatLine, FldLine, HARD_HIT_MPS, PitLine, bucket, trajectory};
 use crate::rates::{EV_1B, EV_2B, EV_3B, EV_BB, EV_CS, EV_HBP, EV_HR, EV_OUT, EV_SB, RunEnv, state};
+use crate::running;
 use crate::scorer::{self, Outcome, ScorerOptions};
 use bb_schema::ev::{self, EventBody};
 use bb_schema::log::{self, LogError};
@@ -132,6 +133,8 @@ pub struct GameBook {
     pub sides: [SideBook; 2],
     pub env: RunEnv,
     pub innings: u32,
+    /// The runners who had a chance for an extra base or were out on the bases, in order.
+    pub ran: Vec<running::Ran>,
     /// The game ended (the log has its `GameEnded`); false for a game in progress.
     pub finished: bool,
     /// Base-out state now, for a game in progress: outs, bases (bit 0 first base), and the
@@ -400,6 +403,12 @@ pub fn game_book_v10(bytes: &[u8]) -> Result<GameBook, LogError> {
     read_book(bytes, BookScorer::V10)
 }
 
+/// Verify versioned caches made before extra bases taken and outs on the bases were counted
+/// (issue #874).
+pub fn game_book_v11(bytes: &[u8]) -> Result<GameBook, LogError> {
+    read_book(bytes, BookScorer::V11)
+}
+
 /// Verify versioned caches made before swings without a plate crossing
 /// counted as chases. The change shipped while scorer 9 was still in use.
 pub fn game_book_v9(bytes: &[u8]) -> Result<GameBook, LogError> {
@@ -412,6 +421,7 @@ enum BookScorer {
     V2,
     V9,
     V10,
+    V11,
 }
 
 fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
@@ -481,6 +491,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
 
     let unearned = match scorer {
         BookScorer::Current(options) => Some(crate::earned::unearned_runs(&v.plays, options)),
+        BookScorer::V11 => Some(crate::earned::unearned_runs(&v.plays, ScorerOptions::default())),
         _ => None,
     };
     for (index, play) in v.plays.iter().enumerate() {
@@ -561,7 +572,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
         let ruling = match scorer {
             BookScorer::V1 | BookScorer::V2 => crate::scorer_v1::score_play(*play, before.1),
-            BookScorer::V9 | BookScorer::V10 => {
+            BookScorer::V9 | BookScorer::V10 | BookScorer::V11 => {
                 scorer::score_play_with_options(*play, before.1, ScorerOptions::default())
             }
             BookScorer::Current(options) => {
@@ -573,6 +584,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         }
         // A walk in a hitter's count and the runner both belong to the pitcher who left (9.16(h)).
         let walk_of = r.left_in_count.filter(|_| ruling.is_some_and(|r| r.outcome == Outcome::Walk));
+        let ran = match (&ruling, &scorer) {
+            (Some(ruling), BookScorer::Current(_)) if p.in_play => running::read(*play, ruling, &r.on, before.1),
+            _ => Vec::new(),
+        };
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
         let mut pa_of_play = r.pa;
         let mut pa_known = false;
@@ -618,7 +633,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     let chase = p.swung
                         && match p.in_zone {
                             Some(inside) => !inside,
-                            None => matches!(scorer, BookScorer::Current(_) | BookScorer::V10),
+                            None => matches!(scorer, BookScorer::Current(_) | BookScorer::V10 | BookScorer::V11),
                         };
                     let dms = (p.speed * 10.0).round() as u32;
                     if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
@@ -871,6 +886,18 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
             // cleared, but then the third out was made and no state after is used.)
             let end = (outs_after < 3).then(|| state(outs_after, r.bases()));
             r.env_event(half_closed, event, 1, before.0, end, runs_on_play);
+            for man in &ran {
+                if let Some(&(s, i)) = r.by_agent.get(&man.runner) {
+                    let line = &mut r.book.sides[s].batters[i].lines[0];
+                    line.xb_chances += man.chance as u32;
+                    line.xb_taken += man.taken as u32;
+                    line.outs_on_bases += man.out as u32;
+                }
+                if let Some((event, start, end, runs)) = man.step {
+                    r.env_event(half_closed, event, 1, start, end, runs);
+                }
+            }
+            r.book.ran.extend(ran);
             (r.balls, r.strikes) = (0, 0);
             r.left_in_count = None;
             r.left_with_two = None;

@@ -9,6 +9,7 @@ use bb_league::{
     bootstrap::Person,
     chronicle::{History, today::Newsroom},
     gamelog::{GameDay, Streaks},
+    parks::Yardstick,
     player::{PlayerId, TeamId},
     runner::all_threads,
     save::Save,
@@ -50,6 +51,8 @@ fn batting(b: &BatLine, fielding: &[(u8, FldLine)], c: &Constants) -> Value {
         ("sf", b.sf),
         ("gidp", b.gidp),
         ("tb", rates::total_bases(b)),
+        ("xb", b.xb_taken),
+        ("oob", b.outs_on_bases),
     ] {
         row[name] = json!(n);
     }
@@ -72,6 +75,7 @@ fn batting(b: &BatLine, fielding: &[(u8, FldLine)], c: &Constants) -> Value {
     ] {
         row[name] = any(b.pa, key);
     }
+    row["xbtPct"] = any(b.xb_chances, "xbt%");
     row["ev"] = any(b.bbe, "ev");
     row["hardPct"] = any(b.bbe, "hard%");
     row["gbPct"] = percent(b.gb, b.bbe);
@@ -348,7 +352,8 @@ impl Browser {
     /// The batting, pitching, fielding and club tables of a season, and the league's own page.
     fn tables(&self, season: i32, level: Level, book: &Book) -> Value {
         let league = &self.league;
-        let c = book.constants();
+        let yard = league.yardstick(season, level);
+        let yard = yard.unwrap_or_else(|| Yardstick::new(book, BTreeMap::new()));
         // A rate leader needs his playing time for each game of his club (OBR 9.22). A man with
         // two clubs needs the most of them.
         let games = |id| {
@@ -362,7 +367,7 @@ impl Browser {
             .map(|id| (id, book.player_bat(id)))
             .filter(|(_, b)| b.pa > 0)
             .map(|(id, b)| {
-                let mut row = joined(who(league, book, id), batting(&b, &book.player_fld(id), &c));
+                let mut row = joined(who(league, book, id), batting(&b, &book.player_fld(id), &yard.player(book, id)));
                 row["qualified"] = json!(f64::from(b.pa) >= QUALIFY_PA * games(id));
                 row
             })
@@ -372,7 +377,7 @@ impl Browser {
             .into_iter()
             .map(|id| (id, book.player_pit(id)))
             .map(|(id, p)| {
-                let mut row = joined(who(league, book, id), pitching(&p, &c));
+                let mut row = joined(who(league, book, id), pitching(&p, &yard.player(book, id)));
                 row["qualified"] = json!(rates::innings(&p) >= QUALIFY_INNINGS * games(id));
                 row
             })
@@ -384,21 +389,21 @@ impl Browser {
         let fielders: Vec<_> = spots
             .iter()
             .map(|((id, position), line)| {
-                joined(who(league, book, *id), fielding(line, *position, &c))
+                joined(who(league, book, *id), fielding(line, *position, &yard.league))
             })
             .collect();
         json!({
             "season": season, "level": level as u8, "games": book.games, "day": league.day,
             "seasons": self.seasons(),
             "batting": batters, "pitching": pitchers, "fielding": fielders,
-            "clubs": self.clubs(season, level, &c),
-            "league": self.overview(season, level, &c),
+            "clubs": self.clubs(season, level, &yard),
+            "league": self.overview(season, level, &yard.league),
             "measured": self.measurements()
         })
     }
 
     /// Every club that has played: its record in the regular season, and its totals.
-    fn clubs(&self, season: i32, level: Level, c: &Constants) -> Vec<Value> {
+    fn clubs(&self, season: i32, level: Level, yard: &Yardstick) -> Vec<Value> {
         let league = &self.league;
         let finished = league.history.iter().find(|h| h.season == season);
         let records = finished.map_or(&league.records, |h| &h.records);
@@ -409,18 +414,22 @@ impl Browser {
             .filter(|t| t.games > 0)
             .map(|t| {
                 // Wins above replacement belong to players.
-                let mut bat = batting(&t.bat, &[], c);
-                let mut pit = pitching(&t.pit, c);
+                let c = yard.club(t.team);
+                let mut bat = batting(&t.bat, &[], &c);
+                let mut pit = pitching(&t.pit, &c);
                 for row in [&mut bat, &mut pit] {
                     row["war"] = Value::Null;
                     row["g"] = json!(t.games);
                 }
                 pit["fwar"] = Value::Null;
+                let park = yard.parks.get(&t.team);
                 let record = records.get(t.team as usize).filter(|_| level == Level::Big);
                 json!({
                     "id": t.team, "name": t.name, "club": abbreviation(league, t.team),
                     "g": t.games, "w": record.map(|r| r.w), "l": record.map(|r| r.l),
-                    "der": number(100.0 * t.der), "batting": bat, "pitching": pit
+                    "der": number(100.0 * t.der),
+                    "parkRuns": park.map(|p| number(100.0 * p.runs)),
+                    "parkHr": park.map(|p| number(100.0 * p.homers)), "batting": bat, "pitching": pit
                 })
             })
             .collect()
@@ -452,6 +461,8 @@ impl Browser {
             ("Balls in play turned into outs, %", 100.0 * o.der, 1, None),
             ("Errors per club per game", errors, 2, mlb("errors a team a game")),
             ("Fielding percentage", fielding, 3, mlb("fielding percentage")),
+            ("Extra bases taken, % of chances", o.running.0, 1, mlb("extra bases taken, % of chances")),
+            ("Outs on the bases per club per game", o.running.1, 2, mlb("outs on the bases a team a game")),
             ("Runs that win one more game", c.rpw, 1, None),
         ]
         .map(|(title, value, digits, mlb)| {
@@ -593,7 +604,8 @@ impl Browser {
         if clubs.is_empty() {
             return Ok(Value::Null);
         }
-        let c = book.constants();
+        let yard = self.league.yardstick(season, level);
+        let yard = yard.unwrap_or_else(|| Yardstick::new(book, BTreeMap::new()));
         // The league keeps a finished season's totals. Its splits are in the save alone.
         let stored;
         let split_book = if season == self.league.season {
@@ -608,6 +620,7 @@ impl Browser {
                 let bat = split_book.player_bat_split(id, split);
                 let pit = split_book.player_pit_split(id, split);
                 (bat.pa > 0 || pit.bf > 0).then(|| {
+                    let c = yard.split(book, id, split);
                     json!({
                         "name": split_name(split),
                         "batting": (bat.pa > 0).then(|| batting(&bat, &[], &c)),
@@ -621,7 +634,7 @@ impl Browser {
             (Vec::new(), Streaks::default(), PitchBook::default());
         self.save
             .game_days(season, level, Some(&clubs), pitched, threads(), |day| {
-                let line = game_line(&self.league, id, &day, &mut runs, &c);
+                let line = game_line(&self.league, id, &day, &mut runs, &yard);
                 games.extend(line);
                 for (key, sum) in day.pitches.iter().filter(|(key, _)| key.0 == id) {
                     thrown.entry(*key).or_default().add(sum);
@@ -642,7 +655,7 @@ fn game_line(
     id: PlayerId,
     day: &GameDay,
     runs: &mut Streaks,
-    c: &Constants,
+    yard: &Yardstick,
 ) -> Option<Value> {
     let bat = day.batting.iter().find(|(player, ..)| *player == id);
     let pit = day.pitching.iter().find(|(player, ..)| *player == id);
@@ -654,6 +667,7 @@ fn game_line(
         runs.pitch(day.row.day, line);
     }
     let home = club == day.row.home;
+    let c = &yard.game(day.row.home);
     let [away_runs, home_runs] = day.row.runs;
     Some(json!({
         "game": day.row.game_id, "day": day.row.day, "home": home,
