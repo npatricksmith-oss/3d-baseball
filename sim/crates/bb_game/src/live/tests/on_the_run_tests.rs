@@ -5,9 +5,20 @@ use super::*;
 const THIRD: usize = 4;
 
 /// The third baseman has charged a slow ball at 5 m/s and picks it up 14 m from home, with the
-/// batter `gone` m on his way to first (`bare`: with his bare hand): his speed as he lets the ball go, and his hardest
-/// braking until then.
+/// batter `gone` m on his way to first (`bare`: with his bare hand): his speed as he lets the ball
+/// go, and his hardest braking until then.
 fn charge(gone: f64, bare: bool) -> (f64, f64) {
+    run(Vec3::new(0.7, -0.7, 0.0), gone, bare)
+}
+
+/// The same for a man who runs along `way`.
+fn run(way: Vec3, gone: f64, bare: bool) -> (f64, f64) {
+    let (at, brake, _) = throw(way, gone, bare);
+    (at, brake)
+}
+
+/// The same with the height at which the ball leaves his hand.
+fn throw(way: Vec3, gone: f64, bare: bool) -> (f64, f64, f64) {
     let fx = fixture(&[]);
     let runner = RunnerIn {
         id: fx.st.batter,
@@ -21,7 +32,7 @@ fn charge(gone: f64, bare: bool) -> (f64, f64) {
     sim.start_runners();
     sim.t = 3.0;
     let me = Vec3::new(-7.0, 12.0, 0.0);
-    let vel = Vec3::new(0.7, -0.7, 0.0).normalized() * 5.0;
+    let vel = way.normalized() * 5.0;
     let f = &mut sim.f[THIRD];
     (f.pos, f.vel, f.catch_vel, f.face, f.up_at) = (me, vel, vel, Some(vel), 3.0);
     f.target = stop_point(f);
@@ -38,7 +49,8 @@ fn charge(gone: f64, bare: bool) -> (f64, f64) {
         let before = sim.f[THIRD].vel.norm();
         sim.holder_act();
         if !matches!(sim.ball, Ball::Held { .. }) {
-            return (before, brake);
+            let Ball::Thrown { path, .. } = &sim.ball else { unreachable!() };
+            return (before, brake, path.first().s.r.z);
         }
         let fd = sim.f[THIRD].clone();
         (sim.f[THIRD].pos, sim.f[THIRD].vel) = fielder_step(&fd, sim.t, 0.0);
@@ -67,4 +79,17 @@ fn a_man_with_time_plants_his_feet() {
 fn a_ball_in_his_bare_hand_he_throws_on_the_run() {
     let (at, _) = charge(2.0, true);
     assert!(at > 4.0, "he let it go at {at:.1} m/s");
+}
+
+#[test]
+fn a_man_who_runs_away_from_home_and_first_stops() {
+    let (at, brake) = run(Vec3::new(-0.7, 0.7, 0.0), 9.0, true);
+    assert!(at < 3.0 && brake > 3.0, "{at:.1} m/s, braked at {brake:.1}");
+}
+
+#[test]
+fn a_ball_in_his_bare_hand_leaves_low() {
+    let home = Vec3::new(0.7, -0.7, 0.0);
+    let (bare, glove) = (throw(home, 15.0, true).2, throw(home, 15.0, false).2);
+    assert!((0.9..1.5).contains(&bare) && glove > 1.5, "{bare:.2} m, from the glove {glove:.2} m");
 }

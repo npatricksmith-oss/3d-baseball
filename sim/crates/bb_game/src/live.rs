@@ -15028,11 +15028,12 @@ impl<'a> Sim<'a> {
     }
 
     /// How high the holder `by` lets an overhand throw go, m: lower when he bent for the ball
-    /// on the ground than when he took it in the air (agent-models §5.5).
+    /// on the ground than when he took it in the air, and lowest from his bare hand on the run
+    /// (agent-models §5.5).
     fn release_z(&self, by: usize) -> f64 {
         let fd = &self.f[by];
         let grounder = !fd.catch_received_throw && self.caught_at.is_none();
-        fd.a.release_z(by, grounder)
+        self.bare_release_z(by).unwrap_or_else(|| fd.a.release_z(by, grounder))
     }
 
     /// Fielder `by` throws to ground point `tgt` for `receiver` (the ball is headed for base
