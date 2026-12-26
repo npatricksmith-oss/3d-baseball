@@ -31159,7 +31159,8 @@ mod tests {
     }
 
     /// One ground ball to the left side, played out with `on_base`: who secured it and when, his
-    /// velocity then, his velocity toward the base he threw to as he let it go, and the outs.
+    /// velocity then, his velocity toward the base he threw to as he let it go (not of a jump
+    /// throw, which has no step), and the outs.
     /// `control`: taking it under control and stepping into the throw (agent-models §5.2, §5.5).
     fn controlled_grounder(
         v: Vec3,
@@ -31210,6 +31211,7 @@ mod tests {
         let let_go = out
             .scorer_throws
             .first()
+            .filter(|_| out.jump_throws.is_empty())
             .filter(|f| f.thrower == who)
             .map(|f| {
                 let to = f.target - f.origin;
