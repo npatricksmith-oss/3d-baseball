@@ -201,17 +201,18 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   }
   return {
     ready, enable, planMusic,
-    select(play, info, park, nextPlay, gameSeed, change, introductionsForPlay = {}) {
-      planMusic(play, nextPlay, change, gameSeed, introductionsForPlay)
+    select(play, info, park, nextPlay, gameSeed, change, options = {}) {
+      planMusic(play, nextPlay, change, gameSeed, options)
       const sfx = impacts(play, info, park, nextPlay)
       scene = listenTo(play, info, park)
       // A mid-count substitution keeps the count. Let the new introduction
       // take the place of any chant that was due during this windup.
-      const reactions = introductionsForPlay.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
+      const reactions = options.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
       cues = [...reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
-      // A call or a passing spectator can straddle consecutive pitches,
-      // especially at 2×. A jump to any other moment cuts off old sounds.
-      const follows = nextIndex != null && play.index === nextIndex && gameSeed === nextSeed && previous >= end - .05
+      // Only the viewer knows whether the player stepped ahead by hand.
+      // A live game may not have had the next pitch when we set up this one.
+      const follows = options.continuous && (nextIndex == null || play.index === nextIndex) &&
+        gameSeed === nextSeed && previous >= end - .05
       if (!follows) stopEffects()
       else if (sources.has(announcement)) announcement.stop()
       nextIndex = nextPlay?.index
@@ -223,7 +224,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
-    update(playing, strength, attendance, elapsed, rate = 1) {
+    update(playing, strength, attendance, elapsed, rate = 1, frameMs = 0) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -234,11 +235,18 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
       if (rate !== 1 && sources.delete(chant)) chant.stop()
-      const skip = !audible || needsResume() || elapsed < from || elapsed - from > .5
+      // A slow draw advances the replay by the same amount as its frame
+      // clock. Only an unexplained jump should interrupt the band and PA.
+      const step = elapsed - from
+      const jumped = step > .5 && step > frameMs * rate / 1000 + .001
+      const skip = !audible || needsResume() || step < 0 || jumped
       if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        // Keep recent impacts on a slow frame, but never catch up a whole
+        // backlog when a tab comes back from the background.
+        if (step > .5 && elapsed - cue.at > .75 * rate) continue
         // The words and responding claps must keep the same real-time
         // rhythm and come to rest before the pitch leaves the hand.
         if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue

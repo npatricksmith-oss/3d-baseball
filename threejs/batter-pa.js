@@ -60,9 +60,9 @@ function introduction(play, pinch, first, entrance, preferred, until, rate, earl
   // Give the lineup on its first trip through. Rotate three readings of
   // “Now batting” on later trips, occasionally reminding fans of the slot.
   const key = ((play.index ?? 0) + (before.inning ?? 1) + slot) >>> 0
-  const useOrder = order && (first || !known || key % 3 === 0)
+  const useOrder = order && (first || key % 3 === 0)
   const tag = pinch ? 'pinch' : useOrder ? order : 'now' + (1 + Math.floor(key / 3) % 3)
-  const options = known ? [[tag, name], [name]] : [[tag]]
+  const options = known ? [[tag, name], [name]] : [[order]]
   const close = before.inning >= 7 && Math.abs(before.score?.[0] - before.score?.[1]) <= 2
   const pressure = (close ? .25 : 0) + (before.bases?.slice(1).some(id => id != null) ? .18 : 0)
   for (const keys of options) {
@@ -148,7 +148,7 @@ async function loadCalls() {
 }
 
 export function stadiumIntroductions() {
-  let recording, plan, speed, intro, active
+  let recording, plan, speed, intro, active, previous, finish
   const ready = loadCalls().then(buffer => { recording = buffer })
   function stop() {
     if (!active) return
@@ -160,19 +160,48 @@ export function stadiumIntroductions() {
   }
   function select(play, next, change, seed, { pinch, opening, first } = {}) {
     stop()
-    speed = null
-    plan = rate => [openingIntro(play, opening, rate), batterIntro(play, next, change, seed, rate, pinch, first)].filter(Boolean)
+    speed = intro = previous = null
+    finish = play.duration + (change?.duration ?? 0)
+    plan = rate => [openingIntro(play, opening, rate), batterIntro(play, next, change, seed, rate, pinch, first)]
   }
   function update(context, pa, skip, elapsed, rate, levels, attendance) {
-    if (skip || !plan) {
+    const from = previous
+    previous = elapsed
+    if (elapsed < from || (skip && elapsed !== from && rate <= 2)) speed = intro = null
+    if (skip || !plan || !(rate > 0 && rate <= 2)) {
       stop()
       return 1
     }
     if (speed !== rate) {
+      const fresh = plan(rate)
+      // The opening hitter and the next one have separate introductions.
+      // Re-plan only an unspoken call. Move the timing of the current
+      // words and their crowd response together, keeping the source live.
+      const move = at => from + (at - from) * rate / speed
+      intro?.forEach((call, i) => {
+        if (!call || call.at > from) return
+        const until = i === 0 ? -.65 * rate : finish - .60 * rate
+        call.entrance = move(call.entrance)
+        call.at = move(call.at)
+        call.end = Math.min(until, move(call.end))
+        for (const part of call.parts) {
+          part.at = move(part.at)
+          part.end = move(part.end)
+          if (part.end > until) {
+            part.end = until
+            if (part === active?.part && active.context === context && until > elapsed) {
+              const cutoff = context.currentTime + (until - elapsed) / rate
+              active.gain.setTargetAtTime(0, Math.max(context.currentTime, cutoff - .03), .005)
+              active.source.stop(cutoff)
+            }
+          }
+        }
+        fresh[i] = call
+      })
       speed = rate
-      intro = plan(rate)
+      intro = fresh
     }
-    const call = intro.find(c => elapsed >= c.entrance && elapsed < c.end + 2.4 * rate)
+    const call = intro.find(c => c && elapsed >= c.entrance && elapsed < c.end + 2.4 * rate)
     const part = call?.parts.find(p => elapsed >= p.at && elapsed < p.end)
     if (active && (active.part !== part || active.context !== context)) stop()
     if (!call) return 1
