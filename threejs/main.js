@@ -688,7 +688,7 @@ async function start(initial = null) {
     live.timeCalled = true
   }
   // Play on to the next pitch to show, and show it. The manager's own stops still hold.
-  function nextLivePitch() {
+  function nextLivePitch(automatic = false) {
     return withGame(async (game) => {
       if (game.unsure) {
         await game.settle()
@@ -737,7 +737,7 @@ async function start(initial = null) {
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
-        select({ substitute, takenBack: !!replaced })
+        select({ substitute, takenBack: !!replaced, continuous: automatic && on && !replaced && newest === from + 1 })
         if (on) run(true)
         return
       }
@@ -759,12 +759,12 @@ async function start(initial = null) {
     })
   }
   // Go on from play `index` to the next one to show.
-  function goOn(index) {
+  function goOn(index, automatic = false) {
     const next = nextShown(data.plays, index, everyPitch())
-    if (next != null) jump(next)
+    if (next != null) jump(next, automatic && next === index + 1)
     else if (!live) jump(data.plays.length - 1)
     else if (manager.stops()) stopAtNewest()
-    else nextLivePitch()
+    else nextLivePitch(automatic)
   }
   // The half-inning on screen. After the last out of a live half it is the one to come.
   function halfNow() {
@@ -845,10 +845,10 @@ async function start(initial = null) {
       }
     })
   }
-  function jump(index) {
+  function jump(index, continuous = false) {
     const resume = running
     list.selectedIndex = index
-    select()
+    select({ continuous: continuous && resume })
     if (resume) run(true)
   }
   function seek(at) {
@@ -867,7 +867,7 @@ async function start(initial = null) {
       ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
       : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, weather?.firstPitch ?? FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
-  function select({ substitute = false, takenBack = false } = {}) {
+  function select({ substitute = false, takenBack = false, continuous = false } = {}) {
     card.hide()
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
@@ -897,6 +897,7 @@ async function start(initial = null) {
     }
     const index = list.selectedIndex + 1
     sound.select(play, info, data.park, nextPlay, data.seed, sideChange, {
+      continuous,
       opening, pinch: sideChange && entersToHit(data.plays, index), first: sideChange && firstTrip(data.plays, index),
     })
     maxTime = sideChange ? play.duration + sideChange.duration
@@ -923,7 +924,10 @@ async function start(initial = null) {
         return button
       }),
     )
-    seek(startTime)
+    // A seek pauses the mixer. Let a call finish across an automatic pitch
+    // change, even when the next setup starts on a negative clock.
+    if (continuous) elapsed = t = startTime
+    else seek(startTime)
   }
   function advance(now) {
     const dt = Math.max(0, now - last)
@@ -961,9 +965,9 @@ async function start(initial = null) {
         } else if (atLiveEnd()) {
           // One slow frame may reach the end of the play and of the wait after it.
           seen = Math.max(seen, t)
-          if (elapsed >= Math.max(play.duration, (play.recordedEnd ?? play.duration) + nextWait(play)) && !(manager.stops() && openManager())) nextLivePitch()
+          if (elapsed >= Math.max(play.duration, (play.recordedEnd ?? play.duration) + nextWait(play)) && !(manager.stops() && openManager())) nextLivePitch(true)
         } else if (sideChange) {
-          if (elapsed >= maxTime) goOn(index)
+          if (elapsed >= maxTime) goOn(index, true)
         } else {
           let action = advancePitch(data.plays, index, elapsed)
           // Let a man who won the game walk away from the plate before the replay stops.
@@ -976,7 +980,7 @@ async function start(initial = null) {
           }
           // The card has taken the place of the usual pause before the next batter.
           if (action === 'hold' && cardDone === index) action = 'next'
-          if (action === 'next') goOn(index)
+          if (action === 'next') goOn(index, true)
           if (action === 'stop') run(false)
         }
       } else if (atEnd()) run(false)
