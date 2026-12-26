@@ -238,7 +238,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [throwAt + 0.2, letGo.x + (infield ? 0.28 : 0.22) * size * way.x, letGo.y + (infield ? 0.28 : 0.22) * size * way.y],
     [throwAt + 0.95, 0, 0],
   )
-  const gather = Math.max(low, lerp(low, GATHER * stature, ease(time, 0.35, 0.75)))
+  const gather = Math.max(low, lerp(low, lerp(GATHER, 0.77, setting) * stature, ease(time, 0.35, 0.75)))
   const striding = throwAt - Math.min(0.42, 0.44 * time)
   heights.push(
     ...high ? up.filter(([t]) => t < striding - 0.05) : [
@@ -255,8 +255,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   trunk.push(
     [after(0.1, 0.12), lean(0.93), 0.8 * aside],
     // Over that foot until the ball is out of the glove.
-    [after(0.27, 0.36), lerp(0.6, ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    [before(0.36, 0.38), infield ? 0.52 : 0.3, 0],
+    [after(0.27, 0.36), lerp(lerp(0.6, 0.74, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
+    [before(0.36, 0.38), infield ? lerp(0.52, 0.66, setting) : 0.3, 0],
   )
   return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush, beside: setting, pocket: caught.pocket }
 }

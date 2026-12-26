@@ -2419,8 +2419,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (funnel && takenAt) {
       const catching = glove ? takenAt.clone() : coverHand(takenAt, heading, side, low)
       catching.z += 0.9 * Math.max(0, -dt)
-      const up = ease(dt, 0.14, 0.42)
-      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.22, 0.17, up), lerp(-0.05, 0.25, up), lerp(-0.4, -0.16, up))
+      // Without a stop, for as long as he has until the hands part.
+      const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38))
+      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.22, 0.17, up), lerp(-0.08, 0.13, up), lerp(-0.4, -0.2, up))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
       hand.lerp(way, funnel)
     }

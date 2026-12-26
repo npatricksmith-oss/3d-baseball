@@ -3,7 +3,7 @@ import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { swingShoe } from './stride.js'
 import { setBase, throwsFromIt } from './fielding-body.js'
-import { groundDistance } from './tracks.js'
+import { groundDistance, poseAt } from './tracks.js'
 
 // Keep alternating from the catch through the turn. Once the play is
 // over the infielder has time to walk or jog the ball back in. Sample
@@ -24,6 +24,14 @@ function returnBeat(track, t) {
   const walk = clamp(0.6 - 0.07 * speed, 0.44, 0.56)
   const jog = lerp(0.363, 0.215, ease(speed, 2, 7.5))
   return lerp(walk, jog, ease(speed, 1.48, 2.58))
+}
+
+// From a set pickup to a throw close by in place and time he takes one step.
+const ONE_STEP = { time: 0.96, way: 1.65 }
+export function onceUp(event, taken) {
+  const { at, throwAt, actor } = event
+  if (!throwsFromIt(event) || throwAt - at > ONE_STEP.time || setBase(event, taken.low, taken.speed) < 0.9) return false
+  return poseAt(actor.track, at).position.distanceTo(poseAt(actor.track, throwAt).position) < ONE_STEP.way
 }
 
 // Set a print at each recorded force and on the glove side at
@@ -53,6 +61,9 @@ function footfalls(event, sample) {
       target.release ? 2 : 1,
       Math.round((target.at - prev.at) / (target.release ? 0.218 : 0.216)),
     )
+    // Set over the ball with little ground to cover, he does not patter: one
+    // quick step up with the foot he pushes off, then the stride.
+    if (target.release && onceUp(event, sample(at))) count = 2
     if (!prev.side) prev.side = count % 2 ? -target.side : target.side
     else if ((count % 2 ? -prev.side : prev.side) !== target.side) count++
     // An infielder with time does not patter. He comes out of the pickup on
@@ -411,7 +422,9 @@ function plan(event, pose, base) {
       }
     }
     if (setting && (i === catching || i === catching - 1)) {
-      const [down, up] = i === catching ? SET_FEET.last : SET_FEET.first
+      let [down, up] = i === catching ? SET_FEET.last : SET_FEET.first
+      // The other foot stays until the pushing foot is down again.
+      if (i === catching && onceUp(event, taken)) up = Math.max(up, throwAt - event.at - 0.42)
       const glove = side !== taken.throwingSide
       const wide = !throwsFromIt(event) ? SET_WIDE : glove ? SET_OUT : SET_IN
       ankle.lerp(point(taken.pelvis, taken.heading, side * wide * taken.stature,
