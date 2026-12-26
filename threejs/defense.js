@@ -285,7 +285,7 @@ function phases(event, t, flip) {
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     ease(dt, -0.4 + 0.15 * lastly, -0.028 + 0.024 * lastly) *
-    lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
+    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * lastly : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : field * (event?.lunge ?? 0)
@@ -1613,7 +1613,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // On a stretch he pushes his hips out toward the throw until the leg to the bag is
   // almost straight, with only the toe of that shoe on it.
-  const opened = split?.stepThrough ? longStretch * (1 - recover) * (dt < 0 ? ease(dt, -0.38, -0.01) : 1) : 0
+  const opened = split?.stepThrough ? longStretch * (1 - recover) * ease(dt, -0.44, -0.12) : 0
   if (opened) {
     const rear = split.anchor(throwingSide, 0)
     const way = split.stride(0, -throwingSide).sub(rear).setZ(0).normalize()
