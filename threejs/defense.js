@@ -278,10 +278,10 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, dr
         [-0.17, aim(0.385, -0.076, -0.376)],
         [-0.076, aim(0.41, -0.102, -0.486)],
         [0, releasePoint],
-        // It goes on toward the target's face and stays there.
-        [0.106, follow(0.25, 0.53, -0.06, 0.265)],
-        [0.22, follow(0.2, 0.56, 0.04, 0.32)],
-        [0.42, follow(0.2, 0.52, 0.02, 0.3)],
+        // It goes on toward the target at the height of his shoulder, clear of his face.
+        [0.106, follow(0.27, 0.57, -0.13, 0.2)],
+        [0.22, follow(0.26, 0.61, -0.02, 0.26)],
+        [0.4, follow(0.25, 0.57, -0.03, 0.2)],
         [0.8, aim(0.19, 0.12, -0.5)],
       ])
     : path(sweep, [
@@ -1117,7 +1117,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
-  const releasePoint = loadBack ? ballAt(play.ball, event.throwAt) : null
+  const releasePoint = loadBack || Math.abs(release) < 0.6 ? ballAt(play.ball, event.throwAt) : null
   // Stay down for an underhand feed, and stay down after it. The belt and
   // shoulders turn much less than on the longer overhand return.
   const toss = flip ? throwMove : 0
