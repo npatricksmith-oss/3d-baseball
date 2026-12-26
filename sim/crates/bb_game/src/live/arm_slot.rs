@@ -38,16 +38,24 @@ const FLICK_SPIN: f64 = 0.1;
 /// The spin of a throw going `v`, let go `z` m up by an arm on side `arm` (1 right, -1 left),
 /// `len` m from where it is going.
 pub(super) fn slot_spin(v: Vec3, z: f64, len: f64, arm: f64) -> Vec3 {
-    let lean = (LEAN_REF_DEG - LEAN_DEG_PER_M * (z - LEAN_REF_Z)).clamp(LEAN_RANGE_DEG.0, LEAN_RANGE_DEG.1).to_radians();
+    let lean = (LEAN_REF_DEG - LEAN_DEG_PER_M * (z - LEAN_REF_Z))
+        .clamp(LEAN_RANGE_DEG.0, LEAN_RANGE_DEG.1)
+        .to_radians();
     let share = ((len - FLICK_M.0) / (FLICK_M.1 - FLICK_M.0)).clamp(FLICK_SPIN, 1.0);
     let back = Vec3::new(v.x, v.y, 0.0).normalized().cross(Vec3::Z);
     // (Spin about straight down pushes the ball to the right of its way.)
-    (back * m::cos(lean) - Vec3::Z * (arm * m::sin(lean))) * bb_math::units::rpm_to_radps(SLOT_SPIN_RPM * share)
+    (back * m::cos(lean) - Vec3::Z * (arm * m::sin(lean)))
+        * bb_math::units::rpm_to_radps(SLOT_SPIN_RPM * share)
 }
 
 /// `s0` turned and tilted so that with its own spin it passes the point `aim` (`aim.z` high)
 /// instead of where straight backspin would take it; `spin` gives the spin of a throw going `v`.
-pub(super) fn aim_with_spin(env: &FlightEnv, s0: BallState, aim: Vec3, spin: impl Fn(Vec3) -> Vec3) -> BallState {
+pub(super) fn aim_with_spin(
+    env: &FlightEnv,
+    s0: BallState,
+    aim: Vec3,
+    spin: impl Fn(Vec3) -> Vec3,
+) -> BallState {
     let line = Vec3::new(aim.x - s0.r.x, aim.y - s0.r.y, 0.0);
     let d = line.norm();
     let u = line.normalized();
@@ -58,7 +66,11 @@ pub(super) fn aim_with_spin(env: &FlightEnv, s0: BallState, aim: Vec3, spin: imp
     let state = |yaw: f64, elev: f64| {
         let dir = u.rotate(Vec3::Z, yaw);
         let v = dir * (speed * m::cos(elev)) + Vec3::Z * (speed * m::sin(elev));
-        BallState { r: s0.r, v, w: spin(v) }
+        BallState {
+            r: s0.r,
+            v,
+            w: spin(v),
+        }
     };
     for _ in 0..3 {
         let path = fly_throw(env, state(yaw, elev), 0.0, 2.0 * d / speed + 1.0);
@@ -93,8 +105,14 @@ impl Sim<'_> {
         };
         // To his right as he faces the plate, from where he stood at the pitch.
         let run = fd.pos - fd.stood;
-        let right = Vec3::new(-fd.stood.x, -fd.stood.y, 0.0).normalized().cross(Vec3::Z);
-        let arm = if fd.a.throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
+        let right = Vec3::new(-fd.stood.x, -fd.stood.y, 0.0)
+            .normalized()
+            .cross(Vec3::Z);
+        let arm = if fd.a.throws == bb_observe::Hand::Right {
+            1.0
+        } else {
+            -1.0
+        };
         let run = (arm * run.dot(right)).clamp(-SLOT_RUN_MAX_M, SLOT_RUN_MAX_M);
         let len = len.clamp(SLOT_THROW_M.0, SLOT_THROW_M.1);
         share * fd.a.height + SLOT_PER_THROW_M * (len - SLOT_REF_M) + SLOT_PER_RUN_M * run
@@ -103,7 +121,13 @@ impl Sim<'_> {
     /// The same for the throw he now makes: no two alike.
     pub(super) fn slot_z_now(&self, by: usize, len: f64) -> f64 {
         let fd = &self.f[by];
-        let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, SLOT_DRAW + fd.throws);
+        let mut r = rng(
+            self.inp.seed,
+            self.inp.play,
+            fd.id,
+            Purpose::ThrowExecution,
+            SLOT_DRAW + fd.throws,
+        );
         (self.slot_z(by, len) + SLOT_SIGMA_M * r.truncated_normal(TRUNC_SIGMA))
             .clamp(SLOT_RANGE.0 * fd.a.height, SLOT_RANGE.1 * fd.a.height)
     }
@@ -112,14 +136,32 @@ impl Sim<'_> {
     /// saw who threw it and how high he let it go, and knows how such a throw runs.
     pub(super) fn expected_spin(&self, v: Vec3) -> Vec3 {
         let level = typical_throw_spin(v);
-        let Ball::Thrown { path, aim, .. } = &self.ball else { return level };
-        let Some(by) = self.out.released.last().and_then(|x| self.f.iter().position(|f| f.id == x.1)) else { return level };
+        let Ball::Thrown { path, aim, .. } = &self.ball else {
+            return level;
+        };
+        let Some(by) = self
+            .out
+            .released
+            .last()
+            .and_then(|x| self.f.iter().position(|f| f.id == x.1))
+        else {
+            return level;
+        };
         if !Self::has_slot(by) {
             return level;
         }
         let from = path.first().s.r;
-        let arm = if self.f[by].a.throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
-        slot_spin(v, from.z - self.f[by].pos.z, m::hypot(aim.x - from.x, aim.y - from.y), arm)
+        let arm = if self.f[by].a.throws == bb_observe::Hand::Right {
+            1.0
+        } else {
+            -1.0
+        };
+        slot_spin(
+            v,
+            from.z - self.f[by].pos.z,
+            m::hypot(aim.x - from.x, aim.y - from.y),
+            arm,
+        )
     }
 }
 /// The sub-index of the draws for release heights, clear of those of the throws themselves.

@@ -35,8 +35,14 @@ fn an_infielders_throw_runs_and_drops_as_in_the_major_leagues() {
         (1.40, 27.4, 20.6, 0.67, -9.40),
     ] {
         let (x, a, miss) = runs(z, len, speed, 1.0);
-        assert!((x - side).abs() < 0.35, "from {z} m: curves {x:.2}, measured {side}");
-        assert!((a - up).abs() < 0.5, "from {z} m: falls {a:.2}, measured {up}");
+        assert!(
+            (x - side).abs() < 0.35,
+            "from {z} m: curves {x:.2}, measured {side}"
+        );
+        assert!(
+            (a - up).abs() < 0.5,
+            "from {z} m: falls {a:.2}, measured {up}"
+        );
         assert!(miss < 0.05, "from {z} m: {miss:.2} m off");
     }
 }
@@ -45,7 +51,10 @@ fn an_infielders_throw_runs_and_drops_as_in_the_major_leagues() {
 fn a_left_handers_throw_runs_the_other_way() {
     let (right, ..) = runs(1.6, 35.0, 34.0, 1.0);
     let (left, ..) = runs(1.6, 35.0, 34.0, -1.0);
-    assert!((right + left).abs() < 0.05 && right > 1.5, "{right:.2} and {left:.2}");
+    assert!(
+        (right + left).abs() < 0.05 && right > 1.5,
+        "{right:.2} and {left:.2}"
+    );
 }
 
 #[test]
@@ -63,12 +72,17 @@ fn he_throws_over_the_top_from_the_hole_and_from_low_going_to_his_left() {
     for by in [3, 4, 5] {
         let stood = sim.f[by].stood;
         // His right as he faces the plate.
-        let right = Vec3::new(-stood.x, -stood.y, 0.0).normalized().cross(Vec3::Z);
+        let right = Vec3::new(-stood.x, -stood.y, 0.0)
+            .normalized()
+            .cross(Vec3::Z);
         let mut z = |run: f64| {
             sim.f[by].pos = stood + right * run;
             sim.slot_z(by, 30.0)
         };
         let (left, stands, hole) = (z(-6.0), z(0.0), z(6.0));
-        assert!(left + 0.1 < stands && stands + 0.1 < hole, "{by}: {left:.2} {stands:.2} {hole:.2}");
+        assert!(
+            left + 0.1 < stands && stands + 0.1 < hole,
+            "{by}: {left:.2} {stands:.2} {hole:.2}"
+        );
     }
 }
