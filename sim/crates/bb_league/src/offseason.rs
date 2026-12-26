@@ -1669,6 +1669,20 @@ mod tests {
     fn a_second_season_follows_the_first() {
         let mut l = League::new(21, 4, 6).unwrap();
         assert_eq!(l.offseason(&OffConfig::default()), Err(OffError::SeasonNotOver));
+        // After one game day most pitchers did not work yet, and they have no share. (By the
+        // end of so short a season each of them can have pitched.)
+        assert!(l.advance_day(4).unwrap());
+        let shares = l.shares();
+        for club in &l.clubs {
+            let idle: Vec<&PlayerId> = club
+                .iter()
+                .filter(|id| l.people[*id].player.role.is_pitcher())
+                .filter(|id| !l.stats.pit.contains_key(*id))
+                .filter(|id| !l.farm.stats.pit.contains_key(*id))
+                .collect();
+            assert!(!idle.is_empty(), "every pitcher worked on the first day");
+            assert!(idle.iter().all(|id| shares[*id] == 0.0));
+        }
         l.play_out(4).unwrap();
         assert!(l.season_over());
         // An offseason that cannot leave whole clubs is refused, and the league is as it was
@@ -1705,7 +1719,7 @@ mod tests {
         // A substitute can get nearly full playing time (11 PA in this six-game
         // season). Check the credit for his actual appearances at either level.
         let shares = l.shares();
-        let mut kinds = [0; 2];
+        let mut partly = 0;
         for (c, club) in l.clubs.iter().enumerate() {
             for id in l.lineups[c]
                 .order
@@ -1730,7 +1744,7 @@ mod tests {
             }
             assert!(partial, "expected a bench hitter with limited playing time on club {c}");
             // In six games one start is a full share, one relief appearance two thirds of one.
-            let (mut full, mut some, mut none) = (0, 0, 0);
+            let mut full = 0;
             for id in club
                 .iter()
                 .filter(|id| l.people[*id].player.role.is_pitcher())
@@ -1754,17 +1768,11 @@ mod tests {
                     shares[id]
                 );
                 full += (want == 1.0) as u32;
-                some += (want > 0.0 && want < 1.0) as u32;
-                none += (want == 0.0) as u32;
+                partly += (want > 0.0 && want < 1.0) as u32;
             }
             assert!(full >= 10, "club {c}: {full} pitchers with full work");
-            kinds[0] += some;
-            kinds[1] += none;
         }
-        assert!(
-            kinds.iter().all(|n| *n > 0),
-            "no pitcher with part of a share, or none with no work: {kinds:?}"
-        );
+        assert!(partly > 0, "no pitcher with part of a share");
         // Money: a rookie who was on an active 26 on a game day has a running clock, and so has
         // one who was on it when the league began; one who stayed on the farm has not.
         let sent_down: BTreeSet<PlayerId> = l.moves.iter().map(|m| m.down).collect();

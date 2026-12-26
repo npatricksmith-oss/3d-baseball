@@ -25,6 +25,7 @@ const HASTE_MPS = 2.4 // with a runner on his way in there is less time
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
 const BEFORE_S = 0.6 // he is back on his spot this long before he takes a ball
 const RELEASED_S = 0.2
+const HELD_S = 0.1 // a ball he keeps: no arm to follow through
 const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
 const REACH_M = 0.72 // to a ball he takes or lets go of
@@ -53,7 +54,7 @@ const duties = (play, id, there = () => false) => (play.catches ?? []).filter((c
   // He steps off by himself after a tag on a man who dives back (defense.js).
   const stands = throwAt == null && divesBack(play).some((e) => e.runner === tags.at(-1)?.runner)
   const to = throwAt != null ? throwAt + RELEASED_S
-    : stands ? Infinity : Math.max(at + RELEASED_S, ...[...tags, ...touches].map((e) => e.at + TAGGED_S))
+    : stands ? Infinity : Math.max(at + HELD_S, ...[...tags, ...touches].map((e) => e.at + TAGGED_S))
   const free = !tags.length && !touches.length && !c.diving && !c.caughtInAir && !c.receive && (c.base == null || there(at))
   return { from: at - BEFORE_S, to, catching: c, ball: free ? [at, ...(throwAt == null ? [] : [throwAt])] : null }
 })

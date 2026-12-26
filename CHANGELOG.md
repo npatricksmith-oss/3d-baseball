@@ -2,6 +2,11 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #867 · Fielders judge short ground balls and low liners better, because they now trust the speed they see at their first look.
+- 2026-12-25 · #871 · Outfielders go to an easy fly ball in one steady move, and no longer wander or turn back on themselves under it.
+- 2026-12-25 · #885 · Middle infielders turn a double play at second with real steps instead of feet that jump, and men no longer jerk just before a catch at a base or as they leave it.
+- 2026-12-25 · #883 · Computer managers now give signs of their own: they hold their runners when a run changes little, pitch around dangerous hitters with first base open, and some call the hit and run.
+- 2026-12-25 · #881 · Reports of flagged practice games now say how to watch them again, Save lineups stays in view, and the play list has room for the batter's name.
 - 2026-12-25 · #876 · An infielder who runs to a base with the ball now finishes the play, and no longer stops short of the base to throw somewhere else.
 - 2026-12-25 · #882 · Infielders who toss the ball underhand now stay low, step at the target, keep the glove out of the way and leave the hand up after the toss.
 - 2026-12-25 · #877 · Computer clubs now work out their weekly trades about 20 times faster, and they make the same trades as before.
