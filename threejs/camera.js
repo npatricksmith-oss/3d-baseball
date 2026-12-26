@@ -543,7 +543,7 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   const away = play?.pitch?.loose?.at
   const stealPlay = !timing && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
   if (stealPlay || (away && events.length)) {
-    if (t < (away ? away + 0.45 : events[0].at)) return { mode: 'broadcast-pitch', index: 0 }
+    if (t < (away ? Math.min(away + 1, events[0].at) : events[0].at)) return { mode: 'broadcast-pitch', index: 0 }
     if (away && t < events[0].at) return { mode: 'broadcast-high', index: 0 }
     if (events.length === 1) return { mode: stealPlay ? 'broadcast-base' : 'broadcast-high', index: 0 }
     const next = events.findIndex((_, i) => i > 0 && t <= cutAt(events, i))

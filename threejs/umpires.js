@@ -1032,8 +1032,10 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // then rise once the ball is hit, caught, or a signal begins.
   const pickoff = play?.pitch?.call === 'Pickoff'
   const firstReceive = events.find((e) => e.receive)?.at ?? pitchEnd(play, events)
-  const setEnd = contact ?? firstReceive ?? 0.55
-  const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + 0.28))
+  // He stays down a moment longer, and looks, when the pitch gets away from the catcher.
+  const away = !contact && play?.pitch?.loose != null
+  const setEnd = (contact ?? firstReceive ?? 0.55) + (away ? 0.2 : 0)
+  const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + (away ? 0.6 : 0.28)))
   const setWeight = calls.reduce((w, c) => w * (1 - c.weight), rawSet) * (1 - moveWeight)
 
   // Determine where the umpire faces:

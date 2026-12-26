@@ -24,8 +24,29 @@ pub const BEND_S: f64 = 0.26;
 /// The catcher's own tag at home, from the ball in his hand to the glove down, without his run,
 /// s [E]: he turns with the ball and dives or reaches.
 pub const OWN_TAG_S: f64 = 0.5;
+/// Where the pitcher waits for a throw to home plate, m [E]: in front of it, out of the runner's way.
+pub const PITCHER_WAITS: Vec3 = Vec3::new(0.7, 1.6, 0.0);
+/// How hard he slows down to stop there, m/s² [E].
+const PITCHER_BRAKES: f64 = 3.5;
 /// Nobody throws at a runner who will be there this much before the tag, s [E].
 pub const FAR_AHEAD_S: f64 = 0.3;
+
+/// The pitcher's run from `spot` to where he waits when no throw comes: he starts at `go`, and
+/// slows down to stop there.
+pub fn pitcher_comes_in(spot: Vec3, a: &FielderAttrs, go: f64) -> Vec<(f64, Vec3)> {
+    const DT: f64 = 0.05;
+    let way = PITCHER_WAITS - spot;
+    let (far, dir) = (way.norm(), way.normalized());
+    let mut track = vec![(go, spot)];
+    let (mut t, mut gone, mut v) = (go, 0.0, 0.0_f64);
+    while far - gone > 0.02 && track.len() < crate::live::MAX_TRACK_SAMPLES {
+        v = (v + (a.speed - v) * DT / a.tau_a).min(m::sqrt(2.0 * PITCHER_BRAKES * (far - gone)));
+        gone = (gone + v * DT).min(far);
+        t += DT;
+        track.push((t, spot + dir * gone));
+    }
+    track
+}
 
 /// The catcher's part. Fitted to how often runners advanced on 72,596 pitches of 2024 that
 /// were not hit, by where the ball bounced or crossed the plate [S, `loose_pitch_fit`]. What

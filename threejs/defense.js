@@ -44,7 +44,7 @@ import { fieldingBody, fieldsFreely } from './fielding-body.js'
 import { leadArm, slotOf, throwingArm } from './throw-arm.js'
 import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
-import { catcherDown, receivePitch } from './catcher.js'
+import { catcherDown, chaseLow, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
@@ -997,6 +997,7 @@ function playPose(play, actor, t, contact, event, base) {
   if (actor.fielding && (actor.id & 127) === 2) {
     const settle = catcherFeet(play, actor, t)
     receivePitch(pose, play, actor, event, t, contact, profile(actor), settle)
+    chaseLow(pose, play, actor, t)
   }
   return pose
 }

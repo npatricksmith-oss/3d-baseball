@@ -1286,6 +1286,15 @@ impl Game {
             viz.catcher_has(loose.as_ref(), t_plate, bb_math::Vec3::ZERO, catcher);
         }
         if let Some(l) = loose.filter(|_| record) {
+            // With a man on third the pitcher runs in to cover home plate, in front of it if no
+            // throw comes to him there.
+            let pitcher = ((1 - side as u16) << 8) | 0x81;
+            if bases_before[2].is_some() && !viz.actors.iter().any(|a| a.0 == pitcher) {
+                let man = weather.fielder(self.fattrs[1 - side][0]);
+                let go = l.t_loose + crate::play::IF_REACTION_S;
+                let spot = viz.standing[0].1;
+                viz.actors.push((pitcher, crate::loose_pitch::pitcher_comes_in(spot, &man, go)));
+            }
             let mut track = l.track.clone();
             // He goes back to home plate with it for his own tag.
             if let Some(c) = viz.contests.iter().find(|c| c.base == 4 && c.thrower == 0 && c.t_tag.is_finite()) {

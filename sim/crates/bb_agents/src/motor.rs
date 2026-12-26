@@ -28,13 +28,16 @@ pub struct ReleaseNoise {
     pub point: f64,
 }
 
-/// How often a pitch gets away from him, and how much larger his miss then is [S]. A real
-/// pitcher's misses have longer tails than one normal spread: of 276,050 pitches of 2024
-/// (MLB Stats API) 1.9% crossed more than 2 ft to the side of the middle of the plate, 1.1%
-/// above 4.5 ft and 1.0% would have crossed below the ground. With one spread ours were 0.3,
-/// 0.3 and 0.1% (`dirt_pitches`, `analysis/statcast/pitches_that_get_away.py`).
-pub const MISFIRE_SHARE: f64 = 0.15;
-pub const MISFIRE_SIZE: f64 = 2.0;
+/// How often a pitch gets away from him, how much larger his miss then is, and how much
+/// smaller his other misses are [S]. A real pitcher's misses have longer tails than one normal
+/// spread: of 276,050 pitches of 2024 (MLB Stats API) 1.9% crossed more than 2 ft to the side of
+/// the middle of the plate, 1.1% above 4.5 ft, and 1.0% would have crossed below the ground. With
+/// one spread ours were 0.3, 0.3 and 0.1% (`dirt_pitches`,
+/// `analysis/statcast/pitches_that_get_away.py`). The three keep the spread of all his pitches
+/// together as `Command` gives it: 0.9 * 0.81^2 + 0.1 * (0.81 * 2.5)^2 = 1.
+pub const MISFIRE_SHARE: f64 = 0.1;
+pub const MISFIRE_SIZE: f64 = 2.5;
+pub const USUAL_MISS: f64 = 0.81;
 
 impl ReleaseNoise {
     /// Noise for a pitcher with base command σ (rad) on a pitch, with the combined
@@ -65,7 +68,8 @@ pub fn execute_release(intended: &IntendedRelease, noise: &ReleaseNoise, rng: &m
     let mut r = intended.r;
     r.x += noise.point * z();
     r.z += noise.point * z();
-    let miss = noise.angle * if rng.uniform() < MISFIRE_SHARE { MISFIRE_SIZE } else { 1.0 };
+    let size = if rng.uniform() < MISFIRE_SHARE { MISFIRE_SIZE } else { 1.0 };
+    let miss = noise.angle * USUAL_MISS * size;
     let (yaw, elev) = (intended.yaw + miss * across, intended.elev + miss * up);
     ExecutedRelease { state: launch(r, &shape, yaw, elev), shape, yaw, elev }
 }
