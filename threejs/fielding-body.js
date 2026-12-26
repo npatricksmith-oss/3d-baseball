@@ -245,6 +245,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   if (short > 0 && !event.hop) back.addScaledVector(way, -short)
   // But no farther from his place than his legs take him.
   back.setZ(0).clampLength(0, Math.max(FURTHEST * stature, Math.hypot(letGo.x, letGo.y)))
+  // How far his hips go on after the ball: even a soft throw takes him over his front foot.
+  const on = infield ? 0.1 + 0.17 * size : 0.22 * size
   // Keys on both sides of a short exchange close up together.
   const after = (s, share) => at + Math.min(s, share * time)
   const before = (s, share) => throwAt - Math.min(s, share * time)
@@ -254,7 +256,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
       : [[after(0.08, 0.1), reachOff.x, reachOff.y]],
     [before(0.24, 0.3), back.x, back.y],
     [throwAt, letGo.x, letGo.y],
-    [throwAt + 0.2, letGo.x + (infield ? 0.28 : 0.22) * size * way.x, letGo.y + (infield ? 0.28 : 0.22) * size * way.y],
+    [throwAt + 0.2, letGo.x + on * way.x, letGo.y + on * way.y],
     [throwAt + 0.95, 0, 0],
   )
   const gather = Math.max(low, lerp(low, lerp(GATHER, 0.77, setting) * stature, ease(time, 0.35, 0.75)))

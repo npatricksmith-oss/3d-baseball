@@ -242,13 +242,14 @@ function heelFor(height) {
 // At full stretch: the leg from the hip to the ankle, by stature, and how far his
 // ankle is above and in front of its print once he is up on that toe on the bag, in
 // metres. EDGE is what the roll onto the inside of the shoe takes from it. His hips
-// go down by SITS between his feet, by stature, but not below SITS_LEAST.
+// do not go down between his feet below SITS_LEAST, by stature.
 const REAR_LEG = 0.985
 const TOE_RISE = 0.1
 const TOE_ROLL = 0.1
 const EDGE = 0.026
-const SITS = 0.05
 const SITS_LEAST = 0.64
+const STAYS_HIGH = 0.06
+const ARM_OUT = 0.76 // from his neck to the ball
 
 // An underhand toss: his hand stays up at the target and he stays low this
 // long after the ball has gone, in seconds from the release (#256).
@@ -1615,10 +1616,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const rear = split.anchor(throwingSide, 0)
     const way = split.stride(0, -throwingSide).sub(rear).setZ(0).normalize()
     const leg = REAR_LEG * style.stature
-    const sit = SITS * style.stature * opened * split.early
-    pelvis.z -= sit
-    neck.z -= 0.8 * sit
-    // For a low ball it is his chest that goes down, over the front knee.
+    // He stays high in the hips, so that his chest can go out over the front knee. For
+    // a low ball it is the chest that goes down.
+    pelvis.z += opened * STAYS_HIGH * style.stature
     pelvis.z += opened * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
     // As his heel comes up on the longest ones his ankle rolls forward over the toe.
     const roll = ease(event.stretchDistance, 1.91, 2.06)
@@ -1630,7 +1630,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const far = Math.sqrt(Math.max(0, leg ** 2 - from.z ** 2 - wide))
     const more = opened * clamp(far - along, 0, 0.5)
     pelvis.addScaledVector(way, more)
-    neck.addScaledVector(way, 0.35 * more)
+    // His back keeps its length: it leans out over the front foot, as far as his arm lets it.
+    const back = 0.53 * style.stature
+    const rise = neck.z - pelvis.z
+    const out = Math.sqrt(Math.max(0, back ** 2 - rise ** 2)) + pelvis.clone().sub(neck).dot(way)
+    const room = event.point.clone().sub(neck).dot(way) - ARM_OUT * style.stature
+    neck.addScaledVector(way, opened * Math.max(0, Math.min(out, room)))
   }
   if (inSet) {
     // He turns over his back foot first. Only then do the hips travel, so
