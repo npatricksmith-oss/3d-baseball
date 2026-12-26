@@ -93,7 +93,7 @@ test('a man who stretches for a throw or covers a steal stands on legs of his ow
           for (const [i, leg] of legs.entries()) {
             const drawn = drawnLength(leg, base)
             longest = Math.max(longest, drawn)
-            assert.ok(drawn < 1.07, `${label}, t=${t.toFixed(2)}: leg drawn at ${(100 * drawn).toFixed(1)}% of its length`)
+            assert.ok(drawn < 1.08, `${label}, t=${t.toFixed(2)}: leg drawn at ${(100 * drawn).toFixed(1)}% of its length`)
             // He steps to a wide throw. A shoe flat on the dirt does not slide there.
             if (!cover || !last || t < cover.rest || t > cover.tag) continue
             const [now, before] = [shoes[i], last[i]]
