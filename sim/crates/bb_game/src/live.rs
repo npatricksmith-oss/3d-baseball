@@ -20,6 +20,7 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
+mod bag_throw;
 mod come_in;
 pub mod cut_trace;
 mod dive_reach;
@@ -169,11 +170,11 @@ const RIM: f64 = 0.12;
 const VIEW_NEED_S: f64 = 0.186;
 const VIEW_SPREAD_S: f64 = 0.111;
 /// How much a final path seen too briefly widens the glove's error, at its worst [E, fitted].
-/// No source gives the size. With average hands (`FielderAttrs::hands`, 0.0165 m) 0.7 puts
-/// the infield's glove misses on ground balls, on their feet, at 1.5% of first attempts in
-/// 300 games, where MLB 2024 charged infielders a fielding error on 1.45% of the ground balls
-/// they fielded (docs/calibration/2026-12-05-glove-muffs.md).
-const K_VIEW: f64 = 0.7;
+/// No source gives the size. It is fitted to the errors charged, not to all the balls that a
+/// glove does not hold: a fumble that costs nothing, or that a man makes stretched out, is no
+/// error. With average hands (`FielderAttrs::hands`, 0.0165 m) 1.3 gives a club 39 to 43
+/// fielding errors a season (MLB 2024: 45; docs/calibration/2026-12-26-club-errors.md).
+const K_VIEW: f64 = 1.3;
 /// The diver's estimate of how much speed a knock-down keeps along its path [E]. A belief
 /// only, not the physics: in `glove_deflection` the share kept along the path is
 /// 1.15·sin² − 0.15 (sin = (d − POCKET)/(RIM − POCKET)), about 0.23 averaged over a uniform
@@ -567,6 +568,9 @@ const PIVOT_FACE_MIN_MPS: f64 = 1.0;
 /// Release and catch heights of a throw, m.
 const THROW_RELEASE_Z: f64 = 1.8;
 const THROW_CATCH_Z: f64 = 1.3;
+/// How high an infielder's throw to first is meant to reach the bag, m: 2.4 m before it the
+/// middle throw is 1.23–1.30 m up (Statcast 2024, 20,386 throws).
+const FIRST_AIM_Z: f64 = 1.05;
 /// How far to his throwing-arm side of his body's centre a fielder lets go of a throw, m [E]
 /// (a three-quarter arm: the hand is about a forearm outside the shoulder).
 pub const THROW_ARM_OFFSET_M: f64 = 0.35;
@@ -5962,6 +5966,8 @@ struct Sim<'a> {
     last_jobs: Vec<(Role, Option<u8>)>,
     out: LiveOutput,
     bounce_k: u32,
+    /// The man taking a throw on the hop at his bag ([`bag_throw`]).
+    hop: Option<bag_throw::Hop>,
     done: bool,
 }
 
@@ -10514,15 +10520,17 @@ impl<'a> Sim<'a> {
         let (b, bv) = self.ball_at(self.t);
         let receiver = match self.ball {
             Ball::Thrown { receiver, .. } => Some(receiver),
-            Ball::Free { .. } => None,
+            Ball::Free { .. } => self.hop.map(|h| h.receiver),
             Ball::Held { .. } => return,
         };
         // Catchable height where the ball is: a fielder at the wall can leap.
         let field = self.inp.field;
-        let zmax_at = |p: Vec3| catch_ceiling(field, p);
+        // (A man at a base goes up for a throw, `JUMP_CATCH_Z`.)
+        let at_a_base = matches!(self.ball, Ball::Thrown { relay: false, to_base: 1..=4, .. });
+        let zmax_at = |p: Vec3| if at_a_base { catch_ceiling(field, p).max(bag_throw::JUMP_CATCH_Z) } else { catch_ceiling(field, p) };
         // A force at second still to be made: a feed there is a double-play pivot (§5.5).
         let force_at_second = self.force_pending_at_second();
-        let Some(zmax) = catch_limit(field, b) else { return };
+        let Some(zmax) = catch_limit(field, b).map(|z| if at_a_base { z.max(bag_throw::JUMP_CATCH_Z) } else { z }) else { return };
         // The receiver's stretch at his bag (agent-models §5.8): the bag and how far from it
         // his glove now reaches.
         let bag_stretch = self.bag_stretch();
@@ -10700,7 +10708,9 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let out = if receiver.is_some() || down || extending == Some(true) {
+            let out = if receiver.is_some() {
+                bag_throw::across_from_chest(fd.pos, b, bv)
+            } else if down || extending == Some(true) {
                 horiz
             } else {
                 as_at_shoulder(horiz, b.z)
@@ -10796,8 +10806,11 @@ impl<'a> Sim<'a> {
                 // stopped a man carrying a caught liner metres short of the bag (#596).
                 fd.doubt_read = None;
                 fd.doubt.take();
-                if let Ball::Thrown { to_base, relay, .. } = self.ball {
-                    let relay = relay || cutting;
+                let thrown_to = match self.ball {
+                    Ball::Thrown { to_base, relay, .. } => Some((to_base, relay || cutting)),
+                    _ => self.hop.take().map(|h| (h.base, false)),
+                };
+                if let Some((to_base, relay)) = thrown_to {
                     // A receiver steps straight to the bag; a relay man stays put. Either goes
                     // on quickly, already facing his next target.
                     if relay {
@@ -10859,6 +10872,7 @@ impl<'a> Sim<'a> {
                 // A resting ball stays put on a failed pickup, its path unchanged; the runners
                 // still see the fumble and get their look. Otherwise leave from the contact
                 // point and let the surface resolve any hop.
+                self.hop = None;
                 if bv.norm() > 1e-9 || b.z > self.inp.env.ball.radius + 1e-6 {
                     self.set_free(BallState { r: b, v: nv, w: Vec3::ZERO });
                 } else {
@@ -11050,6 +11064,9 @@ impl<'a> Sim<'a> {
             fd.will_dive.set(false);
             (fd.after, fd.laying_out) = (None, false);
         }
+        if self.hop.is_some() {
+            return;
+        }
         #[cfg(test)]
         iso_check(self, "new_ball_assign");
         self.assign();
@@ -11175,14 +11192,9 @@ impl<'a> Sim<'a> {
             .min_by(|a, b| near(&a.0).total_cmp(&near(&b.0)))
     }
 
-    /// The receiver's read of a throw in the air (agent-models §5.5 receiving): a noisy
-    /// estimate of where the ball is and how it is moving now (the batted-ball read model:
-    /// error grows with distance and shrinks with viewing time), flown on with his own throw
-    /// physics. He takes it where it is catchable (from a scoop to a reach overhead) nearest
-    /// the spot he was thrown to: on the bag when he believes it comes through there.
-    /// Returns (where he believes he takes it, weighed against the aim; his read alone; when his
-    /// read alone has it there).
-    fn receiver_read(&self, i: usize, aim: Vec3, err: [f64; 4], t_release: f64, relay: bool) -> (Vec3, Vec3, f64) {
+    /// How receiver `i` sees the throw now: where it is and how it moves, with his errors
+    /// `err`, and how large those are across the throw.
+    fn throw_look(&self, i: usize, err: [f64; 4], t_release: f64) -> ((Vec3, Vec3), (f64, f64)) {
         let fd = &self.f[i];
         let (p, v) = self.ball_at(self.t);
         let view = (self.t - t_release - fd.a.reaction).max(0.0);
@@ -11194,6 +11206,19 @@ impl<'a> Sim<'a> {
         let pe = p + los * (err[0] * sp * DEPTH_STRETCH) + lat * (err[1] * sp) + Vec3::new(0.0, 0.0, err[1] * sp * 0.5);
         let sv = fd.a.read_vel_frac * v.norm() * shrink;
         let ve = v + los * (err[2] * sv * DEPTH_STRETCH * 0.5) + lat * (err[3] * sv) + Vec3::new(0.0, 0.0, err[3] * sv * 0.5);
+        ((pe, ve), (sp, sv))
+    }
+
+    /// The receiver's read of a throw in the air (agent-models §5.5 receiving): a noisy
+    /// estimate of where the ball is and how it is moving now (the batted-ball read model:
+    /// error grows with distance and shrinks with viewing time), flown on with his own throw
+    /// physics. He takes it where it is catchable (from a scoop to a reach overhead) nearest
+    /// the spot he was thrown to: on the bag when he believes it comes through there.
+    /// Returns (where he believes he takes it, weighed against the aim; his read alone; when his
+    /// read alone has it there).
+    fn receiver_read(&self, i: usize, aim: Vec3, err: [f64; 4], t_release: f64, relay: bool) -> (Vec3, Vec3, f64) {
+        let (p, _) = self.ball_at(self.t);
+        let ((pe, ve), (sp, sv)) = self.throw_look(i, err, t_release);
         // Flown until a second past the spot he was thrown to (he cares about nothing later).
         let vh = m::hypot(ve.x, ve.y).max(5.0);
         let horizon = m::hypot(aim.x - pe.x, aim.y - pe.y) / vh + 1.0;
@@ -11230,26 +11255,18 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        let Ball::Thrown { catch_at, read_at, read_t, next_read, receiver, to_base, relay, .. } = &self.ball else { return };
+        let Ball::Thrown { catch_at, read_at, receiver, to_base, relay, .. } = &self.ball else { return };
         let bag = base_pos(*to_base);
         let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
-        let on_bag = if !*relay && *to_base == 1 && self.wants_bag_stretch(1) {
-            // Plan for the reach he will have when the throw gets there. Until his last
-            // look, a noisy projection alone should not pull him off first. At the last
-            // look the aim must not pin him there for a throw he sees going wide.
-            let fd = &self.f[*receiver];
-            let set_at = if fd.bag_set_since.is_finite() { fd.bag_set_since } else { self.t + settle_time(fd, bag) };
-            let reach = RECEIVE_REACH.max(stretch_at_height(stretch_extent(*read_t - set_at), read_at.z));
-            // If even the weighed point needs a stretch, waiting another read
-            // on a wide throw can cost him the step he needs to catch it.
-            let weighed = distance(catch_at);
-            let can_wait = read_t > next_read && weighed <= BAG_REACH_FRAC * RECEIVE_REACH;
-            weighed <= reach && (can_wait || distance(read_at) <= reach)
-        } else {
-            // Other plays retain the margin for stepping to the weighed spot.
-            let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
-            !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at)
-        };
+        // Holding the bag for a force at first, he goes by where it passes the bag, and watches
+        // it all the way.
+        if let Some(at) = self.first_base_read().and_then(|read| self.bag_spot(bag, &read)) {
+            self.f[*receiver].target = at;
+            return;
+        }
+        // Elsewhere he keeps the margin for stepping to the weighed spot.
+        let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
+        let on_bag = !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at);
         self.f[*receiver].target = if on_bag { Vec3::new(bag.x, bag.y, 0.0) } else { Vec3::new(catch_at.x, catch_at.y, 0.0) };
     }
 
@@ -11257,6 +11274,7 @@ impl<'a> Sim<'a> {
         #[cfg(test)]
         iso_check(self, "receiver_reads");
         self.receiver_reads();
+        self.end_hop();
         let Ball::Thrown { path, .. } = &self.ball else { return };
         if self.t >= path.last().t {
             let (s, t_end, at_wall) = (path.last().s, path.last().t, path.stop == Some(1));
@@ -11286,6 +11304,7 @@ impl<'a> Sim<'a> {
             // short hop or a throw that got by).
             let mut s = s;
             s.r.z = s.r.z.max(self.inp.env.ball.radius);
+            self.hop = self.takes_on_the_hop(s);
             self.set_free(s);
         }
     }
@@ -11944,7 +11963,12 @@ impl<'a> Sim<'a> {
     /// nor a relay man. His reach opens over `BAG_STRETCH_S` from when he is set.
     fn bag_stretch(&mut self) -> Option<(Vec3, f64)> {
         let on = match self.ball {
-            Ball::Thrown { receiver, to_base, relay: false, .. } if (1..=4).contains(&to_base) => {
+            Ball::Thrown { receiver, to_base, relay: false, .. } if (1..=4).contains(&to_base) => Some((receiver, to_base)),
+            Ball::Free { .. } => self.hop.map(|h| (h.receiver, h.base)),
+            _ => None,
+        };
+        let on = match on {
+            Some((receiver, to_base)) => {
                 let bag = base_pos(to_base);
                 let fd = &self.f[receiver];
                 let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
@@ -15024,14 +15048,17 @@ impl<'a> Sim<'a> {
         let aim_env = throw_frame(self.inp.env, tgt - r0);
         let elev = match cut {
             Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
-            None => solve_throw(&aim_env, release_z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
+            None => {
+                let z = if b == 1 && !relay { FIRST_AIM_Z } else { THROW_CATCH_Z };
+                solve_throw(&aim_env, release_z, z, d, v_aim).map(|s| s.elev)
+            }
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
         let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
-        self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
+        self.launch_throw(throw_state(r0, h, ex.speed, elev + ex.pitch_err), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
         if by >= 6 && cut_trace::enabled() {
             self.trace_cut(by, b, relay);
@@ -15644,6 +15671,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             calls: Vec::new(),
         },
         bounce_k: 1000,
+        hop: None,
         done: false,
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
@@ -15748,6 +15776,7 @@ impl<'a> Sim<'a> {
                 }
             },
             bounce_k: self.bounce_k,
+            hop: self.hop,
             done: self.done,
         }
     }
@@ -15868,7 +15897,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             // (or nobody is known to be), the men near it read it again and decide again
             // (calls, agent-models §5.7).
             let far = sim.lead().is_none_or(|l| (Vec3::new(b.x, b.y, 0.0) - sim.f[l].pos).norm() > 8.0);
-            if sim.t >= next_recall && far {
+            if sim.t >= next_recall && far && sim.hop.is_none() {
                 next_recall = sim.t + 1.0;
                 #[cfg(test)]
                 iso_check(&sim, "recall");
@@ -17056,14 +17085,14 @@ mod tests {
     }
 
     // Codex dive-rate review #1: the outfielder weighed his dive with the world's ball. It is
-    // his read that counts: with hands of σ 0.017 m, believing a low liner, only just off
+    // his read that counts: with hands of σ 0.0146 m, believing a low liner, only just off
     // a glove, passes 1.6 m from him he likes his chances of a catch (41%) and goes; believing
     // it 2.3 m out (29%) he does not, wherever the ball really is. (In the air, so the clean
     // catch is what he weighs. Before 2026-12-05 the glove's error grew with the ball's speed,
     // and the read that differed was its speed.)
     #[test]
     fn an_outfielder_weighs_a_dive_by_his_own_read_of_the_ball() {
-        let hands = 0.017;
+        let hands = 0.0146;
         let at = |d: f64| Vec3::new(d, 80.0, 0.5);
         let v = Vec3::new(0.0, -20.0, 0.0);
         for world in [1.6, 2.0, 2.3] {
@@ -19231,7 +19260,7 @@ mod tests {
         let plain = take(1, false, true, 0.0, None, THROW_CATCH_Z);
         assert!(plain.1 <= step, "no force to make: taken as it reaches him, {:.2} m from the bag", plain.1);
         let full = take(1, false, false, 0.0, None, THROW_CATCH_Z);
-        assert!(full.1 > RECEIVE_REACH && full.1 <= RECEIVE_REACH + 0.6, "set on the bag for the force: taken {:.2} m from it", full.1);
+        assert!(full.1 > RECEIVE_REACH && full.1 <= RECEIVE_REACH + BAG_STRETCH_GAIN_M, "set on the bag for the force: taken {:.2} m from it", full.1);
         assert!(full.3, "the out at first comes as he takes it");
         let gain = plain.0 - full.0;
         let saved = (full.1 - plain.1) / full.2;
@@ -19285,7 +19314,7 @@ mod tests {
 
     // A cross-diamond throw aimed at first, missing sideways. Let the receiver
     // move on every read so that an early step off the bag costs him his stretch.
-    fn take_wide_throw_at_first(miss: f64) -> (f64, f64, bool) {
+    fn take_wide_throw_at_first(miss: f64, speed: f64) -> (f64, f64, bool) {
         let fx = fixture(&[]);
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
@@ -19298,20 +19327,11 @@ mod tests {
         sim.f[2].a.hands = 1e-9;
         let from = bag - Vec3::new(36.0, 0.0, 0.0);
         let line = bag + Vec3::new(0.0, miss, 0.0) - from;
-        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), 36.0).unwrap().elev;
-        sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), line, 36.0, elev), bag, 1, 2, false);
+        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), speed).unwrap().elev;
+        sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), line, speed, elev), bag, 1, 2, false);
         if let Ball::Thrown { read_err, .. } = &mut sim.ball {
             *read_err = [0.0; 4];
         }
-        // Before the next look the raw read is wide but the weighted one is
-        // reachable. It must not start him running off first.
-        if let Ball::Thrown { read_at, read_t, catch_at, next_read, .. } = &mut sim.ball {
-            *read_at = bag + Vec3::new(0.0, 3.0, THROW_CATCH_Z);
-            *catch_at = bag + Vec3::new(0.0, 1.0, 0.0);
-            *read_t = *next_read + 0.7;
-        }
-        sim.receiver_reads();
-        assert_eq!(sim.f[2].target, bag);
         let mut drift = 0.0_f64;
         for _ in 0..180 {
             sim.update_thrown();
@@ -19331,15 +19351,123 @@ mod tests {
 
     #[test]
     fn first_baseman_keeps_his_foot_on_for_a_throw_only_the_stretch_can_reach() {
-        let (drift, reach, touch) = take_wide_throw_at_first(1.95);
+        let (drift, reach, touch) = take_wide_throw_at_first(1.95, 36.0);
         assert!(drift < BAG_TOUCH_M && touch, "drift {drift}, touch {touch}");
-        assert!(reach > RECEIVE_REACH && reach <= 2.1, "reach {reach}");
+        assert!(reach > RECEIVE_REACH && reach <= RECEIVE_REACH + BAG_STRETCH_GAIN_M, "reach {reach}");
     }
 
     #[test]
     fn first_baseman_leaves_for_a_throw_beyond_his_stretch() {
-        let (drift, reach, touch) = take_wide_throw_at_first(3.2);
-        assert!(drift > BAG_TOUCH_M && !touch && reach > 2.1, "drift {drift}, touch {touch}, reach {reach}");
+        let (drift, reach, touch) = take_wide_throw_at_first(3.0, 20.0);
+        assert!(drift > BAG_TOUCH_M && !touch && reach > RECEIVE_REACH + BAG_STRETCH_GAIN_M, "drift {drift}, touch {touch}, reach {reach}");
+    }
+
+    // Throws to a man on first for a force (agent-models §5.8, #908). The ball leaves 36 m away
+    // at 36 m/s and passes `side` m wide of the bag, `z` m up there (a throw that would be below
+    // the ground there comes in on a hop). `errs`: how he misreads it.
+    struct AtFirst {
+        out: bool,
+        held: bool,
+        most_off: f64,
+        hopped: bool,
+        others: Vec<Role>,
+            /// He missed it and it is everybody's ball.
+        loose: bool,
+    }
+
+    fn throw_at_first(side: f64, z: f64, errs: [f64; 4], hands: f64, play: u32) -> AtFirst {
+        let fx = fixture(&[]);
+        let runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
+        let inp = LiveInput { play, ..input(&fx, runners) };
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 2.0;
+        sim.emit(Input::BallTouched { t: 1.0, what: Touch::Ground { x: -5.0, y: 30.0 } });
+        let bag = base_pos(1);
+        (sim.f[2].pos, sim.f[2].target, sim.f[2].role, sim.f[2].a.hands) = (bag, bag, Role::Cover(1), hands);
+        let from = bag - Vec3::new(36.0, 0.0, 0.0);
+        let line = bag + Vec3::new(0.0, side, 0.0) - from;
+        // The angle that puts it `z` up at the bag: the flatter one, by halving.
+        let height = |el: f64| {
+            let path = fly_throw(&fx.env, throw_state(from + Vec3::Z * THROW_RELEASE_Z, line, 36.0, el), 0.0, 3.0);
+            let at = path.knots.iter().find(|k| k.s.r.x >= bag.x).unwrap_or_else(|| path.last());
+            at.s.r.z - (bag.x - at.s.r.x).max(0.0) * 0.1
+        };
+        let (mut lo, mut hi) = (-0.12, 0.25);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if height(mid) < z { lo = mid } else { hi = mid }
+        }
+        sim.launch_throw(throw_state(from + Vec3::Z * THROW_RELEASE_Z, line, 36.0, lo), bag, 1, 2, false);
+        if let Ball::Thrown { read_err, .. } = &mut sim.ball {
+            *read_err = errs;
+        }
+        let (mut most_off, mut hopped) = (0.0_f64, false);
+        let mut others = Vec::new();
+        for _ in 0..300 {
+            sim.update_thrown();
+            if sim.hop.is_some() && !hopped {
+                hopped = true;
+                others = sim.f.iter().map(|f| f.role).collect();
+            }
+            sim.try_captures();
+            most_off = most_off.max((sim.f[2].pos - bag).norm());
+            if matches!(sim.ball, Ball::Held { .. }) {
+                sim.holder_act();
+                let out = sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, base: 1, holding_ball: true, .. } if *t == sim.t));
+                return AtFirst { out, held: true, most_off, hopped, others, loose: false };
+            }
+            let gone = sim.hop.is_none() && matches!(sim.ball, Ball::Free { .. });
+            if gone || sim.ball_at(sim.t).0.x > bag.x + 3.0 {
+                return AtFirst { out: false, held: false, most_off, hopped, others, loose: gone };
+            }
+            sim.move_fielders();
+            sim.t += DT;
+        }
+        panic!("the throw never got to first");
+    }
+
+    #[test]
+    fn a_throw_in_the_dirt_is_taken_on_the_hop_with_a_foot_on_the_bag() {
+        for z in [-0.3, -0.4, -0.5] {
+            let x = throw_at_first(0.5, z, [0.0; 4], 1e-9, 3);
+            assert!(x.hopped && x.held && x.out && x.most_off < BAG_TOUCH_M, "aimed {z} m: hop {}, held {}, out {}, {:.2} m off", x.hopped, x.held, x.out, x.most_off);
+            // Nobody else runs in on a ball that is on its way to him.
+            assert!(!x.others.contains(&Role::Chase), "{:?}", x.others);
+        }
+    }
+
+    #[test]
+    fn a_throw_in_the_dirt_that_he_misses_is_a_loose_ball() {
+        let x = throw_at_first(0.5, -0.4, [0.0; 4], 10.0, 3);
+        assert!(x.hopped && !x.held && x.loose);
+    }
+
+    #[test]
+    fn he_jumps_for_a_high_throw_but_not_for_one_over_his_reach() {
+        assert!(throw_at_first(0.0, 2.6, [0.0; 4], 1e-9, 3).held, "2.6 m up: off his feet he has it");
+        assert!(!throw_at_first(0.0, 3.3, [0.0; 4], 1e-9, 3).held, "3.3 m up: over him");
+    }
+
+    // His eyes are poor at how far off a ball is, and good at how far to the side it goes.
+    #[test]
+    fn doubt_about_how_far_off_the_ball_is_does_not_take_him_off_the_bag() {
+        for deep in [-2.5, -1.0, 1.0, 2.5] {
+            for side in [0.0, 1.2] {
+                let x = throw_at_first(side, 1.2, [deep, 0.0, deep, 0.0], 1e-9, 3);
+                assert!(x.out && x.most_off < BAG_TOUCH_M, "misread {deep}, {side} m wide: out {}, {:.2} m off", x.out, x.most_off);
+            }
+        }
+    }
+
+    // MLB receivers drop at most one good throw in 400 (glove-muffs note §3.3). One he meets out
+    // in front at a full stretch is no harder than one he lets come to him.
+    #[test]
+    fn a_good_throw_met_at_full_stretch_is_hardly_ever_dropped() {
+        let n = 1500;
+        let hands = FielderAttrs::average(2).hands;
+        let dropped = (0..n).filter(|&play| !throw_at_first(0.3, 1.2, [0.0; 4], hands, play).held).count();
+        assert!(dropped as f64 / (n as f64) < 0.01, "{dropped} of {n} dropped");
     }
 
     // Codex momentum review #4: a throw aimed at second that passes 1.6 m to the side of the
@@ -23139,7 +23267,9 @@ mod tests {
         let fd = &sim.f[i];
         let mut rng = rng(sim.inp.seed, sim.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
         let norm = m::hypot(rng.truncated_normal(4.0), rng.truncated_normal(4.0));
-        let sigma = glove_sigma_mult(sim.view_time(sim.t), 0.0, Take::Standing);
+        let (b, v) = sim.ball_at(sim.t);
+        let out = if matches!(sim.ball, Ball::Thrown { .. }) { bag_throw::across_from_chest(fd.pos, b, v) } else { 0.0 };
+        let sigma = glove_sigma_mult(sim.view_time(sim.t), out, Take::Standing);
         sim.f[i].a.hands = miss / (norm * sigma);
         sim.try_captures();
         sim.f[i].a.hands = 0.0;
@@ -28272,7 +28402,7 @@ mod tests {
     // thrower and throw number), so the two differ exactly by the model's factors. On balance a
     // rush does not pay here (see `a_fielder_on_balance_short_of_time_waits_for_his_exchange`),
     // so he throws set (hurry 0: full arm, direction error ×1); off balance, fully hurried, 0.82
-    // of his arm and ×3.
+    // of his arm and ×1.8.
     #[test]
     fn an_off_balance_hurried_throw_is_slower_and_wilder() {
         let from = Vec3::new(-8.0, 38.0, 0.0);
@@ -28293,8 +28423,8 @@ mod tests {
         // Off balance he let go on the first tick after his earliest, a shade under full hurry.
         let speed = |h: f64, loss: f64| 1.0 - h * loss;
         assert!((v_off / v_on - speed(h_off, 0.18) / speed(h_on, 0.10)).abs() < 1e-9, "speeds {v_on:.2} and {v_off:.2}");
-        assert!((yaw_off / yaw_on - (1.0 + 2.0 * h_off) / (1.0 + h_on)).abs() < 1e-6, "errors {yaw_on:.5} and {yaw_off:.5}");
-        assert!(v_off < 0.95 * v_on && yaw_off.abs() > 1.3 * yaw_on.abs());
+        assert!((yaw_off / yaw_on - (1.0 + (throwing::K_RUSH + throwing::K_OFF) * h_off) / (1.0 + throwing::K_RUSH * h_on)).abs() < 1e-6, "errors {yaw_on:.5} and {yaw_off:.5}");
+        assert!(v_off < 0.95 * v_on && yaw_off.abs() > 1.2 * yaw_on.abs());
     }
 
     // The glove hand (agent-models §5.5): a first baseman who fields a grounder facing the

@@ -26,6 +26,7 @@ use bb_agents::batter::{DISCIPLINE_B50, DISCIPLINE_C50, Discipline, Perception};
 use bb_agents::pitcher::{PitchDef, PitcherAttrs};
 use bb_agents::running::{LEAGUE_TAU_S, LEAGUE_TOP_SPEED_MPS};
 use bb_agents::swing::BatterAttrs;
+use bb_agents::throwing::{arm_accuracy, hands_scale};
 use bb_game::pa::ArsenalPitch;
 use bb_game::play::{FielderAttrs, arm_strength_50_mps};
 use bb_game::roster::Player as GamePlayer;
@@ -140,12 +141,14 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
         tau_a: start_tau(a, role, base.tau_a, FIELDER_START_BY_SPEED),
         a_lat: on_base(a, Attr::Agility, role, base.a_lat),
         reaction: on_base(a, Attr::Reaction, role, base.reaction),
-        hands: on_base(a, Attr::Hands, role, base.hands),
+        // The stored values of these two keep their old, wider scale (so a save's grades stay);
+        // on the field men differ by what MLB's errors show.
+        hands: base.hands * hands_scale(a.grade(Attr::Hands, role)),
         // His arm is his own at any position: his distance from the mean of the position he
         // was made for, on the game's average arm there.
         arm: arm_strength_50_mps(role.position() as usize - 1) + a.get(Attr::ArmStrength)
             - arm_anchor_mps(role),
-        arm_sigma: a.get(Attr::ArmAccuracy),
+        arm_sigma: arm_accuracy(a.grade(Attr::ArmAccuracy, role)),
         transfer: on_base(a, Attr::Transfer, role, base.transfer),
         transfer_quick: on_base(a, Attr::Transfer, role, base.transfer_quick),
         // Straight in and straight back he runs as the ball lets him, not flat out: he loses the
@@ -277,6 +280,25 @@ mod tests {
             assert!((s.pitcher.arm_speed - m.arm_speed).abs() < 1e-12 && (s.pitcher.command - m.command).abs() < 1e-12);
             assert!((s.pitcher.spin_capacity - m.spin_capacity).abs() < 1e-12 && (s.pitcher.extension - m.extension).abs() < 1e-12);
             assert!((s.run_speed - LEAGUE_TOP_SPEED_MPS).abs() < 1e-12 && (s.run_tau - LEAGUE_TAU_S).abs() < 1e-12);
+        }
+    }
+
+    /// MLB infielders at one position differ by about a quarter (one standard deviation, ten
+    /// grade points) in fielding errors and a third in throwing errors (#908): a glove or an arm
+    /// ten points worse may not be a fifth wilder, as the stored values are.
+    #[test]
+    fn men_differ_in_hands_and_aim_by_less_than_their_stored_values() {
+        let role = Role::SS;
+        let with = |a: Attr, g: f64| {
+            let mut p = at_50(someone(role));
+            p.attrs.set(a, value_of(a, role, g));
+            (p.attrs.get(a), player_spec(&p, 6, 1, 7).fielder)
+        };
+        for a in [Attr::Hands, Attr::ArmAccuracy] {
+            let ((stored_40, f40), (stored_60, f60)) = (with(a, 40.0), with(a, 60.0));
+            let ratio = if a == Attr::Hands { f40.hands / f60.hands } else { f40.arm_sigma / f60.arm_sigma };
+            assert!(ratio > 1.05 && ratio < 1.2, "{a:?}: {ratio}");
+            assert!((stored_40 / stored_60 - 1.44).abs() < 1e-9, "a save keeps its values");
         }
     }
 
