@@ -37,14 +37,15 @@ impl Sim<'_> {
         let hurries =
             self.took_bare_handed(by) || set < SAFE_MARGIN_S && now > set + HURRY_GAIN_MIN_S;
         let runs = fd.catch_vel.norm() >= RUN_MPS && fd.vel.norm() > 0.0;
-        // Running in or toward the base he can: his body faces where he throws. Running away from
-        // both he has to stop and turn first.
+        // Running in or toward the base he can: his body faces where he throws. Going away from
+        // the base he has to stop and turn first.
         let to = base_pos(b) - fd.pos;
         let faces = [to, base_pos(4) - fd.pos].iter().any(|&way| {
             Vec3::new(way.x, way.y, 0.0).normalized().dot(fd.catch_vel)
                 >= FACES_COS * fd.catch_vel.norm()
         });
-        (hurries && runs && faces && self.steps_into_throw(by, base_pos(b))).then(|| fd.vel.norm())
+        let clear = faces && throwing::away_mps(fd.catch_vel, to) <= 0.0;
+        (hurries && runs && clear && self.steps_into_throw(by, base_pos(b))).then(|| fd.vel.norm())
     }
 
     /// Whether `by` took the ball he holds with his bare hand.
@@ -62,7 +63,13 @@ impl Sim<'_> {
         if !self.took_bare_handed(by) || fd.vel.norm() < RUN_MPS {
             return None;
         }
-        let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, BARE_RELEASE_DRAW);
+        let mut r = rng(
+            self.inp.seed,
+            self.inp.play,
+            fd.id,
+            Purpose::ThrowExecution,
+            BARE_RELEASE_DRAW,
+        );
         let share = BARE_RELEASE + BARE_RELEASE_SIGMA * r.truncated_normal(TRUNC_SIGMA);
         Some(share.clamp(BARE_RELEASE_RANGE.0, BARE_RELEASE_RANGE.1) * fd.a.height)
     }

@@ -16,7 +16,7 @@ The man's target became the spot where braking stops him, as soon as he had the 
 
 `Sim::throws_on_the_run` (`live/on_the_run.rs`): an infielder who took a batted ball at 3 m/s or more, and who by his own read has no time for a set throw, runs straight on at the same speed until he lets the ball go. After it he slows down over a few strides. He keeps the bare-hand pickup's limit of 3 m/s [E].
 
-He does this only when he runs in or toward his base (within 60° of the way to home or to it [E]). A man who runs away from both has to stop first, as before.
+He does this only when he runs in or toward his base (within 60° of the way to home or to it [E]). A man who runs away from his base has to stop first, as before.
 
 A ball in his bare hand he lets go low: 0.62 of his height, with a spread from throw to throw (§4).
 
