@@ -6,7 +6,7 @@
 //
 // Timing and angles are read from MLB replays (see MOTION-REFERENCES.md). They
 // are estimates by eye. Seconds, metres and shares of stature.
-import { Vector3 as V } from 'three'
+import { Quaternion, Vector3 as V } from 'three'
 import { across, angle, clamp, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
 import { freeHand } from './throw-arm.js'
@@ -63,15 +63,25 @@ function stretchDown(caught, stature) {
 // He scoops it on the run from the waist, with his hips over legs that go on
 // stepping. Set in front of it he sits down to it instead.
 const RUN_HIPS = 0.74
+const LEVEL = 0.985 // the sine of the farthest his trunk bends from upright: nearly level
+const REACH = 0.69 // from the shoulder to the ball, by stature
 function onTheRun(caught, pace, stature) {
-  const { neck, pelvis, low = 0, heading } = caught
+  const { neck, pelvis, low = 0, heading, pocket, gloveShoulder } = caught
   const up = low * ease(pace, 0.8, 2.6) * Math.max(0, RUN_HIPS * stature - pelvis.z)
   if (!up) return caught
   const spine = neck.clone().sub(pelvis)
   const long = spine.length()
-  const drop = Math.min(spine.z - up, 0.95 * long)
+  const drop = clamp(spine.z - up, Math.sqrt(1 - LEVEL ** 2) * long, 0.95 * long)
   const flat = spine.setZ(0).addScaledVector(forward(heading), 0.05).setLength(Math.sqrt(long ** 2 - drop ** 2))
-  return { ...caught, pelvis: neck.clone().sub(flat.setZ(drop)) }
+  const bent = flat.setZ(drop)
+  // Bent over, his shoulders are turned with the trunk. He goes on down with
+  // them until the glove is on the ball.
+  const turned = new Quaternion().setFromUnitVectors(neck.clone().sub(pelvis).normalize(), bent.clone().normalize())
+  const shoulder = gloveShoulder.clone().sub(neck).applyQuaternion(turned).add(neck)
+  const more = pocket.clone().sub(shoulder)
+  more.setLength(Math.max(0, more.length() - REACH * stature))
+  const lower = neck.clone().add(more)
+  return { ...caught, neck: lower, pelvis: lower.clone().sub(bent) }
 }
 
 const plans = new WeakMap()
@@ -191,7 +201,7 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, ...gi
     const through = forward(aim).multiplyScalar(toward * size).addScaledVector(across(aim), -given.side * over * size)
     lean.lerp(through, ease(t, throwAt - Math.min(0.42, 0.5 * time), throwAt - Math.min(0.14, 0.2 * time)))
   }
-  lean.clampLength(0, 0.95)
+  lean.clampLength(0, LEVEL)
   // His back is as long at the catch as it is in the ordinary pose there: a high
   // ball stretches it a little.
   const reached = ease(t, event.at - 0.45 * made.quick, event.at) * (1 - ease(t, event.at, event.at + 0.3))

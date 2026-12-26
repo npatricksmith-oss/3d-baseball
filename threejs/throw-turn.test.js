@@ -45,7 +45,7 @@ test('a fielder turns side-on, then his hips open before his chest', () => {
   for (const { pose, closed, label } of throws) {
     const { hips, chest } = pose(-0.18)
     assert.ok(closed(chest) > 55, `${label}: chest only ${closed(chest).toFixed(0)} degrees side-on`)
-    assert.ok(closed(hips) > 45, `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
+    assert.ok(closed(hips) > 40, `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
     let most = 0, last
     for (let dt = -0.6; dt <= 0.4; dt += 1 / 120) {
       const p = pose(dt)

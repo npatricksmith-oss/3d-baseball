@@ -1915,7 +1915,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
     const then = released(actor, event, base, weightShift?.atRelease ?? (() => ({ pelvis, neck, chest, shoulder: shoulderAt(throwingSide) })))
     const length = 0.343 * style.stature
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length })
+    const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
@@ -2222,6 +2223,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         hand.lerp(action.hand, whip)
         // Down past the hip and back, not straight across the shoulder.
         hand.z -= 0.15 * style.stature * Math.sin(Math.PI * whip)
+        if (whip < 1) hand.sub(shoulder).clampLength(0, 0.69 * style.stature).add(shoulder)
       }
     }
     const plain = glove ? 0 : eased * (1 - whip)

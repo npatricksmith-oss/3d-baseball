@@ -29,8 +29,8 @@ const SWING = {
     wide: [-0.062, -0.045, -0.031, -0.022, -0.015, -0.01, -0.007, -0.005, -0.001, 0, -0.001, -0.004, -0.01, -0.017, -0.021, -0.024, -0.027, -0.036, -0.05, -0.062, -0.072],
   },
   sprint: {
-    thigh: [-27, -31, -30, -25, -17, -8, 3, 14, 25, 36, 47, 57, 64, 68, 68, 64, 57, 48, 39, 31, 25],
-    knee: [18, 28, 45, 64, 83, 100, 114, 124, 128, 127, 120, 109, 96, 82, 67, 52, 38, 27, 21, 20, 22],
+    thigh: [-28, -36, -38, -33, -24, -12, 0, 12, 23, 33, 43, 52, 59, 62, 62, 59, 53, 46, 39, 31, 25],
+    knee: [18, 24, 39, 59, 79, 98, 113, 123, 127, 126, 119, 107, 93, 79, 64, 50, 36, 26, 21, 20, 22],
     foot: [56, 68, 80, 92, 102, 110, 114, 114, 108, 97, 81, 62, 42, 23, 9, 1, -3, -3, 0, 4, 7],
     wide: [-0.06, -0.045, -0.032, -0.022, -0.014, -0.008, -0.004, -0.002, 0, 0, -0.001, -0.004, -0.01, -0.017, -0.024, -0.03, -0.036, -0.044, -0.054, -0.063, -0.07],
   },
@@ -68,7 +68,7 @@ const CYCLE = {
   sprint: {
     arm: [-64, -56, -44, -29, -13, 2, 15, 25, 32, 35, 35, 31, 24, 14, 2, -11, -24, -36, -46, -55, -62, -67, -69, -68],
     out: [19, 17, 15, 13, 12, 11, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 15, 16, 17, 18, 19, 20, 21, 20],
-    elbow: [92, 95, 98, 100, 101, 102, 104, 108, 112, 115, 116, 114, 108, 100, 91, 83, 77, 74, 74, 76, 80, 84, 88, 90],
+    elbow: [92, 95, 98, 101, 104, 107, 111, 116, 121, 124, 125, 122, 115, 104, 92, 83, 77, 74, 74, 76, 80, 84, 88, 90],
     fore: [5, 2, -2, -7, -12, -16, -20, -23, -25, -26, -26, -24, -20, -15, -10, -6, -3, 0, 3, 5, 7, 8, 8, 7],
     hips: [-4, -5.5, -5.6, -4.6, -3, -1, 1, 2.6, 3.4, 3.6, 3.6, 3.7, 4, 5.5, 5.6, 4.6, 3, 1, -1, -2.6, -3.4, -3.6, -3.6, -3.7],
     chest: [-15, -13.6, -10.8, -6.8, -2, 3, 7.6, 11.4, 14.1, 15.7, 16.2, 15.9, 15, 13.6, 10.8, 6.8, 2, -3, -7.6, -11.4, -14.1, -15.7, -16.2, -15.9],
@@ -160,18 +160,25 @@ export function bounce(age, hold, before, after) {
 // its cycle. What is left between that and the two prints is spread over the
 // step, so that the shoe leaves and lands with the speed it has there.
 // `hip(u)` gives the hip joint and the directions ahead and out at that moment.
-// `leave` and `land` are { ankle, heel, velocity } at the two ends.
+// `leave` and `land` are { ankle, heel, velocity } at the two ends. `keepLow` is how
+// much less the foot comes up, for a man who drives out of the box.
 // A difference in speed at either end is over within the first or last part of
 // the step: the higher this is, the sooner.
 const SETTLE = 6
+// In less time than this from toe-off to landing the foot cannot come up as high
+// and still get down again. The first steps of a run are low for that reason.
+const FULL_SWING_S = 0.33
 // How much longer than in the recording the swinging leg can get, by stature.
 const SLACK = 0.004
 // A shoe comes off the ground fast. It keeps only this much of its slow roll.
 const OFF_THE_TOE = 0.4
-export function swingShoe(u, time, speed, stature, hip, leave, land) {
+export function swingShoe(u, time, speed, stature, hip, leave, land, keepLow = 0) {
+  const [low, high] = [swingLeg(0, speed).up, swingLeg(1, speed).up]
+  const rise = clamp(time / FULL_SWING_S, 0.5, 1) * (1 - keepLow)
   const at = (s) => {
     const { joint, ahead, out } = hip(s)
     const leg = swingLeg(s, speed)
+    leg.up = lerp(lerp(low, high, s), leg.up, rise)
     return joint.clone()
       .addScaledVector(ahead, leg.ahead * stature)
       .addScaledVector(out, leg.wide * stature)
@@ -196,8 +203,9 @@ export function swingShoe(u, time, speed, stature, hip, leave, land) {
   // Nor does it get longer again once the shoe is off the ground.
   const most = Math.min(from, lerp(from, long, ease(u, 0, 0.2))) + SLACK * stature
   const over = span.length() - most
-  if (over > 0 && u < 0.5)
-    ankle.copy(joint).add(span.setLength(most + SLACK * stature * (1 - Math.exp(-over / (SLACK * stature)))))
+  const trailing = 1 - ease(u, 0.25, 0.6)
+  if (over > 0 && trailing)
+    ankle.lerp(span.setLength(most + SLACK * stature * (1 - Math.exp(-over / (SLACK * stature)))).add(joint), trailing)
   const heel = swingLeg(u, speed).heel +
     (leave.heel - swingLeg(0, speed).heel) * (1 - ease(u, 0, 0.45)) +
     (land.heel - swingLeg(1, speed).heel) * ease(u, 0.6, 1)

@@ -5,7 +5,7 @@
 // forearm lays back as the chest turns, then the elbow straightens and the
 // forearm turns over, all in the last 0.04 s before the release.
 import { Vector3 as V } from 'three'
-import { across, ease, forward } from './axes.js'
+import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
 
 const deg = Math.PI / 180
@@ -36,9 +36,16 @@ const ACTION = [
 // A soft throw takes the arm along the same way, slower and with less layback.
 const SLOWEST = 1.7
 
-function reach(release, { shoulder, spine, chest, side, length }, hard) {
+// How each man loads: `own` is -1 for a high elbow with the hand well up and 1
+// for a low, short arm. It is gone before the arm comes through.
+const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
+
+function reach(release, { shoulder, spine, chest, side, length, own = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
-  const [raise, ahead, laid, bend] = curve(release / slow, ACTION).map((a) => a * deg)
+  const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
+  const angles = curve(release / slow, ACTION)
+  const [raise, ahead, laid, bend] =
+    [angles[0] + LOAD[0] * load, angles[1], angles[2] + LOAD[1] * load, angles[3] + LOAD[2] * load].map((a) => a * deg)
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)
@@ -69,9 +76,13 @@ export function throwingArm(release, body, atRelease, ball, hard = 1) {
   const off = ball.clone().sub(freeHand(atRelease, hard))
   const share = release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
+  const open = hand.distanceTo(body.shoulder)
   hand.addScaledVector(off, share)
   elbow.addScaledVector(off, 0.5 * share)
   const span = hand.clone().sub(body.shoulder)
+  // The arm goes on straightening through the ball. It does not fold as the
+  // correction goes.
+  span.setLength(lerp(span.length(), Math.max(span.length(), open), ease(release, 0, 0.02)))
   hand.copy(body.shoulder).add(span.clampLength(0, 1.97 * body.length))
   return { hand, pole: elbow.sub(body.shoulder.clone().lerp(hand, 0.5)), off: off.length() }
 }

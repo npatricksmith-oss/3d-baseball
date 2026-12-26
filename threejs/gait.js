@@ -601,13 +601,16 @@ const REACH_LOW = 0.69
 const PUSH_HEEL = 0.92
 // The longest the pushing leg gets, hip to ankle by stature, and the most its
 // heel comes up for that.
-const TOE_OFF_REACH = 0.862
+const TOE_OFF_REACH = 0.879
 const TOE_OFF = 1.25
 // What is over a limit, with a soft start `soft` on either side of it.
 const excess = (over, soft) => over <= -soft ? 0 : over >= soft ? over : (over + soft) ** 2 / (4 * soft)
 // How much farther back the runner places and recovers his foot on
 // a steady trot, in metres at standard stature.
 const TROT_SHIFT = 0.03
+// How much nearer his hips his foot lands on a trot, by stature. He leans from
+// the ground up, so his feet work behind him (#393).
+const TROT_LEAN = 0.175
 // How the swinging foot's path opens out at speed, in metres: farther
 // behind the hips after the push, farther ahead before landing, and
 // lower through the front half so the knee drives forward, not up.
@@ -847,11 +850,11 @@ export function gait(
       // the ground still bent reads as running in a sit.
       clamp(
         (lerp(
-          actor.fielding ? 0.552 : 0.646,
-          (actor.fielding ? 0.86 : 0.88) * stature,
+          actor.fielding ? 0.6 : 0.62,
+          0.86 * stature,
           ease(landing, 3.2, 7.6) * openGround * (1 - pivot) * real,
         ) +
-          0.092 * slow - 0.085 * driveThrough) /
+          0.092 * slow) /
           Math.max(1, landing),
         box && base && bagDistance(landingSpot, base) < 0.65 && landing < 7 ? 0.152 : 0.082,
         slowSupport,
@@ -965,7 +968,7 @@ export function gait(
     const low = ease(gain, 1.2, 4.5) * (1 - ease(settling, 3, 5.5))
     const reachBehind = stature * lerp(lerp(0.28, 0.38, low), lerp(REACH_BEHIND, REACH_LOW, low), heelUp)
     // A shorter reach in front puts more of the push behind the hip.
-    const reachAhead = stature * lerp(0.27 - 0.07 * running * openGround - TROT_SHIFT * driveThrough, 0.33, ease(-gain, 1.5, 5))
+    const reachAhead = stature * lerp(0.27 - 0.085 * running * openGround - TROT_LEAN * driveThrough, 0.33, ease(-gain, 1.5, 5))
     const landing0 = contactBias * travel
     // Move the print only as far as the leg can follow it: back while
     // there is reach left behind the hips at toe-off, forward while
@@ -1323,7 +1326,8 @@ export function gait(
       const way = direction(at)
       const joint = center(at).addScaledVector(across(way), side * 0.109 * stature)
       return { joint: joint.setZ(0.92 * stature + (s === u ? bob : 0)), ahead: forward(way), out: across(way).multiplyScalar(side) }
-    }, leaving(from, off, weight), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) })
+    }, leaving(from, off, weight), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
+    box ? 0.22 * (1 - ease(middle, first + 0.8, first + 1.4)) : 0)
     return { ...shoe, weight }
   }
   function leaving(print, off, free) {
@@ -1753,7 +1757,9 @@ function strideArm(shoulder, heading, side, run, style) {
   const going = ease(run.armSpeed, 0.15, 1.3)
   const braking = Math.max(0, -run.drive) * ease(run.speed, 1.5, 4) * (1 - 0.7 * run.runOut)
   const size = going * (1 - 0.35 * braking)
-  const upper = lerp(0.02, arm, size)
+  // He pumps them harder while he gains speed.
+  const pump = 1 + 0.3 * ease(run.drive, 0.15, 0.6) * (1 - run.shuffle)
+  const upper = lerp(0.02, arm * pump, size)
   const bend = lerp(0.24, elbow, going) + 0.1 * braking
   const wide = lerp(0.13, out, going) + 0.2 * braking + 0.1 * Math.max(0, style.build - 1)
   const inward = lerp(0.06, fore, going) + 0.12 * braking
@@ -1796,10 +1802,12 @@ export function runningArm(shoulder, heading, side, run, style) {
 // much of the arm is this running arm.
 const PAST_THIGH = 0.18
 export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
+  if (!share) return arm
   const upper = knee.clone().sub(hip)
   const out = across(hips).multiplyScalar(side)
   const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
   const length = arm.shoulder.distanceTo(arm.elbow)
+  const most = Math.max(1.98 * length, arm.hand.distanceTo(arm.shoulder) * (1 - share))
   // Twice, because the end of his reach can bring the hand back toward the thigh.
   for (let i = 0; i < 2; i++) {
     const gap = arm.hand.clone().sub(hip)
@@ -1811,15 +1819,15 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
     // At the end of his reach the hand comes up, not back in against the thigh.
     const span = arm.hand.clone().sub(arm.shoulder)
     const wide = span.dot(out)
-    span.addScaledVector(out, -wide).clampLength(0, Math.sqrt(Math.max(0, (1.98 * length) ** 2 - wide ** 2)))
+    span.addScaledVector(out, -wide).clampLength(0, Math.sqrt(Math.max(0, most ** 2 - wide ** 2)))
     arm.hand.copy(arm.shoulder).add(span).addScaledVector(out, wide)
   }
   const axis = arm.hand.clone().sub(arm.shoulder)
   const half = axis.length() / 2
   axis.normalize()
   const bend = arm.elbow.clone().sub(arm.shoulder)
-  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(length ** 2 - half ** 2))
-  arm.elbow.lerpVectors(arm.shoulder, arm.hand, 0.5).add(bend)
+  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(Math.max(0, length ** 2 - half ** 2)))
+  arm.elbow.lerp(arm.shoulder.clone().lerp(arm.hand, 0.5).add(bend), Math.min(1, 3 * share))
   return arm
 }
 
