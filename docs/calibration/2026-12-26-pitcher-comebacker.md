@@ -52,7 +52,7 @@ Statcast's 2024 ground outs from the pitcher to the first baseman ([Baseball Sav
 
 One throw in the 300 games went past first into right field; before, also one. The batter was out on all but one of the 778 plays with a throw taken at first, as before (all but one of 785). Runs and hits did not move ([ledger](../metrics-ledger.md)).
 
-**Dropped throws.** In 700 games (seeds 0–699) the first baseman dropped 15 of about 1,840 of these throws, before 6 of about 1,850. They are good throws to a man who stands on the bag, and the game draws a drop by chance. Nothing in this change touches that draw, so this can be luck; it was not traced further.
+**Dropped throws.** In 700 games (seeds 0–699) the first baseman dropped 15 of about 1,840 of these throws, before 6 of about 1,850. They are good throws to a man who stands on the bag. A drop is drawn by chance from how long he sees the ball and how far he reaches (agent-models §5.4). He sees each of these throws for more than 0.5 s and needs about 0.2 s, so the rule gives no reason for more drops, and this looks like luck.
 
 **Still different from MLB.** The throws from outside toss range leave at about 28 m/s; in the video they are easier. This is the same question as #701 (easy throws).
 

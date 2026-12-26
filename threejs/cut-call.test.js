@@ -14,7 +14,7 @@ import { ballAt, poseAt } from './tracks.js'
 const home = []
 const passed = []
 const inPlay = []
-for (const { park, plays } of await wholeGames([2, 6, 10, 14, 17, 25])) {
+function read({ park, plays }) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay') continue
     const play = stagedPlay(recorded, park)
@@ -36,6 +36,13 @@ for (const { park, plays } of await wholeGames([2, 6, 10, 14, 17, 25])) {
       if (m.plan) passed.push(m)
     }
   }
+}
+const games = await wholeGames([2, 6, 10, 14, 17, 25])
+games.forEach(read)
+// Games after them until enough catchers call for the cut, whichever games still have one.
+for (let seed = 26; home.filter((m) => m.plan).length < 5 && seed < 66; seed += 4) {
+  const more = await wholeGames([seed, seed + 1, seed + 2, seed + 3])
+  more.forEach(read)
 }
 // How far his chest is turned from the ball.
 const away = ({ play, pose }, t) => {
