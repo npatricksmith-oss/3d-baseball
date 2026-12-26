@@ -20,6 +20,8 @@ function comebackers(game) {
     const at = (t) => poseAt(e.actor.track, t).position
     const toward = forward(angle(e.target))
     if (at(e.throwAt).sub(at(e.at)).dot(toward) < 4) continue
+    // At a run, not with a slow shuffle into the throw.
+    if (at(e.throwAt - 0.2).sub(at(e.throwAt - 0.7)).dot(toward) / 0.5 < 3.4) continue
     found.push({
       e, toward,
       toss: ballAt(play.ball, e.throwAt).z < 1.25,

@@ -119,15 +119,19 @@ const tagAfter = (event) =>
 // With time in hand a man runs at his target with the ball before he lets it go, as a pitcher
 // does with a ball hit back to him (#258). He turns and runs, he does not go there side-on:
 // so do the pitchers in MLB video (docs/calibration/2026-12-26-pitcher-comebacker.md).
-const RUN_AT_IT = { ground: [2, 3.5], pace: [2, 2.8], turn: [0.08, 0.62] }
+// Up to 3 m/s he shuffles into his throw side-on instead.
+const RUN_AT_IT = { ground: [2, 3.5], pace: [3, 3.4], turn: [0.08, 0.62] }
 const runsAtIt = new WeakMap()
 function runsAtTarget(event) {
   if (event?.throwAt == null || !event.target || event.bag || event.pickoff || event.diving || event.riseAt) return 0
   if (!runsAtIt.has(event)) {
     const at = (t) => poseAt(event.actor.track, t).position
     const time = event.throwAt - event.at
-    const along = at(event.throwAt).sub(at(event.at)).dot(forward(angle(event.target)))
-    runsAtIt.set(event, ease(time, 0.9, 1.2) * ease(along, ...RUN_AT_IT.ground) * ease(along / time, ...RUN_AT_IT.pace))
+    // Toward his target. He can start by moving away from it, so his pace is the one he comes to.
+    const along = (from, to) => at(to).sub(at(from)).dot(forward(angle(event.target)))
+    const pace = along(event.throwAt - 0.7, event.throwAt - 0.2) / 0.5
+    runsAtIt.set(event, ease(time, 0.9, 1.2) * ease(along(event.at, event.throwAt), ...RUN_AT_IT.ground) *
+      ease(pace, ...RUN_AT_IT.pace))
   }
   return runsAtIt.get(event)
 }
