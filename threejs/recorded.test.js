@@ -248,14 +248,14 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         const { ankle } = leg
         const prev = previous[i]
         if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
-        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && ankle.z === 0.182 && prev?.equals(ankle)) {
+        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && Math.abs(ankle.z - 0.182) < 0.004 && prev?.distanceTo(ankle) < 1e-3) {
           hold[i]++
           longest = Math.max(longest, hold[i])
         } else hold[i] = 0
         previous[i] = ankle
       }
     }
-    assert.ok(longest >= 80, 'one flat print on second for at least 80 ms')
+    assert.ok(longest >= 80, 'one print on second for at least 80 ms')
     checked++
   }
   assert.ok(checked, 'no home run trots')

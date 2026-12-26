@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { across, clamp, ease, forward, joint, lerp, path, point, turn } from './motion.js'
-import { legTarget, soleHeight } from './legs.js'
+import { HIP_HALF, legTarget, soleHeight } from './legs.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { hbpBallAt, looseBall } from './hbp.js'
 import { callAt } from './signs.js'
@@ -333,7 +333,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const shoulderAt = (side) => point(neck, chest, side * 0.203 * build, 0, 0)
 
   // The knee on the dirt stays put. His hips ride over it, one thigh away.
-  const hipOffset = across(heading).multiplyScalar(0.109 * build)
+  const hipOffset = across(heading).multiplyScalar(HIP_HALF * build)
   const thigh = 0.443 * stature
   const planted = at(out * 0.15, 0.19 * stature, CATCHER.kneeHeight)
     .addScaledVector(across(heading), stepSide === out ? read.step * stepped : 0)

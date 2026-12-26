@@ -5,10 +5,10 @@ import { loading, strideClock, trunkTurn } from './batting-form.js'
 import { batReleaseTime, bodyClock, broughtBack, CHECK, CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { goesDown } from './field-slide.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
-import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
+import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso } from './gait.js'
+import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso, tipHips, turnLean } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 import { between as angleTo } from './crew-look.js'
@@ -234,7 +234,7 @@ function letGo(last, chest, neck, arm, side) {
 // Always take it at the release instant, including on backward seeks.
 // The trousers are about 7 cm from the bone to the cloth at the knee,
 // so bones closer than this put one leg of them through the other.
-const KNEES_APART = 0.14
+const KNEES_APART = 0.11
 
 // Where two straight bones come closest, as the gap from the second to
 // the first.
@@ -463,6 +463,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
           (bob + 0.036 * run.stand - 0.025 * Math.abs(run.drive)) * exit,
       ),
     )
+  // Into a turn the hips go over with the rest of him.
+  const turned = turnLean(run, stature)
+  pelvis.addScaledVector(across(heading), turned.inside * exit)
+  pelvis.z -= turned.drop * exit
   const neck = pelvis
     .clone()
     .add(
@@ -600,13 +604,13 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     if (release < 1) letGo(top.from, torsoTurn, neck, arm, -1)
     return arm
   }
-  const balance = run.balance * exit
+  const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
+    (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit)
   const legs = [],
     arms = []
   for (const side of [-1, 1]) {
     const lead = side === 1
-    const hip = pelvis.clone().addScaledVector(across(hips), side * 0.111 * build)
-    hip.z += side * 0.009 * balance * build
+    const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const step = run.foot(side)
     // The front foot lands a little closed and opens after contact.
     let toe = lead ? 0.22 + 0.25 * stride + (take ? 0 : 0.38 * ease(t, contact, contact + 0.15)) : 1.38 * turn
@@ -695,12 +699,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     // Keep the whole sole clear through the crossover as well as in the run.
     const crossover = step.initial && !lead && run.box ? 0.045 * Math.sin(Math.PI * step.travel) : 0
     const clear = step.initial ? crossover : (step.clear ?? 0)
-    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * (0.086 - 0.065 * run.walk * exit), clear)
+    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * MathUtils.lerp(0.086, 0.03 - 0.14 * run.walk, exit), clear)
     leg.runner = true
     legs.push(leg)
 
     const shoulder = neck.clone().addScaledVector(across(shoulderTurn), side * 0.201 * build)
-    shoulder.z -= side * (0.015 + 0.013 * run.sprint) * balance
+    shoulder.z -= side * (0.015 + 0.013 * run.sprint) * run.balance * exit
     if (!bat && lead && last && letsGo > dropAt && now <= letsGo) {
       arms.push(carryArm(last, { neck, pelvis, chest: torsoTurn, heading, shoulder, stature }, now - dropAt))
       continue

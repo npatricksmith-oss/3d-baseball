@@ -1,7 +1,7 @@
 import { restMotion } from './locomotion.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
-import { airborne, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
@@ -21,7 +21,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, WATCH_SINK } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, tipHips, turnLean, WATCH_SINK } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -1244,6 +1244,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       slide,
     ),
   )
+  // Into a turn the hips go over with the rest of him.
+  const turned = turnLean(run, style.stature)
+  const leaning = actor.fielding ? moving * (1 - ready) : moving
+  pelvis.addScaledVector(across(heading), turned.inside * leaning)
+  pelvis.z -= turned.drop * leaning
   // Preserve the delivery and release envelopes as the arms take over.
   const breath = lerp(0.008 * Math.sin(t * 3 + actor.id), 0.007 * rest.breath, waiting) *
     (1 - pace) * (1 - field)
@@ -1546,9 +1551,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
-  const hipOffset = across(hips)
-    .multiplyScalar(0.109 * style.build)
-    .setZ(-0.109 * Math.sin(run.body.list) * rotation * style.build)
+  const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * style.build),
+    run.body.list * rotation + turned.roll * leaning * Math.cos(hips - heading))
   let anchor = split?.anchor(throwingSide, dt)
   let plantSide = throwingSide
   if (plant && !split) {
@@ -1935,7 +1939,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hips,
       0.443 * style.stature,
       side * lerp(
-        0.089 - 0.065 * run.walk * (1 - held) + 0.14 * catcher + (glove ? 0 : 0.184 * stretch),
+        0.03 - 0.14 * run.walk * (1 - held) + 0.14 * catcher + (glove ? 0 : 0.184 * stretch),
         0.015,
         recover,
       ) - knock,

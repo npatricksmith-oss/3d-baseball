@@ -1,6 +1,6 @@
 import { HOP } from './crow-hop.js'
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
-import { soleHeight, studShift } from './legs.js'
+import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { swingShoe } from './stride.js'
 import { groundDistance } from './tracks.js'
 
@@ -159,7 +159,7 @@ function plainStride(a, b, side, sample) {
     const at = from.pelvis.clone().multiplyScalar((1 - s) * (1 - 2 * s))
       .addScaledVector(middle.pelvis, 4 * s * (1 - s)).addScaledVector(to.pelvis, s * (2 * s - 1))
     return {
-      joint: at.addScaledVector(across(way), side * 0.109 * from.stature),
+      joint: at.addScaledVector(across(way), side * HIP_HALF * from.stature),
       ahead: forward(way),
       out: across(way).multiplyScalar(side),
     }
