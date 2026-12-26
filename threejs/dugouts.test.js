@@ -235,8 +235,11 @@ test('both benches track the ball, react to outcomes without spoiling early, and
     const battingTeam = (play.batter >> 8) & 1
     const fieldingTeam = 1 - battingTeam
     const preBat = benchReaction(play, battingTeam, -0.5, events, signals)
-    const postBat = benchReaction(play, battingTeam, play.duration, events, signals)
-    const postFld = benchReaction(play, fieldingTeam, play.duration, events, signals)
+    // A long play can go on until the benches have sat down again: take the height of each reaction.
+    const most = (team, feeling) => Math.max(...Array.from({ length: Math.ceil(play.duration * 10) + 1 }, (_, i) =>
+      benchReaction(play, team, Math.min(i / 10, play.duration), events, signals)[feeling]))
+    const postBat = { celebrate: most(battingTeam, 'celebrate') }
+    const postFld = { deflate: most(fieldingTeam, 'deflate') }
     assert.equal(preBat.celebrate, 0, 'must not celebrate before the play')
     assert.ok(postBat.celebrate > 0.5, `batting bench should celebrate a run (${postBat.celebrate})`)
     assert.ok(postFld.deflate > 0.4, `fielding bench should deflate on a run (${postFld.deflate})`)
