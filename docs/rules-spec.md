@@ -61,6 +61,7 @@ The complete vocabulary `bb_game` may send. Each is a plain record; positions in
 | `BaseTouched` / `BaseLeft` | t, agent, base | Body capsule enters or leaves the base volume (physics spec §9.4) |
 | `TagContact` | t, fielder, runner, `holding_ball` | Glove or ball-holding hand touches a runner capsule |
 | `RunnerPosition` | t, runner, ground point (x, y) | About 30 Hz per runner while a play is live, every runner at the same tick times (§5.5 compares samples with equal t); for the overrun of first and passing (§5.5), later the base-path check (M5). In `bb_rules` it is its own type (`RunnerPosition`), not an `Input` variant; `step` takes either. (Changed 2026-11-13 from "nearest base path point, heading": the engine projects the point itself, and no rule needs the heading.) |
+| `InfieldFlyJudged` | t | The umpires judge that an infielder can catch a fair fly with ordinary effort (§5.9), at the top of its flight |
 | `PitcherOnRubber` / `PitcherOffRubber` | t | Set/step-off (M5 balks and pickoffs) |
 | `BodyContact` | t, agent A, agent B | Fielder–runner contact (M5 obstruction/interference) |
 
@@ -249,13 +250,25 @@ The play ends at the first of:
 3. **Settled play:** a fielder holds the ball (secured) **inside the infield** (within 47.40 m of home [C]: the edge of the infield dirt on the line through second base, an arc of 95 ft about the pitcher's plate, whose front is 60.5 ft from home, OBR 2.01 diagram 1, so 155.5 ft; changed from 30 m on 2026-10-31 because 30 m excluded second base, 38.8 m from home, where a fielder with no play returns the ball; then 45 m, the dirt's reach as first estimated, which left a second baseman at his deepest Savant pre-pitch spot, 46.60 m, outside; set to the dirt edge on 2026-11-14, Opus infield-fixes review P2-2), and every runner is either touching a base or has had no movement toward the next base for `t_settle` = 1.0 s [E]. A runner caught between bases when time is called returns to the last base legally touched.
 4. **Play timeout:** sim time since contact (or since the pitch, for non-batted plays) exceeds `T_play_max` = 60 s [E]. The engine handles `Input::PlayTimeout` in `play_timeout` and issues a `RulesWarning` with code `play_timeout`. A timeout is a liveness bug; calibration W7 checks it never happens.
 
+### 5.9 Infield fly [S: OBR Definitions "Infield Fly", 5.09(a)(5)]
+
+*(Built 2026-12-26, #352, #261; [note](calibration/2026-12-26-infield-fly.md).)*
+
+- **When it can be one** (`infield_fly_situation`). Fewer than two out, first and second occupied (third does not matter), a batted ball that is not a bunt, still in the air and not yet touched.
+- **Who judges it.** The sim (`live/infield_fly.rs`), once, at the top of the flight. The ball must have left the bat at 25° or more (a lower one is a line drive), be coming down fair, and ask an infielder for no more than ordinary effort: the best placed of the six has to cover the ground left at 4.5 m/s or less on average [E, set so that the calls match MLB's: the balls infielders catch, not those outfielders take]. It then sends `InfieldFlyJudged { t }`. The engine emits `InfieldFly { t }` if the situation holds and ignores the fact if it does not.
+- **What it does.** Nothing until the ball is known to be fair or is caught. Caught: an ordinary fly out (§5.3), with the runners' duty to tag up. Fair and not caught: the batter is out where he is (`OutKind::InfieldFly`, not a force), whoever holds the ball. Foul and not caught: a foul, no out ("Infield Fly, if fair").
+- **The runners.** From the call nobody is forced. The ball is live, so they may go at their own risk, and are out only on a tag. The sim's runners and fielders act on the call 0.25 s after it (`RUNNER_CATCH_CALL_REACT_S`).
+- **Runs.** A third out made this way is the batter's out before he reaches first, so no run counts on it (§6.4).
+- **Scoring.** The putout goes to the fielder who could have caught it, with no assist [S: OBR 9.09(b)(1)].
+- *Not built:* a runner hit by an infield fly while he stands on his base (OBR 5.09(b)(7) exception), with the rest of §5.7 (#407); an umpire who misses the call or makes it late.
+
 ---
 
 ## 6. Outs and Runs
 
 ### 6.1 Batter outs
 
-Strikeout (§4.4); caught fly (§5.3); force at first or tag before reaching first; batter touched by own fair ball outside the box (dead, out) [S: OBR 5.09(a)(7)]; infield fly (M5).
+Strikeout (§4.4); caught fly (§5.3); force at first or tag before reaching first; batter touched by own fair ball outside the box (dead, out) [S: OBR 5.09(a)(7)]; infield fly (§5.9).
 
 ### 6.2 Runner outs
 
@@ -650,6 +663,7 @@ At least **150 scenarios** by the M4 gate, at least one per row below; M5 and M6
 | `overrun` | overrun tagged on the way straight back (no out); attempt toward second; protection spent once back on first; oversliding second (no exemption); ball to first while overrunning; third out elsewhere (left on first); drift short of the attempt line; overrunner a step fair of a runner standing on first | 8 | 11 |
 | `twoonbase` | preceding runner entitled; following runner forced there; force at the next base; force removed first; caught fly ends the forces; liability ends when one leaves; batter-runner forced onto first | 7 | 8 |
 | `passing` | by base touch; by position (level is not past); time play counts / not counts; lead runner's actions (OBR comment play, retreat to second, retreat after a home touch before a catch); passer's home touch scores nothing; out or scored runner cannot be passed; force removed by the passing out; both on one base; fly in doubt lands foul | 12 | 40 |
+| `infieldfly` | dropped: the batter is out and nobody is forced; caught; two out; first base only; comes down foul; a runner who goes and is tagged; the batter passing a runner after the call; landing past the infield | 6 | 8 |
 | `runs` | time play counts / not counts; third out a force; batter out before first | 10 | 10 |
 | `awards` | walk with bases loaded; ground-rule double from time of pitch; throw out of play (infielder first play vs other; first play when all have advanced; after an out; runner held behind a lead runner; three runners blocked; after a caught fly; a runner who went back; a runner who left early on a caught fly; a run scored before the throw; a carom off the wall first); foul ball out of play; fair fly out over foul ground (awards-020: the sim has no deflection fact yet, so the engine's rule is pinned from a fair ruling at third); walk-off on an award; a caught fly carried out of play | 12 | 24 |
 | `interference` | fair ball hits runner; hits umpire before/after passing an infielder | 6 | 0 (#407) |
@@ -657,7 +671,7 @@ At least **150 scenarios** by the M4 gate, at least one per row below; M5 and M6
 | `subs` | pinch hitter with two strikes → K charged; relief mid-count walk charged; three-batter minimum accept/reject incl. inning boundary; second mound visit; DH-loss rejection; double switch batch; re-entry rejected | 20 | Rust suite |
 | `scorer` | error vs hit by margin; FC vs hit; WP vs PB; defensive indifference; earned-run reconstruction; inherited runner after FC | 15 | Rust suite |
 
-In addition to the rows above, `sim/crates/bb_rules/scenarios/` holds `appeal` (8), `hr` (2), `lob` (5), and `review` (24), for **250** TOML fixtures total (**0** marked `known_gap`; `gameflow/gameflow-010.toml` fixed in [#341](https://github.com/npatricksmith-oss/3d-baseball/issues/341)). `subs` and `scorer` have no TOML folders: substitution rules are tested in `sim/crates/bb_rules/src/subs.rs` (4 unit tests), and scoring rules are tested in `sim/crates/bb_stats/tests/{scorer_cases,scorer_rules,fielders_choice,hand_scored,run_charge,missed_base_appeal,walkoff_lob}.rs` (98 tests total). `interference` remains at 0/6 pending batted-ball interference (#407).
+In addition to the rows above, `sim/crates/bb_rules/scenarios/` holds `appeal` (8), `hr` (2), `lob` (5), and `review` (24), for **258** TOML fixtures total (**0** marked `known_gap`; `gameflow/gameflow-010.toml` fixed in [#341](https://github.com/npatricksmith-oss/3d-baseball/issues/341)). `subs` and `scorer` have no TOML folders: substitution rules are tested in `sim/crates/bb_rules/src/subs.rs` (4 unit tests), and scoring rules are tested in `sim/crates/bb_stats/tests/{scorer_cases,scorer_rules,fielders_choice,hand_scored,run_charge,missed_base_appeal,walkoff_lob}.rs` (98 tests total). `interference` remains at 0/6 pending batted-ball interference (#407).
 
 ### 12.4 Property-test design
 
@@ -674,7 +688,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 | Milestone | Rules |
 | :--- | :--- |
 | **M4** | §4 (all, IBB command included); §5 except out-of-base-path; §6; §7 except balk and catcher's interference; §9.1 lineup validity; §10 hits/errors/FC, WP/PB, RBI, earned runs, W/L/S; §11; §12 corpus ≥ 150 |
-| **M5** | Infield fly [S: OBR definition; declared when a fair fly, not a line drive or bunt, can be caught with ordinary effort by an infielder with runners on 1st and 2nd or bases loaded, fewer than two outs; judged from the batted-ball atlas at the moment of apex]; steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
+| **M5** | Infield fly (§5.9, built 2026-12-26); steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
 | **M6** | §9.2–9.6 substitutions, D17, mound visits, mid-PA charging, legal-command set in `ViewState`. Built 2026-12-15: §9.1–§9.5 and the scorer's side (§10.6–§10.7). Not yet: mound visits, the command API and the legal-command set |
 | **Deferred** | Other appeals (batting out of order), manager challenges, pitch clock (pacing is presentation, PLAN §9), runner's lane interference, spectator interference, ejections, protests, suspended games, two-way players, DH-loss substitutions, human-umpire mode |
 
@@ -682,7 +696,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 250 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 258 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).
