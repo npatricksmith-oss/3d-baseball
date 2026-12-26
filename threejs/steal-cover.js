@@ -15,7 +15,7 @@ const REACH = { glove: 0.55, bare: 0.3, ahead: 0.3, behind: 0.08 } // taken with
 const FRONT_EDGE = 0.24 // from the middle of the bag toward the runner
 // For a low throw, or with time in hand, he goes down on the knee of his throwing
 // side, and stays there until he has shown the ball (see MOTION-REFERENCES.md).
-const KNEEL = { low: 0.9, time: 0.3, hips: 0.5, lean: 0.95, out: 0.2, foot: -0.4, ankle: 0.207, heel: 1.42, up: 0.3 }
+const KNEEL = { low: 0.9, time: 0.3, hips: 0.5, lean: 0.9, out: 0.27, foot: -0.42, side: 0.3, ankle: 0.207, heel: 1.42, up: 0.3 }
 const READ = 0.22 // s after the catcher lets go that he can move with the throw
 const LAG = 0.2 // how far the back foot stays behind on a step out to a throw
 
@@ -167,8 +167,9 @@ export function straddle(pose, plan, t, style) {
   const lean = lerp(lerp(lerp(lerp(0.5, lerp(0.92, 0.24, high), taking), 1.02 - 0.5 * room, down), KNEEL.lean, knee * down), 0.2, clear)
   const toBall = turn(0, angle(plan.point.clone().sub(hips)) - face, 1)
   const toTag = turn(0, plan.slide.heading + Math.PI - face, 1)
-  const chest = face + lerp(clamp(0.6 * toBall, -0.6, 0.6) * taking, 0.4 * toTag, down * (1 - clear))
+  const chest = face + lerp(clamp(0.6 * toBall, -0.6, 0.6) * taking, lerp(0.4, 0.7, knee) * toTag, down * (1 - clear))
   const neck = point(hips, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
+  pose.kneels = knee
   pose.pelvis.lerp(hips, settle)
   pose.neck.lerp(neck, settle)
   pose.hips = turn(pose.hips, face, settle)
@@ -198,7 +199,7 @@ export function straddle(pose, plan, t, style) {
     const kneel = side === -plan.glove ? knee : 0
     if (kneel) {
       const lift = 0.05 * Math.sin(Math.PI * kneel)
-      ankle.lerp(point(hips, face, side * 0.17, KNEEL.foot * scale, 0).setZ(KNEEL.ankle), kneel)
+      ankle.lerp(point(hips, face, side * KNEEL.side, KNEEL.foot * scale, 0).setZ(KNEEL.ankle), kneel)
       ankle.z += lift
     }
     const hip = leg.hip.clone().lerp(point(hips, face, side * style.build * 0.109, 0, 0), settle)
@@ -229,7 +230,10 @@ export function straddle(pose, plan, t, style) {
       hand.lerp(point(neck, chest, side * 0.12, 0.33 * scale, -0.2), clear)
     } else {
       hand = point(neck, chest, side * 0.17, 0.33 * scale, -0.28)
-        .lerp(point(neck, chest, side * lerp(0.36, 0.42, knee), lerp(0.12, -0.1, knee), lerp(-0.34, -0.42, knee)), Math.max(taking, down) * (1 - clear))
+        .lerp(point(neck, chest, side * 0.36, 0.12, -0.34), Math.max(taking, down) * (1 - clear))
+      // On his knee he rests that hand on the thigh.
+      const { hip: top, knee: end } = pose.legs[i]
+      if (kneel) hand.lerp(top.clone().lerp(end, 0.55).add(point(new V(), face, side * 0.05, 0.05, 0.1)), kneel)
     }
     arm.hand.lerp(hand, settle)
     const pole = point(new V(), chest, side, -0.4, -0.6)

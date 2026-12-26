@@ -138,7 +138,7 @@ function tagAim(play, event, i, t, pose, base, contact, events) {
   if (upright && !plan) return null
   const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
   const weight = ease(t, start, tag.at) *
-    (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
+    (held ? held.weight : 1 - ease(t, tag.at + 0.14 * (pose.kneels ?? 0), Math.min(end, tag.at + 0.29 + 0.25 * (pose.kneels ?? 0))))
   if (!weight) return null
   const { actor } = event
   const plant = poseAt(actor.track, tag.at).position

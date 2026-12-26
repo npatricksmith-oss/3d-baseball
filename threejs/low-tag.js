@@ -22,7 +22,7 @@ const KNEE = { side: 0.13, back: -0.13, ankle: 0.16, heel: 1.42 }
 const FOOT = { side: 0.47, ahead: 0, open: 1 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
 // and how far he goes. His other knee comes down too.
-const FOLLOWS = { hips: 0.7, chest: 0.5, along: 0.16 }
+const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.1, back: 0.1 }
 const ARM = 0.95 // from his hips to the glove at the tag, along the ground
 const BESIDE = 0.78 // from the runner's way
 const NEARER = 0.62
@@ -89,7 +89,7 @@ export function kneelToTag(pose, plan, t, style) {
   const after = ease(t, tag + 0.03, tag + 0.42)
   const hips = plan.facing + plan.open * (1 - turned) + plan.after * FOLLOWS.hips * after
   const pelvis = point(from, plan.facing, 0, -0.1 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
-    .addScaledVector(plan.lane, FOLLOWS.along * after)
+    .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -FOLLOWS.back * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
   const lean = lerp(lerp(lerp(0.4, 0.98, low), 0.9, turned), 1.12, out) - 0.3 * shown
