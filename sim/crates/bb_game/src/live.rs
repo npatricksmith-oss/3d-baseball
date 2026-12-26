@@ -13948,6 +13948,9 @@ impl<'a> Sim<'a> {
                 }
             }
         }
+        if self.runs_on(by) {
+            return;
+        }
         // Carry and throw are alternatives in ONE table. In particular, taking
         // the nearby bag cannot bypass an available lead force or double play.
         let mut options = self.holder_options(by);
