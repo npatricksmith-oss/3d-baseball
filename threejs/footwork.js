@@ -80,8 +80,12 @@ const stretches = new WeakMap()
 // When each foot swings to its place for a man still running in, in s from the catch.
 const RUSH = { glove: [-0.27, -0.02], bag: [-0.32, -0.08] }
 // The quickest turn at second base with room for his two steps. The game lets
-// him throw 0.45 s after the catch, up to 0.12 s sooner if the feed was slow.
-const PIVOT_MIN_S = 0.3
+// him throw 0.45 s after the catch, and sooner if the feed was slow.
+const PIVOT_MIN_S = 0.26
+// He makes the turn from the bag if he is on it at the catch and about there
+// as he lets go or right after it, in metres. The recording often takes him off
+// it with the throw. One who comes across it on the run can be back on it by then.
+const PIVOT_M = [0.15, 0.3]
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -92,8 +96,8 @@ export function receivingStance(event) {
     event.throwAt != null &&
     event.target &&
     event.throwAt - at >= PIVOT_MIN_S &&
-    center(at).distanceTo(bag) < 0.12 &&
-    center(event.throwAt + 0.32).distanceTo(bag) < 0.12
+    center(at).distanceTo(bag) < PIVOT_M[0] &&
+    [0, 0.32].some((s) => center(event.throwAt + s).distanceTo(bag) < PIVOT_M[1])
   // A toss directly over the bag keeps the ordinary square plant.
   // A high throw can be within normal reach. The force still needs a
   // planted cleat and a step away from the runner after the catch.
@@ -114,7 +118,7 @@ export function receivingStance(event) {
   const delay = 0.105 * late
   // Still two or three strides away as the ball comes, he has no time to set
   // up first. He runs until each foot can reach the place where it is to stand.
-  const rush = ease(inward, 1, 1.6)
+  const rush = relay ? ease(inward, 0.25, 0.8) : ease(inward, 1, 1.6)
   const ready = center(at - 0.467 + delay)
     .sub(bag)
     .addScaledVector(forward(incoming), 0.206 * late)
