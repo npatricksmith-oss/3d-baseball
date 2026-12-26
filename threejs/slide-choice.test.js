@@ -97,7 +97,8 @@ test('feet first, his own leg leads', () => {
     const ahead = (v) => v.clone().sub(pelvis).dot(dir)
     assert.ok(ahead(legs[lead].ankle) > ahead(legs[1 - lead].ankle) + 0.3, 'the other leg is folded')
     assert.ok(flat(legs[lead].ankle).distanceTo(bags[2]) < 0.15)
-    assert.ok(ahead(arms[1 - lead].hand) > ahead(arms[lead].hand) + 0.05, 'the opposite arm balances him')
+    // Six of seven real men throw up the arm over the leading leg and put the other hand on the dirt.
+    assert.ok(arms[lead].hand.z > pose(slide.at).neck.z && arms[1 - lead].hand.z < 0.15, 'one arm up, one hand down')
   }
 })
 

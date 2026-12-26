@@ -753,8 +753,9 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
       // Too far apart for the widest lens, as on a phone held upright. Keep the runner.
       const side = 0.84 * Math.atan(Math.tan(most) * aspect)
       pan = clamp(pan, bearing(runner) - side, bearing(runner) + side)
-      const high = 0.7 * most
-      nod = clamp(nod, tilt(runner) - high, tilt(runner) + high)
+      // The near ground at the bottom is stretched, so look a little lower than the middle.
+      const high = 0.9 * most
+      nod = clamp(nod - 0.05 * most, tilt(runner) - high, tilt(runner) + high)
     }
     return [pan, nod, degrees(Math.min(lens, most))]
   }, still)
@@ -767,6 +768,9 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   }
 }
 
+// How far in front of the High Home camera a foul ball is last followed, in metres.
+export const PRESS_BOX_M = 8
+
 function planHigh(play, events, aspect, base, metrics) {
   const fit = Math.max(1, boxAspect / aspect)
   // Fixed press-box camera mount centered high behind home plate.
@@ -778,9 +782,17 @@ function planHigh(play, events, aspect, base, metrics) {
   const release = first?.throwAt ?? Infinity
   const bearingOf = (p) => Math.atan2(p.x - mount.x, p.y - mount.y)
   const rangeOf = (p) => Math.max(8, Math.hypot(p.x - mount.x, p.y - mount.y))
-  const balls = (t) => {
+  // A foul that goes back over the press box is out of sight. Look on at where it was last seen.
+  let gone = Infinity
+  if (analysis.isFoul)
+    for (let t = contact; t < play.duration && gone === Infinity; t += 1 / 30)
+      if (ballAt(play.ball, t).y < mount.y + PRESS_BOX_M) gone = t
+  const balls = (now) => {
+    const t = Math.min(now, gone)
     const live = ballAt(play.ball, Math.max(t, contact))
     const smooth = smoothBall(play, Math.max(t, contact), 0.24, contact)
+    // Come down with it as it falls behind the camera.
+    if (now > gone) live.z = smooth.z = Math.min(live.z, ballAt(play.ball, now).z)
     if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, live, smooth)
     return { live, smooth }
   }
