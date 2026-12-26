@@ -21,6 +21,7 @@ mod behind_ball;
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
+mod arm_slot;
 mod back_to_first;
 mod backups;
 mod bag_throw;
@@ -2830,6 +2831,8 @@ struct Fielder {
     /// than he needs). `None`: as soon as he can.
     be_there_by: Option<f64>,
     a: FielderAttrs,
+    /// Where he stood at the pitch.
+    stood: Vec3,
     pos: Vec3,
     /// Velocity on the ground, m/s.
     vel: Vec3,
@@ -11121,8 +11124,8 @@ impl<'a> Sim<'a> {
     /// Closest catchable spot and time from the observed ball motion. Follow the
     /// bounce and roll if the airborne throw falls outside the step-in distance.
     fn project_reception(&self, pe: Vec3, ve: Vec3, aim: Vec3, horizon: f64, step_in: f64) -> Option<(Vec3, f64)> {
-        // He assumes a throw's typical backspin.
-        let w = Vec3::new(ve.x, ve.y, 0.0).normalized().cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
+        // He knows how such a throw runs and drops.
+        let w = self.expected_spin(ve);
         let r = Vec3::new(pe.x, pe.y, pe.z.max(self.inp.env.ball.radius));
         let pred = fly_throw(self.inp.env, BallState { r, v: ve, w }, self.t, horizon);
         let near = |q: &Vec3| m::hypot(q.x - aim.x, q.y - aim.y);
@@ -11332,7 +11335,7 @@ impl<'a> Sim<'a> {
         let (gain, _, _) = plate_weighing(los, sp, sv, view);
         (
             r + gain
-                * (position_from_plate(reference_env(), hand, v, typical_throw_spin(v), view) - r),
+                * (position_from_plate(reference_env(), hand, v, self.expected_spin(v), view) - r),
             v,
         )
     }
@@ -11365,7 +11368,7 @@ impl<'a> Sim<'a> {
     /// runner whose read it is (his own next base is a play if he goes; see the cut below).
     fn project_runner_throw(&self, p: Vec3, v: Vec3, reader: Option<usize>) -> ThrownRead {
         let env = reference_env();
-        let w = typical_throw_spin(v);
+        let w = self.expected_spin(v);
         let s0 = BallState { r: Vec3::new(p.x, p.y, p.z.max(env.ball.radius)), v, w };
         let tr = if s0.r.z == env.ball.radius && v.z <= 0.0 {
             // If his look puts a descending throw on the turf, he reads the hop now.
@@ -15032,8 +15035,13 @@ impl<'a> Sim<'a> {
     /// (agent-models §5.5).
     fn release_z(&self, by: usize) -> f64 {
         let fd = &self.f[by];
-        let grounder = !fd.catch_received_throw && self.caught_at.is_none();
-        self.bare_release_z(by).unwrap_or_else(|| fd.a.release_z(by, grounder))
+        self.bare_release_z(by)
+            .unwrap_or_else(|| fd.a.release_z(by, self.off_the_ground(by)))
+    }
+
+    /// Whether the holder `by` has bent for a ball on the ground (no throw or fly he took).
+    fn off_the_ground(&self, by: usize) -> bool {
+        !self.f[by].catch_received_throw && self.caught_at.is_none()
     }
 
     /// Fielder `by` throws to ground point `tgt` for `receiver` (the ball is headed for base
@@ -15072,7 +15080,10 @@ impl<'a> Sim<'a> {
         } else {
             tgt
         };
-        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws, self.release_z(by));
+        let len = m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y);
+        let slot = Self::has_slot(by) && !flip;
+        let release_z = if slot && self.off_the_ground(by) { self.slot_z_now(by, len) } else { self.release_z(by) };
+        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws, release_z);
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };
         if flip {
@@ -15106,11 +15117,24 @@ impl<'a> Sim<'a> {
             None => solve_throw(&aim_env, release_z, z, reach, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
+        // His arm slot makes the ball run and drop: he aims off by as much.
+        let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized();
+        let arm = if fd.a.throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
+        let spin = |v: Vec3| arm_slot::slot_spin(v, release_z, len, arm);
+        let (h, elev) = if slot {
+            let v = arm_slot::aim_with_spin(self.inp.env, throw_state(r0, h, v_aim, elev), r0 + h * reach + Vec3::Z * (z - release_z), spin).v;
+            (Vec3::new(v.x, v.y, 0.0).normalized(), m::asin(v.z / v.norm()))
+        } else {
+            (h, elev)
+        };
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
         let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
-        let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
-        self.launch_throw(throw_state(r0, h, ex.speed, elev + ex.pitch_err), tgt, b, receiver, relay);
+        let mut s0 = throw_state(r0, h.rotate(Vec3::Z, ex.yaw_err), ex.speed, elev + ex.pitch_err);
+        if slot {
+            s0.w = spin(s0.v);
+        }
+        self.launch_throw(s0, tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
         if by >= 6 && cut_trace::enabled() {
             self.trace_cut(by, b, relay);
@@ -15554,6 +15578,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 slipped: false,
                 id: inp.fielders[i],
                 a: inp.fattrs[i],
+                stood: home[i],
                 pos: home[i],
                 vel: Vec3::ZERO,
                 jump: jump_at_contact(inp, i, home[i]),
@@ -16252,6 +16277,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod arm_slot_tests;
     mod back_to_first_tests;
     mod backups_tests;
     mod behind_ball_tests;
