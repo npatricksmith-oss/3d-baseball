@@ -61,9 +61,9 @@ const ROUND = [
   [-0.42, 20, 0, -6, 80],
   [-0.36, 26, -26, -14, 50],
   [-0.3, 42, -40, -8, 42],
-  [-0.25, 60, -42, 10, 52],
-  [-0.2, 76, -38, 36, 72],
-  [-0.16, 88, -32, 66, 94],
+  [-0.24, 58, -42, 4, 50],
+  [-0.19, 76, -38, 34, 70],
+  [-0.155, 89, -32, 66, 94],
   [-0.125, 97, -22, 92, 110],
   [-0.09, 99, -14, 112, 112],
 ]
@@ -229,7 +229,7 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const held = (1 - hangs) * ease(at, -0.18, -0.1) * (1 - ease(at, 0.02, 0.12))
   angles[0] += 16 * held
   angles[2] += 34 * held
-  angles[3] += 16 * held
+  angles[3] += 28 * held
   // An infielder and a catcher finish with the glove up in front of the chest.
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up

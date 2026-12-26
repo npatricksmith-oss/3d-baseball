@@ -336,7 +336,7 @@ function plan(event, pose, base) {
         (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
         (1 - ease(speed, 0.8, 3.25)))
       // His back toe drags until the ball is about to go.
-      off = lerp(off, throwAt + (outfield ? -0.01 : 0), still)
+      off = lerp(off, throwAt + (outfield ? -0.01 : 0.03), still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
       // Hips that go on toward the target need this foot farther out in front of them.
@@ -467,12 +467,14 @@ function plan(event, pose, base) {
       while (off < late && Math.abs(past(off + 0.01) + 0.1) < 0.5) off += 0.01
     }
     // A long stride takes his hips away from the foot he pushes off. It leaves
-    // before that leg is stretched, and not in a hurry after the throw.
-    if (drive && !hops && throwsFromIt(event) && setBase(event, sample(event.at).low, sample(event.at).speed) > 0.5)
+    // before that leg is stretched, up on its toe, and not in a hurry after the throw.
+    if (drive && !hops && throwsFromIt(event) && setBase(event, sample(event.at).low, sample(event.at).speed) > 0.5) {
+      const onToe = ankle.clone().addScaledVector(forward(toe), studShift(0.8)).setZ(soleHeight(0.8))
       for (let at = land + 0.05; at < off; at += 0.02) {
         const now = sample(at)
-        if (now.pelvis.clone().addScaledVector(across(now.hips), side * HIP_HALF).distanceTo(ankle) > 0.95 * now.stature) off = at
+        if (now.pelvis.clone().addScaledVector(across(now.hips), side * HIP_HALF).distanceTo(onToe) > 0.95 * now.stature) off = at
       }
+    }
     const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
     // With no time to shuffle he pushes off the foot he took the ball at.
     const own = steps[side > 0 ? 1 : 0].at(-1)
