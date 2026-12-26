@@ -17,7 +17,11 @@ export function fromTheMound(play, events, contact, park) {
   if (event && play.pitch?.call !== 'Pickoff') {
     const { actor } = event
     // The pitch itself left his hand from this same mound: see fitMound.
-    const ball = play.ball.map(([t, [x, y, z], ...rest]) => [t, [x, y, t > contact ? z - under(actor, t, park) : z], ...rest])
+    // While he holds the ball its height stays as it was when he took it. If it changed as he
+    // walks down the slope, the ball would look like one that comes up with a man who was down.
+    const { heldAt = Infinity, throwAt } = event
+    const dirt = (t) => under(actor, t >= heldAt && t < (throwAt ?? Infinity) ? heldAt : t, park)
+    const ball = play.ball.map(([t, [x, y, z], ...rest]) => [t, [x, y, t > contact ? z - dirt(t) : z], ...rest])
     const level = { ...play, ball }
     seen = { actor, play: level, events: review(level).events }
   }
