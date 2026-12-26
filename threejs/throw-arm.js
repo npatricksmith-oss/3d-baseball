@@ -7,7 +7,7 @@
 import { Vector3 as V } from 'three'
 import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
-import { ARM as IN_THE_AIR, GLOVE as OFF_GLOVE } from './jump-throw.js'
+import { ARM as IN_THE_AIR, FOLLOW, GLOVE as OFF_GLOVE } from './jump-throw.js'
 import { ARM, GLOVE, lowArm } from './run-throw.js'
 
 const deg = Math.PI / 180
@@ -190,6 +190,10 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   }
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
   if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
+  if (leaps) {
+    const on = (0.4 + 0.6 * high) * ease(at, 0, 0.035)
+    curve(at, FOLLOW).forEach((a, i) => (made[i] = lerp(made[i], a, on)))
+  }
   if (runs) {
     const low = lowArm(release, slot)
     curve(release, ARM).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], runs)))

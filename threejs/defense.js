@@ -31,7 +31,7 @@ import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
-import { CHEST as JUMP_CHEST, highest, HIPS as JUMP_HIPS, jumps } from './jump-throw.js'
+import { BELT, CHEST as JUMP_CHEST, highest, HIPS as JUMP_HIPS, jumps } from './jump-throw.js'
 import { CHEST as RUN_CHEST, DROP, HIPS as RUN_HIPS, LOOKS, onTheRun } from './run-throw.js'
 import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
@@ -1811,7 +1811,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // shortening that stride and sliding the foot off the base.
   // At full stretch his hips open toward the bag, which gives the leg a little more reach.
   const hipOffset = tipHips(across(hips).multiplyScalar((HIP_HALF + 0.017 * stretch) * style.build),
-    run.body.list * rotation + turned.roll * leaning * Math.cos(hips - heading))
+    run.body.list * rotation + turned.roll * leaning * Math.cos(hips - heading) - (leaps ? throwingSide * curve(release, BELT)[0] : 0))
   let anchor = split?.anchor(throwingSide, dt)
   let plantSide = throwingSide
   if (plant && !split) {

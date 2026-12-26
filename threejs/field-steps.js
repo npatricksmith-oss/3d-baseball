@@ -3,7 +3,7 @@ import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn
 import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
-import { flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
+import { BELT, flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_OUT, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { bareHanded } from './bare-hand.js'
@@ -213,7 +213,7 @@ const PLANTED_STRIDE = 0.95
 
 // The two legs of a jump throw in the air, and how soon each is on its path.
 const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05 }
-const KICKS = { path: KICK, toes: KICK_TOES, joins: 0.1 }
+const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1 }
 
 const pickups = new WeakMap()
 function plan(event, pose, base) {
@@ -761,12 +761,15 @@ export function pickupSteps(event, t, sample, split, base) {
         const [ahead, aside, up] = curve(release, b.flies.path)
         const share = ease(t, a.off, a.off + b.flies.joins) * (1 - ease(t, b.land - 0.1, b.land))
         const hip = pelvis.clone().addScaledVector(across(hips), side * HIP_HALF * b.stature)
-        const out = point(hip, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + up * b.stature)
+        const tip = Math.sin(curve(release, BELT)[0]) * HIP_HALF * (b.flies.out ? 1 : -1)
+        const out = point(hip, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + (up + tip) * b.stature)
         const from = t < (a.off + b.land) / 2 ? a : b
         const pitch = lerp(from === a ? push : heelStrike(b), curve(release, b.flies.toes)[0], share)
         const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(pitch)).setZ(soleHeight(pitch)).lerp(out, share)
         ankle.z = Math.max(ankle.z, soleHeight(pitch))
-        return { ...swing, ankle, toe: stepTurn(a.toe, b.toe, u, ease(u, 0, 0.45)), heel: pitch }
+        let toe = stepTurn(a.toe, b.toe, u, ease(u, 0, b.flies.out ? 0.45 : 0.32))
+        if (b.flies.out) toe = turn(toe, hips + side * curve(release, b.flies.out)[0], ease(release, -0.36, -0.26) * (1 - ease(release, -0.08, 0.06)))
+        return { ...swing, ankle, toe, heel: pitch }
       }
       if (b.swings) {
         const release = t - event.throwAt
