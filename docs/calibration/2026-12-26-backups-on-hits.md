@@ -68,8 +68,6 @@ Both standard runs, 300 games each. Both versions have PRs #912, #919, #926 and 
 
 The scores do not move, and that is expected: only about 36 throws in 100 games get away for more than half a second.
 
-A correction after these runs keeps the far corner man on the line behind second once a single is fielded. RERUN_NOTE
-
 ## 5. Still open
 
 - With a runner on second or third, two of three throws to second still have nobody behind them. The pitcher is at home, the first baseman is the cutoff man or holds first, and the far outfielder has 60 m to run.
