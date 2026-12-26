@@ -52,7 +52,18 @@ const LONG = [
   [-0.12, 98, -18, 97, 83],
   [-0.09, 99, -11, 112, 96],
 ]
-// The two join where the forearm is up.
+// A catcher has no time for either. The ball goes from his chest straight up to
+// his ear, with the elbow bent and the hand never far behind his mask. Read from
+// a slow replay of a throw to second: see MOTION-REFERENCES.md.
+const QUICK = [
+  [-0.42, 34, 26, 58, 128],
+  [-0.34, 52, 8, 78, 126],
+  [-0.26, 74, -8, 92, 128],
+  [-0.19, 90, -16, 99, 121],
+  [-0.14, 95, -16, 105, 109],
+  [-0.09, 99, -11, 112, 96],
+]
+// They join where the forearm is up.
 const JOIN = [-0.11, -0.09]
 
 // A soft throw takes the arm along the same way, slower and with less layback.
@@ -67,15 +78,17 @@ const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
 // and not over it. On the way up the hand stays near his head too.
 const SHORT = [-14, 34, 24] // upper arm, bend at the release, bend on the way up, in degrees
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0 }, hard) {
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
   const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
   const wide = long * (1 - ease(release / slow, ...JOIN))
   const angles = curve(release / slow, ACTION)
   if (wide) curve(release / slow, LONG).forEach((a, i) => (angles[i] = lerp(angles[i], a, wide)))
+  const near = quick * (1 - ease(release / slow, ...JOIN))
+  if (near) curve(release / slow, QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
   const low = short * ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
   const bent = short * ease(release, -0.075, -0.03) * (1 - ease(release, -0.022, 0.022))
-  const folded = short * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
+  const folded = short * (1 - quick) * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
   const [raise, ahead, laid, bend] = [
     angles[0] + LOAD[0] * load + SHORT[0] * low,
     angles[1],
