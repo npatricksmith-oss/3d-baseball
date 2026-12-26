@@ -73,7 +73,7 @@ function aimAt(pose, from) {
   return points.sort((a, b) => a.distanceToSquared(from) - b.distanceToSquared(from))[0]
 }
 
-const shinOf = (pose, from) => pose.legs.map(({ knee, ankle }) => knee.clone().lerp(ankle, 0.8))
+const shinOf = (pose, from) => pose.legs.map(({ knee, ankle }) => knee.clone().lerp(ankle, 0.97))
   .sort((a, b) => a.distanceToSquared(from) - b.distanceToSquared(from))[0]
 
 const room = (body, point, fingers) => {
@@ -143,16 +143,19 @@ export function bodyTag(tag, event, runner, end, poses) {
     if (kneels) from.z = 0.3
     const aim = kneels ? shinOf(body, from) : aimAt(body, from)
     const toward = aim.clone().sub(from)
-    if (kneels) toward.z = -0.35 * Math.hypot(toward.x, toward.y)
+    if (kneels) toward.z = -0.12 * Math.hypot(toward.x, toward.y)
     toward.normalize()
     const offset = firstTouch(solids(body, style), aim, toward, low).sub(root(tag.at))
     const moved = (t) => apart(t).sub(met)
     // The place on him nearest to `point`, with the glove on it from the fielder's side.
     const onLeg = (point, { body, fielder }) => {
-      const aim = body.legs.flatMap(({ hip, knee, ankle }) => [[hip, knee], [knee, ankle]])
+      const aim = body.legs.map(({ knee, ankle }) => [knee, ankle])
         .map(([a, b]) => new Line3(a, b).closestPointToPoint(point, true, new V()))
         .sort((a, b) => a.distanceToSquared(point) - b.distanceToSquared(point))[0]
-      const down = aim.clone().sub(fielder.arms[fielder.gloveArm].shoulder).normalize()
+      // At the side of the leg that is toward him, not on top of it.
+      const down = aim.clone().sub(fielder.arms[fielder.gloveArm].shoulder)
+      down.z = Math.max(down.z, -0.25 * Math.hypot(down.x, down.y))
+      down.normalize()
       return firstTouch(solids(body, style), aim, down, low)
     }
     // Stay on him until he has gone past, or for a moment if he stops.

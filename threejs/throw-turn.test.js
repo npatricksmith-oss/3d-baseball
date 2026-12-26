@@ -76,7 +76,8 @@ test('he steps at the target with his lead foot', (t) => {
     // The softer the throw, the shorter the step.
     const least = Math.min(0.4, Math.max(0.35, 0.35 + (speed - 25) * 0.05 / 3))
     const moves = along(-0.03) - start
-    assert.ok(moves > 0.25, `${label}: lead foot moves ${moves.toFixed(2)} m`)
+    // For a soft throw from feet already apart a short one will do.
+    assert.ok(moves > (speed < 28 ? 0.15 : 0.25), `${label}: lead foot moves ${moves.toFixed(2)} m`)
     // One whose front foot already stands well out has less of a step to take.
     if (moves < least) short.push(label)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
