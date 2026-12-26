@@ -643,8 +643,8 @@ export function pickupSteps(event, t, sample, split, base) {
       // After a crow hop the front leg comes through at once and reaches out low,
       // and stays out in front of him until the hips have caught up.
       const reaches = ease(b.stride, 0, 0.6) * (a.hops || b.catcher ? 1 : 0.7)
-      // An infielder brings it in beside the back foot first, and steps out in a third of a second.
-      const outAt = a.hops || b.catcher ? 0 : reaches * Math.max(0, 1 - 0.32 / (b.land - a.off))
+      // An infielder brings it in beside the back foot first, and steps out in a quarter of a second.
+      const outAt = a.hops || b.catcher ? 0 : ease(b.stride, 0, 0.6) * Math.max(0, 1 - 0.25 / (b.land - a.off))
       // A long way in little time takes all of the time.
       const early = Math.max(0.7, a.ankle.distanceTo(b.ankle) / (b.land - a.off) / 8)
       const travel = ease(u, outAt, a.hops || b.catcher ? lerp(1, Math.min(1, early), reaches) : 1)

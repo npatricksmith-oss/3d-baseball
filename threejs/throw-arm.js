@@ -57,14 +57,14 @@ const LONG = [
 // then goes up beside his ear in a tenth of a second. Read from side-on films of four
 // infielders.
 const ROUND = [
-  [-0.46, 20, 30, 10, 118],
-  [-0.38, 14, 12, -10, 86],
-  [-0.32, 15, -8, -18, 60],
-  [-0.27, 23, -24, -14, 48],
-  [-0.22, 37, -34, -2, 58],
-  [-0.18, 61, -36, 20, 84],
-  [-0.145, 88, -29, 60, 108],
-  [-0.12, 98, -21, 92, 114],
+  [-0.5, 22, 30, 10, 116],
+  [-0.42, 20, 0, -6, 80],
+  [-0.36, 26, -26, -14, 50],
+  [-0.3, 42, -40, -8, 42],
+  [-0.25, 60, -42, 10, 52],
+  [-0.2, 76, -38, 36, 72],
+  [-0.16, 88, -32, 66, 94],
+  [-0.125, 97, -22, 92, 110],
   [-0.09, 99, -14, 112, 112],
 ]
 // A catcher has no time for either. The ball goes from his chest straight up to
@@ -100,7 +100,7 @@ const SHORT = [-14, 22, 6] // upper arm, bend at the release, bend on the way up
 
 // From lower than the first height the arm drops as well: 1 at the second. In
 // metres for a man of ordinary size.
-const SLOT = [1.75, 0.95]
+const SLOT = [1.8, 0.95]
 const DROPPED = [-26, 22] // upper arm, bend on the way up, in degrees
 export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
 
@@ -112,7 +112,7 @@ const paced = (release, hard) => {
 
 function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0 }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
-  const at = paced(release, hard) * (1 - 0.28 * short * ease(release, 0, 0.05) * (1 - ease(release, 0.12, 0.3)))
+  const at = paced(release, hard) * (1 - 0.45 * short * ease(release, 0, 0.04) * (1 - ease(release, 0.1, 0.34)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)
@@ -199,6 +199,18 @@ const LEAD_FOLD = [
   [-0.07, 58, -2, -2, 122],
   [-0.03, 42, 6, -8, 116],
 ]
+// An infielder turned that far has the glove out in front of his chest, on the far side from
+// the target, and brings the elbow round as he unwinds.
+const LEAD_TURNED = [
+  [-0.56, 38, 46, -6, 112],
+  [-0.46, 54, 56, -10, 80],
+  [-0.38, 68, 62, -16, 44],
+  [-0.3, 74, 60, -22, 26],
+  [-0.24, 76, 50, -28, 34],
+  [-0.18, 74, 32, -34, 64],
+  [-0.13, 69, 12, -46, 88],
+  [-0.09, 52, -3, -46, 98],
+]
 export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const at = paced(release, hard)
   const angles = curve(at, LEAD)
@@ -206,6 +218,8 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   if (near) curve(at, LEAD_QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
   const folded = fold * (1 - ease(at, -0.03, 0.03))
   if (folded) curve(at, LEAD_FOLD).forEach((a, i) => (angles[i] = lerp(angles[i], a, folded)))
+  const turned = (body.short ?? 0) * (1 - quick) * (1 - fold) * (1 - ease(at, -0.13, -0.09))
+  if (turned) curve(at, LEAD_TURNED).forEach((a, i) => (angles[i] = lerp(angles[i], a, turned)))
   // An outfielder leads with a high elbow and lets the glove hang from it.
   const hangs = 1 - (body.short ?? 0)
   const high = hangs * ease(at, -0.46, -0.34) * (1 - ease(at, -0.24, -0.14))

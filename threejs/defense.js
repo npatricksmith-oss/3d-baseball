@@ -429,10 +429,11 @@ const throwChest = [
 // An infielder turns farther: on film his back shows a little to the target's side while he
 // still steps toward it. He starts to unwind sooner, as the front foot goes out.
 const infieldHips = [
-  [-0.45, 92],
-  [-0.32, 104],
-  [-0.24, 96],
-  [-0.175, 72],
+  [-0.5, 104],
+  [-0.4, 118],
+  [-0.32, 118],
+  [-0.24, 102],
+  [-0.175, 74],
   [-0.14, 52],
   [-0.103, 28],
   [-0.07, 11],
@@ -442,13 +443,14 @@ const infieldHips = [
   [0.2, -24],
 ]
 const infieldChest = [
-  [-0.6, 84],
-  [-0.42, 112],
-  [-0.3, 124],
-  [-0.24, 122],
-  [-0.18, 107],
+  [-0.6, 100],
+  [-0.48, 128],
+  [-0.38, 138],
+  [-0.3, 138],
+  [-0.24, 130],
+  [-0.18, 110],
   [-0.14, 90],
-  [-0.105, 70],
+  [-0.105, 69],
   [-0.071, 47],
   [-0.035, 25],
   [0, 9],
@@ -463,7 +465,7 @@ const infieldChest = [
 // both, a short throw less. Not for a quick feed, an underhand flip, a pivot
 // on a bag or a throw from the ground.
 // How long after a pickup he starts to turn, if he has the time.
-const RISE = 0.26
+const RISE = 0.14
 const throwForms = new WeakMap()
 const noForm = { sideOn: 0, effort: 0, planted: 0, strides: 0, carry: 0, turnFrom: -0.5, turnTo: -0.25 }
 function throwForm(play, event) {
@@ -501,7 +503,7 @@ function throwForm(play, event) {
     // Seconds before the release.
     const early = (actor.id & 127) <= 6 && sideOn
       ? lerp(clamp(throwAt - event.at - RISE, 0.5, 1.4), 0.5, runsAtTarget(event)) : 0.5
-    const turnTime = lerp(0.25, 0.46, ease(early, 0.5, 0.9))
+    const turnTime = lerp(0.25, 0.4, ease(early, 0.6, 1))
     throwForms.set(event, { sideOn, effort, planted, strides, carry, turnFrom: -early, turnTo: turnTime - early })
   }
   return throwForms.get(event)
@@ -2307,7 +2309,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const circle = throws && role > 2 && role < 7 ? ease(event.throwAt - event.at, 0.6, 0.85) : 0
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
-  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.3 * circle), lerp(-0.24, -0.42, long + 0.4 * circle + 0.5 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
@@ -2329,7 +2331,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint, hard) }
   }
   // And the arm with the glove.
-  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.3 * circle + 0.8 * quick), lerp(-0.26, -0.4, long + 0.4 * circle + 0.8 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
+  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.9 * circle + 0.8 * quick), lerp(-0.26, -0.4, long + 0.9 * circle + 0.8 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
   function leadAction(shoulder) {
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
     return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1 }, hard, quick, turns ? 1 : 0)

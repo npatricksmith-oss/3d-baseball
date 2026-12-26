@@ -41,8 +41,8 @@ const DRIVE = 0.42
 // toward the target, then toward the glove side (sines). He sits back over his
 // rear leg, then the chest comes over a firm front leg and on past it.
 const THROUGH = [
-  [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.06, 0.24],
-  [0, 0.27, 0.44], [0.08, 0.42, 0.42], [0.19, 0.48, 0.26], [0.34, 0.41, 0.13], [0.55, 0.22, 0.05], [0.85, 0.14, 0],
+  [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.06, 0.17],
+  [0, 0.27, 0.31], [0.08, 0.42, 0.31], [0.19, 0.48, 0.2], [0.34, 0.41, 0.13], [0.55, 0.22, 0.05], [0.85, 0.14, 0],
 ]
 
 // An outfielder leans back farther, with his front shoulder up, and bows deeper after
@@ -361,11 +361,9 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
     const most = Math.max(BOWED, curve(0, line)[0] * size + rush)
     const bent = clamp(most - toward * size, 0, rush) * (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
-    // An infielder who took it at his back foot stays bent over it longer, and comes
-    // up into the throw itself.
-    const late = 0.05 * made.beside
+    // An infielder is up out of the pickup before he takes the ball back.
     lean.lerp(through, line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
-      : ease(t, throwAt - Math.min(0.42, 0.5 * time) + late, throwAt - Math.min(0.14, 0.2 * time) + late))
+      : ease(t, throwAt - Math.min(0.62, 0.72 * time), throwAt - Math.min(0.34, 0.38 * time)))
   }
   lean.clampLength(0, LEVEL)
   // His back is as long at the catch as it is in the ordinary pose there: a high
