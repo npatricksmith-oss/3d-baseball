@@ -203,7 +203,8 @@ test('every exported sign identifies the runner and keeps his choice separate', 
         assert.equal(typeof sign.runnerGo, 'boolean')
         assert.equal(typeof sign.go, 'boolean')
         assert.ok(sign.at >= 0 && sign.at <= play.duration)
-        assert.equal(signAt(play, sign.at), sign)
+        // A runner can look twice at one instant. The sign shown is the last one.
+        assert.equal(signAt(play, sign.at), play.homeDecisions.findLast((s) => s.at === sign.at))
         signs.add(sign.go)
         if (sign.go !== sign.runnerGo) overrides++
       }
