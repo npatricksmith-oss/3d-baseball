@@ -15930,6 +15930,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 mod tests {
     mod beside_fielder_tests;
     mod bounce_read_tests;
+    mod carry_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod expected_throw_tests;
