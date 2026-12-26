@@ -1669,6 +1669,13 @@ mod tests {
     #[test]
     fn a_second_season_follows_the_first() {
         let mut l = League::new(21, 4, 6).unwrap();
+        // The winters before the first season started these clocks: at a debut, or by themselves
+        // in a man's fourth year (§6.3 item 4).
+        let at_first = l.books.contracts.iter();
+        let ran: BTreeSet<PlayerId> = at_first
+            .filter(|(_, k)| k.clock_start.is_some())
+            .map(|(id, _)| *id)
+            .collect();
         assert_eq!(l.offseason(&OffConfig::default()), Err(OffError::SeasonNotOver));
         // After one game day most pitchers did not work yet, and they have no share. (By the
         // end of so short a season each of them can have pitched.)
@@ -1716,7 +1723,17 @@ mod tests {
                 .all(|id| moved.contains(id)),
             "a player batted at both levels with no move"
         );
-        // Playing time: regulars get a full share, and a pitcher the share of his own work.
+        // Playing time: regulars get a full share, and a pitcher the share of his own work. In so
+        // short a season one day off costs a regular a part of his share.
+        let days_off: BTreeSet<PlayerId> = (1..=l.schedule.days)
+            .flat_map(|day| l.schedule.games_on(day))
+            .flat_map(|g| [(g.home, g.day), (g.away, g.day)])
+            .flat_map(|(t, day)| {
+                let nine = l.orders_today(t, day).order;
+                let regulars = l.lineups[t as usize].order.into_iter();
+                regulars.filter(move |id| !nine.contains(id))
+            })
+            .collect();
         // A substitute can get nearly full playing time (11 PA in this six-game
         // season). Check the credit for his actual appearances at either level.
         let shares = l.shares();
@@ -1729,7 +1746,7 @@ mod tests {
                 .filter(|id| !l.people[*id].player.role.is_pitcher())
             {
                 assert!(
-                    shares[id] > 0.9 || moved.contains(id),
+                    shares[id] > 0.9 || moved.contains(id) || days_off.contains(id),
                     "regular {id}: {}",
                     shares[id]
                 );
@@ -1783,6 +1800,7 @@ mod tests {
                 assert!(
                     !k.rookie
                         || sent_down.contains(id)
+                        || ran.contains(id)
                         || k.clock_start.is_some() == l.active[c].contains(id),
                     "rookie {id}: {k:?}"
                 );
@@ -2401,7 +2419,10 @@ mod tests {
             ..WinterPlan::default()
         };
         assert!(refused(&mut l, none.clone()).is_empty());
-        let pool = l.winter(0, &cfg).unwrap().1.awaiting.unwrap();
+        let (then, rep) = l.winter(0, &cfg).unwrap();
+        // A man whom the other club has kept.
+        let kept = then.clubs[1][0];
+        let pool = rep.awaiting.unwrap();
         let &(id, ask, years) = pool.asks.iter().min_by_key(|a| (a.1, a.0)).unwrap();
         let step = crate::money::STEP;
         let offer = |id, salary, years| WinterPlan {
@@ -2413,7 +2434,7 @@ mod tests {
             (id, ask + step / 2, 1),
             (id, ask, years + 1),
             (id, l.money.max_salary + step, 1),
-            (other, l.money.max_salary, 1),
+            (kept, l.money.max_salary, 1),
         ] {
             assert_eq!(
                 refused(&mut l, offer(id, salary, years)),
