@@ -480,6 +480,7 @@ export function newsKindLabel(kind) {
   if (kind === 'trade') return 'Trade'
   if (kind === 'champion') return 'Champion'
   if (kind === 'award') return 'Award'
+  if (kind === 'manager') return 'Manager'
   if (kind === 'hall') return 'Hall of Fame'
   return kind || 'Update'
 }
@@ -2118,6 +2119,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       Fielding: 'A play is a ball in play that he was the first to field and that became an out. A season with games from before the game recorded putouts, assists and errors shows no figure for them.',
       'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
       Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
+      Clubs: 'Park is the scoring in the club’s own park, where an average park is 100. Luck is large in one season, so the number stays near 100 until there are more games.',
       League: 'Recent MLB seasons are there to compare with, where there is a figure.',
     }
     const note = ranked ? 'Qualified: 3.1 plate appearances or one inning pitched for each game of his club.' : notes[table]

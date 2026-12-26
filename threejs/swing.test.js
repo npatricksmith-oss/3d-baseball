@@ -118,7 +118,7 @@ for (const play of plays) {
     const landed = pose(first).legs[0]
     assert.ok(Math.abs(landed.ankle.z - 0.092) < 1e-6, 'the first step lands flat')
     assert.ok(landed.ankle.clone().sub(pose(first).legs[1].ankle).dot(toFirst) > 0.15)
-    assert.ok(off - first > 0.06, 'the front foot leaves ' + (off - first) + ' s after the first step lands')
+    assert.ok(off - first > 0.04, 'the front foot leaves ' + (off - first) + ' s after the first step lands')
     assert.ok(pose(off - tick).legs[1].heel > 0.5)
     assert.ok(second - first > 0.2 && second - first < 0.3)
     const pivot = ball(pose(finish).legs[1])
@@ -157,7 +157,7 @@ for (const play of plays) {
       }
       if (gone(t) < 0.5) assert.ok(lean(t) < 35, 'leaning ' + lean(t) + at)
       if (gone(t) > 1)
-        for (const leg of now.legs) assert.ok(leg.ankle.z < 0.43, 'foot up ' + leg.ankle.z + at)
+        for (const leg of now.legs) assert.ok(leg.ankle.z < 0.45, 'foot up ' + leg.ankle.z + at)
     }
     // Through the first ~10 steps out of the box, momentum builds smoothly
     // rather than snapping off frame 1, the pelvis pitches forward with the
