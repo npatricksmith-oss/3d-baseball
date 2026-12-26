@@ -290,8 +290,9 @@ test('a set outfield throw trails the cleat behind the hip and lands on the plan
     const peak = set(0.15)
     assert.ok(peak.x > 0.34 && peak.z > 0.55)
     assert.ok(peak.z > running(0.15).z + 0.12)
-    assert.ok(set(0.33).distanceTo(set(0.36)) < 1e-8)
-    assert.ok(set(0.33).z < 0.1)
+    // On film that foot is up behind him for half a second.
+    assert.ok(set(0.51).distanceTo(set(0.56)) < 1e-8)
+    assert.ok(set(0.51).z < 0.1)
     assert.deepEqual(set(0.15), peak)
   }
 })

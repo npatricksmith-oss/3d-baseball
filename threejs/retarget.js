@@ -196,7 +196,7 @@ export function retarget(skeleton, style, far) {
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
     pose.head = new M()
-      .makeRotationFromEuler(new Euler(0, p.look, -p.head, 'ZYX'))
+      .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))
       .scale(new V(1.04 + (style.jaw - 1) * 0.25, 1.04, 1.04))
       .setPosition(pivot)
