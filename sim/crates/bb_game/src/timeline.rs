@@ -196,6 +196,10 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice) || to <= from {
             continue;
         }
+        // After a throw that got away in play he ran there himself.
+        if step.viz.contests.iter().any(|c| c.onward.iter().any(|o| o.0 == *runner)) {
+            continue;
+        }
         let (t_jog, pace) = match cause {
             bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch => {
                 (t_after.max(t_call + AWARD_REACTION_S), AWARD_TROT_MPS)

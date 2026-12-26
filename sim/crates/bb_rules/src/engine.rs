@@ -593,15 +593,29 @@ pub fn intentional_walk(st: &mut RulesState) -> Vec<Event> {
 /// (OBR 9.07(b), 9.12(a)(6),(b),(d)(1)). No runner has arrived at
 /// his target at release on these plays.
 pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
+    after_wild_throw(st, None)
+}
+
+/// A throw with no batted ball gets away from the base but stays in play: `moves` are the
+/// runners who go on because of it, with the base each one reaches. A steal under way is
+/// complete, and each extra base is an error (OBR 9.07(b), 9.12(a)(6), (d)(1)).
+pub fn loose_throw(st: &mut RulesState, moves: &[(AgentId, Base)]) -> Vec<Event> {
+    after_wild_throw(st, Some(moves))
+}
+
+fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> Vec<Event> {
     let mut ev = Vec::new();
     if st.status != Status::InProgress { return ev; }
     let attempt = match st.play {
-        PlayState::Steal(sp) => Some(sp),
+        // The race to first on an uncaught third strike is settled on its own.
+        PlayState::Steal(sp) if moves.is_none() || sp.batter_runner.is_none() => Some(sp),
         PlayState::Dead => None,
         _ => return vec![Event::RulesWarning { code: "unexpected_overthrow" }],
     };
     let fielding = 1 - st.half.batting();
-    ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
+    if moves.is_none() {
+        ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
+    }
     let pending_runs = attempt.map(|sp| sp.runs_pending).unwrap_or_default();
     let uncaught_batter = attempt.and_then(|sp| sp.batter_runner);
     for i in (0..3).rev() {
@@ -609,12 +623,17 @@ pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
         let mut from = i as Base + 1;
         // On ball four first has been awarded, but the batter is still
         // on his way there when the catcher releases (5.06(b)(4)(G)).
-        let to = match attempt {
-            Some(sp) if sp.pa_over && uncaught_batter.is_none() && runner == st.batter => 2,
-            Some(_) => (from + 2).min(4),
-            None => from + 1,
+        let stealing = attempt.is_some_and(|sp| sp.runners[i] == Some(runner));
+        let to = match (moves, attempt) {
+            (Some(moves), _) => moves
+                .iter()
+                .find(|m| m.0 == runner)
+                .map_or(from + stealing as Base, |m| m.1.min(4)),
+            (None, Some(sp)) if sp.pa_over && uncaught_batter.is_none() && runner == st.batter => 2,
+            (None, Some(_)) => (from + 2).min(4),
+            (None, None) => from + 1,
         };
-        if attempt.is_some_and(|sp| sp.runners[i] == Some(runner)) {
+        if stealing {
             ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause: AdvanceCause::Steal });
             from += 1;
         }

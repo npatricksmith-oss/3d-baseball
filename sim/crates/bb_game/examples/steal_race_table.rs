@@ -24,7 +24,7 @@ fn main() {
             env: &env, seed: 11, play, catcher: 0x0182, catcher_attrs: FielderAttrs::average(1), catcher_pos: home[1],
             cover: 0x0181 + c as u16, cover_attrs: FielderAttrs::average(c), cover_pos: home[c], runner: 3, from: 1,
             primary_s: 27.432 + lead, v_max: 28.5 * 0.3048, tau: bb_agents::running::LEAGUE_TAU_S, shuffle: sh,
-            t_catch: 0.43, t_cover_go: 0.43 + bb_game::play::IF_REACTION_S,
+            t_catch: 0.43, t_cover_go: (bb_agents::running::ShuffleParams::default().steal_go_s + 0.55).min(0.43) + bb_game::play::IF_REACTION_S, others: &[],
         });
         let db = (r.dist_at_catch_ft / 3.0).floor() as i32 * 3;
         let pb = (r.pop_s * 10.0).round() as i32;

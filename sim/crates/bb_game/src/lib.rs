@@ -9,6 +9,7 @@ pub mod eventlog;
 pub mod game;
 pub(crate) mod infield_in;
 pub mod live;
+pub mod loose;
 pub mod manager;
 pub mod orders;
 pub mod pa;

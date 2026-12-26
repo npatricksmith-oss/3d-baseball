@@ -2,15 +2,19 @@
 //! exhibition, a club and 162 games, by position, and what the fielder was doing (issue #873).
 //! `errors_probe` of bb_game counts the errors of average players.
 //!
-//! `cargo run --release -p bb_league --example exhibition_errors -- [games] [first seed]`
+//! `cargo run --release -p bb_league --example exhibition_errors -- [games] [first seed] [list]`;
+//! `list` prints a line for each error on a batted ball.
 
 use bb_game::game::Game;
 use bb_league::exhibition::exhibition;
 use bb_schema::{
-    ev::{ErrorKind, EventBody, RulingKind, ThrowOutcome},
+    ev::{ErrorKind, Event, EventBody, PlayRecord, RulingKind, ScorerEvidence, ThrowOutcome},
     log,
 };
-use bb_stats::{errors::fielding_errors, game::game_book};
+use bb_stats::{
+    errors::{FieldingError, fielding_errors},
+    game::game_book,
+};
 
 /// What a fielder was doing, and MLB's errors a club and 162 games, pitcher to right field.
 /// [S: Retrosheet 2023 and 2024, `analysis/retrosheet/errors_by_kind.py`]
@@ -53,8 +57,10 @@ struct Tally {
 }
 
 fn main() {
+    let list = std::env::args().any(|a| a == "list");
     let mut args = std::env::args()
         .skip(1)
+        .filter(|a| a != "list")
         .map(|a| a.parse().expect("a number"));
     let games: u64 = args.next().unwrap_or(120);
     let first: u64 = args.next().unwrap_or(0);
@@ -66,7 +72,7 @@ fn main() {
                     let mut t = Tally::default();
                     (first + k..first + games)
                         .step_by(threads as usize)
-                        .for_each(|seed| play(seed, &mut t));
+                        .for_each(|seed| play(seed, list, &mut t));
                     t
                 })
             })
@@ -110,7 +116,52 @@ fn main() {
     );
 }
 
-fn play(seed: u64, t: &mut Tally) {
+fn events_of<'a>(play: PlayRecord<'a>) -> impl Iterator<Item = Event<'a>> {
+    play.events().into_iter().flat_map(|e| e.iter())
+}
+
+/// One line for an error: what the ball and the glove did, and the last throw before it.
+fn show_error(seed: u64, play: u32, e: &FieldingError, evidence: Option<ScorerEvidence<'_>>) {
+    let rows = evidence.and_then(|x| x.misplays());
+    let row = rows
+        .into_iter()
+        .flat_map(|x| x.iter())
+        .find(|m| m.fielder() == e.fielder && m.t() == e.t);
+    let throws = evidence.and_then(|x| x.throws());
+    let throw = throws
+        .into_iter()
+        .flat_map(|x| x.iter())
+        .filter(|x| x.t_release() <= e.t)
+        .last();
+    let glove = row.map_or(String::new(), |m| {
+        format!(
+            "reach {:.2} speed {:.1} margin {:.2}",
+            m.reach_frac(),
+            m.ball_speed_mps(),
+            m.clean_margin_s()
+        )
+    });
+    let from = throw.map_or(String::new(), |x| {
+        let (o, g) = (x.origin().unwrap(), x.target().unwrap());
+        format!(
+            "throw by {} to base {} at {:.2} s, {:.1} m",
+            x.thrower() & 0x7f,
+            x.base(),
+            x.t_release(),
+            (o.x() - g.x()).hypot(o.y() - g.y())
+        )
+    });
+    println!(
+        "seed {seed} play {play}: {:?} by {} at {:.2} s, out lost {:?}, bases {:?}; {glove}; {from}",
+        e.kind,
+        e.fielder & 0x7f,
+        e.t,
+        e.lost_out.map(|x| x.1),
+        e.advanced.iter().map(|x| x.2).collect::<Vec<_>>()
+    );
+}
+
+fn play(seed: u64, list: bool, t: &mut Tally) {
     let spec = exhibition(seed).expect("two clubs").spec;
     let mut game = Game::from_spec(seed, false, &spec).expect("a game");
     while !game.finished() && game.step_action().is_some() {}
@@ -124,7 +175,11 @@ fn play(seed: u64, t: &mut Tally) {
         let mut add = |kind: usize, fielder: u16| {
             t.errors[kind][(fielder & 0x7f) as usize - 1] += 1;
         };
+        let evidence = events_of(play).find_map(|e| e.body_as_scorer_evidence());
         for e in fielding_errors(play) {
+            if list {
+                show_error(seed, play.play_index(), &e, evidence);
+            }
             let kind = match e.kind {
                 ErrorKind::Throwing => 2,
                 ErrorKind::Catching => 1,

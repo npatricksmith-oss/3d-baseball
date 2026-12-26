@@ -261,6 +261,10 @@ fn pickoff_replay(
             "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
         }));
     }
+    if let Some((by, at)) = c.picked_up {
+        let up = c.ball.last().unwrap().1.z > 0.05;
+        catches.push(json!({"id": by, "at": at as f32, "caughtInAir": up, "tags": []}));
+    }
     let mut p = replay(play, catches, ball_spin(play, None), &game.rosters, None);
     // The root stops behind the reaching hand. Keep the actual end of the
     // glide, including a tag that cut it short, on the replay clock.
