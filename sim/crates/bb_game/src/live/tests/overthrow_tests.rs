@@ -144,7 +144,9 @@ fn he_goes_to_second_from_past_first_when_the_throw_rolls_far_away() {
         let past = sim.r[0].over_m;
         assert!(past > 1.0);
         let track = run(&mut sim, 6.5);
-        assert_he_runs(&track);
+        // (With the ball still loose he may go on to third; how he turns there is not at stake.)
+        let there = track.iter().position(|p| (p.1 - base_pos(2)).norm() < 1.0);
+        assert_he_runs(&track[..there.unwrap_or(track.len())]);
         assert_eq!(
             bases_touched(&sim)[..2],
             [1, 2],
