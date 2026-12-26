@@ -200,13 +200,18 @@ function checkPossession(play, events, contact, event) {
   assert.equal(at(event.at - 0.0001)?.ball, undefined)
   // A mitt that lies on the ground holds the ball this high, so a man who dives
   // for a ball on the ground lifts it that far as he takes it.
+  // In the last moment before the release his hand moves as fast as the ball that
+  // leaves it, 30 m/s and more, and no faster.
+  const thrown = event.throwAt == null ? 0
+    : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
+  const fastest = Math.max(0.17, 0.005 * thrown)
   let previous = event.point.clone()
   if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? 0.17 : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
     if (t === event.at) assert.ok(step < 0.001)
     assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))
@@ -217,7 +222,7 @@ function checkPossession(play, events, contact, event) {
     return
   }
   const release = ballAt(play.ball, end)
-  assert.ok(previous.distanceTo(release) < 0.17)
+  assert.ok(previous.distanceTo(release) < fastest)
   const { pose, ball } = at(end - 0.0001)
   assert.ok(ball.distanceTo(pose.arms[1 - pose.gloveArm].hand) < 0.001)
   assert.ok(ball.distanceTo(release) < 0.01)
