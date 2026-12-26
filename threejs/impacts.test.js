@@ -283,7 +283,8 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
     'fielder/i_got_it': 0, 'fielder/take_it': 0, 'fielder/cut': 0,
     insideLeft: 0, insideRight: 0, outsideLeft: 0, outsideRight: 0,
   }
-  for (let seed = 1; seed <= 15; seed++) {
+  // A hit batter is rarer than one in six games, so go on until there is one.
+  for (let seed = 1; seed <= 15 || (!counts['umpire/hit_by_pitch'] && seed <= 60); seed++) {
     const { park: gamePark, plays } = wholeGame(seed)
     for (const p of plays) {
       const playInfo = review(p)

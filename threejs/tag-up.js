@@ -156,6 +156,14 @@ export function getSet(run, plan, t, stature, gaitAt) {
     plan.onBag.set(stature, clamp(cleatRise({ ankle, toe, heel, bank: 0 }, ankle.clone().sub(bag)) / 0.09, 0, 1))
   }
   const step = run.foot
+  // The way each shoe turns on its way to the stance: with the step he is in.
+  // The shorter way can change in the middle of a turn, and the shoe snaps round.
+  plan.turnsTo ??= new Map()
+  const turnsTo = (side, toe, land) => {
+    const key = `${side} ${stature}`
+    if (!plan.turnsTo.has(key)) plan.turnsTo.set(key, turn(gaitAt(land).foot(side).toe, toe, 1))
+    return plan.turnsTo.get(key)
+  }
   run.foot = (side) => {
     const back = side === foot
     // The foot on the base first, then the stride.
@@ -169,7 +177,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
     if (t <= start || (go && t >= go.land)) return ran
     const print = own(side)
     const shoe = go && t > go.lift ? drive(planted(print, go.heel, t, go), go.print, ran, (t - go.lift) / (go.land - go.lift))
-      : t < land ? swing(ran, planted(print), (t - start) / (land - start), 0.13)
+      : t < land ? setDown(ran, planted(print), turnsTo(side, print.toe, land), (t - start) / (land - start))
       : planted(print, go?.heel, t, go)
     // The back shoe goes past the front one, and then the front one past it.
     if (go && t > go.lift) {
@@ -245,6 +253,11 @@ function wayOut(plan, own, gaitAt, stature) {
 function planted({ ankle, toe }, push = 0, t = 0, go = null) {
   const heel = go ? push * ease(t, go.lift - 0.2, go.lift + 0.02) : 0
   return { ankle: ankle.clone().addScaledVector(forward(toe), studShift(heel)).setZ(soleHeight(heel)), toe, heel, clear: 0 }
+}
+
+// Out of the running step onto a print of the stance, with the shoe turned to `toe`.
+function setDown(from, to, toe, u) {
+  return { ...swing(from, to, u, 0.13), toe: lerp(from.toe, toe, ease(u, 0, 1)) }
 }
 
 function swing(from, to, u, height) {

@@ -424,5 +424,10 @@ export function easeDown(play, park, nextPlay) {
 }
 
 // Where the ball is once the recording has let go of it.
-export const deadBallAt = (play, t) =>
-  play.deadBall && t > play.deadBall[0][0] ? ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0])) : null
+export function deadBallAt(play, t) {
+  if (!play.deadBall || t <= play.deadBall[0][0]) return null
+  const p = ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0]))
+  // The curve between two samples dips into the ground where a fast ball bounces.
+  p.z = Math.max(p.z, BALL_RADIUS)
+  return p
+}

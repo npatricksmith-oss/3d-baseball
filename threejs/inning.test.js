@@ -510,7 +510,12 @@ test('uncaught fouls stop the play even with a runner going or a recorded pickup
   })
   let runners = 0
   let pickups = 0
-  for (const { play } of matching('uncaught foul', (p) => p.pitch.call === 'Foul')) {
+  // Few fouls are picked up, so look for one by itself.
+  const fouls = new Set([
+    ...matching('uncaught foul', (p) => p.pitch.call === 'Foul'),
+    ...matching('foul with a pickup', (p) => p.pitch.call === 'Foul' && p.catches.length),
+  ].map(({ play }) => play))
+  for (const play of fouls) {
     if (going(play)) runners++
     if (play.catches.length) pickups++
     assert.deepEqual(play.pitch.before.bases, play.pitch.after.bases)
