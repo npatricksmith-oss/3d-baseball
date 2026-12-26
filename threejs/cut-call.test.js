@@ -15,8 +15,14 @@ import { ballAt, poseAt } from './tracks.js'
 const home = []
 const passed = []
 const inPlay = []
+// Unless he has gone off to a new place soon after it went by.
+const watchesAt = ({ plan, actor }) => {
+  const at = plan.pass + 0.9
+  const spot = (t) => poseAt(actor.track, t).position
+  return spot(at + 0.1).distanceTo(spot(at - 0.1)) > 0.2 ? null : at
+}
 const enough = () => home.filter((m) => m.plan).length >= 6 && home.some((m) => m.plan?.to != null) &&
-  home.some((m) => m.throwHome.callAt != null) && passed.length >= 4
+  home.some((m) => m.throwHome.callAt != null) && passed.length >= 4 && passed.some((m) => watchesAt(m) != null)
 for (let seed = 1; seed <= 60 && !enough(); seed += 4) for (const { park, plays } of await wholeGames([0, 1, 2, 3].map((i) => seed + i))) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay') continue
@@ -110,10 +116,8 @@ test('a man who lets the throw through shows his hands and turns to watch it', (
     const fake = pose(plan.pass + 0.25)
     for (const hand of hands(fake)) assert.ok(hand.z > fake.pelvis.z + 0.2, `${label}: hands down`)
     assert.ok(away(m, plan.pass - 0.4) < 1.2, `${label}: ${away(m, plan.pass - 0.4).toFixed(2)} before`)
-    // Unless he has gone off to a new place by then.
-    const { track } = m.actor
-    const at = plan.pass + 0.9
-    if (poseAt(track, at + 0.1).position.distanceTo(poseAt(track, at - 0.1).position) > 0.2) continue
+    const at = watchesAt(m)
+    if (at == null) continue
     turned++
     assert.ok(away(m, at) < 1.6, `${label}: ${away(m, at).toFixed(2)} after`)
   }
@@ -125,7 +129,9 @@ test('their hands move no faster than a man can move them', () => {
   for (const { plan, pose, label } of [...home, ...passed].filter((m) => m.plan)) {
     let last
     for (let t = plan.start - 0.1; t < (plan.end ?? plan.pass) + 1; t += DT) {
-      const now = hands(pose(t))
+      // Seen from his hips: he can run off after the ball right after it.
+      const p = pose(t)
+      const now = hands(p).map((hand) => hand.clone().sub(p.pelvis))
       if (last) for (const i of [0, 1]) {
         const pace = now[i].distanceTo(last[i]) / DT
         assert.ok(pace < 12, `${label}: a hand at ${pace.toFixed(1)} m/s at ${t.toFixed(2)}`)
