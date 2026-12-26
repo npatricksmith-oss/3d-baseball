@@ -2,6 +2,7 @@ import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 import { HIP_HALF, legTarget, soleHeight } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { besideShoe } from './gait.js'
 
 // How high the top of a bag stands above the dirt (field.js), in metres.
 const BAG_TOP = 0.09
@@ -255,9 +256,8 @@ export function feetFirst(pose, actor, slide, t, style) {
   // He throws the arm over the leading leg up as he goes down, and holds it there.
   const thrown = ease(t, start + 0.2, start + 0.5) * (1 - 0.5 * ease(t, at, at + 0.35))
 
-  for (const [i, side] of [-1, 1].entries()) {
+  const shoes = [-1, 1].map((side, i) => {
     const leg = pose.legs[i]
-    const hip = leg.hip.lerp(point(seat, heading, side * HIP_HALF * build, 0, 0), weight)
     // Raise the heel on approach so it rides over the bag’s shoulder. With
     // a reach, the foot is there at the touch, before the body stops, and
     // comes down partway, then the rest as he gathers himself.
@@ -281,6 +281,17 @@ export function feetFirst(pose, actor, slide, t, style) {
     // Nor may the foot he put out in front, if he came down short of the bag.
     if (!leads || slide.touched === false) ankle.z += (slide.stepUp ?? STEP_UP) * 4 * stand * (1 - stand)
     const toe = turn(leg.toe, heading + (leads ? 0 : -1.2 * mirror * (1 - gather)), weight)
+    return { ankle, toe }
+  })
+  // On its way out in front the leading foot passes the other one with room between the shoes.
+  const wide = mirror * besideShoe(shoes[lead].ankle, shoes[lead].toe, shoes[1 - lead], across(heading), mirror)
+  shoes[lead].ankle.addScaledVector(across(heading), wide * ease(down, 0, 0.1) * (1 - gather))
+
+  for (const [i, side] of [-1, 1].entries()) {
+    const leg = pose.legs[i]
+    const leads = i === lead
+    const { ankle, toe } = shoes[i]
+    const hip = leg.hip.lerp(point(seat, heading, side * HIP_HALF * build, 0, 0), weight)
     const heel = lerp(leg.heel, leads ? -1.19 * (1 - gather) : curl, weight)
     // As the leading foot comes forward, pitching its toe up can put the
     // heel in the dirt before the runner is down. Carry it clear through

@@ -333,7 +333,10 @@ export function fitToBase(leg, base) {
     if (rise > 1e-7) {
       // Bending the knee can roll the shoe. Correct the remaining gap
       // at that angle, or keep the original pitch if it rolled off.
+      const { bank } = leg
       solveLeg(leg, rise)
+      // The first millimetres off the edge do not tip the shoe at once.
+      leg.bank = lerp(bank, leg.bank, ease(rise, 0, 0.02))
       const residual = cleatRise(leg, bagOffset(ankle, base))
       if (Math.abs(residual) > 1e-7) {
         if (rise + residual > 0) liftLeg(leg, residual)

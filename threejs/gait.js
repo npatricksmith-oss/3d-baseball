@@ -91,7 +91,7 @@ const trotStride = (speed, drive) =>
 // 0.21 to 0.24 s for a step (MOTION-REFERENCES.md, "Runners beside real players").
 const BEATS = [[2.06, 0.394], [3.48, 0.382], [5.03, 0.34], [7, 0.27], [9, 0.222]]
 const QUICKEST = 0.222
-function steadyBeat(speed) {
+export function steadyBeat(speed) {
   const i = clamp(BEATS.findIndex(([at]) => speed < at), 1, BEATS.length - 1)
   const [a, b] = speed >= BEATS.at(-1)[0] ? [BEATS.at(-1), BEATS.at(-1)] : [BEATS[i - 1], BEATS[i]]
   return lerp(a[1], b[1], clamp((speed - a[0]) / (b[0] - a[0] || 1), 0, 1))
@@ -632,6 +632,11 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
 
 // How far the hips travel over a planted foot, as a share of stature.
 const OVER_FOOT = 0.98
+// And where he brakes hard: that foot goes down ahead of him and leaves soon.
+const BRAKE_OVER = 0.72
+// The farthest ahead of his hips that a leg can still put it down, by stature.
+const FAR_AHEAD = 0.33
+const MOST_AHEAD = 0.36
 // How much lower the hips are as he stops hard, as a share of stature.
 const BRAKE_SINK = 0.1
 // And how much lower his free foot passes.
@@ -938,7 +943,7 @@ export function gait(
       clamp(
         (lerp(
           actor.fielding ? 0.6 : 0.62,
-          OVER_FOOT * stature,
+          lerp(OVER_FOOT, BRAKE_OVER, ease(-accelAt, 0.55, 0.95)) * stature,
           ease(landing, 2, 3.6) * openGround * (1 - pivot) * real,
         ) +
           0.092 * slow) /
@@ -1059,7 +1064,9 @@ export function gait(
     const reachBehind = stature * lerp(lerp(0.28, 0.38, low), lerp(REACH_BEHIND, REACH_LOW, low), heelUp)
     // A shorter reach in front puts more of the push behind the hip.
     const reachAhead = stature * lerp(0.27 + 0.02 * running * openGround - TROT_LEAN * driveThrough, 0.35, ease(-gain, 1.5, 5))
-    const landing0 = contactBias * travel
+    // Where he brakes, his hips go farther to it than the speed there says.
+    const braked = ease(-gain, 2.6, 5)
+    const landing0 = lerp(contactBias * travel, Math.max(contactBias * travel, center(at).distanceTo(center(mid))), braked)
     // Move the print only as far as the leg can follow it: back while
     // there is reach left behind the hips at toe-off, forward while
     // there is reach left ahead of them at landing. A walk keeps its
@@ -1068,7 +1075,7 @@ export function gait(
     const pushBack =
       clamp(
         (0.9 * stature * gain) / 9.81 + Math.max(0, landing0 - reachAhead),
-        -Math.max(0, reachAhead - landing0),
+        landing0 < reachAhead ? landing0 - reachAhead : braked * Math.max(0, landing0 - FAR_AHEAD * stature),
         Math.max(0, reachBehind - (travel - landing0)),
       ) *
       (1 - lead) *
@@ -1085,6 +1092,12 @@ export function gait(
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line) - pushBack,
       0.092,
     )
+    // A recording can stop in the middle of a stride. The leg then has less way to go.
+    if (braked) {
+      const ahead = ankle.clone().sub(center(at)).setZ(0)
+      const over = ahead.length() - MOST_AHEAD * stature
+      if (over > 0) ankle.addScaledVector(ahead.normalize(), -over * braked * (1 - lead) * (1 - pivot))
+    }
     if (base && !lead && settling > 1.5 && bagDistance(center(mid), base) < 0.28) {
       const delta = bagOffset(ankle, base)
       const reach = Math.hypot(delta.x, delta.y)
@@ -1467,7 +1480,7 @@ export function gait(
     const shoe = swingShoe(u, time, pace, stature, (s) => hipAt(lerp(off, next, s), side), last, { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
     // He keeps his feet low to stop, ready for the next heel.
     Math.max(
-      box ? 0.22 * (1 - ease(middle, first + 0.8, first + 1.4)) : 0,
+      box ? 0.55 * (1 - ease(middle, first + 0.5, first + 1.1)) : 0,
       STOP_LOW * ease(-driveAt(middle), 0.35, 0.9) * (1 - runOut)))
     return { ...shoe, weight, last }
   }
@@ -2121,7 +2134,7 @@ const shoeEnds = (ankle, toe, wide) =>
     const end = ankle.clone().addScaledVector(forward(toe), ahead)
     return [end.x * -wide.y + end.y * wide.x, end.x * wide.x + end.y * wide.y]
   })
-function besideShoe(ankle, toe, planted, wide, side) {
+export function besideShoe(ankle, toe, planted, wide, side) {
   const [swing, stand] = [shoeEnds(ankle, toe, wide), shoeEnds(planted.ankle, planted.toe, wide)]
   for (const ends of [swing, stand]) ends.sort((a, b) => a[0] - b[0])
   const from = Math.max(swing[0][0], stand[0][0])
