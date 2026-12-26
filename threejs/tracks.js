@@ -31,11 +31,56 @@ export function poseAt(track, t) {
   return { position, yaw: u < 0.5 ? a[2] : b[2] }
 }
 
+// Back on his base a runner can go a few centimetres past the middle of it, back
+// again and forward before he stands there. Each time his path turns round, and
+// his feet would run a full turn for it. He stands on it the first time.
+const ROCKS_M = 0.12
+const steady = new WeakMap()
+function steadyOnBase(track, base) {
+  const cached = steady.get(track)
+  if (cached?.base === base) return cached.track
+  const d = base / Math.SQRT2
+  let calm = track
+  for (const [x, y] of [[d, d], [0, 2 * d], [-d, d]]) {
+    const off = ([, at]) => Math.hypot(at[0] - x, at[1] - y)
+    let on = 0
+    while (on < track.length) {
+      if (off(track[on]) >= ROCKS_M) { on++; continue }
+      let end = on
+      while (end < track.length && off(track[end]) < ROCKS_M) end++
+      let rest = on
+      while (rest < end && off(track[rest]) > 0.005) rest++
+      let first = on
+      while (first + 1 < rest && off(track[first + 1]) < off(track[first])) first++
+      if (rest < end && turnsRound(track, on, rest) > 1)
+        calm = calm.map((key, i) => i >= first && i < rest ? [key[0], [x, y, key[1][2]], key[2]] : key)
+      on = end
+    }
+  }
+  steady.set(track, { base, track: calm })
+  return calm
+}
+
+// How many times the path from sample `from` to sample `to` turns back on itself.
+function turnsRound(track, from, to) {
+  let turns = 0
+  let way = null
+  for (let i = from; i < to; i++) {
+    const [[x, y], [u, v]] = [track[i][1], track[i + 1][1]]
+    const [dx, dy] = [u - x, v - y]
+    if (Math.hypot(dx, dy) < 0.004) continue
+    if (way && way[0] * dx + way[1] * dy < 0) turns++
+    way = [dx, dy]
+  }
+  return turns
+}
+
 // A credited advance can end on a line parallel to the base path,
 // several strides wide of the destination. Ease that final approach
 // onto the bag, leaving the recorded track and earlier turns intact.
 const approaches = new WeakMap()
-export function approachTrack({ track, id }, base, pitch) {
+export function approachTrack({ track, id, fielding }, base, pitch) {
+  if (!fielding && base) track = steadyOnBase(track, base)
   if (!pitch?.after?.bases || !base || track.length < 2) return track
   const destination = pitch.after.bases.indexOf(id) + 1
   if (destination <= pitch.before.bases.indexOf(id) + 1) return track

@@ -39,10 +39,7 @@ fn main() {
                     _ => (taken[last - 2].1 & 127, t - taken[last - 1].0),
                 };
                 let first = first.1 & 127;
-                println!(
-                    "{seed},{},{base},{first},{thrower},{held:.2}",
-                    step.play
-                );
+                println!("{seed},{},{base},{first},{thrower},{held:.2}", step.play);
             }
         }
     }

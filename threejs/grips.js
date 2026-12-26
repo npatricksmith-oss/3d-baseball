@@ -8,10 +8,6 @@ export const batSlant = [0.35, 0.85]
 export const batReach = [0.086, 0.092]
 export const batDepth = 0.038
 
-// Where the ball sits in the hand, from the wrist: out at the fingertips, with
-// a finger's width of air between it and the palm.
-export const ballSeat = { forward: 0.03, side: 0.0149, depth: 0.069 }
-
 // The middle of each hand on the bat, from the end of the knob (m). The heel
 // of the bottom hand is against the knob and the top hand touches it.
 export const BOTTOM_GRIP = 0.053
@@ -23,6 +19,10 @@ export const HANDLE = 0.0127
 // Batting gloves make his fingers thicker and longer than the bare hand of the
 // model, but not his thumb: the size of the thumb and of the fingers round the bat.
 export const GLOVED = [0.97, 1.25]
+
+// Where the ball sits in the hand, from the wrist: out at the fingertips, with
+// a finger's width of air between it and the palm.
+export const ballSeat = { forward: 0.03, side: 0.0149, depth: 0.069 }
 
 // `bat`: a finger leans sideways towards the index finger and turns about its
 // own length, then bends at its knuckle, its middle joint and its last joint.
