@@ -425,8 +425,7 @@ export function checkClips(t, source, clips, base, checked) {
       // push (MOTION-REFERENCES.md, Running at full speed), about 7.5 cm
       // a frame and 8 cm for the quickest men. Anything quicker than this is a
       // foot jumping, not running.
-      // A step that is as quick on main for the same run may differ by 3 mm.
-      assert.ok(now.vertical < Math.max(0.084, Math.min(before.vertical, 0.084) + 0.003), `${label} vertical step ${now.vertical} m`)
+      assert.ok(now.vertical < 0.084, `${label} vertical step ${now.vertical} m`)
       for (const key of ['bags60', 'bags'])
         for (const bag of before[key]) {
           if (bag === hand?.bag) continue
