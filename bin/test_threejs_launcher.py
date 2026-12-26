@@ -1148,6 +1148,25 @@ class Flags(unittest.TestCase):
         self.assertIsNone(result["saved"])
         self.assertEqual(app.list_saved(), [])
         self.assertIn("League game, day 12, BOS @ NYC", self.calls[0][1])
+        self.assertIn("go to day 12 and choose **Replay in 3D**", self.calls[0][1])
+
+    def test_a_report_from_a_practice_game_never_sends_anyone_to_the_league(self):
+        """#734: the league has no such game, and its next day is not the day of this one."""
+        now = {"teams": "NYS @ BOS", "practice": True}
+        for league in (now, dict(now, day=5), {"day": 5, "teams": "NYS @ BOS practice, seed 18"}):
+            for archive in (None, "2026 seed 18 play 7"):
+                with self.subTest(league=league, archive=archive):
+                    report = app.threejs_flags.clean(dict(self.report, league=league))
+                    link = app.threejs_flags.hash_link(report)
+                    text = app.threejs_flags.body(report, {"seed": "18"}, commit="abc1234", saved=None, hash_link=link,
+                                                  archive=archive)
+                    self.assertIn("| Game | Practice game, NYS @ BOS |", text)
+                    self.assertIn(f"`{link}`", text)
+                    self.assertNotIn("day 5", text)
+                    self.assertNotIn("Replay in 3D", text)
+                    self.assertEqual("bin/play_reports.py" in text and f"Play archives/{archive}`" in text, bool(archive))
+                    self.assertEqual(app.describe_saved_play(dict(report, seed="18")).split(" · ")[0],
+                                     "Practice game (NYS @ BOS)")
 
     def test_endpoint_checks_origin_and_answers_json(self):
         folder = self.tmp / "page"
@@ -1583,6 +1602,12 @@ class SavedPlays(unittest.TestCase):
         self.write("league.json", self.make_record(saved_game=None, league={"day": 12, "teams": "BOS @ NYC"}))
         with self.assertRaisesRegex(app.LaunchError, r"league game \(day 12, BOS @ NYC\).*League Hub"):
             app.Session(open_browser=False).open_saved_play({"name": "league.json"}, folder=self.saves)
+        self.write("practice.json", self.make_record(saved_game=None, league={"day": None, "teams": "BOS @ NYC", "practice": True}))
+        listed, = [play for play in app.list_saved_plays(self.saves) if play["name"] == "practice.json"]
+        self.assertNotIn("League Hub", listed["saved_game_error"])
+        for resimulate in (False, True):
+            with self.assertRaisesRegex(app.LaunchError, "practice game"):
+                app.Session(open_browser=False).open_saved_play({"name": "practice.json"}, resimulate, folder=self.saves)
 
         self.write("no-save.json", self.make_record(saved_game=None))
         with self.assertRaisesRegex(app.LaunchError, "doesn't have a saved game archive"):

@@ -3159,6 +3159,8 @@ struct Fielder {
     /// The bag he is carrying the ball to (agent-models §5.5 A4), so that abandoning the
     /// carry for a throw or for no play brakes him instead of leaving him running at it.
     carry_to: Option<u8>,
+    /// He runs across that bag rather than slowing onto it (`holder::carry_step`).
+    carry_across: bool,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -5623,6 +5625,16 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             ..fd.a
         };
         return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
+    }
+    if fd.carry_to.is_some_and(|b| fd.target == base_pos(b)) {
+        return holder::carry_step(
+            fd.pos,
+            fd.vel,
+            fd.target,
+            &fd.a,
+            fd.turn_back_mps2,
+            fd.carry_across,
+        );
     }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
         // Covering a base with a force pending there (agent-models §5.3, §5.5): he brakes onto
@@ -10717,6 +10729,7 @@ impl<'a> Sim<'a> {
                 // back at the spot he planned (which a running catch has carried him past).
                 fd.target = stop_point(fd);
                 fd.carry_to = None;
+                fd.carry_across = false;
                 fd.carry_touch = None;
                 (fd.pivot, fd.pivot_wait_bag, fd.relayed) = (false, false, false);
                 // No longer racing the ball: he brakes onto that spot.
@@ -13907,6 +13920,20 @@ impl<'a> Sim<'a> {
                 .enumerate()
                 .filter(|(_, o)| playable(o) && !set_aside(o)),
         );
+        // On his way to a bag he keeps going, unless another play is now clearly worth more.
+        let best = best.map(|i| {
+            let on = |o: &holder::HolderOption| {
+                o.carry && Some(o.base) == fd.carry_to && playable(o) && !set_aside(o)
+            };
+            options
+                .iter()
+                .position(|o| {
+                    on(o)
+                        && options[i].value - o.value
+                            <= holder::KEEP_CARRY_VALUE * options[i].weight
+                })
+                .unwrap_or(i)
+        });
         if let Some((k, lo, value, _)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
@@ -13925,6 +13952,7 @@ impl<'a> Sim<'a> {
                     self.trace_choice(by, "carry", o.base, false, Some(i), &options);
                     self.f[by].target = base_pos(o.base);
                     self.f[by].carry_to = Some(o.base);
+                    self.f[by].carry_across = o.crosses;
                     if by == 2 && o.base == 1 && o.force && self.out.first_base_call.is_none()
                         && self.seen(by, 0).0 == Role::Cover(1) && self.f[0].vel.dot(base_pos(1) - self.f[0].pos) > 0.0
                     {
@@ -15377,6 +15405,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 backs: None,
                 peel: None,
                 carry_to: None,
+                carry_across: false,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
@@ -15966,6 +15995,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 mod tests {
     mod beside_fielder_tests;
     mod bounce_read_tests;
+    mod carry_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod easy_fly_tests;
@@ -22343,6 +22373,7 @@ mod tests {
             (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
+            f.carry_across,
         )
     }
 
@@ -22483,6 +22514,10 @@ mod tests {
             }),
         ));
         v.push(("carry_to".into(), Box::new(|f: &mut Fielder| f.carry_to = if f.carry_to.is_some() { None } else { Some(4) })));
+        v.push((
+            "carry_across".into(),
+            Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across),
+        ));
         v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
         v.push(("set_quick".into(), Box::new(|f: &mut Fielder| f.set_quick += 1.0)));
