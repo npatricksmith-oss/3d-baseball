@@ -1166,9 +1166,24 @@ fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
     }
 }
 
+/// On a fair infield fly the batter was out from the call, caught or not, so a pass of his since
+/// then is no ruling (rules-spec §5.9).
+fn drop_passes_after_call(lp: &mut LivePlay, batter: AgentId) {
+    if let (FairFoul::Fair, Some(called)) = (lp.fair, lp.infield_fly) {
+        let held = lp.pending_passes.len();
+        lp.pending_passes
+            .retain(|p| p.runner != batter || p.t < called);
+        if lp.pending_passes.len() < held {
+            // The held pass had taken him off the play: his out is still to be recorded.
+            for r in lp.runners.iter_mut().filter(|r| r.runner == batter) {
+                r.out = false;
+            }
+        }
+    }
+}
+
 /// An infield fly has come down fair and nobody caught it: the batter is out all the same, and
-/// nobody is forced any more (rules-spec §5.9). He was out from the call, so a pass of his since
-/// then is no second out.
+/// nobody is forced any more (rules-spec §5.9).
 fn infield_fly_out(st: &mut RulesState, ev: &mut Vec<Event>) {
     let batter = st.batter;
     let PlayState::Live(lp) = &mut st.play else {
@@ -1177,8 +1192,12 @@ fn infield_fly_out(st: &mut RulesState, ev: &mut Vec<Event>) {
     if lp.infield_fly.is_none() || lp.caught {
         return;
     }
+    drop_passes_after_call(lp, batter);
+    if lp.pending_passes.iter().any(|p| p.runner == batter) {
+        // He had passed a runner before the call: that is his out.
+        return;
+    }
     let t = lp.last_t;
-    lp.pending_passes.retain(|p| p.runner != batter);
     retire(st, t, batter, 0, OutKind::InfieldFly, ev);
 }
 
@@ -1572,9 +1591,10 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
             ev.push(Event::FairFoulDecided { fair: lp.fair == FairFoul::Fair });
             ev.push(Event::PitchResult { call: PitchCall::InPlay, balls: st.balls, strikes: st.strikes });
         }
+        let b = st.batter;
+        drop_passes_after_call(lp, b);
         // Passes made while the fly was in the air came first (rules-spec §5.5).
         judge_pending_passes(st, ev);
-        let b = st.batter;
         record_out(st, t, b, 0, OutKind::FlyOut, ev);
     } else if lp.fair == FairFoul::Pending {
         // A fielder touching a pending ground ball decides fair/foul there.
