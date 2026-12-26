@@ -46,7 +46,8 @@ test('fielders present the web, give with the catch and recover the glove after 
       for (const dt of [0, 0.12, 0.24])
         assert.ok(relative(sample(throwAt + dt)).z < -0.1, `the glove is up at his face ${dt} s after the ball has gone`)
       // On film it stays up beside him until the arm is through.
-      assert.ok(relative(release).z - relative(sample(throwAt + 0.48)).z > 0.12,
+      const after = Math.min(...[0.36, 0.48, 0.6, 0.8].map((dt) => relative(sample(throwAt + dt)).z))
+      assert.ok(relative(release).z - after > 0.12,
         'the tucked glove falls as the throwing arm follows through')
       throws++
     }

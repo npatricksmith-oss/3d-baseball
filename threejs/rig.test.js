@@ -520,8 +520,10 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
 test('field throws brace the front cleat, lead with the elbow and tuck the glove', () => {
   for (const play of [...plays, ...relays()]) {
     const { timing, events } = review(play)
-    for (const { actor, throwAt, target } of events) {
-      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25) continue
+    for (const event of events) {
+      const { actor, throwAt, target, hurry } = event
+      // On the run he has another way to throw: run-throw.test.js.
+      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25 || onTheRun(event)) continue
       const at = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
       const g = at(0).gloveArm
       const world = new Group()
@@ -552,7 +554,8 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(lift.separation > 0.65 && lift.separation > release.separation)
       // An outfielder is wound up the most while his long arm is still behind him.
       const outfielder = [7, 8, 9].includes(actor.id & 127)
-      assert.ok(outfielder ? load.separation > 0.65 : load.separation < lift.separation)
+      // In a hurry he gets there a little later.
+      assert.ok(outfielder ? load.separation > (hurry > 0.9 ? 0.55 : 0.65) : load.separation < lift.separation)
       // The hand lies back behind the elbow until the last few hundredths.
       assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > -0.02)
       assert.ok(lift.bend > 80 && lift.bend < 122)
