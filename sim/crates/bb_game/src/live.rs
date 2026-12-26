@@ -8113,7 +8113,8 @@ impl<'a> Sim<'a> {
     /// intercept. The first baseman goes only for a ball on the first-base side of the line
     /// through the mound (the side on which the pitcher's job is to cover first), and not
     /// when by his own estimate the pitcher gets to it first (the pitcher who fields it
-    /// cannot cover first; Opus infield-fixes review P1-1). A middle infielder goes only if
+    /// cannot cover first; Opus infield-fixes review P1-1) or the second baseman fields it in
+    /// time to throw the batter out (`second_baseman_has_it`; 3647/19). A middle infielder goes only if
     /// his partner does not field it by his own estimate (`partner_fields_it`); if the partner
     /// does, he covers second, in range or not (the man who does not field it covers;
     /// `Decision::CoverSecond`). Each judges this himself,
@@ -15964,9 +15965,11 @@ mod tests {
     mod expected_throw_tests;
     mod fielding_tests;
     mod fly_dive_tests;
+    mod give_way_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
     mod keep_after_tests;
+    mod leave_to_second_tests;
     mod left_fly_tests;
     mod liner_freeze_tests;
     mod out_at_first_tests;
@@ -22331,7 +22334,7 @@ mod tests {
         (
             (f.pos, f.vel, f.jump, f.role, f.target, f.next_plan, f.err, f.attempts, f.blocked_until, f.ready_at, f.dove, f.lunge),
             (f.t_int, f.int_pt, f.read_at, f.read_ball, f.call, f.shown.clone(), f.last_close_read, f.must_dive_since, f.last_dive_read, f.will_dive.get(), f.throws, f.up_at),
-            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
+            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, (f.asks, f.gave_way), f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
         )
@@ -22423,6 +22426,8 @@ mod tests {
             f.t_int += 1.0;
         })));
         v.push(("peel".into(), Box::new(|f: &mut Fielder| f.peel = if f.peel.is_some() { None } else { Some(f.pos) })));
+        let ball = sim.ball_gen;
+        v.push(("gave way".into(), Box::new(move |f: &mut Fielder| f.gave_way = if f.gave_way.is_some() { None } else { Some(ball) })));
         for c in 0..=3u8 {
             if c != sim.f[j].call {
                 v.push((format!("call {c}"), Box::new(move |f: &mut Fielder| f.call = c)));
@@ -29992,6 +29997,10 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
+        // The batter is so far up the line that a throw from second would be late: the first
+        // baseman does not leave it to the second baseman (`second_baseman_has_it`).
+        sim.r[0].s = 15.0;
+        sim.r[0].v = 8.0;
         sim.assign();
         assert_eq!(sim.f[3].role, Role::Chase, "setup expects 2B to go for this grounder (t_int_1b={:.3})", sim.f[2].t_int);
         assert_eq!(sim.f[2].role, Role::Chase, "1B must break for reachable right-side infield grounder: t_int={:.3}, bounce={:?}, target={:?}", sim.f[2].t_int, sim.f[2].belief.as_ref().and_then(|p| p.first_bounce()), sim.f[2].target);

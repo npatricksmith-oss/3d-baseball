@@ -26,8 +26,17 @@ impl Sim<'_> {
             matches!(self.known(j), (true, _, true))
                 && closing > 0.0
                 && d <= closing * GIVE_WAY_S
-                && self.publicly_before(j, i)
+                && self.nearer_in_time(j, i)
         })
+    }
+
+    /// Outfielder `j` gets to the spot where the ball comes down sooner than `i`, as everyone
+    /// works it out alike (`public_call_eta`); level men go by the call priority and then the
+    /// lower position. Not `publicly_before`: when both can be there before the ball, or
+    /// neither can, that puts them level however far apart they are.
+    fn nearer_in_time(&self, j: usize, i: usize) -> bool {
+        let key = |k: usize| (self.public_call_eta(k), std::cmp::Reverse(CALL_PRIORITY[k]), k);
+        key(j).partial_cmp(&key(i)) == Some(std::cmp::Ordering::Less)
     }
 
     /// Each tick an outfielder who gives way ([`Self::gives_way_to`]) leaves the ball for as long
