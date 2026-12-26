@@ -64,8 +64,10 @@ const only = async (is) => {
 test('every dive lays him out on the ground, and he is on his feet again after it', async (t) => {
   const list = await only(() => true)
   for (const { dive, up, pose, play, where } of list) {
-    if (dive.at + 0.3 < play.duration) {
-      const down = pose(dive.at + 0.3)
+    // A leap for a ball at his chest takes longer to come down from.
+    const landed = dive.at + (dive.height > 0.8 ? 0.4 : 0.3)
+    if (landed < play.duration) {
+      const down = pose(landed)
       assert.ok(down.pelvis.z < 0.4, `${where}: belt ${down.pelvis.z.toFixed(2)} m up`)
       assert.ok(down.neck.z < 0.6, `${where}: neck ${down.neck.z.toFixed(2)} m up`)
       for (const leg of down.legs)
