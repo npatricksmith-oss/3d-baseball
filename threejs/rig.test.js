@@ -560,7 +560,7 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(sample(-0.026).bend > release.bend + 12)
       // It stays nearly straight past the release and folds slowly after that.
       assert.ok(sample(0.024).bend < release.bend + 6 && sample(0.08).bend < release.bend + 15)
-      assert.ok(low || sample(0.18).bend > sample(0.024).bend + 2)
+      assert.ok(low || sample(0.24).bend > sample(0.024).bend + 8)
       assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
       assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
       assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)
