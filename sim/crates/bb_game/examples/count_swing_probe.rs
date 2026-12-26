@@ -148,12 +148,12 @@ fn main() {
     for (k, name) in NAMES.iter().enumerate() {
         let mean = |g: usize| {
             let (mut a, mut b) = (0.0, 0.0);
-            for c in 0..CELLS {
+            for (c, own) in sums[g].iter().enumerate() {
                 if (0..3).any(|h| sums[h][c][k].1 < 20.0) {
                     continue;
                 }
                 let w: f64 = (0..3).map(|h| sums[h][c][k].1).sum();
-                a += w * sums[g][c][k].0 / sums[g][c][k].1;
+                a += w * own[k].0 / own[k].1;
                 b += w;
             }
             a / b
