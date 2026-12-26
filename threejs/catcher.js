@@ -60,7 +60,7 @@ export const CATCHER = Object.freeze({
   // he lunges: any later and his elbow has to whip around his own chest.
   stealReach: [-0.65, -0.25],
   pullTime: [0, 0.2], // the ball from the catch to his chest, on a throw
-  pullUp: 0.7, // how much of his lean is gone by then
+  pullUp: 0.85, // how much of his lean is gone by then
   // How deep the ball meets the mitt in the export (three_replay).
   gloveDepth: -0.43,
   // For the sign his glove forearm lies across his belly, and he presses a
@@ -335,7 +335,8 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const chin = neck.z - 0.07
   // Turn the glove shoulder a little toward the pitcher.
   const open = 0.13 * throwing * (1 - blocks)
-  const chest = heading + open
+  // His glove shoulder goes round toward second with the ball.
+  const chest = heading + open + 0.45 * throwing * pull
   const shoulderAt = (side) => point(neck, chest, side * 0.203 * build, 0, 0)
 
   // The knee on the dirt stays put. His hips ride over it, one thigh away.
