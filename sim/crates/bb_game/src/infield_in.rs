@@ -1,5 +1,5 @@
 //! When a computer manager brings his infield in with a runner on third and fewer than two out
-//! (agent-models §7 rule 8; docs/calibration/2026-12-26-infield-in.md).
+//! (agent-models §7, `manager` rule 7; docs/calibration/2026-12-26-infield-in.md).
 //!
 //! The shares are the big leagues' of 2023 and 2024: Statcast calls such an infield "Strategic"
 //! (`analysis/statcast/infield_in.py`, 12,696 balls in play).

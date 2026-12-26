@@ -905,7 +905,6 @@ mod tests {
                 assert!((knots[2].1 - *standing).norm() < 1e-3);
                 let knots = &knots[2..];
                 let first_move = knots.windows(2).find(|w| (w[1].1-w[0].1).norm()>1e-6).unwrap()[0].0;
-                assert!(first_move >= delivery.commit-1e-6);
                 // A second BaseLeft at contact belongs to live play. Only the
                 // pitch's initial BaseLeft facts are attempted breaks.
                 let mut breaks = step.facts.iter().skip(1).take_while(|f| matches!(f, bb_rules::Input::BaseLeft { .. }));
@@ -914,6 +913,9 @@ mod tests {
                     _ => None,
                 }) {
                     if t >= 0.0 { continue; } // delayed break
+                    // Only a man who steals third is on his way before the pitcher commits:
+                    // his walking lead (`bb_agents::running::WALKING_LEAD_MPS2`).
+                    assert!(base == 2 || first_move >= delivery.commit - 1e-6);
                     // Going, he is at a run by the time the pitch reaches the plate.
                     let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));
                     let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) > 2.0 * sh.speed_mps);
@@ -921,6 +923,7 @@ mod tests {
                     goes += 1;
                     continue;
                 }
+                assert!(first_move >= delivery.commit - 1e-6);
                 // Never faster than a shuffle before contact, or on a pitch not hit at all (a
                 // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
                 // awarded to him (a walk), after which he jogs to it.

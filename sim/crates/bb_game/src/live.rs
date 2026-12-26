@@ -8903,7 +8903,7 @@ impl<'a> Sim<'a> {
             let tag = if force {
                 0.0
             } else {
-                self.f[i].a.tag_apply_s + self.tag_extra(base)
+                self.f[i].a.tag_apply_s + tag_extra_at(base)
             };
             runner_eta_to(r.s, base, r.v) + RACE_SIGMA_S >= flight + tag
         })
@@ -11783,7 +11783,7 @@ impl<'a> Sim<'a> {
         let tag = if force {
             0.0
         } else {
-            self.inp.tag_up.typical_tag_s + self.tag_extra(base)
+            self.inp.tag_up.typical_tag_s + tag_extra_at(base)
         };
         let p = phi((runner_at - ball_at - tag) / RACE_SIGMA_S);
         (
@@ -12417,7 +12417,7 @@ impl<'a> Sim<'a> {
         if self.runner_forced(k, k) && at_base == self.r[k].start {
             0.0
         } else {
-            self.inp.tag_up.typical_tag_s + self.tag_extra(at_base + 1)
+            self.inp.tag_up.typical_tag_s + tag_extra_at(at_base + 1)
         }
     }
 
@@ -12664,8 +12664,8 @@ impl<'a> Sim<'a> {
         let noise = RUNNER_TIMING_SIGMA_S * draw;
         let margin = |t_ball: f64, t_self: f64| t_ball + tag_s - (self.t + t_self) + noise;
         let (m_on, m_back) = (
-            margin(ball_on, t_on) + self.tag_extra(next),
-            margin(ball_back, t_back) + self.tag_extra(from),
+            margin(ball_on, t_on) + tag_extra_at(next),
+            margin(ball_back, t_back) + tag_extra_at(from),
         );
         // Whether he believes he makes each base at all (better than even), and which he
         // chooses by what each is worth (§6.3).
@@ -12682,7 +12682,7 @@ impl<'a> Sim<'a> {
             runner_trace::push_decision(self.trace_decision(
                 k,
                 next,
-                ball_on + tag_s + self.tag_extra(next),
+                ball_on + tag_s + tag_extra_at(next),
                 self.t + t_on,
                 noise,
                 prefers_on,
@@ -13954,11 +13954,10 @@ impl<'a> Sim<'a> {
             // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), or for a
             // throw as long as his glove takes from there to the runner (`catch_to_tag_s`), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86), except one caught in a
-            // rundown away from the plate and on an infielder's throw (`Sim::tag_extra`).
+            // rundown away from the plate.
             let tag_s = self.catch_to_tag_s(by, r)
                 + match (r.goal, r.rundown) {
                     (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
-                    (4, None) if fd.catch_received_throw => self.tag_extra(4),
                     (4, None) => held_tag_extra_at(4),
                     _ => 0.0,
                 };
@@ -14282,7 +14281,7 @@ impl<'a> Sim<'a> {
                 let tag = if o.force || appeal {
                     0.0
                 } else {
-                    self.f[receiver].a.tag_apply_s + self.tag_extra(b)
+                    self.f[receiver].a.tag_apply_s + tag_extra_at(b)
                 };
                 let bag_at = if appeal {
                     self.cover_reach(receiver, b, f64::INFINITY, BAG_TOUCH_M).0
@@ -14449,7 +14448,7 @@ impl<'a> Sim<'a> {
                 let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { runner_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
                 let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + held_tag_extra_at(b);
                 let race = self.throw_race(by, b);
-                let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + self.tag_extra(b);
+                let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
                 phi((self.t + t_run - carry.min(thrown)) / RACE_SIGMA_S)
             };
             // A runner running hard at the base ahead is a tag play there, not a rundown: the
@@ -26383,7 +26382,7 @@ mod tests {
         let tag_away = tag + crate::play::THROWN_TAG_EXTRA_S;
         assert_eq!(sim.race_tag_s(0, 1), tag_away, "the batter-runner from first to second: a tag play");
         assert_eq!(sim.race_tag_s(1, 2), tag_away, "the runner from first, from second to third: a tag play");
-        assert_eq!(sim.race_tag_s(2, 3), tag + sim.tag_extra(4), "the runner from second, from third home: a tag play at home");
+        assert_eq!(sim.race_tag_s(2, 3), tag + crate::play::HOME_TAG_EXTRA_S, "the runner from second, from third home: a tag play at home (owner Q86)");
         sim.r[0].out = true;
         assert_eq!(sim.race_tag_s(1, 1), tag_away, "with the batter out nobody is forced");
     }

@@ -101,33 +101,3 @@ fn it_is_not_his_choice_when_he_is_forced_or_with_two_out() {
         [0, 0, PLAYS]
     );
 }
-
-/// A catcher's tag after an infielder's throw takes what a tag at any base takes; the long tag
-/// at home (owner Q86) is for a throw from the outfield.
-#[test]
-fn the_tag_at_home_is_long_only_after_a_throw_from_the_outfield() {
-    let fx = fixture(&[(0x0008, 3)]);
-    let inp = input(&fx, vec![]);
-    let mut st = fx.st.clone();
-    let mut sim = new_sim(&inp, &mut st);
-    let mut at = |y: f64| {
-        sim.set_free(BallState {
-            r: Vec3::new(0.0, y, 0.1),
-            v: Vec3::ZERO,
-            w: Vec3::ZERO,
-        });
-        (sim.tag_extra(4), sim.tag_extra(3))
-    };
-    let (near, far) = (at(30.0), at(80.0));
-    assert_eq!(near.0, near.1);
-    assert!(far.0 > near.0 + 0.1);
-    assert_eq!(far.1, near.1);
-    // A ball an outfielder has had keeps the long tag on its way in.
-    sim.out.secured.push((1.0, sim.f[7].id));
-    sim.set_free(BallState {
-        r: Vec3::new(0.0, 30.0, 1.0),
-        v: Vec3::ZERO,
-        w: Vec3::ZERO,
-    });
-    assert_eq!(sim.tag_extra(4), far.0);
-}

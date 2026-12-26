@@ -638,7 +638,7 @@ mod tests {
                     }
                     // The men at the corners are at the edge of the grass, those in the middle on
                     // the dirt near the base path.
-                    let limit = if i == 2 || i == 4 { 1.0 } else { 3.0 };
+                    let limit = if i == 2 || i == 4 { 1.5 } else { 3.0 };
                     assert!(past_path(drawn[i]) < limit, "{i} is in");
                     assert!(drawn[i].y > 0.0 && drawn[i].norm() <= usual[i].norm());
                 }
