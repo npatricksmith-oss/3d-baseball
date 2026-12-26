@@ -179,8 +179,8 @@ function lying(dive, t, style, side) {
   const split = 0.1 + 0.22 * ((actor.playerId ?? actor.id) % 3)
   const feet = [-1, 1].map((s) => {
     const own = s === side ? 1 : split
-    const ankle = point(pelvis, heading, s * (0.12 + 0.05 * own), -(0.89 - 0.17 * kick * own) * S, 0)
-    ankle.z = lerp(Math.max(0.2, pelvis.z - lerp(0.62, 0.12, own) * S), 0.2, landed) + 0.66 * kick * own
+    const ankle = point(pelvis, heading, s * (0.12 + 0.05 * own), -(0.89 - 0.35 * kick * own) * S, 0)
+    ankle.z = lerp(Math.max(0.2, pelvis.z - lerp(0.62, 0.12, own) * S), 0.2, landed) + 0.6 * kick * own
     return { ankle, heel: 1.41 + 0.35 * Math.max(kick, 1 - landed), toe: heading + s * 0.1 }
   })
   // The other hand goes out with the glove, and takes his weight as he lands.
