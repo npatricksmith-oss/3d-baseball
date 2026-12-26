@@ -219,7 +219,38 @@ fn measure(mu: &Matchup, p: &PitchRecord) -> Option<Sw> {
         }
         None => (Outcome::Whiff, f64::NAN, f64::NAN, f64::NAN, f64::NAN),
     };
-    Some(Sw { out, ty: p.ty, h, x_in, ad, aa, vba, tilt, length_ft: len / 0.3048, bat_mph: v.norm() / 0.44704, y, ev, la, land_dir, launch_dir, miss, clear_cm, past_tip_cm, dt_ms, t_err_ms, h_nom_cm, h_aim_cm, h_off_cm, h_int_cm, read_ok, gap_z_cm, gap_t_ms, est_z_cm, axis_dir: m::atan2(k.axis.y, side * k.axis.x) * DEG, pitch_mph: p.release.v.norm() / 0.44704 })
+    Some(Sw {
+        out,
+        ty: p.ty,
+        h,
+        x_in,
+        ad,
+        aa,
+        vba,
+        tilt,
+        length_ft: len / 0.3048,
+        bat_mph: v.norm() / 0.44704,
+        y,
+        ev,
+        la,
+        land_dir,
+        launch_dir,
+        miss,
+        clear_cm,
+        past_tip_cm,
+        dt_ms,
+        t_err_ms,
+        h_nom_cm,
+        h_aim_cm,
+        h_off_cm,
+        h_int_cm,
+        read_ok,
+        gap_z_cm,
+        gap_t_ms,
+        est_z_cm,
+        axis_dir: m::atan2(k.axis.y, side * k.axis.x) * DEG,
+        pitch_mph: p.release.v.norm() / 0.44704,
+    })
 }
 
 fn main() {
@@ -272,7 +303,9 @@ fn main() {
     // friction between ball and bat.
     if let Some(v) = flag("dir") {
         mu.template.direction = v.to_radians();
-        println!("bat at contact {v:.1}° farther round than Statcast's attack direction (counterfactual)");
+        println!(
+            "bat at contact {v:.1}° farther round than Statcast's attack direction (counterfactual)"
+        );
     }
     if let Some(v) = flag("mu") {
         mu.bat.contact.mu = v;
@@ -339,12 +372,27 @@ fn main() {
     statcast_tables(&sws);
     // One row per competitive swing, for study outside the sim.
     if let Some(path) = args.iter().find_map(|a| a.strip_prefix("csv=")) {
-        let mut out = String::from("ad,aa,bat_mph,pitch_mph,depth_in,x_in_ft,h,tilt,spray,la,ev,in_play,whiff,axis_dir\n");
+        let mut out = String::from(
+            "ad,aa,bat_mph,pitch_mph,depth_in,x_in_ft,h,tilt,spray,la,ev,in_play,whiff,axis_dir\n",
+        );
         for s in &sws {
             let fair = matches!(s.out, Outcome::FairPull | Outcome::FairOppo);
             out += &format!(
                 "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
-                s.ad, s.aa, s.bat_mph, s.pitch_mph, s.y / IN, s.x_in / 0.3048, s.h, s.tilt, s.land_dir, s.la, s.ev, fair as u8, (s.out == Outcome::Whiff) as u8, s.axis_dir
+                s.ad,
+                s.aa,
+                s.bat_mph,
+                s.pitch_mph,
+                s.y / IN,
+                s.x_in / 0.3048,
+                s.h,
+                s.tilt,
+                s.land_dir,
+                s.la,
+                s.ev,
+                fair as u8,
+                (s.out == Outcome::Whiff) as u8,
+                s.axis_dir
             );
         }
         std::fs::write(path, out).expect("write the swings");
@@ -355,15 +403,28 @@ fn main() {
 /// share as Statcast defines it: exit speed over 1.23 bat speed + 0.2116 release speed. MLB:
 /// `analysis/statcast/square_contact_direction.py`.
 fn square_contact(sws: &[Sw]) {
-    println!("\nBest-hit fair balls (launch −5 to 30°, |AD| ≤ 10°): landing direction − AD and launch angle − attack angle, medians");
+    println!(
+        "\nBest-hit fair balls (launch −5 to 30°, |AD| ≤ 10°): landing direction − AD and launch angle − attack angle, medians"
+    );
     for thr in [0.90, 0.95] {
         let b: Vec<&Sw> = sws
             .iter()
-            .filter(|s| matches!(s.out, Outcome::FairPull | Outcome::FairOppo) && (-5.0..30.0).contains(&s.la) && s.ad.abs() <= 10.0)
+            .filter(|s| {
+                matches!(s.out, Outcome::FairPull | Outcome::FairOppo)
+                    && (-5.0..30.0).contains(&s.la)
+                    && s.ad.abs() <= 10.0
+            })
             .filter(|s| s.ev / (1.23 * s.bat_mph + 0.2116 * s.pitch_mph) > thr)
             .collect();
-        let (ds, dl): (Vec<f64>, Vec<f64>) = b.iter().map(|s| (s.land_dir - s.ad, s.la - s.aa)).unzip();
-        println!("  squared up > {thr:.2}: n {:4}  direction {:+5.1}°  launch {:+5.1}°  (launch angle {:.1}°)", b.len(), pct(&ds, 0.5), pct(&dl, 0.5), pct(&b.iter().map(|s| s.la).collect::<Vec<_>>(), 0.5));
+        let (ds, dl): (Vec<f64>, Vec<f64>) =
+            b.iter().map(|s| (s.land_dir - s.ad, s.la - s.aa)).unzip();
+        println!(
+            "  squared up > {thr:.2}: n {:4}  direction {:+5.1}°  launch {:+5.1}°  (launch angle {:.1}°)",
+            b.len(),
+            pct(&ds, 0.5),
+            pct(&dl, 0.5),
+            pct(&b.iter().map(|s| s.la).collect::<Vec<_>>(), 0.5)
+        );
     }
 }
 
@@ -620,14 +681,51 @@ fn statcast_tables(sws: &[Sw]) {
     let fla: Vec<f64> = fouls.iter().map(|s| s.la).collect();
     println!("foul EV p25 / p50 / p75: {:.0} / {:.0} / {:.0} mph (MLB 70 / 77 / 84)", pct(&fev, 0.25), pct(&fev, 0.5), pct(&fev, 0.75));
     // The measure of ball–bat friction (physics-spec §8.2.2).
-    let high: Vec<f64> = fouls.iter().filter(|s| s.la >= 50.0).map(|s| s.ev).collect();
+    let high: Vec<f64> = fouls
+        .iter()
+        .filter(|s| s.la >= 50.0)
+        .map(|s| s.ev)
+        .collect();
     let q = |p| pct(&high, p);
-    println!("  launched at 50° and more, p10 / p25 / p50 / p75 / p90: {:.0} / {:.0} / {:.0} / {:.0} / {:.0} mph (MLB 65 / 71 / 76 / 82 / 86)", q(0.1), q(0.25), q(0.5), q(0.75), q(0.9));
-    println!("foul LA p5 / p25 / p50 / p75 / p95: {:.0} / {:.0} / {:.0} / {:.0} / {:.0}° (MLB −43 / 1 / 30 / 50 / 71)", pct(&fla, 0.05), pct(&fla, 0.25), pct(&fla, 0.5), pct(&fla, 0.75), pct(&fla, 0.95));
-    let fair: Vec<f64> = sws.iter().filter(|s| matches!(s.out, Outcome::FairPull | Outcome::FairOppo)).map(|s| s.la).collect();
-    println!("{:>12} | {:>12} | {:>12}", "LA band °", "fouls (MLB)", "fair (MLB)");
-    for (lo, hi, m_f, m_fair) in [(-1e9, -10.0, 21.6, 21.1), (-10.0, 10.0, 7.8, 25.6), (10.0, 25.0, 14.2, 22.1), (25.0, 50.0, 30.4, 24.0), (50.0, 1e9, 26.0, 7.2)] {
-        let label = if lo < -1e8 { format!("< {hi}") } else if hi > 1e8 { format!("> {lo}") } else { format!("{lo} to {hi}") };
+    println!(
+        "  launched at 50° and more, p10 / p25 / p50 / p75 / p90: {:.0} / {:.0} / {:.0} / {:.0} / {:.0} mph (MLB 65 / 71 / 76 / 82 / 86)",
+        q(0.1),
+        q(0.25),
+        q(0.5),
+        q(0.75),
+        q(0.9)
+    );
+    println!(
+        "foul LA p5 / p25 / p50 / p75 / p95: {:.0} / {:.0} / {:.0} / {:.0} / {:.0}° (MLB −43 / 1 / 30 / 50 / 71)",
+        pct(&fla, 0.05),
+        pct(&fla, 0.25),
+        pct(&fla, 0.5),
+        pct(&fla, 0.75),
+        pct(&fla, 0.95)
+    );
+    let fair: Vec<f64> = sws
+        .iter()
+        .filter(|s| matches!(s.out, Outcome::FairPull | Outcome::FairOppo))
+        .map(|s| s.la)
+        .collect();
+    println!(
+        "{:>12} | {:>12} | {:>12}",
+        "LA band °", "fouls (MLB)", "fair (MLB)"
+    );
+    for (lo, hi, m_f, m_fair) in [
+        (-1e9, -10.0, 21.6, 21.1),
+        (-10.0, 10.0, 7.8, 25.6),
+        (10.0, 25.0, 14.2, 22.1),
+        (25.0, 50.0, 30.4, 24.0),
+        (50.0, 1e9, 26.0, 7.2),
+    ] {
+        let label = if lo < -1e8 {
+            format!("< {hi}")
+        } else if hi > 1e8 {
+            format!("> {lo}")
+        } else {
+            format!("{lo} to {hi}")
+        };
         let inb = |v: &[f64]| share(v.iter().filter(|l| **l >= lo && **l < hi).count(), v.len());
         println!("{label:>12} | {} ({m_f:4.1}) | {} ({m_fair:4.1})", inb(&fla), inb(&fair));
     }

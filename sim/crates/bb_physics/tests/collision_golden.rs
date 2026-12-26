@@ -430,22 +430,53 @@ fn a_ball_that_only_clips_the_bat_keeps_most_of_the_pitch_speed() {
     let u = prof.length() - 6.0 * INCH;
     let rb = prof.radius(u);
     let rate = 72.0 * MPH / u;
-    let bat = BatKinematics { knob: Vec3::ZERO, axis: Vec3::X, v_cm: Vec3::new(0.0, rate * mp.u_cm, 0.0), omega: Vec3::new(0.0, 0.0, rate) };
+    let bat = BatKinematics {
+        knob: Vec3::ZERO,
+        axis: Vec3::X,
+        v_cm: Vec3::new(0.0, rate * mp.u_cm, 0.0),
+        omega: Vec3::new(0.0, 0.0, rate),
+    };
     let speeds = |params: &BatBallParams| -> Vec<f64> {
         [65.0, 70.0, 75.0, 80.0_f64]
             .iter()
             .map(|psi| {
                 let (s, c) = psi.to_radians().sin_cos();
                 let n = Vec3::new(0.0, c, s);
-                let state = BallState { r: bat.point(u) + n * (rb + ball.radius), v: Vec3::new(0.0, -84.0 * MPH, 0.0), w: Vec3::ZERO };
-                resolve_contact(&ContactPoint { t: 0.0, u, n, ball: state, bat }, &prof, &mp, params, &ball).ball_after.v.norm() / MPH
+                let state = BallState {
+                    r: bat.point(u) + n * (rb + ball.radius),
+                    v: Vec3::new(0.0, -84.0 * MPH, 0.0),
+                    w: Vec3::ZERO,
+                };
+                resolve_contact(
+                    &ContactPoint {
+                        t: 0.0,
+                        u,
+                        n,
+                        ball: state,
+                        bat,
+                    },
+                    &prof,
+                    &mp,
+                    params,
+                    &ball,
+                )
+                .ball_after
+                .v
+                .norm()
+                    / MPH
             })
             .collect()
     };
     let now = speeds(&BatBallParams::default());
-    let gripped = speeds(&BatBallParams { mu: 0.5, ..BatBallParams::default() });
+    let gripped = speeds(&BatBallParams {
+        mu: 0.5,
+        ..BatBallParams::default()
+    });
     println!("clipped ball, exit mph at 65/70/75/80°: {now:.1?}; with friction 0.5: {gripped:.1?}");
     assert!(now.iter().all(|v| (65.0..86.0).contains(v)), "{now:.1?}");
-    assert!((now.iter().sum::<f64>() / 4.0 - 76.0).abs() < 5.0, "{now:.1?}");
+    assert!(
+        (now.iter().sum::<f64>() / 4.0 - 76.0).abs() < 5.0,
+        "{now:.1?}"
+    );
     assert!(gripped.iter().sum::<f64>() / 4.0 < 65.0, "{gripped:.1?}");
 }

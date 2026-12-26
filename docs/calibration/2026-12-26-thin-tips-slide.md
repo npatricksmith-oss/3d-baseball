@@ -1,6 +1,6 @@
 # Thin tips slide off the bat (2026-12-26, #166, #167)
 
-**In short.** When our bat only clipped the ball, it gripped the ball too much. The ball lost about 10 mph too much, and too many of these tips stayed fair or were soft. In MLB the high fouls leave the bat at a median of 76 mph; ours left at 67 mph. With less friction ours leave at 77 mph. There are more fouls, and strikeouts are nearer to MLB. The second fault, balls that go too far to the opposite field (#167), is measured again here, but it is **not** fixed: the correction alone gives too few runs and too few fouls.
+**In short.** When our bat only clipped the ball, it gripped the ball too much. The ball lost about 10 mph too much, and too many of these tips stayed fair or were soft. In MLB the high fouls leave the bat at a median of 76 mph; ours left at 67 mph. With less friction ours leave at 77 mph. There are 11% more fouls in a game, and strikeouts are nearer to MLB. Most of the missing fouls are still missing. The second fault, balls that go too far to the opposite field (#167), is measured again here, but it is **not** fixed: the correction alone gives too few runs and too few fouls.
 
 ## 1. What was already done
 
@@ -34,7 +34,20 @@ One weak point: the fit depends a little on the direction fault of #167. With th
 
 ## 4. What it does in games
 
-GAMES_TABLE
+300 games on each seed set, 0 [1000], both versions with main `89162d26`:
+
+| | Before | Now | MLB |
+| --- | --- | --- | --- |
+| Fouls per game | 30.3 [30.2] | 33.7 [33.4] | |
+| Runs per team-game | 4.66 [4.49] | 4.66 [4.75] | about 4.4 |
+| Strikeouts, % | 19.6 [19.4] | 20.6 [20.2] | about 22 |
+| Walks, % | 11.6 [12.0] | 12.1 [12.3] | about 8.5 |
+| Home runs per PA, % | 2.38 [2.34] | 2.43 [2.35] | about 3 |
+| Pop-ups, % of balls in play | 9.3 [8.9] | 7.8 [7.8] | 9 |
+| Line drives, % of balls in play | 18.0 [17.9] | 18.4 [18.9] | 22 |
+| Ground-ball hits | .243 [.235] | .250 [.248] | .242 |
+
+Fouls, strikeouts and line drives are nearer to MLB. Walks, pop-ups and ground-ball hits are a little farther away. Walks rise because more fouls give longer plate appearances. In the plate-appearance lab the foul share goes from 38.8% to 39.6% of contact (MLB 52%), so #166 is **not** closed.
 
 The typical spin that fielders and runners expect of a batted ball (`SPIN_BACK_RPM`, `SPIN_REST_RPM`) was fitted again, because a tip that slides spins less.
 
