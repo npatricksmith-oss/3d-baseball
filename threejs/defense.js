@@ -1688,7 +1688,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel = lerp(heel, print.heel, weight)
       toe = turn(toe, print.toe, weight)
     }
-    if (toes > heel) {
+    if (toes && toes > heel) {
       ankle.addScaledVector(forward(toe), studShift(toes) - studShift(heel))
       heel = toes
     }
