@@ -93,14 +93,18 @@ pitch to the new hitter and finish before the ball leaves the hand.
 
 The seats and the sound follow the same events. A deep drive draws
 attention as it carries. Fans wait for the catch or the ball clearing
-the fence. A hit through the infield and a runner scoring on it can
+the fence. Fans wait until a grounder clears the infield before treating it as a
+hit. They follow the recorded out even when a defender steps aside
+to give a runner room. A hit through the infield and a runner scoring on it can
 draw two distinct responses. The second out of a double play, a diving
 catch and a big strikeout with runners aboard get extra cheers. A
 visiting homer draws groans and a stray whoop from the visitors' fans.
 The home fans applaud their hitter for fouling off a two-strike pitch.
 A routine safe call lets a scoring cheer continue. An out on the next
 runner can turn the mood. A home loss leaves the stands subdued.
-If the home team walks it off, the roar lasts through the celebration.
+On a big lead the fans save their coordinated chants. A walk-off roar
+lasts through the celebration. Short endings skip the extra calls that
+would have come after the final fade.
 
 The listening position stays fixed through camera cuts. Field sounds pan
 from third on the left to first on the right. Distant catches are softer
