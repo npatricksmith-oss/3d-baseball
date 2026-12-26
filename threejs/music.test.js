@@ -167,6 +167,28 @@ test('the organ backs the defense after an out, leaving visiting hits and late t
   assert.deepEqual(changeHitter(9, 2, [7]), [])
 })
 
+test('a rally never crowds out a home song that fits by itself', () => {
+  const home = { ...state, top: false, outs: 1, bases: [] }
+  const last = { ...play, pitch: { before: home } }
+  for (let slot = 1; slot <= 9; slot++) {
+    const batter = 256 + slot
+    const arriving = { batter, pitch: { before: home } }
+    const on = { batter, pitch: { before: { ...home, bases: [3] } } }
+    for (const rate of [1, 2]) {
+      for (let tenths = 40; tenths <= 120; tenths++) {
+        const walk = { duration: rate * tenths / 10, walkUp: { depart: .4 } }
+        const [alone] = musicCues(last, arriving, walk, 1, rate)
+        if (!alone) continue
+        const cues = musicCues(last, on, walk, 1, rate)
+        const song = cues.at(-1)
+        assert.equal(song.track, alone.track, 'slot ' + slot + ' at ' + tenths / 10 + ' seconds')
+        if (cues.length === 2) assert.ok(song.at > cues[0].at + cues[0].length)
+        assert.ok(song.at + song.length <= play.duration + walk.duration - .54 * rate)
+      }
+    }
+  }
+})
+
 function audio(t) {
   const sources = []
   const recording = {}
@@ -252,6 +274,40 @@ test('a replaced audio context resumes music on the new output, without replayin
   music.update(replacement, {}, false, cue.at + 1, 1)
   assert.equal(sources.length, 2)
   assert.ok(Math.abs(sources.at(-1).startArgs[1] - cue.offset - 1) < 1e-6)
+})
+
+test('changing speed keeps the same walk-up playing, even after a pause, until a deliberate rewind', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const song = musicCues(play, next, change, 1, 2).find(c => c.kind === 'walkUp')
+  const tick = (at, rate, skip = false) => music.update(context, {}, skip, at, rate)
+  const at = song.at + song.length - 1
+  assert.ok(tick(at, 2))
+  assert.ok(tick(at, 1))
+  assert.equal(sources.length, 1)
+  assert.equal(sources[0].stopAt, undefined)
+  assert.ok(tick(at + .1, 1))
+  tick(at + .1, 1, true)
+  assert.ok(tick(at + .1, 1))
+  assert.ok(Math.abs(sources[1].startArgs[1] - (song.offset + song.seconds - .4)) < 1e-6)
+  assert.equal(tick(at + .6, 1), false)
+  assert.equal(tick(at + .6, 2), false, 'a finished song stays finished')
+  tick(song.at, 2, true)
+  assert.ok(tick(song.at, 2))
+  assert.equal(sources.at(-1).startArgs[1], song.offset)
+})
+
+test('speeding up a long song still leaves room before the pitch', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const song = musicCues(play, next, change, 1).find(c => c.kind === 'walkUp')
+  assert.ok(music.update(context, {}, false, song.at + .2, 1))
+  assert.ok(music.update(context, {}, false, song.at + .2, 2))
+  assert.equal(sources.length, 1)
+  const remaining = (play.duration + change.duration - song.at - .2) / 2
+  assert.ok(Math.abs(sources[0].stopAt - (context.currentTime + remaining - .55)) < 1e-6)
+  assert.equal(music.update(context, {}, false, play.duration + change.duration - 1.09, 2), false)
+  assert.equal(sources[0].level.value, 0)
 })
 
 test('an inning song yields to the walk-up, which dips for the announcer and recovers in place', async t => {

@@ -18,6 +18,7 @@ press **Play**.
   the lineup comes around, listen for the same drum groove, brass, guitar
   or marimba. A substitute inherits the song for that spot. A hit or walk
   can get a quick organ reply before the next hitter's music starts.
+  If there's only room for one, the hitter gets his song.
   After a run, the music waits for the first wave of cheering. A hit
   batter or an unusually short break can leave the entrance silent.
 - At a home pitching change, listen for the bass and brass as the pitcher
@@ -49,6 +50,9 @@ to the plate last 8 to 12 seconds. A shorter break can start a song on
 a later beat so listeners still hear its full ending. The player leaves
 at least half a real second of space before the next play. At 2× the
 piece may be shorter or absent. It keeps its original tempo and pitch.
+Change speed during a song and it carries on from the same note.
+Speeding up can bring the ending forward to keep the next pitch clear.
+Seeking back into the break lets you hear the entrance again.
 At higher speeds all stadium sound is off.
 
 There are 34 tracks in **music.mp3**. OpenAI Sound generated 32 original
