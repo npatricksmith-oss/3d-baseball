@@ -1,0 +1,70 @@
+//! The throw on the run (agent-models §5.5, "On the run";
+//! docs/calibration/2026-12-26-throw-on-the-run.md).
+use super::*;
+
+const THIRD: usize = 4;
+
+/// The third baseman has charged a slow ball at 5 m/s and picks it up 14 m from home, with the
+/// batter `gone` m on his way to first (`bare`: with his bare hand): his speed as he lets the ball go, and his hardest
+/// braking until then.
+fn charge(gone: f64, bare: bool) -> (f64, f64) {
+    let fx = fixture(&[]);
+    let runner = RunnerIn {
+        id: fx.st.batter,
+        base: 0,
+        speed: 8.2,
+        tau_s: bb_agents::running::LEAGUE_TAU_S,
+    };
+    let inp = input(&fx, vec![runner]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    sim.start_runners();
+    sim.t = 3.0;
+    let me = Vec3::new(-7.0, 12.0, 0.0);
+    let vel = Vec3::new(0.7, -0.7, 0.0).normalized() * 5.0;
+    let f = &mut sim.f[THIRD];
+    (f.pos, f.vel, f.catch_vel, f.face, f.up_at) = (me, vel, vel, Some(vel), 3.0);
+    f.target = stop_point(f);
+    (f.set_base, f.set_quick) = (f.a.transfer, f.a.transfer_quick);
+    (sim.f[2].pos, sim.f[2].role) = (base_pos(1), Role::Cover(1));
+    (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (gone, 8.0, 1);
+    sim.ball = Ball::Held { by: THIRD };
+    sim.secured_at = 3.0;
+    if bare {
+        sim.out.bare_hands.push((3.0, sim.f[THIRD].id));
+    }
+    let mut brake = 0.0_f64;
+    while matches!(sim.ball, Ball::Held { .. }) {
+        let before = sim.f[THIRD].vel.norm();
+        sim.holder_act();
+        if !matches!(sim.ball, Ball::Held { .. }) {
+            return (before, brake);
+        }
+        let fd = sim.f[THIRD].clone();
+        (sim.f[THIRD].pos, sim.f[THIRD].vel) = fielder_step(&fd, sim.t, 0.0);
+        brake = brake.max((before - sim.f[THIRD].vel.norm()) / DT);
+        sim.t += DT;
+        sim.r[0].s += 8.0 * DT;
+        assert!(sim.t < 5.0, "he never throws");
+    }
+    unreachable!()
+}
+
+#[test]
+fn a_man_with_no_time_throws_on_the_run() {
+    let (at, brake) = charge(15.0, false);
+    assert!(at > 4.0, "he let it go at {at:.1} m/s");
+    assert!(brake < 1.0, "he braked at {brake:.1} m/s² first");
+}
+
+#[test]
+fn a_man_with_time_plants_his_feet() {
+    let (at, _) = charge(2.0, false);
+    assert!(at < 3.2, "he let it go at {at:.1} m/s");
+}
+
+#[test]
+fn a_ball_in_his_bare_hand_he_throws_on_the_run() {
+    let (at, _) = charge(2.0, true);
+    assert!(at > 4.0, "he let it go at {at:.1} m/s");
+}
