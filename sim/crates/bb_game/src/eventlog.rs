@@ -123,6 +123,7 @@ fn out_kind(k: OutKind) -> ev::OutKind {
     match k {
         OutKind::Strikeout => ev::OutKind::Strikeout,
         OutKind::FlyOut => ev::OutKind::FlyOut,
+        OutKind::InfieldFly => ev::OutKind::InfieldFly,
         OutKind::Force => ev::OutKind::Force,
         OutKind::Tag => ev::OutKind::Tag,
         OutKind::Appeal => ev::OutKind::Appeal,
@@ -305,6 +306,10 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 RE::PitchResult { call: c, balls, strikes } => {
                     let x = ev::PitchResult::create(fbb, &ev::PitchResultArgs { outcome: call(*c), balls: *balls, strikes: *strikes });
                     items.push((0.0, EventBody::PitchResult, x.as_union_value()));
+                }
+                RE::InfieldFly { t } => {
+                    let x = ev::UmpireSignal::create(fbb, &ev::UmpireSignalArgs { umpire: 0, signal: ev::UmpireSignalKind::InfieldFly });
+                    items.push((*t, EventBody::UmpireSignal, x.as_union_value()));
                 }
                 RE::RunnerAdvanced { runner, from, to, cause } => {
                     let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal, bb_rules::AdvanceCause::FieldersChoice => ev::AdvanceCause::FieldersChoice, bb_rules::AdvanceCause::Error => ev::AdvanceCause::Error };
