@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #900 · The league's adjusted statistics now allow for each club's ballpark, and the Stats screen counts extra bases taken and outs made on the bases.
 - 2026-12-26 · #903 · The line that tells the last play now names the men in it: who made an error, who was out on the bases, who threw to whom, and whom a runner passed.
 - 2026-12-26 · #911 · The record of game numbers now has the results of the change to how fielders slow down.
 - 2026-12-26 · #894 · Fielders who cover a base or back up under a fly ball no longer sprint there and stop dead: with time to spare they slow down over a few steps.
