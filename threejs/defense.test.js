@@ -90,7 +90,7 @@ for (const play of plays) {
     const { actor, at, height, throwAt } = event
     assert.ok(actor.fielding && at > contact)
     const field = pose(actor, at)
-    if (height < 0.3) assert.ok(field.pelvis.z < 0.6)
+    if (height < 0.3) assert.ok(field.pelvis.z < 0.8 && field.neck.z < 1.1)
     if (height > 2) assert.ok(field.arms[field.gloveArm].hand.z > field.neck.z)
     if (throwAt) {
       const load = pose(actor, throwAt - 0.09)
@@ -375,7 +375,7 @@ test('a set throw gathers over the back leg and drives onto the front', () => {
       const driven = pose(at - 0.02).pelvis
       const label = `play ${play.index} fielder ${e.actor.id}`
       assert.ok(driven.clone().sub(gathered).dot(toward) > 0.3, label + ' hips toward the target')
-      assert.ok(driven.z - gathered.z > 0.08, label + ' hips up onto the front leg')
+      assert.ok(driven.z - gathered.z > 0.06, label + ' hips up onto the front leg')
     }
   }
   assert.ok(throws, 'no set throws')

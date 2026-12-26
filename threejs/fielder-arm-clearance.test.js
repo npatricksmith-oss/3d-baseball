@@ -71,7 +71,9 @@ test('fielders keep both arms in front of and clear of their legs on low ground-
                 }
               }
             }
-            if (dt >= -0.15 && dt <= 0.05 && arm.hand.z < p.legs[ai].knee.z + 0.15) {
+            // An arm held out for balance on the run trails behind him.
+            const works = ai === p.gloveArm || e.form?.kind === 'two'
+            if (works && dt >= -0.15 && dt <= 0.05 && arm.hand.z < p.legs[ai].knee.z + 0.15) {
               const forwardOfShoulder = arm.elbow.clone().sub(caps[ai]).dot(fwd)
               crouchChecks++
               if (forwardOfShoulder < worstElbowBack) {

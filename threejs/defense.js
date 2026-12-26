@@ -896,6 +896,37 @@ function neckFollows(pelvis, neck, stature, long) {
 // his shoe does not leave the ground before the ball is hit (#164).
 const FIRST_STEP_S = 0.2
 
+// In a deep crouch the bare arm goes round the front of the knee on its own
+// side: inside it when he takes the ball with both hands, outside it when that
+// arm is out for balance. `loose` is how free the hand is to go along.
+const LEG_ROOM = 0.15
+function roundLeg(arm, { hip, knee, ankle }, hips, side, length, share, loose) {
+  const { shoulder, hand } = arm
+  const out = across(hips).multiplyScalar(side)
+  const wide = ease(hand.clone().sub(knee).dot(out), -0.08, 0.12)
+  const way = forward(hips).multiplyScalar(0.8).addScaledVector(out, lerp(-0.6, 0.8, wide)).normalize()
+  const short = (at) => {
+    let most = 0
+    for (const [a, b] of [[hip, knee], [knee, ankle]]) {
+      const bone = b.clone().sub(a)
+      const off = at.clone().sub(a)
+      off.addScaledVector(bone, -clamp(off.dot(bone) / bone.lengthSq(), 0, 1))
+      const along = off.dot(way)
+      const aside = off.addScaledVector(way, -along).length()
+      const need = LEG_ROOM - along
+      // From well behind the leg he does not go through it to the front.
+      most = Math.max(most, 0.5 * (need + Math.hypot(need, 0.03)) * (1 - ease(aside, 0.6 * LEG_ROOM, 1.5 * LEG_ROOM)) * (1 - ease(-along, 0.12, 0.3)))
+    }
+    return most
+  }
+  const fore = short(arm.elbow.clone().lerp(hand, 0.55))
+  hand.addScaledVector(way, share * loose * Math.max(short(hand), 0.5 * fore))
+  hand.sub(shoulder).clampLength(0, 1.98 * length).add(shoulder)
+  const push = Math.max(short(arm.elbow), 1.3 * fore, 1.3 * short(shoulder.clone().lerp(arm.elbow, 0.65)))
+  const pole = arm.elbow.clone().addScaledVector(way, share * push).sub(shoulder.clone().lerp(hand, 0.5))
+  arm.elbow = joint(shoulder, hand, pole, length)
+}
+
 // How his body is at the release. The arm that throws is planned back from it.
 const releases = new WeakMap()
 function released(actor, event, base, body) {
@@ -1224,7 +1255,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const finish = throwMove * (1 - toss) * followThrough(release)
   const twist = (from, keys, delay) =>
     windUp
-      ? lerp(from, turn(heading, outgoing, 1) + throwingSide * curve(release - delay, keys)[0] * Math.PI / 180, windUp)
+      ? lerp(from, turn(heading, outgoing, 1) + throwingSide * curve((release - delay) / lerp(1.3, 1, effort), keys)[0] * Math.PI / 180, windUp)
       : from
   const hipTurn = twist(
     heading + 0.039 * sway +
@@ -2369,6 +2400,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       Math.max(hold, throwMove),
     )
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
+    if (!glove && lowGrounder) {
+      const share = lowGrounder * ease(dt, -0.6, -0.4) * (1 - ease(dt, 0.35, 0.6)) * (1 - ease(release, -0.4, -0.25))
+      if (share) roundLeg(arm, leg, hips, side, 0.343 * style.stature, share, event.at === t ? 0 : ease(Math.abs(dt), 0, 0.06) * (1 - hold))
+    }
     if (throwMove && !glove && !flip) {
       arm.followThrough = finish
       arm.ballGrip = throwMove * (1 - spring(release, 0, 0.146))

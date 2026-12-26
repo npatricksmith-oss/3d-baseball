@@ -204,7 +204,7 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
   let down = 0
   while (lead(pose(e, e.at + down)).ankle.z >= 0.1) {
     down += 1 / 240
-    assert.ok(down < 0.45, 'he hangs in the air after a high catch')
+    assert.ok(down < 0.55, 'he hangs in the air after a high catch')
   }
   assert.ok(down > 0.2)
   // He can touch down on a long leg. It gives as his weight comes onto it.

@@ -90,6 +90,7 @@ function openKnee(leg, sides, side) {
   const out = across(leg.toe).multiplyScalar(side)
   const way = Math.sign(axis.clone().cross(bend).dot(out)) || 1
   knee.copy(middle).add(bend.applyAxisAngle(axis, way * turn))
+  clear(knee, sides, 0.02)
 }
 
 // Swing an elbow round the line from the shoulder to the hand, only as far as it

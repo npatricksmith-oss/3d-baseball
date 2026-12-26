@@ -23,7 +23,6 @@ const STRIDE = 0.775
 // the shoulders of a man who stands up straight on his toes.
 const OVERHAND = 0.71
 const TALLEST = 1.5
-const OWN_PLACE = 1
 // How far his hips go toward the target in the last 0.24 s of a hard throw.
 const DRIVE = 0.42
 // The trunk through a hard throw, from upright, counted from the release:
@@ -61,13 +60,28 @@ function stretchDown(caught, stature) {
   return { ...caught, pelvis, neck }
 }
 
+// He scoops it on the run from the waist, with his hips over legs that go on
+// stepping. Set in front of it he sits down to it instead.
+const RUN_HIPS = 0.74
+function onTheRun(caught, pace, stature) {
+  const { neck, pelvis, low = 0, heading } = caught
+  const up = low * ease(pace, 0.8, 2.6) * Math.max(0, RUN_HIPS * stature - pelvis.z)
+  if (!up) return caught
+  const spine = neck.clone().sub(pelvis)
+  const long = spine.length()
+  const drop = Math.min(spine.z - up, 0.95 * long)
+  const flat = spine.setZ(0).addScaledVector(forward(heading), 0.05).setLength(Math.sqrt(long ** 2 - drop ** 2))
+  return { ...caught, pelvis: neck.clone().sub(flat.setZ(drop)) }
+}
+
 const plans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
 function plan(event, { stature, contact, side, throws, sample, effort, ball, track }) {
   const { at, throwAt, target } = event
   const root = (t) => poseAt(track, t).position
-  const caught = stretchDown(sample(at), stature)
+  const pace = root(at + 0.05).sub(root(at - 0.05)).length() * 10
+  const caught = onTheRun(stretchDown(sample(at), stature), pace, stature)
   const spine = caught.neck.clone().sub(caught.pelvis)
   const long = spine.length()
   const [ahead, aside] = [forward, across].map((way) => spine.dot(way(caught.heading)) / long)
@@ -82,13 +96,19 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
   const heights = down.map(([t, share]) => [t, tall - drop * share])
   const trunk = down.map(([t, share]) => [t, lean(share ** 0.7), aside * share])
+  // Off his feet for a high ball he falls, gives with the landing and goes on
+  // from there.
+  const high = Math.max(0, -drop)
+  const land = Math.sqrt((2 * high) / 9.81)
+  const low = high ? tall - Math.min(1.2 * high, 0.065 * stature) : caught.pelvis.z
+  const up = high ? [[at + 0.5 * land, caught.pelvis.z - 0.25 * high], [at + land, tall], [at + land + 0.12, low]] : []
   if (!throws) {
     const end = at + 0.9
     // He brings the ball up with him and stands.
-    heights.push([at + 0.12, caught.pelvis.z + 0.05 * drop], [at + 0.38, lerp(caught.pelvis.z, tall, 0.55)], [at + 0.75, tall])
+    heights.push(...high ? up : [[at + 0.12, low + 0.05 * drop], [at + 0.38, lerp(low, tall, 0.55)]], [at + 0.75, tall])
     trunk.push([at + 0.14, lean(0.86), 0.7 * aside], [at + 0.4, lerp(0.14, ahead, 0.35), 0.2 * aside], [at + 0.8, 0.12, 0])
     offsets.push([at + 0.1, reachOff.x, reachOff.y], [end, 0, 0])
-    return { start, end, offsets, heights, trunk, quick }
+    return { start, end, offsets, heights, trunk, long, quick }
   }
   const time = throwAt - at
   const aim = angle(target)
@@ -109,11 +129,11 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     shoulder: released.shoulder.clone().sub(released.neck).add(shoulders),
     spine: spine0, chest: released.chest, side, length: 0.343 * stature,
   })
-  shoulders.addScaledVector(ball.clone().sub(hand).setZ(0), OWN_PLACE)
+  shoulders.add(ball.clone().sub(hand).setZ(0))
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, 0.99 * stature)
   const letGo = hips.clone().sub(root(throwAt))
-  const back = reachOff.clone().lerp(letGo, 0.6).addScaledVector(way, -0.13 * size)
+  const back = reachOff.clone().lerp(letGo, 0.6).addScaledVector(way, event.hop ? -0.04 : -0.13 * size)
   // From over his back foot he drives at the target, wherever he came from.
   const carried = root(throwAt).sub(root(throwAt - 0.24)).dot(way)
   const short = DRIVE * size * ease(time, 0.4, 0.8) - (letGo.dot(way) + carried - back.dot(way))
@@ -128,11 +148,14 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [throwAt + 0.2, letGo.x + 0.22 * size * way.x, letGo.y + 0.22 * size * way.y],
     [throwAt + 0.95, 0, 0],
   )
-  const gather = Math.max(caught.pelvis.z, lerp(caught.pelvis.z, GATHER * stature, ease(time, 0.35, 0.75)))
+  const gather = Math.max(low, lerp(low, GATHER * stature, ease(time, 0.35, 0.75)))
+  const striding = throwAt - Math.min(0.42, 0.44 * time)
   heights.push(
-    [after(0.09, 0.12), caught.pelvis.z + 0.04 * drop],
-    [after(0.27, 0.36), lerp(caught.pelvis.z, gather, 0.62)],
-    [before(0.42, 0.44), gather],
+    ...high ? up.filter(([t]) => t < striding - 0.05) : [
+      [after(0.09, 0.12), low + 0.04 * drop],
+      [after(0.27, 0.36), lerp(low, gather, 0.62)],
+    ],
+    [striding, gather],
     [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
     [throwAt, hips.z],
     [throwAt + 0.16, hips.z - 0.05 * stature],
@@ -144,7 +167,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [after(0.27, 0.36), lerp(0.16, ahead, 0.5), 0.3 * aside],
     [before(0.42, 0.44), 0.16, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, quick, throwAt, aim, size, time }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -155,7 +178,7 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, ...gi
     made = { key, track: given.track, ...plan(event, { stature, ...given }) }
     plans.set(event, made)
   }
-  const { start, end, offsets, heights, trunk, throwAt, aim, size, time } = made
+  const { start, end, offsets, heights, trunk, long, throwAt, aim, size, time } = made
   const weight = ease(t, start, start + 0.3 * made.quick) * (1 - ease(t, end - 0.4, end))
   if (!weight) return null
   const [x, y] = curve(t, offsets)
@@ -169,6 +192,10 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, ...gi
     lean.lerp(through, ease(t, throwAt - Math.min(0.42, 0.5 * time), throwAt - Math.min(0.14, 0.2 * time)))
   }
   lean.clampLength(0, 0.95)
-  const neck = pelvis.clone().addScaledVector(lean.setZ(Math.sqrt(1 - lean.lengthSq())), 0.515 * stature)
+  // His back is as long at the catch as it is in the ordinary pose there: a high
+  // ball stretches it a little.
+  const reached = ease(t, event.at - 0.45 * made.quick, event.at) * (1 - ease(t, event.at, event.at + 0.3))
+  const length = lerp(0.515 * stature, long, reached)
+  const neck = pelvis.clone().addScaledVector(lean.setZ(Math.sqrt(1 - lean.lengthSq())), length)
   return { pelvis, neck, weight }
 }

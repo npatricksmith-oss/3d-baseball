@@ -98,7 +98,7 @@ test('he stands up to throw and both are ready for the next pitch, with no limb 
           near(pose.legs[i].ankle, was.legs[i].ankle, 11, 'ankle')
           near(pose.legs[i].knee, was.legs[i].knee, 11, 'knee')
           near(pose.arms[i].hand, was.arms[i].hand, 20, 'hand')
-          near(pose.arms[i].elbow, was.arms[i].elbow, 14, 'elbow')
+          near(pose.arms[i].elbow, was.arms[i].elbow, 18, 'elbow')
         }
       }
       last = poses

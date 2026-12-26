@@ -1293,10 +1293,10 @@ export function gait(
         ankle = shoe()
       }
       // Right up on the toe, the shoe goes with the hip for the last few
-      // hundredths. Held down, the leg would lock straight and then snap.
+      // hundredths of a run. Held down, the leg would lock straight and then snap.
       const span = ankle.clone().sub(hip)
       const over = span.length() / stature - TOE_OFF_REACH - 0.004
-      ankle.addScaledVector(span.normalize(), -behind * excess(over, 0.012) * stature)
+      ankle.addScaledVector(span.normalize(), -behind * ease(velocity(at), 1.8, 2.6) * excess(over, 0.012) * stature)
     }
     return { ankle, heel }
   }
@@ -1757,8 +1757,8 @@ function strideArm(shoulder, heading, side, run, style) {
   const bend = lerp(0.24, elbow, going) + 0.1 * braking
   const wide = lerp(0.13, out, going) + 0.2 * braking + 0.1 * Math.max(0, style.build - 1)
   const inward = lerp(0.06, fore, going) + 0.12 * braking
-  // On a curve the arms lean with the trunk.
-  const tilt = 0.8 * run.bank * (1 - run.shuffle)
+  // On a curve the arms hang along the leaning trunk, not straight down.
+  const tilt = 1.9 * run.bank * (1 - run.shuffle)
   const length = 0.34 * style.stature
   const segment = (from, angle, aside) => {
     const lateral = clamp(side * Math.sin(aside) - tilt, -0.85, 0.85)
@@ -1794,7 +1794,7 @@ export function runningArm(shoulder, heading, side, run, style) {
 
 // A hand that swings past the thigh goes round the outside of it. `share` is how
 // much of the arm is this running arm.
-const PAST_THIGH = 0.2
+const PAST_THIGH = 0.18
 export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   const upper = knee.clone().sub(hip)
   const gap = arm.hand.clone().sub(hip)
@@ -1802,10 +1802,10 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   const out = across(hips).multiplyScalar(side)
   const beside = gap.dot(out)
   const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
-  const least = margin - 1.3 * gap.addScaledVector(out, -beside).lengthSq() / margin
+  const least = margin - gap.addScaledVector(out, -beside).lengthSq() / margin
   // A soft start, so that the hand does not turn a corner.
   const short = least - beside
-  arm.hand.addScaledVector(out, share * 0.5 * (short + Math.hypot(short, 0.03)))
+  arm.hand.addScaledVector(out, share * 0.5 * (short + Math.hypot(short, 0.06)))
   const length = arm.shoulder.distanceTo(arm.elbow)
   const span = arm.hand.clone().sub(arm.shoulder)
   arm.hand.copy(arm.shoulder).add(span.clampLength(0, 1.98 * length))

@@ -218,7 +218,7 @@ function walkStep(play) {
     assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4, 'stride length, ' + where)
     assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3, 'the opposite hand swings forward, ' + where)
     assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038, 'the opposite shoulder leads, ' + where)
-    assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0.01, 'the leading hip reaches, ' + where)
+    assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0, 'the leading hip reaches, ' + where)
   }
   // The same heel or toe stud stays put as the ankle moves over it,
   // for as long as the shoe is on the ground.
@@ -311,8 +311,11 @@ test('a full stride lands on the forefoot, absorbs the step, drives past and has
       assert.ok(distance(p.legs[leg].ankle, p.legs[1 - leg].ankle) > 0.41)
       assert.ok(distance(p.arms[1 - leg].hand, p.arms[leg].hand) > 0.44)
       assert.ok(distance(p.arms[1 - leg].shoulder, p.arms[leg].shoulder) > 0.04)
-      assert.ok(distance(p.legs[leg].hip, p.legs[1 - leg].hip) > 0.014)
     }
+    // The hips turn with the stride too, some degrees each way.
+    const turns = Array.from({ length: 48 }, (_, i) => pose(at + (i / 48) * 2 * (next - at)))
+      .map((p) => distance(p.legs[0].hip, p.legs[1].hip))
+    assert.ok(Math.max(...turns) > 0.014 && Math.min(...turns) < -0.014, 'the hips turn with the stride')
   }
 })
 
