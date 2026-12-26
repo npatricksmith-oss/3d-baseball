@@ -115,6 +115,15 @@ test('the ball keeps its recorded flight and leaves his hand on it', () => {
   }
 })
 
+test('his hand reaches the ball as he lets it go', () => {
+  for (const { pose, e, label } of hops) {
+    const p = pose(0)
+    const arm = p.arms[1 - p.gloveArm]
+    const long = arm.hand.distanceTo(arm.shoulder)
+    assert.ok(long < 0.85, `${label}: his arm is ${long.toFixed(2)} m long, ${(e.throwAt - e.at).toFixed(2)} s after the catch`)
+  }
+})
+
 test('his shoes and hips move no faster than a man can move them', () => {
   for (const { pose, label } of hops) {
     let last

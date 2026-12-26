@@ -150,8 +150,10 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     // Watch a stationary throw all the way in before turning away. Count the
     // ground he has covered, not how far off he is: a loop can bring him back
     // to the spot, and he would spin round to the target again.
+    // To go right round he needs longer: his shoes have to go round with him.
     const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
-    const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
+    const round = ease(Math.abs(returnTo - heading), 1.8, 2.8)
+    const resume = ease(t - end, 0.21, 0.68 + 0.3 * round) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
     // With the ball in hand and time before the tag, turn to the runner.
     const tag = tagAfter(event)

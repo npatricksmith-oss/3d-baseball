@@ -29,7 +29,7 @@ export const RETURN = Object.freeze({
   settle: 0.45,
   // The hitter holds his finish this long, then brings the bat back.
   follow: 0.15,
-  reset: 1,
+  reset: 1.1,
 })
 
 const UP = new V(0, 0, 1)
