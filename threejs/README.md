@@ -1000,6 +1000,9 @@ first step before the ball arrives. He finishes the throw where he stands and th
 steps clear of the runner. A man who comes across the bag on the run touches it with
 his glove-side foot, plants the other one and strides (`bag-pivot.test.js`).
 
+A man who takes a force and then walks off the base starts his step as his hips go.
+Each knee stays over its own shoe while he turns (`hand-over.test.js`).
+
 On an underhand toss he stays low. His hips stay behind the ball and his chest
 goes out over his front foot. The glove drops to his waist, so that the other
 man sees the ball. The hand swings past the thigh, not behind it, and stays up

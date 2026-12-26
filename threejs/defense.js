@@ -582,9 +582,13 @@ function afterForce(event) {
       const { track } = event.actor
       const settled = event.at + 0.6
       const spot = poseAt(track, settled).position
+      const gone = (t) => poseAt(track, t).position.distanceTo(spot)
       for (let t = settled; t < track.at(-1)[0]; t += 0.05)
-        if (poseAt(track, t).position.distanceTo(spot) > 0.45) {
-          change = { next: null, start: t, end: t + 0.6 }
+        if (gone(t) > 0.45) {
+          // He walks off as his hips go, not when they have left his feet behind.
+          let start = t
+          while (start - 0.05 > settled && gone(start) > 0.1) start -= 0.05
+          change = { next: null, start, end: start + 0.6 }
           break
         }
     }
@@ -670,7 +674,7 @@ const ANKLE_FLEX = 0.7
 // first, his glove side if it is not given.
 export function handOver(from, to, k, way, first = to.gloveArm) {
   const u = ease(k, 0, 1)
-  const turned = (a, b) => lerp(a, a + turn(way, b - a, 1), u)
+  const turned = (a, b, by = u) => lerp(a, a + turn(way, b - a, 1), by)
   const pose = { ...to, pelvis: from.pelvis.clone().lerp(to.pelvis, u), hips: turned(from.hips, to.hips) }
   pose.chest = pose.hips + lerp(from.chest - from.hips, turn(0, to.chest - to.hips, 1), u)
   pose.head = pose.hips + lerp(from.head - from.hips, turn(0, to.head - to.hips, 1), u)
@@ -703,22 +707,26 @@ export function handOver(from, to, k, way, first = to.gloveArm) {
   })
   pose.legs = to.legs.map((b, i) => {
     const a = from.legs[i]
-    const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe), hip: mix(a.hip, b.hip) }
     const step = i === first ? ease(k, 0, 0.48) : ease(k, 0.45, 1)
+    // A shoe turns as it goes through the air, not under his weight.
+    const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe, step), hip: mix(a.hip, b.hip) }
     const gap = Math.hypot(a.ankle.x - b.ankle.x, a.ankle.y - b.ankle.y)
     leg.ankle = a.ankle.clone().lerp(b.ankle, step)
     const lift = Math.sin(Math.PI * step) * ease(gap, 0.03, 0.2)
     leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
     // The hips can leave the trailing foot behind, but never by more than a straight leg.
     const reached = leg.ankle.clone()
-    withinReach(leg.hip, leg.ankle, leg.length, 1, 1)
+    withinReach(leg.hip, leg.ankle, leg.length, 1, 0.2)
     // The print goes up and along with the shoe. One left on the dirt would slide, and
     // near a bag, where the leg is set again from its print, it would pull the foot back.
     if (a.print && b.print) {
       leg.print = a.print.clone().lerp(b.print, step).add(leg.ankle).sub(reached)
       leg.print.z += 0.13 * lift
     }
-    leg.knee = bend(leg.hip, leg.ankle, a.knee.clone().lerp(b.knee, u), lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
+    // The knee points between the hips, which turn all the time, and the shoe.
+    const out = ({ hip, knee, ankle }) => knee.clone().sub(hip.clone().lerp(ankle, 0.5))
+    const pole = out(a).lerp(out(b), (u + step) / 2).add(leg.hip.clone().lerp(leg.ankle, 0.5))
+    leg.knee = bend(leg.hip, leg.ankle, pole, lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
     // The heel comes up as the shin leans over the shoe. A flat one would bend the ankle too far.
     const shin = leg.knee.clone().sub(leg.ankle)
     leg.heel = Math.max(leg.heel, Math.atan2(shin.dot(forward(leg.toe)), shin.z) - ANKLE_FLEX)

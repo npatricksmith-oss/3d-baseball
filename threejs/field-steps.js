@@ -5,6 +5,7 @@ import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
+import { steadyBeat } from './gait.js'
 import { bareHanded } from './bare-hand.js'
 import { setBase, throwsFromIt } from './fielding-body.js'
 import { groundDistance, poseAt } from './tracks.js'
@@ -37,6 +38,9 @@ export function onceUp(event, taken) {
   if (!throwsFromIt(event) || throwAt - at > ONE_STEP.time || setBase(event, taken.low, taken.speed) < 0.9) return false
   return poseAt(actor.track, at).position.distanceTo(poseAt(actor.track, throwAt).position) < ONE_STEP.way
 }
+
+const speedOver = (track, from, to) =>
+  poseAt(track, from).position.distanceTo(poseAt(track, to).position) / (to - from)
 
 // Set a print at each recorded force and on the glove side at
 // release. Share the same step when the bag touch is only a few
@@ -101,7 +105,12 @@ function footfalls(event, sample) {
     // Mid-stance in gait() comes .29 of a beat after heel strike.
     // Add only whole pairs of steps to reach the requested foot.
     const remaining = (first.side > 0 ? 1.29 : 0.29) - phase
-    const count = remaining + 2 * Math.round(((first.at - join) / interval - remaining) / 2)
+    const pairs = (beat) => ((first.at - join) / beat - remaining) / 2
+    // On the run under a fly he keeps his long steps, up to a sixth longer.
+    const speed = speedOver(event.actor.track, join, at)
+    const count = remaining + 2 * (event.caughtInAir && !event.bag && speed > 3.5
+      ? Math.min(Math.round(pairs(interval)), Math.ceil(pairs(1.17 * steadyBeat(speed))))
+      : Math.round(pairs(interval)))
     interval = (first.at - join) / count
   }
   const leadIn = 10
