@@ -1,6 +1,7 @@
 //! Permanent club IDs in bb_league::teams order. Dimensions in feet [E].
 //! Names and palettes adapted from docs/research/city-skylines.
 use bb_math::units::FT;
+use bb_physics::ball::STORED_RH_PCT;
 use bb_physics::ground::Field;
 
 pub const REFERENCE: u16 = 255;
@@ -12,6 +13,8 @@ pub struct Park {
     pub name: &'static str,
     pub scoreboard: &'static str,
     pub elevation_ft: i16,
+    /// Relative humidity of the room where the club keeps its baseballs, %.
+    pub ball_rh_pct: f64,
     /// Wall, seats and accent, 24-bit sRGB.
     pub colors: [u32; 3],
     pub field: Field,
@@ -298,6 +301,7 @@ pub fn get(index: u16) -> Park {
                 scoreboard: "CEDAR HOLLOW",
                 colors: [0x163d43, 0x3c5d84, 0xf2c84b],
                 elevation_ft: 15,
+                ball_rh_pct: STORED_RH_PCT,
                 field: Field::default(),
             };
         }
@@ -320,6 +324,9 @@ pub fn get(index: u16) -> Park {
         scoreboard,
         colors,
         elevation_ft,
+        // The Rockies' room is at 65%, the only exception to MLB's standard [S] (San Francisco
+        // Chronicle, 2022-05-15).
+        ball_rh_pct: if index == 27 { 65.0 } else { STORED_RH_PCT },
         field,
     }
 }
@@ -327,6 +334,28 @@ pub fn get(index: u16) -> Park {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_denver_keeps_its_baseballs_in_damper_air() {
+        let ball = |index| {
+            let g = crate::game::Game::with_park(
+                1,
+                false,
+                &Default::default(),
+                Default::default(),
+                index,
+            );
+            let mu = &g.mus[0];
+            (mu.env.ball.mass, mu.bat.contact.e_ref)
+        };
+        let usual = ball(REFERENCE);
+        for index in (0..COUNT).filter(|&i| i != 27) {
+            assert_eq!(ball(index), usual);
+        }
+        let (mass, cor) = ball(27);
+        assert!((mass / usual.0 - 1.004_75).abs() < 1e-9);
+        assert!((cor / usual.1 - 0.980_65).abs() < 1e-4);
+    }
 
     #[test]
     fn club_parks_fit_and_are_distinct() {
