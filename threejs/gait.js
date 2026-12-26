@@ -382,7 +382,7 @@ const BOX_SWING = 0.19
 // along and across that angle, in metres: BOX_AHEAD is past its toe with
 // room for a heel, BOX_BESIDE to the stepping foot's own side.
 // BOX_APART is how wide of that ankle it passes on the way.
-const BOX_BESIDE = 0.17
+const BOX_BESIDE = 0.19
 const BOX_AHEAD = 0.3
 export const BOX_OPEN = 2.2
 export const BOX_APART = 0.36

@@ -174,6 +174,8 @@ const LEAD_OUT = 0.31
 const LEAD_OUT_EASY = 0.12
 // How much higher his back shoe goes as it swings out round the front one (m).
 const SKIM = 0.05
+// How much farther to its own side it stays until it is past that foot (m).
+const WIDE = 0.05
 // How high a hitter who held up his swing lifts his front foot to step
 // back into his stance, in metres.
 const STEP_BACK = 0.07
@@ -662,8 +664,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const step = run.foot(-1)
     const reach = step.ankle.clone().sub(pelvis).add(hipOffset)
     const spread = Math.sqrt(Math.max(0, (FIRST_REACH * stature) ** 2 - reach.z ** 2))
-    const short = Math.max(0, Math.hypot(reach.x, reach.y) - spread)
-    reach.setZ(0).setLength(short * (step.initial ? ease(step.travel, 0.3, 0.9) : 1 - ease(gone, 0.8, 1.2)))
+    const past = Math.hypot(reach.x, reach.y) - spread
+    // They start and stop without a jerk.
+    const short = (past + Math.hypot(past, 0.04)) / 2
+    reach.setZ(0).setLength(short * (step.initial ? ease(step.travel, 0, 1) : 1 - ease(gone, 0.5, 1.2)))
     pelvis.add(reach)
     neck.add(reach)
   }
@@ -733,6 +737,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         // Widest as it passes that foot, which is past the middle of the step.
         const passing = Math.sin(Math.PI * travel ** (Math.log(0.5) / Math.log(reach)))
         ankle.addScaledVector(out, Math.max(0, wide) * passing)
+        // It stays wide of the raised heel of that foot until it is past it.
+        ankle.addScaledVector(across(BOX_OPEN), -WIDE * Math.sin(Math.PI * travel ** 3))
         // Off the ground until it is back in from there, or it lands skidding.
         ankle.z += SKIM * passing
       }
