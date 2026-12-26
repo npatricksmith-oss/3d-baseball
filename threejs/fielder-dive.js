@@ -151,7 +151,7 @@ function lying(dive, t, style, side) {
   const high = Math.max(GLOVE_M, event.point.z)
   // A ball in the air is met with the whole body off the ground. Then he drops.
   // His arm goes down to a low one from a chest that is well up.
-  const lift = clamp(0.6 * high + 0.17, 0.24, 0.72)
+  const lift = clamp(0.6 * high + 0.17, 0.24, 0.6)
   const drop = dt > 0 ? 0.5 * GRAVITY * dt * dt : 0
   const air = Math.max(0, lift - drop)
   const fall = Math.sqrt((2 * lift) / GRAVITY)

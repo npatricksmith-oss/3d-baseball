@@ -1779,8 +1779,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // a high reach the glove shoulder goes up and the trunk bends away under it.
     const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
     const bare = across(heading).multiplyScalar(throwingSide)
+    const long = neck.distanceTo(pelvis)
     neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.12 + 0.12 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
     pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, -(0.08 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.sub(pelvis).setLength(long).add(pelvis)
+    // Never so far that his arm is too short for the ball.
+    const near = ease(dt, -0.25, -0.03) * (1 - ease(dt, 0.02, 0.15))
+    if (near) {
+      const reach = pocket.clone().sub(shoulderAt(-throwingSide))
+      const short = reach.clone().normalize().multiplyScalar(near * Math.max(0, reach.length() - 0.7 * style.stature))
+      neck.add(short)
+      pelvis.add(short)
+    }
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
@@ -2500,7 +2510,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S
         if (out) hand.addScaledVector(front, 0.3 * out).z += 0.14 * out
       } else hand.lerp(facing(shoulder, ...at3(bareAt(fly, dt), side, S)), bareShare(fly, dt, release))
-      hand.sub(shoulder).clampLength(0, 0.7 * S).add(shoulder)
+      hand.sub(shoulder).clampLength(0, 0.72 * S).add(shoulder)
     }
     if (throwMove || whip) {
       const aim = (x, y, z) => point(neck, heading, side * x, y, z)
