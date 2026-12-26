@@ -1776,12 +1776,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   if (fly?.over || fly?.high) {
     // Looking back for it his chest is behind his hips and over to the glove side. On
-    // a high reach the glove shoulder goes up and the trunk bends away under it.
+    // a high reach the glove shoulder goes up and he leans away under it from the hips.
     const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
     const bare = across(heading).multiplyScalar(throwingSide)
     const long = neck.distanceTo(pelvis)
-    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.12 + 0.12 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
-    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, -(0.08 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.13 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
+    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, (0.02 - 0.03 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
     neck.sub(pelvis).setLength(long).add(pelvis)
     // Never so far that his arm is too short for the ball.
     const near = ease(dt, -0.25, -0.03) * (1 - ease(dt, 0.02, 0.15))
@@ -2506,6 +2506,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (glove) {
         const share = gloveShare(fly, dt, release)
         if (share) hand.lerp(facing(neck, ...at3(gloveAt(fly, dt, fly.from), side, S)), share)
+        // He has it up beside his head before he reaches for a high one.
+        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52, -0.27) * (1 - ease(dt, -0.24, -0.03))
+        if (ready) hand.lerp(facing(neck, side * 0.36 * S, 0.14 * S, 0.2 * S), 0.85 * ready)
         // Running at a low one he has it out in front, and runs up to it.
         const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S
         if (out) hand.addScaledVector(front, 0.3 * out).z += 0.14 * out
