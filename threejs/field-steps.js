@@ -3,6 +3,7 @@ import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn
 import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
+import { flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { bareHanded } from './bare-hand.js'
@@ -43,7 +44,7 @@ export function onceUp(event, taken) {
 // ticks after securing the ball. Alternate feet between these keys.
 function footfalls(event, sample) {
   const { at, throwAt, touches = [] } = event
-  const { throwingSide } = sample(at)
+  const { throwingSide, stature } = sample(at)
   const keys = [event, ...touches]
   if (!event.bag && touches.length && touches[0].at - at < 0.108) keys.shift()
   const stop = throwAt == null && keys.length > 1
@@ -57,11 +58,19 @@ function footfalls(event, sample) {
   if (hop) beats.push({ at: Math.max(at + 0.02, throwAt + HOP.push - 0.13), side: -throwingSide, hops: true })
   // On the run he throws from the foot he has just planted, not from a stride.
   const runs = onTheRun(event) > 0.5
-  if (runs) beats.push({ at: throwAt + PLANT.under, side: throwingSide, runs })
+  if (jumps(event)) {
+    // He goes up from the foot on his glove side and comes down on it again.
+    beats.push({ at: throwAt + TAKE_OFF.under, side: -throwingSide, runs })
+    beats.push({ at: throwAt + flight(highest(event.releaseHeight, stature), stature).lands, side: -throwingSide, lands: true })
+  } else if (runs) beats.push({ at: throwAt + PLANT.under, side: throwingSide, runs })
   else if (throwAt != null) beats.push({ at: throwAt, side: -throwingSide, release: true })
 
   const prints = [beats[0]]
   for (const target of beats.slice(1)) {
+    if (target.lands) {
+      prints.push(target)
+      continue
+    }
     const prev = prints.at(-1)
     // From the set he turns on the back foot and strides with the front.
     let count = event.pickoff || prev.hops ? 2 : Math.max(
@@ -202,6 +211,10 @@ const SET_BESIDE = { glove: [0.55, 0.4], throwing: [0.36, 0.2] }
 // How far his hips may be from that foot as he lets go, if he throws off it.
 const PLANTED_STRIDE = 0.95
 
+// The two legs of a jump throw in the air, and how soon each is on its path.
+const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05 }
+const KICKS = { path: KICK, toes: KICK_TOES, joins: 0.1 }
+
 const pickups = new WeakMap()
 function plan(event, pose, base) {
   const { throwAt } = event
@@ -335,14 +348,24 @@ function plan(event, pose, base) {
       off = lerp(off, until, tossStep)
     }
     // On the run that foot is down as long as his leg lets it be.
-    const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > 0.5 * frame.stature
+    const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.62 : 0.5) * frame.stature
     if (prints[i].runs) {
-      land = throwAt + PLANT.land
-      off = throwAt + PLANT.off
+      const down = event.jump ? TAKE_OFF : PLANT
+      if (event.jump) {
+        ankle.copy(point(pelvis, angle(event.target), side * 0.05, -0.12 * frame.stature, 0).setZ(0.092))
+        toe = turn(toe, hips + side * 0.2, 1)
+      }
+      land = throwAt + down.land
+      off = throwAt + down.off
       while (land < t - 0.05 && far(land)) land += 0.01
       while (off > t + 0.05 && far(off)) off -= 0.01
     }
-    if (prints[i - 1]?.runs) {
+    if (prints[i].lands) {
+      land = t
+      off = Math.max(off, land + 0.16)
+      ankle.copy(point(pelvis, angle(event.target), side * 0.1, TAKE_OFF.ahead * frame.stature, 0).setZ(0.092))
+      toe = turn(toe, angle(event.target) + side * 0.1, 0.7)
+    } else if (prints[i - 1]?.runs) {
       land = throwAt + PLANT.next
       // In front of him at the target, and on the way that he runs.
       const [now, then] = [land, land + PLANT.carries].map((at) => sample(at).pelvis)
@@ -530,7 +553,9 @@ function plan(event, pose, base) {
       hop: drive && hops,
       anchored: Boolean(anchor),
       runs: prints[i].runs,
-      swings: Boolean(prints[i - 1]?.runs),
+      swings: Boolean(prints[i - 1]?.runs && !event.jump),
+      springs: Boolean(event.jump && prints[i].runs),
+      flies: prints[i].lands ? HANGS : event.jump && prints[i - 2]?.runs ? KICKS : null,
       stature: frame.stature,
       ownSlot,
       hops: prints[i].hops,
@@ -694,6 +719,7 @@ export function pickupSteps(event, t, sample, split, base) {
         (lerp(0.414, 0.95, a.throws) * a.push + a.rolling * (0.46 + 0.3 * a.jog)) * ease(a.off - a.land, 0.04, 0.13),
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
         a.hops ? HOP_TOES * ease(a.off - a.land, 0.04, 0.13) : 0,
+        a.springs ? HANG_TOES[0][1] : 0,
       )
       // In a quick shuffle he stays on the ball of his foot. The shoe
       // starts to roll as soon as it is down.
@@ -709,6 +735,17 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       const swing = { from: a, to: b, plain: a.plain, roll: heelAt }
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
+      if (b.flies) {
+        const release = t - event.throwAt
+        const [ahead, aside, up] = curve(release, b.flies.path)
+        const share = ease(t, a.off, a.off + b.flies.joins) * (1 - ease(t, b.land - 0.1, b.land))
+        const out = point(pelvis, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + up * b.stature)
+        const from = t < (a.off + b.land) / 2 ? a : b
+        const pitch = lerp(from === a ? push : heelStrike(b), curve(release, b.flies.toes)[0], share)
+        const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(pitch)).setZ(soleHeight(pitch)).lerp(out, share)
+        ankle.z = Math.max(ankle.z, soleHeight(pitch))
+        return { ...swing, ankle, toe: stepTurn(a.toe, b.toe, u, ease(u, 0.2, 0.9)), heel: pitch }
+      }
       if (b.swings) {
         const release = t - event.throwAt
         const [ahead, aside, up] = curve(release, SWING)

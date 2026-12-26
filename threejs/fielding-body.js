@@ -12,6 +12,7 @@ import { curve } from './kinetics.js'
 import { freeHand, highArm, sideArm, slotOf } from './throw-arm.js'
 import { flyHands } from './fly-hands.js'
 import { poseAt } from './tracks.js'
+import { flight, highest, jumps, TRUNK as IN_THE_AIR } from './jump-throw.js'
 import { HEIGHT, onTheRun as throwsRunning, rises, stoops, TRUNK } from './run-throw.js'
 
 // A fielder starts down this long before he has the ball, when he has the time.
@@ -271,11 +272,12 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const released = sample(throwAt)
   const infield = (event.actor.id & 127) <= 6
   const runs = throwsRunning(event)
+  const leaps = jumps(event)
   // For a ball that leaves his hand high he stands as tall as he can.
   const shoulders = released.neck.clone()
-  shoulders.z = Math.max(shoulders.z, Math.min(ball.z - (infield ? SIDEARM : OVERHAND) * stature, TALLEST * stature))
+  shoulders.z = Math.max(shoulders.z, Math.min(ball.z - (infield && !leaps ? SIDEARM : OVERHAND) * stature, (leaps ? 1.9 : TALLEST) * stature))
   const beside = infield && (event.actor.id & 127) !== 2 ? sideArm(slotOf(ball.z, stature)) * (1 - runs) : 0
-  const under = infield ? (1 - beside) * clamp(UPRIGHT_ARM * stature - ball.z, 0, 0.8 * stature) : 0
+  const under = infield && !leaps ? (1 - beside) * clamp(UPRIGHT_ARM * stature - ball.z, 0, 0.8 * stature) : 0
   shoulders.z = lerp(shoulders.z, (STANDS + 0.51) * stature, beside)
   shoulders.z = lerp(shoulders.z, (UPRIGHT_ARM - SIDEARM) * stature - BENDS * under, ease(under / stature, 0, 0.15))
   // An infielder throws from a trunk that is nearly upright. An outfielder puts
@@ -286,7 +288,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const hurried = RUSHED * hurries * (1 - beside)
   // Low, he does not lean away from his arm.
   const tilt = runs > 0.5 ? 1 : 1 - ease(under / stature, 0.1, 0.55)
-  const line = runs > 0.5 ? TRUNK : infield ? THROUGH : THROUGH_FAR
+  const line = leaps ? IN_THE_AIR : runs > 0.5 ? TRUNK : infield ? THROUGH : THROUGH_FAR
   // On the run he stands up straight on the leg he throws from.
   const over = lerp(curve(0, line)[1] * size * tilt, curve(0, BESIDE)[1], beside)
   const bow = Math.sqrt(1 - clamp((shoulders.z - lerp(0.9, 0.8, under / 0.7) * stature) / (0.515 * stature), 0.45, 0.98) ** 2)
@@ -300,18 +302,19 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const hand = freeHand({
     shoulder: released.shoulder.clone().sub(released.neck).add(shoulders),
     spine: spine0, chest: released.chest, side, length: 0.343 * stature, short: infield ? 1 : 0,
-    slot: infield ? slotOf(ball.z, stature) : 0, high: infield ? highArm(ball.z, stature) : 0, runs,
+    slot: infield ? slotOf(ball.z, stature) : 0, high: infield ? highArm(leaps ? ball.z - highest(ball.z, stature) + 0.95 * stature : ball.z, stature) : 0, runs: leaps ? 0 : runs, leaps,
   })
   const off = ball.clone().sub(hand)
   // For a low one he sits into his legs, and for a high one he stands taller, so that
   // his arm is as long as on any throw.
-  off.z = Math.min((infield ? 1 : SIT) * off.z, Math.max(0, TALLEST * stature - shoulders.z))
+  off.z = Math.min((infield ? 1 : SIT) * off.z, Math.max(0, (leaps ? 1.9 : TALLEST) * stature - shoulders.z))
   shoulders.add(off)
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   // A small man goes up on his toes for a ball that leaves high.
   const tallest = infield ? 0.99 : lerp(0.9, 0.99, ease(ball.z / stature, 2.05, 2.2))
   // On the run he stays up on that leg, and only his arm goes lower.
   hips.z = clamp(shoulders.z - upright * length, lerp(0.76, 0.93, Math.max(runs, 0.6 * beside)) * stature, tallest * stature)
+  if (leaps) hips.z = highest(ball.z, stature)
   const letGo = hips.clone().sub(root(throwAt))
   const back = reachOff.clone().lerp(letGo, 0.6).addScaledVector(way, event.hop ? -0.04 : -0.13 * size)
   // From over his back foot he drives at the target, wherever he came from.
@@ -336,6 +339,14 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [throwAt + 0.2, letGo.x + on * way.x, letGo.y + on * way.y],
     [throwAt + 0.95, 0, 0],
   )
+  if (leaps) {
+    // In the air he goes on as he left the ground.
+    offsets.splice(-4, 4, [throwAt - 0.17, letGo.x, letGo.y], [throwAt, letGo.x, letGo.y], [throwAt + 0.2, letGo.x, letGo.y], [throwAt + 0.95, 0, 0])
+    const flown = flight(hips.z, stature)
+    heights.push([after(0.09, 0.12), low + 0.04 * drop], ...flown.heights.filter(([s]) => time + s > 0.16).map(([s, z]) => [throwAt + s, z]), [throwAt + 0.95, tall])
+    trunk.push([after(0.1, 0.12), lean(0.93), 0.8 * aside], [after(0.27, 0.36), lerp(0.6, ahead, 0.4), 0.3 * aside], [before(0.36, 0.38), 0.2, 0])
+    return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush: 0, hurries: 0, tilt: 1, line, sideArmed: 0, beside: setting, pocket: caught.pocket }
+  }
   const gather = Math.max(low, lerp(low, lerp(GATHER, 0.77, setting) * stature, ease(time, 0.35, (event.actor.id & 127) === 2 ? 0.55 : 0.75)))
   const striding = throwAt - Math.min(infield ? 0.42 : 0.37, 0.44 * time)
   heights.push(
@@ -396,7 +407,7 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
       through.lerp(forward(aim).multiplyScalar(on).addScaledVector(across(aim), -given.side * aside), sideArmed)
     }
     // An infielder is up out of the pickup before he takes the ball back.
-    lean.lerp(through, line === TRUNK ? ease(t - throwAt, ...rises(event)) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
+    lean.lerp(through, line === TRUNK || line === IN_THE_AIR ? ease(t - throwAt, ...rises(event)) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
       : ease(t, throwAt - Math.min(0.62, 0.72 * time), throwAt - Math.min(0.34, 0.38 * time)))
   }
   lean.clampLength(0, LEVEL)

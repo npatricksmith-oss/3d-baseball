@@ -5,6 +5,7 @@
 // frame by frame from film: see MOTION-REFERENCES.md. Times are seconds from the release.
 import { bareHanded } from './bare-hand.js'
 import { ease } from './axes.js'
+import { jumps, PLANT as TAKE_OFF } from './jump-throw.js'
 import { poseAt } from './tracks.js'
 
 const shares = new WeakMap()
@@ -19,6 +20,7 @@ const gloved = ({ actor, at, throwAt, height, caughtInAir, hurry }) => {
   return ease(way.length() / 0.06, ...RUNNING)
 }
 export function onTheRun(event) {
+  if (jumps(event)) return 1
   if (!event || event.throwAt == null || event.throwAt - event.at > 0.85 || !event.target || event.bag || event.touches?.length || event.tags?.length ||
       event.riseAt || event.diving || event.reachOnly || event.pickoff || event.hop || tossed(event)) return 0
   if (!shares.has(event)) {
@@ -31,7 +33,9 @@ export function onTheRun(event) {
 }
 
 // How many steps he has from the pickup to that foot: the next one, or more if it is far.
-export const stepsTo = ({ actor, at, throwAt }) => {
+export const stepsTo = (event) => {
+  const { actor, at, throwAt } = event
+  if (jumps(event)) return Math.max(1, Math.round((throwAt + TAKE_OFF.land + 0.09 - at) / 0.24))
   const far = poseAt(actor.track, throwAt).position.distanceTo(poseAt(actor.track, at).position)
   return Math.max(far > 2.7 ? 2 : 1, Math.round((throwAt - at) / 0.24) - 1)
 }

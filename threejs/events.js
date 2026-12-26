@@ -88,6 +88,8 @@ function recordedEvents(play, defenders) {
     event.hurry = c.hurry ?? null
     // He takes it with his bare hand (bare-hand.js).
     event.bare = c.bare ?? false
+    // He throws it in the air (jump-throw.js).
+    event.jump = c.jump ?? false
     // An outfielder's crow hop (crow-hop.js).
     event.hop = Boolean(c.hop)
     return event
