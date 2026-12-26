@@ -46,6 +46,17 @@ test('use the order even without player numbers and never speak a jersey as a fa
   assert.ok(!Object.keys(calls).some(key => /^\d+$/.test(key)))
 })
 
+test('a pinch hitter without a recording gets the batting spot or silence, never a dangling lead-in', () => {
+  for (let slot = 1; slot <= 9; slot++) {
+    const sub = make(52, slot, 0, undefined)
+    const opening = { at: -5, substitute: true }
+    assert.deepEqual(keys(openingIntro(sub, opening, 1)), ['order' + slot])
+    assert.deepEqual(keys(batterIntro(old, sub, walk, 1, 1, true)), ['order' + slot])
+    assert.equal(openingIntro(sub, { ...opening, at: -1 }, 1), null)
+  }
+  assert.equal(batterIntro(old, make(52, 0, 0, undefined), walk, 1, 1, true), null)
+})
+
 test('the first trip through each lineup uses first to ninth, including after the inning changes', () => {
   const plays = []
   for (const side of [0, 256]) {
@@ -101,6 +112,21 @@ test('all names and the lineup calls fit before play resumes at their natural sp
   assert.equal(batterIntro(old, next, walk, 29, 4), null)
 })
 
+async function announcer(t) {
+  const saved = globalThis.window
+  t.after(() => { globalThis.window = saved })
+  globalThis.window = { OfflineAudioContext: class { decodeAudioData() { return {} } } }
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }))
+  const starts = []
+  const stops = []
+  const node = () => ({ gain: { setTargetAtTime() {} }, connect(to) { return to } })
+  const ctx = { currentTime: 1, createGain: node,
+    createBufferSource: () => ({ ...node(), start(...args) { starts.push(args) }, stop(at) { stops.push(at) } }) }
+  const pa = stadiumIntroductions()
+  await pa.ready
+  return { pa, starts, ctx, stops }
+}
+
 test('a close game lifts the home introduction, with the song under the call and a cheer after the name', async t => {
   const hot = structuredClone(next)
   Object.assign(hot.pitch.before, { inning: 9, bases: [null, 2, 3] })
@@ -109,17 +135,7 @@ test('a close game lifts the home introduction, with the song under the call and
   const song = musicCues(old, hot, walk, 4).find(c => c.kind === 'walkUp')
   assert.equal(plan.entrance, song.at)
   assert.ok(plan.at > song.at)
-  const saved = globalThis.window
-  t.after(() => { globalThis.window = saved })
-  globalThis.window = { OfflineAudioContext: class { decodeAudioData() { return {} } } }
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }))
-  const starts = []
-  let stopped = 0
-  const node = () => ({ gain: { setTargetAtTime() {} }, connect(to) { return to } })
-  const ctx = { currentTime: 1, createGain: node,
-    createBufferSource: () => ({ ...node(), start(...args) { starts.push(args) }, stop() { stopped++ } }) }
-  const pa = stadiumIntroductions()
-  await pa.ready
+  const { pa, starts, ctx, stops } = await announcer(t)
   pa.select(old, hot, walk, 4)
   const levels = { cheer: 0, applause: 0 }
   const update = (at, skip = false) => pa.update(ctx, {}, skip, at, 1, levels, .9)
@@ -129,13 +145,54 @@ test('a close game lifts the home introduction, with the song under the call and
   update(plan.at + .3)
   assert.equal(starts.length, 1)
   update(plan.at + .4, true)
-  assert.equal(stopped, 1)
+  assert.equal(stops.length, 1)
   update(plan.at + .4)
   assert.ok(Math.abs(starts.at(-1)[1] - plan.parts[0].offset - .4) < 1e-7)
   assert.equal(update(plan.end + 1), 1)
   assert.ok(levels.cheer > .3)
   pa.select(old, next, walk, 4)
-  assert.equal(stopped, 2)
+  assert.equal(stops.length, 2)
+})
+
+test('a speed change cannot replay the current word or a completed introduction', async t => {
+  const { pa, starts, ctx, stops } = await announcer(t)
+  const visitor = make(54, 1, 4, names[0], true)
+  const sides = { duration: 32, walkUpAt: 14 }
+  const fast = batterIntro(visitor, next, sides, 1, 2)
+  const normal = batterIntro(visitor, next, sides, 1, 1)
+  const update = (at, rate, skip = false) => pa.update(ctx, {}, skip, at, rate)
+  pa.select(visitor, next, sides, 1)
+  for (const part of fast.parts) update(part.at, 2)
+  const after = fast.end + .15
+  assert.ok(after > normal.at && after < normal.end)
+  update(after, 2)
+  update(after, 1)
+  update(normal.parts.at(-1).at + .2, 1)
+  assert.equal(starts.length, fast.parts.length)
+  update(fast.at, 2, true)
+  update(fast.at, 2)
+  const count = stops.length
+  update(fast.at + .4, 2)
+  update(fast.at + .4, 1)
+  assert.equal(stops.length, count)
+  assert.equal(starts.length, fast.parts.length + 1)
+  const name = fast.parts.at(-1)
+  update(fast.at + .4 + (name.at - fast.at - .4) / 2 + .1, 1)
+  assert.ok(Math.abs(starts.at(-1)[1] - name.offset - .1) < 1e-6)
+})
+
+test('an opening name cannot spill into the pitch after speeding up', async t => {
+  const { pa, starts, ctx, stops } = await announcer(t)
+  const opening = { at: -4.95, first: true }
+  const name = openingIntro(next, opening, 1).parts.at(-1)
+  pa.select(next, null, null, 1, { opening })
+  pa.update(ctx, {}, false, name.at, 1)
+  pa.update(ctx, {}, false, name.at, 2)
+  assert.equal(starts.length, 1)
+  assert.ok(Math.abs(stops[0] - (ctx.currentTime - name.at / 2 - .65)) < 1e-6)
+  pa.update(ctx, {}, false, -1, 2)
+  pa.update(ctx, {}, false, -1, 1)
+  assert.equal(starts.length, 1)
 })
 
 test('a new pinch hitter enters from the bench, a player already in the field gets his regular call', () => {

@@ -2,6 +2,8 @@ import * as T from 'three'
 import { solveLeg } from './legs.js'
 
 const foot = .3048
+// Every park has the same mound (sim: ground.rs).
+export const PITCHERS_MOUND = { rubber: 60.75 * foot, mound: 59 * foot, moundRadius: 9 * foot }
 // OBR Appendix 3. Coordinates relative to the center of the 18-foot disk.
 // Keep the 5 x 34 inch table flat and lose one inch per foot toward home.
 // Blend the unprescribed shoulders to the circular lip. See ground.rs.
@@ -65,6 +67,7 @@ export function fitMound(pose, park, t) {
     if (arm.ballGrip == null) continue
     const drop = lift * (1 - T.MathUtils.smoothstep(Math.abs(t - (pose.releaseAt ?? 0)), 0, .12))
     arm.hand.z -= drop
-    arm.elbow.z -= drop / 2
+    if (arm.elbowOnMound) arm.elbow = arm.elbowOnMound
+    else arm.elbow.z -= drop / 2
   }
 }

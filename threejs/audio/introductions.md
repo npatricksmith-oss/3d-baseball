@@ -25,8 +25,9 @@ OpenAI Sound generated the synthetic stadium announcer for this game.
 The 76 original recordings include 63 full names, nine batting order calls, three
 versions of “Now batting” and “Pinch hitting”. The three phone exhibitions
 have name coverage, including their substitutes. For other rosters the PA
-can announce the batting spot alone if a name is missing. An unknown name
-without a valid spot stays quiet.
+can announce the batting spot alone if a name is missing, including for
+a pinch hitter. “Pinch hitting” always has a recorded name after it.
+An unknown name without a valid spot stays quiet.
 
 For both teams, the announcer uses the full take when he has it.
 For every other generated name he joins the exact given name and
@@ -60,6 +61,10 @@ their positions on the field.
   the plate. The new call should match the new batter. A change of tactics
   on its own should leave the same hitter up.
 - Jump into a break, pause and resume. Only the remaining part of the call
-  plays. A short walk can leave time only for the name before the pitch. The voice keeps its natural pitch at 2×.
+  plays. A short walk can leave time only for the name before the pitch.
+  The voice keeps its natural pitch at 2×.
+- Switch from 2× to 1× during the name and again just after the call.
+  The announcer should continue without repeating any words. Seeking
+  back to the start of the walk-up lets you hear the whole call again.
 - From the viewer folder run `node --test batter-pa.test.js music.test.js
   sound.test.js stands-sound.test.js manager.test.js`.

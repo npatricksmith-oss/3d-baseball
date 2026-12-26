@@ -47,6 +47,18 @@ added a short, diffuse tail. We cut a second tick that sounded metallic.
 The flight of the ball sets how loud the hit is. On a catch the weight
 is lower in pitch and there is less high-frequency snap.
 
+## Matching a sound to the play
+
+A swinging strike with recorded contact uses the short tip sound. The
+catcher's mitt and the umpire still have their own cues. When a fly pops
+out of a glove, both the first touch and the recovery sound. A slide uses
+its recorded spot or the runner's position as the slide starts, with
+the bag as a fallback.
+
+The call on a high fly comes from a fielder close enough to get there
+based on the flight so far. It can still drop. Each voice comes from
+the speaker's position at the time, even if another fielder makes the play.
+
 ## File layout
 
 The launcher saves both effects files with the viewer. Vite finds them

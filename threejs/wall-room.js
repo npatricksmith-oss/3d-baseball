@@ -123,6 +123,28 @@ function swing({ shoulder, elbow, hand }, sides, share) {
   }
 }
 
+// His shoe in front of the walls. True when that moved it.
+function clearShoe({ print, toe }, sides) {
+  const before = print.clone()
+  clear(print, sides, SHOE_M)
+  const tip = print.clone().addScaledVector(forward(toe), TOE_M)
+  const at = tip.clone()
+  clear(tip, sides, SHOE_M)
+  print.add(tip.sub(at))
+  return print.distanceTo(before) > 1e-6
+}
+
+// How far his hips come down when the walls push them so far from a shoe that his leg
+// would be too short for it: his other knee bends.
+const STRAIGHT = 2.03 // from the hip to the ankle, in thighs
+function overStride(legs, shift) {
+  return Math.max(0, ...legs.filter((leg) => leg.print).map(({ hip, ankle, print, length }) => {
+    const moved = hip.clone().add(shift).sub(print)
+    const most = Math.max(STRAIGHT * length, hip.distanceTo(ankle))
+    return moved.z - Math.sqrt(Math.max(0, most ** 2 - moved.x ** 2 - moved.y ** 2))
+  }))
+}
+
 export function offTheWall(pose, actor, t, park, events, play, contact) {
   if (!park || !actor.fielding) return pose
   const plan = play ? wallPlan(play, actor, park, events, contact) : null
@@ -141,6 +163,8 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
       clear(at, sides, TRUNK_M)
       shift.add(at.sub(start))
     }
+  const stepped = pose.legs.map((leg) => Boolean(leg.print) && clearShoe(leg, sides))
+  if (shift.lengthSq() || stepped.some(Boolean)) shift.z -= overStride(pose.legs, shift)
   const own = events?.filter((e) => e.actor === actor) ?? []
   const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
   const meets = 1 - ease(apart, 0.03, 0.25)
@@ -190,13 +214,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
   }
   for (const [i, leg] of pose.legs.entries()) {
     if (!leg.print) continue
-    const before = leg.print.clone()
-    clear(leg.print, sides, SHOE_M)
-    const toe = leg.print.clone().addScaledVector(forward(leg.toe), TOE_M)
-    const at = toe.clone()
-    clear(toe, sides, SHOE_M)
-    leg.print.add(toe.sub(at))
-    if (shift.lengthSq() || leg.print.distanceTo(before) > 1e-6) solveLeg(leg)
+    if (shift.lengthSq() || stepped[i]) solveLeg(leg)
     openKnee(leg, sides, i ? 1 : -1)
   }
   handToTheWall(pose, actor, t, park, plan, {

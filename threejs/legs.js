@@ -146,7 +146,9 @@ export function solveLeg(leg, ground = 0) {
     leg.bank = bank
     const shift = 0.042 * Math.sign(bank) * (Math.cos(bank) - 1) - 0.092 * Math.sin(bank)
     ankle.addScaledVector(transverse, shift * roll)
-    ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(bank)))
+    // The edge of the drawn shoe, to within some millimetres for each roll and pitch.
+    const edge = 0.038 + 0.006 * ease(leg.heel, 0.1, 0.6)
+    ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) * Math.cos(bank) + edge * Math.abs(Math.sin(bank)))
     leg.knee = kneeAt(hip, ankle, toe, length, opening)
     // Rolling the shoe moves the knee, so check the ankle's bend again.
     const rolled = leg.knee.clone().sub(ankle)

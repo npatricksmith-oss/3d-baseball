@@ -2,6 +2,18 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #973 · The metrics ledger now has the numbers for the change that backs up ground balls, holds runners and speeds up throws to third.
+- 2026-12-26 · #919 · Outfielders now throw hard when a batter runs for third, so there are fewer triples, and Denver's park has normal outfield walls instead of 29.5 ft ones.
+- 2026-12-26 · #912 · First basemen now go back to first for the return throw on a double play, and the turn at second takes as long as in the major leagues.
+- 2026-12-26 · #926 · The second baseman and the shortstop no longer stand still while a hit is loose: on a ground ball to first, the second baseman now runs behind the first baseman to back him up. Runners now watch the pitcher and wait for a good pitch before they steal, and pitchers throw to first to hold a fast runner.
+- 2026-12-26 · #942 · Check how field sounds, music and the home crowd work together in a Three.js game replay.
+- 2026-12-26 · #962 · Home fans follow actual force plays and groundouts, save chants for tighter games and finish celebrating before the final card.
+- 2026-12-26 · #963 · Caught tips tick, bobbles sound twice, slides follow the runner and fielders call for a fly without giving away the catch.
+- 2026-12-26 · #968 · The announcer skips hitters left out of condensed playback, and switching back to Every pitch restores the next walk-up.
+- 2026-12-26 · #955 · Walk-up songs and batter introductions carry on through speed changes, home entrances get priority over rallies, and pinch hitters get complete calls.
+- 2026-12-26 · #956 · Game sounds, music and introductions continue through slow frames without piling up after a long interruption.
+- 2026-12-26 · #946 · The plate umpire finishes the call as the next pitch sets up during continuous playback.
+- 2026-12-26 · #944 · A pitch that skips into the catcher’s block makes a thud as it hits the dirt.
 - 2026-12-26 · #970 · The stadium announcer now says the full names of generated home and visiting hitters after their batting spots in the first inning.
 - 2026-12-26 · #920 · Players in the 3D viewer lean into turns with their hips, run with their legs closer together, pick up ground balls with high hips and their face up, and show their glove as a target while they wait for a throw. Pitchers stay on their feet to field a ball on the mound.
 - 2026-12-26 · #924 · Hear each home batter’s walk-up music, PA introductions by batting order, classic organ tunes and longer rock, pop, rap beats and reggaetón between innings.

@@ -20,6 +20,10 @@ export const HANDLE = 0.0127
 // model, but not his thumb: the size of the thumb and of the fingers round the bat.
 export const GLOVED = [0.97, 1.25]
 
+// Where the ball sits in the hand, from the wrist: out at the fingertips, with
+// a finger's width of air between it and the palm.
+export const ballSeat = { forward: 0.03, side: 0.0149, depth: 0.069 }
+
 // `bat`: a finger leans sideways towards the index finger and turns about its
 // own length, then bends at its knuckle, its middle joint and its last joint.
 // The three bones of the thumb each have a bearing in the palm (from the middle
@@ -35,7 +39,7 @@ export const gripShapes = [
       [0.525, 1.089, -0.036, 0.803, -0.146, -0.145],
       [-0.004, 0.915, -0.226, 0.777, -0.456, 0.353],
     ],
-    ball: [0.985, 1.529, 1.032, 0.274, -0.019, -0.655],
+    ball: [0.872, 1.529, 1.062, 0.229, 0.033, -0.475],
   },
   {
     name: 'index',
@@ -43,7 +47,7 @@ export const gripShapes = [
       [-0.4164, 0.2249, 0.9137, 1.2184, 0.7355],
       [-0.3343, 0.0046, 0.18, 1.3458, 0.7024],
     ],
-    ball: [0.426, 0.862, 1.537, 0.014, -0.03, -0.04],
+    ball: [0.501, 0.779, 1.312, -0.001, -0.007, -0.01],
   },
   {
     name: 'middle',
@@ -51,7 +55,7 @@ export const gripShapes = [
       [-0.108, 0.0008, 1.2619, 1.2361, 0.7707],
       [-0.0992, -0.0443, 0.8508, 1.4445, 0.8032],
     ],
-    ball: [0.549, 1.019, 1.678, 0.022, 0.022, 0.043],
+    ball: [0.587, 0.906, 1.491, 0.082, 0.022, 0.013],
   },
   {
     name: 'ring',
@@ -59,7 +63,7 @@ export const gripShapes = [
       [0.0025, -0.0929, 1.2904, 1.0543, 0.6766],
       [0.0799, -0.1502, 1.0571, 1.3101, 0.4543],
     ],
-    ball: [0.812, 1.613, 2.59, -0.15, -0.09, -0.053],
+    ball: [1.044, 1.47, 2.297, -0.15, -0.09, -0.076],
   },
   {
     name: 'pinky',
@@ -67,6 +71,6 @@ export const gripShapes = [
       [0.1884, -0.261, 1.255, 0.8178, 0.4582],
       [0.3653, -0.371, 1.0855, 1.1891, 0.2499],
     ],
-    ball: [0.818, 1.975, 3.112, -0.176, -0.128, 0.02],
+    ball: [1.088, 1.18, 1.897, 0.192, -0.09, -0.07],
   },
 ]

@@ -8,6 +8,8 @@ import { listenTo } from './stands-sound.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { umpireSignals } from './umpires.js'
+import { voiceCues } from './impacts.js'
+import { Vector3 } from 'three'
 
 const tight = { inning: 9, top: true, balls: 3, strikes: 2, outs: 2, score: [3, 3], bases: [null, 0, null] }
 const strike = { kind: 'strike', at: .52, strikeThree: true }
@@ -191,4 +193,60 @@ test('whole games keep the umpire signals, crowd and field mix in step across bo
   }
   for (const [kind, count] of Object.entries(counts)) assert.ok(count > 0, kind)
   t.diagnostic(JSON.stringify({ pitches, ...counts }))
+})
+
+test('making room for a runner keeps the recorded force call and a real safe call', () => {
+  const base = 27.432, d = base / Math.SQRT2
+  const point = new Vector3(-d, d, 0)
+  const receiver = { id: 5, fielding: true, beside: true }
+  const runner = { id: 82, track: [[0, [0, 2*d, 0]], [3, [-d, d, 0]]] }
+  const source = { catches: [{ at: 2.94, id: receiver.id, base: 3 }] }
+  const events = [{ at: 1.3, point: new Vector3(0, 32, 0) }, { at: 2.94, actor: receiver, point, base: null }]
+  for (const top of [false, true]) {
+    for (const retired of [false, true]) {
+      const before = { ...tight, top, outs: 0, bases: [81, runner.id, null] }
+      const after = { ...before, outs: Number(retired), bases: [83, 81, retired ? null : runner.id] }
+      const pitch = { before, after, call: 'InPlay', contact: .4 }
+      const play = { pitch, source, actors: [runner, receiver], duration: 5, batter: 83 }
+      const signals = umpireSignals(play, events, base)
+      const expected = retired ? 'out' : 'safe'
+      assert.deepEqual(signals.map(s => [s.kind, s.base]), [[expected, 3]])
+      assert.deepEqual(voiceCues(play, { events }, { base }).map(c => c.kind), ['umpire/' + expected])
+      const response = crowdResponse(play, { events }, signals).at(4)
+      assert.equal(response.cheer > 0, top === retired)
+      assert.equal(response.hush > 0, top !== retired)
+    }
+  }
+})
+
+test('a deep infielder can still make a routine out after a grounder travels 40 metres', () => {
+  for (const top of [true, false]) {
+    const before = { ...tight, top }
+    const pitch = { before, after: { ...before, outs: 3 }, call: 'InPlay', contact: .4 }
+    const actors = [{ id: 6, fielding: true, track: [[0,[0,44,0]], [3,[0,44,0]]] }]
+    const ball = [[.4,[0,0,1]], [1,[0,17,.1]], [2,[0,41,.6]], [2.5,[0,48,.7]]]
+    const out = plan(before, [{ kind: 'out', at: 4 }], { pitch, actors, ball }, [{ at: 2.2 }])
+    const hit = plan(before, [], { pitch, actors, ball }, [{ at: 3.5 }])
+    assert.equal(out.at(3).cheer + out.at(3).hush, 0)
+    assert.equal(out.at(5).cheer > 0, top)
+    assert.equal(hit.at(3).cheer > 0, !top)
+    assert.equal(hit.at(3).hush > 0, top)
+  }
+})
+
+test('a lopsided finish stays quiet between pitches and saves the roar for the win', () => {
+  const before = { ...tight, score: [1,9] }
+  for (let index = 0; index < 30; index++) {
+    assert.equal(crowdLead({ index, pitch: { before } }), null)
+    assert.equal(crowdLead({ index, pitch: { before: tight } }).phrase, 'One more!')
+  }
+  const pitch = { before, after: { ...before, outs: 3 }, lineScore: { final: true } }
+  const short = { pitch, duration: 1 }
+  const end = lastCallEnd(short, [strike])
+  const finish = plan(before, [strike], short)
+  assert.ok(finish.at(2).cheer > .5)
+  assert.ok(finish.reactions.some(c => c.kind === 'surge'))
+  assert.ok(finish.reactions.every(c => c.at < end - .65))
+  const long = plan(before, [strike], { pitch, duration: 16 })
+  assert.ok(long.reactions.some(c => c.kind === 'whoop' && c.at > end))
 })
