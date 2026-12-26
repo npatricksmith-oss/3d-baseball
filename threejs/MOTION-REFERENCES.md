@@ -299,11 +299,18 @@ walked back to his base with his back to the infield.
 
 **The jump on a steal (#243).** From the steal of second in the table at the
 top: his body leans hard and each of his first steps lands under or behind his
-hips. The viewer turns him on his right foot and crosses the left one over it.
-Until 2026-12-25 his right foot first went back under him, he took two or three
-short steps on the spot, and he stood up about 10 cm. Not from a source: how
-far he has come when the left foot lands (0.66 of his height), how far past the
-right foot it is (0.5), and how long he stays low (about a second). When he
+hips. The right foot goes first, in a jab step: 48 of 52 major
+league runners in [Kato and others](https://www.jstage.jst.go.jp/article/iarshs/3/0/3_21/_article/-char/en)
+started so, and none crossed over first. The viewer lifts the right shoe a
+little, turns it to the next base and puts it down a short way toward it. The
+left leg pushes all that time and then crosses over. Then the right leg pushes
+until his hips are well past it. [Miyanishi and Endo](https://ojs.ub.uni-konstanz.de/cpa/article/view/6058)
+timed 0.56 s for the push of the left leg, 0.25 s for that of the right one,
+and 3.5 m/s at the end. The recording is quicker than that, so the order is
+from the source and the times are not.
+Not from a source: how far the jab step goes (0.16 of his height) and how high,
+how far he has come when the left foot lands (0.86), how far past the
+right foot it is (0.62), and how long he stays low (about a second). When he
 goes and how fast he runs are the recording's.
 
 The simulation sets the return path and when the runner reaches his

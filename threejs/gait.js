@@ -460,20 +460,24 @@ function joinRun(side, run, anchor, breakAt) {
 }
 
 // The jump of a runner who steals (#243). He stands in his lead until he goes.
-// Then he turns on his right shoe while the left one crosses over, and it
-// comes down past the right one as he starts to drive. Before, his right foot
+// Then his right shoe takes a jab step: it comes up a little, turns to the next
+// base and goes down again a short way toward it. The left one pushes and then
+// crosses over, and it comes down past the right one as he starts to drive. Before, his right foot
 // first went back under him, and he took two or three short steps on the spot.
 // JUMP is how far his hips have come when that left shoe lands, and JUMP_STEP
 // how far past the right one it is, both as shares of stature. JUMP_SWING is how
-// long it is in the air and JUMP_TURN how long the right one takes to turn, s.
+// long it is in the air and JUMP_TURN how long the jab step takes, s.
 // The steps after it get back to their own time over the next JUMP_FADE.
-const JUMP = 0.66
-const JUMP_STEP = 0.5
-const JUMP_SWING = 0.4
-const JUMP_TURN = 0.36
+const JUMP = 0.86
+const JUMP_STEP = 0.62
+const JUMP_SWING = 0.3
+const JUMP_TURN = 0.24
+// The jab step: how far the right shoe goes, a share of stature, and how high, m.
+const JAB = 0.16
+const JAB_LIFT = 0.045
 const JUMP_FADE = 6
 // How high the heels come up as he pushes off the left and then the right, rad.
-const JUMP_HEEL = [0.45, 0.85]
+const JUMP_HEEL = [0.8, 0.85]
 // He keeps his hips down this long after he has turned to run, in seconds.
 const JUMP_LOW = 1.1
 const BALL_AHEAD = 0.13 // from his ankle to the studs he turns on, m
@@ -1166,13 +1170,14 @@ export function gait(
       off: (leads ? 0.36 : 0.5) * stature, turns: leads ? steps[j] : null }
   }
 
-  // He turns on the studs of the right shoe, with its heel just off the dirt.
+  // The right shoe turns to the next base in its jab step.
   function onStuds(print, at) {
     const u = ease(at, print.turns, print.turns + JUMP_TURN)
     if (!u) return print
     const toe = turn(print.toe, direction(print.turns + JUMP_TURN + 0.2), u)
     const ankle = print.ankle.clone().addScaledVector(forward(print.toe), BALL_AHEAD).addScaledVector(forward(toe), -BALL_AHEAD)
-    return { ...print, toe, ankle, lead: print.lead * (1 - u), tilt: 0.1 * ease(u, 0, 0.1) }
+      .addScaledVector(forward(direction(print.turns + JUMP_TURN + 0.2)), JAB * stature * u)
+    return { ...print, toe, ankle, lifted: JAB_LIFT * Math.sin(Math.PI * u), lead: print.lead * (1 - u), tilt: 0.1 * ease(u, 0, 0.1) }
   }
 
   // Two side steps `short` metres too close split the correction. The first
@@ -1301,7 +1306,7 @@ export function gait(
     let heel = Math.max(timed + Math.max(0, reached - Math.max(0, timed)), print.tilt ?? -Infinity)
     const shoe = () => {
       const ankle = print.ankle.clone().addScaledVector(forward(print.toe), studShift(heel))
-      return ankle.setZ(soleHeight(heel))
+      return ankle.setZ(soleHeight(heel) + (print.lifted ?? 0))
     }
     let ankle = shoe()
     // Off the toe with a little bend left in the knee, as a real leg does. The
