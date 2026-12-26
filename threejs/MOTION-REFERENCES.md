@@ -1053,3 +1053,27 @@ or they turn a double play. A man who catches a fly on his feet brakes as he doe
 **From the game, not changed.** Who takes the ball, and the place and time of each catch, throw and tag.
 
 **By eye, with no source:** the room between two men, how far one goes out of his way, and how soon he starts.
+
+## Feet at the bags (#257)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Dugout Captain, double-play drill for a shortstop](https://www.dugoutcaptain.com/?p=176) | "Approach the bag, place right foot behind the bag as ball is received, place left foot, shuffle/click and throw." | A man who waits at second has his right foot on the bag at the catch, then puts the left foot down, the right and the left again, and throws. |
+| [Baseball Tips, pivots for a second baseman](https://baseballtips.com/?p=303026) | On the straddle, "push off with your left foot toward first base." | Not the same turn, but the same push: a man who comes across the bag on the run has his left foot on it, plants the right one and strides to first. |
+
+(For a left-handed thrower the feet change over.)
+
+**What was already right** (800 catches at the bags in 48 games, measured on 2026-12-26 before PR #885).
+On a stretch at first the glove meets the ball where the game has the catch. The back foot stays on the
+bag, the ball stays in the glove or the hand, and he then steps toward the thrower.
+
+**What was wrong.** Only 3 of 57 turns at second used the real steps. In the others a shoe
+jumped to its next place, at up to 47 m/s. A few men threw their trunk to the other side for a moment about
+0.8 s before the catch, as they turned round to the bag. A few pulled a shoe back to the bag as they left it.
+
+**What the viewer does.** Every man who is on the bag at the catch and has 0.26 s or more before the throw takes
+the real steps. No shoe goes faster than 12 m/s there. The other two faults are gone in all 48 games.
+
+**From the game, not changed.** The catch, the throw and their times.
+
+**By eye, with no source:** the time and length of each step, and when he steps clear after the throw.

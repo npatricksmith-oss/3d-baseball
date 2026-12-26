@@ -934,10 +934,12 @@ stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
 
-On a quick double-play turn (0.3 s or more from catch to release) the man at
+On a quick double-play turn (0.26 s or more from catch to release) the man at
 second still takes his steps: glove foot, foot on the bag, glove foot, then the
 back foot after the throw. If he has less than half a second, he starts the
-first step before the ball arrives. On an underhand feed he stays far enough
+first step before the ball arrives. He finishes the throw where he stands and then
+steps clear of the runner. A man who comes across the bag on the run touches it with
+his glove-side foot, plants the other one and strides (`bag-pivot.test.js`). On an underhand feed he stays far enough
 behind the ball that the hand swings forward from an elbow at the ribs.
 
 A fielder who stands and watches turns to the ball, feet and all, and turns
