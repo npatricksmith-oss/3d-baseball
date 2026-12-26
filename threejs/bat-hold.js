@@ -23,7 +23,7 @@ const FOLDED = 34.5 * Math.PI / 180
 const X = new V(1, 0, 0)
 // Out to the front-arm side, ahead and up, from the middle of his hips. Shares of his height.
 const HANDS = [[0.3, 0.05, -0.2], [0.1, 0.35, 0.13]]
-const BARREL = [[0.12, 0.74, -0.66], [-0.1, 0.46, 0.88]]
+const BARREL = [[0.19, 0.73, -0.66], [-0.1, 0.46, 0.88]]
 // How much of a free hand's swing the hand with the bat has.
 const BAT_SWING = 0.35
 // Which way each elbow bends: out to its own side, ahead and up.
@@ -104,8 +104,13 @@ export function batHold(stance, bat, stature) {
   }
   const barrelAt = (k) => k < FRONT ? slerp(lines.barrel.rows[0], lines.barrel.rows[1], k / FRONT)
     : slerp(lines.barrel.rows[1], lines.barrel.stance, (k - FRONT) / (1 - FRONT))
-  const handAt = (k, i) => mix(lines.hand.rows, lines.hand.stance, k)
-    .addScaledVector(barrelAt(k), i ? 0 : TOP_GRIP - BOTTOM_GRIP)
+  const handAt = (k, i) => {
+    const hand = mix(lines.hand.rows, lines.hand.stance, k)
+    // Up first and then in, so that the barrel passes outside his knee.
+    const u = Math.min(1, k / FRONT)
+    hand.x += (lines.hand.rows[0].x - lines.hand.rows[1].x) * u * (1 - u)
+    return hand.addScaledVector(barrelAt(k), i ? 0 : TOP_GRIP - BOTTOM_GRIP)
+  }
 
   const arms = [0, 1].map((i) => {
     const side = i ? 1 : -1
