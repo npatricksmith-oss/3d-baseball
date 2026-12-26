@@ -143,6 +143,9 @@ function elbowAt(shoulder, hand, pole, stature) {
 
 const up = new V(0, 0, 1)
 const releaseEnd = 0.38
+// A hitter who was given his base is in no hurry to let the bat go. His hands
+// come down from beside his ear, and take this much longer, in seconds.
+const EASY_RELEASE = 0.08
 // A hitter bends into his run as his legs push him out of the box, not
 // before: he is fully down once he has gone about this far toward
 // first, in metres. The hand-over from his finish lasts at most this
@@ -715,7 +718,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       const freed = lead && letsGo > dropAt ? letsGo : dropAt
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = spring(now - freed, lead ? 0.6 * phaseLag() : 0, lead ? releaseEnd : 0.35)
+      const release = spring(now - freed, lead ? 0.6 * phaseLag() : 0, (lead ? releaseEnd : 0.35) + (kept ? EASY_RELEASE : 0))
       arm.release = release
       // Open the fingers as the bat leaves the palm, then relax into the run.
       arm.open = MathUtils.lerp(0.35, arm.open, ease(now - freed, 0.4, 0.76) * ease(run.speed, 4.8, 7.6)) +

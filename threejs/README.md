@@ -132,7 +132,8 @@ has loaded.
     When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
     bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
     When a new hitter comes up, **Broadcast** follows him from the on-deck circle to the box. After a
-    strikeout it first shows the man who walks off.
+    strikeout it stays with the retiring hitter for his first steps, then cuts to the other
+    side of the field to catch the new hitter walking in. On the third out it shows the change of sides.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
@@ -1648,8 +1649,22 @@ replay. On a foul ball you hear the bat and see the umpire signal.
 A caught foul tip still gets a strike call. Use Mute or the volume
 slider to adjust sound.
 
+Choose **Every pitch** to hear the organ after a home out or during a
+rally. Each home lineup spot has its own walk-up song. Listen for applause
+as the hitter starts in and cheers when the PA announcer finishes his name.
+The first time through each lineup you’ll hear “Batting first”, “Batting
+second” and so on. Listen for “Now batting” on later trips. A pinch hitter
+gets a fresh introduction, even if the previous hitter was already announced.
+The organist can play the Can-Can after a second out and leads “Take Me Out
+to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
+rap beats and reggaetón with the ballpark band.
+Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
+On a phone, tap **More** to reach the sliders. **Play** resumes the game.
+See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
+for the original recordings, name coverage and listening checks.
+
 The [original sounds](audio/README.md) ship with the viewer. To replace
-any of them, choose **Sound kit**, then select the local `sfx` folder
+field effects, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

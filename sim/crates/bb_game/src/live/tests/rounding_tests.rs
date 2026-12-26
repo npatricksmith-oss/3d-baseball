@@ -2,7 +2,7 @@
 use super::*;
 
 /// Runner `base` → the next base (0: the batter-runner, everyone else out of the way), two
-/// out, a step before the swing out for that base starts, at full speed.
+/// out, a step before his last look for a swing out for that base, at full speed.
 fn before_the_swing(base: u8) -> Sim<'static> {
     let on: &[(AgentId, u8)] = if base == 0 { &[] } else { &[(0x0007, 1)] };
     let mut fx = fixture(on);
@@ -23,7 +23,7 @@ fn before_the_swing(base: u8) -> Sim<'static> {
         sim.r[0].out = true;
     }
     let r = &mut sim.r[k];
-    r.s = (base + 1) as f64 * BASE_L - round_path().w - 0.05;
+    r.s = (base + 1) as f64 * BASE_L - 15.35;
     (r.v, r.direction, r.goal) = (8.0, 1.0, base + 1);
     (r.hold_s, r.reading_contact) = (None, false);
     sim
@@ -34,7 +34,7 @@ fn before_the_swing(base: u8) -> Sim<'static> {
 fn to_the_bag(sim: &mut Sim, k: usize) -> (f64, bool) {
     let bag = sim.r[k].goal as f64 * BASE_L;
     for _ in 0..240 {
-        let path = sim.r[k].round_bag.is_some();
+        let path = sim.r[k].round.is_some();
         sim.move_runners();
         world_tick(sim);
         if sim.r[k].s >= bag - 1e-9 {
@@ -73,7 +73,7 @@ fn a_runner_runs_straight_in_on_an_infield_grounder() {
     for _ in 0..12 {
         sim.move_runners();
         world_tick(&mut sim);
-        assert!(sim.r[1].round_bag.is_none(), "he swung out");
+        assert!(sim.r[1].round.is_none(), "he swung out");
     }
 }
 

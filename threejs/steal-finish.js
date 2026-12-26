@@ -39,6 +39,8 @@ export const TOSS = Object.freeze({
   gather: 0.15,
   settle: 0.8,
 })
+// How fast he starts on his way, in metres a second.
+const STEP_AWAY = 0.25
 const UP_S = 0.2 // he is on his feet this long before the play ends
 const STANCE_M = 0.2 // each of the pitcher's shoes from his middle
 const G = 9.81
@@ -75,7 +77,8 @@ export function finishSteals(play, park, nextPlay) {
     if (!dugout) continue
     const to = dugout.threshold.clone().setZ(0)
     const from = poseAt(actor.track, up).position.setZ(0)
-    const start = { from, heading: angle(to.clone().sub(from)), speed: 0, at: up, yaw: actor.track.at(-1)[2], gone: 0 }
+    // He steps away as he gets up: the man who tagged him can stand right beside him.
+    const start = { from, heading: angle(to.clone().sub(from)), speed: STEP_AWAY, at: up, yaw: actor.track.at(-1)[2], gone: 0 }
     const knots = walkOff({ ...longer, actors }, park, actor, start, to, duration)
     const walks = { ...actor, recorded: actor.recorded ?? actor.track,
       track: [...actor.track.filter(([t]) => t < up - 0.01), [up, from.toArray(), start.yaw], ...knots] }
