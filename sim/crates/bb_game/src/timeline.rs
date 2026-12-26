@@ -1075,7 +1075,11 @@ mod tests {
                 });
                 let held_up = gone_at.is_some_and(|gone| {
                     step.facts.iter().any(|f| matches!(f, bb_rules::Input::BaseTouched { t, agent, .. } if *agent == step.batter && *t < gone))
-                        && speeds.iter().rfind(|s| s.0 <= gone + 0.02).is_some_and(|s| s.1 <= 3.0)
+                        && speeds.iter().rfind(|s| s.0 <= gone + 0.02).is_some_and(|s| {
+                            // Pulling up: slow, or a good part slower than a moment before.
+                            let before = speeds.iter().rfind(|b| b.0 <= gone - 0.2);
+                            s.1 <= 3.0 || before.is_some_and(|b| s.1 < 0.8 * b.1)
+                        })
                 });
                 if held_up {
                     continue;
