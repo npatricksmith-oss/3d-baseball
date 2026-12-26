@@ -20,7 +20,7 @@ function carrier(defenders, ball, i) {
 
 // bb_game::play::base_pos, in the simulator's coordinates.
 const d = 27.432 / Math.SQRT2
-const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d), new Vector3()]
+export const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d), new Vector3()]
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const root = (actor, at) => poseAt(actor.track, at).position
 

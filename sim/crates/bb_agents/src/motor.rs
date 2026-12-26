@@ -162,5 +162,9 @@ pub fn execute_throw(speed: f64, noise: &ThrowNoise, rng: &mut KeyedRng) -> Exec
     let speed = speed * (1.0 + noise.speed_rel * rng.truncated_normal(TRUNC_SIGMA));
     let yaw_err = noise.direction * rng.truncated_normal(TRUNC_SIGMA);
     let pitch_err = PITCH_PER_YAW * noise.direction * rng.truncated_normal(TRUNC_SIGMA);
-    ExecutedThrow { speed, yaw_err, pitch_err }
+    ExecutedThrow {
+        speed,
+        yaw_err,
+        pitch_err,
+    }
 }

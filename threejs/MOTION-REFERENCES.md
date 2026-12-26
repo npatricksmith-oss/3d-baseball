@@ -1149,3 +1149,20 @@ In a thousand pictures of every ball in play of one game (`steady-motion.test.js
 **Also seen by eye.** A ball scooped on the run is taken with the hips up, at about 0.74 of his stature scale, and
 the trunk nearly level. With the hips as low as for a set pickup the leg that steps through goes into his chest.
 On a turn round a base the arms hang along the leaning trunk. Hung straight down, a hand goes through the thigh.
+
+## Waiting for a throw
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Bohm's throw to first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 14.3-15.2 s | The ball is still far away, and the first baseman already holds the open glove and the bare hand up in front of him. He is low, over a wide step | He raises both hands in front of his chest as soon as he is at his place, at the latest 0.42 s before the ball. He keeps them there until the glove goes to the ball |
+| [Infielder roles and mechanics](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/infielder_roles_and_mechanics.pdf) | The first baseman must "sprint to the bag to give the infielders a target to throw to" | The same |
+
+**What was wrong.** From his last running step until 0.4 s before the ball he stood with his arms down. A man at
+second lifted his glove as he ran, let it fall, and lifted it again. On a ball on the hitter's side of the bag the
+free foot of the first baseman still went half a metre the other way, so he bent back up to 39 degrees.
+
+**What the viewer does.** `throw-target.js` is for every man who waits for a throw, at a base or not. A relay man
+first brings down the hands that he held up for the outfielder. `footwork.js` keeps the free foot closer when
+the ball comes to the hitter's side.
+
+**By eye, with no source:** the times, and how much he bends his knees.

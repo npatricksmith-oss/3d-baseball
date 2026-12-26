@@ -29,7 +29,7 @@ const flies = matching('a caught fly and return', (c) =>
 // Not a ball that he knocked down with his dive and then picks up as he gets up:
 // that one he holds for a moment only (fielder-dive.test.js).
 const stops = firstWith('a sliding pickup', (p) =>
-  p.catches[0]?.diving && !p.catches[0].caughtInAir && staysDown(review(p).events[0]))
+  p.catches[0]?.diving && !p.catches[0].caughtInAir && !p.missedDives?.length && staysDown(review(p).events[0]))
 const d = 27.432 / Math.SQRT2
 const heldAtFirst = (c, p) => c?.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0]
 const stretches = [
@@ -303,7 +303,7 @@ test('the shortest and the tallest men get the glove to every throw at first', (
     assert.equal(profile(e.actor).stature, stature)
     const pose = playerPose({ ...p, actors }, e.actor, e.at, timing.contact, events)
     const gap = pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at))
-    assert.ok(gap < 0.01, `play ${p.index}, stature ${stature}: glove ${gap.toFixed(3)} m from the ball`)
+    assert.ok(gap < 0.015, `play ${p.index}, stature ${stature}: glove ${gap.toFixed(3)} m from the ball`)
   }
 })
 

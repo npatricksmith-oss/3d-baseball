@@ -17,28 +17,43 @@ import { profile } from './profiles.js'
 const steal = (safe) => ({ plays }) => plays.some((play) =>
   play.pitch.contact == null && play.pitch.call !== 'Pickoff' &&
   review(play).events.some(({ tags }) => tags.some((tag) => play.pitch.after.bases.includes(tag.runner) === safe)))
-const games = await gamesUntil([1, 2, 3], [steal(true), steal(false)])
 const lane = new Vector3(1, 1, 0).normalize()
+// The throws that beat the batter to first, and when he would have got there at his speed.
+function outsAtFirst(raw, base) {
+  const { before, after } = raw.pitch
+  if (after.outs <= before.outs || after.bases.includes(raw.batter)) return null
+  const hitter = raw.actors.find(a => a.id === raw.batter)
+  if (hitter.track.length < 2) return null
+  const [last, pos] = hitter.track.at(-1)
+  const [prev, start] = hitter.track.at(-2)
+  const speed = new Vector3(...pos).sub(new Vector3(...start)).dot(lane) / (last - prev)
+  if (speed < 4) return null
+  const play = finishRunners(raw, base)
+  const info = review(play)
+  return {
+    play, info, hitter, speed,
+    outs: info.events.filter(e => e.base === 1 && !e.reachOnly && e.at >= last - 0.001 && e.at <= last + 0.11),
+    arrival: last + (base - new Vector3(...pos).dot(lane)) / speed,
+  }
+}
+// Out by so much that he does not run through the bag.
+const EARLY = 1.7
+const earlyOut = ({ plays, park }) => plays.some((raw) => {
+  const found = outsAtFirst(raw, park.base)
+  return found?.outs.some((e) => found.arrival - e.at > EARLY)
+})
+const games = await gamesUntil([1, 2, 3], [steal(true), steal(false), earlyOut])
 const rates = [30, 60, 120]
 
 test('a man who is out at first runs through it, and one far away eases off, without rocking back', t => {
   let races = 0, beaten = 0, early = 0, plants = 0
   for (const { plays, park: { base } } of games) for (const raw of plays) {
-    const { before, after } = raw.pitch
-    if (after.outs <= before.outs || after.bases.includes(raw.batter)) continue
-    const hitter = raw.actors.find(a => a.id === raw.batter)
-    if (hitter.track.length < 2) continue
-    const [last, pos] = hitter.track.at(-1)
-    const [prev, start] = hitter.track.at(-2)
-    const speed = new Vector3(...pos).sub(new Vector3(...start)).dot(lane) / (last - prev)
-    if (speed < 4) continue
-    const play = finishRunners(raw, base)
-    const { timing, batting, events } = review(play)
+    const found = outsAtFirst(raw, base)
+    if (!found) continue
+    const { play, info: { timing, batting, events }, hitter, speed, arrival, outs } = found
     const batter = play.actors.find(a => a.id === play.batter)
-    for (const e of events) {
-      if (e.base !== 1 || e.reachOnly || e.at < last - 0.001 || e.at > last + 0.11) continue
+    for (const e of outs) {
       assert.deepEqual(batter.track.slice(0, hitter.track.length), hitter.track)
-      const arrival = last + (base - new Vector3(...pos).dot(lane)) / speed
       const center = at => poseAt(batter.track, at).position
       if (arrival - e.at < 0.46) {
         races++
@@ -50,7 +65,7 @@ test('a man who is out at first runs through it, and one far away eases off, wit
         assert.ok(crossing < arrival + 0.6, 'he runs through first')
         assert.ok(center(crossing + 0.1).distanceTo(center(crossing)) > 0.045 * speed, 'at a run')
         assert.ok(center(batter.track.at(-1)[0]).dot(lane) > base + 1, 'and stops past it')
-      } else if (arrival - e.at > 1.7) {
+      } else if (arrival - e.at > EARLY) {
         early++
         assert.ok(center(e.at + 0.65).dot(lane) < base)
         assert.ok(center(e.at + 0.65).distanceTo(center(e.at + 0.55)) < 0.7 * speed * 0.1)

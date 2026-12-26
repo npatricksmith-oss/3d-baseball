@@ -264,16 +264,23 @@ function rollOver(a, b, forearm, throwing, u, left, leaving) {
     return { roll: lerp(roll, plain, w), wrist: wrist.slerp(new Quaternion(), w) }
   })
   return rolled(forearm, throwing, lerp(from.roll, to.roll, u))
-    .multiply(new Matrix4().makeRotationFromQuaternion(from.wrist.slerp(to.wrist, u)))
+    .multiply(new Matrix4().makeRotationFromQuaternion(bend(from.wrist, to.wrist, u)))
+}
+
+// From one bend of the wrist to another by way of a straight hand. A slerp takes the
+// short way round, and for two bends far apart that way can change between two frames.
+function bend(a, b, u) {
+  const [p, q] = [a, b].map((e) => e.toArray().map((v) => (e.w < 0 ? -v : v)))
+  return new Quaternion(...p.map((v, i) => lerp(v, q[i], u))).normalize()
 }
 
 // A wrist bends back a long way but only a little to either side. Swing the
 // fingers toward the forearm's own line until that sideways bend is one a
 // wrist can make. A forearm pointing at the pitcher leaves them free.
-function withinWrist(fingers, forearm, heading, out) {
+function withinWrist(fingers, forearm, heading, out, side = CATCHER.wristSide) {
   const along = Math.atan2(out * forearm.dot(across(heading)), forearm.z)
   const flat = Math.hypot(forearm.dot(across(heading)), forearm.z)
-  const free = Math.PI - (Math.PI - Math.asin(Math.min(1, CATCHER.wristSide / Math.max(flat, CATCHER.wristSide)))) * ease(flat, 0.45, 0.72)
+  const free = Math.PI - (Math.PI - Math.asin(Math.min(1, side / Math.max(flat, side)))) * ease(flat, 0.45, 0.72)
   return along + clamp(turn(along, fingers, 1) - along, -free, free)
 }
 
@@ -587,7 +594,11 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const tip = 0.05 + 0.16 * (read.lift ?? 0) * (work - 0.5 * sees) - 0.1 * (read.top ?? 0) * work
   const forearm = mine[gloveIndex].hand.clone().sub(mine[gloveIndex].elbow).normalize()
   let frame = mittFrame(heading, out, withinWrist(fingers, forearm, heading, out), yaw, tip)
-  if (blocks) frame = blend(frame, mittFrame(heading, out, -Math.PI * 0.97, 0, -0.12), blocks)
+  if (blocks) {
+    // On a wide one the arm comes down aslant, and the mitt with it.
+    const down = withinWrist(-Math.PI * 0.97, forearm, heading, out, 0.35)
+    frame = blend(frame, mittFrame(heading, out, down, 0, -0.12), blocks)
+  }
   if (call) frame = blend(frame, mittFrame(heading, out, -1.5, 0, -0.1), call)
   if (gather) frame = blend(frame, mittFrame(heading, out, -0.75, throwing * 0.75, 0.42), gather)
   if (over) {

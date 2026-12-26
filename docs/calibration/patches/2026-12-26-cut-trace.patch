@@ -1,0 +1,59 @@
+diff -ruN a/sim/crates/bb_game/examples/cut_trace.rs b/sim/crates/bb_game/examples/cut_trace.rs
+--- a/sim/crates/bb_game/examples/cut_trace.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/sim/crates/bb_game/examples/cut_trace.rs	2026-12-26 06:47:47.597457535 +0000
+@@ -0,0 +1,9 @@
++//! `BB_CUT_TRACE=1 -- <first seed> <games>`: each throw and the men it passes, on stderr.
++fn main() {
++    let a: Vec<u64> = std::env::args().skip(1).map(|s| s.parse().unwrap()).collect();
++    for s in a[0]..a[0] + a[1] {
++        let g = bb_game::game::simulate_game(s);
++        let hex: String = g.digest.iter().map(|b| format!("{b:02x}")).collect();
++        println!("{s} {hex}");
++    }
++}
+diff -ruN a/sim/crates/bb_game/src/live.rs b/sim/crates/bb_game/src/live.rs
+--- a/sim/crates/bb_game/src/live.rs	2026-12-26 06:47:47.593064120 +0000
++++ b/sim/crates/bb_game/src/live.rs	2026-12-26 06:47:47.595107045 +0000
+@@ -10468,8 +10468,42 @@
+         }
+     }
+ 
++    fn cut_trace_tick(&self) {
++        thread_local! { static ON: bool = std::env::var("BB_CUT_TRACE").is_ok(); static LAST: std::cell::Cell<(u64,u32,usize)> = const { std::cell::Cell::new((0,0,0)) }; }
++        if !ON.with(|x| *x) { return; }
++        let runs = |b: u8| -> String {
++            self.r.iter().enumerate().filter(|(_, r)| !r.out && !r.scored).map(|(k, r)| format!("{}:{:.2}:{:.1}:{}:{:.2}:{}", r.start, r.s / BASE_L, r.v, visible_target(r, self.f[0].a.throw_choice).unwrap_or(0), if b > 0 && visible_target(r, self.f[0].a.throw_choice) == Some(b) { runner_eta_to(r.s, b, r.v) } else { -1.0 }, self.forced(k) as u8)).collect::<Vec<_>>().join(",")
++        };
++        let n = self.out.released.len();
++        let Ball::Thrown { to_base, receiver, relay, projected_landing, path, .. } = &self.ball else {
++            let (s, p, k) = LAST.with(|l| l.get());
++            if (s, p, k) == (self.inp.seed, self.inp.play, n) && n > 0 {
++                LAST.with(|l| l.set((0, 0, 0)));
++                eprintln!("END {} {} {} t={:.3} ball={} runs={}", s, p, n, self.t - self.inp.t_contact, match self.ball { Ball::Held { by } => format!("H{by}"), _ => "F".into() }, runs(0));
++            }
++            return;
++        };
++        let fr = path.first().s.r;
++        if LAST.with(|l| l.get()) != (self.inp.seed, self.inp.play, n) {
++            LAST.with(|l| l.set((self.inp.seed, self.inp.play, n)));
++            let sc = self.out.scorer_throws.last().map(|x| x.attempted_out);
++            let by = self.out.released.last().unwrap().1;
++            eprintln!("REL {} {} {} t={:.3} by={} b={} rcv={} relay={} d={:.1} depth={:.1} att={:?} land={:.1},{:.1} outs={} runs={}", self.inp.seed, self.inp.play, n, self.t - self.inp.t_contact, (0..9).find(|&i| self.f[i].id == by).unwrap(), to_base, receiver, relay, m::hypot(fr.x - base_pos(*to_base).x, fr.y - base_pos(*to_base).y), m::hypot(fr.x, fr.y), sc, projected_landing.x, projected_landing.y, self.st.outs, runs(*to_base));
++        }
++        let (b, bv) = self.ball_at(self.t);
++        for i in 0..9 {
++            let Role::Relay(rb) = self.f[i].role else { continue };
++            let d = m::hypot(self.f[i].pos.x - b.x, self.f[i].pos.y - b.y);
++            if d > 6.0 || i == *receiver { continue; }
++            let inr = (self.f[i].pos.x - b.x).abs() <= RECEIVE_REACH && (self.f[i].pos.y - b.y).abs() <= RECEIVE_REACH;
++            let lane = self.in_cut_lane(i);
++            eprintln!("PASS {} {} {} t={:.3} i={} rb={} d={:.2} z={:.2} lane={} reach={} cut={} side={:.2} runs={}", self.inp.seed, self.inp.play, n, self.t - self.inp.t_contact, i, rb, d, b.z, lane as u8, inr as u8, self.should_cut(i, b, bv) as u8, ((self.f[i].pos.x - b.x) * bv.y - (self.f[i].pos.y - b.y) * bv.x) / m::hypot(bv.x, bv.y), runs(*to_base));
++        }
++    }
++
+     /// Glove contact test for any fielder the ball passes (agent-models §5.4).
+     fn try_captures(&mut self) {
++        self.cut_trace_tick();
+         #[cfg(test)]
+         iso_check(self, "close_reads");
+         self.close_reads();

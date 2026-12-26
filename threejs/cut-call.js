@@ -1,3 +1,4 @@
+import { bases } from './events.js'
 import { angle, clamp, ease } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -15,6 +16,7 @@ const RAISE_S = 0.4
 const POINT_S = 0.85
 const LOWER_S = 0.4
 const PASS_M = 2.6
+const ON_BAG_M = 3
 const STOPPED = 1.5
 const BESIDE_S = 0.9 // from the shoulder down again
 
@@ -54,7 +56,9 @@ function catcherPlan(play, actor, events) {
   let start = thrown.throwAt - 0.5
   while (start < until && !slow(actor, start)) start += 0.05
   if (until - start < RAISE_S + 0.2) return null
-  const to = taken.throwAt != null && taken.target ? angle(taken.target) : null
+  // A ball that comes on to him after the cut needs no pointing: he waits for it.
+  const toHim = events[events.indexOf(taken) + 1]?.actor === actor
+  const to = taken.throwAt != null && taken.target && !toHim ? angle(taken.target) : null
   // He points with the arm on that side of him.
   const side = to != null && Math.sin(to - angle(taken.point)) < 0 ? -1 : 1
   const own = events.find((e) => e.actor === actor)
@@ -70,6 +74,8 @@ function passedPlan(play, actor, events) {
     if (thrown.throwAt == null || role(thrown.actor) < 7 || !taken || taken.reachOnly || thrown.actor === actor || taken.actor === actor) continue
     // Only a man who has nothing else to do in the play.
     if (events.some((e) => e.actor === actor)) return null
+    // One who dives after the ball has no hands free to show (#908).
+    if (play.missedDives?.some((dive) => dive.id === actor.id && dive.up > thrown.throwAt && dive.at < taken.at)) return null
     let pass = null
     let near = PASS_M
     for (let t = thrown.throwAt + 0.3; t < taken.at - 0.15; t += 1 / 60) {
@@ -78,6 +84,9 @@ function passedPlan(play, actor, events) {
       if (off < near && ball.z < PASS_M) [near, pass] = [off, t]
     }
     if (pass == null || !slow(actor, pass)) continue
+    // A throw that gets by a man at a base was for him. A cutoff man stands well short of one.
+    const { position: at } = poseAt(actor.track, pass)
+    if (bases.some((bag) => bag && Math.hypot(bag.x - at.x, bag.y - at.y) < ON_BAG_M)) continue
     let stop = pass
     while (stop > 0 && slow(actor, stop)) stop -= 0.05
     const start = Math.max(stop, thrown.at - 0.4)
