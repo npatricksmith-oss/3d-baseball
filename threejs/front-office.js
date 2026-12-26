@@ -109,7 +109,7 @@ export function managerTable(market, clubs, myClub) {
 
 // The managers who have no club.
 export function freeManagerTable(men, extra = []) {
-  return { ...playerTable([...SKIPPER, ['Last season', (m) => text(m.since)], DOES, ...extra], men), start: 3 }
+  return { ...playerTable([...SKIPPER, ['Last season', (m) => text(m.since)], ...extra, DOES], men), start: 3 }
 }
 
 // What a club may still spend, season by season.
