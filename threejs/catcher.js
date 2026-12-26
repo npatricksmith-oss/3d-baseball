@@ -49,6 +49,8 @@ export const CATCHER = Object.freeze({
   // the forearm farther than it goes.
   across: 1,
   elbowUp: 0.6,
+  // The tilt of the fingers that sets the elbow while he holds the ball.
+  heldTilt: -0.3,
   // The most the wrist cocks sideways, as a sine: 27 degrees.
   wristSide: 0.45,
   // The mitt finishes its small move, then holds dead still.
@@ -541,7 +543,10 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const elbowFor = (hand, behind, block = blocks) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
-      if (glove) pole.z = lerp(lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1)), -0.35, call)
+      // With the ball at his chest it hangs the same after every pitch. Left up
+      // from a low one, it bends his wrist too far for as long as he holds it.
+      const tilt = lerp(fingers, CATCHER.heldTilt, gather)
+      if (glove) pole.z = lerp(lerp(-0.8, CATCHER.elbowUp, clamp(-tilt / 1.4, 0, 1)), -0.35, call)
       // Palm up, the elbow comes in behind the mitt, by way of below it.
       if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over).z -= 0.5 * Math.sin(Math.PI * over)
       if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)

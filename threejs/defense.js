@@ -696,7 +696,11 @@ function upright(play, actor, t, contact, events, base) {
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
   const [a, b] = [playPose(play, own, change.start, contact, event, base), playPose(play, then, change.start, contact, change.next, base)].map((e) => e.hips)
-  return handOver(playPose(play, own, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1), change.first)
+  const from = playPose(play, own, change.hold ? change.start : t, contact, event, base)
+  // Both bodies turn on while he changes over, so the short way at the start can
+  // grow past a half turn. Follow it from the start; do not choose again.
+  const way = to.hips - from.hips + turn(0, b - a, 1) - (b - a)
+  return handOver(from, to, (t - change.start) / (change.end - change.start), way, change.first)
 }
 
 // A foot braced for a throw or held on a bag stays where it is, so his
