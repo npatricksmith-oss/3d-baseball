@@ -2,8 +2,7 @@ import { Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { across, basis, clamp, ease, forward, lerp } from './axes.js'
 import { gripChain } from './bat-arm.js'
-import { BOTTOM_GRIP } from './bat-carry.js'
-import { batDepth, batReach } from './grips.js'
+import { BOTTOM_GRIP, TOP_GRIP, batDepth, batReach, batSlant } from './grips.js'
 
 // How a hitter holds his bat while he waits, walks to the plate and gets into
 // his stance (#235). One number says where the bat is:
@@ -17,13 +16,15 @@ export const DOWN = 0
 export const FRONT = 0.5
 export const STANCE = 1
 
-const TOP_GRIP = 0.177
 // The least angle between his upper arm and his forearm.
 const FOLDED = 34.5 * Math.PI / 180
 const X = new V(1, 0, 0)
+const Z = new V(0, 0, 1)
 // Out to the front-arm side, ahead and up, from the middle of his hips. Shares of his height.
-const HANDS = [[0.27, 0.12, -0.04], [0.1, 0.35, 0.13]]
-const BARREL = [[0.1, 0.86, -0.5], [-0.1, 0.46, 0.88]]
+const HANDS = [[0.3, 0.05, -0.2], [0.1, 0.35, 0.13]]
+const BARREL = [[0.19, 0.73, -0.66], [-0.1, 0.46, 0.88]]
+// How much of a free hand's swing the hand with the bat has.
+const BAT_SWING = 0.35
 // Which way each elbow bends: out to its own side, ahead and up.
 const ELBOWS = [[0.45, -0.75, -0.45], [0.6, -0.25, -0.75]]
 const STEPS = 40
@@ -102,8 +103,13 @@ export function batHold(stance, bat, stature) {
   }
   const barrelAt = (k) => k < FRONT ? slerp(lines.barrel.rows[0], lines.barrel.rows[1], k / FRONT)
     : slerp(lines.barrel.rows[1], lines.barrel.stance, (k - FRONT) / (1 - FRONT))
-  const handAt = (k, i) => mix(lines.hand.rows, lines.hand.stance, k)
-    .addScaledVector(barrelAt(k), i ? 0 : TOP_GRIP - BOTTOM_GRIP)
+  const handAt = (k, i) => {
+    const hand = mix(lines.hand.rows, lines.hand.stance, k)
+    // Up first and then in, so that the barrel passes outside his knee.
+    const u = Math.min(1, k / FRONT)
+    hand.x += (lines.hand.rows[0].x - lines.hand.rows[1].x) * u * (1 - u)
+    return hand.addScaledVector(barrelAt(k), i ? 0 : TOP_GRIP - BOTTOM_GRIP)
+  }
 
   const arms = [0, 1].map((i) => {
     const side = i ? 1 : -1
@@ -111,11 +117,15 @@ export function batHold(stance, bat, stature) {
     const [cap, elbow, wrist] = [held.cap, held.elbow, held.wrist].map(frame.into)
     const palm = frame.back.clone().multiply(new Quaternion().setFromRotationMatrix(held.palm))
     const pole = elbow.clone().sub(cap.clone().lerp(wrist, 0.5)).normalize()
-    const standing = new V(side * 0.19, 0, 0.47).multiplyScalar(stature)
+    const standing = new V(side * 0.19, 0, 0.44).multiplyScalar(stature)
     const poles = ELBOWS.map(([x, y, z]) => new V(side * x, y, z).normalize())
-    const offset = new V(batReach, 0, -side * batDepth)
+    // Out of his stance the bat lies along his bottom hand again (grips.js).
+    const { slide = i } = stance.arms[i]
+    const slideAt = (k) => lerp(i, slide, ease(k, FRONT, 1))
+    const leansAt = (k) => new Quaternion().setFromAxisAngle(Z, lerp(...batSlant, slideAt(k)) - lerp(...batSlant, slide))
+    const offsetAt = (k) => new V(lerp(...batReach, slideAt(k)), 0, -side * batDepth)
     const arm = {
-      side, cap, offset,
+      side, cap, slideAt, offsetAt,
       upper: elbow.distanceTo(cap), lower: wrist.distanceTo(elbow),
       poleAt: (k) => mix(poles, pole, k),
     }
@@ -133,8 +143,10 @@ export function batHold(stance, bat, stature) {
       const shoulder = standing.clone().lerp(cap, u)
       const [upper, lower] = [lerp(0.315 * stature, arm.upper, u), lerp(0.272 * stature, arm.lower, u)]
       const hand = handAt(k, i)
+      const offset = offsetAt(k)
+      const leant = turned.clone().multiply(leansAt(k))
       const costs = Array.from({ length: TURNS }, (_, j) => {
-        const q = new Quaternion().setFromAxisAngle(along, (j / TURNS) * 2 * Math.PI).multiply(turned)
+        const q = new Quaternion().setFromAxisAngle(along, (j / TURNS) * 2 * Math.PI).multiply(leant)
         const cuff = hand.clone().sub(offset.clone().applyQuaternion(q))
         const reach = Math.max(0, cuff.distanceTo(shoulder) - 0.98 * (upper + lower))
         return { q, cost: strain(shoulder, bend(shoulder, cuff, arm.poleAt(k), upper, lower), cuff, q, side) + 400 * reach * reach }
@@ -165,7 +177,8 @@ export function batHold(stance, bat, stature) {
       const n = Math.min(STEPS - 1, Math.floor(at))
       const q = palms[n].clone().slerp(palms[n + 1], at - n)
       // Keep the handle in the fingers between two steps.
-      const handle = barrelAt(n / STEPS).applyQuaternion(palms[n].clone().invert()).applyQuaternion(q)
+      const [low, high] = [n, n + 1].map((m) => barrelAt(m / STEPS).applyQuaternion(palms[m].clone().invert()))
+      const handle = low.lerp(high, at - n).applyQuaternion(q)
       return new Quaternion().setFromUnitVectors(handle.normalize(), barrelAt(k)).multiply(q)
     }
     return arm
@@ -180,6 +193,11 @@ export function holdBat(pose, hold, k) {
   const frame = chestFrame(pose)
   const barrel = hold.barrelAt(k).applyQuaternion(frame.turn)
   const u = ease(k, FRONT, 1)
+  // At his side the bat goes with the arm as he walks, less far than a free hand.
+  const swinging = pose.arms[1].hand.clone().sub(pose.arms[1].shoulder)
+  const swung = forward(pose.chest).multiplyScalar(
+    BAT_SWING * swinging.dot(forward(pose.chest)) * (1 - ease(k, 0, 0.35)))
+  const handAt = (i) => frame.out(hold.handAt(k, i)).add(swung)
   const arms = hold.arms.map((arm, i) => {
     const { side } = arm
     const free = { ...pose.arms[i] }
@@ -187,8 +205,8 @@ export function holdBat(pose, hold, k) {
     delete free.carry
     const natural = shoulderCap(pose, free)
     const palm = frame.turn.clone().multiply(arm.palmAt(k))
-    const hand = frame.out(hold.handAt(k, i))
-    const wrist = hand.clone().sub(arm.offset.clone().applyQuaternion(palm))
+    const hand = handAt(i)
+    const wrist = hand.clone().sub(arm.offsetAt(k).applyQuaternion(palm))
     const cap = natural.clone().lerp(frame.out(arm.cap), u)
     const [upper, lower] = [lerp(0.315 * stature, arm.upper, u), lerp(0.272 * stature, arm.lower, u)]
     // A shoulder gives a little before an arm is straight or an elbow is folded shut.
@@ -214,14 +232,14 @@ export function holdBat(pose, hold, k) {
     }
     const elbow = bend(cap, wrist, pole, upper, lower)
     return {
-      shoulder: pose.arms[i].shoulder.clone(), elbow, hand, grip: barrel.clone(), release: 1 - on, open: free.open ?? 0.35,
+      shoulder: pose.arms[i].shoulder.clone(), elbow, hand, grip: barrel.clone(), release: 1 - on, open: free.open ?? 0.35, slide: arm.slideAt(k),
       carry: {
         cap, elbow: elbow.clone(), wrist, palm: new Matrix4().makeRotationFromQuaternion(palm),
         upper: elbow.clone().sub(cap).normalize(), fore: wrist.clone().sub(elbow).normalize(),
       },
     }
   })
-  const knob = frame.out(hold.handAt(k, 1)).addScaledVector(barrel, -BOTTOM_GRIP)
+  const knob = handAt(1).addScaledVector(barrel, -BOTTOM_GRIP)
   const shaft = barrel.clone()
   shaft.x *= pose.mirror
   knob.x *= pose.mirror

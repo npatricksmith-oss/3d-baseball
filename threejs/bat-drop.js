@@ -3,14 +3,16 @@ import { clamp, ease, lerp } from './axes.js'
 import { CARRY_S } from './bat-carry.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { carriedBat } from './swing.js'
+import { drawnBat } from './bat-look.js'
 import { batAt, poseAt } from './tracks.js'
 
 // Matches the lofted bat mesh in scene.js: local +X runs from knob (0) to tip (0.8636).
 export const BAT_PROFILE = [
   [0, 0.022],
   [0.012, 0.025],
-  [0.021, 0.014],
-  [0.34, 0.014],
+  [0.021, 0.0118],
+  [0.3, 0.0118],
+  [0.36, 0.0128],
   [0.48, 0.019],
   [0.65, 0.032],
   [0.85, 0.034],
@@ -147,7 +149,7 @@ function planDrop(play, actor, timing, base) {
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
   const raw = kind === 'swing'
     ? carriedBat(play, actor, at, timing, base)
-    : applyHbpBat(batAt(play.bat, sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
+    : applyHbpBat(batAt(drawnBat(play), sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
 
   let startRot, startCenter
   if (validVector(raw?.position) && validQuat(raw?.rotation)) {

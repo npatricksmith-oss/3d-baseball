@@ -1,5 +1,7 @@
 import { loadStride, phaseLag, spring } from './kinetics.js'
-import { BOTTOM_GRIP, carryArm } from './bat-carry.js'
+import { carryArm } from './bat-carry.js'
+import { drawnBat } from './bat-look.js'
+import { BOTTOM_GRIP, TOP_GRIP } from './grips.js'
 import { battingArms } from './bat-arm.js'
 import { loading, strideClock, trunkTurn } from './batting-form.js'
 import { batReleaseTime, bodyClock, broughtBack, CHECK, CHECK_S, leaves, swingClock } from './bat-drop.js'
@@ -15,6 +17,16 @@ import { between as angleTo } from './crew-look.js'
 import { eyesAt, headTurn, NECK } from './eyes.js'
 
 export { joint }
+
+// Between his two hands, from the end of the knob (m).
+const HANDS = (BOTTOM_GRIP + TOP_GRIP) / 2
+// His chest follows the first of these points on the handle as he reaches, and
+// keeps clear of the second.
+const REACHED = 0.077
+const CLEARED = 0.127
+// The longest his back may be drawn, from his hips to his neck, as a share of
+// his height. Standing, it is 0.52.
+export const LONGEST_BACK = 0.585
 
 // In-play pitches have two ball knots at the collision. Look for the first rapid knob descent
 // in the last 220 ms, excluding the earlier, slower bat waggle.
@@ -76,7 +88,7 @@ const WAGGLE = 0.3
 const SLOW = 0.5
 export function swingBat(play, actor, t) {
   if (!play.bat.length || t > play.bat.at(-1)[0]) return null
-  const bat = batAt(play.bat, t)
+  const bat = batAt(drawnBat(play), t)
   if (t >= play.bat[0][0]) return bat
   const { stance } = profile(actor)
   const mirror = Math.sign(actor.track[0][1][0]) || 1
@@ -84,29 +96,29 @@ export function swingBat(play, actor, t) {
   const rhythm = t * stance.rate * SLOW
   const sway = WAGGLE * weight
   const tip = stance.rake * weight + Math.sin(rhythm) * stance.tip * sway
-  const grip = new V(0.127, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
+  const grip = new V(HANDS, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
   // Tilt back over the shoulder, then roll around the hands. The offset
   // between these rhythms gives the barrel an oval path in setup.
   const roll = 0.124 * Math.cos(rhythm) * sway
   bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(1, 0, 0), tip))
   bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(0, mirror, 0), roll))
-  bat.position.copy(grip).sub(new V(0.127, 0, 0).applyQuaternion(bat.rotation))
+  bat.position.copy(grip).sub(new V(HANDS, 0, 0).applyQuaternion(bat.rotation))
   bat.position.x -= mirror * (0.049 * weight + 0.014 * Math.sin(rhythm) * sway)
-  bat.position.y += 0.032 * Math.sin(rhythm * 0.5) * sway - 0.036 * weight
+  bat.position.y += 0.021 * Math.sin(rhythm * 0.5) * sway - 0.036 * weight
   bat.position.z += stance.hands * weight + 0.024 * Math.cos(rhythm * 0.5) * sway
   return bat
 }
 
 // Keep the heel of each hand clear of the shoulder and move the head
 // out of the path of the barrel. These corrections affect the pose only.
-function makeRoom(neck, pelvis, front, knob, grip, pulling, loading, rise) {
-  const handle = knob.clone().addScaledVector(grip, 0.127)
-  const gap = 0.16 + pulling * 0.077 + rise * 0.127 - handle.sub(neck).dot(front)
+function makeRoom(neck, pelvis, front, knob, grip, pulling, loading, past, rise) {
+  const handle = knob.clone().addScaledVector(grip, CLEARED)
+  const gap = 0.15 + pulling * 0.02 + rise * 0.127 - handle.sub(neck).dot(front)
   // Soften both ends of the correction as the grip sweeps past the chest.
   // His hips go with it, or he would only straighten his back for a moment.
   const back = -0.391 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.782)
   neck.addScaledVector(front, back)
-  if (loading) pelvis.addScaledVector(front, 0.5 * back * pulling)
+  if (loading) pelvis.addScaledVector(front, 0.5 * back)
 
   const head = neck.clone().addScaledVector(neck.clone().sub(pelvis).normalize(), 0.106)
   head.z += 0.094
@@ -127,7 +139,8 @@ function makeRoom(neck, pelvis, front, knob, grip, pulling, loading, rise) {
     // leaned out in front of it. Without the lean he would be clear as well,
     // but he would go back through the bat to get there, in one frame.
     if (dot < 0) shift *= (1 - ease(far, 0.2, 0.3)) * ease(room, 0, 0.003)
-    neck.addScaledVector(lean, shift)
+    // Once the barrel is past his head there is nothing left to lean away from.
+    neck.addScaledVector(lean, shift * (1 - past))
   } else if (far < radius) {
     neck.add(away.setLength(radius - far))
   }
@@ -150,15 +163,21 @@ const EASY_RELEASE = 0.08
 // before: he is fully down once he has gone about this far toward
 // first, in metres. The hand-over from his finish lasts at most this
 // long after the bat's last sample, in seconds.
-const BEND_OVER = 0.78
+const BEND_OVER = 0.79
 const handover = 0.65
 // From the +X box the front foot's first step toward first skims this
 // high, in metres, and bows this far out to its own side on the way, so
 // that it comes round the leg that has just crossed over.
 const LEAD_LIFT = 0.1
-const LEAD_OUT = 0.25
+const LEAD_OUT = 0.31
 // How far out the same foot bows when he is walking to a base he was given.
 const LEAD_OUT_EASY = 0.12
+// How much higher his back shoe goes as it swings out round the front one (m).
+const SKIM = 0.05
+// How much farther to its own side it stays until it is past that foot (m).
+const WIDE = 0.06
+// How far the heel of that shoe is up when his leg is at its longest.
+const PEEL = 0.95
 // How high a hitter who held up his swing lifts his front foot to step
 // back into his stance, in metres.
 const STEP_BACK = 0.07
@@ -236,8 +255,11 @@ function letGo(last, chest, neck, arm, side) {
 // After planning, only the first step needs a second pose.
 // Always take it at the release instant, including on backward seeks.
 // The trousers are about 7 cm from the bone to the cloth at the knee,
-// so bones closer than this put one leg of them through the other.
+// so bones closer than this put one leg of them through the other. From the
+// +X box the back leg goes past the other knee, and needs more room.
 const KNEES_APART = 0.11
+const PASSING_KNEES = 0.142
+const ANKLE_SIDE = 0.6
 
 // Where two straight bones come closest, as the gap from the second to
 // the first.
@@ -264,14 +286,14 @@ function between(p1, q1, p2, q2) {
 // other leg. Swing each knee about the line from its hip to its ankle,
 // away from the other leg, as far as they are short of room. The hips,
 // the feet and the lengths of the bones stay as they were.
-function partKnees(a, b) {
+function partKnees([a, b], apart) {
   for (let pass = 0; pass < 3; pass++) {
     for (const [leg, other] of [[a, b], [b, a]]) {
       // The other shin, and the other thigh below its top part.
       const low = leg.hip.clone().copy(other.hip).lerp(other.knee, 0.4)
       for (const [from, to] of [[other.knee, other.ankle], [low, other.knee]]) {
         const gap = between(leg.knee, leg.ankle, from, to)
-        const short = KNEES_APART - gap.length()
+        const short = apart - gap.length()
         if (short <= 0) continue
         const axis = leg.ankle.clone().sub(leg.hip).normalize()
         const out = leg.knee.clone().sub(leg.hip)
@@ -285,6 +307,17 @@ function partKnees(a, b) {
         leg.knee.sub(leg.hip).applyAxisAngle(axis, angle).add(leg.hip)
       }
     }
+  }
+  // An ankle bends only so far to the side. The shoe rolls onto its edge for
+  // the rest.
+  for (const leg of [a, b]) {
+    const shin = leg.knee.clone().sub(leg.ankle)
+    const rise = shin.z * Math.cos(leg.heel) + shin.dot(forward(leg.toe)) * Math.sin(leg.heel)
+    const side = Math.atan2(shin.dot(across(leg.toe)), rise) + leg.bank
+    const past = side - MathUtils.clamp(side, -ANKLE_SIDE, ANKLE_SIDE)
+    if (!past) continue
+    leg.bank -= past
+    leg.ankle.z = Math.max(leg.ankle.z, soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(leg.bank)))
   }
 }
 
@@ -316,9 +349,15 @@ export function carriedBat(play, actor, t, timing, base) {
   if (!turned) return null
   const knob = hand.clone().addScaledVector(grip, -BOTTOM_GRIP)
   const rotation = new Quaternion(turned.x, mirror * turned.y, mirror * turned.z, turned.w)
-    .multiply(batAt(play.bat, timing.finish).rotation).normalize()
+    .multiply(batAt(drawnBat(play), timing.finish).rotation).normalize()
   return { position: new V(mirror * knob.x, knob.y, knob.z), rotation }
 }
+
+// Where the front foot is for his first step out of the box, at the most: how
+// far toward the plate and toward the pitcher from his spot (m).
+const PAST = [-0.1, 0.65]
+// How long his leg is from hip to ankle in that step, at the most (m).
+const FIRST_REACH = 0.86
 
 // Solve in a common space with the batter on +X, then mirror the whole rig.
 function pose(play, actor, t, timing, base, last, carried = null, letsGo = null, planning = false, back = false, top = null) {
@@ -361,11 +400,16 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   // Where his front foot is planted when he goes.
   const strode = checked ? loading(clock, swingClock(timing, went ?? finish), went > finish).stride : 1
   const plant = start.clone().add(leadSpot(strode))
+  // His first step has to come past that foot in one stride, also after a long
+  // stride at the ball: then the running shoe lands close beside it.
+  const stepsPast = plant.clone()
+  stepsPast.x = Math.max(plant.x, start.x + PAST[0])
+  stepsPast.y = Math.min(plant.y, start.y + PAST[1])
   // A hitter who stays in the box has no running step to take. His feet
   // stay with his swing, however long the play runs on.
   const afoot = stays ? Math.min(now, finish) : now
   const run = gait(actor, afoot, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
-    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant,
+    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant: stepsPast,
     down: goesDown(play, actor),
   })
   const { root, heading, pace, bank, bob } = run
@@ -448,21 +492,21 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       new V(
         // He bends at the hips, so they go back as his chest goes over the plate.
         // They sit back a little farther as he loads, to let his hands through.
-        (0.42 * spine * Math.sin(over) + 0.08 * load * (1 - 0.5 * firm) * crouch) * (1 - exit),
+        (0.34 * spine * Math.sin(over) + 0.08 * load * (1 - 0.5 * firm) * crouch) * (1 - exit),
         (-0.036 * settle -
           0.06 * load * (1 - stride) * crouch -
           0.08 * kick * lift +
-          (0.06 + (0.03 + 0.02 * ease(t, contact + 0.08, finish)) * firm) * stride -
-          0.065 * ease(t, contact + 0.03, contact + 0.16)) *
+          (0.12 + (0.075 - 0.075 * ease(t, contact + 0.08, finish)) * firm) * stride -
+          0.02 * ease(t, contact + 0.03, contact + 0.16)) *
           (1 - exit),
         0.93 * stature -
           0.07 * low * stepIn -
-          MathUtils.lerp(stance.sink, 0.085, stride) * crouch +
+          MathUtils.lerp(0.03 + stance.sink, 0.158, stride) * Math.min(crouch, 1 - exit) +
           0.02 * settle -
           0.038 * drive -
           0.02 * load * (1 - stride) * crouch +
-          (0.07 - 0.015 * ease(t, contact + 0.08, finish)) * taller +
-          0.025 * rise +
+          (0.042 + 0.008 * ease(t, contact + 0.08, finish)) * taller * (1 - exit) +
+          0.005 * rise * (1 - exit) +
           (bob + 0.036 * run.stand - 0.025 * Math.abs(run.drive)) * exit,
       ),
     )
@@ -472,7 +516,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   pelvis.z -= turned.drop * exit
   // He drops his hips onto the first step out of the box, a long one for that leg.
   if (run.box && !stays && !kept)
-    pelvis.z -= 0.036 * stature * ease(t, finish + 0.06, finish + 0.2) * (1 - ease(t, finish + 0.25, finish + 0.42))
+    pelvis.z -= 0.046 * stature * ease(t, finish + 0.06, finish + 0.2) * (1 - ease(t, finish + 0.25, finish + 0.42))
   const neck = pelvis
     .clone()
     .add(
@@ -508,14 +552,17 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const pulling =
     ease(t, Math.min(launch - 0.034, contact - 0.114), contact - 0.061) *
     (1 - ease(t, contact - 0.029, contact + 0.044))
-  pelvis.x += shift * (0.137 * inside - 0.035 * outside)
-  neck.x += shift * (0.229 * inside - 0.041 * outside)
-  neck.y += 0.054 * high * stepIn + depth * 0.72 * shift
+  // As the bat comes round he keeps his chest back from the plate, so that his
+  // front arm can reach out to the ball: at contact its elbow is bent 58 degrees
+  // on average, against 53 in the lab (docs/research/swing, 6).
+  pelvis.x += shift * (0.02 + 0.03 * inside - 0.035 * outside)
+  neck.x += shift * (0.1 + 0.08 * inside - 0.041 * outside)
+  neck.y += 0.054 * high * stepIn + depth * 0.45 * shift
   const reachBack =
     ease(t, contact - 0.057, contact + 0.014) * (1 - ease(t, contact + 0.012, contact + 0.084))
   const extension =
     ease(t, contact + 0.003, contact + 0.068) * (1 - ease(t, contact + 0.069, contact + 0.167))
-  const tilt = (0.073 * turn - 0.11 * rise + 0.036 * reachBack - 0.045 * extension) * (1 - exit)
+  const tilt = (0.085 * turn - 0.022 * (1 - turn) * load - 0.08 * rise + 0.036 * reachBack - 0.03 * extension) * (1 - exit)
   if (bat) {
     // Rise to a high pitch, reach into the outside corner and keep
     // room for both elbows while wrapping around the front shoulder.
@@ -526,7 +573,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         ease(t, contact - 0.086, contact - 0.016) *
         (1 - ease(t, contact + 0.004, contact + 0.075))
     const wrapped = ease(t, contact + 0.118, contact + 0.261)
-    const near = knob.clone().addScaledVector(grip, 0.077).sub(neck).dot(across(torsoTurn))
+    const near = knob.clone().addScaledVector(grip, REACHED).sub(neck).dot(across(torsoTurn))
     const around = wrapped * 0.183 * Math.tanh((0.27 - near) / 0.19)
     neck.addScaledVector(across(torsoTurn), -around)
     pelvis.addScaledVector(across(torsoTurn), -0.69 * around)
@@ -534,7 +581,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     neck.addScaledVector(across(torsoTurn), extension * 0.5 * Math.min(0, reachSide + 0.03))
     const offset = knob
       .clone()
-      .addScaledVector(grip, 0.077)
+      .addScaledVector(grip, REACHED)
       .sub(neck)
       .addScaledVector(across(torsoTurn), -0.201 * build)
     offset.z -= tilt
@@ -549,6 +596,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       grip,
       pulling,
       t < contact,
+      ease(t, contact - 0.1, contact - 0.05),
       ease(t, contact + 0.083, contact + 0.204),
     )
     // His hips are already leaving for first while the hands finish.
@@ -563,7 +611,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
             .clone()
             .addScaledVector(going, carry)
             .addScaledVector(across(shoulderTurn), side * 0.201 * build)
-            .distanceTo(knob.clone().addScaledVector(grip, side === 1 ? 0.077 : 0.177)),
+            .distanceTo(knob.clone().addScaledVector(grip, side === 1 ? BOTTOM_GRIP : TOP_GRIP)),
         ),
       )
     const held = span(0)
@@ -573,9 +621,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       free <= most ? 1 : free === held ? 0 : MathUtils.clamp((most - held) / (free - held), 0, 1)
     neck.addScaledVector(going, share)
     // A hitter who holds up while he leans out keeps his back its own length:
-    // his hips give the last of it. Standing, it is 0.52 of his height.
-    const back = neck.clone().sub(pelvis)
-    if (back.length() > 0.585 * stature) pelvis.copy(neck).sub(back.setLength(0.585 * stature))
+    // his hips give the last of it.
+    const long = neck.clone().sub(pelvis)
+    if (long.length() > LONGEST_BACK * stature) pelvis.copy(neck).sub(long.setLength(LONGEST_BACK * stature))
   } else if (last && now < dropAt + handover) {
     // Carry the finish with the advancing runner. The old handle
     // position is already behind him by the time both arms are free.
@@ -611,7 +659,22 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     return arm
   }
   const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
-    (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit)
+    (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit - trunk.belt * (1 - exit))
+  if (run.box && mirror === 1 && t > finish && gone < 2) {
+    // He reaches out past his front foot with that first step. His hips go
+    // out after the shoe, as far as the leg needs.
+    const step = run.foot(-1)
+    const reach = step.ankle.clone().sub(pelvis).add(hipOffset)
+    const spread = Math.sqrt(Math.max(0, (FIRST_REACH * stature) ** 2 - reach.z ** 2))
+    const past = Math.hypot(reach.x, reach.y) - spread
+    // They start and stop without a jerk.
+    const short = (past + Math.hypot(past, 0.04)) / 2
+    // Once they are over that shoe they run on past it.
+    const ahead = ease(reach.dot(forward(heading)), 0, 0.3)
+    reach.setZ(0).setLength(short * ahead * ease(t, finish, finish + 0.12) * (step.initial ? ease(step.travel, 0, 1) : 1))
+    pelvis.add(reach)
+    neck.add(reach)
+  }
   const legs = [],
     arms = []
   for (const side of [-1, 1]) {
@@ -619,8 +682,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const step = run.foot(side)
     // The front foot lands a little closed and opens after contact.
-    let toe = lead ? 0.22 + 0.25 * stride + (take ? 0 : 0.38 * ease(t, contact, contact + 0.15)) : 1.38 * turn
-    let heel = lead ? 0 : turn * 0.61
+    let toe = lead ? 0.22 + 0.25 * stride + (take ? 0 : 0.38 * ease(t, contact, contact + 0.15)) : 1.38 * turn ** 0.75
+    let heel = lead ? 0 : 1.32 * turn ** 0.7
     const ankle = start.clone()
     if (lead) {
       ankle.add(leadSpot(stride))
@@ -633,9 +696,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       // A high kick brings the knee back toward the other leg.
       ankle.y -= 0.1 * kick * lift * (1 - stride)
     } else {
-      // Rotate around the ball of the shoe while lifting the back heel.
-      ankle.add(new V(-0.13, -0.3, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
-      ankle.addScaledVector(forward(toe), -0.13 * Math.cos(heel) + 0.092 * Math.sin(heel))
+      // Roll over the ball of the shoe and then its tip as the back heel lifts.
+      // His hips pull that foot along as he swings through: it slides on the toe
+      // toward the pitcher and round behind the front leg.
+      const drag = take || checked ? 0 : ease(t, contact - 0.05, contact + 0.2)
+      ankle.add(new V(-0.13 + 0.1 * drag, -0.3 + 0.02 * drag, soleHeight(heel)))
+      ankle.addScaledVector(forward(toe), studShift(heel) - 0.13)
     }
     if (lead && mirror === 1 && (kept ? went != null : run.box)) {
       // From the +X box first base is behind his front shoulder. As the
@@ -675,6 +741,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         // Widest as it passes that foot, which is past the middle of the step.
         const passing = Math.sin(Math.PI * travel ** (Math.log(0.5) / Math.log(reach)))
         ankle.addScaledVector(out, Math.max(0, wide) * passing)
+        // It stays wide of the raised heel of that foot until it is past it.
+        ankle.addScaledVector(across(BOX_OPEN), -WIDE * Math.sin(Math.PI * travel ** 3))
+        // Off the ground until it is back in from there, or it lands skidding.
+        ankle.z += SKIM * passing
       }
       // A hitter walking out of the +X box brings his front foot round
       // the outside of the one that has just stepped, as he does when he
@@ -700,6 +770,24 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       ankle.copy(step.ankle)
       toe = step.toe
       heel = step.heel
+      if (!lead && mirror === 1 && run.box && gone < 2.4) {
+        const first = 1 - ease(gone, 1.6, 2.4)
+        // His hips go away from that first print to the side. The heel comes up
+        // as the leg gets long, before the toe pushes off.
+        const flat = ankle.clone().addScaledVector(forward(toe), -studShift(heel))
+        flat.z -= soleHeight(heel) - soleHeight(0)
+        const long = ease(hip.distanceTo(flat) / (0.88 * stature), 0.95, 1.04)
+        const since = step.landed == null ? 1 : ease(t, step.landed + 0.02, step.landed + 0.12)
+        const peel = PEEL * long * since * first
+        if (peel > heel) {
+          ankle.addScaledVector(forward(toe), studShift(peel) - studShift(heel))
+          ankle.z += soleHeight(peel) - soleHeight(heel)
+          heel = peel
+        }
+        // In the air it comes back under him.
+        const aside = ankle.clone().sub(hip).dot(across(heading))
+        ankle.addScaledVector(across(heading), -0.12 * aside * first * ease(heel, 1, 1.8))
+      }
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
     // Keep the whole sole clear through the crossover as well as in the run.
@@ -734,13 +822,13 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       arms.push(passThigh(arm, leg, hips, side, style, from ? ease(release, 0.15, 0.6) : 1))
       continue
     }
-    const hand = knob.clone().addScaledVector(grip, lead ? 0.077 : 0.177)
+    const hand = knob.clone().addScaledVector(grip, lead ? BOTTOM_GRIP : TOP_GRIP)
     shoulder.z += side * tilt
     // Allow a small amount of shoulder protraction on a fully extended
     // swing without relaxing the grip constraint.
     if (lead) {
       shoulder.addScaledVector(front, 0.073 * pulling)
-      shoulder.z -= (0.045 - high * 0.039) * pulling
+      shoulder.z -= (0.02 - high * 0.016) * pulling
     }
     if (lead)
       shoulder.addScaledVector(
@@ -750,7 +838,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
           (1 - ease(t, contact - 0.135, contact - 0.033)),
       )
     const span = hand.clone().sub(shoulder)
-    shoulder.addScaledVector(span.clone().normalize(), 0.088 * ease(span.length(), 0.673, 0.875))
+    shoulder.addScaledVector(span.clone().normalize(), (lead ? 0.03 : 0.13) * ease(span.length(), 0.6, 0.85))
     const pole = across(torsoTurn)
       .multiplyScalar(side * 1.34)
       .addScaledVector(forward(torsoTurn), lead ? 0.51 : -0.54)
@@ -777,12 +865,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   if (bat && !planning)
     // Until he goes to first a hitter who took the pitch still has his bat.
-    battingArms(play.bat, mirror, timing, take ? Math.min(now, dropAt) : held, arms, stature, (at, returning) =>
+    battingArms(drawnBat(play), mirror, timing, take ? Math.min(now, dropAt) : held, arms, stature, (at, returning) =>
       pose(play, actor, at, timing, base, null, null, null, true, returning), hbp?.batYaw, back, take ? dropAt : finish)
   // Some let go with the top hand once the bat is round. It relaxes in front of
   // him while the bottom hand takes the bat to the end of the swing.
   if (bat && top) arms[0] = topArm()
-  partKnees(...legs)
+  partKnees(legs, mirror === 1 ? PASSING_KNEES : KNEES_APART)
   // He watches the ball down to the bat, keeps his eyes there a moment after it
   // has gone, and looks up. A pitch he leaves alone he follows into the mitt.
   // So does one who holds up, until he steps back into his stance.
@@ -810,6 +898,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     stride: run.stride * exit,
     hipPitch: run.hipPitch * exit,
     chest: torsoTurn,
+    // His chin is down at his front shoulder until he runs.
+    tuck: 0.036 * (1 - exit),
     batYaw: hbp?.batYaw,
     legs,
     arms,

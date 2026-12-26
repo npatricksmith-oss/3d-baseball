@@ -639,6 +639,8 @@ He and the runner keep moving for this after a short recording ends, except
 at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
 tag.
+If the runner slides and the throw is low, or there is time, the fielder goes down on his
+glove-side knee for it (`low-tag.js`). On a steal he goes down on the other one.
 
 The game lets the two men run through each other, because it only knows how near
 they are. In the viewer's copy the fielder steps out of the runner's lane as he
@@ -718,7 +720,13 @@ not from separate corrections:
   [the lean](./MOTION-REFERENCES.md#leaning-into-a-turn) and
   [the legs](./MOTION-REFERENCES.md#how-close-the-legs-pass).
 - [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
-  to the follow-through. The hand is on the recorded ball at the release.
+  to the follow-through. The hand is on the recorded ball at the release. An
+  outfielder takes his arm long and straight back first, an infielder keeps it
+  short, and a catcher takes the ball straight to his ear. For a release from
+  lower down the arm drops, and `fielding-body.js` bends him at the hips.
+- `footwork.js` plans the feet of a man at a base. On a long stretch the front
+  foot is down early, the back leg is straight at the catch and the glove goes
+  out last (`arm-slot.test.js` checks this and the low throws).
 
 Poses are worked out on level ground. A pitcher who fields a ball on the mound
 sees it lower by the height of the mound under him (`on-the-mound.js`), so that
@@ -1038,6 +1046,8 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. That arm hangs to the ball and the glove stays out on the other side (`bare-hand.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -1520,6 +1530,15 @@ A new `*.test.js` file is included without a change to the workflow.
   catch. He has one foot on the base and the other down toward the next one, he
   is low and looks at the ball, and the foot on the base goes first. A man who stays
   comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
+- `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
+  his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
+  game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
+  side, the ball stays in that hand, and nothing jumps.
+- `low-tag.test.js` follows three saved tags on runners who slide after a throw
+  (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
+  way, the glove stays low from the catch to the tag with both hands at it, it stays on the
+  runner as he slides on, and nobody jumps. Few games have such a play, so these are kept:
+  play 92 of whole game 14, play 50 of game 113 and play 162 of game 9.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball

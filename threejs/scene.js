@@ -1,4 +1,5 @@
 import { attendance } from './crowd.js'
+import { HANDLE } from './grips.js'
 import { parkBoard } from './park-board.js'
 import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
@@ -148,8 +149,9 @@ function createScene(renderer, canvas, data, athlete) {
       [
         [0, 0.022, 0.022],
         [0.012, 0.025, 0.025],
-        [0.021, 0.014, 0.014],
-        [0.34, 0.014, 0.014],
+        [0.021, 0.0118, 0.0118],
+        [0.3, 0.0118, 0.0118],
+        [0.36, 0.0128, 0.0128],
         [0.48, 0.019, 0.019],
         [0.65, 0.032, 0.032],
         [0.85, 0.034, 0.034],
@@ -158,8 +160,8 @@ function createScene(renderer, canvas, data, athlete) {
       24,
     )
     loft('#2a2530', [
-      [0.021, 0.015, 0.015],
-      [0.246, 0.015, 0.015],
+      [0.021, HANDLE, HANDLE],
+      [0.246, HANDLE, HANDLE],
     ])
     for (const z of [0.611, 0.628])
       loft('#583e2c', [

@@ -299,11 +299,18 @@ walked back to his base with his back to the infield.
 
 **The jump on a steal (#243).** From the steal of second in the table at the
 top: his body leans hard and each of his first steps lands under or behind his
-hips. The viewer turns him on his right foot and crosses the left one over it.
-Until 2026-12-25 his right foot first went back under him, he took two or three
-short steps on the spot, and he stood up about 10 cm. Not from a source: how
-far he has come when the left foot lands (0.66 of his height), how far past the
-right foot it is (0.5), and how long he stays low (about a second). When he
+hips. The right foot goes first, in a jab step: 48 of 52 major
+league runners in [Kato and others](https://www.jstage.jst.go.jp/article/iarshs/3/0/3_21/_article/-char/en)
+started so, and none crossed over first. The viewer lifts the right shoe a
+little, turns it to the next base and puts it down a short way toward it. The
+left leg pushes all that time and then crosses over. Then the right leg pushes
+until his hips are well past it. [Miyanishi and Endo](https://ojs.ub.uni-konstanz.de/cpa/article/view/6058)
+timed 0.56 s for the push of the left leg, 0.25 s for that of the right one,
+and 3.5 m/s at the end. The recording is quicker than that, so the order is
+from the source and the times are not.
+Not from a source: how far the jab step goes (0.16 of his height) and how high,
+how far he has come when the left foot lands (0.86), how far past the
+right foot it is (0.62), and how long he stays low (about a second). When he
 goes and how fast he runs are the recording's.
 
 The simulation sets the return path and when the runner reaches his
@@ -363,17 +370,17 @@ compared with two lab studies already in
 [docs/research/swing](../docs/research/swing/swing-synthesis.md): Fortenbaugh
 2011 (33 professionals against live pitching) and
 [Welch et al. 1995](https://www.jospt.org/doi/pdf/10.2519/jospt.1995.22.5.193). The bat
-and both hands stay the simulation's. Hips and shoulders: 0° faces the plate
+and both hands are the simulation's around contact. Hips and shoulders: 0° faces the plate
 and 90° the pitcher.
 
 | Measure | Studies | Viewer before | Viewer now |
 | --- | --- | --- | --- |
 | Hips at contact | 77° | 87° | 76° |
-| Shoulders at contact | 75° | 39° | 64° |
+| Shoulders at contact | 75° | 39° | 63° |
 | Most the hips lead the shoulders | 18° to 22°, 0.10 s before contact | 54°, 0.03 s before | 24°, 0.07 s before |
 | Fastest hip turn | 581°/s, 0.07 s before contact | 853°/s, 0.03 s before | 632°/s, 0.05 s before |
 | Fastest shoulder turn | 766°/s, 0.06 s before contact | 1,094°/s, at contact | 850°/s, 0.03 s before |
-| Front knee bend at contact | 15° to 18° | 41° | 22° |
+| Front knee bend at contact | 15° to 18° | 41° | 18° |
 | Front knee bend 0.08 s after | 11° | not measured | 10° |
 | Head away from the pitcher at contact | 47° | 28° | 46° |
 
@@ -405,6 +412,35 @@ of the stance are estimates [E], kept to what leaves the barrel clear of his
 helmet. In the stance he is still almost motionless. He keeps his eyes on the
 spot where he met the ball for 0.08 s [E], from one slow-motion clip
 ([research note](../docs/research/swing/13-betts-clip-stance.md)).
+
+### The whole swing next to real hitters
+
+On December 26, 2026 fresh readers, who did not know what had changed, compared
+pictures of our swing with frames of nine MLB hitters, five times over. The
+frames are from MLB.com clips and are not kept here. They show four camera
+angles, both boxes and eight moments from the stance to the finish. Only what most
+of the real hitters do was changed. All of it is read by eye.
+
+| What the readers saw | Real hitters | In the viewer now |
+| --- | --- | --- |
+| Hands in the stance | Behind the back shoulder, barrel tipped over the head toward the pitcher | The same (`WAITS` in `bat-look.js`). The game holds them at the chest, barrel straight up |
+| Hands as the bat comes down | They drop 15 to 25 cm and go round clear of the body | Up to 10 cm lower and 10 cm farther out than in the game (`SWEEP`) |
+| Finish | Hands as high as the head, barrel up | The same (`ENDS`). In the game the barrel hangs behind his back |
+| Back foot | Up on the toe from contact on, sole to the catcher | The same. It rolls over the ball of the shoe and then its tip |
+| Trunk | Leans over the plate and away from the pitcher at contact | About 17° and 19° |
+
+The drawn bat is exactly the bat of the game from 0.03 s before contact to 0.09 s
+after it, so what he hits and misses does not change (`bat-look.test.js`).
+
+What is still different, largest first:
+
+- As the bat comes down the front elbow bends about 105°, and lab hitters bend it
+  58°. The game carries the hands too high and too close to the chest there
+  ([#971](https://github.com/npatricksmith-oss/3d-baseball/issues/971)).
+- At contact the front elbow is about as high as the shoulder. In most of the
+  frames it is lower.
+- The wrists bend more than in the photos, and the forearms make a wider V.
+- In the finish his feet are a little closer together than those of most hitters.
 
 ## A pitch he takes, and first base on balls
 
@@ -516,13 +552,13 @@ The first is a lab study of 19 American professionals:
 
 | Measure | Study | Viewer before | Viewer now |
 | --- | --- | --- | --- |
-| Stride, share of his height | 82 ± 6% | 88% | 82% |
-| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 13 cm |
-| Front knee bend as the foot lands | 45 ± 10° | 30° | 48° |
-| Front knee bend at release | 38 ± 13° | 10° | 38° |
-| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 30° |
-| Trunk forward at release | 31 ± 6° | 42° | 30° |
-| Trunk forward just after | 41 ± 8° | 52° | 36° |
+| Stride, share of his height | 82 ± 6% | 88% | 84% |
+| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 17 cm |
+| Front knee bend as the foot lands | 45 ± 10° | 30° | 43° |
+| Front knee bend at release | 38 ± 13° | 10° | 33° |
+| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 26° |
+| Trunk forward at release | 31 ± 6° | 42° | 36° |
+| Trunk forward just after | 41 ± 8° | 52° | 50° |
 
 The front leg used to land nearly straight and then bend after the pitch, up
 to 35°. A real one does the opposite. The slope was the reason: the front foot
@@ -542,7 +578,7 @@ second from the center field camera:
   viewer lifted that leg straight up behind him and set it down behind him.
 - The back foot lands beside the front one 0.6 to 1.05 s after release, about
   0.75 s in the middle. The viewer put it down at 0.53 s. Now each pitcher
-  has his own time, 0.65 to 0.82 s.
+  has his own time, 0.71 to 0.82 s.
 - Some pitchers swing that leg right across in front of them. The next section
   has that.
 
@@ -556,6 +592,40 @@ The four videos Nathan named could not be opened from the cloud. The notes
 made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
+
+### Side by side with real pitchers
+
+On 2026-12-26 Nathan asked for a check of small things, such as the grip and an
+elbow that is too high. Frames of real pitchers and of the viewer were put in
+pairs, at the same moment and from the same side: six pitches from the center
+field camera of MLB clips (three right-handed, three left-handed, two with a low
+arm), and photographs from the front, from the side and of the hand. A checker
+who knew only which row was real listed the differences. They were corrected and
+a new checker looked at the new pictures, twelve times. The frames are not in this
+repository. What changed:
+
+- **Grip.** The ball sits at the fingertips with about 1 cm of air to the palm.
+  It was in the palm (`ballSeat` in [grips.js](./grips.js)).
+- **Hand after the release.** The palm turns out, thumb down, and the wrist
+  drops. It turned the other way, palm up.
+- **Throwing arm.** The forearm lies back almost level 0.05 s before the release
+  and the elbow stays close to the line of the shoulders. After the release the
+  arm stays long and swings down across the front leg.
+- **Release.** The trunk brings the shoulder to the recorded point, so the arm
+  keeps its length. It was drawn up to 13% longer for some pitchers.
+- **Glove arm.** Each man reaches to his own height with the elbow up, rolls the
+  arm in so that the thumb is down and the glove hangs, then tucks the glove to
+  his ribs as the front foot lands. After the pitch the elbow stays
+  below the shoulder.
+- **Legs.** The back leg is long as the front foot lands and bends at the release.
+  In the finish its knee is bent and lower than the hip, and the shin kicks up
+  from it. The front knee gives about 2 degrees after the landing and then firms
+  up all the way. It bent 13 degrees more first, and the hips dropped as the foot
+  landed and jumped up at the release.
+- **Head.** It goes part of the way over with the trunk (`tip`).
+
+The shapes of the body limit the rest: the hips and thighs are thin, the neck is
+long, and the spine is one straight piece, so it cannot arch.
 
 ### A motion of his own
 
@@ -573,15 +643,15 @@ of the 53 pitchers in them.
 | What differs | MLB clips | In the viewer |
 | --- | --- | --- |
 | Steps back before the leg lift | about 30% | 30%. The others lift from a side-on set |
-| Front foot leaves the dirt, before release | 0.7 to 1.45 s, about 1.1 in the middle | 0.98 to 1.32 s |
+| Front foot leaves the dirt, before release | 0.7 to 1.45 s, about 1.1 in the middle | 1.05 to 1.42 s |
 | Knee at its highest, before release | 0.5 to 1.0 s, about 0.75 in the middle | 0.68 to 0.88 s |
 | Leg lift | belt about 40%, chest about 60%. About 26% also kick the shin out | belt 40%, chest 34%, shin out 26% |
 | Hands go up in front of the face | about 36% | 36% |
-| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.65 to 0.82 s |
+| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.71 to 0.82 s |
 | Back leg swings right across in front | about 11% | 12% |
 
 He also has his own width of set, turn away from the plate, stride length, line
-of the front foot, front knee, glove arm and height of the back foot. Those
+of the front foot, front knee, glove arm, and path and height of the back foot. Those
 ranges are estimates [E], kept inside the spread of the lab study above. With
 men on base the recording sets the time of the lift, so there the knee height,
 the hands and the finish still differ, but not the clock.
@@ -592,8 +662,10 @@ is in the recording, as the release point. In 288 professionals
 an arm 46, 32 and 15° above level goes with a trunk leaned 34 ± 8, 30 ± 9 and
 24 ± 11° to the glove side. The upper arm stays close to square to the trunk.
 The viewer had this the wrong way round: sidearm pitchers leaned 41 to 42°,
-and high arms 25 to 29°. Now a low arm has a lean of about 20 to 25° and a high
-one 30 to 35°.
+and high arms 25 to 29°. Now an arm 15° above level has a lean of about 17°, one
+at 32° has 23° and one at 46° has 29°. The hips and the front foot go to the side
+of his throwing arm as far as that lean needs to bring the hand to the recorded
+point.
 
 Not shown: a slide step with the bases empty (1 of the 53 pitchers), and a
 style copied from a real pitcher.
@@ -759,8 +831,9 @@ quicker. Coaches agree on how it looks:
 | Source | What it says | In the viewer |
 | --- | --- | --- |
 | [Infielder roles and mechanics](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/infielder_roles_and_mechanics.pdf) | Show the ball early and hide the glove. Stiff wrist, hand below the waist. Keep the body low. Reach the arm to the target and follow the throw. | The glove goes to the waist. He stays low until 0.4 s after the toss, then comes up. |
-| [Cal Ripken youth coaching, underhand flip](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/entire%20book/cr_wll_coaching%201.pdf) | Move the feet at the target first. Separate the hands. Stay crouched. Do not swing the arm behind the leg. Leave the hand at the target's face. | The hand passes the thigh, then stays up in front of him for 0.4 s. |
+| [Cal Ripken youth coaching, underhand flip](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/entire%20book/cr_wll_coaching%201.pdf) | Move the feet at the target first. Separate the hands. Stay crouched. Do not swing the arm behind the leg. Leave the hand at the target's face. | The ball goes straight forward from in front of his knees. The hand stays out at the target for 0.4 s, about as high as it let the ball go. |
 | [6-4-3 underhand drill](https://cdn2.sportngin.com/attachments/document/0148/6447/6-4-3_Double_Play_Underhand_Drill.docx) | Keep moving to second with the hand left in the air after the toss. | The same, as far as the game moves him. |
+| [A Washington second baseman tosses to second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/b0af361d-75892aee-e20bf48d-csvm-diamondx64-asset-4000K.mp4), slow replay at 0:14 | His back stays halfway down to level through the toss, over legs that are not deeply bent. The glove hangs at his knee. The ball leaves low in front of him, and the hand drops after it. He runs on after the ball. | `TOSS_BOW` and the toss in `throwPath`, both in `defense.js`. The hand does not drop as far as his, because the coaches ask for the opposite. |
 
 Measured on all 32 tosses in 32 games, middle value:
 
@@ -774,8 +847,9 @@ Measured on all 32 tosses in 32 games, middle value:
 The game gives the place and time of the release (about 0.9 m up, often right
 over the spot where he is recorded), and the viewer keeps both. So his body is
 drawn a little behind that spot at the toss, and comes forward after it.
-The angles, the 0.4 s and the length of the step are by eye. No reference video
-was measured.
+The angles, the 0.4 s and the length of the step are by eye. The table is from
+before the comparison with film in December 2026. Since then his chest is farther
+out over his feet, the belt is higher and the hand stays lower.
 
 ## A relay man waiting for the throw (#192)
 
@@ -821,16 +895,46 @@ frame. `body-angles.js` says how each angle is counted.
 | [Boone and Azen 1979](https://doi.org/10.2106/00004623-197961050-00017), 109 men and boys | A standard set of active joint ranges. Only the abstract was read. | Not used for a number. |
 | [Manzi et al. 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9284251), 322 professional pitchers | The shoulder lies back to 165 ± 10° in the delivery. | Shoulder roll is measured but has no limit, because a shoulder does this only in a throw. |
 
-The sideways range of the wrist is about twice the published one. The drawn
-hand holds the bat square across the palm, and a real grip lies across the
-fingers at a slant. `bat-arm.js` had this range before, and a smaller one
-pulls the shoulders off the body in the swing (tried: 30° and 38°).
+The sideways range of the wrist is about twice the published one. `bat-arm.js`
+had this range before, and a smaller one pulls the shoulders off the body in the swing (tried: 30° and 38°).
 
 Not from a source: how long the arms, the trunk and the shoulder blade may
 draw longer or shorter than the man's own (10%), how deep a hand may press
 into the shirt or a leg, and the share of time allowed past each range. They
 were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
 keep to them too.
+
+## The hands on the bat (#435)
+
+`grips.js` has where each hand is on the bat and how its fingers bend.
+`bat-arm.js` keeps the two hands from turning on the handle. The check is
+`batters-grip.test.js`.
+
+| Source | What it says | In the game |
+| --- | --- | --- |
+| [Pro Baseball Insider, bat angle and grip](https://probaseballinsider.com/baseball-instruction/fundamentals-of-hitting/bat-angle-and-grip/), [Oregon State, Hitting Absolutes](https://cdn4.sportngin.com/attachments/document/8610-3018087/Hitting_Absolutes_-_Oregon_State.pdf), [Twins camp tips](https://cdn3.sportngin.com/attachments/document/0151/2900/Twins_Camp_Hitting_Tips.pdf) | At contact the bottom palm faces down and the top palm faces up. The top hand does not roll over before the ball has gone. | At contact the back of the lead hand faces about 57° above the horizon, and the back of the top hand about 78° below it. Before, the lead hand faced the horizon (4°). |
+| Seven MLB.com photos at contact in 2026, three left-handed and four right-handed, each next to our hitter from the same camera angle. Read by eye. Not kept here. | The back of the lead hand faces 45° to 55° up, with the thumb side in view. | The same. Our lead forearm is still steeper than theirs. |
+| Pro Baseball Insider (above); [eFastball, knuckle alignment](https://efastball.com/hitting/how-to-grip-the-bat-knuckle-alignment); [Dan Blewett](https://www.youtube.com/watch?v=IdnTCVNbowo), from a written summary | The first lines up the middle ("door knocker") knuckles. The second says that most MLB hitters use a box grip. The third puts the top hand's middle knuckles between the bottom hand's middle and big knuckles. | Between the two: the top hand's middle knuckles are about 35° to 40° round the handle, where the big knuckles are at about 58°. The third source agrees with both others. |
+| 13 close MLB.com photos of hitters in 2026, from the stance to the finish. Read by eye. Not kept here. | The hands touch. The bottom hand is against the knob. The fingers lie side by side, all the way round the handle, and the thumb closes over the first two fingers. | The same. Before, there were 2 cm to the knob and 2 cm between the hands, and the fingers were half open. |
+| [OpenBiomechanics](../docs/research/body/11-hands-and-joint-ends.md), 677 swings, for comparison only | The top wrist is bent back 52° as the front foot lands and 47° at contact. | 11° to 39° before the swing, 54° as the bat comes down and 57° at contact. Before, 17° at contact. |
+| [Physics spec 6.1](../docs/physics-spec.md) | The handle of the bat is 0.93 inch thick. | The same, and 1 mm of tape round it. It was drawn 20% thicker. |
+
+The lead wrist bends about 42° towards the little finger at contact. The lab
+hitters bend it 16°. Ours needs more because the simulated bat turns past the
+line of the forearm early. In the stance the bat stands 57° above the ground,
+between the straight-up and the flat bat that Pro Baseball Insider names.
+Blewett teaches elbows about 45° down for both arms in the stance.
+
+While he waits, the bat lies across the fingers of both hands. The lead hand has
+it along the hand by contact (`settles` in `bat-arm.js`). With the bat along that
+hand in the stance, his front arm could not reach back to it and the shoulder
+came 0.3 m out of the shirt.
+
+Not from a source: the bends of the single finger joints. They were fitted so
+that the skin lies on the handle and the fingers do not go into each other. The
+fingers are drawn 25% larger while he holds the bat, because the hand of the
+model has short, thin fingers and he wears gloves. The thumb is not.
+Also by eye: from contact on, the hands may turn on the handle.
 
 ## The catcher's mask and signs (#233)
 
@@ -1238,3 +1342,93 @@ measurements.
 
 **Still different:** the game lets the ball go 1.80 m above the ground, which is high for an infielder. The hand must
 be on the ball, so his arm goes a little higher than in the films.
+
+## Funnel, long arm and loose walk
+
+Read frame by frame from video. The times are from the release.
+
+| Source | What it shows | Here |
+| --- | --- | --- |
+| Omar Vizquel takes ground balls (coaching film of the owner, not in the repository) | He lets the ball come in and takes it near the foot on his throwing side. Both arms are long, and his shoulders and hands make a triangle. The hands bring the ball to his body, and one step later he throws. | `besideBall` in `fielding-body.js`, `SET_BESIDE` and `onceUp` in `field-steps.js`, the funnel in `defense.js` |
+| [Santander throws home](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/14/5fee6a4e-2c8c7075-92384501-csvm-diamondx64-asset_1280x720_59_4000K.mp4), with [Soto](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/16/f31e6a14-be46a823-2c8f5352-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Rojas](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/1698df0b-7fdb7371-209f4a82-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The hands part 0.47 s before the release. The arm hangs straight down at 0.32 s, with the hand on top of the ball. It is level and almost straight behind him at 0.19 s, the forearm is up at 0.12 s. The glove arm points at the target until 0.17 s. | `LONG` in `throw-arm.js`, for an outfielder with 0.9 s or more; less than 0.62 s keeps the short way |
+| Nathan (the owner) | The palm faces behind the thrower at about the moment he is twisted the most, before he unwinds. | The palm and the extra 11 degrees of the chest (`wind` in `defense.js`) are at their most 0.2 to 0.16 s before the release. The 11 degrees are by eye. |
+| [Tylor Megill walks off the mound](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The shoulders are low and the arms hang beside him with a soft elbow. They swing from the shoulder. | `LOOSE_SHOULDER` in `defense.js` and `strideArm` in `gait.js`, now also for the men who walk between the innings and after an at-bat (`side-change.js`). The bat goes with the arm (`bat-hold.js`). |
+| [Miami's double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:10 and [Isbel out at first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:22, slow replays | The first baseman's front foot is down far out while the ball is still metres away. His trunk goes out over it after that, and the glove last. In the second one the throw is wide. His foot was down before he knew that, and he leaned the other way over the bag. | `EARLY` in `footwork.js` (0.15 s sooner on a full stretch), `out` and `lastly` in `defense.js`. The times are by eye: the replays are slowed by an unknown amount. |
+| [Stubbs throws out Wong at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/2a8eda6a-900b9c48-e6c7fbe7-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 0:07 | He takes the ball to his chest at once and his trunk comes up with it, knees still bent. The ball goes from the mitt straight to his ear. The elbow stays bent at the height of his shoulder and the hand is never far behind his mask. | `pullTime` and `pullUp` in `catcher.js`, `QUICK` in `throw-arm.js`. |
+| Double-play turns: [Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/80a65e3b-f393f660-c673ff15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:15, [Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:08, [Boston](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/ffec5e5c-7080f775-51ebeb0a-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:23 | A second baseman waits with his left foot on the bag, both hands at his chest, steps back off it with the right and strides to first. A shortstop drags his right foot across the bag. | Compared with ours; no change was needed. |
+
+**The back leg of the stretch** is almost straight at the catch, with the front of the shoe on the bag (Nathan, from the
+Miami replay). Drawn on the bag, the knee bends 12 to 21 degrees on 16 long stretches of two games. `REAR_LEG` in
+`defense.js` puts the hips that far out toward the throw. For a low ball the chest goes down and the leg stays straight.
+The game often brings the ball only 1.4 to 2 m from the bag, so he stays more upright than the man in the replay.
+
+**Low throws.** Infielders often let the ball go lower than the 1.80 m of the game now. In Savant's 2024 data on throws
+to first (from the game's throwing work), the middle is 1.57 m at short and 1.43 m at second. `UPRIGHT_ARM` in
+`fielding-body.js` bends him at the hips for a lower release, and `slotOf` in `throw-arm.js` drops the arm. A ball that
+leaves a low hand faster than 20 m/s is such a throw. A slower one is an underhand toss (`TOSS_PACE` in `defense.js`).
+How much is trunk and how much is arm is **by eye**, and so is the head on a fly ball: he watches it into the glove,
+then looks down at it.
+
+## Throws next to film
+
+Compared in December 2026 in rows of twelve frames, real over ours, from 0.5 s before the release to 0.2 s after it.
+Checkers who were told only which row was real listed what was different, four rounds with new ones each time. A point
+counted when more than one film showed it. The films are three outfielders, four infielders and a catcher in practice (the
+owner's reference films, not in the repository), [the double-play relay from Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4)
+and the toss under [Underhand tosses](#underhand-tosses-256).
+
+| In the films | In the viewer |
+| --- | --- |
+| An outfielder leans back over his rear leg, then bows deep over a straight front leg after the ball. An infielder stays more upright. | `THROUGH_FAR` and `THROUGH` in `fielding-body.js` |
+| The forearm lies back beside the head until about 0.05 s before the release, then the elbow opens | `ACTION` in `throw-arm.js` |
+| The glove arm goes out at the height of the shoulder with a high elbow. The glove comes in to the ribs as the chest opens. An infielder keeps it in front of his chest until the ball is gone. | `leadArm` in `throw-arm.js` |
+| A catcher's hands meet at his chest, and he keeps the mitt out in front of him until the front foot is down | `QUICK` and `LEAD_QUICK` in `throw-arm.js` |
+| On a relay at second the front foot steps low, the glove stays folded at the front shoulder and the trunk stays upright after the ball | `LEAD_FOLD` in `throw-arm.js`, `turns` in `defense.js` and `field-steps.js` |
+| The head goes over to the glove side as the arm comes through, and the face is a little open to the side until then | `tip` and `head` in `defense.js` |
+| After the ball the back knee comes up beside the front one, and only then does the shoe kick up behind | `finish` in `field-steps.js` |
+
+As a check, one more checker compared two of the real outfielders with each other. It found four large differences
+between them, the same number as between either of two outfielders and ours. The lists alone cannot show much below that.
+
+**Still different:** some real infielders have their back to the target as they take the ball and turn all the way
+round. Ours face it sooner, as the play has them. The game lets most balls go near 1.80 m, so an infielder throws over
+the top more often than on film. After a toss he stops, because the recording does not take him farther.
+All angles are **by eye**.
+
+## Outfielders taking a fly
+
+Compared in December 2026 in rows of eight frames, real over ours, at the same moments and from the same angle. A
+checker who was told only which row was real listed what was different. Clips are linked, never copied here.
+
+| Source | What it shows | In the viewer |
+| --- | --- | --- |
+| [A fly to the Orioles for the last out](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/20/8989b5da-7d0a5af6-39690f5d-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | An easy fly: the glove alone goes up beside his face, stays there a moment, comes down past his shoulder and then to his belt. The other arm hangs. | `flyHands` and `gloveAt` in `fly-hands.js`, `gloveAlone` in `catch-form.js` (three outfielders in four) |
+| [Caratini's sacrifice fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/10/72f78909-936110d7-ee963f72-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | The same with a throw to make: both hands are at his chest about half a second before the ball goes. | `HANDS_S` in `fly-hands.js` |
+| [Ramos comes in on a fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/77ec0b79-f9bb0039-f6241258-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:16–0:21 | A low one on the run: back flat, one arm far behind him, the glove swings on under him past the knee and comes up in front. | `low` in `fly-hands.js`, `bowOver` in `fielding-body.js` |
+| [Gurriel's running catch](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/9a8ac5dd-7f6f2b78-46991cf1-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:20–0:22, and [Siani over the shoulder](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/17/f1e46e03-fceb6d85-2545da14-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:16–0:20 | Over the shoulder: head right back, chest behind the hips, the other arm out level. The glove and his eyes stay up for more than half a second. | `over` in `fly-hands.js`, the arch and `chinUp` in `defense.js` |
+
+He dives off one foot with both arms out, and his legs swing up behind him as his chest stops (`fielder-dive.js`).
+Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
+All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.
+
+## Tags on a man who slides, the backhand, and the last changes from the checkers (December 26)
+
+| Source | What it shows | In the viewer |
+| --- | --- | --- |
+| Rafaela's throw home, Jung is out (MLB 2024, slow replay from center field) | The catcher is down on his left knee before the ball comes and sits back over that heel. The right foot is flat, out to the side. Both arms reach out, the glove goes down to the shin and stays on the runner, who takes him round with him. | `low-tag.js`, `onLeg` in `body-tag.js` |
+| [Kiner-Falefa at second](https://bdata-producedclips.mlb.com/e218c2ea-6d6c-43e8-a5cc-d207d2cc6317.mp4), slow replay 0:18–0:21 | The throwing-side leg goes far out and that knee sinks to the dirt. He leans to the runner over the other knee, with the bare hand on his thigh. The glove stays on the runner. | `KNEEL` in `steal-cover.js` |
+| [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
+| Two third basemen take a grounder backhand on the run (the owner's reference films, not in the repository) | The legs stay long and the chest goes lower than the belt. The glove goes out beyond the throwing-side foot, fingers down. The bare arm stays back behind him until he has the ball. | `backhand` in `catch-form.js`, `HEAD_DOWN` in `fielding-body.js` |
+| A shortstop turns a double play (the same films) | He bends at the hips over the ball and stays bent until he throws. | `turnTwo` in `defense.js` |
+| Rollins takes a slow roller (the same films) | He takes the ball with his bare hand outside that foot, with the arm straight down and that shoulder low. The glove is out on the other side for balance. The arm goes back low and he stays bent. He throws on the run, which the viewer does not draw: in the recording the man slows down first. | `bare-hand.js` when the recording marks the catch, `fieldingBody` in `fielding-body.js` |
+
+He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
+from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the
+runner's way, because the recording can have him in it.
+
+On a long stretch at first the glove waits in front of his face and goes out last, the other arm is
+out low to the side, and the front foot is far out and a little to the glove side (`footwork.js`).
+When the ball is farther than his arm reaches, his chest and hips go to it. An infielder who takes a
+ball at his throwing-side foot stays bent over it until the ball leaves the glove (`late` in
+`fielding-body.js`). The bodies were compared from the same camera angle as the replays. All
+distances, angles and times are **by eye**.

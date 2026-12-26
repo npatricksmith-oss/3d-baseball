@@ -1,7 +1,7 @@
 import { restMotion } from './locomotion.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
-import { airborne, HIP_HALF, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
@@ -30,6 +30,8 @@ const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
+import { bareHanded, pickBare } from './bare-hand.js'
+import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -39,13 +41,14 @@ import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
 import { HOP_RISE } from './crow-hop.js'
 import { fieldingBody, fieldsFreely } from './fielding-body.js'
-import { throwingArm } from './throw-arm.js'
+import { leadArm, slotOf, throwingArm } from './throw-arm.js'
 import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
+import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
 
@@ -214,6 +217,9 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
   return heading
 }
 
+// From shares of stature toward one side, ahead and up to metres.
+const at3 = ([x, y, z], side, stature) => [side * x * stature, y * stature, z * stature]
+
 // How much of a leap a high ball away from the bags takes. He comes down after
 // it even when the catch ends the play.
 const leapOf = (event) =>
@@ -241,11 +247,33 @@ function heelFor(height) {
   return high
 }
 
+// At full stretch: the leg from the hip to the ankle, by stature, and how far his
+// ankle is above and in front of its print once he is up on that toe on the bag, in
+// metres. EDGE is what the roll onto the inside of the shoe takes from it. His hips
+// do not go down between his feet below SITS_LEAST, by stature.
+const REAR_LEG = 0.985
+const TOE_RISE = 0.1
+const TOE_ROLL = 0.1
+const EDGE = 0.014
+const LONGEST = 0.92
+const SITS_LEAST = 0.64
+const STAYS_HIGH = 0.05
+const CHEST_DOWN = 0.07
+const ARM_OUT = 0.765 // from his neck to the ball
+
 // An underhand toss: his hand stays up at the target and he stays low this
 // long after the ball has gone, in seconds from the release (#256).
 const TOSS_UP = [0.4, 0.8]
-const isFlip = (play, event) =>
-  Boolean(event?.target && event.throwAt != null && ballAt(play.ball, event.throwAt).z < 1.25)
+// It leaves his hand low and slowly. A hard ball from as low is thrown sidearm.
+const TOSS_PACE = 20
+// How far his chest goes out over his feet for it, in metres. Read from a slow replay of a
+// second baseman's toss: his back stays halfway down to level, over legs that are not deeply bent.
+const TOSS_BOW = 0.3
+const isFlip = (play, event) => {
+  if (!event?.target || event.throwAt == null) return false
+  const from = ballAt(play.ball, event.throwAt)
+  return from.z < 1.25 && ballAt(play.ball, event.throwAt + 0.05).distanceTo(from) < 0.05 * TOSS_PACE
+}
 
 // Each envelope depends only on the clock and the selected defensive play.
 // A throw can begin while the fielder is still finishing the exchange.
@@ -264,11 +292,13 @@ function phases(event, t, flip) {
   const overhead = ease(event?.height ?? 0, 1.54, 2.08)
   const hang = 0.032 * overhead
   const stay = event?.reachOnly || (event?.terminal && !keepsGoing(event))
+  // On a long stretch the glove goes out last (footwork.js).
+  const lastly = event?.bag && event.throwAt == null ? ease(event.stretchDistance, 1.1, 2.1) : 0
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     // The man who holds a runner goes for a throw over from his target, so he starts sooner.
-    ease(dt, event?.actor.hold?.ball ? -0.5 : -0.4, -0.028) *
-    lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
+    ease(dt, (event?.actor.hold?.ball ? -0.5 : -0.4) + 0.15 * lastly, -0.028 + 0.024 * lastly) *
+    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * lastly : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : field * (event?.lunge ?? 0)
@@ -335,13 +365,14 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, dr
   return flip
     ? path(release, [
         [-0.31, aim(0.19, 0.24, -0.3)],
-        [-0.17, aim(0.385, -0.076, -0.376)],
-        [-0.076, aim(0.41, -0.102, -0.486)],
+        // The ball comes out of the glove low in front of his knees and goes straight from there.
+        [-0.17, aim(0.3, 0.1, -0.55)],
+        [-0.076, aim(0.32, 0.1, -0.56)],
         [0, releasePoint],
-        // It goes on toward the target at the height of his shoulder, clear of his face.
-        [0.106, follow(0.27, 0.57, -0.13, 0.2)],
-        [0.22, follow(0.26, 0.61, -0.02, 0.26)],
-        [0.4, follow(0.25, 0.57, -0.03, 0.2)],
+        // It goes on toward the target, below his face.
+        [0.106, follow(0.27, 0.57, -0.3, 0.08)],
+        [0.22, follow(0.26, 0.58, -0.34, 0.04)],
+        [0.4, follow(0.25, 0.45, -0.42, -0.06)],
         [0.8, aim(0.19, 0.12, -0.5)],
       ])
     : path(sweep, [
@@ -389,10 +420,11 @@ const throwChest = [
   [-0.14, 98],
   [-0.105, 85],
   [-0.071, 54],
-  [-0.035, 16],
-  [0, -13],
-  [0.05, -35],
-  [0.1, -43],
+  [-0.035, 27],
+  [0, 9],
+  [0.05, -4],
+  [0.1, -15],
+  [0.2, -34],
 ]
 
 // How far a fielder turns side-on before he throws, and how hard the throw
@@ -403,7 +435,7 @@ const throwChest = [
 // How long after a pickup he starts to turn, if he has the time.
 const RISE = 0.26
 const throwForms = new WeakMap()
-const noForm = { sideOn: 0, effort: 0, planted: 0, carry: 0, turnFrom: -0.5, turnTo: -0.25 }
+const noForm = { sideOn: 0, effort: 0, planted: 0, strides: 0, carry: 0, turnFrom: -0.5, turnTo: -0.25 }
 function throwForm(play, event) {
   if (event?.throwAt == null || !event.target || event.pickoff || event.bag || event.diving ||
       event.riseAt || event.touches?.length)
@@ -422,6 +454,11 @@ function throwForm(play, event) {
     const time = throwAt - event.at
     const hurry = event.hurry ?? 1 - ease(time, 0.42, 0.72)
     const planted = release.z < 1.25 ? 0 : (1 - ease(hurry, 0.15, 0.75)) * (1 - ease(stray, 0.5, 1.7))
+    // In a hurry he skips the shuffle, but with time for one step he still strides and
+    // follows through, unless he is running somewhere else.
+    const strides = release.z < 1.25 ? 0 : Math.max(planted, ease(time, 0.5, 0.75) * (1 - ease(stray, 0.8, 2)),
+      // A catcher's whole throw is one jump into a long step.
+      (actor.id & 127) === 2 ? ease(time, 0.38, 0.5) * (1 - ease(stray, 0.8, 2)) : 0)
     const pace = lerp(move.length(), stray, planted)
     // How much of that throw he makes on the move at his target.
     const carry = planted * ease(along, 0.5, 2.2)
@@ -435,7 +472,7 @@ function throwForm(play, event) {
     const early = (actor.id & 127) <= 6 && sideOn
       ? lerp(clamp(throwAt - event.at - RISE, 0.5, 1.4), 0.5, runsAtTarget(event)) : 0.5
     const turnTime = lerp(0.25, 0.46, ease(early, 0.5, 0.9))
-    throwForms.set(event, { sideOn, effort, planted, carry, turnFrom: -early, turnTo: turnTime - early })
+    throwForms.set(event, { sideOn, effort, planted, strides, carry, turnFrom: -early, turnTo: turnTime - early })
   }
   return throwForms.get(event)
 }
@@ -477,6 +514,10 @@ function relayEvent(event) {
 // his glove-side foot. That leaves two steps: plant the other foot, then stride.
 // From the throwing-side foot there are three, too many for the time.
 const QUICK_TURN_S = 0.5
+// Turning a play on a base: how much taller he stands at the release than at the catch, and how
+// far his hips and shoulders go to the glove side (metres for a man of ordinary size).
+const TURN_RISE = 0.09
+const TURN_ASIDE = [0.04, 0.18]
 const quickTurn = (event) =>
   event.throwAt != null && event.throwAt - event.at < QUICK_TURN_S && !event.tags?.length && !event.touches?.length
 
@@ -547,6 +588,12 @@ function afterPivot(event) {
 const TAG_OFF_S = [0.04, 0.6]
 const TAG_OFF_M = 1.05
 const stepOffs = new WeakMap()
+// He goes down on a knee for the tag (low-tag.js).
+function kneelPlan(play, event, base) {
+  const runner = event.tags?.length && play.actors.find((a) => a.id === event.tags.at(-1).runner)
+  return runner ? lowTag(event, runner, (at) => playerPose(play, runner, at, event.at, [event], base)) : null
+}
+
 function afterTag(play, event, stanceAt, base) {
   const tag = event?.throwAt == null && event?.tags?.at(-1)
   if (!tag) return null
@@ -564,6 +611,13 @@ function afterTag(play, event, stanceAt, base) {
       off.addScaledVector(body, -Math.max(0, off.dot(body) + 0.2)).setLength(TAG_OFF_M)
       const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true, hold: null }
       change = { next: null, start, end, actor, hold: true }
+    }
+    // One who tagged from his knee gets up where he is, not where the recording
+    // has him: that can be on top of the runner.
+    const knee = !dive && !stealCover(play, event.actor, event, base) && kneelPlan(play, event, base)
+    if (knee) {
+      const actor = { ...event.actor, track: [[0, knee.stands.toArray(), 0]], beside: true, hold: null }
+      change = { next: null, start: knee.rises, end: knee.end, actor, hold: true }
     }
     stepOffs.set(event, change)
   }
@@ -903,6 +957,19 @@ function playPose(play, actor, t, contact, event, base) {
   intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
+  const kneels = !covering && event?.actor === actor && kneelPlan(play, event, base)
+  const kneeling = kneels ? kneelShare(kneels, t) : 0
+  if (kneeling) {
+    const knee = kneelToTag(pose, kneels, t, profile(actor))
+    if (kneeling < 1) {
+      // He goes down from the catch itself. He does not first come up with the ball.
+      if (kneels.start > event.at) {
+        const feet = stepsAt(kneels.start)
+        pose = poseFor(play, actor, kneels.start, contact, event, base, feet, feet?.rhythm, { now: shiftAt(kneels.start), caught: caughtAt })
+      }
+      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), knee.gloveArm)
+    } else pose = knee
+  }
   if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
@@ -919,6 +986,7 @@ function playPose(play, actor, t, contact, event, base) {
     glove.turn = grip.turn * glove.weight
     glove.deviation = grip.deviation * glove.weight
   }
+  if (event?.actor === actor && bareHanded(event)) pickBare(pose, event, t)
   if (play.firstBaseCall) drawWaveOff(pose, play, actor, event, t, profile(actor))
   if (t < 0 && actor.fielding && (actor.id & 127) === 1) {
     // He nods at the catcher's sign, or shakes his head at it.
@@ -1011,6 +1079,9 @@ function released(actor, event, base, body) {
   releases.set(event, { base, track: actor.track, pose })
   return pose
 }
+
+// How far a loose shoulder hangs below one held ready, in metres.
+export const LOOSE_SHOULDER = 0.05
 
 // How far the head goes down to look at something `down` radians below level.
 const LOWEST_FACE = 0.28
@@ -1142,6 +1213,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const inSet = setHold ? setBody(play, actor, t, style) : null
   // How far the hips and the chest turn from side-on through a throw.
   const lag = phaseLag()
+  const throws = event?.throwAt != null && !flip && !event.pickoff
+  // An outfielder with time makes the long way round with his arm.
+  const long = throws && role >= 7 ? ease(event.throwAt - event.at, 0.62, 0.9) : 0
   const hipCoil = 0.817 - 1.231 * ease(release, -0.214, 0.012)
   const coilAt = (delay) => 1.054 - 1.807 * ease(release - delay, -0.214, 0.005)
   const sideways = event?.target && !event.pickoff && !flip ? SIDE_ON * throwingSide : 0
@@ -1177,6 +1251,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rotation = lerp(pace, run.pace, stepTurn) * (1 - throwMove) * (1 - setHold) * (1 - steady)
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
+  const longStretch = reach * ease(event?.stretchDistance ?? 0, 1.2, 1.5)
   // A force needs a planted foot even when the catch needs no stretch.
   // Time a carry's final step separately from the original pickup.
   const touch = event?.touches?.findLast((c) => t >= c.at - 0.2)
@@ -1217,11 +1292,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Take the ball with the knees bent and the hips back. For one between
   // the belt and the chest get lower still, to keep the fingers up.
   const form = event?.form
-  const under = form && !split && !catcher && form.kind !== 'dive' && form.kind !== 'shoulder' && !event.tags?.length
+  // Up out of his crouch to throw, a catcher does not go down again for the ball he has.
+  const crouched = role === 2 && event?.at < contact + 0.3
+  const under = form && !split && !catcher && !crouched && form.kind !== 'dive' && form.kind !== 'shoulder' && !event.tags?.length
     ? (1 - low) * (1 - high) * ease(dt, -0.72, -0.12) * (1 - ease(dt, 0.16, 0.5)) * (1 - throwMove)
     : 0
   const stoop = under && form.fingers > 0 ? 1 - ease(form.height, 1.05, 1.4) : 0
-  const athletic = under * (0.075 + 0.13 * stoop) * style.stature
+  // Under a fly for the glove alone he stands nearly straight.
+  const fly = flyHands(event)
+  // On his way over a base to throw it on he keeps his hips up, and only his hands go down.
+  const upright = event?.bag && event.throwAt != null ? 0.3 : 1
+  const athletic = upright * under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
   const bend = split?.pivot
     ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
@@ -1231,7 +1312,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His weight goes back first, so that the stride travels forward.
   // With his back to the target he has more than half a turn to make, so he
   // starts it sooner.
-  const { sideOn, effort, planted: setFeet, carry: throughIt, turnFrom, turnTo } = throwForm(play, event)
+  const { sideOn, effort, planted: setFeet, strides, carry: throughIt, turnFrom, turnTo } = throwForm(play, event)
   const round = sideOn ? Math.abs(turn(0, outgoing - incoming, 1) + throwingSide * 1.73) : 0
   const turnStart = Math.min(turnFrom, -0.5 - 0.15 * ease(round, 3.2, 4.6))
   // Even a soft throw then takes the whole turn. Half of it would leave him
@@ -1250,7 +1331,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    (0.126 + 0.05 * ease(release, -0.24, 0)) * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
+    0.15 * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -1266,6 +1347,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // bring the bare hand forward. Fade before any live contact.
   const loose = waiting * (1 - ready)
   const settleGlove = loose * (0.79 + 0.21 * rest.shift)
+  // The shoulders of a man who walks, or stands with nothing to do, drop.
+  // Those of one who has just run hard take a moment.
+  const before = poseAt(actor.track, t - 0.36).position.distanceTo(poseAt(actor.track, t - 0.2).position) / 0.16
+  const loosely = Math.max(run.weights.walk * (1 - shuffle), 0.6 * loose) *
+    (1 - ready) * (1 - set) * (1 - field) * (1 - throwMove) * (1 - ease(before, 2.2, 4.5))
+  // His hips are out between his feet before he reaches.
+  const out = Math.max(stretch, split?.early && dt < 0
+    ? ease(event.stretchDistance, 1.1, 2.1) * split.early * ease(dt, -0.5, -0.13) : 0)
   const pelvis = facing(
     root,
     0.038 * rock + 0.039 * sway + 0.064 * returning * balance,
@@ -1273,7 +1362,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       0.1 * low -
       0.045 * under +
       0.14 * reach +
-      0.55 * stretch -
+      0.55 * out -
       0.086 * load +
       0.082 * stepThrough,
     lerp(
@@ -1281,7 +1370,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         (actor.fielding ? 0 : 0.044 * run.stand) -
         sink -
         0.098 * reach -
-        0.137 * stretch +
+        0.137 * out +
         0.047 * high +
         bob -
         0.069 * load -
@@ -1312,7 +1401,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       0.085 * pace +
       0.085 * ready +
       0.28 * low +
-      under * (0.075 + 0.05 * stoop) +
+      under * ((fly ? 0.03 : 0.075) + 0.05 * stoop) +
       0.11 * reach +
       0.19 * stretch +
       (outfield ? 0.229 : 0.172) * stepThrough,
@@ -1329,6 +1418,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? pelvis.clone().add(runTorso)
     : pelvis.clone().add(fieldTorso.lerp(runTorso, moving * (1 - ready)))
   if (!actor.fielding) neck.z += breath
+  // Turning a double play he bends at the hips over the ball until he throws.
+  const turnTwo = event?.bag && event.throwAt != null && !event.receive && !event.tags?.length && role > 2
+    ? lerp(ease(dt, -0.42, -0.02), ease(dt, 0.04, 0.2), ease(event.height, 1.1, 1.35)) *
+      (1 - ease(release, -0.4, -0.13)) * (1 - reach) * (1 - high) : 0
+  // A feed at his shoulders he takes first, or his face would be in his arm.
+  if (turnTwo) {
+    const spine = neck.clone().sub(pelvis)
+    const length = spine.length()
+    neck.copy(pelvis).add(spine.addScaledVector(forward(heading), 0.42 * length * turnTwo).setLength(length))
+    pelvis.addScaledVector(forward(heading), -0.05 * turnTwo)
+    neck.addScaledVector(forward(heading), -0.05 * turnTwo)
+  }
   const freeStride = (1 - set) * (1 - field) * (1 - throwMove) * (1 - shuffle)
   loadStride(run, pelvis, neck, heading, freeStride)
   // Let the glove-side hip and shoulder lead a long stretch. Staying
@@ -1368,14 +1469,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
+  // Going back for a fly an outfielder keeps his chest partly turned to it.
+  const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.9 * chestTurn(heading, eyes) * ease(-dt, 0.1, 0.6) * ease(speed, 1, 3) : 0
   const upperTurn = (delay) =>
-    heading + gazing - 0.058 * sway + (watching && back.chest * watching) +
+    heading + gazing + backward - 0.058 * sway + (watching && back.chest * watching) +
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
     run.body.chest * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * coilAt(delay)
-  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06))
-  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06)
+  // An outfielder with time turns his chest a little more away from the target
+  // while his hips already open, and unwinds from there.
+  const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
+  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06)) + wind
+  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
@@ -1394,6 +1500,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // On a base he goes back over that leg all the way from the catch to the throw,
   // however short the time is.
   const pivots = event?.bag && event.throwAt != null && !flip && !event.pickoff && release < 0
+  const turns = event?.bag && event.throwAt != null && !flip && !event.pickoff
   const goesBack = pivots ? ease(release, Math.max(-0.5, event.at - event.throwAt + 0.03), 0) : loadBack
   if (loadBack || goesBack) {
     let setBack
@@ -1426,7 +1533,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (flip) {
       const spine = neck.clone().sub(pelvis)
       const length = spine.length()
-      spine.addScaledVector(front, 0.13 * toss).setLength(length)
+      spine.addScaledVector(front, TOSS_BOW * toss).setLength(length)
       pelvis.copy(neck).sub(spine)
     }
     // A throw is driven from the ground. The weight gathers over the
@@ -1444,8 +1551,24 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const toward = forward(outgoing)
     pelvis.addScaledVector(toward, -gathered)
     neck.addScaledVector(toward, -0.8 * gathered)
-    pelvis.z -= 0.4 * gathered
-    neck.z -= 0.4 * gathered
+    // Turning a play on a base he comes up over his feet for the throw, and his shoulders tip
+    // away from the arm.
+    if (turns) {
+      const rise = TURN_RISE * style.stature * ease(release, -0.26, -0.03) * (1 - ease(release, 0.26, 0.6)) * ease(dt, 0, 0.12)
+      pelvis.z += rise
+      neck.z += rise
+      const aside = across(outgoing).multiplyScalar(-throwingSide * style.stature * ease(release, -0.22, 0) * (1 - ease(release, 0.12, 0.5)))
+      // And he stays up: his chest does not go down over the front leg after the ball.
+      const stays = style.stature * ease(release, -0.04, 0.12) * (1 - ease(release, 0.3, 0.7))
+      pelvis.addScaledVector(away, 0.05 * stays)
+      neck.addScaledVector(away, -0.13 * stays)
+      pelvis.addScaledVector(aside, TURN_ASIDE[0])
+      neck.addScaledVector(aside, TURN_ASIDE[1])
+    }
+    // He comes up over a firm front leg as the ball goes.
+    const over = 0.08 * style.stature * set * ease(release, -0.03, 0.1) * (1 - ease(release, 0.24, 0.55))
+    pelvis.z += over - 0.4 * gathered
+    neck.z += over - 0.4 * gathered
   }
   const behind = event && lineUp(event)
   if (behind) {
@@ -1475,23 +1598,34 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.addScaledVector(across(heading), throwingSide * 0.059 * slide)
     neck.addScaledVector(across(heading), throwingSide * 0.055 * slide)
   }
+  // An outfielder waits for the pitch bent over from the hips, his back flat and his
+  // hands hanging by his knees.
+  const hinge = outfield && !signs && !target ? ready * (1 - moving) * (1 - field) * (1 - throwMove) * style.stature : 0
+  if (hinge) {
+    neck.addScaledVector(front, 0.17 * hinge)
+    neck.z -= 0.075 * hinge
+    pelvis.addScaledVector(front, -0.075 * hinge)
+    pelvis.z += 0.03 * hinge
+  }
   const shoulderLift =
     0.075 * toss +
-    0.06 * high +
+    (fly ? 0.1 : 0.06) * high +
     0.035 * stretch -
     0.075 * low +
     0.075 * gatherLow -
     0.082 * throwMove * (1 - ease(release, -0.124, 0.019))
   let shoulderFront = 0
+  let armUp = 0
   const shoulderAt = (side) =>
     point(
       neck,
       shoulders,
       side * 0.203 * style.build,
       side === throwingSide ? 0 : shoulderFront,
-      (side === throwingSide ? -shoulderLift : shoulderLift) -
+      (side === throwingSide ? armUp - shoulderLift : shoulderLift - 0.6 * armUp) -
         side * 0.203 * Math.sin(run.body.droop) * rotation -
-        (side === throwingSide ? 0.006 : 0.032) * settleGlove,
+        (side === throwingSide ? 0.006 : 0.032) * settleGlove -
+        LOOSE_SHOULDER * loosely,
     )
   let pocket
   let receiveBack = 0
@@ -1527,7 +1661,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const offArm = pocket.clone().sub(neck)
       shoulderFront = 0.15 * ease(offArm.dot(across(chest)) * throwingSide, 0.25, 0.45) * ease(offArm.z, -0.25, 0) * field * (1 - leave)
       hipsFollow(pelvis, neck, style.stature)
-      neckFollows(pelvis, neck, style.stature, 0.57)
+      neckFollows(pelvis, neck, style.stature, 0.56)
     }
   }
   // Let the chest start forward as the lead foot braces. Keep the
@@ -1588,6 +1722,35 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const back = pelvis.clone().sub(neck).dot(toward) - LEAN_BACK * (neck.z - pelvis.z)
     pelvis.addScaledVector(toward, -Math.max(0, back) * ease(dt, -0.32, -0.04))
   }
+  // On a stretch he pushes his hips out toward the throw until the leg to the bag is
+  // almost straight, with only the toe of that shoe on it.
+  const opened = split?.stepThrough ? longStretch * (1 - recover) * ease(dt, -0.44, -0.12) : 0
+  if (opened) {
+    const rear = split.anchor(throwingSide, 0)
+    const way = split.stride(0, -throwingSide).sub(rear).setZ(0).normalize()
+    const leg = REAR_LEG * style.stature
+    // He stays high in the hips, so that his chest can go out over the front knee. For
+    // a low ball it is the chest that goes down.
+    pelvis.z += opened * STAYS_HIGH * style.stature
+    pelvis.z += opened * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
+    // As his heel comes up on the longest ones his ankle rolls forward over the toe.
+    const roll = ease(event.stretchDistance, 1.91, 2.06)
+    rear.addScaledVector(way, TOE_ROLL * roll)
+    rear.z += TOE_RISE + 0.06 * roll
+    const from = pelvis.clone().sub(rear)
+    const along = from.dot(way)
+    const wide = Math.hypot(from.x, from.y) ** 2 - along ** 2
+    const far = Math.sqrt(Math.max(0, leg ** 2 - from.z ** 2 - wide))
+    const more = opened * clamp(far - along, 0, 0.5)
+    pelvis.addScaledVector(way, more)
+    // His back keeps its length: it leans out over the front foot, as far as his arm lets it.
+    const back = 0.53 * style.stature
+    neck.z -= opened * CHEST_DOWN * style.stature * ease(event.height, 1.3, 1.6)
+    const rise = neck.z - pelvis.z
+    const out = Math.sqrt(Math.max(0, back ** 2 - rise ** 2)) + pelvis.clone().sub(neck).dot(way)
+    const room = event.point.clone().sub(neck).dot(way) - ARM_OUT * style.stature
+    neck.addScaledVector(way, opened * Math.max(0, Math.min(out, room)))
+  }
   if (inSet) {
     // He turns over his back foot first. Only then do the hips travel, so
     // that they do not run to the recorded root and back before the throw.
@@ -1630,6 +1793,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
       pelvis.copy(caught.pelvis)
       neck.copy(caught.neck)
+      // His weight still goes out and down over the front foot as the ball hits the glove.
+      const on = longStretch * ease(dt, 0, 0.13) * (1 - ease(dt, 0.16, 0.42))
+      const way = split.stride(0, -throwingSide).sub(split.anchor(throwingSide, 0)).setZ(0).setLength(on * style.stature)
+      pelvis.addScaledVector(way, 0.05).z -= 0.035 * on * style.stature
+      neck.addScaledVector(way, 0.05).z -= 0.03 * on * style.stature
     }
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.
@@ -1644,6 +1812,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // it and through the throw. A toss keeps its own way to bend.
   const freely = role !== 2 && fieldsFreely(event)
   const lowBall = event ? 1 - ease(event.height ?? 1, 0.35, 1.04) : 0
+  // How much he took it at his throwing-side foot: see besideBall.
+  let beside = 0
+  let takenAt = null
   if (freely && !weightShift?.raw) {
     const body = fieldingBody(event, t, {
       root, heading, bob, stature: style.stature, contact, side: throwingSide, effort, track: actor.track,
@@ -1662,8 +1833,30 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         body.pelvis.z += rise
         body.neck.z += rise
       }
+      beside = body.beside * own
+      takenAt = body.pocket
+      // His throwing shoulder comes up with that elbow as he takes the ball to his hip.
+      armUp = 0.14 * style.stature * beside * ease(dt, 0.06, 0.24) * (1 - ease(release, -0.42, -0.2))
       pelvis.lerp(body.pelvis, own)
       neck.lerp(body.neck, own)
+    }
+  }
+  if (fly?.over || fly?.high) {
+    // Looking back for it his chest is behind his hips and over to the glove side. On
+    // a high reach the glove shoulder goes up and he leans away under it from the hips.
+    const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
+    const bare = across(heading).multiplyScalar(throwingSide)
+    const long = neck.distanceTo(pelvis)
+    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.13 + (0.08 + 0.12 * fly.across) * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
+    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, (0.02 + (0.09 * fly.across - 0.03) * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.sub(pelvis).setLength(long).add(pelvis)
+    // Never so far that his arm is too short for the ball.
+    const near = ease(dt, -0.25, -0.03) * (1 - ease(dt, 0.02, 0.15))
+    if (near) {
+      const reach = pocket.clone().sub(shoulderAt(-throwingSide))
+      const short = reach.clone().normalize().multiplyScalar(near * Math.max(0, reach.length() - 0.7 * style.stature))
+      neck.add(short)
+      pelvis.add(short)
     }
   }
   // Footprints sample the same hips as the rendered pose. Stop here
@@ -1687,12 +1880,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       sideOn,
       effort,
       planted: setFeet,
+      strides,
       carry: throughIt,
       windUp,
       anchor,
       plantSide,
       phase: run.phase,
     }
+  // Where the glove is at the catch, from his neck.
+  if (fly && !fly.from) {
+    const caught = t === event.at ? { neck, pocket, heading } : poseFor(play, actor, event.at, contact, event, base, null, rhythm)
+    const off = caught.pocket.clone().sub(caught.neck).divideScalar(style.stature)
+    fly.from = [-throwingSide * off.dot(across(caught.heading)), off.dot(forward(caught.heading)), off.z]
+  }
   const feet = [-1, 1].map(run.foot)
   // Where his shoes stood as he took the throw he steps through.
   const planted = split?.stepThrough && dt > 0
@@ -1715,7 +1915,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Once the ball is hit his eyes have their own plan (eyes.js). The catcher
   // keeps his on the plate until then.
   // His chest swings with each stride, and his neck reaches no farther for it.
-  const seen = live ? clamp(headTurn(heading, eyes, gazing), chest - heading - NECK, chest - heading + NECK) : 0
+  const seen = live ? clamp(headTurn(heading, eyes, gazing + backward), chest - heading - NECK, chest - heading + NECK) : 0
   const glance = lerp(near, seen, live)
   let head =
     heading + (watching && back.head * watching) + reset * ease(dt, 0.085, 0.34) - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
@@ -1742,19 +1942,32 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Settle on the incoming height before the catch. The next recorded
   // ball sample can be over a metre higher as it switches to the holder.
   // Follow the hands back up smoothly and look out at the throw.
-  const trackBall = clamp(Math.atan2(sight.z - 0.18, Math.hypot(distance, 1.45)), -0.57, 0.8)
-  const watchPocket = clamp(((event?.height ?? 1.5) - 1.54) * 0.52, -0.57, 0.66)
+  // Under an easy fly most of it is his eyes. With his back to the ball, or one far
+  // over him, he puts his head right back.
+  const chinUp = fly ? lerp(0.45, 1.25, fly.back) : 0.8
+  const trackBall = clamp(Math.atan2(sight.z - 0.18, Math.hypot(distance, 1.45)), -0.57, lerp(0.8, chinUp, ease(dt, -1.6, -0.9)))
+  // He sees a fly all the way into the glove, however high he reaches for it.
+  const overIt = event?.caughtInAir && !catcher ? ease(event.height, 1.3, 1.6) : 0
+  const watchPocket = clamp(lerp(((event?.height ?? 1.5) - 1.54) * 0.52,
+    Math.atan2((event?.height ?? 1.5) - neck.z - 0.18, 0.65), overIt) + (fly ? 0.65 * fly.over + 0.35 * fly.back * (1 - fly.over) : 0), -0.57, fly ? lerp(0.45, 1.2, fly.back) : 0.66)
+  // Then he looks down at the ball as he brings it in.
+  const checks = event?.caughtInAir && !catcher && !(event.throwAt - event.at < 0.7)
+    ? 0.3 * (fly ? ease(dt, fly.hang, fly.hang + 0.35) * (1 - ease(dt, fly.end + 0.2, fly.end + 0.7))
+      : ease(dt, 0.06, 0.24) * (1 - ease(dt, 0.4, 0.75))) : 0
   const ballLook = lerp(
     // His eyes go down to a low ball more than his head does: the face stays up
     // against the flat back and dips only a little at the pickup.
     // Under a fly his face stays up until the ball is nearly in the glove.
     headDip(lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054))),
-    -0.08,
-    Math.max(faceThrow, catcher, ease(dt, 0.018, 0.328)),
+    -0.08 - checks - 0.55 * beside * (1 - ease(dt, 0.26, 0.5)),
+    // He watches a ground ball until it is at his hip.
+    Math.max(faceThrow, catcher, fly ? ease(dt, 0.5 * fly.hang, fly.hang + 0.32) : ease(dt, lerp(0.018, 0.14, beside), lerp(0.328, 0.42, beside))),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
   // A man looking where he runs keeps it level too.
-  const onBall = lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live)
+  // Under a fly his eyes stay on it into the glove, and on the glove until it comes down.
+  const watched = fly ? ease(dt, -1.2, -0.8) * (1 - ease(dt, fly.hang, fly.hang + 0.35)) : 0
+  const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
     ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
     : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
@@ -1873,7 +2086,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // shoe is not pulled along the bag.
     const back = stance && split && !glove && !pivot ? stance : 0
     const spread = event?.diving || event?.riseAt ? 1.01
-      : lerp(lerp(0.915, 0.96, back), 1.01, ease(hip.z / style.stature, 0.9, 0.95))
+      : lerp(lerp(lerp(0.915, 0.96, back), 1.01, ease(hip.z / style.stature, 0.9, 0.95)),
+        // The bag and his toe hold the ankle higher than its print.
+        1.12, back * opened)
     const span = ankle.clone().sub(hip).setZ(0)
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
@@ -1901,7 +2116,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (stance) {
       // Plant across the throw to keep the heel down. Turn the toe
       // toward the ball only on a near-full stretch.
-      const backToe = lerp(Math.PI / 2, 0.83, Math.max(tiptoe, ease(event.stretchDistance, 1.91, 2.06)))
+      const backToe = lerp(Math.PI / 2, 0.83, Math.max(tiptoe, 0.4 * ease(event.stretchDistance, 1.91, 2.06)))
       // Start no further round than he can step out of after the catch.
       const off = split.stepHeading + side * 0.17
       const planted = split.stepThrough
@@ -2005,6 +2220,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
     leg.lift = lift
+    if (!glove && opened) leg.slack = EDGE * opened
     leg.grip = 1 - Math.max(pushed, stepOff)
     return leg
   }
@@ -2025,14 +2241,56 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     legs = stand()
   }
-  neckFollows(pelvis, neck, style.stature, 0.57)
+  neckFollows(pelvis, neck, style.stature, 0.56)
+  if (longStretch && split?.stepThrough) {
+    // His chest goes out until his arm reaches the ball.
+    const out = event.point.clone().sub(shoulderAt(-throwingSide))
+    const lack = out.length() - 0.67 * style.stature
+    if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4))))
+    // His back does not get longer, so his hips go along.
+    const spine = neck.clone().sub(pelvis)
+    const over = spine.length() - 0.575 * style.stature
+    if (over > 0) {
+      spine.setLength(over)
+      // Nor does the leg to the bag. That ankle is up on its toe there.
+      const rear = legs[throwingSide > 0 ? 1 : 0]
+      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, 0.09 + TOE_RISE)))
+      const most = LONGEST * style.stature
+      const past = ease(opened, 0, 0.5) * Math.max(0, fromToe.length() - most)
+      spine.addScaledVector(fromToe.normalize(), -past)
+      pelvis.add(spine)
+      for (const leg of legs) {
+        leg.hip.add(spine)
+        solveLeg(leg)
+      }
+    }
+  }
   if (weightShift?.body) return { pelvis, neck, chest, shoulder: shoulderAt(throwingSide) }
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
+  const longArm = split?.stepThrough
+    ? ease(event.stretchDistance, 1.2, 1.5) * ease(dt, -0.46, -0.2) * (1 - ease(dt, 0.2, 0.6)) : 0
+  // He funnels a ground ball: the glove is down and open where the ball will be,
+  // then both hands bring it in to his body, and up past the hip and ribs on his
+  // throwing side to that shoulder.
+  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165)) : 0
+  // The glove forearm crosses in front of that thigh and over it, not through it.
+  function overThigh(at) {
+    const { hip, knee } = legs[throwingSide > 0 ? 1 : 0]
+    const thigh = knee.clone().sub(hip)
+    const mid = at.clone().addScaledVector(across(heading), -throwingSide * 0.12 * style.stature)
+    const near = hip.clone().addScaledVector(thigh, clamp(mid.clone().sub(hip).dot(thigh) / thigh.lengthSq(), 0, 1))
+    const off = forward(heading).multiplyScalar(0.8).setZ(0.6)
+    const short = 0.17 * style.stature - mid.sub(near).dot(off)
+    return off.multiplyScalar(0.5 * (short + Math.hypot(short, 0.03)))
+  }
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
-  const throws = event?.throwAt != null && !flip && !event.pickoff
-  const whip = throws ? ease(release, -0.5, -0.24) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  // With time an outfielder's hand goes a long way round, an infielder's a short one.
+  const circle = throws && role > 2 && role < 7 ? ease(event.throwAt - event.at, 0.6, 0.85) : 0
+  // A catcher who throws from his crouch.
+  const quick = throws && crouched ? 1 : 0
+  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.3 * circle), lerp(-0.24, -0.42, long + 0.4 * circle + 0.5 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
@@ -2041,8 +2299,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const then = released(actor, event, base, weightShift?.atRelease ?? (() => ({ pelvis, neck, chest, shoulder: shoulderAt(throwingSide) })))
     const length = 0.343 * style.stature
     const short = (actor.id & 127) <= 6 ? 1 : 0
+    const slot = short && !quick ? slotOf(releasePoint.z, style.stature) : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long, quick, slot, round: circle })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
@@ -2052,14 +2311,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     own.addScaledVector(far, release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16))
     return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint, hard) }
   }
+  // And the arm with the glove.
+  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.3 * circle + 0.8 * quick), lerp(-0.26, -0.4, long + 0.4 * circle + 0.8 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
+  function leadAction(shoulder) {
+    const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
+    return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1 }, hard, quick, turns ? 1 : 0)
+  }
   function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
     const action = whip && !glove ? throwAction() : null
+    const lead = leading && glove ? leadAction(shoulder) : null
     const stroke = runningArm(shoulder, heading, side, run, style)
     if (!actor.fielding) return passThigh(stroke, legs[side > 0 ? 1 : 0], hips, side, style)
     const swing = motion * (1 - catcher)
-    const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
+    const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready - (glove ? 0.13 : 0.22) * hinge, -0.539).lerp(
       stroke.hand,
       swing,
     )
@@ -2175,7 +2441,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (present) {
       const height = clamp(event.height - neck.z - 0.14, -0.43, 0.018)
       const ready = glove
-        ? facing(neck, side * 0.245, 0.366, height)
+        // Before a long stretch the glove waits in front of his face.
+        ? facing(neck, side * lerp(0.245, 0.06, longArm), lerp(0.366, 0.33, longArm), lerp(height, 0.09, longArm))
         : form?.kind === 'two'
           ? facing(neck, side * 0.16, 0.33, height - 0.05)
           : facing(neck, side * 0.181, 0.237, -0.271)
@@ -2189,11 +2456,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (!glove) {
         if (form?.kind === 'two') target = coverHand(pocket, heading, side, low)
         else if (form?.kind === 'one' && !event.bag && !event.tags?.length)
-          target = facing(neck, side * 0.4, 0.06 + 0.16 * low, -0.33)
+          target = facing(neck, side * lerp(0.4, 0.42, form.backhand), lerp(0.06 + 0.16 * low, -0.52, form.backhand), lerp(-0.33, 0.02, form.backhand))
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       }
       hand.lerp(target, field)
     }
+    // On a long stretch the free arm is out low to the side as he strides, and it
+    // stays there until he comes off it.
+    if (!glove && longArm) hand.lerp(facing(neck, 0.78 * side, -0.1, lerp(-0.32, -0.44, ease(dt, -0.3, 0.1))), longArm)
     if (leap && !glove) hand.lerp(facing(neck, side * 0.607, 0.151, -0.305), leap)
     if (exchange) hand.lerp(facing(neck, side * 0.069, 0.265, -0.19), exchange * (glove ? 0.59 : 1))
     if (hold) {
@@ -2221,7 +2491,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (mine) grasp.copy(point(neck, chest, side * (glove ? 0.1 : 0.05), 0.33, -0.4 * style.stature))
       const up = mine ? ease(dt, 0.03, 0.3 + 0.22 * lowBall) : 1
       const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide))
-      hand.lerp(grasp, hold * (glove ? up : cover))
+      hand.lerp(grasp, hold * (glove ? up : cover) * (1 - longArm))
     }
     if (scoop.gather) {
       // Both hands travel with the rib cage until they separate.
@@ -2318,11 +2588,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         hand.copy(shoulder).add(direction.setLength(radius))
       }
     }
+    if (fly) {
+      const S = style.stature
+      if (glove) {
+        const share = gloveShare(fly, dt, release)
+        if (share) hand.lerp(facing(neck, ...at3(gloveAt(fly, dt, fly.from), side, S)), share)
+        // He has it up beside his head before he reaches for a high one.
+        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52 - 0.12 * fly.run, -0.27 - 0.12 * fly.run) * (1 - ease(dt, -0.24, -0.03))
+        if (ready) hand.lerp(facing(neck, side * 0.36 * S, 0.14 * S, 0.2 * S), 0.85 * ready)
+        // Running at a low one he has it out in front, and runs up to it.
+        const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S
+        if (out) hand.addScaledVector(front, 0.3 * out).z += 0.14 * out
+      } else hand.lerp(facing(shoulder, ...at3(bareAt(fly, dt), side, S)), bareShare(fly, dt, release))
+      hand.sub(shoulder).clampLength(0, 0.72 * S).add(shoulder)
+    }
     if (throwMove || whip) {
       const aim = (x, y, z) => point(neck, heading, side * x, y, z)
       const coil = (x, y, z) => point(neck, chest, side * x, y, z - 0.055 * squat * x)
       const tuck = ease(release, -0.161, 0.051)
-      const lead = outfield ? 1 - ease(release, -0.347, -0.166) : 0
+      const early = outfield ? 1 - ease(release, -0.347, -0.166) : 0
       // Carry the toss arc with the moving base of support. The
       // displacement is exactly zero at the release knot.
       const anchor = flip
@@ -2333,10 +2617,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         ? ease(event.throwAt - event.at, 0.42, 0.62) * (1 - ease(speed, 0.75, 3.92)) : 0
       const target = glove
         // For a toss it gets out of the way, so that the other man sees the ball.
-        ? flip ? aim(0.3, 0.2, -0.36) : aim(
+        ? flip ? aim(0.24, 0.12, -0.6) : aim(
             -0.08 + 0.366 * tuck,
-            0.58 + 0.084 * lead - 0.444 * tuck,
-            -0.08 + 0.099 * lead - 0.201 * tuck,
+            0.58 + 0.084 * early - 0.444 * tuck + 0.2 * long * (1 - tuck),
+            -0.08 + 0.099 * early - 0.201 * tuck,
           )
         : throwPath(release, anchor, aim, coil, flip, outfield, style.stature, driveThrough, sideOn)
       // Fold the lead elbow into the ribs as the throwing elbow
@@ -2357,6 +2641,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         hand.z -= 0.15 * style.stature * Math.sin(Math.PI * whip)
         if (whip < 1) hand.sub(shoulder).clampLength(0, 0.69 * style.stature).add(shoulder)
       }
+      if (lead) hand.lerp(lead.hand, leading)
     }
     const plain = glove ? 0 : eased * (1 - whip)
     if (plain) {
@@ -2388,7 +2673,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The elbow comes back round slowly as the hands rise to his chest.
     const lowHand = lerp(1 - ease(hand.z - leg.knee.z, 0.12, 0.58), 1, 0.8 * ease(dt, -0.02, 0.03) * (1 - ease(dt, 0.1, 0.4)))
     const lowGrounder =
-      actor.fielding && !catcher && event && !event.riseAt && !event.bag && !event.tags?.length
+      actor.fielding && !catcher && !crouched && event && !event.riseAt && !event.bag && !event.tags?.length
         ? 1 - ease(event.height, 0.85, 1.35)
         : 0
     const crouch =
@@ -2396,7 +2681,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       lowHand *
       (1 - ease(release, -0.32, -0.1)) *
       ease(dt, -0.52, -0.28) *
-      (1 - ease(dt, 0.18, 0.44))
+      (1 - ease(dt, 0.18, 0.44)) *
+      (glove ? 1 : 1 - (form?.backhand ?? 0)) *
+      // Bent over a low fly on the run, his arms swing past the outside of his legs.
+      (1 - (fly?.low ?? 0) * ease(dt, 0, 0.06))
     const fwdH = forward(hips)
     const latH = across(hips)
     if (crouch) {
@@ -2432,7 +2720,24 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         }
       }
     }
-    const pole = facing(new V(), side * 0.86, -0.75, -1)
+    if (funnel) {
+      // The bare hand is beside the glove, so that both arms are long and make a
+      // triangle from his shoulders to the ball.
+      const catching = glove ? takenAt.clone() : facing(takenAt, side * lerp(0.085, 0.02, ease(dt, 0, 0.08)), lerp(0.035, 0.06, ease(dt, 0, 0.08)), lerp(0.075, 0.09, ease(dt, 0, 0.08)))
+      catching.z += 0.9 * Math.max(0, -dt)
+      // Without a stop, for as long as he has until the hands part.
+      const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38))
+      const body = facing(neck, throwingSide * lerp(0.31, 0.2, up), lerp(-0.2, 0.08, up), lerp(-0.35, -0.2, up))
+      body.add(overThigh(body)).add(facing(new V(), side * 0.056, 0, 0))
+      const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
+      // On a backhand the bare hand stays behind him until he has the ball.
+      hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.04, 0.24))))
+    }
+    const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
+    // The elbow of the bare arm goes up and out as the ball comes to his hip, so
+    // that the hand is on top of the ball, ready to take it out of the glove. The
+    // other forearm lies across his belly.
+    const elbowUp = funnel * ease(dt, 0.05, 0.22)
     // Let go of the running stroke before the hands come up together.
     const raise = !glove && form?.kind === 'two' ? ease(dt, -0.78, -0.45) * (1 - ease(dt, 0.2, 0.5)) : 0
     const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - raise) * (1 - target)
@@ -2445,8 +2750,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         facing(new V(), side * 1.28, -0.32 * high - 0.15, -0.59),
         field * (1 - 0.81 * high * ease(dt, 0.024, 0.19)),
       )
+      // Under a fly his elbow is below the glove, not out to the side of it.
+      // Down from over his head it bends out to his side and ahead, not behind his face.
+      const above = (fly?.high ?? 0) * ease(hand.z - shoulder.z, 0.1, 0.4)
+      if (fly) pole.lerp(facing(new V(), side * lerp(0.45, 1, above), lerp(-0.2, 0.5, above), lerp(-1, -0.4, above)), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
       // Far across his body, the elbow hangs under the arm, clear of his chin.
-      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15))
+      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15) * (1 - above))
     } else if (flip) {
       const through = ease(release, -0.145, 0.008)
       const enter = 1 - ease(release, 0.4, 0.75)
@@ -2472,6 +2781,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pole.lerp(drive, eased)
       if (action) pole.normalize().lerp(action.pole.normalize(), whip)
     }
+    if (lead) pole.normalize().lerp(lead.pole.normalize(), leading)
+    if (elbowUp) pole.normalize().lerp(facing(new V(), side, glove ? -0.3 : -0.4, glove ? 0.1 : 0.35).normalize(), elbowUp)
+    // The loose arm bends back at the elbow, not out like a wing.
+    if (fly && !glove) pole.lerp(facing(new V(), side * 0.25, -1.3, -0.35), bareShare(fly, dt, release) * (1 - throwMove))
     if (recover) pole.lerp(facing(new V(), side * 0.29, -0.82, -1.1), recover)
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
@@ -2503,7 +2816,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // A bare hand held out for balance keeps its elbow behind it.
       const both = glove || form?.kind === 'two' ? 1 : 0
       const turned = lowGrounder * ease(dt, -0.55, -0.12) * (1 - ease(dt, 0.08, 0.5)) * (1 - ease(release, -0.4, -0.1))
-      const w = both * turned * bend * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
+      const w = (1 - elbowUp) * both * turned * bend * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
       pole.copy(rotateToward(pole, frontPole, w))
     }
     // Scooping on the run, the near knee drives up past the glove arm as the
@@ -2513,7 +2826,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         lowGrounder *
         ease(dt, -0.02, 0.07) *
         (1 - ease(dt, 0.08, 0.3)) *
-        ease(leg.knee.z - leg.hip.z, -0.3, 0.1)
+        ease(leg.knee.z - leg.hip.z, -0.3, 0.1) * (1 - elbowUp)
       const inside = latH.clone().multiplyScalar(-side)
       inside.addScaledVector(axis, -axis.dot(inside))
       // As the hand crosses the chest the arm points inside by itself.
@@ -2538,7 +2851,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
     if (!glove && lowGrounder) {
       const share = lowGrounder * ease(dt, -0.6, -0.4) * (1 - ease(dt, 0.35, 0.6)) * (1 - ease(release, -0.4, -0.25))
-      if (share) roundLeg(arm, leg, hips, side, 0.343 * style.stature, share, event.at === t ? 0 : ease(Math.abs(dt), 0, 0.06) * (1 - hold))
+      if (share) roundLeg(arm, leg, hips, side, 0.343 * style.stature, share, event.at === t ? 0 : ease(Math.abs(dt), 0, 0.06) * (1 - hold) * (1 - funnel))
     }
     if (throwMove && !glove && !flip) {
       arm.followThrough = finish
@@ -2550,6 +2863,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       arm.hinge =
         throwMove *
         (0.461 - 0.761 * ease(release, -0.003, 0.068) + 0.3 * ease(release, 0.09, 0.231))
+      if (long) {
+        // His hand is on top of the ball as it goes down and back: the palm is to
+        // the rear, and stays there until the forearm comes up.
+        const over = long * ease(release, -0.52, -0.4) * (1 - ease(release, -0.29, -0.19))
+        arm.roll += 0.85 * over
+        // The wrist is bent back the most when he is turned the most.
+        arm.hinge += long * 0.28 * ease(release, -0.27, -0.2) * (1 - ease(release, -0.17, -0.1)) - 0.4 * over
+      }
     }
     if (flip && throwMove && !glove) {
       // Turn the palm up and uncurl the throwing fingers as the
@@ -2568,7 +2889,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     roll: gloveRoll(catcher, hold) + 0.25 * settleGlove + 0.58 * returning,
     hinge: 0.09 + 0.83 * catcher + 0.419 * hold + 0.21 * returning,
     deviation: 0,
-    weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022, 0.347)),
+    ...(leading ? { roll: -0.7 * leading, hinge: -0.5 * leading * ease(release, -0.17, -0.06) } : {}),
+    weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022 + 0.13 * longArm, 0.347 + 0.13 * longArm)),
     close: event?.reachOnly
       ? 0
       : Math.max(
@@ -2586,10 +2908,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     stride: run.stride,
     hipPitch: run.hipPitch + 0.17 * scoop.carry + 0.14 * fold,
     chest,
-    head,
+    // Until the ball goes his face is turned a little to the side his chest is on.
+    head: leading ? head - throwingSide * 0.24 * leading * (1 - ease(release, -0.03, 0.08)) : head,
     look,
+    // His head goes over to the glove side, out of the way of the arm that comes through.
+    tip: leading ? -throwingSide * 0.48 * leading * ease(release, -0.13, -0.02) * (1 - ease(release, 0.08, 0.28)) : 0,
     arms: [armPose(-1), armPose(1)],
     legs,
+    funnel,
   }
   if (event?.pickoff) {
     if (setHold) {
