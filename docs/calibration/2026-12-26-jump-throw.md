@@ -48,4 +48,17 @@ He throws to the ground 2.4 m in front of the bag, where the middle one of the r
 
 ## 4. What it does in games
 
-TABLE
+`first_throw_probe`, 153 games: 8 jump throws, one in 19 games, by shortstops and third basemen. In 160 games of a version that jumped more often there were 23. All 31 together, against the real ones:
+
+| | Ours (31) | MLB |
+| --- | ---: | ---: |
+| Length, middle | 40.8 m | 43.6 m |
+| Speed, middle | 29.2 m/s | 29.9 m/s |
+| Height of the hand, middle | 2.39 m | 2.40 m |
+| Bounce or scoop | 48% | 49% |
+| High | 3% | 5% |
+| Out | 42% | 49% |
+
+MLB's first three rows are the 17 clips, the last three the 73 throws let go above 2.2 m. After this count the highest release came down to 2.5 m; the count was not repeated.
+
+The standard games, with the arm slots, are in the [arm-slot note](2026-12-26-arm-slot.md) §6: runs do not change.
