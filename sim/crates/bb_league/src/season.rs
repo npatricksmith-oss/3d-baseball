@@ -1859,6 +1859,8 @@ mod tests {
     fn the_opposing_starter_sets_each_order() {
         use bb_observe::Hand::{Left, Right};
         let mut l = League::new(11, 4, 6).unwrap();
+        // The standing orders, with nobody resting (`crate::rest` has its own tests).
+        l.days_off = false;
         let jobs = l.jobs(1, &[(100_001, 1, 0), (150_000, 1, 0)], false);
         for line in l.lineups.iter_mut().chain(&mut l.farm.lineups) {
             line.vs_left = line.order;
