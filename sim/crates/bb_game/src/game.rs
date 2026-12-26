@@ -207,7 +207,12 @@ pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input
         Event::RunnerPassed { runner, .. }
         | Event::RunnerOut {
             runner,
-            kind: OutKind::FlyOut | OutKind::Force | OutKind::Strikeout | OutKind::Appeal,
+            kind:
+                OutKind::FlyOut
+                | OutKind::InfieldFly
+                | OutKind::Force
+                | OutKind::Strikeout
+                | OutKind::Appeal,
             ..
         } => *runner == batter,
         _ => false,
@@ -222,6 +227,7 @@ pub struct PlayViz {
     pub contests: Vec<crate::running::Contest>,
     pub first_base_call: Option<(f64, u16, bb_math::Vec3)>,
     pub home_decisions: Vec<crate::live::HomeDecision>,
+    pub first_sign: Option<crate::live::FirstSign>,
     pub pivot_slide: Option<crate::live::PivotSlide>,
     pub play: u32,
     pub label: String,
@@ -1033,6 +1039,7 @@ impl Game {
                 viz.actors = out.actors.clone();
                 viz.first_base_call = out.first_base_call;
                 viz.home_decisions = out.home_decisions.clone();
+                viz.first_sign = out.first_coach.sign;
                 viz.pivot_slide = out.pivot_slide;
                 viz.secured = out.secured.clone();
                 viz.released = out.released.clone();
@@ -1324,6 +1331,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::BatContact { t }
+        | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
         | Input::BallSettled { t, .. }
