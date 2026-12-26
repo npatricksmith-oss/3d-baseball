@@ -39,6 +39,7 @@ fn fact_time(input: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::BatContact { t }
+        | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
         | Input::BallSettled { t, .. }
@@ -381,6 +382,7 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             let PlayState::Pitch(_) = st.play else { return ev };
             st.play = PlayState::Live(new_live_play(st));
         }
+        Input::InfieldFlyJudged { t } => infield_fly_judged(st, t, &mut ev),
         Input::BallTouched { t, what } => live_touch(st, t, what, &mut ev),
         Input::BallPassedBase { fair, .. } => {
             if let PlayState::Live(lp) = &mut st.play {
@@ -1109,6 +1111,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         touched_fair: None,
         touched_short: false,
         caught: false,
+        infield_fly: None,
         runners,
         outs: Vec::new(),
         runs_pending: Vec::new(),
@@ -1131,6 +1134,7 @@ fn decide(st: &mut RulesState, fair: bool, ev: &mut Vec<Event>) {
     if fair {
         lp.fair = FairFoul::Fair;
         apply_call(st, PitchCall::InPlay, ev);
+        infield_fly_out(st, ev);
         judge_pending_passes(st, ev);
     } else {
         lp.fair = FairFoul::Foul;
@@ -1142,6 +1146,59 @@ fn decide(st: &mut RulesState, fair: bool, ev: &mut Vec<Event>) {
         st.play = PlayState::Dead;
         apply_call(st, PitchCall::Foul, ev);
     }
+}
+
+/// Whether the bases and the outs can make a fly an infield fly (OBR Definitions): runners on
+/// first and second, or the bases full, and fewer than two out.
+pub fn infield_fly_situation(st: &RulesState) -> bool {
+    st.outs < 2 && st.bases[0].is_some() && st.bases[1].is_some()
+}
+
+/// An umpire's judgment that an infielder can catch this fly with ordinary effort.
+fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
+    let situation = infield_fly_situation(st);
+    let PlayState::Live(lp) = &mut st.play else {
+        return;
+    };
+    if situation && lp.fair == FairFoul::Pending && !lp.grounded && lp.infield_fly.is_none() {
+        lp.infield_fly = Some(t);
+        ev.push(Event::InfieldFly { t });
+    }
+}
+
+/// On a fair infield fly the batter was out from the call, caught or not, so a pass of his since
+/// then is no ruling (rules-spec §5.9).
+fn drop_passes_after_call(lp: &mut LivePlay, batter: AgentId) {
+    if let (FairFoul::Fair, Some(called)) = (lp.fair, lp.infield_fly) {
+        let held = lp.pending_passes.len();
+        lp.pending_passes
+            .retain(|p| p.runner != batter || p.t < called);
+        if lp.pending_passes.len() < held {
+            // The held pass had taken him off the play: his out is still to be recorded.
+            for r in lp.runners.iter_mut().filter(|r| r.runner == batter) {
+                r.out = false;
+            }
+        }
+    }
+}
+
+/// An infield fly has come down fair and nobody caught it: the batter is out all the same, and
+/// nobody is forced any more (rules-spec §5.9).
+fn infield_fly_out(st: &mut RulesState, ev: &mut Vec<Event>) {
+    let batter = st.batter;
+    let PlayState::Live(lp) = &mut st.play else {
+        return;
+    };
+    if lp.infield_fly.is_none() || lp.caught {
+        return;
+    }
+    drop_passes_after_call(lp, batter);
+    if lp.pending_passes.iter().any(|p| p.runner == batter) {
+        // He had passed a runner before the call: that is his out.
+        return;
+    }
+    let t = lp.last_t;
+    retire(st, t, batter, 0, OutKind::InfieldFly, ev);
 }
 
 fn live_touch(st: &mut RulesState, t: f64, what: Touch, ev: &mut Vec<Event>) {
@@ -1534,9 +1591,10 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
             ev.push(Event::FairFoulDecided { fair: lp.fair == FairFoul::Fair });
             ev.push(Event::PitchResult { call: PitchCall::InPlay, balls: st.balls, strikes: st.strikes });
         }
+        let b = st.batter;
+        drop_passes_after_call(lp, b);
         // Passes made while the fly was in the air came first (rules-spec §5.5).
         judge_pending_passes(st, ev);
-        let b = st.batter;
         record_out(st, t, b, 0, OutKind::FlyOut, ev);
     } else if lp.fair == FairFoul::Pending {
         // A fielder touching a pending ground ball decides fair/foul there.
@@ -1832,7 +1890,7 @@ fn third_out(
     // (the batter is retired before reaching first), or an appeal on the batter at first or on a
     // forced runner at his forced base (OBR 5.08(a)).
     let no_runs = kind == OutKind::Force
-        || kind == OutKind::FlyOut
+        || matches!(kind, OutKind::FlyOut | OutKind::InfieldFly)
         || batter_before_first
         || missed_forced_appeal;
     st.play = PlayState::Dead;
@@ -1937,6 +1995,7 @@ fn play_timeout(st: &mut RulesState, _t: f64, ev: &mut Vec<Event>) {
         lp.fair = FairFoul::Fair;
         ev.push(Event::FairFoulDecided { fair: true });
         ev.push(Event::PitchResult { call: PitchCall::InPlay, balls: st.balls, strikes: st.strikes });
+        infield_fly_out(st, ev);
         judge_pending_passes(st, ev);
     }
     let PlayState::Live(mut lp) = st.play.clone() else { return };

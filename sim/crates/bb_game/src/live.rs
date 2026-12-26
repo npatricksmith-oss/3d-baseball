@@ -27,6 +27,7 @@ mod expected_throw;
 mod fly_dive;
 mod ground_cue;
 mod holder;
+mod infield_fly;
 mod keep_after;
 mod misplay;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
@@ -3665,6 +3666,7 @@ fn fact_time(f: &Input) -> Option<f64> {
         Input::PitchDelivered { t }
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
+        | Input::InfieldFlyJudged { t }
         | Input::BatContact { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
@@ -5907,6 +5909,9 @@ struct Sim<'a> {
     /// The first glove possession with no ground or wall touch ruled before it: a possible
     /// catch, visible to every runner, whose call he waits for whatever the ruling is.
     flight_secured_at: Option<f64>,
+    /// The umpires have looked at this fly for an infield fly, and when they called one.
+    infield_fly_judged: bool,
+    infield_fly_at: Option<f64>,
     /// The latest catch was low or diving: a close call for the umpire.
     low_catch: bool,
     st: &'a mut RulesState,
@@ -5983,7 +5988,13 @@ impl<'a> Sim<'a> {
                     // to on an appeal, ahead to on a force or a tag), at his top speed.
                     let r = &self.r[k];
                     let margin_s = match kind {
-                        OutKind::FlyOut | OutKind::Strikeout => if self.low_catch { 0.0 } else { f64::INFINITY },
+                        OutKind::FlyOut | OutKind::InfieldFly | OutKind::Strikeout => {
+                            if self.low_catch {
+                                0.0
+                            } else {
+                                f64::INFINITY
+                            }
+                        }
                         OutKind::Force | OutKind::Appeal => (*base as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                         OutKind::Tag => (r.goal as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                     };
@@ -11814,7 +11825,7 @@ impl<'a> Sim<'a> {
     /// Forced while the batter is still a runner and every base behind this runner is held by
     /// a runner still legally in play.
     fn forced(&self, k: usize) -> bool {
-        self.force_with(k, |r| r.out)
+        self.force_with(k, |r| r.out || (r.start == 0 && self.infield_fly_heard()))
     }
 
     /// The rules have recorded a catch runner `k` has not yet seen called: its out and the
@@ -11840,7 +11851,8 @@ impl<'a> Sim<'a> {
     }
 
     fn runner_sees_out(&self, k: usize, other: &Runner) -> bool {
-        other.out && !(other.start == 0 && self.awaiting_catch_call(k))
+        other.start == 0 && self.infield_fly_heard()
+            || other.out && !(other.start == 0 && self.awaiting_catch_call(k))
     }
 
     fn runner_outs(&self, k: usize) -> u8 {
@@ -12135,7 +12147,10 @@ impl<'a> Sim<'a> {
             }
             (bits, runs)
         };
-        let outs = self.runner_outs(k) + u8::from(caught);
+        // On an infield fly the batter is out, caught or not, before the rules have recorded it.
+        let batting = self.r.iter().any(|o| o.start == 0 && !o.out);
+        let batter_out = caught || batting && self.infield_fly_heard();
+        let outs = self.runner_outs(k) + u8::from(batter_out);
         let value = |mine: u8, outs: u8| {
             let (bits, runs) = state(mine);
             run_expectancy(bits, outs) + runs
@@ -15540,6 +15555,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         caught_at: None,
         no_catch_at: None,
         flight_secured_at: None,
+        infield_fly_judged: false,
+        infield_fly_at: None,
         low_catch: false,
     }
 }
@@ -15585,6 +15602,8 @@ impl<'a> Sim<'a> {
             caught_at: self.caught_at,
             no_catch_at: self.no_catch_at,
             flight_secured_at: self.flight_secured_at,
+            infield_fly_judged: self.infield_fly_judged,
+            infield_fly_at: self.infield_fly_at,
             low_catch: self.low_catch,
             st,
             t: self.t,
@@ -15761,6 +15780,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         if sim.done {
             break;
         }
+        sim.judge_infield_fly();
         // A runner on a grounder that came down near his first look still has
         // to react to the public ruling. Two outs leaves only the contact clock.
         if !runners_started && !sim.caught() && sim.t - t_c >= read_s - 1e-9
@@ -28555,6 +28575,126 @@ mod tests {
         sim.t = 0.4 + 0.5;
         sim.assign();
         sim
+    }
+
+    /// A pop-up or fly `land` m from home (vacuum range), `up_deg` up and `az_deg` from center,
+    /// played out with runners on `bases` and `outs` out; the fielders' hands are `hands`.
+    fn fly_with_runners(
+        (land, up_deg, az_deg): (f64, f64, f64),
+        bases: &[u8],
+        outs: u8,
+        hands: f64,
+    ) -> (LiveOutput, RulesState) {
+        let (up, az) = (up_deg.to_radians(), az_deg.to_radians());
+        let v = m::sqrt(land * 9.80665 / m::sin(2.0 * up));
+        let on: Vec<(AgentId, u8)> = bases.iter().map(|&b| (4 + b as u16, b)).collect();
+        let mut fx = fixture(&on);
+        fx.st.outs = outs;
+        let run = |id, base| RunnerIn {
+            id,
+            base,
+            speed: 8.2,
+            tau_s: RUNNER_TAU,
+        };
+        let mut runners = vec![run(fx.st.batter, 0)];
+        runners.extend(on.iter().map(|&(id, b)| run(id, b)));
+        let mut st = fx.st.clone();
+        let mut inp = input(&fx, runners);
+        let flat = v * m::cos(up);
+        inp.ball.v = Vec3::new(flat * m::sin(az), flat * m::cos(az), v * m::sin(up));
+        for a in inp.fattrs.iter_mut() {
+            a.hands = hands;
+        }
+        (simulate_live(&inp, &mut st), st)
+    }
+
+    fn infield_fly_called(out: &LiveOutput) -> Option<f64> {
+        out.events.iter().find_map(|e| match e {
+            Event::InfieldFly { t } => Some(*t),
+            _ => None,
+        })
+    }
+
+    // OBR Definitions, Infield Fly (#352): a fair fly an infielder can catch with ordinary
+    // effort, first and second or the bases full, fewer than two out; not a line drive.
+    #[test]
+    fn umpires_call_an_infield_fly_only_when_the_rule_allows_it() {
+        for az in [-30.0, -10.0, 15.0, 30.0] {
+            let pop = (36.0, 75.0, az);
+            for (bases, outs, rule) in [
+                (&[1, 2][..], 0, true),
+                (&[1, 2, 3][..], 1, true),
+                (&[1, 2][..], 2, false),
+                (&[1][..], 0, false),
+                (&[2, 3][..], 0, false),
+                (&[1, 3][..], 0, false),
+            ] {
+                let (out, _) = fly_with_runners(pop, bases, outs, 0.0);
+                let t = infield_fly_called(&out);
+                assert_eq!(t.is_some(), rule, "{az} {bases:?} {outs}");
+                // Early enough for the runners: the ball has only just started down.
+                let caught = out.secured[0].0;
+                assert!(
+                    t.is_none_or(|t| t > 0.4 && t < caught - 1.0),
+                    "{t:?} {caught}"
+                );
+            }
+            // One for the outfielders, and one hit on a line at an infielder's height.
+            for ball in [(95.0, 45.0, az), (60.0, 18.0, az)] {
+                let (out, _) = fly_with_runners(ball, &[1, 2], 0, 0.0);
+                assert_eq!(infield_fly_called(&out), None, "{ball:?}");
+            }
+        }
+    }
+
+    // The rule's purpose (#352): no double play on a pop-up that is let drop. The batter is out,
+    // nobody is forced, and a runner who stays on his base is safe there.
+    #[test]
+    fn a_dropped_infield_fly_puts_only_the_batter_out() {
+        let mut dropped = 0;
+        for az in [-30.0, -20.0, -10.0, 5.0, 15.0, 30.0] {
+            for (up, bases) in [
+                (70.0, &[1, 2][..]),
+                (78.0, &[1, 2]),
+                (70.0, &[1, 2, 3]),
+                (78.0, &[1, 2, 3]),
+            ] {
+                let (out, st) = fly_with_runners((36.0, up, az), bases, 0, 0.12);
+                assert!(infield_fly_called(&out).is_some(), "{az} {up}: not called");
+                let caught = out.events.iter().any(|e| matches!(e, Event::Catch { .. }));
+                if caught {
+                    continue;
+                }
+                dropped += 1;
+                let outs: Vec<OutKind> = out
+                    .events
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::RunnerOut { kind, .. } => Some(*kind),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(outs, [OutKind::InfieldFly], "{az} {up} {bases:?}");
+                assert!(!st.bases.contains(&Some(0x0001)), "the batter is out");
+                // The man who should have caught it has the putout, alone (OBR 9.09(b)(1)), and
+                // no error cost the out.
+                let book = crate::scorekeeping::Scorekeeper {
+                    env: &FlightEnv::default_env(),
+                    field: &Field::default(),
+                    fielders: &core::array::from_fn(FielderAttrs::average),
+                    runners: &[],
+                    out: &out,
+                };
+                let [credit] = &book.credits()[..] else {
+                    panic!("one out, one putout");
+                };
+                assert_eq!(credit.putout, out.scorer_muffs[0].fielder);
+                assert!(credit.assists.is_empty());
+                let warning = |e: &Event| matches!(e, Event::RulesWarning { .. });
+                assert!(!out.events.iter().any(warning), "{:?}", out.events);
+            }
+        }
+        assert!(dropped > 5, "only {dropped} dropped");
     }
 
     fn call_of(sim: &Sim, i: usize) -> (u8, f64) {
