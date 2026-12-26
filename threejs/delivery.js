@@ -691,7 +691,10 @@ export function delivery(play, actor, now, style, pose, weight,
       ? 0.076 + 0.17 * ease(Math.abs(pose.hips - home), 0.22, 1.33)
       : 0.081 + 0.143 * drop
     leg.ankle.addScaledVector(across(home), side * arc * liftStep)
-    leg.ankle.z += (back ? 0.137 : 0.162) * liftStep
+    // Under low hips the shoe stays near the dirt. Higher up it would come beside the
+    // hip, and the knee would flip over to its other side in one picture.
+    const room = walk ? 1 : ease(pose.pelvis.z / s, 0.45, 0.8)
+    leg.ankle.z += (back ? 0.137 : 0.162) * liftStep * lerp(0.2, 1, room)
     leg.toe = turn(leg.toe, heading(toe), footWeight)
     leg.heel = lerp(leg.heel, heel, footWeight)
     leg.hip
