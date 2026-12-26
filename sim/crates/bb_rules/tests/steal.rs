@@ -562,3 +562,62 @@ fn uncaught_third_strike_overthrow_and_hit_batter_follow_obr() {
     assert_eq!(st.play, PlayState::Dead);
     assert_eq!(st.outs, 1);
 }
+
+/// A pitch that got away, and the men on base who go on it.
+fn loose_pitch(st: &mut RulesState, swung: bool, before: &[(AgentId, Base)], after: &[(AgentId, Base)], kind: Loose) -> Vec<Event> {
+    let mut ev = step(st, &Input::PitchDelivered { t: 0.0 });
+    for &(agent, base) in before {
+        ev.extend(step(st, &Input::BaseLeft { t: -1.1, agent, base }));
+    }
+    ev.extend(step(st, &Input::PitchCrossed { t: 0.42, in_zone: false, bounced: false }));
+    ev.extend(step(st, &Input::PitchGotAway { t: 0.45, kind }));
+    for &(agent, base) in after {
+        ev.extend(step(st, &Input::BaseLeft { t: 0.75, agent, base }));
+    }
+    ev.extend(step(st, &Input::SwingMeasured { t: 0.8, swung }));
+    ev
+}
+
+fn touch(st: &mut RulesState, agent: AgentId, base: Base) -> Vec<Event> {
+    step(st, &Input::BaseTouched { t: 4.0, agent, base, holding_ball: false })
+}
+
+#[test]
+fn a_runner_who_goes_on_a_loose_pitch_does_not_steal() {
+    for (kind, cause) in [(Loose::WildPitch, AdvanceCause::WildPitch), (Loose::PassedBall, AdvanceCause::PassedBall)] {
+        let (mut st, runner) = runner_on_first_full_count(0);
+        (st.balls, st.strikes) = (0, 0);
+        loose_pitch(&mut st, false, &[], &[(runner, 1)], kind);
+        assert_eq!(st.balls, 1);
+        assert_eq!(touch(&mut st, runner, 2), [Event::RunnerAdvanced { runner, from: 1, to: 2, cause }]);
+        assert_eq!(st.play, PlayState::Dead);
+        // He had already gone: a stolen base (OBR 9.07(a)).
+        let (mut st, runner) = runner_on_first_full_count(0);
+        (st.balls, st.strikes) = (0, 0);
+        loose_pitch(&mut st, false, &[(runner, 1)], &[], kind);
+        assert_eq!(touch(&mut st, runner, 2), [Event::RunnerAdvanced { runner, from: 1, to: 2, cause: AdvanceCause::Steal }]);
+    }
+}
+
+#[test]
+fn the_man_on_third_scores_on_a_wild_pitch() {
+    let (mut st, runner) = runner_on_first_full_count(0);
+    (st.bases, st.balls, st.strikes) = ([None, None, Some(runner)], 0, 0);
+    loose_pitch(&mut st, false, &[], &[(runner, 3)], Loose::WildPitch);
+    let ev = touch(&mut st, runner, 4);
+    assert_eq!(ev[0], Event::RunnerAdvanced { runner, from: 3, to: 4, cause: AdvanceCause::WildPitch });
+    assert!(ev.contains(&Event::RunScored { runner }), "{ev:?}");
+    assert_eq!((st.score()[0], st.bases), (1, [None; 3]));
+}
+
+#[test]
+fn strike_three_that_gets_away_in_the_air_lets_the_batter_run() {
+    let (mut st, runner) = runner_on_first_full_count(0);
+    st.bases = [None, Some(runner), None];
+    let batter = st.batter;
+    loose_pitch(&mut st, true, &[], &[(runner, 2)], Loose::PassedBall);
+    assert!(matches!(st.play, PlayState::Steal(sp) if sp.batter_runner == Some(batter)), "{:?}", st.play);
+    touch(&mut st, batter, 1);
+    touch(&mut st, runner, 3);
+    assert_eq!((st.outs, st.bases), (0, [Some(batter), None, Some(runner)]));
+}

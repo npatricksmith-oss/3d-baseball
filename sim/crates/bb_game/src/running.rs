@@ -384,6 +384,8 @@ pub struct Contest {
     pub choice: bool,
     pub pickoff: bool,
     pub uncaught_third: bool,
+    /// He went on a pitch that got away: a wild pitch or a passed ball, not a steal.
+    pub loose: bool,
     pub wild: bool,
     /// He slides in head first (a steal only, `steal::StealRace::head_first`).
     pub head_first: bool,

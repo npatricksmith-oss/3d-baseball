@@ -9,7 +9,7 @@ import { overheadFrame } from './overhead.js'
 import { plateTimes, runnerWatch, watchRows } from './runner-watch.js'
 import { standOutline } from './stands.js'
 import { coachBox } from './third-coach.js'
-import { approachTrack, ballAt, poseAt } from './tracks.js'
+import { approachTrack, ballAt, pitchEnd, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
 
@@ -539,10 +539,13 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
 
   // 2. Steal / pickoff tag play on a non-batted pitch: stay on Center Field until the
   //    pitch arrives, then show the throw and cut to the receiving base for the tag.
+  //    When the pitch gets away from the catcher, the high camera shows him go after it.
+  const away = play?.pitch?.loose?.at
   const stealPlay = !timing && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
-  if (stealPlay) {
-    if (t < events[0].at) return { mode: 'broadcast-pitch', index: 0 }
-    if (events.length === 1) return { mode: 'broadcast-base', index: 0 }
+  if (stealPlay || (away && events.length)) {
+    if (t < (away ? Math.min(away + 1, events[0].at) : events[0].at)) return { mode: 'broadcast-pitch', index: 0 }
+    if (away && t < events[0].at) return { mode: 'broadcast-high', index: 0 }
+    if (events.length === 1) return { mode: stealPlay ? 'broadcast-base' : 'broadcast-high', index: 0 }
     const next = events.findIndex((_, i) => i > 0 && t <= cutAt(events, i))
     const idx = next < 0 ? events.length - 1 : next
     const prev = events[idx - 1]
@@ -1313,11 +1316,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const stealPlay =
-      analysis.contact == null && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
+      analysis.contact == null &&
+      (events[0]?.throwAt != null || events[0]?.tags?.length > 0 || play.pitch?.loose != null)
 
     // Before contact on batted balls, or on ordinary pitches with no steal: hold behind catcher.
     if (analysis.contact == null && !stealPlay) return start
-    const moveStart = stealPlay ? events[0].at : analysis.contact
+    const moveStart = stealPlay ? pitchEnd(play, events) : analysis.contact
     if (t <= moveStart) return start
 
     return movingPlan(play, events, 'action', aspect, base, metrics, planAction)(t)
@@ -1336,7 +1340,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const moveStart =
-      analysis.contact ?? (events[0]?.throwAt != null ? events[0].at : null)
+      analysis.contact ??
+      (events[0]?.throwAt != null || play.pitch?.loose ? pitchEnd(play, events) : null)
     if (play.ball?.length && moveStart != null && t > moveStart) {
       // Spectator stays in their seat and naturally turns their head to watch the play.
       const sb = smoothBall(play, t, 0.28, moveStart)

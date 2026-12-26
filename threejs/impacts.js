@@ -308,7 +308,7 @@ export function voiceCues(play, info, park, sfxCues = null) {
     add(isStrikeout(pitch, summary) ? 'umpire/strike_three' : 'umpire/strike', at)
   } else if (pitch?.call === 'Ball' && contact == null) {
     const plate = pitchLocation(play)
-    let callBase = events.find((e) => e.receive)?.at
+    let callBase = events.find((e) => e.receive)?.at ?? pitch.loose?.at
     if (callBase == null && play.ball?.length) {
       const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
       callBase = crossing ? crossing[0] : (plate?.at ?? play.ball.at(-1)[0])

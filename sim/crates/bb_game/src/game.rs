@@ -3,6 +3,7 @@
 //! Each side uses one pitcher and a fixed batting order.
 
 use bb_agents::batter::Scouting;
+use bb_agents::running::OnThePitch;
 use bb_observe::PitchType;
 use bb_physics::ground::Field;
 use crate::weather::Conditions;
@@ -220,11 +221,28 @@ pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input
     (touched_first || awarded) && !retired
 }
 
+impl PlayViz {
+    /// The ball in the catcher's hand: from the pitch, or after he ran it down.
+    fn catcher_has(&mut self, loose: Option<&crate::loose_pitch::LoosePitch>, t_plate: f64, at_plate: bb_math::Vec3, catcher: u16) {
+        let Some(l) = loose else {
+            self.batted.push([t_plate, at_plate.x, at_plate.y, at_plate.z]);
+            self.secured.push((t_plate, catcher));
+            return;
+        };
+        if self.batted.is_empty() {
+            self.batted.extend(l.ball.iter().map(|(t, p)| [*t, p.x, p.y, p.z]));
+            self.secured.push((l.t_got, catcher));
+        }
+    }
+}
+
 /// One pitch's paths for visualization: samples are (t, x, y, z) in play time.
 #[derive(Clone, Debug, Default)]
 pub struct PlayViz {
     pub delivery: crate::running::Delivery,
     pub contests: Vec<crate::running::Contest>,
+    /// The pitch got away from the catcher.
+    pub loose: Option<crate::loose_pitch::LoosePitch>,
     pub first_base_call: Option<(f64, u16, bb_math::Vec3)>,
     pub home_decisions: Vec<crate::live::HomeDecision>,
     pub first_sign: Option<crate::live::FirstSign>,
@@ -671,6 +689,62 @@ impl Game {
         let primary = |base: u8| {
             crate::live::primary_s(base, leads[base as usize]) + plan.extra_lead_m[base as usize]
         };
+        // A pitch that nobody hits can get away from the catcher, and the runners read it.
+        let t_plate = rec.t_plate.unwrap_or_else(|| pitch_flight.last().t);
+        let (mut going, mut steal_go) = (going, steal_go);
+        let mut on_loose = [false; 3];
+        let loose = if bases_before.iter().any(|r| r.is_some()) || st.strikes == 2 {
+            use crate::pa::Call;
+            matches!(rec.call, Call::Ball | Call::CalledStrike | Call::SwingingStrike)
+                .then(|| {
+                    let home = crate::play::positions_called(
+                        mu.batter.bats,
+                        plan.delivery.plays_for_first(),
+                        bases_before[1].is_some(),
+                        st.outs,
+                        field_call,
+                    );
+                    let catch = crate::loose_pitch::Receiving {
+                        env: &mu.env,
+                        field: &self.field,
+                        seed,
+                        play,
+                        catcher: ((1 - side as u16) << 8) | 0x82,
+                        attrs: weather.fielder(self.fattrs[1 - side][1]),
+                        pos: home[1],
+                    };
+                    let loose = catch.gets_away(rec.release, 0.0, &Default::default())?;
+                    let walk = rec.call == Call::Ball && st.balls >= 3;
+                    // The lead runner first: the man behind him needs his base.
+                    for i in (0..3).rev() {
+                        let Some(id) = bases_before[i] else { continue };
+                        let base = i as u8 + 1;
+                        let awarded = walk && bases_before[..=i].iter().all(|b| b.is_some());
+                        let ahead = i == 2 || bases_before[i + 1].is_none() || going[i + 2] == OnThePitch::Go;
+                        if awarded || !ahead || going[i + 1] == OnThePitch::Go {
+                            continue;
+                        }
+                        let read = crate::loose_pitch::LooseReadParams::default();
+                        let runner = crate::loose_pitch::Reader {
+                            id,
+                            from: base,
+                            primary_s: primary(base),
+                            shuffle: &shuffle.off(base),
+                            v_max: self.runner_speed.speed(id),
+                            tau: runner_tau(id),
+                        };
+                        if runner.goes(&catch, &loose, home[0], &read) {
+                            going[i + 1] = OnThePitch::Go;
+                            steal_go[i + 1] = loose.t_loose + read.react_s;
+                            on_loose[i] = true;
+                        }
+                    }
+                    Some(loose)
+                })
+                .flatten()
+        } else {
+            None
+        };
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams {
             steal_go_s: steal_go[base as usize],
             ..shuffle.off(base)
@@ -697,7 +771,11 @@ impl Game {
             viz.batter_attrs = Some(mu.batter.clone());
         }
         if record {
-            let t_end = rec.contact_state.map(|c| c.0).unwrap_or(pitch_flight.last().t);
+            let t_end = match (&loose, rec.contact_state) {
+                (Some(l), _) => l.ball[0].0,
+                (None, Some(c)) => c.0,
+                (None, None) => pitch_flight.last().t,
+            };
             let mut t = 0.0;
             while t <= t_end && viz.pitch.len() < crate::live::MAX_TRACK_SAMPLES {
                 let (p, _) = pitch_flight.at(t);
@@ -710,17 +788,24 @@ impl Game {
         // first move: a steal attempt (rules-spec §8).
         for (i, r) in bases_before.iter().enumerate() {
             if let Some(id) = *r {
-                if going[i + 1] == bb_agents::running::OnThePitch::Go {
+                if going[i + 1] == OnThePitch::Go && !on_loose[i] {
                     facts.push(Input::BaseLeft { t: steal_go[i + 1], agent: id, base: i as u8 + 1 });
                 }
             }
         }
         // Facts carry real times (Codex M4 review #22). A pitch hit before the plate never
         // crossed it.
-        let t_plate = rec.t_plate.unwrap_or_else(|| pitch_flight.last().t);
         let t_contact = rec.contact_state.map(|c| c.0);
         if t_contact.map(|tc| tc > t_plate).unwrap_or(true) {
             facts.push(Input::PitchCrossed { t: t_plate, in_zone: rec.in_zone, bounced: rec.bounced });
+        }
+        if let Some(l) = &loose {
+            facts.push(Input::PitchGotAway { t: l.t_loose, kind: l.charged() });
+            for (i, r) in bases_before.iter().enumerate() {
+                if let Some(id) = r.filter(|_| on_loose[i]) {
+                    facts.push(Input::BaseLeft { t: steal_go[i + 1], agent: id, base: i as u8 + 1 });
+                }
+            }
         }
         let mut batted = None;
         let mut scorer_evidence = None;
@@ -762,9 +847,15 @@ impl Game {
                 field_call,
             );
             let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
+            // Where and when the catcher has the ball, and how long he needs to throw it.
+            let mut catcher_at = home[1];
+            let mut t_ball = t_plate;
+            let mut recovery = crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced);
+            if let Some(l) = &loose {
+                (catcher_at, t_ball, recovery) = (l.at, l.t_got, crate::loose_pitch::BEND_S);
+            }
             let mut batter_threw = false;
             if let Some(batter_id) = sp.batter_runner {
-                batter_threw = true;
                 let pivot = mu.template.pivot(&mu.batter);
                 let batter_box = bb_math::Vec3::new(pivot.x, pivot.y, 0.0);
                 let race = crate::steal::uncaught_third_race(&crate::steal::UncaughtStrikeInput {
@@ -774,27 +865,34 @@ impl Game {
                     play,
                     catcher: fid(1),
                     catcher_attrs: weather.fielder(self.fattrs[fside][1]),
-                    catcher_pos: home[1],
+                    catcher_pos: catcher_at,
                     first_attrs: weather.fielder(self.fattrs[fside][2]),
                     first_pos: home[2],
                     batter_box,
                     v_max: self.runner_speed.speed(batter_id),
                     tau: runner_tau(batter_id),
-                    pitch_at_plate: pitch_flight.at(t_plate).0,
+                    recovery_s: if loose.is_some() {
+                        recovery
+                    } else {
+                        crate::steal::recovery_s(pitch_flight.at(t_plate).0, true)
+                    },
                     t_plate,
+                    t_ball,
+                    may_hold: loose.is_some(),
                 });
+                batter_threw = !race.held;
                 viz.contests.push(crate::running::Contest {
                     runner: batter_id,
                     base: 1,
-                    thrower: fid(1),
-                    cover: fid(2),
+                    thrower: if race.held { 0 } else { fid(1) },
+                    cover: if race.held { 0 } else { fid(2) },
                     t_start: race.t_go,
                     jump_s: race.t_go - plan.delivery.commit,
                     transfer_s: race.exchange_s,
                     t_release: race.t_release,
                     t_touch: race.t_touch,
                     t_tag: race.t_out,
-                    wild: !race.t_out.is_finite(),
+                    wild: !race.t_out.is_finite() && !race.held,
                     out_of_play: race.out_of_play,
                     uncaught_third: true,
                     ball: race.ball.clone(),
@@ -837,12 +935,12 @@ impl Game {
                     facts.push(f);
                 }
                 if record {
-                    let (pp, _) = pitch_flight.at(t_plate);
-                    viz.batted.push([t_plate, pp.x, pp.y, pp.z]);
+                    viz.catcher_has(loose.as_ref(), t_plate, pitch_flight.at(t_plate).0, fid(1));
                     viz.batted
                         .extend(race.ball.iter().map(|(t, p)| [*t, p.x, p.y, p.z]));
-                    viz.secured.push((t_plate, fid(1)));
-                    viz.released.push((race.t_release, fid(1)));
+                    if !race.held {
+                        viz.released.push((race.t_release, fid(1)));
+                    }
                     if race.t_out.is_finite() {
                         viz.secured.push((race.t_receive, fid(2)));
                     }
@@ -854,7 +952,6 @@ impl Game {
             // is not thrown at, nor is a runner stealing while the catcher throws to first on
             // an uncaught third strike).
             let lead = (0..3).rev().find(|&i| sp.runners[i].is_some());
-            let recovery = crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced);
             // With a man on third the catcher may keep the ball. He knows his own exchange and
             // arm, and sees the runner's jump.
             let keeps = bases_before[2].is_some()
@@ -865,7 +962,7 @@ impl Game {
                         / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
                     let flight = read.throw_flight_s * read.arm_mph
                         / bb_math::units::mps_to_mph(catcher.arm);
-                    let tag = t_plate + recovery + exchange + flight + read.tag_s;
+                    let tag = t_ball + recovery + exchange + flight + read.tag_s;
                     let touch = crate::steal::touch_time(
                         1,
                         primary(1),
@@ -879,12 +976,37 @@ impl Game {
             for i in (0..3).rev() {
                 let Some(id) = sp.runners[i] else { continue };
                 let from = i as u8 + 1;
-                if batter_threw || Some(i) != lead || from >= 3 || plan.indifferent || keeps {
+                // Nobody has a chance at a runner who is this far ahead of the ball.
+                let read = loose.as_ref().map(|l| {
+                    let catch = crate::loose_pitch::Receiving {
+                        env: &mu.env,
+                        field: &self.field,
+                        seed,
+                        play,
+                        catcher: fid(1),
+                        attrs: weather.fielder(self.fattrs[fside][1]),
+                        pos: home[1],
+                    };
+                    let runner = crate::loose_pitch::Reader {
+                        id,
+                        from,
+                        primary_s: primary(from),
+                        shuffle: &shuffle_of(from),
+                        v_max: self.runner_speed.speed(id),
+                        tau: runner_tau(id),
+                    };
+                    let go = steal_go[from as usize];
+                    let p = Default::default();
+                    let far = runner.margin(&catch, l, home[0], go, &p) > crate::loose_pitch::FAR_AHEAD_S;
+                    (far, runner.catcher_keeps(&catch, l, home[0], &p).then(|| l.own_tag(&catch.attrs)))
+                });
+                let (far_ahead, own_tag) = read.unwrap_or_default();
+                if batter_threw || Some(i) != lead || (from >= 3 && loose.is_none()) || plan.indifferent || keeps || far_ahead {
                     // The cover man still runs to the bag for the throw that does not come.
                     if record
                         && keeps
                         && !batter_threw
-                        && let Some(run) = plan.covers[i]
+                        && let Some(run) = plan.covers.get(i).copied().flatten()
                     {
                         let man = weather.fielder(self.fattrs[fside][run.index]);
                         viz.actors.push((
@@ -908,11 +1030,39 @@ impl Game {
                     // trailing attempt, without sending a second touch to the rules.
                     viz.contests.push(crate::running::Contest {
                         runner: id, base: from + 1, t_start: sh.steal_go_s, jump_s: sh.steal_go_s - plan.delivery.commit, t_touch: t, t_tag: f64::INFINITY,
-                        choice: plan.indifferent, ..Default::default()
+                        choice: plan.indifferent && !on_loose[i], loose: on_loose[i], ..Default::default()
                     });
                     continue;
                 }
-                let run = plan.covers[i].expect("contested steal has a cover");
+                // The catcher runs back to home plate with the ball and tags him himself.
+                if let Some(t_tag) = own_tag {
+                    let sh = shuffle_of(from);
+                    let t_touch = crate::steal::touch_time(from, primary(from), &sh, self.runner_speed.speed(id), runner_tau(id), false);
+                    let f = if t_touch <= t_tag {
+                        Input::BaseTouched { t: t_touch, agent: id, base: 4, holding_ball: false }
+                    } else {
+                        Input::TagContact { t: t_tag, fielder: fid(1), runner: id, holding_ball: true }
+                    };
+                    let ev = step(st, &f);
+                    if t_tag < t_touch {
+                        calls.push(crate::umpire::OutCall { t_out: t_tag, runner: id, base: 4, margin_s: t_touch - t_tag, at: crate::play::base_pos(4) });
+                    }
+                    facts.push(f);
+                    self.pending_rules.extend(ev.iter().cloned());
+                    self.log.extend(ev);
+                    viz.contests.push(crate::running::Contest {
+                        runner: id, base: 4, cover: fid(1), t_start: sh.steal_go_s, jump_s: sh.steal_go_s - plan.delivery.commit,
+                        t_touch, t_tag, loose: on_loose[i], ..Default::default()
+                    });
+                    continue;
+                }
+                // On a ball that got away the infielders go when they see it, and the pitcher
+                // covers home.
+                let run = plan.covers.get(i).copied().flatten().unwrap_or(crate::steal::CoverRun {
+                    index: [crate::steal::second_base_cover(mu.batter.bats), 4, 0][i],
+                    base: from + 1,
+                    go: loose.as_ref().map_or(t_plate, |l| l.t_loose) + crate::play::IF_REACTION_S,
+                });
                 let cover = run.index;
                 let race = crate::steal::race_on_pitch(&crate::steal::StealInput {
                     env: &mu.env,
@@ -920,7 +1070,7 @@ impl Game {
                     play,
                     catcher: fid(1),
                     catcher_attrs: weather.fielder(self.fattrs[fside][1]),
-                    catcher_pos: home[1],
+                    catcher_pos: catcher_at,
                     cover: fid(cover),
                     cover_attrs: weather.fielder(self.fattrs[fside][cover]),
                     cover_pos: home[cover],
@@ -930,15 +1080,16 @@ impl Game {
                     v_max: self.runner_speed.speed(id),
                     tau: runner_tau(id),
                     shuffle: shuffle_of(from),
-                    t_catch: t_plate,
+                    t_catch: t_ball,
                     // Only a late break can be accelerated by seeing the catch.
-                    t_cover_go: run.go.min(t_plate + crate::play::IF_REACTION_S),
+                    t_cover_go: run.go.min(t_ball + crate::play::IF_REACTION_S),
                 }, recovery, &self.field);
                 viz.contests.push(crate::running::Contest {
                     runner: id, base: from + 1, thrower: fid(1), cover: fid(cover),
                     t_start: race.t_break, jump_s: race.t_break - plan.delivery.commit, transfer_s: race.exchange_s, t_release: race.t_release, t_touch: race.t_touch, t_tag: race.t_tag,
                     wild: !race.t_tag.is_finite(), out_of_play: race.out_of_play, ball: race.ball.clone(),
                     head_first: race.head_first,
+                    loose: on_loose[i],
                     ..Default::default()
                 });
                 if race.out_of_play {
@@ -958,18 +1109,18 @@ impl Game {
                     facts.push(f);
                 }
                 if record {
-                    let (pp, _) = pitch_flight.at(t_plate);
-                    viz.batted.push([t_plate, pp.x, pp.y, pp.z]);
+                    viz.catcher_has(loose.as_ref(), t_plate, pitch_flight.at(t_plate).0, fid(1));
                     viz.batted.extend(race.ball.iter().map(|(t, p)| [*t, p.x, p.y, p.z]));
-                    viz.secured.push((t_plate, fid(1)));
                     viz.released.push((race.t_release, fid(1)));
                     if race.t_tag.is_finite() { viz.secured.push((race.t_receive, fid(cover))); }
                     viz.actors.push((fid(cover), race.cover_track.clone()));
                 }
-                self.res.steals.push((outs_before as u8, race));
+                if !on_loose[i] {
+                    self.res.steals.push((outs_before as u8, race));
+                }
             }
             if matches!(st.play, bb_rules::PlayState::Steal(_)) {
-                let ev = step(st, &Input::PlayEndCheck { t: t_plate + 5.0 });
+                let ev = step(st, &Input::PlayEndCheck { t: t_ball + 5.0 });
                 self.pending_rules.extend(ev.iter().cloned());
                 self.log.extend(ev);
             }
@@ -1132,6 +1283,30 @@ impl Game {
             self.log.extend(out.events);
             facts.extend(out.facts);
             batted = Some(out.path);
+        }
+        if record && viz.batted.is_empty() && loose.is_some() {
+            let catcher = ((1 - side as u16) << 8) | 0x82;
+            viz.catcher_has(loose.as_ref(), t_plate, bb_math::Vec3::ZERO, catcher);
+        }
+        if let Some(l) = loose.filter(|_| record) {
+            // With a man on third the pitcher runs in to cover home plate, in front of it if no
+            // throw comes to him there.
+            let pitcher = ((1 - side as u16) << 8) | 0x81;
+            if bases_before[2].is_some() && !viz.actors.iter().any(|a| a.0 == pitcher) {
+                let man = weather.fielder(self.fattrs[1 - side][0]);
+                let go = l.t_loose + crate::play::IF_REACTION_S;
+                let spot = viz.standing[0].1;
+                viz.actors.push((pitcher, crate::loose_pitch::pitcher_comes_in(spot, &man, go)));
+            }
+            let mut track = l.track.clone();
+            // He goes back to home plate with it for his own tag.
+            if let Some(c) = viz.contests.iter().find(|c| c.base == 4 && c.thrower == 0 && c.t_tag.is_finite()) {
+                let t = c.t_tag.min(c.t_touch.max(l.t_got + 0.1));
+                track.push((l.t_got + 0.15, l.at));
+                track.push((t.max(l.t_got + 0.2), l.at * (0.5 / l.at.norm().max(0.5))));
+            }
+            viz.actors.push((((1 - side as u16) << 8) | 0x82, track));
+            viz.loose = Some(l);
         }
         if record && batted.is_none() {
             // Even a dead pitch or an uncontested advance has the same initial break.
@@ -1412,6 +1587,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         Input::PitchDelivered { t }
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
+        | Input::PitchGotAway { t, .. }
         | Input::BatContact { t }
         | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }

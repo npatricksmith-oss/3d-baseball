@@ -9,7 +9,8 @@ import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hopThrows } from './crow-hop.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { readFouls } from './foul-read.js'
-import { foulWait, strikeoutWalk } from './hitter-walk.js'
+import { foulWait, stepAside, strikeoutWalk } from './hitter-walk.js'
+import { roundHitter } from './loose-pitch.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
 import { finishRunners } from './runner-finish.js'
 import { roundBases } from './bag-turn.js'
@@ -21,7 +22,7 @@ import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
-import { ballAt } from './tracks.js'
+import { ballAt, pitchEnd } from './tracks.js'
 import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
 import { goToThrows } from './wide-throw.js'
@@ -37,7 +38,7 @@ import { goToThrows } from './wide-throw.js'
 // round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
+  const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(roundHitter(recorded), park.base)))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
   const roomy = passBehind(goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
@@ -55,7 +56,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
   const fieldTime = Math.min(playTime, fieldEnd)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const received = events[0]?.receive
   // So does the man with the last tag, until he has shown the glove.
   const tagged = taggedLast(events)
@@ -103,7 +104,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     takeMaskOff(pose, mask, t, (at) => playerPose(play, mask.catcher, at, contact, events, park.base))
   // A man who struck out walks off with his bat, for as long as the picture runs.
   // One who has hit a clear foul waits at the plate with it.
-  const struck = changing ? null : strikeoutWalk(play, park) ?? foulWait(play, park.base)
+  const struck = changing ? null : strikeoutWalk(play, park) ?? foulWait(play, park.base) ?? stepAside(play, park.base)
   function bodyOf(actor) {
     if (struck && actor.id === struck.actor.id && t > struck.from) return struck.pose(t)
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)

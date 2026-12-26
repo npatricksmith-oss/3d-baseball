@@ -549,6 +549,16 @@ the bare hand behind it, the shoulders round and the chin tucks. The sim
 stops a pitch where it lands. The viewer adds the hop into the catcher and
 the ball dying in front of him. It changes nothing in the game.
 
+**Pitches that get away (#491).** The game plays these itself: `pitch.loose`
+holds the time `at` which the ball leaves him, `byHim` if it went by, and the
+time to `go` after it. For a ball in the dirt he slides over behind it onto one
+knee, with the leg that pushed him stretched out (`CATCHER.slideTime`). He
+looks for the ball, stays down until `go`, starts bent low (`chaseLow`) and
+runs round the hitter (`loose-pitch.js`). The hitter backs out of the box with
+his bat (`stepAside` in `hitter-walk.js`), after the catcher if he runs past.
+**Broadcast** goes from the center-field view to the high view one second after
+the ball is loose. Made after MLB's game clips of 2024.
+
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
 base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select
