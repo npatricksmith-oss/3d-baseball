@@ -673,7 +673,7 @@ export function pickupSteps(event, t, sample, split, base) {
       // After a set throw the trailing leg counterbalances the trunk. The heel
       // follows the throw, then swings out and down to the original print.
       // Leave running feeds and bags alone.
-      const finish = a.push
+      const finish = a.push && !event.pickoff
         ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
           ease(t - event.throwAt, a.outfield ? -0.033 : -0.08, a.outfield ? 0.156 : 0.23) * (1 - ease(t, event.throwAt + (a.outfield ? 0.156 : 0.19), b.land)) *
           ease(u, 0, 0.29)
