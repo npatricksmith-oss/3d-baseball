@@ -232,7 +232,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const drop = tall - caught.pelvis.z
   const lean = (share) => lerp(0.2, ahead, share)
   // On the run to a backhand he folds late.
-  const late = lerp(1, 2.4, event.form?.backhand ?? 0)
+  const far = event.form?.backhand ?? 0
+  const late = lerp(1, 2.4, far)
   const down = DESCENT.map(([s, share]) => [at + s * quick, share ** late])
   const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
   const going = root(at + 0.05).sub(root(at - 0.05)).setLength(Math.min(pace, SET_PACE))
@@ -371,10 +372,10 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     // His hands come up first and his back after them.
     ...setting > 0.05 && time > 0.55 ? [[at + 0.17, lerp(lean(0.85), ahead, setting), lerp(0.7, 0.98, setting) * aside]] : [],
     // Over that foot until the ball is out of the glove.
-    [after(0.27, 0.36), lerp(lerp(0.6, 0.84, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    [before(0.36, 0.38), infield ? lerp(0.52, 0.76, setting) : 0.3, 0],
+    [after(0.27, 0.36), lerp(lerp(lerp(0.6, 0.84, setting), 0.92, far), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
+    [before(0.36, 0.38), infield ? lerp(lerp(0.52, 0.76, setting), 0.76, far) : 0.3, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? far * (1 - runs) * (1 - beside) : 0 }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -408,9 +409,11 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
       const [on, aside] = curve(t - throwAt, BESIDE)
       through.lerp(forward(aim).multiplyScalar(on).addScaledVector(across(aim), -given.side * aside), sideArmed)
     }
-    // An infielder is up out of the pickup before he takes the ball back.
+    // An infielder is up out of the pickup before he takes the ball back. After a
+    // backhand he is still bent as he stops himself on his back foot.
+    const { stays = 0 } = made
     lean.lerp(through, line === TRUNK || line === IN_THE_AIR ? ease(t - throwAt, ...rises(event)) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
-      : ease(t, throwAt - Math.min(0.62, 0.72 * time), throwAt - Math.min(0.34, 0.38 * time)))
+      : ease(t, throwAt - Math.min(lerp(0.62, 0.46, stays), 0.72 * time), throwAt - Math.min(lerp(0.34, 0.2, stays), 0.38 * time)))
   }
   lean.clampLength(0, LEVEL)
   // His back is as long at the catch as it is in the ordinary pose there: a high
