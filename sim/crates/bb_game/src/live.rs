@@ -17,6 +17,7 @@ use bb_agents::throwing::{self, SetUp};
 
 use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, tag_extra_at};
 
+mod behind_ball;
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
@@ -3177,6 +3178,8 @@ struct Fielder {
     /// How long he has before the play can need him at his spot, s (`Sim::time_in_hand`),
     /// worked out as he moves; `None`: it may need him now.
     in_hand: Option<f64>,
+    /// The spot behind the ball he worked out at his read of this time (`Sim::back_up_the_ball`).
+    behind: Option<(f64, Option<Vec3>)>,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -9409,15 +9412,16 @@ impl<'a> Sim<'a> {
         }
         for i in [0, 2, 3, 4, 5] {
             let fd = &self.f[i];
-            if fd.role == Role::Idle && fd.read_ball == self.ball_gen && fd.belief.is_some() && self.t >= fd.next_plan {
+            if self.free_to_help(i) && fd.read_ball == self.ball_gen && fd.belief.is_some() && self.t >= fd.next_plan {
                 self.read(i);
             }
         }
         for i in 0..6 {
-            if self.f[i].role == Role::Idle && self.home_cutoff_by_convention(i).is_some() {
+            if self.free_to_help(i) && self.home_cutoff_by_convention(i).is_some() {
                 self.take_own_job(i);
             }
         }
+        self.back_up_the_ball();
     }
 
     /// The outfielder who will field a ball the infielders take for a single (agent-models §5.7):
@@ -15535,6 +15539,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 carry_to: None,
                 carry_across: false,
                 in_hand: None,
+                behind: None,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
@@ -16135,6 +16140,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod behind_ball_tests;
     mod beside_fielder_tests;
     mod bounce_read_tests;
     mod carry_tests;
