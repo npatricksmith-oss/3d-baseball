@@ -1,0 +1,34 @@
+id = "infieldfly-002"
+title = "Caught infield fly: an ordinary fly out"
+rules = ["OBR Definitions, Infield Fly", "OBR 5.09(a)(5)", "rules-spec 5.9"]
+milestone = "M5"
+tags = ["infieldfly"]
+[initial]
+outs = 0
+bases = { first = "A.1", second = "A.2", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "InfieldFlyJudged"
+t = 2.5
+expect_events = [{ event = "InfieldFly" }]
+[[step]]
+fact = "GloveSecured"
+t = 5.0
+fielder = "H.SS"
+pos = [-5.0, 35.0]
+expect_events = [{ event = "Catch" }, { event = "RunnerOut", runner = "A.4", kind = "FlyOut" }]
+expect_no_events = [{ event = "RunnerOut", kind = "InfieldFly" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 9.0
+expect_no_events = [{ event = "RulesWarning" }]
+[expect]
+outs = 1
+bases = { first = "A.1", second = "A.2", third = "A.3" }

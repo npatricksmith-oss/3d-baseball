@@ -29,13 +29,9 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-<<<<<<< HEAD
-**2026-12-26, [the pitcher with a ball hit back to him goes toward first and tosses it](calibration/2026-12-26-pitcher-comebacker.md) (#258, PR #888).** Runs per team-game 4.66 → 4.66 [4.49 → 4.50], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.39% [2.35%], reached on BIP 31.5% [30.8%], GB hit .242 [.234] (MLB .242). Before is PR #876. No rules warnings. See §3.
-=======
 **2026-12-25, [outfielders no longer loop under easy flies](calibration/2026-12-25-easy-flies.md) (#149, PR #871).** Runs per team-game 4.43 → 4.45 [4.50 → 4.52], K 19.7% [19.4%], BB 11.7% [12.0%], HR/PA 2.28% [2.41%], reached on BIP 31.1% [30.7%], GB hit .273 [.266] (MLB .242), FB hit .111 [.105] (MLB .129). Both versions have PR #867. Flies on which the outfielder runs more than 5 m too far: 7.4% → 1.5%. Measured without PR #869, so an error still counts as a hit here. No rules warnings. See §3.
 
 **2026-12-25, [a fielder trusts the speed he sees at his first look](calibration/2026-12-25-first-look.md) (#147, PR #867).** Runs per team-game 4.65 → 4.43 [4.50 → 4.50], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.27% [2.39%], reached on BIP 31.1% [30.7%], GB hit .271 [.267] (MLB .242), FB hit .113 [.106] (MLB .129). Both versions have PR #858. On the same 23,237 MLB balls the batter reaches 8,810 → 8,821 times, so the reads are better and play is the same. No rules warnings. See §3.
->>>>>>> origin/main
 
 **2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
@@ -382,27 +378,14 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-<<<<<<< HEAD
-### 2026-12-26 (the pitcher with a ball hit back to him, #258, PR #888)
+### 2026-12-26 (the infield fly, #352, #261, PR #889)
 
-With time in hand he holds the ball until the first baseman is on the bag, and mostly he runs toward first with it and tosses it ([note](calibration/2026-12-26-pitcher-comebacker.md)). The outs are the same, so the numbers stay where they were; the small moves are games that go another way after such a play. Before is main `89162d2`; 300 games per set. No rules warnings.
+An umpire calls an infield fly at the top of a high fair fly that an infielder can catch without a hard run, with first and second occupied and fewer than two out: the batter is out, caught or not, and nobody is forced ([note](calibration/2026-12-26-infield-fly.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
 
-| Measure | Seed 0 | Seed 1000 |
-| --- | --- | --- |
-| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.50 |
-| K% | 19.6 → 19.6 | 19.4 → 19.4 |
-| BB% | 11.6 → 11.6 | 12.0 → 12.0 |
-| HR/PA | 2.38 → 2.39 | 2.34 → 2.35 |
-| Reached on BIP | 31.5 → 31.5 | 30.7 → 30.8 |
-| GB hit | .243 → .242 | .235 → .234 |
-| LD hit | .696 → .694 | .677 → .679 |
-| FB hit | .120 → .120 | .107 → .107 |
-| PU hit | .003 → .003 | .003 → .003 |
-| GB fielder's choice | .029 → .029 | .030 → .030 |
-| GB 2+ outs | .058 → .058 | .057 → .058 |
-| PA/team-game | 39.4 → 39.3 | 39.0 → 39.1 |
-| Pitches/game | 291 → 291 | 289 → 289 |
-=======
+Every measure of that row is the same to its last printed digit in both sets: runs 4.66 [4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235], LD hit .696 [.677], FB hit .120 [.107], PU hit .003 [.003].
+
+Cause: the rule changes a result only when the ball is not caught, and in 440 games no infielder dropped one.
+
 ### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 
 A fielder with time under a ball in the air runs only as fast as brings him there 0.4 s before it, with one spread of his doubt to spare ([note](calibration/2026-12-25-easy-flies.md)). Before is the row of PR #867; 300 games per set. No rules warnings.
@@ -443,7 +426,6 @@ What the unseen spin and drag have done to a ball since contact no longer counts
 | Pitches/game | 291 → 290 | 289 → 285 |
 
 Cause: none found beyond chance. The change does not touch the pitch or the bat, yet home runs move as much as the rest: a changed play gives other games after it. The same MLB balls, played by both versions, show no difference (reached 8,810 → 8,821 of 23,237; 99 only before, 110 only after). Open: nothing.
->>>>>>> origin/main
 
 ### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
 
