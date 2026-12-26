@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #924 · Hear each home batter’s walk-up music, PA introductions by batting order, classic organ tunes and longer rock, pop, rap beats and reggaetón between innings.
+- 2026-12-26 · #935 · The broadcast stays on the retiring hitter after strike three and picks up the next batter as he walks to the plate.
+- 2026-12-26 · #923 · Home fans start chants, clap together in tight games and react to the count, big plays and the final score.
+- 2026-12-26 · #938 · The metrics ledger now has the numbers for thin tips that slide off the bat.
 - 2026-12-26 · #884 · Balls that only tip the bat now slide off it, so they leave faster and more of them go foul.
 - 2026-12-26 · #887 · Fast fielders no longer save far more runs than real ones, and slow fielders no longer cost far more.
 - 2026-12-26 · #927 · The metrics ledger now has the numbers for the cutoff man who steps to a throw.
