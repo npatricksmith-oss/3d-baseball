@@ -65,8 +65,9 @@ test('he stands still, turns on his right foot and the left one crosses over it'
     // Until then the right shoe turns, but does not go anywhere.
     const early = look(crossed - 0.3).shoes[1]
     assert.ok(look(crossed).shoes[1].distanceTo(early) < 0.25, `${name}: right shoe left before the crossover`)
-    // He does not stand up out of his lead.
-    const lead = look(crossed - 0.5).hips
+    // He sinks before he goes, and does not stand up out of the lead he waited in.
+    const lead = look(crossed - 1.3).hips
+    assert.ok(look(crossed - 0.45).hips < lead - 0.02, `${name}: does not sink before he goes`)
     for (let t = crossed - 0.5; t < crossed + 0.4; t += step)
       assert.ok(look(t).hips < lead + 0.07, `${name}: stands up at ${t.toFixed(2)}`)
     checked++
