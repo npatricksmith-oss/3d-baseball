@@ -304,6 +304,12 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   const wide = out.clone().addScaledVector(way, -Math.max(0, out.dot(way)))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
   target.z = Math.min(lerp(1.22, 0.95, behind) * stature, wall.height - 0.07)
+  // Clear of the other hand, which can have the ball in front of his chest.
+  const off = target.clone().sub(pose.arms[1 - i].hand)
+  const between = 0.24 - off.length()
+  off.addScaledVector(aside, 0.1)
+  off.addScaledVector(way, -off.dot(way)).normalize()
+  target.addScaledVector(off, 0.5 * (between + Math.hypot(between, 0.05)))
   keep.clear(target, room)
   // Out toward it for as long as it is out of reach.
   const span = target.clone().sub(arm.shoulder)

@@ -197,6 +197,11 @@ const isFlip = (play, event) =>
 
 // Each envelope depends only on the clock and the selected defensive play.
 // A throw can begin while the fielder is still finishing the exchange.
+// He has the last ball of the play in the open. The recording leaves it where he
+// took it, but he goes on with it in his glove and brings it in to his chest.
+const keepsGoing = (event) =>
+  event.terminal && !event.bag && !event.receive && !event.diving && !event.riseAt && !event.reachOnly && !event.tags?.length
+
 function phases(event, t, flip) {
   const dt = event ? t - event.at : -10
   const release = event?.throwAt == null ? -10 : t - event.throwAt
@@ -206,7 +211,7 @@ function phases(event, t, flip) {
     : down
   const overhead = ease(event?.height ?? 0, 1.54, 2.08)
   const hang = 0.032 * overhead
-  const stay = event?.reachOnly || event?.terminal
+  const stay = event?.reachOnly || (event?.terminal && !keepsGoing(event))
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     ease(dt, -0.4, -0.028) *
@@ -1301,7 +1306,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
   neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling)
-  if (loadBack) {
+  // On a base he goes back over that leg all the way from the catch to the throw,
+  // however short the time is.
+  const pivots = event?.bag && event.throwAt != null && !flip && !event.pickoff && release < 0
+  const goesBack = pivots ? ease(release, Math.max(-0.5, event.at - event.throwAt + 0.03), 0) : loadBack
+  if (loadBack || goesBack) {
     let setBack
     // Some releases sit directly over the root. Stay back on the
     // loading leg so that the hand can pass in front of the face.
@@ -1321,9 +1330,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       setBack = clamp(reach + 0.164 + 0.085 * pace + (outfield ? 0.016 : 0) + 0.012 * sideOn - extent, -0.23, 0.878)
     }
     // The front leg takes up his pace. He does not leap back to his route.
-    const behind = setBack * loadBack * (1 - ease(release, 0, flip ? 0.62 : lerp(0.283, 0.52, throughIt)))
-    pelvis.addScaledVector(front, -(flip ? 1 : 0.81) * behind)
-    neck.addScaledVector(front, -behind)
+    const behind = setBack * goesBack * (1 - ease(release, 0, flip ? 0.62 : lerp(0.283, 0.52, throughIt)))
+    // Away from his target, not from where he looks: he would swing round the
+    // ball as he turns.
+    const away = event.bag ? forward(outgoing) : front
+    pelvis.addScaledVector(away, -(flip ? 1 : 0.81) * behind)
+    neck.addScaledVector(away, -behind)
     // He bends over the toss from the hips: the belt stays behind the ball
     // and the chest goes out over his front foot.
     if (flip) {
@@ -1400,18 +1412,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pocket = event.point?.clone() ?? ball.clone()
     if (event.reachOnly) pocket.copy(facing(neck, -throwingSide * 0.12, 0.629, 0.035))
     else {
-      // After the last knot the ball stays put, even if the slide continues.
-      if (!event.terminal || dt < 0) pocket.add(root).sub(poseAt(actor.track, event.at).position)
+      // At a base, or on a slide, the ball stays where the recording leaves it.
+      if (!event.terminal || dt < 0 || keepsGoing(event)) pocket.add(root).sub(poseAt(actor.track, event.at).position)
       pocket.z = Math.max(0.131, pocket.z)
       // Many intercepts are recorded at or just behind the player's
       // centre. Set the body behind the web instead of reaching between
       // the knees or letting a chest-high fly disappear into the jersey.
       if (!event.riseAt) {
-        const depth = pocket.clone().sub(neck).dot(front)
+        // He stays behind it the way he faced at the catch. If he turns to throw
+        // from a base, he would otherwise go round the ball in a circle.
+        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact)) : front
+        const depth = pocket.clone().sub(neck).dot(ahead)
         const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
-        neck.addScaledVector(front, -receiveBack)
-        pelvis.addScaledVector(front, -(event.bag ? 0.75 : 0.88) * receiveBack)
+        neck.addScaledVector(ahead, -receiveBack)
+        pelvis.addScaledVector(ahead, -(event.bag ? 0.75 : 0.88) * receiveBack)
       }
       // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))

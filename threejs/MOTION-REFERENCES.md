@@ -1136,10 +1136,10 @@ In a thousand pictures of 24 balls in play (`steady-motion.test.js`):
 
 | Joint | Before | After |
 | --- | ---: | ---: |
-| Hips | 15.9 | 1.5 |
-| Neck | 14.0 | 2.0 |
-| Elbows | 22.0 | 2.2 |
-| Hands | 28.1 | 3.1 |
+| Hips | 15.8 | 1.4 |
+| Neck | 14.0 | 1.6 |
+| Elbows | 21.9 | 3.2 |
+| Hands | 27.8 | 5.3 |
 
 **Also seen by eye.** A ball scooped on the run is taken with the hips up, at about 0.74 of his stature scale, and
 the trunk nearly level. With the hips as low as for a set pickup the leg that steps through goes into his chest.
