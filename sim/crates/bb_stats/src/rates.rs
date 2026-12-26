@@ -203,6 +203,9 @@ pub struct Constants {
     /// designated hitter do not sum to zero). 0 until the caller sets it from the league's
     /// players ([`league_adjustment`]).
     pub league_adj_pa: f64,
+    /// Every out of these games names who made it, so putouts, assists and errors count. Games
+    /// from before the log had that do not.
+    pub credited: bool,
 }
 
 fn div(a: f64, b: f64) -> f64 {
@@ -252,8 +255,33 @@ impl Constants {
         // Replacement level [S: FanGraphs]: the league's wins above replacement, shared by
         // playing time. A game has `PA_PER_GAME` plate appearances and 54 outs.
         let repl_pa = WAR_PER_GAME * WAR_HITTER_SHARE / PA_PER_GAME * rpw;
+        let credited = pit.outs > 0 && fld.iter().map(|f| f.putouts).sum::<u32>() == pit.outs;
         let repl_out = WAR_PER_GAME * (1.0 - WAR_HITTER_SHARE) / 54.0 * rpw;
-        Constants { bat: *bat, pit: *pit, avg: avg(bat), obp, slg: slg(bat), r_pa: div(runs, pa), r_out: div(runs, outs), ra9, era, re, lw, woba_w, woba_scale, woba: obp, fip_c, rpw, play_runs, sb_rate, range, repl_pa, repl_out, league_adj_pa: 0.0 }
+        Constants {
+            bat: *bat,
+            pit: *pit,
+            avg: avg(bat),
+            obp,
+            slg: slg(bat),
+            r_pa: div(runs, pa),
+            r_out: div(runs, outs),
+            ra9,
+            era,
+            re,
+            lw,
+            woba_w,
+            woba_scale,
+            woba: obp,
+            fip_c,
+            rpw,
+            play_runs,
+            sb_rate,
+            range,
+            repl_pa,
+            repl_out,
+            league_adj_pa: 0.0,
+            credited,
+        }
     }
 }
 
@@ -435,6 +463,12 @@ pub fn fastball_mph(p: &PitLine) -> f64 {
 
 // ---- fielding --------------------------------------------------------------------------------
 
+/// Putouts and assists for each chance: his putouts, assists and errors (OBR 9.21(d)). Not a
+/// number without a chance.
+pub fn fielding_pct(f: &FldLine) -> f64 {
+    let made = f64::from(f.putouts + f.assists);
+    made / (made + f64::from(f.errors))
+}
 /// The plays an average fielder at `position` makes on the balls this fielder saw.
 pub fn expected_plays(f: &FldLine, position: u8, c: &Constants) -> f64 {
     let rates = &c.range[(position as usize).min(9)];

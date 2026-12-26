@@ -416,7 +416,9 @@ PLAN §9 asks: "would an ordinary clean play have retired the runner?" It is ans
 Key margins (all [E], configurable):
 - `m_err` = 0.15 s: a misplay is an error only if the clean play would have retired the runner by at least this margin.
 - `m_fc` = 0.15 s. On an **unsuccessful** play on another runner, an ordinary play at first must beat the batter by this margin to deny a hit. This is the game's estimate for a judgment call. MLB sets no stopwatch threshold.
-- **Ordinary effort** [S: OBR definition]: the chance is ordinary if the fielder was set (arrived ≥ 0.2 s [E] before the ball), not diving, and the ball was within normal reach (`reach_frac` ≤ 0.7 [E], agent-models §5.4), and not a short hop with ball speed > 35 m/s [E].
+- **Ordinary effort** [S: OBR definition]: the fielder is on his feet and not stretched out, and the ball is in the air or comes no faster than 35 m/s [E]. The first version of this rule also asked for a glove within 0.7 of his reach and 0.2 s in place. The game's average infielder holds more than 99 of 100 balls that he meets on his feet, near or far, set or on the run, so those two conditions took errors away from chances he makes every time. The log still has both facts.
+
+**How it is built (2026-12-25, issue #331).** `bb_game::live::misplay` notes each ball that a glove did not hold. After the play, `bb_game::scorekeeping` compares each misplay with a clean play from the same moment (an average transfer, an average arm at the position, the same air and ground) and writes a `ScorerMisplay` row for each out lost and each base taken. `bb_stats::errors` reads the rows and rules. Nobody in play reads any of this.
 
 ### 10.2 Hit, error, or fielder's choice [S: OBR 9.05, 9.06, 9.12]
 
@@ -468,30 +470,30 @@ leaves a single, and missing third after touching first and second leaves a doub
 **Walk-offs (9.06(f)).** A walk-off hit is credited at least as a single (the batter is taken to
 run it out; the engine ends the game on the winning run before he reaches first with none out) and
 is worth no more than the bases the runner who scored the winning run advanced. The limit is applied once, after the provisional value, to every form the hit takes in the log (ruled single/double/triple, award, or classified from evidence); a home run over the fence counts in full (9.06(g)). Not modelled: the engine ends the game at the winning run, so the natural-course base touches 9.06(f) discusses after it never happen.
-Fielding-error rulings remain provisional until A17: do not invent an error from a miss.
 The batter's running goal at an attempted throw to another base is recorded: extra bases
 chosen only afterward are provisionally treated as on the throw, whether the throw left before the batter touched first or after (9.06(b): a batter safe at first who takes second on a throw at another runner has a single; a goal of second already chosen at release normally stands). The Rule 9.06 comment limits the hit to a single if a runner from first is put out at third, and to a double if a preceding runner is put out at home. These limits also apply if a recorded error saved the runner from that out. The before-first timing gate applies only to the hit-versus-fielder's-choice decision. A later throw to first that goes out of play, after his touch, awards bases but does not undo a hit he had earned; only a throw that left before his touch can supply his arrival (9.12(a)(1)). A sacrifice fly (9.08(d)) needs the catch by an outfielder or an infielder in the outfield, in foul territory as in fair. This is an observable
 heuristic, not a full counterfactual of how far he would have run absent the throw.
 
-**Official errors (A17, provisional).** The sim models bobbles and errant throws
-([agent-models §5.4](agent-models.md#54-capture)). The scorer honors a recorded reach on error and an error costing a force. It still needs
-ordinary-effort evidence before it can charge new fielding errors in live games. A **thrown ball out of play** awards bases (§7.2). The awarded bases do not increase hit credit. See OBR 9.12(a)(5)–(6) and (d) for throwing errors. The batter's award is never part of a hit's value. If the throw that went out was at
-first and the reference throw would have retired him by `m_fc` or more, he is ruled
-`ReachedOnThrowAward` (an at-bat with no hit, no error charged yet, 9.12(a)(1)); if he would have
-beaten the ordinary throw it is a hit (an infield hit then a wild throw), however early the throw
-left. A force on a preceding runner still rules out a hit. If the batter reached first before
-the relay went out of play, score a choice. If the award alone got him to first, score
-`ReachedOnThrowAward`. Both count as safe arrivals.
+**Official errors (A17, built 2026-12-25, `scorer_version` 11).** The scorer charges three kinds:
+
+- **Fielding:** a batted ball that he did not hold with ordinary effort. A wild throw and a dropped throw count in the other two kinds.
+- **Throwing:** a throw that came more than 1.0 m from its target, or got more than 2.5 m away from everybody [E], when a good throw would have made the out or kept the runners where they were. A **thrown ball out of play** awards bases (§7.2), and they are the thrower's error (9.12(a)(5)–(6)).
+- **Catching:** a good throw that the receiver did not hold.
+
+The clean play must beat the runner by `m_err`. A wild throw for the second out of a double play is an error only for the bases it gives away, and a good throw dropped there is an error (9.12(d)(3) and its Comment). One man is out once and takes a base once: when two misplays could have cost the same out, the last one did. The batter's award is never part of a hit's value. An error that saves the batter at second or later leaves the hit he had by then.
+
+A log from before `ScorerMisplay` (schema minor under 8) has none of these errors. There a throw out of play stays `ReachedOnThrowAward`: an at-bat with no hit and no error charged, if the reference throw would have retired him by `m_fc` or more. If he would have beaten the ordinary throw it is a hit, however early the throw left. If the batter reached first before the relay went out of play, score a choice.
 A run scored only by the award is not an RBI unless the batter's hit would have scored him
 anyway (start base + hit bases ≥ 4, 9.04(a)(1)); one who touched home before the dead ball is
-an ordinary run. (The first version compared his touch with the throw's *release*, which ruled
-every infield hit followed by a wild throw no hit: review P1-3.) When A17 adds errors, this case becomes
-*reached on error* (§10.2 step 1) and `ReachedOnThrowAward` goes away; every other place a rule says
-"error" waits for that fact too (§10.3 extra bases, unearned runs §10.6, dropped fouls).
+an ordinary run.
+
+**Not built:** a dropped foul fly as an error that prolongs the plate appearance (9.12(a)(2)), and interference or obstruction errors (9.12(a)(7)–(8)): the game has neither.
 
 ### 10.3 Errors on runners and extra bases
 
 A misplay that is ordinary and lets any runner (including the batter-runner after reaching) advance one or more bases that the reference play would have prevented, by ≥ `m_err`, is an error. A wild throw that does not change any outcome is not an error [S: OBR 9.12(d) on mental mistakes and no-effect misplays].
+
+**Putouts and assists (9.09, 9.10; built 2026-12-25).** The putout goes to the man with the ball when the out is made; on a strikeout to the catcher. An out with the ball in nobody's hands goes to the nearest man. An assist goes once to each man who threw the ball, or turned it with his glove, since the out before. The log carries both in `RunnerOut`.
 
 ### 10.4 Pitching and baserunning plays [S: OBR 9.07, 9.13]
 
@@ -512,9 +514,10 @@ A tag on a runner trying for an extra base after a groundout leaves the RBI inta
 - Reconstruct each half-inning **without errors and passed balls**: count the outs the defense would have had. A run is **unearned** if it scores after the reconstructed third out, or if the runner reached on an error, a catcher's interference, or would not have reached or scored without one.
 - The reconstruction places the "would-be" outs using `ScorerEvidence` from §10.2–10.3; the standard OBR heuristics decide runner advancement in the reconstruction (no physics re-simulation).
 - **Inherited runners:** a fielder's choice that replaces a runner preserves the order of pitching responsibility [S: OBR 9.16(g)]. If the starter and reliever each walk one batter and the lead runner is forced at third, the starter owes the run if the runner now on second scores. The reliever is responsible for the batter now on first.
+- **Built (2026-12-25, `bb_stats::earned`).** Each half-inning is played again on paper. A man who should have been out is out there. A man who took a base on an error is behind there, and moves up only as far as the plays after it carry him. A run is earned when its man scores on paper before the third paper out.
 - A relief pitcher's earned runs use their own reconstruction: errors before they entered do not count in their favor for the outs they would have had [S: OBR 9.16(i)].
 - **Built.** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)).
-- The box score and game book count a runner awarded home on a pickoff or catcher throwing error as an unearned run. They check the scoring runner's advance to home, even if the throw targeted someone else. A steal of third still counts when a wild throw gives the runner home. Reconstructing later plays without the error remains part of A17.
+- The box score and game book count a runner awarded home on a pickoff or catcher throwing error as an unearned run. They check the scoring runner's advance to home, even if the throw targeted someone else. A steal of third still counts when a wild throw gives the runner home.
 
 ### 10.7 Win, loss, save, hold [S: OBR 9.17, 9.19]
 
@@ -538,7 +541,7 @@ Checked by `bb_stats` tests on every generated game (calibration-targets: 1,000-
 | I8 | Pitches = balls + strikes + in-play pitches + hit-by-pitch outcomes (strikes include fouls and foul tips; the sim logs HBP separately) |
 | I9 | Earned runs ≤ runs per pitcher; team ER ≤ team R |
 | I10 | Every runner who reached base ends the half-inning scored, out, or left on base, exactly once |
-| I11 | Assists and putouts: every out has exactly one putout; total chances = PO + A + E |
+| I11 | Assists and putouts: every out has exactly one putout; total chances = PO + A + E. Tested on fresh games (`bb_stats/tests/game_book.rs`, `bb_game/tests/scorer_evidence.rs`) |
 | I12 | Wins = losses across the league; at most one W, one L, one S per game |
 
 ---

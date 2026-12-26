@@ -1,6 +1,8 @@
 //! Statistics as pure functions of the event log (PLAN §4.3, data-formats §4). Nothing here
 //! looks at the simulation; it reads only the verified log.
 
+mod earned;
+pub mod errors;
 pub mod game;
 pub mod line;
 pub mod rates;
@@ -25,15 +27,22 @@ impl RunCharges {
     /// OBR 9.16(g): on a choice the runners move up in line, but the pitchers
     /// keep their places. Do this before processing any runs on the same play.
     fn replace_on_choice(&mut self, play: ev::PlayRecord<'_>, ruling: Option<scorer::PlayRuling>) {
+        let outs = play.events().into_iter().flat_map(|events| events.iter());
+        let outs: Vec<u16> = outs
+            .filter_map(|e| e.body_as_runner_out())
+            .map(|o| o.runner())
+            .collect();
+        self.replace_on_choice_of(&outs, ruling);
+    }
+
+    fn replace_on_choice_of(&mut self, outs: &[u16], ruling: Option<scorer::PlayRuling>) {
         let Some(ruling) = ruling.filter(|r| r.outcome == scorer::Outcome::FieldersChoice) else { return };
-        let Some(events) = play.events() else { return };
         // Skip every retired runner, then add the batter just once. Move only
         // runner IDs so the earliest pitchers remain responsible in order.
-        let outs = events.iter().filter_map(|e| e.body_as_runner_out());
         let mut kept = 0;
         for i in 0..self.0.len() {
             let runner = self.0[i].0;
-            if !outs.clone().any(|out| out.runner() == runner) {
+            if !outs.contains(&runner) {
                 self.0[kept].0 = runner;
                 kept += 1;
             }
@@ -372,8 +381,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
         stints[fielding].push(Stint { lead_in: lead, lead_min: lead, on_base, lead_out: lead });
         lines.len() - 1
     };
-    for play in &v.plays {
+    let unearned = earned::unearned_runs(&v.plays, options);
+    for (index, play) in v.plays.iter().enumerate() {
         let Some(events) = play.events() else { continue };
+        b.teams[1 - side].errors += errors::fielding_errors(*play).len() as u32;
         let pickoff = is_pickoff(play);
         let batted = events.iter().any(|e| e.body_type() == EventBody::BattedBall);
         let ruling = scorer::score_play_with_options(*play, outs_in_half, options);
@@ -491,7 +502,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let charged = resp.remove(runner).or(now.map(|i| (fielding, i)));
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
-                        b.pitching[s2][i].er += (!scored_on_error(play, runner)) as u32;
+                        b.pitching[s2][i].er += (!unearned.contains(&(index, runner))) as u32;
                         // An inherited runner is one on base when the man pitching now came in
                         // (a batter who reached after that is not, even when he is charged to
                         // the pitcher who left in his count).

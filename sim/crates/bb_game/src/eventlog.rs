@@ -164,6 +164,9 @@ pub struct ScorerPlayEvidence {
     pub carries: Vec<crate::live::ScorerCarryFact>,
     pub touches: Vec<(u16, u8, f64)>,
     pub batter_eta: Option<f64>,
+    /// Who made each out, in order.
+    pub credits: Vec<crate::scorekeeping::OutCredit>,
+    pub misplays: Vec<crate::scorekeeping::Misplay>,
 }
 
 /// One play per pitch or throw over. Keep pitch RNG indices independent
@@ -279,6 +282,8 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
             let carries = fbb.create_vector(&carries);
             let touches: Vec<_> = sc.touches.iter().map(|&(runner, base, t)| ev::ScorerTouch::create(fbb, &ev::ScorerTouchArgs { runner, base, t })).collect();
             let touches = fbb.create_vector(&touches);
+            let misplays: Vec<_> = sc.misplays.iter().map(|m| m.write(fbb)).collect();
+            let misplays = fbb.create_vector(&misplays);
             let secured_at = sc.secured.map(|(_, _, p)| vec3d(p.to_array()));
             let x = ev::ScorerEvidence::create(fbb, &ev::ScorerEvidenceArgs {
                 batter: sc.batter, runners: Some(runners),
@@ -286,7 +291,7 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 has_handling: sc.first_handling.is_some(), first_handler: sc.first_handling.map(|x| x.1).unwrap_or_default(), handling_s: sc.first_handling.map(|x| x.0).unwrap_or_default(),
                 has_secured: sc.secured.is_some(), reference_fielder: sc.secured.map(|x| x.1).unwrap_or_default(), secured_s: sc.secured.map(|x| x.0).unwrap_or_default(), secured_at: secured_at.as_ref(),
                 has_margin: sc.margin.is_some(), clean_play_margin_s: sc.margin.unwrap_or_default(), throws: Some(throws), carries: Some(carries), touches: Some(touches),
-                has_batter_eta: sc.batter_eta.is_some(), batter_eta_s: sc.batter_eta.unwrap_or_default(), ..Default::default()
+                has_batter_eta: sc.batter_eta.is_some(), batter_eta_s: sc.batter_eta.unwrap_or_default(), misplays: Some(misplays), ..Default::default()
             });
             items.push((0.0, EventBody::ScorerEvidence, x.as_union_value()));
         }
@@ -310,9 +315,17 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 RE::RunnerOut { runner, base, kind } => {
                     // OBR 9.09(a)(3), 9.10(a)(1),(b)(2): tagger and actual thrower.
                     let tag = contests.iter().find(|c| c.runner == *runner && c.t_tag < c.t_touch);
-                    let assists = tag.map(|c| fbb.create_vector(&[c.thrower]));
-                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { assists, putout: tag.map_or(0, |c| c.cover), runner: *runner, base: *base, kind: if rules.iter().any(|e| matches!(e, RE::RunnerPassed { runner: r, .. } if r == runner)) { ev::OutKind::Passing } else { out_kind(*kind) }, ..Default::default() });
-                    items.push((tag.map_or(0.0, |c| c.t_tag), EventBody::RunnerOut, x.as_union_value()));
+                    let credit = scorer.and_then(|sc| sc.credits.iter().find(|c| c.runner == *runner));
+                    // The catcher has the putout on a strikeout he holds (OBR 9.09(a)(1)).
+                    let (t, putout, assists) = match (tag, credit) {
+                        (Some(c), _) => (c.t_tag, c.cover, vec![c.thrower]),
+                        (None, Some(c)) => (c.t, c.putout, c.assists.clone()),
+                        (None, None) if *kind == OutKind::Strikeout => (0.0, (pitcher & 0xff00) | 0x82, Vec::new()),
+                        (None, None) => (0.0, 0, Vec::new()),
+                    };
+                    let assists = (!assists.is_empty()).then(|| fbb.create_vector(&assists));
+                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { assists, putout, runner: *runner, base: *base, kind: if rules.iter().any(|e| matches!(e, RE::RunnerPassed { runner: r, .. } if r == runner)) { ev::OutKind::Passing } else { out_kind(*kind) }, ..Default::default() });
+                    items.push((t, EventBody::RunnerOut, x.as_union_value()));
                 }
                 RE::RunScored { runner } => {
                     let x = ev::RunScored::create(fbb, &ev::RunScoredArgs { runner: *runner, ..Default::default() });
