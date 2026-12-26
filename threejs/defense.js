@@ -2507,7 +2507,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         const share = gloveShare(fly, dt, release)
         if (share) hand.lerp(facing(neck, ...at3(gloveAt(fly, dt, fly.from), side, S)), share)
         // He has it up beside his head before he reaches for a high one.
-        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52, -0.27) * (1 - ease(dt, -0.24, -0.03))
+        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52 - 0.12 * fly.run, -0.27 - 0.12 * fly.run) * (1 - ease(dt, -0.24, -0.03))
         if (ready) hand.lerp(facing(neck, side * 0.36 * S, 0.14 * S, 0.2 * S), 0.85 * ready)
         // Running at a low one he has it out in front, and runs up to it.
         const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S

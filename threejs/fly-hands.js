@@ -59,7 +59,7 @@ export function gloveAt(plan, dt, from) {
     [0, ...from],
     // It gives a little with the ball.
     [Math.min(0.09, 0.4 * hang + 0.03), from[0] + 0.005 - 0.12 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
-    [Math.max(0.1, 0.75 * hang), lerp(from[0] + 0.01 + 0.08 * over, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over, 0.12, on), lerp(from[2] - 0.035, 0.42, on)],
+    [Math.max(0.1, 0.75 * hang), lerp(from[0] + 0.01 + 0.08 * over, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over, 0.17, on), lerp(from[2] - 0.035, 0.49, on)],
     [hang + 0.4 * down, 0.31, 0.27, Math.min(from[2], -0.03)],
     [Math.max(end, 0.1), ...last],
   ])
@@ -96,7 +96,7 @@ export function bareAt(plan, dt) {
   const front = [0.2, lerp(0.32, 0.42, low), lerp(-0.25, -0.02, low)]
   const slows = run * (1 - high) * (1 - over) * ease(dt, lerp(0.3, 0.32, low), lerp(0.7, 0.56, low))
   return hang.map((v, i) =>
-    lerp(lerp(lerp(lerp(v, balance[i], run), high ? reach[i] : 0, high * (1 - over) * (1 - 0.15 * run)), back[i], swing), front[i], slows))
+    lerp(lerp(lerp(lerp(v, balance[i], run), high ? reach[i] : 0, high * (1 - over) * (1 - 0.85 * ease(run, 0.55, 1))), back[i], swing), front[i], slows))
 }
 
 export function bareShare(plan, dt, release) {
