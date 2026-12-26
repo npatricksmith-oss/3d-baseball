@@ -47,8 +47,8 @@ export const PLANT = { land: -0.24, under: -0.02, off: 0.06, next: 0.19, ahead: 
 // On its way there it trails behind him, then swings out long and straight at the target.
 // From his hips: toward the target, to the glove side, and up from the ground, by stature.
 export const SWING = [
-  [-0.4, -0.2, 0.16, 0.14], [-0.3, -0.18, 0.22, 0.26], [-0.2, 0.18, 0.28, 0.36], [-0.15, 0.48, 0.24, 0.45],
-  [-0.1, 0.69, 0.18, 0.52], [-0.06, 0.81, 0.13, 0.53], [0, 0.82, 0.1, 0.46], [0.05, 0.76, 0.08, 0.36], [0.1, 0.66, 0.08, 0.24],
+  [-0.4, -0.2, 0.16, 0.14], [-0.3, -0.18, 0.22, 0.26], [-0.2, 0.18, 0.2, 0.36], [-0.15, 0.46, 0.1, 0.44],
+  [-0.1, 0.69, 0.11, 0.52], [-0.06, 0.81, 0.1, 0.53], [0, 0.82, 0.1, 0.46], [0.05, 0.76, 0.08, 0.36], [0.1, 0.66, 0.08, 0.24],
   [0.15, 0.54, 0.08, 0.12], [0.19, 0.44, 0.08, 0.06],
 ]
 // How far the toes point down in it, in radians.
