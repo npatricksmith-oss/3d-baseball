@@ -238,6 +238,12 @@ def front_office(page, capture, click, screenshot, before):
     assert changed != club["manager"]
     expect(status).to_contain_text("Your club has a new manager: " + changed)
     expect(content.locator("[data-control=manager]")).to_have_value(changed)
+    screenshot("front-free-managers")
+    with capture("market") as answer:  # The man who had to go is free, and comes back.
+        content.locator("[data-control^=hire]").first.click()
+    back = next(c for c in answer.value.json()["clubs"] if c["id"] == mine)
+    assert back["skipper"]["name"] == club["skipper"]["name"]
+    expect(status).to_contain_text("Your club has a new manager: " + back["skipper"]["name"])
 
     click("Trades")
     own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])

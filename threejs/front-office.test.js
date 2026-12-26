@@ -52,7 +52,7 @@ test('every manager has a style in words', () => {
   assert.ok(cell(table, 2, 'Record', 'sortValues') > cell(table, 1, 'Record', 'sortValues'))
   const free = front.freeManagerTable([man('Old school', 3), { ...man('Balanced', 4), w: 0, l: 0 }])
   whole(free)
-  assert.equal(cell(free, 1, 'Record'), '')
+  assert.deepEqual([cell(free, 1, 'Record'), cell(free, 1, 'Record', 'sortValues')], ['0\u20130', null])
 })
 
 test('a pick of the draft shows its turn in the round', () => {

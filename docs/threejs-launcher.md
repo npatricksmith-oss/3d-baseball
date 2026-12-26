@@ -208,7 +208,7 @@ scouts know your own players best. The game never shows the true ratings.
   comes in and how boldly his runners go. Choose your own club's under **Your manager**. He runs your games when you do not,
   and he is your bench coach in a practice game. The change counts from your next game.
   In the winter the other clubs can let their managers go, most often after a bad season, and the **News** says who
-  came and who went. The managers without a club are in the second table: press **Hire** to take one.
+  came and who went. The managers without a club are in a table of their own: press **Hire** to take one.
 - **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
   him. Press an offer to look at it. You can also build an offer yourself, with up to three things from each
   club (players or picks of the next draft), and press **Ask their general manager**. The answer is yes, close or no, with
