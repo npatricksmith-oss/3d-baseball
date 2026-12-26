@@ -157,3 +157,23 @@ test('a run in after his own throw turns him from the way he threw', () => {
   const after = Array.from({ length: 28 }, (_, i) => course(track, 4.5 + i * 0.1, 0.45).heading)
   assert.ok(Math.max(...after) - Math.min(...after) < 0.4, 'he turns again after the throw')
 })
+
+test('a man who waited for a throw goes off without a spin', () => {
+  // Out to a base, slow steps round to the throw, a stop to take it, and off again.
+  const track = [[0, [0, 40, 0]]]
+  const run = (seconds, x, y) => {
+    for (let i = 0; i < seconds * 10; i++) {
+      const [t, [a, b]] = track.at(-1)
+      track.push([t + 0.1, [a + x / 10, b + y / 10, 0]])
+    }
+  }
+  run(1, 4, 0)
+  run(1, 3, 3)
+  run(1, 1.3, 0)
+  run(1, 0, 0)
+  run(2, -3, -3)
+  const home = angle(new V(0, -40, 0))
+  watchBall(track, home, () => home, 3, { heading: 0.93, from: 2 }, 0, null, { until: 3 })
+  const after = Array.from({ length: 30 }, (_, i) => course(track, 2.9 + i * 0.1, 0.45).heading)
+  assert.ok(Math.max(...after) - Math.min(...after) < 1.1 * Math.PI, 'he spins round as he sets off')
+})

@@ -185,14 +185,19 @@ test('a runner watches the pitcher, and from second he first looks for the short
     const pose = lead.pose(t)
     const hand = ballAt(lead.play.ball, lead.play.ball[0][0]).sub(pose.neck)
     assert.ok(Math.abs(wrap(angle(hand) - pose.head)) < 0.35, 'he is not looking at the pitcher' + lead.where(t))
+    const shortstop = lead.play.actors.find((a) => a.fielding && (a.id & 127) === 6)
     let turned = 0
+    let off = Infinity
     for (let at = lead.actor.track[0][0]; at < lead.goes; at += 0.05) {
       const p = lead.pose(at)
       turned = Math.max(turned, wrap(p.head - p.chest))
+      const way = angle(poseAt(shortstop.track, at).position.sub(p.neck))
+      off = Math.min(off, Math.abs(wrap(way - p.head)))
     }
     // Walking out for more than a second leaves time to look behind him.
     if (lead.from === 2 && lead.set - lead.actor.track[0][0] > 1.3) {
-      assert.ok(turned > 1, 'he never looks over his shoulder for the shortstop' + lead.where(lead.set))
+      // One who has come in stands less far round behind him.
+      assert.ok(turned > 1 || (turned > 0.7 && off < 0.1), 'he never looks over his shoulder for the shortstop' + lead.where(lead.set))
       checked++
     }
     if (lead.from === 1) assert.ok(turned < 0.9, 'he takes his eyes off the pitcher' + lead.where(lead.set))
