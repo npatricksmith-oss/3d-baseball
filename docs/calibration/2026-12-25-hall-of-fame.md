@@ -51,8 +51,8 @@ Great seasons alone are not enough, because players also have ordinary years. Th
   this. It is not built.
 - The scale comes from one league. The error of the slope is 8% for hitters, about 30% for starters and relievers.
 - Nobody gets hurt yet. Injuries will make careers shorter. Measure again then.
-- Skills that our game counts too much (Speed in the field,
-  [#801](https://github.com/npatricksmith-oss/3d-baseball/issues/801)) also count here.
+- Skills that our game counts too much also count here. Speed in the field was the largest
+  ([#801](https://github.com/npatricksmith-oss/3d-baseball/issues/801), corrected 2026-12-26, after this measurement).
 
 ## How to repeat it
 

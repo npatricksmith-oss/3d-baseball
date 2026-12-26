@@ -1,0 +1,88 @@
+// The throwing arm of a fielder in an overhand throw, as angles at the shoulder
+// and the elbow measured from the chest. The order and the timing follow motion
+// capture of a baseball throw (subject 124 of the CMU database, mocap.cs.cmu.edu)
+// and measured throws: see MOTION-REFERENCES.md. The elbow comes up first, the
+// forearm lays back as the chest turns, then the elbow straightens and the
+// forearm turns over, all in the last 0.04 s before the release.
+import { Vector3 as V } from 'three'
+import { across, ease, forward, lerp } from './axes.js'
+import { curve } from './kinetics.js'
+
+const deg = Math.PI / 180
+// Seconds from the release, then degrees: the upper arm from straight down (90
+// is level), the upper arm ahead of the line of the shoulders, the forearm laid
+// back (0 forward, 90 up, 180 back) and the bend of the elbow.
+const ACTION = [
+  [-0.4, 24, 18, 12, 112],
+  [-0.31, 40, 2, 20, 98],
+  [-0.24, 63, -17, 36, 78],
+  [-0.18, 84, -23, 64, 76],
+  [-0.13, 95, -20, 86, 86],
+  [-0.09, 99, -11, 112, 96],
+  [-0.062, 101, 1, 150, 97],
+  [-0.042, 102, 12, 167, 87],
+  [-0.028, 102, 18, 162, 70],
+  [-0.014, 101, 22, 143, 48],
+  [0, 100, 24, 115, 30],
+  [0.017, 99, 30, 64, 24],
+  [0.035, 97, 42, 24, 30],
+  [0.07, 91, 66, 10, 34],
+  [0.12, 77, 90, 18, 34],
+  [0.18, 61, 102, 26, 36],
+  [0.28, 42, 98, 24, 48],
+  [0.42, 27, 70, 18, 44],
+]
+
+// A soft throw takes the arm along the same way, slower and with less layback.
+const SLOWEST = 1.7
+
+// How each man loads: `own` is -1 for a high elbow with the hand well up and 1
+// for a low, short arm. It is gone before the arm comes through.
+const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
+
+function reach(release, { shoulder, spine, chest, side, length, own = 0 }, hard) {
+  const slow = 1 + (SLOWEST - 1) * (1 - hard)
+  const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
+  const angles = curve(release / slow, ACTION)
+  const [raise, ahead, laid, bend] =
+    [angles[0] + LOAD[0] * load, angles[1], angles[2] + LOAD[1] * load, angles[3] + LOAD[2] * load].map((a) => a * deg)
+  const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
+  const up = spine.clone().normalize()
+  const front = forward(chest)
+  front.addScaledVector(up, -front.dot(up)).normalize()
+  const out = up.clone().cross(front)
+  if (out.dot(across(chest)) * side < 0) out.negate()
+  const level = out.clone().multiplyScalar(Math.cos(ahead)).addScaledVector(front, Math.sin(ahead))
+  const upper = level.clone().multiplyScalar(Math.sin(raise)).addScaledVector(up, -Math.cos(raise))
+  // Forward and up at the elbow, square to the upper arm.
+  const on = front.clone().multiplyScalar(Math.cos(ahead)).addScaledVector(out, -Math.sin(ahead))
+  const over = level.multiplyScalar(Math.cos(raise)).addScaledVector(up, Math.sin(raise))
+  const fore = upper.clone().multiplyScalar(Math.cos(bend))
+    .addScaledVector(on, Math.sin(bend) * Math.cos(back))
+    .addScaledVector(over, Math.sin(bend) * Math.sin(back))
+  const elbow = shoulder.clone().addScaledVector(upper, length)
+  return { elbow, hand: elbow.clone().addScaledVector(fore, length) }
+}
+
+// Where the hand is at the release if nothing corrects it.
+export const freeHand = (body, hard = 1) => reach(0, body, hard).hand
+
+// `body(at)` is { shoulder, spine, chest, side, length } at a time from the
+// release. The ball leaves the hand at `ball`: a small correction, gone soon
+// before and after, takes the hand there.
+// `hard` is 0 for a lob and 1 for a throw across the diamond.
+export function throwingArm(release, body, atRelease, ball, hard = 1) {
+  const now = reach(release, body, hard)
+  const off = ball.clone().sub(freeHand(atRelease, hard))
+  const share = release < 0 ? ease(release, -0.07, 0) : 1 - ease(release, 0.02, 0.16)
+  const { hand, elbow } = now
+  const open = hand.distanceTo(body.shoulder)
+  hand.addScaledVector(off, share)
+  elbow.addScaledVector(off, 0.3 * share)
+  const span = hand.clone().sub(body.shoulder)
+  // The arm goes on straightening through the ball. It does not fold as the
+  // correction goes.
+  span.setLength(lerp(span.length(), Math.max(span.length(), open), ease(release, 0, 0.02)))
+  hand.copy(body.shoulder).add(span.clampLength(0, 1.97 * body.length))
+  return { hand, pole: elbow.sub(body.shoulder.clone().lerp(hand, 0.5)), off: off.length() }
+}

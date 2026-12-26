@@ -919,6 +919,7 @@ function planHigh(play, events, aspect, base, metrics) {
 }
 
 const ACTION_REACH = 0.85
+const ACTION_FOV = 62 // the widest lens, in degrees
 const ACTION_TURN = 0.7
 const CALLER_TURN = 0.35
 const SAVE_REACH = 0.4
@@ -1083,9 +1084,12 @@ function planAction(play, events, aspect, base, metrics) {
     const ball = live.clone().sub(position)
     const distance = ball.length()
     const off = look.angleTo(ball)
-    const over = Math.max(0, off - (fov * Math.PI / 180) * 0.34 * Math.min(1, aspect)) *
+    const lens = Math.min(ACTION_FOV, fov) // as it is drawn
+    const over = Math.max(0, off - (lens * Math.PI / 180) * 0.34 * Math.min(1, aspect)) *
       ease(distance, 1, 6)
-    if (over > 0) look.applyAxisAngle(look.clone().cross(ball).normalize(), ACTION_TURN * over)
+    // The lens opens only to ACTION_FOV: turn by all that it cannot take in.
+    const room = 0.5 * (ACTION_FOV - lens) * (Math.PI / 180) * Math.min(1, aspect)
+    if (over > 0) look.applyAxisAngle(look.clone().cross(ball).normalize(), Math.max(ACTION_TURN * over, over - room))
     // Under a high pop-up, open far enough for the man who called for it too.
     const call = callerPull(first, analysis, t) * (1 - ease(t, first?.at ?? 0, (first?.at ?? 0) + 0.5))
     let man = 0
@@ -1105,7 +1109,7 @@ function planAction(play, events, aspect, base, metrics) {
     const look = target.clone().sub(position)
     const distance = look.length()
     look.divideScalar(distance).lerp(new V(x, y, z).normalize(), begin).normalize()
-    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(62, fov + begin * open) }
+    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(ACTION_FOV, fov + begin * open) }
   }
 }
 

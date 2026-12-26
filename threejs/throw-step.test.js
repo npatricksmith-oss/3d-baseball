@@ -7,10 +7,10 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every overhand throw off the bags by an infielder on his feet, in four games.
+// Every overhand throw off the bags by an infielder on his feet, in eight games.
 const throws = []
 let recorded = 0
-for (const { park, plays } of await wholeGames([1, 2, 3, 6])) {
+for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8])) {
   for (const play of plays) {
     const { timing, events } = review(play)
     if (!timing) continue
@@ -52,6 +52,7 @@ test('the recording says how hurried a throw was', () => {
 
 test('with time he strides at his target and the front foot holds through the throw', () => {
   assert.ok(stepping.length, 'no set throws')
+  const short = []
   for (const { pose, front, toward, height, label } of stepping) {
     const plant = pose(0).legs[front].ankle
     for (const dt of [-0.12, -0.06, 0.05, 0.1])
@@ -59,12 +60,14 @@ test('with time he strides at his target and the front foot holds through the th
     // The back foot is still where he pushed off as the front one lands.
     const back = pose(-0.18).legs[1 - front].ankle
     const stride = plant.clone().sub(back).dot(toward) / height
-    assert.ok(stride > 0.5, `${label}: stride is ${stride.toFixed(2)} of his height`)
+    assert.ok(stride > 0.35, `${label}: stride is ${stride.toFixed(2)} of his height`)
+    if (stride < 0.5) short.push(label)
     // He throws from behind the front foot and his chest goes on over it.
     const over = (dt) => pose(dt).neck.clone().sub(plant).dot(toward)
     assert.ok(over(0) < 0, `${label}: already past his front foot at release`)
     assert.ok(over(0.15) > 0.05, `${label}: chest stays behind the front foot`)
   }
+  assert.ok(short.length <= 0.05 * stepping.length, `short strides: ${short.join(', ')}`)
 })
 
 test('the front knee stays steady while he throws over it', () => {

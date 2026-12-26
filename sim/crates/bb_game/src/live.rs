@@ -21,9 +21,11 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod come_in;
+pub mod cut_trace;
 mod dive_reach;
 mod easy_fly;
 mod expected_throw;
+mod fly_cutoff;
 mod fly_dive;
 mod give_way;
 mod ground_cue;
@@ -36,6 +38,7 @@ mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
+mod relay_depth;
 mod rounding;
 mod rundown_behind;
 mod sun_glare;
@@ -4336,7 +4339,8 @@ fn go_idle(fd: &mut Fielder) {
 /// models §5.1, "The unseen spin"), by launch angle (rows: 10° bins centred −25° … 55°) and
 /// exit speed (columns: 10 mph bins centred 65 … 105 mph; the outer columns take everything
 /// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (400 games, seeds 200–599,
-/// outside the tests' seeds 100–195, played on `cf71556`; balls launched within the foul lines
+/// outside the tests' seeds 100–195, played on 2026-12-26 with ball–bat friction 0.22,
+/// docs/calibration/2026-12-26-thin-tips-slide.md; balls launched within the foul lines
 /// and ruled fair: a ball that curves foul has heavy side spin and would pull the fair balls'
 /// reads short, Opus typical-spin-refit review P2-1). `SPIN_BACK_RPM`:
 /// the median backspin. `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
@@ -4348,26 +4352,26 @@ fn go_idle(fd: &mut Fielder) {
 const SPIN_LA_DEG: [f64; 9] = [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0, 35.0, 45.0, 55.0];
 const SPIN_EV_MPH: [f64; 5] = [65.0, 75.0, 85.0, 95.0, 105.0];
 pub const SPIN_BACK_RPM: [[f64; 5]; 9] = [
-    [-6053.0, -5339.0, -5006.0, -4492.0, -3998.0],
-    [-2713.0, -2962.0, -3044.0, -2911.0, -2680.0],
-    [-1547.0, -1963.0, -1802.0, -1637.0, -1599.0],
-    [-341.0, -738.0, -596.0, -515.0, -480.0],
-    [680.0, 495.0, 551.0, 618.0, 699.0],
-    [1730.0, 1574.0, 1739.0, 1811.0, 1778.0],
-    [2669.0, 2654.0, 2874.0, 3009.0, 2825.0],
-    [3571.0, 3863.0, 4243.0, 4148.0, 3950.0],
-    [5619.0, 6218.0, 5845.0, 5395.0, 5199.0],
+    [-5024.0, -5271.0, -5149.0, -4504.0, -3992.0],
+    [-2726.0, -2974.0, -2979.0, -2915.0, -2678.0],
+    [-1132.0, -1929.0, -1791.0, -1622.0, -1547.0],
+    [-366.0, -738.0, -594.0, -522.0, -443.0],
+    [676.0, 409.0, 596.0, 639.0, 693.0],
+    [1609.0, 1533.0, 1736.0, 1806.0, 1767.0],
+    [2648.0, 2576.0, 2912.0, 2996.0, 2928.0],
+    [3520.0, 3840.0, 4162.0, 4140.0, 3930.0],
+    [5093.0, 5722.0, 5894.0, 5488.0, 5181.0],
 ];
 pub const SPIN_REST_RPM: [[f64; 5]; 9] = [
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 0.0, 0.0, 0.0, 0.0],
-    [5519.0, 5079.0, 4459.0, 4531.0, 3429.0],
-    [5160.0, 4550.0, 3696.0, 3196.0, 2798.0],
-    [3335.0, 3098.0, 3447.0, 2957.0, 2418.0],
-    [3240.0, 2626.0, 2910.0, 2399.0, 2008.0],
-    [0.0, 0.0, 0.0, 894.0, 3218.0],
+    [0.0, 0.0, 0.0, 0.0, 893.0],
+    [4992.0, 5615.0, 5208.0, 4424.0, 3729.0],
+    [3574.0, 4172.0, 3778.0, 3178.0, 2879.0],
+    [3780.0, 2953.0, 3494.0, 3019.0, 2538.0],
+    [3446.0, 3336.0, 2774.0, 2761.0, 1692.0],
+    [0.0, 0.0, 0.0, 0.0, 4099.0],
 ];
 
 /// Bilinear look-up of a [`SPIN_LA_DEG`] × [`SPIN_EV_MPH`] table at launch angle `la` (rad)
@@ -9168,7 +9172,7 @@ impl<'a> Sim<'a> {
         if self.deep_gen == self.ball_gen + 1 && matches!(self.ball, Ball::Free { .. } | Ball::Held { by: 6..=8 }) {
             return true;
         }
-        if depth(from) <= RELAY_DEEP_M {
+        if depth(from) <= self.relay_depth_at(from) {
             return false;
         }
         // In the air, or caught: by where it is being fielded alone.
@@ -9459,11 +9463,12 @@ impl<'a> Sim<'a> {
         }
         let depth = |p: Vec3| m::hypot(p.x, p.y);
         let infield = |p: Vec3| depth(p) <= INFIELD_BREAK_R;
-        // Coming down, by his read, at or beyond `RELAY_DEEP_M`: a catch or a deep ball, never a
-        // single in front of the outfielders (and the commonest ball in the air: asked first).
+        // Coming down, by his read, beyond both `RELAY_DEEP_M` and the depth the relay man goes
+        // out from for that outfielder's arm: a catch or a deep ball, never a single in front of
+        // the outfielders (and the commonest ball in the air: asked first).
         let (_, lx, ly) = pred.first_bounce()?;
         let l = Vec3::new(lx, ly, 0.0);
-        if depth(l) >= RELAY_DEEP_M {
+        if depth(l) >= RELAY_DEEP_M.max(self.relay_depth_at(l)) {
             return None;
         }
         if fd.t_int.is_finite() && (fd.t_int < land || infield(fd.int_pt)) {
@@ -9480,12 +9485,21 @@ impl<'a> Sim<'a> {
                 first = Some((t, p, j));
             }
         }
-        let (_, fp, _) = first.expect("three outfielders");
-        // A deep ball by his read (as `deep_ball` will judge it once it is down; it comes down
-        // short of `RELAY_DEEP_M`, above): fielded beyond `RELAY_DEEP_M` and more than `PAST_OF_M`
-        // deeper than the spot of the outfielder nearest where it comes down.
-        let spot = depth((6..9).map(|j| self.home[j]).min_by(|a, c| (*a - l).norm().total_cmp(&(*c - l).norm())).expect("three outfielders"));
-        if depth(fp) < RELAY_FROM_M || (depth(fp) > RELAY_DEEP_M && depth(fp) > spot + PAST_OF_M) {
+        let (_, fp, of) = first.expect("three outfielders");
+        // A deep ball by his read (as `deep_ball` will judge it once it is down): fielded beyond
+        // the depth of that outfielder's arm (`relay_depth_m`), and either down beyond
+        // `RELAY_DEEP_M` or fielded more than `PAST_OF_M` deeper than the spot of the outfielder
+        // nearest where it comes down.
+        let spot = depth(
+            (6..9)
+                .map(|j| self.home[j])
+                .min_by(|a, c| (*a - l).norm().total_cmp(&(*c - l).norm()))
+                .expect("three outfielders"),
+        );
+        if depth(fp) < RELAY_FROM_M
+            || (depth(fp) > relay_depth::relay_depth_m(self.f[of].a.arm)
+                && (depth(l) >= RELAY_DEEP_M || depth(fp) > spot + PAST_OF_M))
+        {
             return None;
         }
         if (0..6).any(|j| {
@@ -9510,6 +9524,10 @@ impl<'a> Sim<'a> {
     fn air_cutoff(&self, c: usize) -> Option<(u8, Vec3)> {
         if !(2..6).contains(&c) || !matches!(self.ball, Ball::Free { .. }) || !self.ball_still_up() || self.f[c].role == Role::Chase {
             return None;
+        }
+        // A fly with a runner on third: the cutoff man home goes out for the throw after the catch.
+        if let Some(job) = self.fly_cutoff(c) {
+            return Some(job);
         }
         let b = self.relay_base(false, c);
         let man = match b {
@@ -14725,9 +14743,16 @@ impl<'a> Sim<'a> {
             .filter(|&i| {
                 let p = self.f[i].pos;
                 let d = m::hypot(p.x - from.x, p.y - from.y);
-                d > 10.0 && (d < to_second || depth > RELAY_DEEP_M) && m::hypot(p.x, p.y) < depth - 10.0
+                d > 10.0
+                    && (d < to_second || depth > relay_depth::relay_depth_m(self.f[by].a.arm))
+                    && m::hypot(p.x, p.y) < depth - 10.0
             })
-            .min_by(|&a, &c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c)))
+            .min_by(|&a, &c| {
+                (self.f[a].pos - from)
+                    .norm()
+                    .total_cmp(&(self.f[c].pos - from).norm())
+                    .then(a.cmp(&c))
+            })
     }
 
     /// Whether an infielder holding a batted ball steps toward his throw to `tgt` while he gets
@@ -15008,6 +15033,9 @@ impl<'a> Sim<'a> {
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
         self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
+        if by >= 6 && cut_trace::enabled() {
+            self.trace_cut(by, b, relay);
+        }
         let batter_goal = self
             .r
             .iter()
@@ -15031,6 +15059,42 @@ impl<'a> Sim<'a> {
         self.emit(Input::BallReleasedFromGlove { t: t_rel, fielder: fd.id, kind: ReleaseKind::Throw, infielder: by < 6 });
         self.out.hurry.push((hurry, su.off_balance));
         self.out.effort.push(effort);
+    }
+
+    /// Record outfielder `by`'s throw for `cut_trace`.
+    fn trace_cut(&self, by: usize, base: u8, relay: bool) {
+        let from = self.f[by].pos;
+        let deep = self.deep_ball(from);
+        let man = (0..6)
+            .filter_map(|i| match self.f[i].role {
+                Role::Relay(b) => Some((
+                    i,
+                    b,
+                    (self.f[i].pos - Self::relay_spot(from, b, deep)).norm(),
+                )),
+                _ => None,
+            })
+            .min_by(|a, c| {
+                (a.1 != base, a.2)
+                    .partial_cmp(&(c.1 != base, c.2))
+                    .expect("finite")
+            });
+        cut_trace::push(cut_trace::Throw {
+            play: self.inp.play,
+            t: self.t,
+            by,
+            from,
+            arm: self.f[by].a.arm,
+            base,
+            relay,
+            caught: self.caught_at.is_some(),
+            deep,
+            man,
+            contested: self.r.iter().any(|r| {
+                !r.out && !r.scored && visible_target(r, self.f[by].a.throw_choice) == Some(base)
+            }),
+            outs: self.st.outs,
+        });
     }
 
     /// Who takes a throw at base `b`: its cover man, else the nearest other fielder who is
@@ -24853,6 +24917,8 @@ mod tests {
     // of 144, so it goes from 41.04 to 41.3 m/s and lands 0.8 m nearer him (112 of 144).
     // Slower straight in and straight back under a ball in the air (#141, same day), he gets to
     // neither often enough: 41.9 and 46.6 m/s land 1.7 and 3 m nearer him (113 and 111 of 144).
+    // 2026-12-26, a typical ball spins a little differently (#166): the deep one goes from 46.6
+    // to 46.4 m/s.
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -24860,7 +24926,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.6, 18.0, 13.4)] {
+        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.4, 18.0, 13.0)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();

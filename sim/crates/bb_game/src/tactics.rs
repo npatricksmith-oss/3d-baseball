@@ -400,7 +400,7 @@ mod tests {
         for seed in 0..60 {
             let mut g = Game::new(seed, false);
             (0..2).for_each(|side| g.person_manages(side));
-            loop {
+            while !g.finished() {
                 let batting = g.st.half.batting();
                 if each(&mut g, batting) {
                     return;

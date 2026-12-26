@@ -5,7 +5,7 @@ import { bodyTag, tagGlove } from './body-tag.js'
 import { carryHigh } from './chase.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
-import { solveLeg } from './legs.js'
+import { solveLeg, withinReach } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { keepsInGlove, wallPlan } from './wall-play.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
@@ -65,59 +65,96 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
 // to the holder so a fielder chasing a runner keeps moving during the tag.
 function sweep(play, event, t, pose, base, contact, events) {
   for (const [i, tag] of event.tags.entries()) {
-    const previous = event.tags[i - 1]
-    const next = event.tags[i + 1]
-    const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
-    const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
-    // Lift the glove again before the diving runner pushes himself up.
-    const runner = play.actors.find((a) => a.id === tag.runner)
-    const steal = end === Infinity && stealSlide(play, runner)
-    // Head first and on the bag, he is tagged on the arm like a man diving back.
-    const onArm = steal?.headFirst && tag.at > steal.end + 0.001
-    const slide = !onArm && steal
-    const diving = onArm ||
-      divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
-    const upright = !slide && !diving
-    const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
-      body: playerPose(play, runner, at, contact, events, base),
-      fielder: playerPose(play, event.actor, at, contact, events, base),
-    }))
-    if (upright && !plan) continue
-    const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
-    const weight = ease(t, start, tag.at) *
-      (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
-    if (!weight) continue
+    const laying = tagAim(play, event, i, t, pose, base, contact, events)
+    if (!laying) continue
     const { actor } = event
-    const plant = poseAt(actor.track, tag.at).position
-    const offset = poseAt(runner.track, tag.at).position.sub(plant)
-    const point = poseAt(actor.track, t).position
-    let laid
-    if (slide) {
-      laid = slideTag(play, runner, tag.at, event, base, slide)
-      point.copy(laid.target).add(laid.approach(tag.at - t))
-      offset.copy(laid.target).sub(plant).setZ(0)
-    } else if (diving) {
-      laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
-      const { target, heading } = laid
-      offset.copy(target).sub(plant).setZ(0)
-      // Approach from above, outside the arm, and toward the bag to clear the moving sleeve.
-      // Cap the arc at 27 cm, finishing smoothly down into the tag.
-      const lift = 0.27 * Math.tanh(10 * Math.max(0, tag.at - t) / 0.27)
-      point
-        .add(offset)
-        .addScaledVector(forward(heading), 0.7 * lift)
-        .addScaledVector(across(heading), 0.9 * lift)
-        .setZ(target.z + lift)
-    } else {
-      offset.copy(plan.offset).setZ(0)
-      point.add(held.point)
-      laid = { arm: held.arm, fingers: 0 }
-    }
-    reach(pose, actor, point, weight, { plant, offset, step: weight * (held?.out ?? 1) })
-    if (laid) layMitt(pose, actor, laid.arm, weight, laid.fingers)
+    const { point, weight, plant, offset, out, laid } = laying
+    const lunge = lungeAt(event, tag, play.actors.find((a) => a.id === tag.runner), t, contact, (at) => {
+      const body = playerPose(play, actor, at, contact, events, base)
+      const then = tagAim(play, event, i, at, body, base, contact, events)
+      return then ? then.weight * short(body, actor, then.point) : 0
+    })
+    reach(pose, actor, point, weight, { plant, offset, step: weight * out, lunge: lunge * ease(weight, 0, 1) })
+    layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
+}
+
+// How far the glove is out of his arm's reach.
+const short = (pose, actor, point) =>
+  Math.max(0, point.distanceTo(pose.arms[pose.gloveArm].shoulder) - 0.686 * profile(actor).stature)
+
+// The runner goes past in an instant, and with him the need to lean out to him.
+// A fielder leans out in time for the tag and comes back after it.
+const LUNGE_S = 0.24
+const LUNGE_HZ = 60
+const lunges = new WeakMap()
+function lungeAt({ actor: { track } }, tag, runner, t, contact, needAt) {
+  let known = lunges.get(tag)
+  // The viewer's finished copy of a play can share the tag, with other routes.
+  if (known?.contact !== contact || known.track !== track || known.runner !== runner.track)
+    lunges.set(tag, (known = { contact, track, runner: runner.track, at: new Map() }))
+  let most = 0
+  for (let k = Math.ceil((t - LUNGE_S) * LUNGE_HZ); k <= (t + LUNGE_S) * LUNGE_HZ; k++) {
+    if (!known.at.has(k)) known.at.set(k, needAt(k / LUNGE_HZ))
+    most = Math.max(most, known.at.get(k) * (1 - ease(Math.abs(t - k / LUNGE_HZ), 0, LUNGE_S)))
+  }
+  return most
+}
+
+// Where the glove goes for one tag, and how much of the way it is there.
+function tagAim(play, event, i, t, pose, base, contact, events) {
+  const tag = event.tags[i]
+  const previous = event.tags[i - 1]
+  const next = event.tags[i + 1]
+  const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
+  const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
+  // Lift the glove again before the diving runner pushes himself up.
+  const runner = play.actors.find((a) => a.id === tag.runner)
+  const steal = end === Infinity && stealSlide(play, runner)
+  // Head first and on the bag, he is tagged on the arm like a man diving back.
+  const onArm = steal?.headFirst && tag.at > steal.end + 0.001
+  const slide = !onArm && steal
+  const diving = onArm ||
+    divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
+  const upright = !slide && !diving
+  const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
+    body: playerPose(play, runner, at, contact, events, base),
+    fielder: playerPose(play, event.actor, at, contact, events, base),
+  }))
+  if (upright && !plan) return null
+  const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
+  const weight = ease(t, start, tag.at) *
+    (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
+  if (!weight) return null
+  const { actor } = event
+  const plant = poseAt(actor.track, tag.at).position
+  const offset = poseAt(runner.track, tag.at).position.sub(plant)
+  const point = poseAt(actor.track, t).position
+  let laid
+  if (slide) {
+    laid = slideTag(play, runner, tag.at, event, base, slide)
+    point.copy(laid.target).add(laid.approach(tag.at - t))
+    offset.copy(laid.target).sub(plant).setZ(0)
+  } else if (diving) {
+    laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
+    const { target, heading } = laid
+    offset.copy(target).sub(plant).setZ(0)
+    // Approach from above, outside the arm, and toward the bag to clear the moving sleeve.
+    // Cap the arc at 27 cm, finishing smoothly down into the tag.
+    const lift = 0.27 * Math.tanh(10 * Math.max(0, tag.at - t) / 0.27)
+    point
+      .add(offset)
+      .addScaledVector(forward(heading), 0.7 * lift)
+      .addScaledVector(across(heading), 0.9 * lift)
+      .setZ(target.z + lift)
+  } else {
+    offset.copy(plan.offset).setZ(0)
+    point.add(held.point)
+    laid = { arm: held.arm, fingers: 0 }
+  }
+  return { point, weight, plant, offset, out: held?.out ?? 1, laid }
 }
 
 // The tag is laid on the jersey sleeve of the runner's reaching arm, and
@@ -244,7 +281,7 @@ function reach(pose, actor, point, weight, tag) {
   // Start shifting weight with the sweep instead of waiting until the
   // arm is straight. The glove and shoulder approach their targets together.
   const lean = (tag ? point : arm.hand).clone().sub(arm.shoulder)
-  lean.setLength(Math.max(0, lean.length() - 2 * length) * weight)
+  lean.setLength(Math.max(Math.max(0, lean.length() - 2 * length) * weight, tag?.lunge ?? 0))
   if (tag) tagStance(pose, tag, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
@@ -294,6 +331,9 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   }
   for (const leg of pose.legs) {
     leg.hip.add(shift)
+    // One who tags on the run comes to his landing no sooner than his hips allow,
+    // and his back foot comes off the ground when they have gone too far on.
+    if (stride) withinReach(leg.hip, leg.print, leg.length, 1, 1)
     solveLeg(leg)
   }
 }

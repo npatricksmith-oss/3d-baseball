@@ -66,7 +66,26 @@ function lastVelocity(track) {
   return new V(...xyz).sub(poseAt(track, at).position).setZ(0).divideScalar(end - at)
 }
 
-function coast(track, velocity, brake, bend, until) {
+// The padding stops a man who has no room left. He goes on along it, not through it.
+const PADDING_M = 0.25
+function keepInFront([x0, y0], p, sides) {
+  for (const { from: [ax, ay], to: [bx, by] } of sides) {
+    const long = Math.hypot(bx - ax, by - ay)
+    if (!long) continue
+    const [ux, uy] = [(bx - ax) / long, (by - ay) / long]
+    const off = (x, y) => (x - ax) * uy - (y - ay) * ux
+    const along = (p.x - ax) * ux + (p.y - ay) * uy
+    const start = off(x0, y0)
+    if (along < 0 || along > long || Math.abs(start) > 20) continue
+    const side = Math.sign(start) || 1
+    const short = Math.min(PADDING_M, Math.abs(start)) - side * off(p.x, p.y)
+    if (short <= 0) continue
+    p.x += side * short * uy
+    p.y -= side * short * ux
+  }
+}
+
+function coast(track, velocity, brake, bend, until, sides = []) {
   const [start, xyz, yaw] = track.at(-1)
   const p = new V(...xyz)
   const knots = []
@@ -77,6 +96,7 @@ function coast(track, velocity, brake, bend, until) {
     const next = Math.max(0, speed - brake * Math.min(1, (t - start) / BRAKE_RAMP_S) * DT)
     way += (bend * DT) / Math.max(DT, total)
     p.addScaledVector(forward(way), ((speed + next) / 2) * DT)
+    keepInFront(xyz, p, sides)
     speed = next
     knots.push([t, p.toArray(), yaw])
   }
@@ -306,7 +326,7 @@ export function easeDown(play, park, nextPlay) {
   // until the ball is dead and walks back to the plate.
   const stopAndBack = (id, track, velocity, to, side) => {
     const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
-      coast(track, velocity, brake, bend, until)))
+      coast(track, velocity, brake, bend, until, sides)))
     const [t, xyz, yaw] = stop.at(-1) ?? track.at(-1)
     const stood = [...stop, ...(t < duration ? [[duration, xyz, yaw]] : [])]
     const from = [...track, ...stood]
@@ -361,7 +381,7 @@ export function easeDown(play, park, nextPlay) {
       const room = roomOn(id, knots)
       if (room < EASE_ROOM_M) {
         const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
-          coast(track, velocity, brake, bend, until)))
+          coast(track, velocity, brake, bend, until, sides)))
         if (roomOn(id, stop) > room + 0.1) knots = stop
       }
     } else {
@@ -372,7 +392,7 @@ export function easeDown(play, park, nextPlay) {
         !(c.caughtInAir && !c.diving && ballAt(play.ball, c.at).z > UPRIGHT_M))
       const brakes = taking ? BRAKE.slice(3) : BRAKE
       knots = clearest(id, stops(brakes).map(({ brake, bend }) => () =>
-        coast(track, velocity, brake, bend, until)))
+        coast(track, velocity, brake, bend, until, sides)))
     }
     if (!knots.length) continue
     tracks.set(id, [...track, ...knots])
@@ -404,5 +424,10 @@ export function easeDown(play, park, nextPlay) {
 }
 
 // Where the ball is once the recording has let go of it.
-export const deadBallAt = (play, t) =>
-  play.deadBall && t > play.deadBall[0][0] ? ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0])) : null
+export function deadBallAt(play, t) {
+  if (!play.deadBall || t <= play.deadBall[0][0]) return null
+  const p = ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0]))
+  // The curve between two samples dips into the ground where a fast ball bounces.
+  p.z = Math.max(p.z, BALL_RADIUS)
+  return p
+}

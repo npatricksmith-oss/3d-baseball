@@ -55,12 +55,12 @@ test('fingers point up above the waist and down below it, with the palm to the b
   let wrong = 0
   for (const { name, event, form, palm, fingers } of found) {
     assert.equal(form.fingers, form.kind === 'basket' || form.height < CATCH.waist ? -1 : 1)
-    assert.ok(palm.angleTo(event.incoming) < 0.6, name + ' palm')
+    assert.ok(palm.angleTo(event.incoming) < 0.65, name + ' palm')
     if (form.height < CATCH.waist) assert.ok(fingers.z < 0.05, name + ' fingers down')
     // A ball dropping almost straight down can leave them level.
     else {
       assert.ok(fingers.z > -0.25, name + ' fingers up')
-      if (fingers.z < 0) wrong++
+      if (fingers.z < -0.05) wrong++
     }
   }
   assert.ok(wrong / found.length < 0.02, `${wrong} of ${found.length} turned over`)

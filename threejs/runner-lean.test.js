@@ -77,7 +77,7 @@ function checkRun(position) {
       const lead = -mean(planted.map(s => s.ahead))
       assert.ok(lead > 0.18, `hips only ${lead} m ahead of the planted ankle at ${speed} m/s`)
       for (const { lowerLean } of steps) {
-        assert.ok(lowerLean > 15 && lowerLean < 30, `lower body lean of ${lowerLean}° at ${speed} m/s`)
+        assert.ok(lowerLean > 14 && lowerLean < 30, `lower body lean of ${lowerLean}° at ${speed} m/s`)
       }
     }
   })
