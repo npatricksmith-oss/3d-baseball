@@ -467,6 +467,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const turned = turnLean(run, stature)
   pelvis.addScaledVector(across(heading), turned.inside * exit)
   pelvis.z -= turned.drop * exit
+  // He drops his hips onto the first step out of the box, a long one for that leg.
+  if (run.box && !stays && !kept)
+    pelvis.z -= 0.036 * stature * ease(t, finish + 0.06, finish + 0.2) * (1 - ease(t, finish + 0.25, finish + 0.42))
   const neck = pelvis
     .clone()
     .add(
