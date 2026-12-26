@@ -480,6 +480,7 @@ export function newsKindLabel(kind) {
   if (kind === 'trade') return 'Trade'
   if (kind === 'champion') return 'Champion'
   if (kind === 'award') return 'Award'
+  if (kind === 'manager') return 'Manager'
   if (kind === 'hall') return 'Hall of Fame'
   return kind || 'Update'
 }

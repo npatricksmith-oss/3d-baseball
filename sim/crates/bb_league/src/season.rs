@@ -312,6 +312,8 @@ pub struct League {
     /// Each club's field manager (league-spec §7.3 item 5). Empty when a day from before there
     /// were any is built again: both sides then use the common calls.
     pub managers: Vec<bb_game::style::Style>,
+    /// Who they are, and the managers with no club. A club's manager has its style of `managers`.
+    pub skippers: crate::skipper::Skippers,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
     /// part of the league's state.
     pub debuts: Vec<PlayerId>,
@@ -897,6 +899,7 @@ impl League {
                 mode: crate::gm::Mode::Balanced,
             })
             .collect();
+        let managers = crate::gm::managers(seeds.stream(), clubs);
         Ok(League {
             offices: BTreeMap::new(),
             fog,
@@ -904,7 +907,8 @@ impl League {
             books,
             money,
             gms,
-            managers: crate::gm::managers(seeds.stream(), clubs),
+            skippers: crate::skipper::Skippers::new(seeds.stream(), &managers, season),
+            managers,
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -1818,6 +1822,7 @@ impl League {
             e.u8(g.mode as u8);
         }
         self.managers.iter().for_each(|m| e.u8(*m as u8));
+        self.skippers.encode(&mut e);
         self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
         for (_, x) in self.fog.numbers() {
