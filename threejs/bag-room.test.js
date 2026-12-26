@@ -112,8 +112,8 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     // He steps up to 1.4 m off the bag, and the recording can have him 0.45 m to its other
     // side. After it ends the viewer lets him run out his last steps.
     // If the recording has him walk off across the base, he goes round the runner and comes
-    // after it a little later.
-    const late = (t) => Math.min(...[0, 0.1, 0.2, 0.3, 0.4].map((dt) =>
+    // after it a little later: he can wait 0.8 s for him to get up (WAIT_S).
+    const late = (t) => Math.min(...[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map((dt) =>
       flat(poseAt(man.track, t).position, poseAt(own, t - dt).position)))
     for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05)
       assert.ok(late(t) < 1.86, `${late(t)} m from his place`)
