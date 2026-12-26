@@ -295,4 +295,56 @@ mod tests {
         assert!(low.c < 1.0 && low.b > 0.0);
         assert_eq!(with(Attr::Discipline, 70.0).discipline, Discipline::default());
     }
+
+    /// A man who swings harder than another with the same grades times, places and corrects his
+    /// swing less well, and one who swings slower better (docs/calibration/2026-12-26-hitters-apart.md).
+    /// His eyes, and the average man, are not touched.
+    #[test]
+    fn a_hard_swing_costs_contact() {
+        let role = Role::RF;
+        let p50 = at_50(someone(role));
+        let man = |grades: &[(Attr, f64)]| {
+            let mut p = p50.clone();
+            for &(a, g) in grades {
+                p.attrs.set(a, value_of(a, role, g));
+            }
+            player_spec(&p, 9, 1, 7)
+        };
+        let (slow, plain, hard) =
+            (man(&[(Attr::BatSpeed, 35.0)]), man(&[]), man(&[(Attr::BatSpeed, 65.0)]));
+        for (a, b) in [(&slow, &plain), (&plain, &hard)] {
+            assert!(a.batter.bat_speed < b.batter.bat_speed);
+            assert!(a.batter.timing < b.batter.timing);
+            assert!(a.batter.bat_control < b.batter.bat_control);
+            assert!(a.batter.adjustability > b.batter.adjustability);
+            assert_eq!(a.perception, b.perception);
+        }
+        // Enough skill buys the hard swing back.
+        let skill = 50.0 + 15.0 * HARD_SWING_COST / CONTACT_STEP;
+        let both = man(&[
+            (Attr::BatSpeed, 65.0),
+            (Attr::Timing, skill),
+            (Attr::BatControl, skill),
+            (Attr::Adjustability, skill),
+        ]);
+        assert!((both.batter.timing / plain.batter.timing - 1.0).abs() < 1e-9);
+        assert!((both.batter.bat_control / plain.batter.bat_control - 1.0).abs() < 1e-9);
+        assert!((both.batter.adjustability - plain.batter.adjustability).abs() < 1e-9);
+        // The hardest swing with the worst hands still gives a swing the game can play.
+        let wild = man(&[(Attr::BatSpeed, 90.0), (Attr::Adjustability, 10.0)]);
+        assert!(wild.batter.adjustability >= 0.0);
+    }
+
+    /// The §10 step of a contact skill shows in part, for his eyes as for his hands.
+    #[test]
+    fn a_contact_skill_shows_in_part() {
+        let role = Role::B2;
+        let p50 = at_50(someone(role));
+        for a in [Attr::Vision, Attr::Timing, Attr::BatControl, Attr::Adjustability] {
+            let mut p = p50.clone();
+            p.attrs.set(a, value_of(a, role, 50.0 + 10.0 / CONTACT_STEP));
+            let (got, one_step) = (contact(&p.attrs, a, role), value_of(a, role, 60.0));
+            assert!((got / one_step - 1.0).abs() < 1e-9, "{}: {got} and {one_step}", a.name());
+        }
+    }
 }

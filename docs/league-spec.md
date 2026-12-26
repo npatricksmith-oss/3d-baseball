@@ -203,7 +203,8 @@ Nothing is rolled after this. "Potential" on screen is a scout's reading of the 
 1. **Grade 50 is fixed** to agent-models §10 means and sigmas and never re-centered. A 60 means the same value in year 1 and year 30, so drift shows. The generator replaces the interim `BatSpeed` draw of data-formats §2.4 step 5 for league games, using the same anchors.
 2. **`Discipline` above 50 is capped at honest** (settled in B0, 2026-12-14, as recommended): a batter at grade 50 or above judges the zone honestly (`c_D` 1, `b_D` 0) and gains nothing more; below 50 he blurs and leans to "strike" (agent-models §10). The league's mapping to the game (`bb_league::game_spec`) and Value apply the cap. Without it a high grade leaned to "ball", which broke "more is never worse".
 3. **Anchors still missing.** Agent-models §10 has no row for `Recovery` or `tissue_tolerance`, and `Stamina` only for starters (95, sigma 12) and relievers (30, sigma 6), which the generator uses by role. B0 adds rows for the other two, with grade-50 values from the B1 fatigue model; until then they are drawn at sigma 10 grade points around a placeholder mean.
-4. **Playability envelope (PLAN §13.1).** A varied league will move runs, strikeouts and walks. Tuning happens only through these distributions.
+4. **A hard swing costs contact, and contact skills show in part** (2026-12-26, issue #909, [note](calibration/2026-12-26-hitters-apart.md)). The mapping to the game takes 0.7 of the §10 step of the contact skills, and 0.4 of a grade from the swing's skills for each grade of `BatSpeed` above 50. Without it one man could have everything, and 36 men hit 40 home runs in a season (MLB 4 to 7).
+5. **Playability envelope (PLAN §13.1).** A varied league will move runs, strikeouts and walks. Tuning happens only through these distributions.
 
 ### 4.4 B0 exit gate
 
