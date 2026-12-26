@@ -787,8 +787,9 @@ mod tests {
                 && g.pen_view(0).len() > 1
         };
         let (mut mound, mut other) = (0, 0);
+        // (One place in nine is the pitcher's: enough games that some of them are.)
         at_every_in(
-            12,
+            30,
             0,
             |g| open(g) || hits(g),
             |g| {

@@ -7,6 +7,7 @@ pub mod credits;
 pub mod describe;
 pub mod eventlog;
 pub mod game;
+pub(crate) mod infield_in;
 pub mod live;
 pub mod manager;
 pub mod orders;

@@ -2,7 +2,7 @@
 //! the runner must be tagged, and the tag comes as soon as the glove can get from the catch to
 //! the runner.
 use super::*;
-use crate::play::THROWN_TAG_EXTRA_S;
+use crate::play::{THROWN_TAG_EXTRA_S, tag_extra_at};
 use crate::steal::{
     STEAL_THROW_Z, TAG_DIRT_EXTRA_S, TAG_FLOOR_S, TAG_SWEEP_S_PER_M, TYPICAL_TAG_APPLY_S,
 };
@@ -56,6 +56,24 @@ impl Sim<'_> {
                 let off = (Self::touch_s(r) - bag).abs();
                 (ON_BAG_TAG_M..BASE_L).contains(&off) && r.overrun == OverrunPhase::None
             })
+    }
+
+    /// What a tag after a throw to `base` takes beyond the tagger's usual time, s, as everyone
+    /// on the field counts it: [`tag_extra_at`], but at home on a ball that has stayed in the
+    /// infield what it takes at the other bases. The long tag at home (owner Q86) is for "a
+    /// long throw, often off line or on a hop". An infielder's throw is short, and the catcher
+    /// has it in front of him (docs/calibration/2026-12-26-infield-in.md §4).
+    pub(super) fn tag_extra(&self, base: u8) -> f64 {
+        let from_outfield = |&(_, id): &(f64, AgentId)| self.f[6..].iter().any(|f| f.id == id);
+        let at = self.ball_at(self.t).0;
+        if base == 4
+            && m::hypot(at.x, at.y) < INFIELD_R
+            && !self.out.secured.iter().any(from_outfield)
+        {
+            THROWN_TAG_EXTRA_S
+        } else {
+            tag_extra_at(base)
+        }
     }
 
     /// How high a throw to base `b` is meant to arrive there, m.
