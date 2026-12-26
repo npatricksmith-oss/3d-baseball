@@ -1551,7 +1551,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
-  const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * style.build),
+  // At full stretch his hips open toward the bag, which gives the leg a little more reach.
+  const hipOffset = tipHips(across(hips).multiplyScalar((HIP_HALF + 0.017 * stretch) * style.build),
     run.body.list * rotation + turned.roll * leaning * Math.cos(hips - heading))
   let anchor = split?.anchor(throwingSide, dt)
   let plantSide = throwingSide
@@ -2222,7 +2223,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const short = clamp(out.length() - 0.72 * style.stature, 0, 0.08)
       shoulder.addScaledVector(out.normalize(), short * field)
     }
-    if (field || slide) {
+    if (field || slide || hold) {
       const reach = hand
         .clone()
         .sub(shoulder)
