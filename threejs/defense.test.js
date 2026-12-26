@@ -455,10 +455,12 @@ test('one cleat supports the pickup and flat soles hold through the turn', () =>
     let prev = pose(e.at - 0.59)
     for (let t = e.at - 0.59; t <= e.throwAt + 0.4; t += 1 / 120) {
       const s = pose(t)
-      assert.ok(s.legs[0].ankle.distanceTo(s.legs[1].ankle) > 0.17)
+      assert.ok(s.legs[0].ankle.distanceTo(s.legs[1].ankle) > 0.18)
       for (const [i, { ankle }] of s.legs.entries()) {
         const last = prev.legs[i].ankle
         if (ankle.z === 0.092 && last.z === 0.092) assert.ok(ankle.distanceTo(last) < 1e-8)
+        // The fastest step here moves a shoe at 22 m/s. One that jumps sideways goes at 30 to 60.
+        assert.ok(ankle.distanceTo(last) * 120 < 26, `a shoe moves ${(ankle.distanceTo(last) * 120).toFixed(0)} m/s ${(t - e.at).toFixed(2)} s after the catch: ${play.summary}`)
       }
       prev = s
     }

@@ -178,6 +178,8 @@ const HOP_PAST = 0.24
 // His front foot is down this long before an underhand toss leaves his hand, in seconds.
 const TOSS_STEP = 0.09
 
+// How long he takes to go round the other shoe once it is down, and to stop once it leaves.
+const ROUND_S = 0.16
 // The shortest stride of a set throw at the target, in shares of his stature scale.
 const LEAST_STRIDE = 0.96
 const SET_STRIDE = [0.74, 0.96] // an infielder's, on a soft and on a hard throw
@@ -876,25 +878,27 @@ export function pickupSteps(event, t, sample, split, base) {
       const lane = a.outfield && event.throwAt != null && b.land > event.at && a.off < event.throwAt ? 0.2 : 0.16
       const space = Math.max(0, lane - edge) * lift
       ankle.addScaledVector(out, space)
-      // Any other step passes beside the shoe he stands on.
-      const passed = steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land)?.ankle
-      if (passed && !b.stride) {
-        const gap = ankle.clone().sub(passed).setZ(0)
-        ankle.addScaledVector(gap.clone().addScaledVector(out, 0.02).normalize(), Math.max(0, 0.22 - gap.length()) * ease(lift, 0, 0.4))
-      }
-      // Stepping at the target, the lead shoe goes round the shoe he stands
-      // on, on the side where it will land, not over the top of it.
-      const under = b.stride ? steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land) : null
-      const stand = under?.ankle
-      // In the air in a crow hop there is no such shoe until the back foot is down.
-      const down = !event.hop ? 1 : under?.hop ? ease(t, under.land, under.land + 0.1) : 0
-      if (stand && down) {
+      // His shoe goes round the other one, and never over the top of it. Each print of the
+      // other foot counts little by little once that foot is down, and less once it leaves.
+      for (const stand of steps[side > 0 ? 0 : 1]) {
+        const there = event.hop && b.stride
+          // In the air in a crow hop there is no such shoe until the back foot is down.
+          ? (stand.hop && (stand.off == null || t < stand.off) ? ease(t, stand.land, stand.land + 0.1) : 0)
+          : ease(t, stand.land, stand.land + ROUND_S) * (stand.off == null ? 1 : 1 - ease(t, stand.off, stand.off + ROUND_S))
+        if (!there) continue
+        const from = ankle.clone().sub(stand.ankle)
+        // Any other step passes on that leg's own side.
+        if (!b.stride) {
+          const beside = 0.22 * (1 - ease(Math.abs(from.dot(forward(hips))), 0.06, 0.3))
+          ankle.addScaledVector(out, Math.max(0, beside - from.dot(out)) * ease(lift, 0, 0.4) * there)
+          continue
+        }
+        // Stepping at the target, the lead shoe goes round on the side where it will land.
         const aim = angle(event.target)
-        const beside = across(aim).multiplyScalar(Math.sign(b.ankle.clone().sub(stand).dot(across(aim))) || side)
-        const from = ankle.clone().sub(stand)
+        const beside = across(aim).multiplyScalar(Math.sign(b.ankle.clone().sub(stand.ankle).dot(across(aim))) || side)
         const level = 1 - ease(Math.abs(from.dot(forward(aim))), 0.08, 0.32)
         const margin = 0.21 - from.dot(beside)
-        ankle.addScaledVector(beside, 0.5 * (margin + Math.hypot(margin, 0.03)) * level * lift * b.stride * down)
+        ankle.addScaledVector(beside, 0.5 * (margin + Math.hypot(margin, 0.03)) * level * ease(lift, 0, 0.6) * b.stride * there)
       }
       // A swinging shoe clears the dirt even from a crouch. Skimming
       // it along the ground at a run reads as sliding.
