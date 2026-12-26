@@ -30,6 +30,7 @@ const SHORTSTOP_CHECK = 1.3
 import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
+import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -564,6 +565,12 @@ function afterPivot(event) {
 const TAG_OFF_S = [0.04, 0.6]
 const TAG_OFF_M = 1.05
 const stepOffs = new WeakMap()
+// He goes down on a knee for the tag (low-tag.js).
+function kneelPlan(play, event, base) {
+  const runner = event.tags?.length && play.actors.find((a) => a.id === event.tags.at(-1).runner)
+  return runner ? lowTag(event, runner, (at) => playerPose(play, runner, at, event.at, [event], base)) : null
+}
+
 function afterTag(play, event, stanceAt, base) {
   const tag = event?.throwAt == null && event?.tags?.at(-1)
   if (!tag) return null
@@ -581,6 +588,13 @@ function afterTag(play, event, stanceAt, base) {
       off.addScaledVector(body, -Math.max(0, off.dot(body) + 0.2)).setLength(TAG_OFF_M)
       const actor = { ...event.actor, track: [[0, bag.add(off).toArray(), 0]], beside: true, hold: null }
       change = { next: null, start, end, actor, hold: true }
+    }
+    // One who tagged from his knee gets up where he is, not where the recording
+    // has him: that can be on top of the runner.
+    const knee = !dive && !stealCover(play, event.actor, event, base) && kneelPlan(play, event, base)
+    if (knee) {
+      const actor = { ...event.actor, track: [[0, knee.stands.toArray(), 0]], beside: true, hold: null }
+      change = { next: null, start: knee.rises, end: knee.end, actor, hold: true }
     }
     stepOffs.set(event, change)
   }
@@ -911,6 +925,19 @@ function playPose(play, actor, t, contact, event, base) {
   intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
+  const kneels = !covering && event?.actor === actor && kneelPlan(play, event, base)
+  const kneeling = kneels ? kneelShare(kneels, t) : 0
+  if (kneeling) {
+    const knee = kneelToTag(pose, kneels, t, profile(actor))
+    if (kneeling < 1) {
+      // He goes down from the catch itself. He does not first come up with the ball.
+      if (kneels.start > event.at) {
+        const feet = stepsAt(kneels.start)
+        pose = poseFor(play, actor, kneels.start, contact, event, base, feet, feet?.rhythm, { now: shiftAt(kneels.start), caught: caughtAt })
+      }
+      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), 1 - knee.gloveArm)
+    } else pose = knee
+  }
   if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
