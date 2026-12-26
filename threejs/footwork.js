@@ -162,7 +162,9 @@ export function receivingStance(event) {
   // throw above the shoulders. The leg cannot reach that far from there.
   const tall = ease(event.height, 1.5, 1.7)
   const strideLength = 0.532 + 0.664 *
-    ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall))
+    ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall)) +
+    // With the time to set it he goes out as far as his legs open.
+    (stepThrough ? 0.16 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
   const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length

@@ -60,11 +60,16 @@ const QUICK = [
   [-0.34, 52, 8, 78, 126],
   [-0.26, 74, -8, 92, 128],
   [-0.19, 90, -16, 99, 121],
-  [-0.14, 95, -16, 105, 109],
-  [-0.09, 99, -11, 112, 96],
+  [-0.14, 98, -12, 106, 126],
+  [-0.09, 105, -5, 124, 127],
+  [-0.062, 105, 3, 150, 116],
+  [-0.042, 102, 12, 167, 92],
+  [-0.028, 102, 18, 162, 70],
 ]
 // They join where the forearm is up.
 const JOIN = [-0.11, -0.09]
+// A catcher keeps the ball by his ear longer.
+const LATE_JOIN = [-0.046, -0.028]
 
 // A soft throw takes the arm along the same way, slower and with less layback.
 const SLOWEST = 1.7
@@ -78,22 +83,29 @@ const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
 // and not over it. On the way up the hand stays near his head too.
 const SHORT = [-14, 34, 24] // upper arm, bend at the release, bend on the way up, in degrees
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0 }, hard) {
+// From lower than the first height the arm drops as well: 1 at the second. In
+// metres for a man of ordinary size.
+const SLOT = [1.75, 0.95]
+const DROPPED = [-26, 22] // upper arm, bend on the way up, in degrees
+export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
+
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
   const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
   const wide = long * (1 - ease(release / slow, ...JOIN))
   const angles = curve(release / slow, ACTION)
   if (wide) curve(release / slow, LONG).forEach((a, i) => (angles[i] = lerp(angles[i], a, wide)))
-  const near = quick * (1 - ease(release / slow, ...JOIN))
+  const near = quick * (1 - ease(release / slow, ...LATE_JOIN))
   if (near) curve(release / slow, QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
-  const low = short * ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
+  const lower = ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
+  const low = short * lower
   const bent = short * ease(release, -0.075, -0.03) * (1 - ease(release, -0.025, 0.018))
   const folded = short * (1 - quick) * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
   const [raise, ahead, laid, bend] = [
-    angles[0] + LOAD[0] * load + SHORT[0] * low,
+    angles[0] + LOAD[0] * load + SHORT[0] * low + DROPPED[0] * slot * lower,
     angles[1],
     angles[2] + LOAD[1] * load,
-    angles[3] + LOAD[2] * load + SHORT[1] * bent + SHORT[2] * folded,
+    angles[3] + LOAD[2] * load + SHORT[1] * bent + (SHORT[2] + DROPPED[1] * slot) * folded,
   ].map((a) => a * deg)
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
   const up = spine.clone().normalize()
