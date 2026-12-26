@@ -123,3 +123,19 @@ test('going back for a fly he first keeps his eyes on the ball over his shoulder
   assert.ok(back, 'nobody went back')
   t.diagnostic(back + ' went back')
 })
+
+test('he breaks the short way from his ready stance, whatever his first centimetres do', (t) => {
+  let turned = 0
+  for (const { name, play, event, contact, pose } of all) {
+    if (!event.caughtInAir || (event.actor.id & 127) < 7 || event.at < contact + 2) continue
+    const at = (u) => pose(contact + u - event.at).hips
+    const before = at(0)
+    let far = 0
+    for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
+    if (far > 1) turned++
+    // Straight back is half round, and he can go a little past it.
+    assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
+  }
+  assert.ok(turned, 'nobody turned to run')
+  t.diagnostic(turned + ' turned')
+})
