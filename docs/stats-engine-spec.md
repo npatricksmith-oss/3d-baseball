@@ -435,7 +435,24 @@ The proposal for these other decisions follows the fog rule of 8.2: the manager 
 
 ---
 
-## 9. Sanity check against MLB [measured 2026-12-15]
+## 9. Sanity check against MLB [measured 2026-12-15 and 2026-12-26]
+
+**A full season (2026-12-26, #874).** Thirty clubs, 2,430 games, seed 2026, scorer 12. The method, the sources, the leaders and the parks are in [the full-season note](calibration/2026-12-26-full-season.md).
+
+| | The league | MLB 2023–2025 |
+| :--- | ---: | ---: |
+| Runs a team a game | 4.98 | 4.39–4.62 |
+| AVG / SLG | .249 / .434 | .243–.248 / .399–.414 |
+| K% / BB% | 21.8 / 8.4 | 22.2–22.7 / 8.2–8.6 |
+| Home runs a team a game | 1.41 | 1.12–1.21 |
+| ERA / WHIP | 4.38 / 1.34 | 4.07–4.33 / 1.27–1.31 |
+| Extra bases taken | 44.8% | 42.2% (2024–2025) |
+| Outs on the bases a team a game | 0.18 | 0.27 (2024–2025) |
+| Errors a club, 162 games | 169 | 84 |
+
+The constants: runs per win 10.5, FIP constant 3.11, wOBA scale 1.18. The gaps have issues: errors (#908), hitters too far apart (#909), outs on the bases (#910).
+
+**The first, small check (2026-12-15), kept as history.** The game has changed since.
 
 `sim-cli stats league` prints the league beside recent MLB (calibration-targets B1 to B3, [R] reference values, an orientation and never a target; ERA 4.05 is 92% of 4.4 runs [E]).
 
@@ -459,8 +476,6 @@ An 8-club league, 24 games each, seed 3, season 1 (96 regular-season games, 7,19
 - The constants follow the league: runs per win 8.1 (MLB about 9.7), FIP constant 2.51 (MLB about 3.1), wOBA scale 1.56 (MLB about 1.2; it is higher because league OBP is low against the run values).
 - Leaders in 24 games: batting average .340, 9 home runs, ERA 0.80 in 45 innings, best WAR 1.6 for a hitter and 2.0 for a pitcher. Over 162 games those rates of WAR would be 10 or more, which is small-sample spread, not a scale error: the league's hitters sum to exactly their replacement level (tested).
 - The run expectancy table is not yet smooth in 96 games (bases loaded with nobody out reads 1.65, second and third 1.67). A full season has 25 times the visits.
-
-Not measured: a 162-game season of 30 clubs (about 20 minutes here).
 
 ---
 
