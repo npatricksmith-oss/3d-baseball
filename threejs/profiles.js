@@ -82,12 +82,14 @@ const workings = {
   bent: [42, 53], // front knee as that foot lands
   side: [-7, 6], // trunk over to the glove side, beside what his arm slot needs
   lead: [-26, 34], // glove arm: how high he reaches with it
-  kickUp: [0.92, 1.28], // back foot after the pitch
+  kickUp: [0.8, 1.26], // back foot after the pitch
   lands: [0.71, 0.82], // and when it is down
   show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
   flies: [0, 1], // glove stays on the chest after the pitch, or swings out
   trail: [-0.03, 0.22], // back toe drags to his glove side or throwing side
   falls: [0, 0.14], // off to his glove side at the end, in metres
+  kickBend: [18, 50], // knee of that back leg at the top
+  cocks: [-0.03, 0.022], // throwing hand comes up early or late, in seconds
 }
 const motions = new Map()
 export function pitchingForm(id) {
@@ -102,6 +104,8 @@ export function pitchingForm(id) {
       kick: draw(0x6e91, leg.kick),
     }
     for (const [i, key] of Object.keys(workings).entries()) form[key] = draw(0x2b3d * (i + 1), workings[key])
+    // The glove is on his chest or it swings out, seldom between.
+    form.flies = Math.min(1, Math.max(0, 0.5 + 2.5 * (form.flies - 0.5)))
     form.lift = form.top - form.climb
     form.raise = draw(0x35c9, draw(0x7e0b) < TO_FACE ? [0.02, 0.1] : [-0.15, -0.05])
     motions.set(id, form)

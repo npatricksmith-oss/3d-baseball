@@ -34,7 +34,7 @@ for (const play of plays) {
     // delivery-finish.test.js has the rest.
     const trail = finish.legs[side]
     const rise = (trail.ankle.z - trail.hip.z) / profile(pitcher).stature
-    assert.ok(rise > -0.08 && rise < 0.55, `his foot is ${rise.toFixed(2)} from the height of his hip`)
+    assert.ok(rise > -0.15 && rise < 0.55, `his foot is ${rise.toFixed(2)} from the height of his hip`)
     assert.ok((trail.ankle.x - trail.hip.x) * (side ? -1 : 1) > 0.35, 'his rear leg is not out to the side')
     for (let i = 14; i <= 48; i++) {
       const p = pose(pitcher, i / 100)

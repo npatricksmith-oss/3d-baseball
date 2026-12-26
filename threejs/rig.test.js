@@ -383,7 +383,8 @@ test('the glove elbow leads the stride, then the pocket stays between the belt a
     assert.ok(pocket.distanceTo(finish.neck) < 0.95)
     assert.ok(finish.arms[1 - side].hand.z < finish.arms[side].hand.z - 0.14)
     const kick = finish.legs[1 - side].ankle
-    assert.ok(kick.z > finish.pelvis.z && kick.z < finish.neck.z + 0.1)
+    // Some kick up to the belt, some well above it.
+    assert.ok(kick.z > finish.pelvis.z - 0.16 && kick.z < finish.neck.z + 0.1)
     assert.ok(kick.y > finish.legs[side].ankle.y + 0.4)
     const cuff = world.getObjectByName(side ? 'hand_r' : 'hand_l')
     for (let i = -48; i <= 72; ++i) {
@@ -506,7 +507,10 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(through.p.arms[lead].hand.z < drop.p.arms[lead].hand.z - 0.06)
     assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
     const kick = finish.p.legs[1 - lead].ankle
-    assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
+    assert.ok(kick.z > finish.p.pelvis.z - 0.16 && kick.z < finish.p.neck.z + 0.1)
+    // That knee is bent and lower than the hip, and the shin kicks up from it.
+    const swung = finish.p.legs[1 - lead]
+    assert.ok(swung.knee.z < swung.hip.z + 0.03, `his back knee is ${(swung.knee.z - swung.hip.z).toFixed(2)} m above the hip`)
     // Down by 0.53 s with somewhere to go, in his own time without.
     const down = [0.55, profile(actor).delivery.lands + 0.02]
     assert.ok(down.some((t) => Math.abs(pose(t).legs[1 - lead].ankle.z - 0.092) < 1e-6))
