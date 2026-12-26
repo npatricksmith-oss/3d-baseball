@@ -1626,11 +1626,15 @@ full dirt circle. These visual changes leave the simulator’s surface calculati
 
 ### Stadium sound
 
-Press Play to hear the crowd. Use Mute or the volume slider to adjust
-sound. The stands and crowd volume respond together to play on the field.
+Press Play to listen from a seat behind home plate. You can hear the fans
+near you, the crowd across the diamond, the fielders and umpires, and an
+occasional vendor in the aisle. Wind and rain follow the weather in the
+replay. On a foul ball you hear the bat and see the umpire signal.
+A caught foul tip still gets a strike call. Use Mute or the volume
+slider to adjust sound.
 
-Bat, mitt, glove, bounce, wall and slide sounds work without downloads.
-For recordings, choose **Sound kit**, then select the local `sfx` folder
+The [original sounds](audio/README.md) ship with the viewer. To replace
+any of them, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).
