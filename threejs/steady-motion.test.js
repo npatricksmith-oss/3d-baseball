@@ -15,8 +15,8 @@ const STEP = 1 / 60
 test('hips, trunk and arms move without jerks from one picture to the next', async (ctx) => {
   const jerks = { pelvis: 0, neck: 0, elbow: 0, hand: 0 }
   let frames = 0
-  for (const { park, plays } of await wholeGames([5, 6])) {
-    for (const recorded of plays.filter((p) => p.pitch?.call === 'InPlay').slice(0, 12)) {
+  for (const { park, plays } of await wholeGames([5])) {
+    for (const recorded of plays.filter((p) => p.pitch?.call === 'InPlay')) {
       const play = stagedPlay(recorded, park)
       const info = review(play)
       const { contact } = info.timing
