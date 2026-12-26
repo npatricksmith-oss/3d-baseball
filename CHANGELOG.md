@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #973 · The metrics ledger now has the numbers for the change that backs up ground balls, holds runners and speeds up throws to third.
 - 2026-12-26 · #919 · Outfielders now throw hard when a batter runs for third, so there are fewer triples, and Denver's park has normal outfield walls instead of 29.5 ft ones.
 - 2026-12-26 · #912 · First basemen now go back to first for the return throw on a double play, and the turn at second takes as long as in the major leagues.
 - 2026-12-26 · #926 · The second baseman and the shortstop no longer stand still while a hit is loose: on a ground ball to first, the second baseman now runs behind the first baseman to back him up. Runners now watch the pitcher and wait for a good pitch before they steal, and pitchers throw to first to hold a fast runner.
