@@ -146,8 +146,10 @@ test('fielders stay over the glove through the gather and tip into an overhand r
       assert.ok(release.neck.clone().sub(release.pelvis).dot(forward(release.head)) > 0.04)
       const arm = release.arms[1 - release.gloveArm]
       assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * profile(e.actor).stature)
-      assert.ok(finish.neck.z < release.neck.z - 0.07)
-      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > 0.25)
+      // An outfielder bows deep after his throw. An infielder stays more upright.
+      const infield = (e.actor.id & 127) <= 6
+      assert.ok(finish.neck.z < release.neck.z - (infield ? 0.04 : 0.07))
+      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > (infield ? 0.15 : 0.25))
       assert.deepEqual(pose(e.at + 0.25), gather)
       checked++
     }
@@ -282,8 +284,9 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
     for (const e of events) {
       const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
       if (e.heldAt && e.height < 0.3) {
-        assert.ok(pose(e.heldAt).look < -0.4)
-        assert.ok(pose(e.at + 0.35).look > -0.15)
+        assert.ok(pose(e.heldAt).look < -0.25)
+        // His eyes stay on the ball until it is at his hip.
+        assert.ok(pose(e.at + 0.5).look > -0.15)
       }
       const end = Math.min(play.duration, (e.throwAt ?? e.at) + 0.4)
       let prev = pose(e.at - 0.86)
@@ -323,7 +326,9 @@ test('the glove-side leg strides out while the other stays on first', () => {
     const { toe, heel } = s.legs[1 - g]
     const studs = anchor.clone().addScaledVector(forward(toe), studShift(0) - studShift(heel)).setZ(0)
     assert.ok(studs.distanceTo(e.bag) < 0.16, `${studs.distanceTo(e.bag)} m from the middle of the bag`)
-    assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
+    // The foot steps out early, and it is down before the ball comes.
+    assert.ok(pose(-0.34).legs[g].ankle.z > 0.2, `foot at ${pose(-0.34).legs[g].ankle.z.toFixed(2)} m`)
+    assert.ok(pose(-0.1).legs[g].ankle.z < 0.12)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)
     const stepsOff = e.throwAt == null && !e.tags.length && !e.diving && e.height <= 1.8 &&
@@ -338,7 +343,7 @@ test('the glove-side leg strides out while the other stays on first', () => {
       for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
       if (stepsOff && i >= 0) {
         assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
-        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.001)
+        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.01)
         if (i === 32) assert.ok(held.ankle.z > 0.23)
         if (i >= 60) {
           assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.8)

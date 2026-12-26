@@ -299,11 +299,18 @@ walked back to his base with his back to the infield.
 
 **The jump on a steal (#243).** From the steal of second in the table at the
 top: his body leans hard and each of his first steps lands under or behind his
-hips. The viewer turns him on his right foot and crosses the left one over it.
-Until 2026-12-25 his right foot first went back under him, he took two or three
-short steps on the spot, and he stood up about 10 cm. Not from a source: how
-far he has come when the left foot lands (0.66 of his height), how far past the
-right foot it is (0.5), and how long he stays low (about a second). When he
+hips. The right foot goes first, in a jab step: 48 of 52 major
+league runners in [Kato and others](https://www.jstage.jst.go.jp/article/iarshs/3/0/3_21/_article/-char/en)
+started so, and none crossed over first. The viewer lifts the right shoe a
+little, turns it to the next base and puts it down a short way toward it. The
+left leg pushes all that time and then crosses over. Then the right leg pushes
+until his hips are well past it. [Miyanishi and Endo](https://ojs.ub.uni-konstanz.de/cpa/article/view/6058)
+timed 0.56 s for the push of the left leg, 0.25 s for that of the right one,
+and 3.5 m/s at the end. The recording is quicker than that, so the order is
+from the source and the times are not.
+Not from a source: how far the jab step goes (0.16 of his height) and how high,
+how far he has come when the left foot lands (0.86), how far past the
+right foot it is (0.62), and how long he stays low (about a second). When he
 goes and how fast he runs are the recording's.
 
 The simulation sets the return path and when the runner reaches his
@@ -1149,3 +1156,134 @@ In a thousand pictures of every ball in play of one game (`steady-motion.test.js
 **Also seen by eye.** A ball scooped on the run is taken with the hips up, at about 0.74 of his stature scale, and
 the trunk nearly level. With the hips as low as for a set pickup the leg that steps through goes into his chest.
 On a turn round a base the arms hang along the leaning trunk. Hung straight down, a hand goes through the thigh.
+
+## Waiting for a throw
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Bohm's throw to first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 14.3-15.2 s | The ball is still far away, and the first baseman already holds the open glove and the bare hand up in front of him. He is low, over a wide step | He raises both hands in front of his chest as soon as he is at his place, at the latest 0.42 s before the ball. He keeps them there until the glove goes to the ball |
+| [Infielder roles and mechanics](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/infielder_roles_and_mechanics.pdf) | The first baseman must "sprint to the bag to give the infielders a target to throw to" | The same |
+
+**What was wrong.** From his last running step until 0.4 s before the ball he stood with his arms down. A man at
+second lifted his glove as he ran, let it fall, and lifted it again. On a ball on the hitter's side of the bag the
+free foot of the first baseman still went half a metre the other way, so he bent back up to 39 degrees.
+
+**What the viewer does.** `throw-target.js` is for every man who waits for a throw, at a base or not. A relay man
+first brings down the hands that he held up for the outfielder. `footwork.js` keeps the free foot closer when
+the ball comes to the hitter's side.
+
+**By eye, with no source:** the times, and how much he bends his knees.
+
+## Leaning into a turn
+
+Before, the belt of a man who ran a curve stayed level and only his chest leaned, so he looked bent at the waist.
+
+| Source | What it gives |
+| --- | --- |
+| [Churchill, Salo and Trewartha 2011](https://ojs.ub.uni-konstanz.de/cpa/article/download/4874/4513), sprinters on a bend | The whole body leans in from the shoe. The pelvis tips about three quarters as far as the body |
+| [Judson and others 2019](https://shura.shu.ac.uk/25564/3/Judson-KinematicModificationsLower%28AM%29.pdf), bend and straight at full speed | The legs lean too, and the inside leg most |
+| [Kovše and others 2026](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12852323/) | On a straight run the pelvis also rocks a few degrees in each step |
+| [Langford rounds a base](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/5a424ad8-18bf384c-c0d359a9-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 6.0-7.2 s and 23.4-26.7 s | By eye: his body leans 19 to 27 degrees and his belt tips 8 to 22 degrees |
+| [Duran](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/f9803a6d-f7c8834b-a8afcbbf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 6.0 s, [Witt](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/86a5089a-22619d2b-3ee40042-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 11.4 s | More runners in a turn |
+
+**In the viewer.** `turnLean` in `gait.js` moves the hips in over the shoes and lets them down a little, and `tipHips`
+rolls the belt by 0.75 of the lean of the legs. At 7 m/s and more the belt now tips 6, 13 and 18 degrees where the
+speed and the curve ask for a lean of 10, 20 and 30 degrees. Fielders do the same. The belt of a batter-runner
+now also rocks on a straight run, as that of the other men did.
+
+**By eye:** the legs lean 0.9 as far as the trunk. Close to a base the hips do not come down, because the leg must
+still reach the bag.
+
+## How close the legs pass
+
+Before, there was a clear gap between the thighs at a walk and at a run. The body and the motion were both wrong.
+
+| Source | What it gives | Before | Now |
+| --- | --- | ---: | ---: |
+| [D'Amico and others 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5480974/), men; [Kramer and others 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10112780/) | Hip joints 16.7 cm and 18.8 cm apart | 21.9 cm | 18.4 cm |
+| [Howard 2015](https://hdl.handle.net/10211.3/158473), walking | Shoes land 6.5 to 13 cm apart, closer when faster | 26 cm | 10 cm |
+| [Stiffler-Joachim and others 2018](https://doi.org/10.1249/01.mss.0000537173.88205.d4), college runners | Men land within 1 cm of one line at 3.4 to 4.5 m/s | 26 cm | 4 cm |
+| [Nagahara and others 2016](https://www.scitepress.org/PublishedPapers/2016/60585/60585.pdf), sprinters | 34 cm at the start of a sprint, 8 cm at top speed | 19 cm | 7 cm at 8 m/s |
+| [CMU motion capture](http://mocap.cs.cmu.edu/), walk and jog | The knees pass 14 to 18 cm apart | 28 to 35 cm | 16 to 21 cm |
+
+The thigh bone also [slopes in 8 to 11 degrees](http://www.christine-tardieu.fr/Tardieu%20&%20Trinkaus%201994%20AJPA.pdf)
+from the hip to the knee, so the knees are closer than the hips.
+
+**In the viewer.** `HIP_HALF` in `legs.js` is the hip joint of every man on the field. `HALF_WIDTH` in `gait.js`
+gives the step width for each speed. Shoes on closer lines can touch, so `besideShoe` takes a swinging shoe round the
+planted one. The knees at a walk are still a little wide. If they come closer, the trousers go through each other.
+
+**No source found** for how thick the thighs of ballplayers are. Those of the model are about 60 cm round.
+
+## Fielding films
+
+Public films used only to compare body positions. Do not put films or pictures from them in this repository.
+
+| Film | Use |
+| --- | --- |
+| [Lindor on fielding](https://www.youtube.com/shorts/hsFj-L1UlHo), [Winn's mechanics](https://www.youtube.com/shorts/Y7_CZOOrpuI) | Shortstop, ready to throw |
+| [A ground ball in 60 seconds](https://www.youtube.com/watch?v=OPg_PMXBnjU), [fielding mechanics](https://www.youtube.com/watch?v=hH9utNx6N4o), [Ripken's tip](https://www.youtube.com/watch?v=GfqSNwFVv1s), [Bregman's footwork](https://www.youtube.com/watch?v=o62E2M0lMGc), [making the routine play](https://www.youtube.com/watch?v=9c34Sj0IEqo) | Ground balls at an infielder |
+| [Barney in slow motion](https://www.youtube.com/watch?v=jJEdvKcGeh0), [Hoerner](https://www.youtube.com/watch?v=v8vWdgO_cqE) | Ready hop, ground ball, throw |
+| [Rollins on the slow roller](https://www.youtube.com/watch?v=Q97Pr6yxjno) | A scoop and a throw on the run |
+| [Dickerson on double plays](https://www.youtube.com/watch?v=3N-aeO5n1ro), [Ripken's pivot](https://www.youtube.com/watch?v=hvcNIPyAB78) | The turn at second |
+| [Peña on first base](https://www.youtube.com/watch?v=-yvJBXEcDes) | The first baseman's stretch |
+
+**What they show, and what the viewer does now**
+
+| In the films | Before | Now |
+| --- | --- | --- |
+| Both feet are down and wide at the pickup. The hips stay well above the knees and the back is level | A squat: hips 67 cm up, knees at 65 to 104 degrees, often with one foot in the air | Hips 74 cm up, trunk 87 to 88 degrees from upright, knees at 107 to 135 degrees |
+| The face stays in view as the ball comes in. He looks down with his eyes | The cap hid the face | The head tips 16 degrees down at most from the level |
+| He stays bent until the ball is at his throwing shoulder | He stood up with the glove at his chest | Bent until the last step |
+| The elbow is level with the shoulders, and the hand passes beside the cap | The arm went up nearly straight | `SHORT` in `throw-arm.js` |
+| In a hurry he throws from a trunk that leans at the target | He stood up first | `RUSHED` in `fielding-body.js` |
+| The back leg swings through behind him | The foot stayed near the ground | The foot comes up about 27 cm |
+| A pitcher bends over long legs too | A deep squat, hips about 50 cm up | The same motion as the infielders, hips about 75 cm up |
+
+These numbers come from five plays, for a man of 1.81 m. **By eye:** all the settings. The films give positions, not
+measurements.
+
+**Still different:** the game lets the ball go 1.80 m above the ground, which is high for an infielder. The hand must
+be on the ball, so his arm goes a little higher than in the films.
+
+## Funnel, long arm and loose walk
+
+Read frame by frame from video. The times are from the release.
+
+| Source | What it shows | Here |
+| --- | --- | --- |
+| Omar Vizquel takes ground balls (coaching film of the owner, not in the repository) | He lets the ball come in and takes it near the foot on his throwing side. Both arms are long, and his shoulders and hands make a triangle. The hands bring the ball to his body, and one step later he throws. | `besideBall` in `fielding-body.js`, `SET_BESIDE` and `onceUp` in `field-steps.js`, the funnel in `defense.js` |
+| [Santander throws home](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/14/5fee6a4e-2c8c7075-92384501-csvm-diamondx64-asset_1280x720_59_4000K.mp4), with [Soto](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/16/f31e6a14-be46a823-2c8f5352-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Rojas](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/1698df0b-7fdb7371-209f4a82-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The hands part 0.47 s before the release. The arm hangs straight down at 0.32 s, with the hand on top of the ball. It is level and almost straight behind him at 0.19 s, the forearm is up at 0.12 s. The glove arm points at the target until 0.17 s. | `LONG` in `throw-arm.js`, for an outfielder with 0.9 s or more; less than 0.62 s keeps the short way |
+| Nathan (the owner) | The palm faces behind the thrower at about the moment he is twisted the most, before he unwinds. | The palm and the extra 11 degrees of the chest (`wind` in `defense.js`) are at their most 0.2 to 0.16 s before the release. The 11 degrees are by eye. |
+| [Tylor Megill walks off the mound](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The shoulders are low and the arms hang beside him with a soft elbow. They swing from the shoulder. | `LOOSE_SHOULDER` in `defense.js` and `strideArm` in `gait.js`, now also for the men who walk between the innings and after an at-bat (`side-change.js`). The bat goes with the arm (`bat-hold.js`). |
+| [Miami's double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:10 and [Isbel out at first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:22, slow replays | The first baseman's front foot is down far out while the ball is still metres away. His trunk goes out over it after that, and the glove last. In the second one the throw is wide. His foot was down before he knew that, and he leaned the other way over the bag. | `EARLY` in `footwork.js` (0.15 s sooner on a full stretch), `out` and `lastly` in `defense.js`. The times are by eye: the replays are slowed by an unknown amount. |
+| [Stubbs throws out Wong at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/2a8eda6a-900b9c48-e6c7fbe7-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 0:07 | He takes the ball to his chest at once and his trunk comes up with it, knees still bent. The ball goes from the mitt straight to his ear. The elbow stays bent at the height of his shoulder and the hand is never far behind his mask. | `pullTime` and `pullUp` in `catcher.js`, `QUICK` in `throw-arm.js`. |
+| Double-play turns: [Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/80a65e3b-f393f660-c673ff15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:15, [Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:08, [Boston](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/ffec5e5c-7080f775-51ebeb0a-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:23 | A second baseman waits with his left foot on the bag, both hands at his chest, steps back off it with the right and strides to first. A shortstop drags his right foot across the bag. | Compared with ours; no change was needed. |
+
+**The back leg of the stretch** is almost straight at the catch, with the front of the shoe on the bag (Nathan, from the
+Miami replay). Drawn on the bag, the knee bends 12 to 21 degrees on 16 long stretches of two games. `REAR_LEG` in
+`defense.js` puts the hips that far out toward the throw. For a low ball the chest goes down and the leg stays straight.
+The game often brings the ball only 1.4 to 2 m from the bag, so he stays more upright than the man in the replay.
+
+**Low throws.** Infielders often let the ball go lower than the 1.80 m of the game now. In Savant's 2024 data on throws
+to first (from the game's throwing work), the middle is 1.57 m at short and 1.43 m at second. `UPRIGHT_ARM` in
+`fielding-body.js` bends him at the hips for a lower release, and `slotOf` in `throw-arm.js` drops the arm. A ball that
+leaves a low hand faster than 20 m/s is such a throw. A slower one is an underhand toss (`TOSS_PACE` in `defense.js`).
+How much is trunk and how much is arm is **by eye**, and so is the head on a fly ball: he watches it into the glove,
+then looks down at it.
+
+## Outfielders taking a fly
+
+Compared in December 2026 in rows of eight frames, real over ours, at the same moments and from the same angle. A
+checker who was told only which row was real listed what was different. Clips are linked, never copied here.
+
+| Source | What it shows | In the viewer |
+| --- | --- | --- |
+| [A fly to the Orioles for the last out](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/20/8989b5da-7d0a5af6-39690f5d-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | An easy fly: the glove alone goes up beside his face, stays there a moment, comes down past his shoulder and then to his belt. The other arm hangs. | `flyHands` and `gloveAt` in `fly-hands.js`, `gloveAlone` in `catch-form.js` (three outfielders in four) |
+| [Caratini's sacrifice fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/10/72f78909-936110d7-ee963f72-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | The same with a throw to make: both hands are at his chest about half a second before the ball goes. | `HANDS_S` in `fly-hands.js` |
+| [Ramos comes in on a fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/77ec0b79-f9bb0039-f6241258-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:16–0:21 | A low one on the run: back flat, one arm far behind him, the glove swings on under him past the knee and comes up in front. | `low` in `fly-hands.js`, `bowOver` in `fielding-body.js` |
+| [Gurriel's running catch](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/9a8ac5dd-7f6f2b78-46991cf1-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:20–0:22, and [Siani over the shoulder](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/17/f1e46e03-fceb6d85-2545da14-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:16–0:20 | Over the shoulder: head right back, chest behind the hips, the other arm out level. The glove and his eyes stay up for more than half a second. | `over` in `fly-hands.js`, the arch and `chinUp` in `defense.js` |
+
+He dives off one foot with both arms out, and his legs swing up behind him as his chest stops (`fielder-dive.js`).
+Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
+All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.

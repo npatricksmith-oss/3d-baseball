@@ -1,5 +1,5 @@
 import { curve, followThrough, motionConfig, phaseLag, spring } from './kinetics.js'
-import { airborne, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { clamp } from './axes.js'
 import { across, ease, forward, joint, lerp, point, turn } from './motion.js'
@@ -537,9 +537,9 @@ const beltTip = (b) => b.hand * PELVIS_SHARE * Math.asin(b.neck.clone().sub(b.pe
 // Where his front hip is from the print of that foot: along the ground, and up.
 function overPrint(b, [, x, y], style, roll = beltTip(b)) {
   const print = b.at([x, y, 0])
-  const apart = b.pelvis.clone().sub(print).addScaledVector(across(b.hips), -0.105 * b.hand * style.build).setZ(0)
+  const apart = b.pelvis.clone().sub(print).addScaledVector(across(b.hips), -HIP_HALF * b.hand * style.build).setZ(0)
   // That foot is on the slope, lower than the ground under his hips.
-  const up = height(b.pelvis) - height(print) + b.pelvis.z - 0.092 + 0.105 * style.build * Math.sin(roll)
+  const up = height(b.pelvis) - height(print) + b.pelvis.z - 0.092 + HIP_HALF * style.build * Math.sin(roll)
   return { along: apart.length(), up }
 }
 // The bend of the front knee there in degrees, and how far his hips must go up for another bend.
@@ -762,8 +762,8 @@ export function delivery(play, actor, now, style, pose, weight,
     leg.heel = lerp(leg.heel, heel, footWeight)
     leg.hip
       .copy(pose.pelvis)
-      .addScaledVector(across(pose.hips), side * (0.109 - 0.004 * weight) * style.build * Math.cos(beltRoll))
-    leg.hip.z -= side * 0.105 * style.build * Math.sin(beltRoll)
+      .addScaledVector(across(pose.hips), side * HIP_HALF * style.build * Math.cos(beltRoll))
+    leg.hip.z -= side * HIP_HALF * style.build * Math.sin(beltRoll)
     // The hips pull the back toe off the rubber and along the dirt once
     // that leg is straight. Nothing moves the front shoe while it is down.
     if (back && t < 0.1) {

@@ -33,6 +33,44 @@ const ACTION = [
   [0.42, 27, 70, 18, 44],
 ]
 
+// With time and a long way to throw, the arm makes a longer way round. The hand
+// goes down past the hip and back, the elbow opens until the arm is almost
+// straight behind him, and only then does the forearm come up. It is long when
+// he is turned the most, just before his hips and chest unwind. Read frame by
+// frame from outfielders' throws: see MOTION-REFERENCES.md.
+const LONG = [
+  [-0.56, 14, 42, 4, 122],
+  [-0.49, 12, 34, 2, 108],
+  [-0.42, 8, 18, 2, 70],
+  [-0.365, 7, 2, 4, 34],
+  [-0.32, 11, -16, 12, 16],
+  [-0.28, 31, -28, 26, 11],
+  [-0.24, 56, -33, 46, 11],
+  [-0.2, 81, -34, 70, 18],
+  [-0.17, 91, -30, 82, 38],
+  [-0.145, 96, -23, 88, 62],
+  [-0.12, 98, -18, 97, 83],
+  [-0.09, 99, -11, 112, 96],
+]
+// A catcher has no time for either. The ball goes from his chest straight up to
+// his ear, with the elbow bent and the hand never far behind his mask. Read from
+// a slow replay of a throw to second: see MOTION-REFERENCES.md.
+const QUICK = [
+  [-0.42, 34, 26, 58, 128],
+  [-0.34, 52, 8, 78, 126],
+  [-0.26, 74, -8, 92, 128],
+  [-0.19, 90, -16, 99, 121],
+  [-0.14, 98, -12, 106, 126],
+  [-0.09, 105, -5, 124, 127],
+  [-0.062, 105, 3, 150, 116],
+  [-0.042, 102, 12, 167, 92],
+  [-0.028, 102, 18, 162, 70],
+]
+// They join where the forearm is up.
+const JOIN = [-0.11, -0.09]
+// A catcher keeps the ball by his ear longer.
+const LATE_JOIN = [-0.046, -0.028]
+
 // A soft throw takes the arm along the same way, slower and with less layback.
 const SLOWEST = 1.7
 
@@ -40,12 +78,35 @@ const SLOWEST = 1.7
 // for a low, short arm. It is gone before the arm comes through.
 const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0 }, hard) {
+// An infielder's arm is shorter through the ball: the elbow stays level with
+// his shoulders, still bent as he lets go, and the hand passes beside his cap
+// and not over it. On the way up the hand stays near his head too.
+const SHORT = [-14, 34, 24] // upper arm, bend at the release, bend on the way up, in degrees
+
+// From lower than the first height the arm drops as well: 1 at the second. In
+// metres for a man of ordinary size.
+const SLOT = [1.75, 0.95]
+const DROPPED = [-26, 22] // upper arm, bend on the way up, in degrees
+export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
+
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
   const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
+  const wide = long * (1 - ease(release / slow, ...JOIN))
   const angles = curve(release / slow, ACTION)
-  const [raise, ahead, laid, bend] =
-    [angles[0] + LOAD[0] * load, angles[1], angles[2] + LOAD[1] * load, angles[3] + LOAD[2] * load].map((a) => a * deg)
+  if (wide) curve(release / slow, LONG).forEach((a, i) => (angles[i] = lerp(angles[i], a, wide)))
+  const near = quick * (1 - ease(release / slow, ...LATE_JOIN))
+  if (near) curve(release / slow, QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
+  const lower = ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
+  const low = short * lower
+  const bent = short * (0.3 + 0.7 * hard) * ease(release / slow, -0.075, -0.03) * (1 - ease(release / slow, -0.028, 0.02))
+  const folded = short * (1 - quick) * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
+  const [raise, ahead, laid, bend] = [
+    angles[0] + LOAD[0] * load + SHORT[0] * low + DROPPED[0] * slot * lower,
+    angles[1],
+    angles[2] + LOAD[1] * load,
+    angles[3] + LOAD[2] * load + SHORT[1] * bent + (SHORT[2] + DROPPED[1] * slot) * folded,
+  ].map((a) => a * deg)
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)
