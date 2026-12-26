@@ -225,8 +225,8 @@ impl Game {
             lean[k] =
                 (0.12 * aggression + 0.24 * noise(self.seed, self.play, id, Purpose::RunnerPerception, 100 + self.checks)).max(0.0);
             // His timing of this pitcher's first move, late or early of his usual (s).
-            let late = (starts[k] - starts[0]) * read_scale;
-            starts[k] = commit + (sp.read_delay_s(jump) + late).max(0.0);
+            let timing = starts[k] - starts[0];
+            starts[k] = commit + (sp.read_delay_s(jump) + timing * read_scale).max(0.0);
             if run::on_the_pitch(st.outs, st.balls, st.strikes, st.bases[..k].iter().all(Option::is_some)) == OnThePitch::Go {
                 going[k] = OnThePitch::Go;
                 continue;
@@ -237,7 +237,7 @@ impl Game {
             // How sure of his start he feels on this pitch. Little of it is true: he cannot
             // know the pitch's location or the throw at all.
             let feel = noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
-            let felt = -sp.feel_truth * late * sp.feel_sigma_s / (sp.jump_sigma_s * read_scale)
+            let felt = -sp.feel_truth * timing * sp.feel_sigma_s / sp.jump_sigma_s
                 + sp.feel_sigma_s * (1.0 - sp.feel_truth * sp.feel_truth).sqrt() * feel;
             let looks = self.looks(k);
             // A runner anticipates half of the slide step [E], but
@@ -371,6 +371,19 @@ pub struct Pickoff {
     pub awards: Vec<(u16, u8, u8)>,
     pub viz: crate::game::PlayViz,
     pub out: bool,
+}
+
+impl Pickoff {
+    /// When a runner who dived back is on his feet again. An easy throw to hold him comes well
+    /// after his hand: he stays down on the bag until the tag, and only then gets up.
+    pub fn back_up_at(&self, dive: &live::RunnerDive) -> f64 {
+        let tag = self.contest.t_tag;
+        if tag.is_finite() {
+            dive.t_end.max(tag) + live::DIVE_BACK_UP_S
+        } else {
+            dive.t_up
+        }
+    }
 }
 
 pub enum Action {
@@ -1091,6 +1104,22 @@ mod tests {
             assert_eq!(back.contest.ball, late.contest.ball);
             assert!(!back.out && late.out, "base {base}");
             assert!(back.viz.runner_dives[0].touched && !late.viz.runner_dives[0].touched);
+            // He gets up after the tag, however late it is, and the clip lasts until he is up.
+            let mut held = back.clone();
+            held.contest.t_tag += 1.5;
+            for pick in [&back, &late, &held] {
+                let up = pick.back_up_at(&pick.viz.runner_dives[0]);
+                assert!(
+                    (up - pick.contest.t_tag.max(pick.viz.runner_dives[0].t_end)
+                        - live::DIVE_BACK_UP_S)
+                        .abs()
+                        < 1e-9
+                );
+                let g = on_first();
+                let bytes = crate::timeline::encode_pickoff(pick, &g.st, &g.rosters);
+                let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+                assert!(clip.duration_s() as f64 >= up - 1e-3, "base {base}");
+            }
         }
     }
 
@@ -1222,6 +1251,22 @@ mod tests {
             first < later && later > 0 && later < 200,
             "at once {first}, after six pitches {later} of 400"
         );
+    }
+
+    #[test]
+    fn a_runner_who_reads_the_pitcher_at_once_still_runs() {
+        let went = (0..400).filter(|&play| {
+            let mut g = on_first().with_runner_speed(|_| run::LEAGUE_TOP_SPEED_MPS + 0.4);
+            let id = g.st.bases[0].unwrap();
+            let i = g.staffs[0]
+                .member(g.rosters.player(id).unwrap().player_id)
+                .unwrap();
+            g.staffs[0].members[i].spec.jump_read_s = 0.0;
+            g.play = play;
+            g.watched(1, 6.0);
+            g.plan().going[1] == OnThePitch::Go
+        });
+        assert!(went.count() > 0, "a read time of zero must not stop him");
     }
 
     #[test]

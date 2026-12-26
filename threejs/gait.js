@@ -1141,7 +1141,7 @@ export function gait(
       cached = { seed, stature, opening, cover, x: plant?.x, y: plant?.y, list: [] }
       prints.set(steps, cached)
     }
-    const print = (cached.list[j] ??= keepBase(jumpOff(planPrint(j, side), j), j, side))
+    const print = (cached.list[j] ??= offPlanted(keepBase(jumpOff(planPrint(j, side), j), j, side), j, side))
     return { ...print, ankle: print.ankle.clone() }
   }
 
@@ -1157,6 +1157,16 @@ export function gait(
     if (ankle.distanceTo(spacedPrint(j - 1, -side).ankle) < KEEP_APART) return print
     if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) < 0.08) return print
     return { ...print, ankle, toe, stays: true }
+  }
+
+  // A shoe that comes down turned, as he stops and goes back, can have its toe
+  // on the shoe already planted. It lands just beside it.
+  function offPlanted(print, j, side) {
+    if (j < 1 || print.lead || print.stays || bagDistance(print.ankle, base) < 0.78) return print
+    const planted = spacedPrint(j - 1, -side)
+    const [way, gap] = betweenShoes(print, planted)
+    if (gap >= SHOE_WIDTH) return print
+    return { ...print, ankle: print.ankle.clone().addScaledVector(way, SHOE_WIDTH - gap) }
   }
 
   // The two shoes he goes from stay down until they push off.
@@ -2004,6 +2014,27 @@ function besideShoe(ankle, toe, planted, wide, side) {
   const gap = (along) => side * (at(swing, along) - at(stand, along))
   const least = to > from ? Math.min(gap(from), gap(to)) : gap(middle)
   return Math.max(0, SHOES_APART - least) * ease(to - from, -0.35, 0.02)
+}
+
+// The shortest way from one planted shoe to the other, each a line from its
+// heel to its toe: its direction, toward the first, and its length (m),
+// less than nothing where they cross.
+const SHOE_WIDTH = 0.11
+function betweenShoes(...prints) {
+  const [one, two] = prints.map(({ ankle, toe }) =>
+    [-0.09, 0.2].map((ahead) => ankle.clone().addScaledVector(forward(toe), ahead).setZ(0)))
+  const nearest = (p, [a, b]) => {
+    const along = b.clone().sub(a)
+    return a.clone().addScaledVector(along, clamp(p.clone().sub(a).dot(along) / along.lengthSq(), 0, 1))
+  }
+  const ways = [
+    ...one.map((p) => p.clone().sub(nearest(p, two))),
+    ...two.map((p) => nearest(p, one).sub(p)),
+  ].sort((a, b) => a.length() - b.length())
+  const way = ways[0].clone().normalize()
+  // Shoes that lie across each other come apart the way their middles are.
+  const middles = one[0].clone().add(one[1]).sub(two[0]).sub(two[1])
+  return middles.dot(way) < 0 ? [way.negate(), -ways[0].length()] : [way, ways[0].length()]
 }
 
 // A runner leans into a turn as one piece, from the shoe up. The prints lie to
