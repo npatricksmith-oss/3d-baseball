@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { poppedCatches } from './events.js'
+import { savedPlayRecording } from './saved-play.js'
+import { fieldPosition, listenTo } from './stands-sound.js'
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { readPitch } from './catcher.js'
 import { effect, impacts, isVoice, playEffect, readKit, resolveVoice, surface, voiceCues } from './impacts.js'
 import { pitchLocation } from './pitch-marker.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -49,6 +54,33 @@ test('cutouts, grass, track and wall use actual park geometry', () => {
   assert.deepEqual(kinds({ball:[[0,[0,-12,1],[0,-20,0]], [.1,[0,-14,1],[0,10,0]]]}), ['backstop'])
   const recorded = { ...bounce, groundContacts: [{at:.09, surface:'grass'}], wallContacts: [] }
   assert.deepEqual(impacts(recorded,info,park).map(c => [c.kind,c.at]), [['bounce_grass',.09]])
+})
+
+test('a pitch that hops into a block sounds once at the landing, before the catcher', () => {
+  let found = 0
+  for (let seed = 1; !found && seed <= 15; seed++) {
+    const game = wholeGame(seed)
+    for (const p of game.plays) {
+      const details = review(p)
+      if (details.events.length || p.groundContacts) continue
+      const hop = readPitch(p, null, p.pitch?.contact ?? 0).bounce
+      if (!hop) continue
+      found++
+      const bounces = (changes) => impacts({ ...p, ...changes }, details, game.park)
+        .filter(c => c.kind.startsWith('bounce_')).map(c => [c.kind, c.at])
+      assert.ok(hop.at < hop.meet)
+      assert.deepEqual(bounces(), [['bounce_dirt', hop.at]])
+      // An upward final velocity would also trip the usual reversal check.
+      const [at, point, [vx, vy]] = p.ball.at(-1)
+      const rising = p.ball.with(-1, [at, point, [vx, vy, 2]])
+      assert.deepEqual(bounces({ ball: rising }), [['bounce_dirt', hop.at]])
+      assert.deepEqual(bounces({ wallContacts: [] }), [['bounce_dirt', hop.at]])
+      assert.deepEqual(bounces({ groundContacts: [] }), [])
+      const recorded = { at: hop.at - .01, surface: 'grass' }
+      assert.deepEqual(bounces({ groundContacts: [recorded] }), [['bounce_grass', recorded.at]])
+    }
+  }
+  assert.ok(found, 'no pitches blocked after a bounce')
 })
 
 test('all missing recordings yield finite, bounded waves with quiet ends', () => {
@@ -230,50 +262,81 @@ test('pitch location classifies low, high, inside and outside relative to batter
   assert.deepEqual(voiceCues(foulTipOut, { events: [{ at: .55, receive: true }] }, park).map(c => c.kind), ['umpire/strike_three'])
 })
 
-test('fielders call long air catches and only nearby teammates answer 0.45 s later', () => {
-  const actor = (id, x, y) => ({ id, fielding: true, track: [[0, [x, y, 0], 0], [5, [x, y, 0], 0]] })
-  const makeFly = (hang, helperOffset, groundContacts) => {
-    const catchAt = .5 + hang
-    const catchPt = new Vector3(0, 70, 1.5)
-    const caller = actor(136, 0, 72)
-    const helper = actor(135, helperOffset[0], 70 + helperOffset[1])
-    return {
-      play: {
-        duration: catchAt + .5,
-        ball: [[.5, [0, 0, 1], [0, 20, 15]], [catchAt, [0, 70, 1.5], [0, 0, -10]]],
-        bat: [],
-        actors: [caller, helper],
-        pitch: {
-          call: 'InPlay',
-          contact: .5,
-          before: { inning: 1, top: true, outs: 0, score: [0, 0] },
-          after: { inning: 1, top: true, outs: 1, score: [0, 0] },
-        },
-        groundContacts,
-        summary: 'Fly out',
-      },
-      info: { events: [{ at: catchAt, caughtInAir: true, actor: caller, point: catchPt }] },
+test('swinging strikes with contact follow the tip signal, mitt and strike count', () => {
+  for (const strikes of [0, 2]) {
+    const tip = { ...play, duration: 1, pitch: {
+      call: 'SwingingStrike', contact: .1,
+      before: { inning: 1, top: true, strikes, outs: 0, score: [0, 0] },
+      after: { inning: 1, top: true, outs: strikes === 2 ? 1 : 0, score: [0, 0] },
+    } }
+    const catchInfo = { events: [{ at: .19, receive: true }] }
+    assert.deepEqual(kinds(tip, catchInfo), ['bat_tip', 'mitt'])
+    assert.deepEqual(voiceCues(tip, catchInfo, park).map(c => c.kind),
+      [strikes === 2 ? 'umpire/strike_three' : 'umpire/strike'])
+  }
+})
+
+test('saved flies sound at each glove touch, including the bobble before a recovery', () => {
+  const folder = new URL('../saved-plays/', import.meta.url)
+  let bobbles = 0
+  for (const file of readdirSync(folder).filter(name => name.endsWith('.timeline'))) {
+    const text = readFileSync(new URL(file.replace('.timeline', '.toml'), folder), 'utf8')
+    const game = savedPlayRecording(text, readFileSync(new URL(file, folder)))
+    for (const p of game.plays) {
+      const details = review(p)
+      const pops = poppedCatches(p)
+      bobbles += pops.length
+      const touches = [...pops, ...details.events.filter(e => !e.reachOnly)].map(e => e.at).sort((a,b) => a-b)
+      const sounds = impacts(p, details, game.park).filter(c => ['glove', 'mitt'].includes(c.kind))
+      assert.deepEqual(sounds.map(c => c.at), touches)
     }
   }
-  const shortFly = makeFly(2.0, [5, 0])
-  assert.deepEqual(voiceCues(shortFly.play, shortFly.info, park).map(c => c.kind), ['umpire/out'])
+  assert.ok(bobbles, 'no bobbled flies in saved replays')
+})
 
-  const bounced = makeFly(3.0, [5, 0], [{ at: 2.0, surface: 'grass' }])
-  assert.deepEqual(voiceCues(bounced.play, bounced.info, park).map(c => c.kind), ['umpire/out'])
+test('a slide follows the runner across the diamond even with the ball elsewhere', () => {
+  const runner = { id: 7, fielding: false, track: [[0, [-12, 26, 0], 0], [1, [-19, 19, 0], 0]] }
+  const slide = { runner: runner.id, start: .5, end: 1, base: 3 }
+  for (const slides of [{ slides: [slide] }, { pivotSlide: slide }]) {
+    const p = { ...slides, actors: [runner], ball: [[0, [30, 50, 2], [0, 0, 0]]] }
+    const cue = impacts(p, info, park).find(c => c.kind === 'slide')
+    const point = listenTo(p, info, park).point(cue)
+    assert.deepEqual(fieldPosition(point), fieldPosition(poseAt(runner.track, slide.start).position))
+    assert.ok(fieldPosition(point).pan < 0)
+  }
+})
 
-  const alone = makeFly(3.0, [25, 0])
-  const aloneCues = voiceCues(alone.play, alone.info, park)
-  assert.deepEqual(aloneCues.map(c => c.kind), ['fielder/i_got_it', 'umpire/out'])
-  assert.ok(Math.abs(aloneCues[0].at - Math.max(.5 + 1.2, 3.5 - 2.2)) < 1e-9)
-
-  const muchFurther = makeFly(3.0, [10, 0]) // callerDist = 2, limit = 2*2 + 5 = 9 < 10
-  assert.deepEqual(voiceCues(muchFurther.play, muchFurther.info, park).map(c => c.kind), ['fielder/i_got_it', 'umpire/out'])
-
-  const duo = makeFly(3.5, [7, 0]) // hang = 3.5, catchAt = 4.0, callAt = max(1.7, 1.8) = 1.8
-  const duoCues = voiceCues(duo.play, duo.info, park)
-  assert.deepEqual(duoCues.map(c => c.kind), ['fielder/i_got_it', 'fielder/take_it', 'umpire/out'])
-  assert.ok(Math.abs(duoCues[0].at - 1.8) < 1e-9)
-  assert.ok(Math.abs(duoCues[1].at - 2.25) < 1e-9)
+test('a long fly sounds the same before the catch, a drop or a late bounce', () => {
+  const actor = (id, x, y) => ({ id, fielding: true, track: [[0, [x, y, 0], 0], [4, [0, 70, 0], 0]] })
+  const caller = actor(136, -2, 59)
+  const helper = actor(135, 6, 59)
+  const fly = {
+    duration: 4, bat: [], actors: [caller, helper], pitch: { call: 'InPlay', contact: .5 },
+    ball: [[.5, [0, 0, 1.5], [0, 21, 15]], [1.7, [0, 25, 12], [0, 20, 3]], [3.5, [0, 70, 1.5], [0, 0, -15]]],
+  }
+  const caught = { events: [{ at: 3.5, caughtInAir: true, actor: caller, point: new Vector3(0, 70, 1.5) }] }
+  const calls = (changes, details = info) => {
+    const p = { ...fly, ...changes }
+    const scene = listenTo(p, details, park)
+    return voiceCues(p, details, park).filter(c => c.kind.startsWith('fielder/'))
+      .map(c => [c.kind, c.at, fieldPosition(scene.point(c)).pan])
+  }
+  assert.deepEqual(calls({ ball: undefined }), [])
+  assert.deepEqual(calls({ ball: fly.ball.map(([at, point]) => [at, point]) }, caught), [])
+  const expected = calls({}, caught)
+  assert.deepEqual(expected.map(c => c[0]), ['fielder/i_got_it', 'fielder/take_it'])
+  assert.equal(expected[0][1], 1.7)
+  assert.equal(expected[1][1], 1.7 + .45)
+  assert.ok(expected[0][2] < 0 && expected[1][2] > 0)
+  assert.deepEqual(calls({}), expected)
+  const away = fly.ball.with(-1, [3.5, [35, 60, 1], [15, 12, -15]])
+  assert.deepEqual(calls({ ball: away, actors: [caller, actor(135, 6, 59)] }), expected)
+  assert.deepEqual(calls({ groundContacts: [{ at: 3, surface: 'grass' }] }), expected)
+  assert.deepEqual(calls({ groundContacts: [{ at: 2, surface: 'grass' }] }), expected.slice(0, 1))
+  assert.deepEqual(calls({ groundContacts: [{ at: 1, surface: 'grass' }] }), [])
+  assert.deepEqual(calls({ actors: [caller, actor(135, 25, 59)] }), expected.slice(0, 1))
+  assert.deepEqual(calls({ actors: [caller, actor(135, 12, 59)] }), expected.slice(0, 1))
+  assert.deepEqual(calls({ ball: fly.ball.with(1, [1.7, [0, 25, 3], [0, 20, -4]]) }, caught), [])
 })
 
 test('whole-game scan verifies every umpire and fielder voice cue category and rule', () => {
@@ -336,23 +399,15 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
         assert.ok(!kindsSet.has('fielder/take_it'))
       } else if (kindsSet.has('fielder/i_got_it')) {
         const contact = p.pitch?.contact ?? playInfo.timing?.contact
-        const first = playInfo.events.find(e => !e.receive && !e.reachOnly)
-        assert.ok(contact != null && first?.caughtInAir && first.at - contact >= 2.5)
-        assert.ok(!sfx.some(c => c.kind.startsWith('bounce_') && c.at < first.at))
         const call = cues.find(c => c.kind === 'fielder/i_got_it')
-        const expected = Math.min(Math.max(contact + 1.2, first.at - 2.2), first.at - .8)
-        assert.ok(Math.abs(call.at - expected) < 1e-9)
-        const callerPos = poseAt(first.actor.track, call.at).position
-        const callerDist = Math.hypot(callerPos.x - first.point.x, callerPos.y - first.point.y)
-        const hasHelper = p.actors.some(a => {
-          if (!a.fielding || a.id === first.actor.id || !a.track?.length) return false
-          const pos = poseAt(a.track, call.at).position
-          const d = Math.hypot(pos.x - first.point.x, pos.y - first.point.y)
-          return d < 20 && d < 2 * callerDist + 5
-        })
+        assert.ok(contact != null && call.at >= contact + 1.2)
         const answer = cues.find(c => c.kind === 'fielder/take_it')
-        assert.equal(Boolean(answer), hasHelper)
-        if (answer) assert.ok(Math.abs(answer.at - (call.at + .45)) < 1e-9)
+        if (answer) assert.equal(answer.at, call.at + .45)
+        for (const cue of [call, answer].filter(Boolean)) {
+          assert.ok(!sfx.some(c => (c.kind.startsWith('bounce_') || c.kind === 'glove') && c.at <= cue.at))
+          const spots = p.actors.filter(a => a.fielding).map(a => a.track.findLast(([t]) => t <= cue.at)?.[1])
+          assert.ok(spots.some(spot => spot && spot[0] === cue.spot[0] && spot[1] === cue.spot[1]))
+        }
       }
     }
   }

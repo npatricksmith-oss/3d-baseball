@@ -1,6 +1,7 @@
 // One timeline drives the seats and the mix. The game state sets expectations.
 // Each result joins the timeline at the moment a spectator can see it.
 import { ease } from './axes.js'
+import { poseAt } from './tracks.js'
 
 const plans = new WeakMap()
 const unit = x => Math.max(0, Math.min(1, x))
@@ -48,9 +49,9 @@ export function crowdLead(play) {
   if (!balls && !strikes) return null
   const runners = bases.filter(id => id != null).length
   const margin = score[1] - score[0]
-  const lastStrike = top && inning >= 9 && outs === 2 && strikes === 2 &&
-    (margin > 0 || (margin === 0 && balls === 3 && runners > 0))
   const close = Math.abs(margin) <= 2
+  const lastStrike = top && inning >= 9 && outs === 2 && strikes === 2 &&
+    (margin > 0 ? close || margin <= runners + 1 : margin === 0 && balls === 3 && runners > 0)
   const chance = margin < 0 && -margin <= runners + 1
   if (!lastStrike && !close && !(chance && !top)) return null
   if (top ? strikes !== 2 : !(runners || inning >= 7 || balls === 3)) return null
@@ -111,12 +112,21 @@ function flightOf(play, contact, events) {
 // stands well before a throw back. Don't predict how many bases it earns.
 function throughInfield(play, info) {
   const fielded = info.events?.find(e => !e.missed && !e.reachOnly)?.at ?? Infinity
+  const infield = play.actors?.filter(a => a.fielding && a.track?.length && (a.id & 127) <= 6) ?? []
   let down = false
   for (const [at, [x, y, z]] of play.ball ?? []) {
     if (at <= play.pitch.contact) continue
     if (at >= fielded) break
     if (z < .18) down = true
-    if (down && y > Math.abs(x) && Math.hypot(x, y) > 40) return at
+    const distance = Math.hypot(x, y)
+    if (!down || y <= Math.abs(x) || distance <= 40) continue
+    // A deep shortstop can still be in front of a 40 m grounder. Wait
+    // for the ball to pass the infielders, using only their positions now.
+    const inReach = infield.some(a => {
+      const p = poseAt(a.track, at).position
+      return Math.hypot(p.x, p.y) + 2 >= distance
+    })
+    if (!inReach) return at
   }
 }
 
@@ -230,7 +240,13 @@ function responsePlan(play, info, calls) {
   const flight = flightOf(play, contact, info.events ?? [])
   const index = play.index ?? 0
   const lead = crowdLead(play)
-  const reactions = accents(action, tension, index, lead)
+  // An out can leave only a few seconds for the home win. Keep the
+  // longer celebration for walk-offs with time left before the fade.
+  const end = play.pitch?.lineScore?.final && play.duration != null
+    ? Math.max(play.duration, lastCallEnd(play, calls), ...(play.actors ?? [])
+      .filter(a => a.scoredAt != null).map(a => a.track?.at(-1)?.[0] ?? 0)) - .65
+    : Infinity
+  const reactions = accents(action, tension, index, lead).filter(cue => cue.at < end)
   const after = play.pitch?.after
   // Keep the crowd in a long at-bat engaged between pitches. The next
   // count becomes audible only after the ball arrives or is ruled foul.

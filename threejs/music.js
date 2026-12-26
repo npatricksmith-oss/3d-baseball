@@ -83,7 +83,7 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       for (const start of [0, ...(starts[track] ?? [])]) {
         const seconds = ms / 1000 - start
         const length = rate * seconds
-        if (delay + length <= until) {
+        if (delay + length <= until + 1e-9) {
           cues.push({ kind, track, at, length, offset: offset / 1000 + start, seconds })
           return delay + length
         }
@@ -111,9 +111,10 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
     } else {
       if (scored) delay = Math.max(3.7 * rate, delay)
       if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
-        // Save at least five seconds for the introduction and a distinct
-        // song. Don't squeeze a full rally into a brief change of hitters.
-        const finish = add('rally', delay, end - 5 * rate,
+        // Reserve the transition and the shortest cut of this hitter's
+        // song, with at least five seconds for the introduction.
+        const shortest = musicBank[signature][1] / 1000 - (starts[signature]?.at(-1) ?? 0)
+        const finish = add('rally', delay, end - Math.max(5, shortest + .28) * rate,
           key % 2 ? 'climb' : 'bounce', answer, 'slide')
         if (finish) delay = finish + .28 * rate
       }
@@ -166,7 +167,7 @@ async function loadMusic() {
 }
 
 export function stadiumMusic(volume) {
-  let recording, plan, speed, cues, playing
+  let recording, plan, speed, cues, playing, previous, finish
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
     if (!playing) return
@@ -180,19 +181,49 @@ export function stadiumMusic(volume) {
   function select(play, nextPlay, change, seed) {
     stop()
     plan = change && (rate => musicCues(play, nextPlay, change, seed, rate))
-    speed = cues = null
+    finish = play.duration + (change?.duration ?? 0)
+    speed = cues = previous = null
   }
   function update(context, master, skip, elapsed, rate, duck = 1) {
     if (!plan) return false
+    const from = previous
+    previous = elapsed
+    // Seeking picks the original notes at the destination. A pause at
+    // the same moment keeps the position in the song we were hearing.
+    if (elapsed < from || (skip && elapsed !== from && rate <= 2)) speed = cues = null
+    if (skip || !(rate > 0 && rate <= 2)) {
+      stop()
+      return false
+    }
     if (playing && playing.context !== context) stop()
     if (rate !== speed) {
-      stop()
-      speed = rate
+      const started = cues?.findLast(c => c.at <= from)
       cues = plan(rate)
+      if (started) {
+        // The source plays at natural tempo. Keep its position, including
+        // a song that has finished. Only a later walk-up can still follow.
+        const walk = started.kind !== 'walkUp' && cues.find(c => c.kind === 'walkUp')
+        const scale = rate / speed
+        started.at = from + (started.at - from) * scale
+        const until = walk ? walk.at : finish - .55 * rate
+        started.length *= scale
+        if (started.at + started.length > until) {
+          // Enforce a shortened break on the audio clock too, even if
+          // the next animation frame is late.
+          started.length = until - started.at
+          if (playing && until > elapsed) {
+            const cutoff = context.currentTime + (until - elapsed) / rate
+            playing.level.setTargetAtTime(0, Math.max(context.currentTime, cutoff - .035), .005)
+            playing.source.stop(cutoff)
+          }
+        }
+        cues = walk ? [started, walk] : [started]
+      }
+      speed = rate
     }
     const cue = cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
     if (playing && playing.cue !== cue) stop()
-    if (skip || !cue || !recording) {
+    if (!cue || !recording) {
       stop()
       return false
     }
@@ -200,16 +231,18 @@ export function stadiumMusic(volume) {
     // at the corresponding note. Never catch up over the next pitch.
     if (!playing) {
       const age = (elapsed - cue.at) / rate
-      if (cue.seconds - age < .2) return false
+      const remaining = cue.length / rate - age
+      if (remaining < .2) return false
       const source = context.createBufferSource()
       source.buffer = recording
       const gain = context.createGain()
       gain.gain.value = 0
       source.connect(gain).connect(master)
-      source.start(0, cue.offset + age, cue.seconds - age)
+      source.start(0, cue.offset + age, remaining)
       playing = { context, source, level: gain.gain, cue }
     }
-    playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)
+    if (elapsed < cue.at + cue.length - .035 * rate)
+      playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)
     // Hold the vendor during this slot even when only the music is muted.
     return true
   }
