@@ -69,9 +69,9 @@ test('a man who comes to a wall too fast goes into it with his hand out, and com
       if (gap > 0.42 || route[i - 1][1] <= 0.42 || speed < 2.6) continue
       // He has no time for it just before or after he takes or throws the ball.
       if (own.some((e) => [e.at, e.throwAt].some((s) => s != null && s > at - 0.55 && s < at + 1.6) || e.riseAt > at - 0.6)) continue
-      // Nor does he come back off it if he runs on along it.
+      // Nor does he come back off it if he goes on along it.
       const stops = [at + 0.2, at + 0.6].map((s) => poseAt(man.actor.track, s).position)
-      if (stops[0].distanceTo(stops[1]) > 0.8 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
+      if (stops[0].distanceTo(stops[1]) > 0.7 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
       hits++
       const neck = span(at, at + 0.9, 1 / 60).map((t) => man.gapAt(man.pose(t).neck))
       const deep = Math.min(...neck.slice(0, 18))

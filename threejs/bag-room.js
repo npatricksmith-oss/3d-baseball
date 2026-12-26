@@ -20,6 +20,7 @@ const AROUND_M = [0, 0.4, -0.4, 0.8, -0.8] // how far to a side he goes round a 
 const ROUND_S = 0.8 // he starts round him this long before he goes back
 const WAIT_S = [0, 0.4, 0.8] // and how long he can wait for him to get up
 const WAYS = 24
+const PULL_M = AT_BAG_M + 1.4 // from anywhere on the bag to the farthest spot
 const STEP_MPS = 1.35 // slower than this he keeps his face to the ball (motion.js)
 const HASTE_MPS = 2.4 // with a runner on his way in there is less time
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
@@ -224,7 +225,10 @@ const roundFrom = ({ there, back }) => Math.max(there, back - ROUND_S)
 // back he can go round a runner who is in his way.
 function moved(position, step, t) {
   const { spot, out, there, back, home, around } = step
-  position.lerp(spot, ease(t, out, there) * (1 - ease(t, back, home)))
+  const pull = spot.clone().sub(position)
+  // Still on his way to the bag, he runs as the recording has him, not faster.
+  if (t < there) pull.clampLength(0, PULL_M)
+  position.addScaledVector(pull, ease(t, out, there) * (1 - ease(t, back, home)))
   return position.addScaledVector(around, Math.sin(Math.PI * ease(t, roundFrom(step), home)))
 }
 

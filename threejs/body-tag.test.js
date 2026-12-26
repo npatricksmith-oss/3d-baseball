@@ -16,8 +16,10 @@ import { poseAt } from './tracks.js'
 
 // Every tag in these games on a runner who is up, or who slides on a ball in
 // play (#663). Steals and dives back to a base have their own tags and tests.
+// There are only about 14 in 24 games, too few to say what is usual. So 48, in
+// two halves to keep fewer whole games in memory.
 const tags = []
-for (const { plays, park } of await wholeGames(Array.from({ length: 24 }, (_, i) => i + 1)))
+for (const from of [1, 25]) for (const { plays, park } of await wholeGames(Array.from({ length: 24 }, (_, i) => from + i)))
   for (const [n, recorded] of plays.entries()) {
     const { base } = park
     if (!recorded.catches?.some((c) => c.tags?.length)) continue
