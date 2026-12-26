@@ -538,8 +538,10 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
         `${label}: toe ${deg(delta(c.chest, leg.toe)).toFixed(1)}° off receiving chest`,
       )
     }
+    // A high one a full step to the side is at the edge of his reach: the web gets it, not the palm.
+    const web = e.offset > 1 && e.height > 2 ? 0.1 : 0.05
     assert.ok(
-      c.arms[c.gloveArm].hand.distanceTo(e.point) < 0.05,
+      c.arms[c.gloveArm].hand.distanceTo(e.point) < web,
       `${label}: glove missed catch point`,
     )
 
