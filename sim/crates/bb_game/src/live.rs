@@ -21365,37 +21365,40 @@ mod tests {
         assert!(max_mid_err < 9.0, "mid-rise landing error {max_mid_err:.2} m (constant-accel tracker extrapolated >15 m over the wall)");
     }
 
-    // Owner's saved play seed 67906 play 10: RF catches the deep fly to right-center on a
-    // direct route instead of looping 8.5 m wide toward the right-field wall and back.
+    // An outfielder runs down a deep fly on a direct route. On the owner's saved play (seed
+    // 67906, play 10) he looped 8.45 m wide toward the wall and back, because his read put a
+    // spinning ball's landing spot far from the real one. In three games, on each catch in the
+    // air after a run of 15 m or more, take how far he strays from the straight line.
     #[test]
-    fn outfielder_route_on_seed_67906_play_10_does_not_circle() {
-        let mut g = crate::game::Game::new(67906, true);
-        let mut checked = false;
-        while let Some(step) = g.step_pitch() {
-            if step.play != 10 {
-                continue;
+    fn outfielders_run_down_deep_flies_without_circling() {
+        let mut strays = Vec::new();
+        for seed in 1..=3 {
+            let mut g = crate::game::Game::new(seed, true);
+            while let Some(step) = g.step_pitch() {
+                let Some(path) = step.batted.as_ref() else { continue };
+                let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.first() else { continue };
+                let Some(&(t_sec, f_id)) = step.viz.secured.first() else { continue };
+                if !(7..=9).contains(&(f_id & 0x7F)) || path.first_bounce().is_some_and(|b| t_sec >= b.0) {
+                    continue;
+                }
+                let t0 = tr.first().t;
+                let (_, track) = step.viz.actors.iter().find(|(id, _)| *id == f_id).expect("his track");
+                let pts: Vec<Vec3> = track.iter().filter(|(t, _)| *t >= t0 && *t <= t_sec).map(|(_, p)| *p).collect();
+                let (Some(p0), Some(p1)) = (pts.first(), pts.last()) else { continue };
+                let chord = Vec3::new(p1.x - p0.x, p1.y - p0.y, 0.0);
+                if m::hypot(chord.x, chord.y) < 15.0 {
+                    continue;
+                }
+                let u = chord.normalized();
+                let perp = Vec3::new(-u.y, u.x, 0.0);
+                strays.push(pts.iter().map(|p| Vec3::new(p.x - p0.x, p.y - p0.y, 0.0).dot(perp).abs()).fold(0.0f64, f64::max));
             }
-            let path = step.batted.as_ref().expect("batted ball on play 10");
-            let t0 = match path.segments.first() {
-                Some(bb_physics::ground::Segment::Flight { tr, .. }) => tr.first().t,
-                _ => panic!("expected flight segment"),
-            };
-            let &(t_sec, f_id) = step.viz.secured.first().expect("fly ball caught");
-            assert_eq!(f_id & 0x7F, 9, "RF makes the catch");
-            assert!(path.first_bounce().is_none_or(|b| t_sec < b.0), "caught in the air");
-            let (_, track) = step.viz.actors.iter().find(|(id, _)| *id == f_id).expect("RF track");
-            let pts: Vec<Vec3> = track.iter().filter(|(t, _)| *t >= t0 && *t <= t_sec).map(|(_, p)| *p).collect();
-            let p0 = *pts.first().unwrap();
-            let p1 = *pts.last().unwrap();
-            let chord = Vec3::new(p1.x - p0.x, p1.y - p0.y, 0.0);
-            let u = chord.normalized();
-            let perp = Vec3::new(-u.y, u.x, 0.0);
-            let peak_perp = pts.iter().map(|p| Vec3::new(p.x - p0.x, p.y - p0.y, 0.0).dot(perp).abs()).fold(0.0f64, f64::max);
-            assert!(peak_perp < 4.5, "RF peak lateral detour {peak_perp:.2} m (was 8.45 m before spin-state tracking)");
-            checked = true;
-            break;
         }
-        assert!(checked, "seed 67906 play 10 not reached");
+        strays.sort_by(f64::total_cmp);
+        assert!(strays.len() >= 10, "only {} long runs to a fly", strays.len());
+        let median = strays[strays.len() / 2];
+        assert!(median < 2.0, "the median outfielder strays {median:.2} m from a straight run");
+        assert!(strays[strays.len() - 1] < 4.5, "one strays {:.2} m", strays[strays.len() - 1]);
     }
 
     // Agent-models §5.1, the persistent part of a look's error (owner's saved play, seed 40580
