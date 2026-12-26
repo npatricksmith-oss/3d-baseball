@@ -21,6 +21,8 @@ const KNEES_S = 0.36
 // From the ball in his glove on hands and knees until he can stand.
 const FROM_KNEES_S = 0.62
 const GRAVITY = 9.8
+// He is highest this long before the glove is at the ball, and comes down on it.
+const TOP_S = 0.16
 const UP = new V(0, 0, 1)
 // The middle of the mitt is this high when it lies on the ground.
 export const GLOVE_M = 0.152
@@ -150,33 +152,40 @@ function lying(dive, t, style, side) {
   if (dive.short) hand.addScaledVector(dive.short, dive.late ? 1 - ease(dt, 0, LATE_S) : 1)
   const high = Math.max(GLOVE_M, event.point.z)
   // A ball in the air is met with the whole body off the ground. Then he drops.
-  const lift = clamp(high - 0.3, 0.05, 0.72)
-  const drop = dt > 0 ? 0.5 * GRAVITY * dt * dt : 0
-  const air = Math.max(0, lift - drop)
-  const landed = ease(dt, 0, Math.sqrt((2 * lift) / GRAVITY))
-  hand.z = Math.max(GLOVE_M, dt < 0 ? high : high - (high - GLOVE_M - 0.013) * landed)
+  // His arm goes down to a low one from a chest that is well up.
+  const lift = clamp(0.6 * high + 0.24, 0.32, 0.6)
+  const over = 0.5 * GRAVITY * (TOP_S ** 2 - Math.min(TOP_S, Math.abs(dt + TOP_S)) ** 2)
+  const air = Math.max(0, dt < 0 ? lift + over : lift - 0.5 * GRAVITY * ((dt + TOP_S) ** 2 - TOP_S ** 2))
+  const fall = Math.sqrt((2 * lift) / GRAVITY + TOP_S ** 2) - TOP_S
+  const landed = ease(dt, 0, fall)
+  hand.z = Math.max(GLOVE_M, dt < 0 ? high + 2 * over : high - (high - GLOVE_M - 0.013) * landed)
   // He settles from his side onto his chest as he slides.
   const roll = dive.roll * lerp(1, dive.speed > 3 ? 0.35 : 0.6, ease(dt, 0.05, 0.4))
   const neck = new V()
-  neck.z = (0.325 - 0.04 * ease(dt, 0, 0.25) + 0.05 * Math.abs(Math.sin(roll))) * S + air
+  neck.z = (0.325 - 0.07 * ease(dt, 0, 0.25) + 0.05 * Math.abs(Math.sin(roll))) * S + air
   const rise = hand.z - neck.z
   const out = Math.sqrt(Math.max(0.12, (0.655 * S) ** 2 - rise * rise)) - 0.045
   const spot = point(hand, heading, -glove * 0.15 * style.build * Math.cos(roll), -out, 0)
   neck.x = spot.x
   neck.y = spot.y
   const spine = new V().copy(front).multiplyScalar(0.5 * S)
-  spine.z = (0.11 + 0.05 * (1 - landed)) * S
+  // He goes up over the ball with his chest first, and comes down level.
+  spine.z = lerp(0.11, 0.2, 1 - landed) * S
   const pelvis = neck.clone().sub(spine.setLength(0.518 * S))
-  // His legs come over as he lands, and drop.
-  const kick = ease(dt, -0.03, 0.17) * (1 - ease(dt, 0.17, 0.46))
+  // Long legs trail behind him in the air. As his chest stops on the ground they swing
+  // up behind him, one higher than the other, and drop.
+  const kick = ease(dt, fall - 0.09, fall + 0.17) * (1 - ease(dt, fall + 0.2, fall + 0.52)) * clamp(dive.speed / 5, 0.35, 1)
+  // Some throw up one leg, some both.
+  const split = 0.1 + 0.22 * ((actor.playerId ?? actor.id) % 3)
   const feet = [-1, 1].map((s) => {
-    const own = s === side ? 1 : 0.55
-    const ankle = point(pelvis, heading, s * (0.13 + 0.05 * own), -(0.85 - 0.2 * kick * own) * S, 0)
-    ankle.z = 0.21 + 0.7 * air + 0.3 * kick * own + (dt < 0 ? 0.1 * own * ease(-dt, 0, 0.2) : 0)
-    return { ankle, heel: 1.41, toe: heading + s * 0.1 }
+    const own = s === side ? 1 : split
+    const ankle = point(pelvis, heading, s * (0.12 + 0.05 * own), -(0.89 - 0.35 * kick * own) * S, 0)
+    ankle.z = lerp(Math.max(0.2, pelvis.z - lerp(0.62, 0.12, own) * S), 0.2, landed) + 0.6 * kick * own
+    return { ankle, heel: 1.41 + 0.35 * Math.max(kick, 1 - landed), toe: heading + s * 0.1 }
   })
-  const bare = point(neck, heading, side * 0.4, 0.27 - 0.08 * landed, 0)
-  bare.z = lerp(neck.z - 0.1, 0.105, landed)
+  // The other hand goes out with the glove, and takes his weight as he lands.
+  const bare = point(neck, heading, side * lerp(0.13, 0.33, landed), lerp(0.55, 0.42, landed) * S, 0)
+  bare.z = lerp(lerp(neck.z - 0.17, hand.z, 0.5), 0.105, landed)
   return { pelvis, neck, hips: heading, chest: heading, roll, pitch: 1.2, hand, bare, feet, lead: 0.06 }
 }
 
@@ -328,7 +337,7 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
   // His eyes stay on the ball, then go where he has to throw.
   const watch = (dive.hold ? 1 - ease(t, dive.hold.at, dive.hold.at + 0.3) : 1) * eyesOn(play.ball, neck, chest, t)
   out.head = chest + lerp(turn(0, pose.head - base.chest, 1), watch, w)
-  out.look = lerp(pose.look, dive.hold ? lerp(-0.12, -0.42, ease(t, dive.hold.at, dive.hold.at + 0.25)) : -0.12, w)
+  out.look = lerp(pose.look, dive.hold ? lerp(-0.05, -0.22, ease(t, dive.hold.at, dive.hold.at + 0.25)) : -0.05, w)
 
   const right = sideOf(out, chest)
   const belt = sideOf(out, hips)
@@ -378,28 +387,39 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
   const downs = [ease(t, up - 0.52, up - 0.22), ease(t, up - 0.27, up + 0.1)]
   const above = [0, 1].map((i) => Math.max(...ends.slice(1).map(({ legs }) => legs[i].ankle.z - soleHeight(legs[i].heel))))
   const under = Math.abs(above[0] - above[1]) < 0.01 ? pose.gloveArm : above[0] < above[1] ? 0 : 1
+  // He leaves the ground off one foot. The other leg already goes out behind him.
+  const pushes = ends[0].legs[0].ankle.z > ends[0].legs[1].ankle.z ? 0 : 1
   out.legs = pose.legs.map((leg, i) => {
     const s = i ? 1 : -1
     const first = i === under
-    const u = t < at ? 1 - off : downs[first ? 0 : 1]
+    const drives = i === pushes
+    const u = t < at + 0.1 ? 1 - ease(t, at - (drives ? 0.16 : LEAVE_S), at + (drives ? 0.05 : -0.08)) : downs[first ? 0 : 1]
     const own = leg.hip.clone().sub(base.pelvis)
     const local = new V(own.dot(across(base.hips)), own.dot(forward(base.hips)), own.z)
     local.lerp(new V(s * HIP_HALF * style.build, 0, 0), w)
     const hip = pelvis.clone().addScaledVector(belt, local.x).addScaledVector(forward(hips), local.y)
     hip.z += local.z
     const foot = shape.feet[i]
-    const print = leg.print ?? leg.ankle
+    let print = leg.print ?? leg.ankle
+    const step = t < at + 0.1 && drives ? ease(t, at - LEAVE_S, at - 0.24) : 0
+    let tread = leg.pitch ?? leg.heel
+    if (step) {
+      // Down flat under him, then up on the toe as he goes over it.
+      const spot = point(flatten(rootAt(dive.actor, at - 0.22)), dive.heading, s * 0.11, 0.02, 0)
+      tread = lerp(tread, 0.1 + 0.75 * ease(t, at - 0.2, at - 0.05), step)
+      print = print.clone().lerp(spot.setZ(soleHeight(tread)), step)
+    }
     const ankle = foot.ankle.clone().lerp(print, u)
     const swing = u < 1 ? Math.sin(Math.PI * u) : 0
-    const heel = lerp(foot.heel, leg.pitch ?? leg.heel, t < at ? u : ease(u, 0.2, 0.85))
+    const heel = lerp(foot.heel, tread, t < at + 0.1 ? u : ease(u, 0.2, 0.85))
     // Feet turn with the hips, so that the knees do not cross over.
     const toe = hips + lerp(turn(0, foot.toe - shape.hips, 1), turn(0, leg.toe - base.hips, 1), u)
-    if (swing > 0 && t >= at) {
+    if (swing > 0 && t >= at + 0.1) {
       ankle.addScaledVector(across(shape.hips), s * 0.13 * swing)
       ankle.z += 0.05 * swing
     }
     // He picks the foot up and does not drag it under him.
-    let clear = t >= at ? 0.09 * Math.min(1, 2.4 * swing) : 0
+    let clear = t >= at + 0.1 ? 0.09 * Math.min(1, 2.4 * swing) : 0
     // Nor the other one, as he brings his body forward over a ball he reached for.
     if (dive.grab && !first) clear = Math.max(clear, 0.06 * ease(t, dive.grab.at + 0.1, dive.grab.at + 0.2) * (1 - u))
     ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
