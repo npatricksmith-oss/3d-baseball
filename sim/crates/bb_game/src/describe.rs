@@ -5,6 +5,7 @@
 
 use bb_rules::{AgentId, Event, Input, OutKind, PaResult};
 
+use crate::credits::{PlayCredits, Teller, base_name};
 use crate::pa::Call;
 use crate::roster::Rosters;
 
@@ -14,16 +15,6 @@ const POSITION: [&str; 9] = ["the pitcher", "the catcher", "first", "second", "t
 fn fielded_to(facts: &[Input]) -> Option<String> {
     let pos = facts.iter().find_map(|f| if let Input::GloveSecured { fielder, .. } = f { Some((fielder & 0x7F) as usize) } else { None })?;
     POSITION.get(pos.checked_sub(1)?).map(|p| format!("to {p}"))
-}
-
-fn base_name(base: u8) -> &'static str {
-    match base {
-        1 => "first",
-        2 => "second",
-        3 => "third",
-        4 => "home",
-        _ => "a base",
-    }
 }
 
 fn runs_phrase(n: usize) -> String {
@@ -43,6 +34,12 @@ pub fn describe(call: Call, launch_deg: Option<f64>, events: &[Event], facts: &[
 
 /// As `describe`, but use the ruling reconstructed from this play's event log.
 pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], facts: &[Input], rosters: Option<&Rosters>, ruling: Option<bb_stats::scorer::PlayRuling>) -> String {
+    describe_credited(call, launch_deg, events, facts, rosters, ruling, None)
+}
+
+/// As `describe_scored`, and with the scorer's credits it names the men: who made each out on
+/// the bases, who made an error and what it gave the runners (issue #275).
+pub fn describe_credited(call: Call, launch_deg: Option<f64>, events: &[Event], facts: &[Input], rosters: Option<&Rosters>, ruling: Option<bb_stats::scorer::PlayRuling>, credits: Option<&PlayCredits>) -> String {
     let runs = events.iter().filter(|e| matches!(e, Event::RunScored { .. })).count();
     let outs: Vec<(AgentId, OutKind, u8)> = events.iter().filter_map(|e| if let Event::RunnerOut { runner, kind, base } = e { Some((*runner, *kind, *base)) } else { None }).collect();
     let ended = events.iter().find_map(|e| if let Event::PlateAppearanceEnded { batter, result } = e { Some((*batter, *result)) } else { None });
@@ -52,7 +49,12 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
         // field, so a ball that lands fair and rolls foul before a base is a foul (owner's
         // play, seed 3647 play 20, captioned "In play").
         if events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: false })) {
-            return "Foul".to_string();
+            // A foul fly that should have been caught (OBR 9.12(a)(2)).
+            let dropped = credits.zip(rosters).and_then(|(c, rosters)| {
+                let e = c.errors.iter().find(|e| e.lost_out.is_some())?;
+                Some(format!("Foul, error{}", crate::credits::by(e.fielder, rosters)))
+            });
+            return dropped.unwrap_or_else(|| "Foul".to_string());
         }
         return match call {
             Call::Ball => "Ball",
@@ -64,6 +66,10 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
         }
         .to_string();
     };
+    let teller = credits
+        .zip(rosters)
+        .map(|(credits, rosters)| Teller { credits, rosters, events, batter });
+    let mut all_named = false;
     let line = match result {
         PaResult::Strikeout => {
             let base = if call == Call::CalledStrike {
@@ -121,15 +127,23 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                 3 => "Triple play: ",
                 _ => "",
             };
-            match batter_out {
+            // The error that the line itself names; the others follow it.
+            let named = teller
+                .as_ref()
+                .filter(|_| outcome == Some(Outcome::ReachedOnError))
+                .and_then(|t| t.reached_on());
+            let runner_outs = |told| teller.map(|t| t.runners_out(told)).unwrap_or_default();
+            let told = match batter_out {
                 Some(OutKind::FlyOut) if ruling.is_some_and(|r| r.sacrifice_fly) => format!("{multi}{}{to}", if multi.is_empty() { "Sacrifice fly" } else { "sacrifice fly" }),
                 Some(OutKind::FlyOut) => {
                     let kind = if la > 50.0 { "Pop out" } else if la < 20.0 { "Line out" } else { "Fly out" };
                     format!("{multi}{}{to}", if multi.is_empty() { kind.to_string() } else { kind.to_lowercase() })
                 }
                 Some(OutKind::InfieldFly) => format!("{multi}{}{to}, not caught", if multi.is_empty() { "Infield fly" } else { "infield fly" }),
-                Some(OutKind::Tag) if !hit && events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter)) =>
-                    format!("{multi}Batter out for passing another runner"),
+                Some(OutKind::Tag) if !hit && events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter)) => {
+                    let how = teller.and_then(|t| t.passing(batter));
+                    format!("{multi}Batter {}", how.as_deref().unwrap_or("out for passing another runner"))
+                }
                 Some(OutKind::Tag) if !hit && let Some(at) = force
                     && let Some((_, _, base @ 2..=4)) = batter_putout
                     && (reached || crate::game::reached_first(batter, events, facts)
@@ -152,14 +166,24 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                     };
                     // Every out on the bases, said: the batter's, and each runner's.
                     let runners_out = outs.iter().filter(|(r, _, _)| *r != batter).count();
-                    let batter_part = if batter_out.is_some() { ", batter out stretching" } else { "" };
-                    let runner_part = match runners_out { 0 => String::new(), 1 => ", runner out on the bases".to_string(), n => format!(", {n} runners out on the bases") };
-                    let advance = events.iter().filter_map(|e| match e {
+                    let batter_part = match batter_out {
+                        Some(_) if let Some(how) = teller.and_then(|t| t.passing(batter)) => format!(", batter {how}"),
+                        Some(_) => ", batter out stretching".to_string(),
+                        None => String::new(),
+                    };
+                    let runner_part = match runners_out { _ if teller.is_some() => runner_outs(None), 0 => String::new(), 1 => ", runner out on the bases".to_string(), n => format!(", {n} runners out on the bases") };
+                    let helped = teller.is_some_and(|t| t.batter_helped());
+                    let advance = events.iter().filter(|_| !helped).filter_map(|e| match e {
                         Event::RunnerAdvanced { runner, to, cause: bb_rules::AdvanceCause::OnPlay, .. }
                             if *runner == batter && *to > bases => Some(*to),
                         _ => None,
                     }).max().map(|b| format!(", batter takes {} on the throw", base_name(b))).unwrap_or_default();
                     format!("{name}{to}{advance}{batter_part}{runner_part}")
+                }
+                _ if let Some((t, e)) = teller.zip(named) => {
+                    // A ball he should have fielded says where it was hit.
+                    let hit_to = if e.kind == bb_schema::ev::ErrorKind::Fielding { String::new() } else { format!(" (ball hit{to})") };
+                    format!("{multi}Reached on {}{hit_to}{}", t.error(e), runner_outs(None))
                 }
                 _ if outcome == Some(Outcome::ReachedOnError) => format!("{multi}Reached on an error (ball hit{to})"),
                 _ if outcome == Some(Outcome::ReachedOnThrowAward) || (outcome.is_none() && thrown && reached) =>
@@ -167,12 +191,16 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                 // Name the force first. Only say the batter reached when he actually did.
                 _ if let Some(at) = force => {
                     let safe = if reached { ", batter safe at first" } else { "" };
-                    format!("{multi}Force out at {at} on a ball hit{to}{safe}")
+                    let forced = outs.iter().find(|(r, k, _)| *r != batter && *k == OutKind::Force).map(|o| o.0);
+                    format!("{multi}Force out at {at} on a ball hit{to}{}{safe}", runner_outs(forced))
                 }
                 _ if outcome == Some(Outcome::FieldersChoice) => {
                     let play = match outs.first() {
+                        Some(_) if teller.is_some() => runner_outs(None).trim_start_matches(", ").to_string(),
                         Some((_, OutKind::Appeal, base)) => format!("runner out on appeal at {}", base_name(*base)),
                         Some((_, _, base)) => format!("runner tagged out at {}", base_name(*base)),
+                        None if let Some(tried) = teller.zip(ruling.and_then(|r| r.choice_base)).and_then(|(t, base)| t.attempt(base)) =>
+                            format!("{tried}, everyone safe"),
                         None => {
                             let at = ruling.and_then(|r| r.choice_base).map(|b| format!(" at {}", base_name(b))).unwrap_or_default();
                             format!("play on another runner{at}, everyone safe")
@@ -181,14 +209,19 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                     format!("{multi}Ball hit{to}, {play} (fielder's choice)")
                 }
                 _ => match outs.first() {
+                    Some(_) if teller.is_some() => format!("{multi}Ball hit{to}{}", runner_outs(None)),
                     Some((_, _, base)) => format!("{multi}Ball hit{to}, runner tagged out at {}", base_name(*base)),
                     None => format!("{multi}Ball hit{to}"),
                 },
-            }
+            };
+            let (given, scored) = teller.map(|t| t.given(named)).unwrap_or_default();
+            // Every run is told of by the scorer's name already.
+            all_named = runs > 0 && scored == runs;
+            told + &given
         }
     };
     let who = rosters.and_then(|r| r.player(batter)).map(|p| format!("{}: ", p.family)).unwrap_or_default();
-    format!("{who}{line}{}", runs_phrase(runs))
+    format!("{who}{line}{}", runs_phrase(if all_named { 0 } else { runs }))
 }
 
 #[cfg(test)]
@@ -674,5 +707,153 @@ mod tests {
             ),
             "Home run, 1 run scores"
         );
+    }
+
+    fn man(position: u8, slot: u8, given: &'static str, family: &'static str) -> crate::roster::Player {
+        let mut p = Rosters::generate(1).teams[0].players[0].clone();
+        (p.position, p.batting_order, p.given, p.family) = (position, slot, given, family);
+        p
+    }
+
+    /// The visitors bat: Adams on second, Baker on first, Cole at the plate. At home Diaz is at
+    /// short, Ellis at second, Ford at first and Grant in left.
+    fn named() -> Rosters {
+        let mut rosters = Rosters::generate(1);
+        for team in &mut rosters.teams {
+            for p in team.players.iter_mut().chain(&mut team.dh).chain(&mut team.extra) {
+                p.family = "Other";
+            }
+        }
+        for (side, position, player) in [
+            (0, 4, man(4, 1, "Al", "Adams")),
+            (0, 5, man(5, 2, "Bo", "Baker")),
+            (0, 6, man(6, 3, "Cy", "Cole")),
+            (1, 6, man(6, 1, "Dan", "Diaz")),
+            (1, 4, man(4, 2, "Ed", "Ellis")),
+            (1, 3, man(3, 3, "Flo", "Ford")),
+            (1, 7, man(7, 4, "Gus", "Grant")),
+        ] {
+            let team = &mut rosters.teams[side];
+            for p in team.players.iter_mut().filter(|p| p.batting_order == player.batting_order) {
+                p.batting_order = 90;
+            }
+            team.players[position - 1] = player;
+        }
+        rosters
+    }
+    const ADAMS: AgentId = 1;
+    const BAKER: AgentId = 2;
+    const COLE: AgentId = 3;
+    const ELLIS: AgentId = 0x184;
+    const DIAZ: AgentId = 0x186;
+    const FORD: AgentId = 0x183;
+    const GRANT: AgentId = 0x187;
+
+    fn told(outcome: bb_stats::scorer::Outcome, base: Option<u8>, events: &[Event], credits: &PlayCredits) -> String {
+        let ruling = bb_stats::scorer::PlayRuling { batter: COLE, outcome, choice_base: base, sacrifice_fly: false, rbi: 0, ground_double_play: false };
+        let mut events = events.to_vec();
+        events.push(ended(PaResult::BattedBall));
+        let facts = [Input::GloveSecured { t: 1.0, fielder: DIAZ, x: 0.0, y: 30.0 }, first(4.2)];
+        describe_credited(Call::InPlay, Some(5.0), &events, &facts, Some(&named()), Some(ruling), Some(credits))
+    }
+    fn went(runner: AgentId, from: u8, to: u8) -> Event {
+        Event::RunnerAdvanced { runner, from, to, cause: bb_rules::AdvanceCause::OnPlay }
+    }
+    fn credit(runner: AgentId, assists: &[AgentId], putout: AgentId) -> crate::scorekeeping::OutCredit {
+        crate::scorekeeping::OutCredit { runner, t: 2.0, putout, assists: assists.to_vec() }
+    }
+    fn error(fielder: AgentId, kind: bb_schema::ev::ErrorKind, lost_out: Option<(AgentId, u8)>, advanced: &[(AgentId, u8, u8)]) -> bb_stats::errors::FieldingError {
+        bb_stats::errors::FieldingError { fielder, kind, t: 1.5, lost_out, advanced: advanced.to_vec() }
+    }
+
+    #[test]
+    fn a_choice_names_the_runner_and_the_men_who_got_him() {
+        use bb_stats::scorer::Outcome::FieldersChoice;
+        let force = Event::RunnerOut { runner: BAKER, base: 2, kind: OutKind::Force };
+        let by_two = PlayCredits { outs: vec![credit(BAKER, &[DIAZ], ELLIS)], ..Default::default() };
+        assert_eq!(
+            told(FieldersChoice, None, &[force.clone(), went(COLE, 0, 1)], &by_two),
+            "Cole: Force out at second on a ball hit to short, Baker out, Diaz to Ellis, batter safe at first"
+        );
+        let alone = PlayCredits { outs: vec![credit(BAKER, &[], DIAZ)], ..Default::default() };
+        assert_eq!(
+            told(FieldersChoice, None, &[force, went(COLE, 0, 1)], &alone),
+            "Cole: Force out at second on a ball hit to short, Baker out, Diaz unassisted, batter safe at first"
+        );
+        let tag = Event::RunnerOut { runner: ADAMS, base: 3, kind: OutKind::Tag };
+        // A rundown: the man who made the tag had thrown the ball before.
+        let rundown = PlayCredits { outs: vec![credit(ADAMS, &[DIAZ, ELLIS], DIAZ)], ..Default::default() };
+        assert_eq!(
+            told(FieldersChoice, None, &[tag, went(COLE, 0, 1)], &rundown),
+            "Cole: Ball hit to short, Adams tagged out at third, Ellis to Diaz (fielder's choice)"
+        );
+        let missed = PlayCredits { attempt: Some((1.8, DIAZ, BAKER, 2)), ..Default::default() };
+        assert_eq!(
+            told(FieldersChoice, Some(2), &[went(COLE, 0, 1), went(BAKER, 1, 2)], &missed),
+            "Cole: Ball hit to short, Diaz tries for Baker at second, everyone safe (fielder's choice)"
+        );
+    }
+
+    #[test]
+    fn passing_names_the_runner_ahead() {
+        use bb_stats::scorer::Outcome;
+        let passed = |runner, ahead, base| [Event::RunnerPassed { runner, passed: ahead }, Event::RunnerOut { runner, base, kind: OutKind::Tag }];
+        let none = PlayCredits::default();
+        assert_eq!(told(Outcome::Out, None, &passed(COLE, BAKER, 1), &none), "Cole: Batter out for passing Baker");
+        assert_eq!(told(Outcome::Hit(1), None, &passed(COLE, BAKER, 2), &none), "Cole: Single to short, batter out for passing Baker");
+        assert_eq!(
+            told(Outcome::Hit(1), None, &passed(BAKER, ADAMS, 3), &none),
+            "Cole: Single to short, Baker out for passing Adams"
+        );
+    }
+
+    #[test]
+    fn an_error_names_the_man_and_what_it_gave() {
+        use bb_schema::ev::ErrorKind as Kind;
+        const CATCHING: Kind = Kind::Catching;
+        const FIELDING: Kind = Kind::Fielding;
+        const THROWING: Kind = Kind::Throwing;
+        use bb_stats::scorer::Outcome;
+        let with = |errors| PlayCredits { errors, ..Default::default() };
+        let safe = [went(COLE, 0, 1)];
+        let wild = with(vec![error(DIAZ, THROWING, Some((COLE, 1)), &[(COLE, 1, 2), (ADAMS, 3, 4)])]);
+        assert_eq!(
+            told(Outcome::ReachedOnError, None, &[went(COLE, 0, 2), went(ADAMS, 2, 4), Event::RunScored { runner: ADAMS }], &wild),
+            "Cole: Reached on a throwing error by shortstop Diaz (ball hit to short), batter takes second and Adams scores"
+        );
+        assert_eq!(
+            told(Outcome::ReachedOnError, None, &safe, &with(vec![error(DIAZ, FIELDING, Some((COLE, 1)), &[])])),
+            "Cole: Reached on a fielding error by shortstop Diaz"
+        );
+        assert_eq!(
+            told(Outcome::ReachedOnError, None, &safe, &with(vec![error(FORD, CATCHING, Some((COLE, 1)), &[])])),
+            "Cole: Reached on a missed catch error by first baseman Ford (ball hit to short)"
+        );
+        // The batter is on because the force of another man was lost.
+        assert_eq!(
+            told(Outcome::ReachedOnError, None, &[went(COLE, 0, 1), went(BAKER, 1, 2)], &with(vec![error(DIAZ, THROWING, Some((BAKER, 2)), &[])])),
+            "Cole: Reached on a throwing error by shortstop Diaz (ball hit to short), Baker safe at second"
+        );
+        // On a hit, the base that the error gave is not told of twice.
+        assert_eq!(
+            told(Outcome::Hit(1), None, &[went(COLE, 0, 2)], &with(vec![error(GRANT, FIELDING, None, &[(COLE, 1, 2)])])),
+            "Cole: Single to short, batter takes second on a fielding error by left fielder Grant"
+        );
+        // No ruling and no plate appearance: a foul fly that fell out of his glove.
+        let foul = [Event::FairFoulDecided { fair: false }];
+        let drop = with(vec![error(FORD, FIELDING, Some((COLE, 0)), &[])]);
+        assert_eq!(
+            describe_credited(Call::Foul, Some(60.0), &foul, &[], Some(&named()), None, Some(&drop)),
+            "Foul, error by first baseman Ford"
+        );
+    }
+
+    #[test]
+    fn men_with_the_same_family_name_get_their_initials() {
+        let mut rosters = named();
+        rosters.teams[1].players[3].family = "Diaz";
+        assert_eq!(crate::credits::by(DIAZ, &rosters), " by shortstop D. Diaz");
+        assert_eq!(crate::credits::by(ELLIS, &rosters), " by second baseman E. Diaz");
+        assert_eq!(crate::credits::by(FORD, &rosters), " by first baseman Ford");
     }
 }

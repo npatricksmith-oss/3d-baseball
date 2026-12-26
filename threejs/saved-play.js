@@ -358,7 +358,7 @@ function makePlay(save, line, players, before) {
   const contact = marker('Contact')?.t ?? null
   const ball = joinBall(line.ball)
   // The call in the recording is a first guess from where the ball came down. The ruling is in the words.
-  const foul = /^(?:.*: )?Foul$/.test(line.summary)
+  const foul = /^(?:.*: )?Foul(?:, error\b.*)?$/.test(line.summary)
   const call = contact == null || line.call === 'FoulTip' ? line.call : foul ? 'Foul' : 'InPlay'
   if (!call) refuse('The recording does not say what the umpire called.')
   // The recording is made after the rules have set up the next half. Hold the third out on screen.
