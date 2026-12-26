@@ -351,7 +351,9 @@ export function carriedBat(play, actor, t, timing, base) {
 
 // Where the front foot is for his first step out of the box, at the most: how
 // far toward the plate and toward the pitcher from his spot (m).
-const PAST = [0.02, 0.585]
+const PAST = [-0.1, 0.65]
+// How long his leg is from hip to ankle in that step, at the most (m).
+const FIRST_REACH = 0.86
 
 // Solve in a common space with the batter on +X, then mirror the whole rig.
 function pose(play, actor, t, timing, base, last, carried = null, letsGo = null, planning = false, back = false, top = null) {
@@ -654,6 +656,17 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
     (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit - trunk.belt * (1 - exit))
+  if (run.box && mirror === 1 && t > finish) {
+    // He reaches out past his front foot with that first step. His hips go
+    // down and out after the shoe, as far as the leg needs.
+    const step = run.foot(-1)
+    const reach = step.ankle.clone().sub(pelvis).add(hipOffset)
+    const short = Math.max(0, reach.length() - FIRST_REACH * stature)
+    reach.setLength(short * (step.initial ? ease(step.travel, 0.3, 0.9) : 1))
+    reach.z *= 0.4
+    pelvis.add(reach)
+    neck.add(reach)
+  }
   const legs = [],
     arms = []
   for (const side of [-1, 1]) {
