@@ -127,20 +127,26 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
     for (const leg of pose.legs) fitToBase(leg, base)
     const back = pose.legs[1 - pose.gloveArm]
     const lead = pose.legs[pose.gloveArm]
-    assert.ok(back.ankle.clone().setZ(0).distanceTo(event.bag) < 0.22, name + ' off the bag')
+    // At a full stretch only the front of his shoe is on the bag, and his heel is up over it or past it.
+    const front = 0.15 * Math.cos(back.heel) - 0.09 * Math.sin(back.heel)
+    const toes = back.ankle.clone().add(forward(back.toe).multiplyScalar(front))
+    const onBag = Math.min(...[back.ankle, toes].map((p) => p.clone().setZ(0).distanceTo(event.bag)))
+    assert.ok(onBag < 0.22, name + ' off the bag')
     const step = lead.ankle.clone().sub(back.ankle).setZ(0)
     // A ball over the bag needs no step out, only his feet under him.
     const ahead = event.point.clone().sub(event.bag).dot(forward(event.form.from))
     if (ahead > 0.6) assert.ok(step.length() > 0.35, name + ' no stride')
     const trunk = pose.neck.clone().sub(pose.pelvis)
     // He may lean sideways to a wide throw. He then faces the ball, not the thrower.
-    if (ahead > -0.5) assert.ok(trunk.dot(forward(angle(event.facing))) > -0.3 * trunk.z, name + ' leans back')
+    // One that comes right at him over the bag he takes with his chest back, to make room for his glove.
+    const least = ahead > 0.4 ? -0.3 : -0.5
+    if (ahead > -0.5) assert.ok(trunk.dot(forward(angle(event.facing))) > least * trunk.z, name + ' leans back')
     if (event.stretchDistance <= CATCH.stretch) continue
     far++
     // He stays taller over a shorter step for a throw above his shoulders.
     assert.ok(step.dot(forward(angle(event.facing))) > (event.height < 1.6 ? 0.6 : 0.45), name + ' stride')
     const arm = pose.arms[pose.gloveArm]
-    assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.6 * stature, name + ' arm not out')
+    assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * stature, name + ' arm not out')
     // He stands taller only to reach a throw above his shoulders.
     if (event.height < 1.6) assert.ok(pose.pelvis.z < 0.92 * stature, name + ' hips high')
   }

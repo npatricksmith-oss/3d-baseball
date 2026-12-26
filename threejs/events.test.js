@@ -29,7 +29,7 @@ const flies = matching('a caught fly and return', (c) =>
 // Not a ball that he knocked down with his dive and then picks up as he gets up:
 // that one he holds for a moment only (fielder-dive.test.js).
 const stops = firstWith('a sliding pickup', (p) =>
-  p.catches[0]?.diving && !p.catches[0].caughtInAir && staysDown(review(p).events[0]))
+  p.catches[0]?.diving && !p.catches[0].caughtInAir && !p.missedDives?.length && staysDown(review(p).events[0]))
 const d = 27.432 / Math.SQRT2
 const heldAtFirst = (c, p) => c?.length === 2 && c[1].base === 1 && c[1].at < p.ball.at(-1)[0]
 const stretches = [

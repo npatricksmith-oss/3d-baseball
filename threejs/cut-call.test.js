@@ -130,7 +130,9 @@ test('their hands move no faster than a man can move them', () => {
   const DT = 1 / 120
   for (const { plan, pose, label } of [...home, ...passed].filter((m) => m.plan)) {
     let last
-    for (let t = plan.start - 0.1; t < (plan.end ?? plan.pass) + 1; t += DT) {
+    // After it a catcher can run off, and then his arms swing as fast as his legs go.
+    const over = plan.end != null ? plan.end + 0.45 : plan.pass + 1
+    for (let t = plan.start - 0.1; t < over; t += DT) {
       const now = hands(pose(t))
       if (last) for (const i of [0, 1]) {
         const pace = now[i].distanceTo(last[i]) / DT

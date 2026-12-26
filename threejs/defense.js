@@ -1721,7 +1721,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Only a short man needs the last of this reach: he goes up on the toes of
   // the foot that holds the bag. So does anyone for a throw well over his head.
   const extent = split && !split.pivot && event.point && anchor ? anchor.distanceTo(event.point) / style.stature : 0
-  const tiptoe = Math.max(ease(extent, 2.45, 2.65), overHead(event) * ease(extent, 2.1, 2.3)) * (1 - ease(dt, 0.08, 0.2))
+  const tiptoe = Math.max(ease(extent, 2.27, 2.45), overHead(event) * ease(extent, 2.1, 2.3)) * (1 - ease(dt, 0.08, 0.2))
   const tall = tallFor(event) * ease(dt, -0.4, -0.2) * (1 - ease(dt, 0.35, 0.6)) * (1 - throwMove)
   function legPose(side, step) {
     const own = settle[side > 0 ? 1 : 0]

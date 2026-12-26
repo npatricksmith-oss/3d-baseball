@@ -5,11 +5,13 @@ import { forward } from './motion.js'
 import { profile } from './profiles.js'
 import { relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { wholeGames } from './replay-fixtures.js'
+import { stagedPlay } from './moment.js'
 import { review } from './review.js'
 
 // Every infielder who takes an outfielder's throw away from a force (#192).
 const games = await wholeGames([1, 2, 4, 6, 8, 9])
-const men = games.flatMap(({ park, plays, seed }) => plays.flatMap((play) => {
+const men = games.flatMap(({ park, plays, seed }) => plays.flatMap((recorded) => {
+  const play = stagedPlay(recorded, park)
   const { events, timing } = review(play)
   if (!timing) return []
   return play.actors.filter((a) => a.fielding).flatMap((actor) => {
