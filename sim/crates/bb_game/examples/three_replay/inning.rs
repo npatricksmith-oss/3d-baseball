@@ -294,6 +294,13 @@ fn pitch_replay(
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32)
     });
+    // When an umpire called an infield fly, whether or not the ball was then caught.
+    if let Some(at) = step.rules_events.iter().find_map(|e| match e {
+        Event::InfieldFly { t } => Some(*t),
+        _ => None,
+    }) {
+        p["pitch"]["infieldFly"] = json!(at as f32);
+    }
     if p["summary"]
         .as_str()
         .is_some_and(|s| s.to_lowercase().contains("home run"))
