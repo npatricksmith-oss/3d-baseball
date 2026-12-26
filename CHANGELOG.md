@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #942 · Check how field sounds, music and the home crowd work together in a Three.js game replay.
 - 2026-12-26 · #962 · Home fans follow actual force plays and groundouts, save chants for tighter games and finish celebrating before the final card.
 - 2026-12-26 · #963 · Caught tips tick, bobbles sound twice, slides follow the runner and fielders call for a fly without giving away the catch.
 - 2026-12-26 · #968 · The announcer skips hitters left out of condensed playback, and switching back to Every pitch restores the next walk-up.
