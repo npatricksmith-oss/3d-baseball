@@ -12,6 +12,7 @@ import { curve } from './kinetics.js'
 import { freeHand, slotOf } from './throw-arm.js'
 import { flyHands } from './fly-hands.js'
 import { poseAt } from './tracks.js'
+import { HEIGHT, onTheRun as throwsRunning, RISES, TRUNK } from './run-throw.js'
 
 // A fielder starts down this long before he has the ball, when he has the time.
 const DOWN_S = 1
@@ -258,6 +259,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const glove = across(aim).multiplyScalar(-side)
   const released = sample(throwAt)
   const infield = (event.actor.id & 127) <= 6
+  const runs = throwsRunning(event)
   // For a ball that leaves his hand high he stands as tall as he can.
   const shoulders = released.neck.clone()
   shoulders.z = Math.max(shoulders.z, Math.min(ball.z - (infield ? SIDEARM : OVERHAND) * stature, TALLEST * stature))
@@ -265,16 +267,17 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   shoulders.z = lerp(shoulders.z, (UPRIGHT_ARM - SIDEARM) * stature - BENDS * under, ease(under / stature, 0, 0.15))
   // An infielder throws from a trunk that is nearly upright. An outfielder puts
   // his back into it.
-  const size = infield ? lerp(0.5, 0.95, effort) : lerp(0.72, 1, effort)
+  const size = runs > 0.5 ? 1 : infield ? lerp(0.5, 0.95, effort) : lerp(0.72, 1, effort)
   // With no time to come up he throws from over his front leg, still bent from the pickup.
-  const hurries = infield ? ease(event.hurry ?? 0, 0.45, 0.95) : 0
+  const hurries = infield ? ease(event.hurry ?? 0, 0.45, 0.95) * (1 - runs) : 0
   const hurried = RUSHED * hurries
   // Low, he does not lean away from his arm.
-  const tilt = 1 - ease(under / stature, 0.1, 0.55)
-  const line = infield ? THROUGH : THROUGH_FAR
+  const tilt = runs > 0.5 ? 1 : 1 - ease(under / stature, 0.1, 0.55)
+  const line = runs > 0.5 ? TRUNK : infield ? THROUGH : THROUGH_FAR
+  // On the run he stands up straight on the leg he throws from.
   const over = curve(0, line)[1] * size * tilt
   const bow = Math.sqrt(1 - clamp((shoulders.z - lerp(0.9, 0.8, under / 0.7) * stature) / (0.515 * stature), 0.45, 0.98) ** 2)
-  const rush = Math.max(hurried, (bow - curve(0, line)[0] * size) * ease(under / stature, 0, 0.2))
+  const rush = Math.max(hurried, (bow - curve(0, line)[0] * size) * ease(under / stature, 0, 0.2) * (1 - runs))
   const toward = curve(0, line)[0] * size + rush
   // The shoulders stay where the arm reaches the ball. The hips go under them.
   const length = 0.515 * stature
@@ -284,7 +287,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const hand = freeHand({
     shoulder: released.shoulder.clone().sub(released.neck).add(shoulders),
     spine: spine0, chest: released.chest, side, length: 0.343 * stature, short: infield ? 1 : 0,
-    slot: infield ? slotOf(ball.z, stature) : 0,
+    slot: infield ? slotOf(ball.z, stature) : 0, runs,
   })
   const off = ball.clone().sub(hand)
   // For a low one he sits into his legs, and for a high one he stands taller, so that
@@ -324,11 +327,13 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   heights.push(
     ...high ? up.filter(([t]) => t < striding - 0.05) : [
       [after(0.09, 0.12), low + lerp(0.04, 0.01, setting) * drop],
-      [after(0.27, 0.36), lerp(low, gather, 0.62)],
+      ...runs > 0.5 ? [] : [[after(0.27, 0.36), lerp(low, gather, 0.62)]],
     ],
-    // An outfielder stands tall over his back leg as the front one comes past it.
-    [striding, infield ? gather : Math.max(gather, 0.9 * stature)],
-    [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
+    ...runs > 0.5 ? HEIGHT.filter(([s]) => time + s > 0.16).map(([s, high]) => [throwAt + s, high * stature]) : [
+      // An outfielder stands tall over his back leg as the front one comes past it.
+      [striding, infield ? gather : Math.max(gather, 0.9 * stature)],
+      [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
+    ],
     [throwAt, hips.z],
     // He comes up over a firm front leg.
     [throwAt + 0.06, Math.max(hips.z, 0.93 * stature)], [throwAt + 0.14, 0.965 * stature], [throwAt + 0.22, 0.965 * stature], [throwAt + 0.5, 0.89 * stature],
@@ -372,7 +377,7 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
       (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
     // An infielder is up out of the pickup before he takes the ball back.
-    lean.lerp(through, line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
+    lean.lerp(through, line === TRUNK ? ease(t, throwAt + RISES[0], throwAt + RISES[1]) : line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
       : ease(t, throwAt - Math.min(0.62, 0.72 * time), throwAt - Math.min(0.34, 0.38 * time)))
   }
   lean.clampLength(0, LEVEL)

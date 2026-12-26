@@ -1,7 +1,8 @@
 import { Vector3 as V } from 'three'
 import { solveLeg } from './legs.js'
-import { across, ease, joint, point } from './motion.js'
+import { across, ease, joint, lerp, point } from './motion.js'
 import { profile } from './profiles.js'
+import { onTheRun } from './run-throw.js'
 import { poseAt } from './tracks.js'
 
 // An infielder who has no time for his glove picks up a slow roller with his bare
@@ -34,7 +35,9 @@ export function pickBare(pose, event, t) {
   const dt = t - at
   const span = throwAt == null ? 1.2 : throwAt - at
   const down = ease(dt, ...DOWN) * (1 - ease(dt, 0.05, Math.min(0.42, 0.62 * span)))
-  const out = ease(dt, ...OUT) * (1 - ease(dt, 0.4 * span, 0.85 * span))
+  // His hand is on its way out to the side before he is up.
+  const grips = onTheRun(event) ? ease(dt, ...DOWN) * (1 - ease(dt, 0.03, 0.33 * span)) : down
+  const out = ease(dt, ...OUT) * (1 - ease(dt, ...(onTheRun(event) ? [0, 0.4 * span] : [0.4 * span, 0.85 * span])))
   if (!down && !out) return pose
   const side = pose.gloveArm ? -1 : 1
   const hand = pose.arms[1 - pose.gloveArm]
@@ -59,7 +62,7 @@ export function pickBare(pose, event, t) {
   hand.shoulder.z -= TILT * stature * down
   mitt.shoulder.z += TILT * stature * down
 
-  bring(hand, ball.setZ(ball.z + PALM + 0.7 * Math.max(0, -dt)), down, point(new V(), pose.chest, side * 0.5, -0.8, 0.1), stature)
+  bring(hand, ball.setZ(ball.z + PALM + 0.7 * Math.max(0, -dt)), grips, point(new V(), pose.chest, side * 0.5, -0.8, 0.1), stature)
   const away = mitt.shoulder.clone().add(point(new V(), pose.chest, -side * 0.34 * stature, 0.04, -0.4 * stature))
   bring(mitt, away, out, point(new V(), pose.chest, -side, -0.5, 0.35), stature)
   hand.ballGrip = Math.max(hand.ballGrip ?? 0, ease(dt, -0.02, 0.08) * (throwAt == null ? 1 : 1 - ease(t, throwAt - 0.12, throwAt)))
@@ -70,8 +73,11 @@ function bring(arm, to, weight, outward, stature) {
   if (!weight) return
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   pole.lerp(outward.normalize(), weight)
+  // On the way between two places his arm keeps its length.
+  const long = lerp(arm.hand.distanceTo(arm.shoulder), to.distanceTo(arm.shoulder), weight)
   arm.hand.lerp(to, weight)
-  const reach = arm.hand.clone().sub(arm.shoulder).clampLength(0, ARM * stature)
+  const reach = arm.hand.clone().sub(arm.shoulder)
+  reach.setLength(Math.min(long, ARM * stature))
   arm.hand.copy(arm.shoulder).add(reach)
   arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * stature)
 }

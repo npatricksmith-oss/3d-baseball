@@ -31,6 +31,7 @@ import { coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
+import { CHEST as RUN_CHEST, DROP, HIPS as RUN_HIPS, LOOKS, onTheRun } from './run-throw.js'
 import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
@@ -1353,7 +1354,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Even a soft throw then takes the whole turn. Half of it would leave him
   // square to the target, with no shoulder to throw from.
   const whole = sideOn && turnFrom < -0.5 ? ease(round, 2.3, 2.9) : 0
-  const windUp = lerp(sideOn, 1, whole) * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
+  const runs = onTheRun(event)
+  const windUp = runs * ease(release, -0.5, -0.28) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -1484,7 +1486,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const finish = throwMove * (1 - toss) * followThrough(release)
   const twist = (from, keys, delay) =>
     windUp
-      ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / lerp(1.3, 1, effort), keys)[0] * Math.PI / 180, windUp)
+      ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / (runs ? 1 : lerp(1.3, 1, effort)), keys)[0] * Math.PI / 180, windUp)
       : from
   const inside = role <= 6 && role !== 2
   const hipTurn = twist(
@@ -1493,7 +1495,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
-    inside ? infieldHips : throwHips, 0,
+    runs > 0.5 ? RUN_HIPS : inside ? infieldHips : throwHips, 0,
   )
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded
@@ -1516,7 +1518,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // An outfielder with time turns his chest a little more away from the target
   // while his hips already open, and unwinds from there.
   const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
-  const chestKeys = inside ? infieldChest : throwChest
+  const chestKeys = runs > 0.5 ? RUN_CHEST : inside ? infieldChest : throwChest
   const chest = twist(upperTurn(1.38 * lag), chestKeys, 1.38 * (lag - 0.06)) + wind
   const shoulders = twist(upperTurn(1.55 * lag), chestKeys, 1.55 * lag - 1.38 * 0.06) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -1653,6 +1655,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     0.082 * throwMove * (1 - ease(release, -0.124, 0.019))
   let shoulderFront = 0
   let armUp = 0
+  const drop = runs ? runs * style.stature * curve(release, DROP)[0] : 0
   const shoulderAt = (side) =>
     point(
       neck,
@@ -1662,7 +1665,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       (side === throwingSide ? armUp - shoulderLift : shoulderLift - 0.6 * armUp) -
         side * 0.203 * Math.sin(run.body.droop) * rotation -
         (side === throwingSide ? 0.006 : 0.032) * settleGlove -
-        LOOSE_SHOULDER * loosely,
+        LOOSE_SHOULDER * loosely -
+        (side === throwingSide ? drop : -drop),
     )
   let pocket
   let receiveBack = 0
@@ -2009,6 +2013,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
     : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
 
+  // On the run he looks down past his hand, then up at the target.
+  const lowered = runs * ease(dt, -0.2, 0) * (1 - ease(release, ...LOOKS))
+  head = lowered ? turn(head, chest, lowered) : head
+
   const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
   const settle = role === 2 ? catcherFeet(play, actor, t) : [still, still]
   // Only a short man needs the last of this reach: he goes up on the toes of
@@ -2329,7 +2337,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
-  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick + 0.5 * runs)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
@@ -2340,7 +2348,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const short = (actor.id & 127) <= 6 ? 1 : 0
     const slot = short && !quick ? slotOf(releasePoint.z, style.stature) : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long, quick, slot, round: circle })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long, quick, slot, round: circle, runs })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
@@ -2351,10 +2359,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint, hard) }
   }
   // And the arm with the glove.
-  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.9 * circle + 0.8 * quick), lerp(-0.26, -0.4, long + 0.9 * circle + 0.8 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
+  const leading = throws ? ease(release, lerp(-0.46, -0.56, long + 0.9 * circle + 0.8 * quick + runs), lerp(-0.26, -0.4, long + 0.9 * circle + 0.8 * quick + runs)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.26, 0.6)) : 0
   function leadAction(shoulder) {
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
-    return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1 }, hard, quick, turns ? 1 : 0)
+    return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1, runs }, hard, quick, turns ? 1 : 0)
   }
   function armPose(side) {
     const glove = side !== throwingSide
@@ -2948,8 +2956,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     hipPitch: run.hipPitch + 0.17 * scoop.carry + 0.14 * fold,
     chest,
     // Until the ball goes his face is turned a little to the side his chest is on.
-    head: leading ? head - throwingSide * 0.24 * leading * (1 - ease(release, -0.03, 0.08)) : head,
-    look,
+    head: leading ? head - throwingSide * 0.24 * leading * (1 - ease(release, -0.03, 0.08)) * (1 - runs) : head,
+    look: look - 0.45 * lowered,
     // His head goes over to the glove side, out of the way of the arm that comes through.
     tip: leading ? -throwingSide * 0.48 * leading * ease(release, -0.13, -0.02) * (1 - ease(release, 0.08, 0.28)) : 0,
     arms: [armPose(-1), armPose(1)],

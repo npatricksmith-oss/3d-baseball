@@ -7,6 +7,7 @@
 import { Vector3 as V } from 'three'
 import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
+import { ARM, GLOVE } from './run-throw.js'
 
 const deg = Math.PI / 180
 // Seconds from the release, then degrees: the upper arm from straight down (90
@@ -110,7 +111,7 @@ const paced = (release, hard) => {
   return release < JOIN[1] * slow ? release - JOIN[1] * (slow - 1) : release / slow
 }
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0 }, hard) {
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0 }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
   const at = paced(release, hard) * (1 - 0.58 * short * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
@@ -132,7 +133,9 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
     angles[3] + LOAD[2] * load + SHORT[1] * bent + (SHORT[2] + DROPPED[1] * slot) * folded,
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
-  return placed({ shoulder, spine, chest, side, length }, [raise, ahead, back, bend])
+  const made = [raise, ahead, back, bend]
+  if (runs) curve(release, ARM).forEach((a, i) => (made[i] = lerp(made[i], a, runs)))
+  return placed({ shoulder, spine, chest, side, length }, made)
 }
 
 // An arm from its four angles in degrees, on the side of the chest that `side` gives.
@@ -234,6 +237,7 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
   angles[3] += 16 * up
+  if (body.runs) curve(release, GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.runs)))
   const { hand, elbow } = placed(body, angles)
   return { hand, pole: elbow.sub(body.shoulder.clone().lerp(hand, 0.5)) }
 }
