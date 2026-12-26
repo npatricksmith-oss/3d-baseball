@@ -246,7 +246,7 @@ function heelFor(height) {
 const REAR_LEG = 0.985
 const TOE_RISE = 0.1
 const TOE_ROLL = 0.1
-const EDGE = 0.026
+const EDGE = 0.014
 const SITS_LEAST = 0.64
 const STAYS_HIGH = 0.05
 const CHEST_DOWN = 0.07

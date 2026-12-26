@@ -167,7 +167,7 @@ export function receivingStance(event) {
     (stepThrough ? 0.16 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
-  const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length
+  const edge = (0.125 - 0.182 * (1 - ease(event.height, 0.83, 1.29))) * length
   const leave = center(at + 0.81)
     .sub(bag)
     .clampLength(0, 0.47)

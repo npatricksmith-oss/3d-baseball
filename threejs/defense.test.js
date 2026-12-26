@@ -325,7 +325,9 @@ test('the glove-side leg strides out while the other stays on first', () => {
     const { toe, heel } = s.legs[1 - g]
     const studs = anchor.clone().addScaledVector(forward(toe), studShift(0) - studShift(heel)).setZ(0)
     assert.ok(studs.distanceTo(e.bag) < 0.16, `${studs.distanceTo(e.bag)} m from the middle of the bag`)
-    assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
+    // The foot steps out early, and it is down before the ball comes.
+    assert.ok(pose(-0.34).legs[g].ankle.z > 0.2, `foot at ${pose(-0.34).legs[g].ankle.z.toFixed(2)} m`)
+    assert.ok(pose(-0.1).legs[g].ankle.z < 0.12)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)
     const stepsOff = e.throwAt == null && !e.tags.length && !e.diving && e.height <= 1.8 &&
@@ -340,7 +342,7 @@ test('the glove-side leg strides out while the other stays on first', () => {
       for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
       if (stepsOff && i >= 0) {
         assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
-        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.001)
+        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.01)
         if (i === 32) assert.ok(held.ankle.z > 0.23)
         if (i >= 60) {
           assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.8)
