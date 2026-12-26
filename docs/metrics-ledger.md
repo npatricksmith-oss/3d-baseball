@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the relay man goes out by the outfielder's arm](calibration/2026-12-26-relay-man-by-arm.md) (#153, PR #901).** Runs per team-game 4.44 → 4.42 [4.53 → 4.51], K 19.7% [19.4%], BB 11.8% [12.0%], HR/PA 2.27% [2.42%], reached on BIP 31.1% [30.7%], GB hit .241 [.236] (MLB .242), FB hit .108 [.101] (MLB .129). Both versions are without PRs #880, #889 and #894. On flies with a runner on third and arms 6 mph stronger than average, runners sent at 250–275 ft: 70% → 56%. No rules warnings. See §3.
+
 **2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151, PR #894).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.7% [19.3%], BB 11.8% [11.9%], HR/PA 2.27% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .113 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,371 → 17 in 40 games. No rules warnings. See §3.
 
 **2026-12-26, [the first baseman leaves the second baseman his ball, and two outfielders do not run to one spot](calibration/2026-12-26-throws-and-covering.md) (#152, #359, PR #880).** Runs per team-game 4.65 → 4.74 [4.50 → 4.52], K 19.5% [19.3%], BB 11.6% [11.9%], HR/PA 2.39% [2.33%], reached on BIP 31.7% [30.7%], GB hit .245 [.236] (MLB .242), FB hit .126 [.109] (MLB .129). Before is PR #869, without PRs #867, #871 and #876. No rules warnings. See §3.
@@ -381,6 +383,26 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (the relay man goes out by the outfielder's arm, #153, PR #901)
+
+The distance at which a relay man takes the place of the cutoff man now comes from the outfielder's arm, and the cutoff man goes to his spot while a fly is in the air with a runner on third ([note](calibration/2026-12-26-relay-man-by-arm.md)). Before is main at 5e07f2be, without PRs #880, #889 and #894; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.44 → 4.42 | 4.53 → 4.51 |
+| K% | 19.7 → 19.7 | 19.4 → 19.4 |
+| BB% | 11.8 → 11.8 | 12.0 → 12.0 |
+| HR/PA | 2.28 → 2.27 | 2.41 → 2.42 |
+| Reached on BIP | 31.0 → 31.1 | 30.6 → 30.7 |
+| GB hit | .239 → .241 | .234 → .236 |
+| LD hit | .689 → .689 | .676 → .675 |
+| FB hit | .109 → .108 | .103 → .101 |
+| PU hit | .004 → .004 | .004 → .004 |
+| PA/team-game | 39.4 → 39.5 | 38.9 → 38.9 |
+| Pitches/game | 291 → 292 | 287 → 287 |
+
+Cause: nothing moves beyond chance. All players here are average, and for an average arm the distance is almost the same as before. The change shows with strong and weak arms. Open: with average arms, runners on third still go too often on flies of 250–300 ft.
 
 ### 2026-12-26 (men with time in hand slow down slowly, #151, PR #894)
 

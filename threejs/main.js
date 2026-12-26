@@ -17,7 +17,7 @@ import { halfAfter, landing, nextShown, reached, skipChoices, worthWatching } fr
 import { catcherDone } from './catcher.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
-import { clubText, pitchReadout, scoreboard } from './scoreboard.js'
+import { clubText, isReplay, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
 import { createViewer } from './scene.js'
@@ -982,6 +982,7 @@ async function start(initial = null) {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }
+  const replayTag = byId('scoreboard').querySelector('.bug-replay')
   let boardFrame
   function updateBoards(boardTime) {
     boardFrame = inning && board(list.selectedIndex, playShown(), boardTime, info, signals)
@@ -1018,6 +1019,9 @@ async function start(initial = null) {
     mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
+    replayTag.hidden = !isReplay({
+      again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: data.plays.length - 1,
+    })
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
     highlightCue()
