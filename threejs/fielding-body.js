@@ -267,7 +267,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   // his back into it.
   const size = infield ? lerp(0.5, 0.95, effort) : lerp(0.72, 1, effort)
   // With no time to come up he throws from over his front leg, still bent from the pickup.
-  const hurried = infield ? RUSHED * ease(event.hurry ?? 0, 0.45, 0.95) : 0
+  const hurries = infield ? ease(event.hurry ?? 0, 0.45, 0.95) : 0
+  const hurried = RUSHED * hurries
   // Low, he does not lean away from his arm.
   const tilt = 1 - ease(under / stature, 0.1, 0.55)
   const line = infield ? THROUGH : THROUGH_FAR
@@ -341,7 +342,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [after(0.27, 0.36), lerp(lerp(0.6, 0.84, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
     [before(0.36, 0.38), infield ? lerp(0.52, 0.76, setting) : 0.3, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, tilt, line, beside: setting, pocket: caught.pocket }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, beside: setting, pocket: caught.pocket }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -364,10 +365,11 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
   const lean = forward(heading).multiplyScalar(f).addScaledVector(across(heading), s)
   if (throwAt != null) {
     const [toward, over] = curve(t - throwAt, line)
-    // Bent already as his arm goes back, he does not sit up before he throws.
-    const [held, more] = t < throwAt ? [0, 1.8] : [BOWED, 1]
-    const most = Math.max(held, curve(0, line)[0] * size + rush)
-    const bent = clamp(most - toward * size, 0, more * rush) * (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
+    // In a hurry he is bent already as his arm goes back, and does not sit up before he throws.
+    const stoop = curve(0, line)[0] * size + rush
+    const bends = (most, more) => clamp(most - toward * size, 0, more * rush)
+    const bent = lerp(bends(Math.max(BOWED, stoop), 1), bends(stoop, 1.8), t < throwAt ? made.hurries : 0) *
+      (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
     // An infielder is up out of the pickup before he takes the ball back.
     lean.lerp(through, line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
