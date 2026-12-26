@@ -61,7 +61,7 @@ impl League {
     /// with a man from the bench for each man who has the day off. A man rests only if somebody
     /// can stand in for him: one of his own role, or one of his part of the field (at first base
     /// an outfielder will do too). A new man bats last, and the others move up.
-    pub(crate) fn orders_today(&self, club: TeamId, day: u16) -> Lineup {
+    pub fn orders_today(&self, club: TeamId, day: u16) -> Lineup {
         let c = club as usize;
         let mut line = self.lineups[c].clone();
         if !self.days_off || self.my_club == Some(club) {
