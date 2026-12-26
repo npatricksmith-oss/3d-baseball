@@ -152,7 +152,7 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
         if (k < 0) continue
         const at = track[k][0] + 0.1
         // He has run in, and stays for a second. His feet start to turn a little before he goes again.
-        if (at + 1 > play.duration || distance(where(at), where(at + 1.5)) > 0.01 ||
+        if (at + 1.1 > play.duration || distance(where(at), where(at + 1.5)) > 0.01 ||
           distance(where(at), where(at + 0.5)) > 0.01 || distance(where(at - 1.6), where(at - 1.4)) / 0.2 < 6.5) continue
         found++
         const info = review(play)
@@ -164,10 +164,10 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
           })
         }
         // One who creeps up to it sets his foot a little later.
-        const rests = at + 0.15
+        const rests = at + 0.25
         const set = shoes(rests)
         const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
-        for (let t = rests; t < at + 1; t += 0.05)
+        for (let t = rests; t < at + 1.1; t += 0.05)
           shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
         assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
       }

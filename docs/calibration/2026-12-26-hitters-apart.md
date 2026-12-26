@@ -43,3 +43,34 @@ The stored skills and the grades do not change, so a saved league keeps its play
 
 **What this number is.** It is a link between men, taken from the men who play. Part of it is the swing itself: a harder swing is harder to aim. Part of it is who gets to the majors: a man with neither power nor contact does not. The numbers cannot tell the two apart.
 
+## 5. What it does to a season
+
+This is an **estimate, not a season that was played**. Three leagues (11, 12 and 7) played 47 days each, 1,874 games. Every regular's home runs were then carried on to 162 games, with his rate pulled toward the average as far as the luck in 47 days asks for.
+
+| | Season 2026, before | League 11 | League 12 | League 7 | MLB 2023–2025 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Men with 40 home runs | 36 | 2 | 14.5 | 4.7 | 4–7 |
+| Most home runs | 78 | 43 | 62 | 48 | |
+| Runs a club and game | 4.98 | 4.35 | 4.29 | 4.23 | 4.39–4.62 |
+
+- The "before" season also lacks PR #884 and PR #887, so not all of the fall in runs is from this change.
+- Our leagues have about 250 regulars and MLB has about 135 qualified hitters. With as many men as MLB, fewer would reach 40.
+
+A hitter's skills are now worth less, so the weights in `Value` were measured again ([the third measurement](2026-12-25-value-weights.md#the-third-measurement-2026-12-26)).
+
+## 6. What is left
+
+- Exit speed and hard-hit balls still spread about 25% too wide, and a hard swing still gains about a third too much there.
+- Walks spread less than half as much as MLB's (1.0 against 2.5 points).
+- The mean strikeout rate rises a little.
+- Clubs seldom rest a man, so about 250 hitters qualify.
+
+## 7. How to repeat
+
+```
+cd sim
+cargo run --release -p bb_league --example hitter_spread -- 2026 200 spread.csv
+cargo run --release -p bb_league --example results_weight -- 11 1 1 47 league11.csv
+```
+
+`analysis/league/hitter_spread.py` compares the first file with MLB's hitters, and `analysis/league/value_weights.py` fits the weights to files of the second kind. What they need is written at the top of each script.

@@ -105,8 +105,8 @@ These two leagues also helped to set the weights, so the new variance can be a l
 
 - **Speed was worth too much in the field in our game** ([#801](https://github.com/npatricksmith-oss/3d-baseball/issues/801)).
   Corrected on 2026-12-26 and measured again, below. Infielders still gain more from it than MLB's do.
-- Extra bases that a runner takes on hits are not in a player's results, so they are not in his Value.
-  Speed is worth about 4 more runs there for ten points.
+- Extra bases that a runner takes on hits were not in a player's results in the first two measurements. They are since
+  2026-12-26 (#874), and the third measurement counts them.
 - An outfielder's arm that holds runners is not counted.
 - All leagues of the measurements had the old startup, with players about 1.6 years older than now. What ten points of
   a skill are worth comes from the game, so the weights stay. The pay and trade numbers above can be a little different now.
@@ -144,3 +144,20 @@ that main had gained since: infielders' reach, outfielders' catches, dives and y
 - **Hitters' scale 0.30** (before 0.32). In 8 new leagues pitchers then get 32% of all asking prices. The same 8 leagues gave 34% with the old weights.
 - **`model_sd` for hitters 4.0** (before 4.5): the variance is 17.6 ± 4.7, so 4.2, rounded down. With exact grades a full season weighs about 44%.
 - Pitchers' measured weights again predict no better, so theirs stay.
+
+## The third measurement (2026-12-26)
+
+A hard swing now costs contact, and a step in a contact skill does less ([#909](https://github.com/npatricksmith-oss/3d-baseball/issues/909), [note](2026-12-26-hitters-apart.md)), so a hitter's skills are worth less at the plate. The same leagues 11, 12 and 7, one copy of 47 days each (1,874 games, 4.23 to 4.35 runs a team-game), 1,138 hitters.
+
+| Part | Before | Weights in use, runs a season for ten grade points |
+|:---|:---|:---|
+| Bat, skills that #909 changes | BatSpeed 17.8, Vision 11.4, Adjustability 10.0, Timing 7.0, BatControl 1.6 | BatSpeed 9.6, Vision 7.6, Adjustability 5.6, Timing 4.6, BatControl 1.6 |
+| Bat, the other skills | Speed 4.0, Discipline 3.0, QuickHands 2.9, Acceleration 0.9, SpinRecognition 0.4 | Speed 3.7, QuickHands 2.8, Discipline 1.7, SpinRecognition 1.0, Acceleration 0.4 |
+| Legs | Speed 0.3, JumpRead 0.3, Acceleration 0.2 | Speed 1.5, JumpRead 0.4, Acceleration 0.4 |
+
+- The first row is this measurement alone (standard errors 0.7 to 0.8). #909 does not touch the skills of the second row, so theirs are the mean of the second and the third measurement.
+- The legs count more because a runner's results now hold the extra bases he takes (#874). Before, they held only steals.
+- The gloves and the pitchers keep the weights of the second measurement: #909 does not touch them, and this sample is smaller.
+- **In a league not seen,** the measured weights explain 0.19, 0.18 and 0.22 of what hitters do (leagues 11, 12, 7), against 0.38, 0.29 and 0.27 in the second measurement. Hitters now differ less, and one copy of each league has more luck in it than several. (The first weights of all explain 0.09 to 0.12.)
+- **Hitters' scale 0.40** (before 0.30), so that pitchers keep about 32% of all asking prices. In 8 new leagues they get 34.5% at 0.38, 33.1% at 0.39 and 31.7% at 0.40.
+- `model_sd` for hitters stays 4.0. It needs several copies of one league, and was not measured again.
