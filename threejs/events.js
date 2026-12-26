@@ -46,6 +46,7 @@ function addThrow(event, ball, i) {
   event.throwAt = ball[i][0]
   const release = ballAt(ball, event.throwAt)
   event.releaseHeight = release.z
+  event.releasePace = ballAt(ball, event.throwAt + 0.05).distanceTo(release) / 0.05
   event.target = ballAt(ball, ball[i + 1][0]).sub(release)
 }
 

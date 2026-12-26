@@ -787,7 +787,7 @@ hips 45, and both shoes pointed at the target.
 
 | Source | Measured | In the viewer (full-effort throw) |
 | --- | --- | --- |
-| [Miyanishi, Sakurai and Endo 2015](https://doi.org/10.5432/jjpehss.14108), 16 college infielders, shortstop to first | As the front foot lands: chest 109 ± 10 degrees closed, hips 83 ± 17. At release: chest 22 ± 7 past square, hips about square. | Chest 100, hips 75, 175 ms before release. Chest 13 past square, hips 4. |
+| [Miyanishi, Sakurai and Endo 2015](https://doi.org/10.5432/jjpehss.14108), 16 college infielders, shortstop to first | As the front foot lands: chest 109 ± 10 degrees closed, hips 83 ± 17. At release: chest 22 ± 7 past square, hips about square. | Chest 115, hips 81, 177 ms before release. At release: chest and hips 4 past square. |
 | The same | Fastest turn: hips 688 ± 139 degrees a second, chest 1058 ± 120. The hips peak first (42% and 60% of the way from landing to release). | Hips peak about 30 ms before the chest. |
 | [Miyanishi and Endo 2015](https://ojs.ub.uni-konstanz.de/cpa/article/download/6602/5963) | Front foot down 177 ms before release. Hips already 93 degrees closed as the back foot lands, 176 ms earlier. | Front foot down 140 ms before release, as set in PR #520. Back foot down 340 ms before release. |
 | [Perry Hill's infield manual](https://goldglovedefense.com/wp-content/uploads/2020/04/Perry-Hills-Infield-System-Training-Manual.pdf) and [a coaching workbook](https://cdn1.sportngin.com/attachments/document/0090/1480/Villages_baseball_fundamentals_workbook.pdf) | Back foot to front foot, then front foot to the target. The back foot is across the line of the throw. | The lead foot lifts beside the back leg, then steps out. The back shoe starts 69 degrees closed and turns on its ball. |
@@ -1390,9 +1390,18 @@ and the toss under [Underhand tosses](#underhand-tosses-256).
 As a check, one more checker compared two of the real outfielders with each other. It found four large differences
 between them, the same number as between either of two outfielders and ours. The lists alone cannot show much below that.
 
-**Still different:** some real infielders have their back to the target as they take the ball and turn all the way
-round. Ours face it sooner, as the play has them. The game lets most balls go near 1.80 m, so an infielder throws over
-the top more often than on film. After a toss he stops, because the recording does not take him farther.
+**An infielder's turn.** Three of the infielders are filmed from in front, about 30 degrees to the side of the throw. Seen
+from there, all three turn past side-on: from 0.5 s to 0.26 s before the release a part of the back shows to the target.
+The glove is then out in front of the chest, away from the target, and the ball is already behind him. A fourth, in the
+major leagues, does the same. `infieldHips` and `infieldChest` in `defense.js`, `LEAD_TURNED` and `ROUND` in
+`throw-arm.js` follow them, and meet the measured angles above as the front foot lands. He is up out of the pickup
+0.34 s before the release, his back toe stays down until the ball goes, and his arm comes down past his chest over a
+longer time. A side-arm throw has the same turn and stride.
+
+One checker found four large differences between two of these infielders and another found seven between two others. Ours
+next to a real one had five or six. **Still different:** two of the men step out later and shorter, one sits deeper
+before the step, and all hold the glove closer after the ball. After a toss he stops, because the recording does not take
+him farther.
 All angles are **by eye**.
 
 ## Outfielders taking a fly
@@ -1420,7 +1429,9 @@ All angles and times are **by eye**. How soon he stops after the catch and gets 
 | [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
 | Two third basemen take a grounder backhand on the run (the owner's reference films, not in the repository) | The legs stay long and the chest goes lower than the belt. The glove goes out beyond the throwing-side foot, fingers down. The bare arm stays back behind him until he has the ball. | `backhand` in `catch-form.js`, `HEAD_DOWN` in `fielding-body.js` |
 | A shortstop turns a double play (the same films) | He bends at the hips over the ball and stays bent until he throws. | `turnTwo` in `defense.js` |
-| Rollins takes a slow roller (the same films) | He takes the ball with his bare hand outside that foot, with the arm straight down and that shoulder low. The glove is out on the other side for balance. The arm goes back low and he stays bent. He throws on the run, which the viewer does not draw: in the recording the man slows down first. | `bare-hand.js` when the recording marks the catch, `fieldingBody` in `fielding-body.js` |
+| Rollins takes a slow roller (the same films) | He takes the ball with his bare hand outside that foot, with the arm straight down and that shoulder low. The glove is out on the other side for balance. The arm goes back low and he stays bent. The throw is the next row. | `bare-hand.js` when the recording marks the catch, `fieldingBody` in `fielding-body.js` |
+| The same play, from the pickup to 0.2 s after the ball | He throws in the next step, off the foot on his throwing side. That foot is down from about 0.25 s before the ball goes. Both arms go out long at the height of his shoulders, with his back still bent and his face down. Then he comes up on that leg and leans back from the target. The other foot trails behind him, swings out long, and is still in the air as the ball goes. It lands about 0.1 s later. The arm comes round level or lower, and the hand rises after the ball. This ball leaves at his belt, lower than most: in MLB (Statcast 2024) third basemen who charge let it go at 1.67 m in the middle and 1.25 m in the lowest tenth | `run-throw.js` |
+| [Arenado](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/28/0221f4c2-4566b7bc-9d9848e5-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Bregman](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/30/e5f699cb-d8ed43cd-9a728432-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Paredes](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-09/15/9bc8cef6-7d443ac2-18ff3e88-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Arcia](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-09/01/04934be1-5f7b63b5-3c5037e6-csvm-diamondgcp-asset_1280x720_59_4000K.mp4): four bare-hand throws on the run (MLB 2024), 60 frames a second, seen from the side of the throw | His chest stays low until 0.2 s before the ball goes. The arm goes out long, then bends at 0.1 s: the hand is up beside his cap and the elbow no higher than the shoulder. The elbow drops to his ribs, the forearm falls back level and comes round low. Three of the four let it go at the belt or just over it, one at his chest. The other leg swings out long at the target, with the foot as high as the knee or the hip, and lands 0.15 to 0.2 s after the ball. He comes off the foot he threw from first, so both are in the air. | `run-throw.js`, also after a pickup with the glove at a full run |
 
 He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
 from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the
