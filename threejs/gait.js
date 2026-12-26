@@ -44,8 +44,6 @@ function stroke(angle, run, beat, freeSwing = 0) {
 
 // How far the heel comes up (rad) as a man standing by a bag starts his next step.
 const HEEL_ROLL = 0.14
-// A shoe this near the side of a bag (m) goes straight up before it swings.
-const BESIDE_M = 0.03
 
 // A runner who has stopped on a base keeps the foot that is on it where it came
 // down (#247), if the print of his next step there is this near (m) and turned no
@@ -1252,9 +1250,6 @@ export function gait(
       }
       if (rise(0) <= 0)
         for (let i = 0; i < 4 && rise(HEEL_ROLL) > 0; i++) print.ankle.addScaledVector(away, 0.006)
-      // This near the bag a shoe that drifts as it lifts slides into the side of it.
-      const nearer = bagOffset(print.ankle, base).addScaledVector(away, -BESIDE_M)
-      if (rise(0) <= 0 && cleatRise({ ...print, heel: 0, bank: 0 }, nearer) > 0) print.beside = true
     }
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
@@ -1623,7 +1618,7 @@ export function gait(
         const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
-        const stay = nearBag * (u < 0.5 && !from.beside ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
+        const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
         const target = print.ankle.clone().addScaledVector(forward(print.toe), studShift(shift))
         ankle.x = lerp(ankle.x, target.x, stay)
         ankle.y = lerp(ankle.y, target.y, stay)
