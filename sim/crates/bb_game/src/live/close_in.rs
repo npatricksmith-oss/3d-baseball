@@ -70,7 +70,13 @@ impl Sim<'_> {
     pub(super) fn close_in(&mut self, by: usize, o: &HolderOption) -> Option<f64> {
         if self.f[by].closes_in.is_none() && self.holds_comebacker(by, o) {
             let id = self.f[by].id;
-            let mut draw = rng(self.inp.seed, self.inp.play, id, Purpose::AgentPolicy, CLOSE_IN_SUB);
+            let mut draw = rng(
+                self.inp.seed,
+                self.inp.play,
+                id,
+                Purpose::AgentPolicy,
+                CLOSE_IN_SUB,
+            );
             self.f[by].closes_in = Some(draw.uniform() < CLOSE_IN_P);
         }
         (self.f[by].closes_in == Some(true) && self.comebacker(by, o)).then_some(CLOSE_IN_MPS)

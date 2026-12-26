@@ -53,9 +53,7 @@ fn hit_back_to_the_pitcher(mph: f64, on_base: &[(AgentId, u8)], outs: u8) -> Vec
         let pitcher = inp.fielders[0];
         let at = |id: AgentId, t: f64| {
             let track = &out.actors.iter().find(|a| a.0 == id).expect("his track").1;
-            let i = track
-                .partition_point(|s| s.0 < t)
-                .clamp(1, track.len() - 1);
+            let i = track.partition_point(|s| s.0 < t).clamp(1, track.len() - 1);
             let (a, b) = (track[i - 1], track[i]);
             a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0)
         };
