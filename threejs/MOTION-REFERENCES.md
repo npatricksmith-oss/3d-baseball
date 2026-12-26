@@ -523,13 +523,13 @@ The first is a lab study of 19 American professionals:
 
 | Measure | Study | Viewer before | Viewer now |
 | --- | --- | --- | --- |
-| Stride, share of his height | 82 ± 6% | 88% | 82% |
-| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 13 cm |
+| Stride, share of his height | 82 ± 6% | 88% | 84% |
+| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 19 cm |
 | Front knee bend as the foot lands | 45 ± 10° | 30° | 48° |
 | Front knee bend at release | 38 ± 13° | 10° | 38° |
-| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 30° |
-| Trunk forward at release | 31 ± 6° | 42° | 30° |
-| Trunk forward just after | 41 ± 8° | 52° | 36° |
+| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 28° |
+| Trunk forward at release | 31 ± 6° | 42° | 37° |
+| Trunk forward just after | 41 ± 8° | 52° | 51° |
 
 The front leg used to land nearly straight and then bend after the pitch, up
 to 35°. A real one does the opposite. The slope was the reason: the front foot
@@ -549,7 +549,7 @@ second from the center field camera:
   viewer lifted that leg straight up behind him and set it down behind him.
 - The back foot lands beside the front one 0.6 to 1.05 s after release, about
   0.75 s in the middle. The viewer put it down at 0.53 s. Now each pitcher
-  has his own time, 0.65 to 0.82 s.
+  has his own time, 0.71 to 0.84 s.
 - Some pitchers swing that leg right across in front of them. The next section
   has that.
 
@@ -563,6 +563,37 @@ The four videos Nathan named could not be opened from the cloud. The notes
 made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
+
+### Side by side with real pitchers
+
+On 2026-12-26 Nathan asked for a check of small things, such as the grip and an
+elbow that is too high. Frames of real pitchers and of the viewer were put in
+pairs, at the same moment and from the same side: six pitches from the center
+field camera of MLB clips (three right-handed, three left-handed, two with a low
+arm), and photographs from the front, from the side and of the hand. A checker
+who knew only which row was real listed the differences. They were corrected and
+a new checker looked at the new pictures, eight times. The frames are not in this
+repository. What changed:
+
+- **Grip.** The ball sits at the fingertips with about 1 cm of air to the palm.
+  It was in the palm (`ballSeat` in [grips.js](./grips.js)).
+- **Hand after the release.** The palm turns out, thumb down, and the wrist
+  drops. It turned the other way, palm up.
+- **Throwing arm.** The forearm lies back almost level 0.05 s before the release
+  and the elbow stays close to the line of the shoulders. After the release the
+  arm stays long and swings down across the front leg.
+- **Release.** The trunk brings the shoulder to the recorded point, so the arm
+  keeps its length. It was drawn up to 13% longer for some pitchers.
+- **Glove arm.** Each man reaches to his own height, thumb down, then tucks the
+  glove to his ribs as the front foot lands. After the pitch the elbow stays
+  below the shoulder.
+- **Legs.** The back leg is long as the front foot lands, bends at the release
+  and trails with the toe along the shin. The front leg is firm through the
+  finish.
+- **Head.** It goes part of the way over with the trunk (`headTip`).
+
+The shapes of the body limit the rest: the hips and thighs are thin, the neck is
+long, and the spine is one straight piece, so it cannot arch.
 
 ### A motion of his own
 
@@ -580,15 +611,15 @@ of the 53 pitchers in them.
 | What differs | MLB clips | In the viewer |
 | --- | --- | --- |
 | Steps back before the leg lift | about 30% | 30%. The others lift from a side-on set |
-| Front foot leaves the dirt, before release | 0.7 to 1.45 s, about 1.1 in the middle | 0.98 to 1.32 s |
+| Front foot leaves the dirt, before release | 0.7 to 1.45 s, about 1.1 in the middle | 1.05 to 1.42 s |
 | Knee at its highest, before release | 0.5 to 1.0 s, about 0.75 in the middle | 0.68 to 0.88 s |
 | Leg lift | belt about 40%, chest about 60%. About 26% also kick the shin out | belt 40%, chest 34%, shin out 26% |
 | Hands go up in front of the face | about 36% | 36% |
-| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.65 to 0.82 s |
+| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.71 to 0.84 s |
 | Back leg swings right across in front | about 11% | 12% |
 
 He also has his own width of set, turn away from the plate, stride length, line
-of the front foot, front knee, glove arm and height of the back foot. Those
+of the front foot, front knee, glove arm, and path and height of the back foot. Those
 ranges are estimates [E], kept inside the spread of the lab study above. With
 men on base the recording sets the time of the lift, so there the knee height,
 the hands and the finish still differ, but not the clock.
@@ -599,8 +630,10 @@ is in the recording, as the release point. In 288 professionals
 an arm 46, 32 and 15° above level goes with a trunk leaned 34 ± 8, 30 ± 9 and
 24 ± 11° to the glove side. The upper arm stays close to square to the trunk.
 The viewer had this the wrong way round: sidearm pitchers leaned 41 to 42°,
-and high arms 25 to 29°. Now a low arm has a lean of about 20 to 25° and a high
-one 30 to 35°.
+and high arms 25 to 29°. Now an arm 15° above level has a lean of about 17°, one
+at 32° has 23° and one at 46° has 29°. The hips and the front foot go to the side
+of his throwing arm as far as that lean needs to bring the hand to the recorded
+point.
 
 Not shown: a slide step with the bases empty (1 of the 53 pitchers), and a
 style copied from a real pitcher.

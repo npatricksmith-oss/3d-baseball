@@ -146,8 +146,8 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
     const at = (t) => playerPose(p, actor, t, timing.contact, events)
     const lead = at(0).gloveArm
     const arm = (t) => drawnArms(at(t), t)[1 - lead]
-    // The forearm lies farthest back 0.03 to 0.05 s before the release.
-    for (const t of [-0.06, -0.04]) assert.ok(arm(t).elbow.y < arm(t).hand.y - 0.2)
+    // The forearm lies farthest back 0.035 to 0.05 s before the release.
+    for (const t of [-0.05, -0.035]) assert.ok(arm(t).elbow.y < arm(t).hand.y - 0.2)
     assert.ok(arm(-0.012).hand.y > arm(0).hand.y + 0.29)
     assert.deepEqual(at(-0.12).legs[lead].ankle, at(0.4).legs[lead].ankle)
     const { stature } = profile(actor)
