@@ -295,6 +295,9 @@ function plan(event, pose, base) {
     if (throwStep && i === releaseIndex + 1) {
       land = lerp(throwAt + 0.17, throwAt + 0.329, plant)
       off = Math.max(off, land + 0.082)
+      // It comes down later than the beat. A man who is off to somewhere else
+      // by then puts it down under himself, not where he was.
+      ankle.add(sample((land + off) / 2).pelvis.sub(pelvis).setZ(0))
     }
     if (throwStep && i === releaseIndex + 2) land += 0.119 * plant
     // The front foot that held through a toss needs its time to come through.

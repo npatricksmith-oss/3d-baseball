@@ -29,7 +29,9 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151, PR #894).** Runs per team-game 4.66 → 4.66 [4.49 → 4.47], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.32%], reached on BIP 31.5% [30.7%], GB hit .243 [.234] (MLB .242). Before is PR #876. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,427 → 18 in 40 games. No rules warnings. See §3.
+**2026-12-25, [outfielders no longer loop under easy flies](calibration/2026-12-25-easy-flies.md) (#149, PR #871).** Runs per team-game 4.43 → 4.45 [4.50 → 4.52], K 19.7% [19.4%], BB 11.7% [12.0%], HR/PA 2.28% [2.41%], reached on BIP 31.1% [30.7%], GB hit .273 [.266] (MLB .242), FB hit .111 [.105] (MLB .129). Both versions have PR #867. Flies on which the outfielder runs more than 5 m too far: 7.4% → 1.5%. Measured without PR #869, so an error still counts as a hit here. No rules warnings. See §3.
+
+**2026-12-25, [a fielder trusts the speed he sees at his first look](calibration/2026-12-25-first-look.md) (#147, PR #867).** Runs per team-game 4.65 → 4.43 [4.50 → 4.50], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.27% [2.39%], reached on BIP 31.1% [30.7%], GB hit .271 [.267] (MLB .242), FB hit .113 [.106] (MLB .129). Both versions have PR #858. On the same 23,237 MLB balls the batter reaches 8,810 → 8,821 times, so the reads are better and play is the same. No rules warnings. See §3.
 
 **2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
@@ -376,26 +378,46 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-### 2026-12-26 (men with time in hand slow down slowly, #151, PR #894)
+### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 
-A man who only covers a base, backs up or goes to a cutoff spot runs no faster than he needs and slows down at 2.5 m/s² while the play cannot need him yet ([note](calibration/2026-12-26-no-hurry.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
+A fielder with time under a ball in the air runs only as fast as brings him there 0.4 s before it, with one spread of his doubt to spare ([note](calibration/2026-12-25-easy-flies.md)). Before is the row of PR #867; 300 games per set. No rules warnings.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | --- | --- |
-| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.47 |
-| K% | 19.6 → 19.6 | 19.4 → 19.4 |
-| BB% | 11.6 → 11.6 | 12.0 → 12.0 |
-| HR/PA | 2.38 → 2.38 | 2.34 → 2.32 |
-| Reached on BIP | 31.5 → 31.5 | 30.7 → 30.7 |
-| GB hit | .243 → .243 | .235 → .234 |
-| LD hit | .696 → .697 | .677 → .677 |
-| FB hit | .120 → .120 | .107 → .108 |
-| PU hit | .003 → .003 | .003 → .002 |
-| GB fielder's choice | .029 → .029 | .030 → .030 |
-| PA/team-game | 39.4 → 39.4 | 39.0 → 39.0 |
-| Pitches/game | 291 → 291 | 289 → 288 |
+| Runs/team-game | 4.43 → 4.45 | 4.50 → 4.52 |
+| K% | 19.7 → 19.7 | 19.4 → 19.4 |
+| BB% | 11.8 → 11.7 | 11.9 → 12.0 |
+| HR/PA | 2.27 → 2.28 | 2.39 → 2.41 |
+| Reached on BIP | 31.1 → 31.1 | 30.7 → 30.7 |
+| GB hit | .271 → .273 | .267 → .266 |
+| LD hit | .692 → .691 | .680 → .680 |
+| FB hit | .113 → .111 | .106 → .105 |
+| PU hit | .004 → .004 | .004 → .004 |
+| PA/team-game | 39.2 → 39.4 | 38.7 → 38.9 |
+| Pitches/game | 290 → 291 | 285 → 287 |
 
-Cause: none of the shifts is larger than what one changed play does to the games after it. The change is in what the plays look like.
+Cause: nothing moves beyond chance, and nothing was meant to. On 8,107 of MLB's own balls the outfielders catch the same share. Open: his first step goes the wrong way on 1 in 7 flies 6 to 12 m away (his first look, not his run).
+
+### 2026-12-25 (a fielder trusts the speed he sees at his first look, #147, PR #867)
+
+What the unseen spin and drag have done to a ball since contact no longer counts as doubt of the velocity a fielder sees at his first look; it moves the place he flies back to instead ([note](calibration/2026-12-25-first-look.md)). Before is the row of PR #858; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.43 | 4.50 → 4.50 |
+| K% | 19.6 → 19.7 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.8 | 11.9 → 11.9 |
+| HR/PA | 2.37 → 2.27 | 2.35 → 2.39 |
+| Reached on BIP | 31.6 → 31.1 | 30.7 → 30.7 |
+| GB hit | .275 → .271 | .268 → .267 |
+| LD hit | .700 → .692 | .680 → .680 |
+| FB hit | .122 → .113 | .109 → .106 |
+| PU hit | .003 → .004 | .003 → .004 |
+| GB fielder's choice | .031 → .030 | .033 → .034 |
+| PA/team-game | 39.4 → 39.2 | 39.1 → 38.7 |
+| Pitches/game | 291 → 290 | 289 → 285 |
+
+Cause: none found beyond chance. The change does not touch the pitch or the bat, yet home runs move as much as the rest: a changed play gives other games after it. The same MLB balls, played by both versions, show no difference (reached 8,810 → 8,821 of 23,237; 99 only before, 110 only after). Open: nothing.
 
 ### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
 
@@ -1132,7 +1154,6 @@ An infielder who might get a ball now runs at it and dives, where he stopped bef
 | Fouls/game | 29.4 → 29.1 | 28.8 → 28.7 |
 
 Dives (`dive_probe`, seeds 1000–1299) 1.7 → 3.1 a game, 49% → 38% caught. Ground-ball hits fall because he now also gets to balls near the end of his full dive, which his plan (0.6 of the dive) had him leave. Both sets move further below B3.1 (3.5 runs). The fall of 0.21 [0.11] is about the size of the difference between seed sets, so its exact size is not settled. Fly-ball hits also fall .006 in both sets; not explained.
-
 
 ### 2026-12-22 (#175, #176, PR #560)
 
