@@ -1,6 +1,6 @@
 # The infield fly (2026-12-26, #352, #261)
 
-**Result.** The umpires now call an infield fly. With runners on first and second and fewer than two out, a high fair fly that an infielder can catch without a hard run puts the batter out, caught or not, and the runners do not have to go. The game calls one about 0.15 times a game; major-league scorers marked 0.09 a game in 2010–2012, and the pop-ups infielders caught in 2023–2024 make about 0.12.
+**Result.** The umpires now call an infield fly. With runners on first and second and fewer than two out, a high fair fly that an infielder can catch without a hard run puts the batter out, caught or not, and the runners do not have to go. The game calls one about 0.13 times a game; major-league scorers marked 0.09 a game in 2010–2012, and the pop-ups infielders caught in 2023–2024 make about 0.12.
 
 Before, the game had no such rule. A dropped pop-up with two men on was a force at every base. The viewer could draw the signal (PR #610) but no play ever had the ruling.
 
@@ -34,17 +34,18 @@ The limit is an estimate [E]. It parts the balls the game's infielders catch fro
 
 ## 4. What it does in games
 
-`examples/infield_fly_probe.rs`, 440 games (seeds 0–439):
+`examples/infield_fly_probe.rs`, 440 games (seeds 0–439), with PR #867 and PR #871:
 
 | Fair, hit at 25° or more, with first and second occupied and fewer than two out | Balls | Called |
 | --- | --- | --- |
-| Caught by an infielder | 77 | 66 (86%) |
-| Caught by an outfielder | 267 | 0 |
-| Not caught | 79 | 0 |
+| Caught by an infielder | 67 | 56 (84%) |
+| Caught by an outfielder | 257 | 1 |
+| Not caught | 80 | 0 |
 
-- The middle call comes 2.6 s after contact (1.8 to 2.95 s for four calls in five) and about 3 s before the catch; the shortest warning was 1.2 s.
-- All 66 were caught. The 11 that infielders caught without a call were mostly lower flies (28° to 57°) that a man had to run for.
-- Infielders catch such balls more often than in MLB (0.18 a game; MLB 0.116 in 2010–2012, pop-ups and flies together). That is the game's number of pop-ups, not this rule.
+- The middle call comes 2.6 s after contact (1.9 to 2.9 s for four calls in five) and about 3 s before the catch; the shortest warning was 1.45 s.
+- All 57 were caught. The 11 that infielders caught without a call were mostly lower flies (30° to 60°) that a man had to run for. The one an outfielder caught was a 6.9 s fly that an infielder could also have had: the rule asks only that.
+- Before PR #867 and PR #871 (easy flies) the same count was 66 calls, 0.15 a game, on 77 balls.
+- Infielders catch such balls more often than in MLB (0.15 a game; MLB 0.116 in 2010–2012, pop-ups and flies together). That is the game's number of pop-ups, not this rule.
 
 **The runners** (the question in #352). By the time of the call they are already on their way back, because they read the high fly as a catch. In the test that makes the infielders drop the ball, both are within about 1 m of their bags at 2.6 s after contact and stay there when it falls. The batter jogs toward first and stops. Only he is out. Before the change the same drop made a force at third and second.
 
