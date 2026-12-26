@@ -83,7 +83,7 @@ const workings = {
   side: [-7, 6], // trunk over to the glove side, beside what his arm slot needs
   lead: [-26, 34], // glove arm: how high he reaches with it
   kickUp: [0.92, 1.28], // back foot after the pitch
-  lands: [0.71, 0.84], // and when it is down
+  lands: [0.71, 0.82], // and when it is down
   show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
   flies: [0, 1], // glove stays on the chest after the pitch, or swings out
   trail: [-0.03, 0.22], // back toe drags to his glove side or throwing side

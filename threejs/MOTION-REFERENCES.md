@@ -549,7 +549,7 @@ second from the center field camera:
   viewer lifted that leg straight up behind him and set it down behind him.
 - The back foot lands beside the front one 0.6 to 1.05 s after release, about
   0.75 s in the middle. The viewer put it down at 0.53 s. Now each pitcher
-  has his own time, 0.71 to 0.84 s.
+  has his own time, 0.71 to 0.82 s.
 - Some pitchers swing that leg right across in front of them. The next section
   has that.
 
@@ -615,7 +615,7 @@ of the 53 pitchers in them.
 | Knee at its highest, before release | 0.5 to 1.0 s, about 0.75 in the middle | 0.68 to 0.88 s |
 | Leg lift | belt about 40%, chest about 60%. About 26% also kick the shin out | belt 40%, chest 34%, shin out 26% |
 | Hands go up in front of the face | about 36% | 36% |
-| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.71 to 0.84 s |
+| Back foot lands after release | 0.65 to 1.0 s, about 0.8 in the middle | 0.71 to 0.82 s |
 | Back leg swings right across in front | about 11% | 12% |
 
 He also has his own width of set, turn away from the plate, stride length, line
