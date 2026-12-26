@@ -81,6 +81,14 @@ def main():
         z = [p["z"] for _, x, p in found.values()
              if x["throw_pos_id"] == 6 and low <= p["length"] < high]
         print(f"{low} to {high} m: {statistics.mean(v > JUMP_FROM_Z for v in z):.3f} of {len(z)}")
+    print("\nHow the long throws from short and third come in")
+    for name, high_hand in (("above 2.2 m", True), ("lower", False)):
+        came = [x for _, x, p in found.values() if x["throw_pos_id"] in (5, 6)
+                and p["length"] >= 38 and (p["z"] > 2.2) == high_hand]
+        kinds = collections.Counter(x["throw_location_code_full"][3:] for x in came)
+        parts = ", ".join(f"{k} {n / len(came):.2f}" for k, n in kinds.most_common())
+        out = statistics.mean(x["is_hit_into_play_field_out"] for x in came)
+        print(f"{name}: {len(came)} throws, {parts}; out {out:.2f}")
 
 
 if __name__ == "__main__":

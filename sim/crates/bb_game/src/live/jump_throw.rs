@@ -21,8 +21,19 @@ const JUMP_ARM: f64 = 0.87;
 const JUMP_RELEASE: f64 = 1.29;
 const JUMP_RELEASE_SIGMA: f64 = 0.15;
 const JUMP_RELEASE_RANGE: (f64, f64) = (1.05, 1.62);
+/// He throws to the ground this far in front of the bag, m: half of the throws let go from so high
+/// came in on a bounce or a scoop, and only one in 20 high [S: Savant, 73 throws of 38 m or more by
+/// shortstops and third basemen, let go above 2.2 m].
+pub(super) const JUMP_HOP_M: f64 = 2.4;
 /// The sub-index of the draw for it, clear of those of the throws themselves.
 const JUMP_RELEASE_DRAW: u32 = 2000;
+
+/// Whether a man going `vel` runs off so fast from the `line` to his target, not nearer to it, that
+/// he must stop and plant before he can throw.
+fn runs_off(vel: Vec3, line: Vec3) -> bool {
+    vel.x * line.x + vel.y * line.y < 0.0
+        && throwing::off_line_mps(vel, line) > throwing::PLANT_FREE_MPS
+}
 
 impl Sim<'_> {
     /// Whether infielder `by` can only get the ball to `tgt` soon by a jump: he fielded a ground
@@ -35,16 +46,14 @@ impl Sim<'_> {
             && !fd.took_diving
             && !self.took_bare_handed(by)
             && m::hypot(line.x, line.y) >= JUMP_FROM_M
-            && throwing::away_mps(fd.catch_vel, line) >= throwing::PLANT_FREE_MPS
+            && runs_off(fd.catch_vel, line)
     }
 
     /// Whether he throws to `tgt` in a jump if he lets go now at `hurry`: from such a spot, and
     /// still running.
     pub(super) fn jumps(&self, by: usize, tgt: Vec3, hurry: f64) -> bool {
         let fd = &self.f[by];
-        hurry >= JUMP_HURRY
-            && self.jump_spot(by, tgt)
-            && throwing::away_mps(fd.vel, tgt - fd.pos) >= throwing::PLANT_FREE_MPS
+        hurry >= JUMP_HURRY && self.jump_spot(by, tgt) && runs_off(fd.vel, tgt - fd.pos)
     }
 
     /// His set-up `su` for a throw to `tgt`: where only a jump is quick, no sooner than a jump, and

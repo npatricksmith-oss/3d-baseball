@@ -6,8 +6,8 @@
 //! (m), `kind` (Statcast's zones; Beyond: never within 8 ft), `out` at first, `margin`: how long
 //! after the ball got there the batter did (s), `hurry`, `off` balance, `stood`: how far from the
 //! bag its catcher was (m, −1 nobody within 3 s), `by` whom, `speed` of the throw (m/s), the
-//! height of its `release` (m), how far he `ran` to the ball (m, + to his right), `error` (the
-//! scorer's kind, 0 none).
+//! height of its `release` (m), how far he `ran` to the ball (m, + to his right), `jump` (1 for
+//! a jump throw), `error` (the scorer's kind, 0 none).
 use bb_game::play::base_pos;
 use bb_stats::errors::fielding_errors;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +23,7 @@ fn main() {
     let games = a.first().copied().unwrap_or(100);
     let first = a.get(1).copied().unwrap_or(0);
     println!(
-        "seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,speed,release,ran,error"
+        "seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,speed,release,ran,jump,error"
     );
     let next = AtomicU64::new(first);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -139,13 +139,14 @@ fn game(seed: u64) -> String {
             pos,
             t,
             format!(
-                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2},{speed:.2},{:.2},{ran:.2}",
+                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2},{speed:.2},{:.2},{ran:.2},{}",
                 viz.play,
                 out as u8,
                 batter - path[at][0] - off(&path[at]).min(NEAR) / 30.0,
                 viz.hurry[0].0,
                 viz.hurry[0].1 as u8,
-                path[0][3]
+                path[0][3],
+                viz.jump_throws.contains(&(t, id)) as u8,
             ),
         ));
     }

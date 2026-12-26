@@ -3,7 +3,7 @@ use super::*;
 
 const SHORT: usize = 5;
 
-/// The shortstop takes a ground ball deep in the hole while he runs away from first at 7 m/s,
+/// The shortstop takes a ground ball deep in the hole as he runs over from his spot at 7 m/s,
 /// with the batter `gone` m on his way. Whether he throws in a jump, how fast, from how high, how long after
 /// the pickup, and how fast he still runs.
 fn from_the_hole(gone: f64) -> (bool, f64, f64, f64, f64) {
@@ -20,7 +20,7 @@ fn from_the_hole(gone: f64) -> (bool, f64, f64, f64, f64) {
     sim.start_runners();
     sim.t = 3.0;
     let at = Vec3::new(-21.0, 36.0, 0.0);
-    let vel = (at - base_pos(1)).normalized() * 7.0;
+    let vel = (at - crate::play::home_positions()[SHORT]).normalized() * 7.0;
     let f = &mut sim.f[SHORT];
     (f.pos, f.vel, f.catch_vel, f.face, f.up_at) = (at, vel, vel, Some(vel), 3.0);
     f.target = stop_point(f);

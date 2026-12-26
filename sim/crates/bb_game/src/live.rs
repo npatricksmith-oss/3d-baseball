@@ -15183,7 +15183,7 @@ impl<'a> Sim<'a> {
         let aim_env = throw_frame(self.inp.env, tgt - r0);
         // Where the ball is to come down or pass, and how high there: the bag, or the hop he
         // means to take before it.
-        let (reach, z) = match (relay, self.long_hop_m(by, b, d)) {
+        let (reach, z) = match (relay, if jump { Some(jump_throw::JUMP_HOP_M) } else { self.long_hop_m(by, b, d) }) {
             (true, _) => (d, THROW_CATCH_Z),
             (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
             (false, None) => (d, self.bag_aim_z(b)),

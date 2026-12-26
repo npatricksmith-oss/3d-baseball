@@ -1156,6 +1156,8 @@ mod tests {
                 let bytes = crate::timeline::encode_pickoff(pick, &g.st, &g.rosters);
                 let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
                 assert!(clip.duration_s() as f64 >= up - 1e-3, "base {base}");
+                let marked = clip.markers().unwrap().iter().find(|m| m.kind() == MarkerKind::DiveUp);
+                assert!((marked.unwrap().t() as f64 - up).abs() < 1e-3, "base {base}");
             }
         }
     }
