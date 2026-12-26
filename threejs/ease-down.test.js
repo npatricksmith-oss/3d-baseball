@@ -97,7 +97,8 @@ test('men on the run do not pause as the recording ends', (ctx) => {
       found++
       for (let t = t1; t < t1 + 0.12; t += 0.02) {
         const now = poseAt(track, t).position.distanceTo(poseAt(track, t + 0.02).position) / 0.02
-        assert.ok(now > speed - 2.2, `${raw.summary}: ${actor.id} drops from ${speed.toFixed(1)} to ${now.toFixed(1)} m/s at the end of the recording`)
+        // He may have to turn out of another man's way at once, and loses a little more then.
+        assert.ok(now > speed - 2.7, `${raw.summary}: ${actor.id} drops from ${speed.toFixed(1)} to ${now.toFixed(1)} m/s at the end of the recording`)
       }
     }
   }

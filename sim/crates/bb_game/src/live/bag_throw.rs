@@ -47,7 +47,17 @@ pub(super) struct BagRead {
 impl Sim<'_> {
     /// The read of the man who holds first for a force, once he has seen the throw's way.
     pub(super) fn first_base_read(&self) -> Option<BagRead> {
-        let Ball::Thrown { path, read_err, receiver, to_base: 1, relay: false, .. } = &self.ball else { return None };
+        let Ball::Thrown {
+            path,
+            read_err,
+            receiver,
+            to_base: 1,
+            relay: false,
+            ..
+        } = &self.ball
+        else {
+            return None;
+        };
         let hand = path.first();
         if self.t < hand.t + self.f[*receiver].a.reaction || !self.wants_bag_stretch(1) {
             return None;
@@ -59,7 +69,13 @@ impl Sim<'_> {
     /// Where the man at `bag` believes the throw he sees at `p`, moving at `v`, will pass it.
     /// `sp` and `sv` are the errors of his look across the throw; half of them up and down
     /// (`throw_look`). He weighs the look against where throws of this length mostly come.
-    pub(super) fn bag_read(&self, bag: Vec3, from: Vec3, (p, v): (Vec3, Vec3), (sp, sv): (f64, f64)) -> BagRead {
+    pub(super) fn bag_read(
+        &self,
+        bag: Vec3,
+        from: Vec3,
+        (p, v): (Vec3, Vec3),
+        (sp, sv): (f64, f64),
+    ) -> BagRead {
         let len = m::hypot(bag.x - from.x, bag.y - from.y);
         let vh = m::hypot(v.x, v.y).max(5.0);
         let u = Vec3::new(v.x, v.y, 0.0) * (1.0 / vh);
@@ -74,9 +90,21 @@ impl Sim<'_> {
         let side = side * weight(SIDE_MISS_FRAC, sd);
         let w = u.cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
         let r = Vec3::new(p.x, p.y, p.z.max(self.inp.env.ball.radius));
-        let pred = fly_throw(self.inp.env, BallState { r, v, w }, self.t, along / vh + 0.5);
-        let z = pred.knots.iter().find(|k| (k.s.r - r).dot(u) >= along).map_or(0.0, |k| k.s.r.z);
-        BagRead { side, z: FIRST_AIM_Z + (z - FIRST_AIM_Z) * weight(HEIGHT_MISS_FRAC, 0.5 * sd) }
+        let pred = fly_throw(
+            self.inp.env,
+            BallState { r, v, w },
+            self.t,
+            along / vh + 0.5,
+        );
+        let z = pred
+            .knots
+            .iter()
+            .find(|k| (k.s.r - r).dot(u) >= along)
+            .map_or(0.0, |k| k.s.r.z);
+        BagRead {
+            side,
+            z: FIRST_AIM_Z + (z - FIRST_AIM_Z) * weight(HEIGHT_MISS_FRAC, 0.5 * sd),
+        }
     }
 
     /// Where the man who holds `bag` for a force stands for a throw he reads as `read`: on the
@@ -88,7 +116,10 @@ impl Sim<'_> {
             return None;
         }
         let side = m::hypot(read.side.x, read.side.y);
-        let reach = RECEIVE_REACH.max(stretch_at_height(RECEIVE_REACH + BAG_STRETCH_GAIN_M, read.z));
+        let reach = RECEIVE_REACH.max(stretch_at_height(
+            RECEIVE_REACH + BAG_STRETCH_GAIN_M,
+            read.z,
+        ));
         if side <= reach {
             return Some(bag);
         }
@@ -98,7 +129,15 @@ impl Sim<'_> {
     /// The throw in the air has come down with state `s`: whether the man it was thrown to
     /// stays on his bag and takes it on the hop. He goes by the way it comes off the ground.
     pub(super) fn takes_on_the_hop(&self, s: BallState) -> Option<Hop> {
-        let Ball::Thrown { receiver, to_base: base, relay: false, .. } = self.ball else { return None };
+        let Ball::Thrown {
+            receiver,
+            to_base: base,
+            relay: false,
+            ..
+        } = self.ball
+        else {
+            return None;
+        };
         let tag = self.tag_play_at(base);
         if !(1..=4).contains(&base) || !(tag || self.force_pending_at(base)) {
             return None;
@@ -109,7 +148,11 @@ impl Sim<'_> {
         let fd = &self.f[receiver];
         let (side, along) = passes(bag, s);
         let reach = RECEIVE_REACH + BAG_STRETCH_GAIN_M;
-        (on_bag(fd.pos) && on_bag(fd.target) && side <= reach && (0.0..=farthest).contains(&along) && m::hypot(s.v.x, s.v.y) >= HOP_MIN_MPS)
+        (on_bag(fd.pos)
+            && on_bag(fd.target)
+            && side <= reach
+            && (0.0..=farthest).contains(&along)
+            && m::hypot(s.v.x, s.v.y) >= HOP_MIN_MPS)
             .then_some(Hop { receiver, base, landed: self.t })
     }
 
@@ -118,8 +161,18 @@ impl Sim<'_> {
     pub(super) fn end_hop(&mut self) {
         let Some(hop) = self.hop else { return };
         let (r, v) = self.ball_at(self.t);
-        let (_, along) = passes(self.f[hop.receiver].pos, BallState { r, v, w: Vec3::ZERO });
-        if matches!(self.ball, Ball::Free { .. }) && along >= -RECEIVE_REACH && m::hypot(v.x, v.y) >= LUNGE_MIN_MPS {
+        let (_, along) = passes(
+            self.f[hop.receiver].pos,
+            BallState {
+                r,
+                v,
+                w: Vec3::ZERO,
+            },
+        );
+        if matches!(self.ball, Ball::Free { .. })
+            && along >= -RECEIVE_REACH
+            && m::hypot(v.x, v.y) >= LUNGE_MIN_MPS
+        {
             return;
         }
         self.hop = None;

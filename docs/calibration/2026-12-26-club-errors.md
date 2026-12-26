@@ -91,5 +91,6 @@ Runs stay the same: fewer wild throws, more fumbles.
 - Pitchers and catchers make almost no throwing errors (MLB 15 a club). Bunts, pickoffs and passed balls are the plays to look at.
 - Outfielders make about 14 throwing errors a club (MLB 4), as before. No measured spread of an outfielder's throw was found.
 - Fewer throws come in on a hop than in MLB. The game's second basemen hurry fewer throws.
+- The table was measured before three later changes to the game went in (#884, #887, #905). With them, the same 200 games give 73.3 errors a club and season (38.5 in the field, 34.8 on throws) and 4.10 runs a team and game.
 - The full league season was not played again. The 30-club figure (169) and the two-club figure (130) are not the same measure: the second uses exhibition clubs.
 - The [Value weights](2026-12-25-value-weights.md) of `Hands` and `ArmAccuracy` were measured with the old, wider differences. They now count these two skills for too much, and must be measured again.

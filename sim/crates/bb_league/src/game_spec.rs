@@ -297,9 +297,16 @@ mod tests {
         };
         for a in [Attr::Hands, Attr::ArmAccuracy] {
             let ((stored_40, f40), (stored_60, f60)) = (with(a, 40.0), with(a, 60.0));
-            let ratio = if a == Attr::Hands { f40.hands / f60.hands } else { f40.arm_sigma / f60.arm_sigma };
+            let ratio = if a == Attr::Hands {
+                f40.hands / f60.hands
+            } else {
+                f40.arm_sigma / f60.arm_sigma
+            };
             assert!(ratio > 1.05 && ratio < 1.2, "{a:?}: {ratio}");
-            assert!((stored_40 / stored_60 - 1.44).abs() < 1e-9, "a save keeps its values");
+            assert!(
+                (stored_40 / stored_60 - 1.44).abs() < 1e-9,
+                "a save keeps its values"
+            );
         }
     }
 

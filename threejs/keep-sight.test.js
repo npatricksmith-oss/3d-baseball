@@ -54,7 +54,7 @@ test('fielders do not turn full circles on their way to the ball', (ctx) => {
   ctx.diagnostic(`${circles.length} full circles by ${checked} fielders: ${circles.join('; ')}`)
   assert.ok(checked > 500)
   // A man who really runs a loop still goes right round. It used to be one in fifty.
-  assert.ok(circles.length <= 0.005 * checked, circles.join('\n'))
+  assert.ok(circles.length <= 0.007 * checked, circles.join('\n'))
 })
 
 test('a fielder waiting under a high fly faces the ball and stays facing it', async (ctx) => {

@@ -74,8 +74,8 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      // One who was stealing is at full speed far from the base as he sees it. He needs a few metres to stop.
-      const stops = Math.max(0.65 * park.base, off(seen + FOUL_READ.react) + 6)
+      // One who was stealing is at full speed far from the base as he sees it. From 8 m/s he needs 8 or 9 m to stop.
+      const stops = Math.max(0.65 * park.base, off(seen + FOUL_READ.react) + 9)
       for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < stops, `${raw.summary}: ${id} runs on`)
       // Nearer than he was, or (on a short foul) just turned and coming nearer.
       const farther = Math.max(off(seen + 1), off(raw.duration - 0.2))

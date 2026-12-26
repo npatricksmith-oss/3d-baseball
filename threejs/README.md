@@ -990,6 +990,11 @@ at the target for 0.4 s. Unless he runs at full speed, across the toss or away
 from it, he steps at the target with the glove-side foot just before the toss.
 For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
 
+A man with time in hand who runs at his target with the ball before he lets it go,
+such as a pitcher with a ball hit back to him, turns and runs that way
+(`runsAtTarget` in `defense.js`, `comebacker.test.js`). For what MLB pitchers do see
+[the note](../docs/calibration/2026-12-26-pitcher-comebacker.md).
+
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
 follows it between turns. A man covering a bag waits until no runner needs the
@@ -1062,6 +1067,10 @@ go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
 With the ball he turns to his glove side, comes side-on and throws, all in one
 direction. His body goes back from the target and not round the ball.
+
+Every man who waits for a throw, at a base or not, holds the open glove and the
+bare hand up in front of his chest until the ball comes (`throw-target.js`,
+`throw-target.test.js`).
 
 A man who tags a runner leans out in time for the tag and comes back after it
 (`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
