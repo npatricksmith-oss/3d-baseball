@@ -12,10 +12,10 @@ export function canGather(event) {
 
 // Keep the bend outside the shirt as the hand moves across the body.
 // Rebuild the pole from this frame so seeking never depends on the last elbow.
-function guide(arm, target, weight, chest, side, length) {
+function guide(arm, target, weight, chest, side, length, own = 0) {
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   const outside = point(new Vector3(), chest, side * 0.74, -0.47, -0.81).normalize()
-  pole.lerp(outside, weight)
+  pole.lerp(outside, weight * (1 - own))
   arm.hand.lerp(target, weight)
   arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
 }
@@ -30,6 +30,8 @@ export function gatherBall(pose, event, t) {
   const outfield = (event.actor.id & 127) >= 7
   const meet = Math.min(span * 0.35, outfield ? 0.34 : 0.285)
   const split = meet + Math.min(0.046, span * 0.055)
+  // An infielder who takes it at his throwing-side foot has his own way up with it.
+  const own = pose.funnel ?? 0
   const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : 0.25)))
   const separate = ease(dt, Math.max(split, leave - 0.245), leave)
   // Pick up the target before the shoulders finish coming around. Use
@@ -41,7 +43,8 @@ export function gatherBall(pose, event, t) {
     const offset = turn(pose.chest, pose.head, 1) - pose.chest
     const remaining = 1 - ease(dt, Math.max(span - 0.73, 0.05), span - 0.08)
     const aim = clamp(offset + 0.55 * remaining * yaw, -1.08, 1.08)
-    pose.head += lead * (aim - offset)
+    // He looks at the ball until it is at his hip.
+    pose.head += lead * (aim - offset) * (1 - own * (1 - ease(dt, 0.2, 0.45)))
   }
   // Close the fingers while they are in the pocket. Keep the grip
   // through separation until the release animation takes it over.
@@ -59,12 +62,13 @@ export function gatherBall(pose, event, t) {
     const pocket = point(pose.neck, pose.chest, side * lerp(-0.094, 0.034, rise),
       depth * stature, height * stature)
     const length = 0.343 * stature
+    pocket.lerp(mitt.hand, own)
     // Roll the pocket toward the bare wrist before the grip closes.
     const roll = ease(dt, 0.022, 0.78 * meet) * (1 - separate)
     pose.glove.turn = lerp(pose.glove.turn ?? 0, 0, roll)
     pose.glove.roll = lerp(pose.glove.roll, 0.19, roll)
     pose.glove.hinge = lerp(pose.glove.hinge, 0.53, roll)
-    guide(mitt, pocket, gather, pose.chest, -side, length)
+    guide(mitt, pocket, gather, pose.chest, -side, length, own)
     const cover = ease(dt, 0.03, meet - 0.029)
     const palm = mitt.hand.clone().addScaledVector(across(pose.chest), side * 0.117 * (1 - cover))
     palm.z += 0.085 * (1 - cover)
@@ -72,7 +76,7 @@ export function gatherBall(pose, event, t) {
     // the ball radius so the fingertips can clear the leather.
     const peel = ease(dt, meet, split + 0.025) * (1 - separate)
     palm.addScaledVector(across(pose.chest), side * 0.063 * peel)
-    guide(hand, palm, gather, pose.chest, side, length)
+    guide(hand, palm, gather, pose.chest, side, length, own)
     pose.glove.close *= 1 - 0.77 * ease(dt, meet - 0.041, split) * (1 - separate)
     hand.roll = lerp(hand.roll ?? 0, -0.93, gather)
     hand.hinge = lerp(hand.hinge ?? 0, 0.18, gather)

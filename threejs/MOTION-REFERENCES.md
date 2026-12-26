@@ -1271,3 +1271,19 @@ to first (from the game's throwing work), the middle is 1.57 m at short and 1.43
 leaves a low hand faster than 20 m/s is such a throw. A slower one is an underhand toss (`TOSS_PACE` in `defense.js`).
 How much is trunk and how much is arm is **by eye**, and so is the head on a fly ball: he watches it into the glove,
 then looks down at it.
+
+## Outfielders taking a fly
+
+Compared in December 2026 in rows of eight frames, real over ours, at the same moments and from the same angle. A
+checker who was told only which row was real listed what was different. Clips are linked, never copied here.
+
+| Source | What it shows | In the viewer |
+| --- | --- | --- |
+| [A fly to the Orioles for the last out](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/20/8989b5da-7d0a5af6-39690f5d-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | An easy fly: the glove alone goes up beside his face, stays there a moment, comes down past his shoulder and then to his belt. The other arm hangs. | `flyHands` and `gloveAt` in `fly-hands.js`, `gloveAlone` in `catch-form.js` (three outfielders in four) |
+| [Caratini's sacrifice fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/10/72f78909-936110d7-ee963f72-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:05–0:07 | The same with a throw to make: both hands are at his chest about half a second before the ball goes. | `HANDS_S` in `fly-hands.js` |
+| [Ramos comes in on a fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/77ec0b79-f9bb0039-f6241258-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:16–0:21 | A low one on the run: back flat, one arm far behind him, the glove swings on under him past the knee and comes up in front. | `low` in `fly-hands.js`, `bowOver` in `fielding-body.js` |
+| [Gurriel's running catch](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/9a8ac5dd-7f6f2b78-46991cf1-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:20–0:22, and [Siani over the shoulder](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/17/f1e46e03-fceb6d85-2545da14-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:16–0:20 | Over the shoulder: head right back, chest behind the hips, the other arm out level. The glove and his eyes stay up for more than half a second. | `over` in `fly-hands.js`, the arch and `chinUp` in `defense.js` |
+
+He dives off one foot with both arms out, and his legs swing up behind him as his chest stops (`fielder-dive.js`).
+Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
+All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.

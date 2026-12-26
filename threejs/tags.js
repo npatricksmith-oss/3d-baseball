@@ -77,8 +77,20 @@ function sweep(play, event, t, pose, base, contact, events) {
     reach(pose, actor, point, weight, { plant, offset, step: weight * out, lunge: lunge * ease(weight, 0, 1) })
     layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
+    if (pose.twoHands) bothHands(pose, actor, weight * pose.twoHands)
     return
   }
+}
+
+// He tags with the bare hand at the back of the glove.
+function bothHands(pose, actor, weight) {
+  const arm = pose.arms[1 - pose.gloveArm]
+  const length = 0.343 * profile(actor).stature
+  const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
+  const at = pose.arms[pose.gloveArm].hand.clone()
+    .add(point(new V(), pose.chest, pose.gloveArm ? -0.12 : 0.12, -0.1, 0.05)).sub(arm.shoulder).clampLength(0, 1.97 * length)
+  arm.hand.lerp(at.add(arm.shoulder), weight)
+  arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
 }
 
 // How far the glove is out of his arm's reach.

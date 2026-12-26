@@ -165,6 +165,9 @@ export function receivingStance(event) {
     ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall)) +
     // With the time to set it he goes out as far as his legs open.
     (stepThrough ? 0.16 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
+  // His legs open to the glove side too: the front foot comes down outside the line
+  // of the ball, not straight ahead of the other one.
+  const wide = stepThrough ? 0.14 * early * length : 0
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
   const edge = (0.125 - 0.182 * (1 - ease(event.height, 0.83, 1.29))) * length
@@ -201,7 +204,7 @@ export function receivingStance(event) {
   // How far his body is on the hitter's side of the bag, from 0 to 1.
   let near = 0
   if (infield) {
-    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
+    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * (0.174 + wide), strideLength, 0).add(under).sub(bag)
     // A ball on the hitter's side of the bag takes his body there too. A foot far out
     // on the other side would make him bend over backwards.
     const over = event.point.clone().sub(bag).addScaledVector(forward(incoming), -0.39).dot(infield)
@@ -268,7 +271,7 @@ export function receivingStance(event) {
       return point(
         bag,
         stepHeading,
-        side * (gloveWidth - 0.125 * stride - 0.068 * settle),
+        side * (gloveWidth - (0.125 - wide) * stride - 0.068 * settle),
         strideLength * stride - 0.148 * back,
         0.092 + 0.156 * Math.sin(Math.PI * stride) + 0.108 * Math.sin(Math.PI * settle),
       )
