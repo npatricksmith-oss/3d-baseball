@@ -92,12 +92,24 @@ export function clubTable(market, clubs, myClub) {
   return { ...table, start: 5 }
 }
 
+const winShare = (m) => m.w + m.l ? m.w / (m.w + m.l) : null
+const SKIPPER = [
+  ['Manager', (m) => text(m.name), true], ['Style', (m) => text(m.style), true], ['Age', (m) => text(m.age)],
+  ['Record', (m) => [m.w + '\u2013' + m.l, winShare(m), m.w + '-' + m.l]],
+]
+const DOES = ['What he does', (m) => text(MANAGERS[m.style] ?? ''), true]
+
 export function managerTable(market, clubs, myClub) {
   const table = playerTable([
-    ['Club', (c) => text(c.name), true], ['Manager', (c) => text(c.manager), true], ['What he does', (c) => text(MANAGERS[c.manager] ?? ''), true],
-  ], market.clubs.map((c) => ({ ...c, name: clubs.get(c.id).name })))
+    ['Club', (c) => text(c.club), true], ...SKIPPER, ['With the club since', (c) => ['Season ' + c.since, c.since, c.since]], DOES,
+  ], market.clubs.map((c) => ({ ...c.skipper, club: clubs.get(c.id).name })))
   table.rows.forEach((row, i) => { row.mine = market.clubs[i].id === myClub })
-  return { ...table, start: 0 }
+  return { ...table, start: 4 }
+}
+
+// The managers who have no club.
+export function freeManagerTable(men, extra = []) {
+  return { ...playerTable([...SKIPPER, ['Last season', (m) => text(m.since)], ...extra, DOES], men), start: 3 }
 }
 
 // What a club may still spend, season by season.
@@ -377,14 +389,26 @@ export function frontOffice(hub) {
   function managers() {
     const view = hub.view()
     const clubs = new Map(view.clubs.map((c) => [c.id, c]))
-    const mine = market.clubs.find((c) => c.id === view.myClub).manager
+    const { manager: mine, skipper } = market.clubs.find((c) => c.id === view.myClub)
     const made = managerTable(market, clubs, view.myClub)
     made.rows.forEach((row) => { delete row.playerKey })
     hub.content.append(
       el('div', 'news-filters', choose('Your manager', 'manager', Object.keys(MANAGERS).map((name) => [name, name]), mine, (style) =>
         commit('manager', { style }, 'Your club has a new manager: ' + style + '.'))),
-      caption(MANAGERS[mine] + ' He runs your games when you do not, and he is your bench coach when you do.'),
-      node('h2', 'All managers'), tableOf('field-managers', made, 'managers'))
+      caption(skipper.name + ': ' + MANAGERS[mine] + ' He runs your games when you do not, and he is your bench coach when you do. Another style gets you the best free manager of that style, or a new man.'))
+    if (market.skippers.length) freeManagers()
+    hub.content.append(node('h2', 'All managers'), tableOf('field-managers', made, 'managers'),
+      caption('In the winter a club can let its manager go, most often after a bad season. Yours stays until you choose another.'))
+  }
+
+  function freeManagers() {
+    const free = freeManagerTable(market.skippers, [['Hire', (m) => {
+      const control = marked(button('Hire', () => commit('manager', { man: m.id }, 'Your club has a new manager: ' + m.name + '.')), 'hire' + m.id)
+      control.setAttribute('aria-label', 'Hire ' + m.name)
+      return [control, null, '']
+    }, true]])
+    free.rows.forEach((row) => { delete row.playerKey })
+    hub.content.append(node('h2', 'Managers without a club'), tableOf('free-managers', free, 'free-managers'))
   }
 
   // ---- Trades ----
