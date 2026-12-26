@@ -1,4 +1,5 @@
 import { restMotion } from './locomotion.js'
+import { cleatRise } from './cleat.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
@@ -7,6 +8,7 @@ import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
   across,
   angle,
+  bagOffset,
   clamp,
   course,
   ease,
@@ -1798,7 +1800,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       clear,
       split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
-    leg.lift = lift
+    // A shoe rolled up on its toe at the edge of the bag is not lifted all of it.
+    // This counts as he steps off it after the catch.
+    leg.lift = lift && split?.stepThrough && dt > 0
+      ? lerp(lift, clamp(cleatRise(leg, bagOffset(leg.ankle, base)), 0, lift), ease(dt, 0.04, 0.09))
+      : lift
     leg.grip = 1 - Math.max(pushed, stepOff)
     return leg
   }
