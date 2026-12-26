@@ -52,6 +52,8 @@ pub enum Purpose {
     /// Third-base coach observation, keyed by the advised runner and simulation tick.
     ThirdCoach = 18,
     Weather = 19,
+    /// First-base coach observation, keyed by the batter-runner and simulation tick.
+    FirstCoach = 20,
     // 256 to 511 are reserved for the league layer (league-spec §4.6). In a league stream the
     // key's `play_index` is the subject (a PlayerId, TeamId, season or virtual year), its
     // `agent_id` a facet (an attribute index, a TeamId, 0xFFFF for the public view, a round)
