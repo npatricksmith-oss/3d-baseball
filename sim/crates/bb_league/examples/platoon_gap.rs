@@ -18,7 +18,7 @@ use bb_schema::log::{self, LogError};
 use bb_stats::game::PaSplit;
 use bb_stats::line::trajectory;
 use bb_stats::scorer::{Outcome, ScorerOptions, score_play_with_options};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `PaSplit` numbers in a book's splits start after home and away.
 const FIRST_PA_SPLIT: u8 = 2;
@@ -149,11 +149,16 @@ fn main() {
         .map(|p| (p.player.id, p.player.bats))
         .collect();
     let mut kinds: BTreeMap<Key, Kinds> = BTreeMap::new();
+    // On a day without games the league keeps the logs of the last day that had some.
+    let mut read = BTreeSet::new();
+    let mut odd = Vec::new();
     for day in 1..=days {
         if !league.play_day(all_threads()).expect("a day") {
             break;
         }
-        for game in par_map(&league.day_logs, all_threads(), |(id, bytes)| {
+        let mut logs = league.day_logs.clone();
+        logs.retain(|(id, _)| read.insert(*id));
+        for game in par_map(&logs, all_threads(), |(id, bytes)| {
             kinds_of_game(*id, bytes).expect("a finished game has a readable log")
         }) {
             for (key, k) in game {
@@ -182,9 +187,11 @@ fn main() {
                     let key = (level == Level::Farm, id, throws == "L");
                     let k = kinds.get(&key).copied().unwrap_or_default();
                     // The books counted the same balls and the same hits.
-                    assert_eq!(k.map(|x| x[0]), [l.gb, l.ld, l.fb, l.pu], "{key:?}");
-                    assert_eq!(k.iter().map(|x| x[1] + x[2]).sum::<u32>(), l.h, "{key:?}");
-                    assert_eq!(k.iter().map(|x| x[2]).sum::<u32>(), l.hr, "{key:?}");
+                    let hits: u32 = k.iter().map(|x| x[1] + x[2]).sum();
+                    let homers: u32 = k.iter().map(|x| x[2]).sum();
+                    if (k.map(|x| x[0]), hits, homers) != ([l.gb, l.ld, l.fb, l.pu], l.h, l.hr) {
+                        odd.push(key);
+                    }
                     let balls: String = k.iter().flatten().map(|n| format!(",{n}")).collect();
                     let singles = l.h - l.d2 - l.d3 - l.hr;
                     println!(
@@ -195,4 +202,10 @@ fn main() {
             }
         }
     }
+    // After the rows, so that a long run is not lost.
+    assert!(
+        odd.is_empty(),
+        "{} rows differ from the books: {odd:?}",
+        odd.len()
+    );
 }
