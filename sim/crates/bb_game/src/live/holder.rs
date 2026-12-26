@@ -103,9 +103,17 @@ const CARRY_STEP_CAP_S: f64 = 4.0;
 
 /// The movement step of a man running to touch `bag` with the ball (agent-models §5.5, A4): flat
 /// out across it, or slowing to stop on it. One rule for the world and his own estimate of it.
-pub(super) fn carry_step(pos: Vec3, vel: Vec3, bag: Vec3, a: &FielderAttrs, turn_back: f64, crosses: bool) -> (Vec3, Vec3) {
+pub(super) fn carry_step(
+    pos: Vec3,
+    vel: Vec3,
+    bag: Vec3,
+    a: &FielderAttrs,
+    turn_back: f64,
+    crosses: bool,
+) -> (Vec3, Vec3) {
     let there = m::hypot(bag.x - pos.x, bag.y - pos.y) <= BAG_TOUCH_M;
-    plant_step(pos, vel, bag, turn_back).unwrap_or_else(|| step_toward(pos, vel, bag, a, !crosses || there, 0.0, f64::INFINITY))
+    plant_step(pos, vel, bag, turn_back)
+        .unwrap_or_else(|| step_toward(pos, vel, bag, a, !crosses || there, 0.0, f64::INFINITY))
 }
 
 impl Sim<'_> {
@@ -460,7 +468,9 @@ impl Sim<'_> {
                 fd.a.tag_apply_s + crate::play::tag_extra_at(base)
             };
             // No run gets him there sooner than this.
-            let soonest = self.t.max(carry_ready) + run_time_to(self.inp.field, fd, target, BAG_TOUCH_M) + carry_tag;
+            let soonest = self.t.max(carry_ready)
+                + run_time_to(self.inp.field, fd, target, BAG_TOUCH_M)
+                + carry_tag;
             let throw_tag = if touch {
                 0.0
             } else {
@@ -484,7 +494,9 @@ impl Sim<'_> {
             // Admitted within `carry_max_m`, or from further away (e.g. 1B playing Standard
             // depth ~11.1 m off first) when carrying reaches the bag sooner than throwing to
             // the covering receiver.
-            if params.carry_max_m > 0.0 && (distance < params.carry_max_m || soonest < throw_ball_at) {
+            if params.carry_max_m > 0.0
+                && (distance < params.carry_max_m || soonest < throw_ball_at)
+            {
                 let carry = |crosses| {
                     let (at, vel) = self.carry_run(by, base, crosses);
                     option(true, crosses, vel, at + carry_tag, at + carry_tag)
@@ -492,7 +504,9 @@ impl Sim<'_> {
                 // He slows onto the bag, unless running across it is clearly worth more: with
                 // the runner close, or a second out to throw for. A tag he makes at the bag.
                 let onto = carry(false);
-                let across = touch.then(|| carry(true)).filter(|o| o.value > onto.value + NEAR_TIE_VALUE * onto.weight);
+                let across = touch
+                    .then(|| carry(true))
+                    .filter(|o| o.value > onto.value + NEAR_TIE_VALUE * onto.weight);
                 let best = across.unwrap_or(onto);
                 if distance < params.carry_max_m || best.ball_at < throw_ball_at {
                     options.push(best);
@@ -557,7 +571,27 @@ impl HolderOption {
 mod tests {
     use super::*;
     fn opt(carry: bool, value: f64, margin: f64) -> HolderOption {
-        HolderOption { runner: 0, base: 1, carry, force: true, through: false, receiver: 0, runner_at: margin, ball_at: 0.0, set_ball_at: 0.0, direct_at: 0.0, via_at: 0.0, receiver_at: 0.0, distance: 1.0, p_out: value, weight: 1.0, value, continuation: None, crosses: false, bag_vel: Vec3::ZERO }
+        HolderOption {
+            runner: 0,
+            base: 1,
+            carry,
+            force: true,
+            through: false,
+            receiver: 0,
+            runner_at: margin,
+            ball_at: 0.0,
+            set_ball_at: 0.0,
+            direct_at: 0.0,
+            via_at: 0.0,
+            receiver_at: 0.0,
+            distance: 1.0,
+            p_out: value,
+            weight: 1.0,
+            value,
+            continuation: None,
+            crosses: false,
+            bag_vel: Vec3::ZERO,
+        }
     }
     fn best(opts: &[HolderOption]) -> Option<usize> {
         pick(opts.iter().enumerate())

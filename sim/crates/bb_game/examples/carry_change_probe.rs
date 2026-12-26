@@ -23,11 +23,22 @@ fn main() {
                 }
                 *tally.entry("carries (runs of ticks)".into()).or_default() += 1;
                 // The next thing he did with the same ball, if he had not touched that bag with it.
-                let n = ch.get(w + 1).filter(|n| n.holder == c.holder && n.possession == c.possession);
+                let n = ch
+                    .get(w + 1)
+                    .filter(|n| n.holder == c.holder && n.possession == c.possession);
                 let until = n.map_or(c.until + 1.5, |n| n.t);
                 let done = step.facts.iter().any(|f| match *f {
-                    Input::BaseTouched { t, agent, base, holding_ball: true } => agent == c.holder && base == c.base && t >= c.t - 0.02 && t <= until + 0.02,
-                    Input::TagContact { t, fielder, .. } => fielder == c.holder && t >= c.t - 0.02 && t <= until + 0.02,
+                    Input::BaseTouched {
+                        t,
+                        agent,
+                        base,
+                        holding_ball: true,
+                    } => {
+                        agent == c.holder && base == c.base && t >= c.t - 0.02 && t <= until + 0.02
+                    }
+                    Input::TagContact { t, fielder, .. } => {
+                        fielder == c.holder && t >= c.t - 0.02 && t <= until + 0.02
+                    }
                     _ => false,
                 });
                 if done || n.is_some_and(|n| n.base == c.base && n.action == "carry") {
@@ -35,10 +46,28 @@ fn main() {
                 }
                 let ran = n.map_or(0.0, |n| (n.from - c.from).norm());
                 let o = c.selected_option.map(|i| &c.options[i]);
-                let key = format!("pos {} outs {} carry {} ({}) -> {} {}", (c.holder & 0x7f) , c.outs, c.base, if o.is_some_and(|o| o.force) { "force" } else { "tag" }, n.map_or("nothing", |n| n.action), n.map_or(0, |n| n.base));
+                let key = format!(
+                    "pos {} outs {} carry {} ({}) -> {} {}",
+                    (c.holder & 0x7f),
+                    c.outs,
+                    c.base,
+                    if o.is_some_and(|o| o.force) {
+                        "force"
+                    } else {
+                        "tag"
+                    },
+                    n.map_or("nothing", |n| n.action),
+                    n.map_or(0, |n| n.base)
+                );
                 *tally.entry(key.clone()).or_default() += 1;
                 if verbose {
-                    println!("seed {seed} play {} t {:.2} carried for {:.2} s, {ran:.1} m; next at {:.2}: {key}", step.play, c.t, c.until - c.t, until);
+                    println!(
+                        "seed {seed} play {} t {:.2} carried for {:.2} s, {ran:.1} m; next at {:.2}: {key}",
+                        step.play,
+                        c.t,
+                        c.until - c.t,
+                        until
+                    );
                 }
             }
         }

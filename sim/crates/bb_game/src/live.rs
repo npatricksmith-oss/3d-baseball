@@ -5611,7 +5611,14 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
     }
     if fd.carry_to.is_some_and(|b| fd.target == base_pos(b)) {
-        return holder::carry_step(fd.pos, fd.vel, fd.target, &fd.a, fd.turn_back_mps2, fd.carry_across);
+        return holder::carry_step(
+            fd.pos,
+            fd.vel,
+            fd.target,
+            &fd.a,
+            fd.turn_back_mps2,
+            fd.carry_across,
+        );
     }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
         // Covering a base with a force pending there (agent-models §5.3, §5.5): he brakes onto
@@ -13881,10 +13888,16 @@ impl<'a> Sim<'a> {
         );
         // On his way to a bag he keeps going, unless another play is now clearly worth more.
         let best = best.map(|i| {
-            let on = |o: &holder::HolderOption| o.carry && Some(o.base) == fd.carry_to && playable(o) && !set_aside(o);
+            let on = |o: &holder::HolderOption| {
+                o.carry && Some(o.base) == fd.carry_to && playable(o) && !set_aside(o)
+            };
             options
                 .iter()
-                .position(|o| on(o) && options[i].value - o.value <= holder::KEEP_CARRY_VALUE * options[i].weight)
+                .position(|o| {
+                    on(o)
+                        && options[i].value - o.value
+                            <= holder::KEEP_CARRY_VALUE * options[i].weight
+                })
                 .unwrap_or(i)
         });
         if let Some((k, lo, value, _)) = rundown
@@ -22303,9 +22316,10 @@ mod tests {
         (
             (f.pos, f.vel, f.jump, f.role, f.target, f.next_plan, f.err, f.attempts, f.blocked_until, f.ready_at, f.dove, f.lunge),
             (f.t_int, f.int_pt, f.read_at, f.read_ball, f.call, f.shown.clone(), f.last_close_read, f.must_dive_since, f.last_dive_read, f.will_dive.get(), f.throws, f.up_at),
-            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, (f.carry_to, f.carry_across), f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
+            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
+            f.carry_across,
         )
     }
 
@@ -22446,7 +22460,10 @@ mod tests {
             }),
         ));
         v.push(("carry_to".into(), Box::new(|f: &mut Fielder| f.carry_to = if f.carry_to.is_some() { None } else { Some(4) })));
-        v.push(("carry_across".into(), Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across)));
+        v.push((
+            "carry_across".into(),
+            Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across),
+        ));
         v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
         v.push(("set_quick".into(), Box::new(|f: &mut Fielder| f.set_quick += 1.0)));

@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .275 [.267] (MLB .242). Before is PR #858. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
+
 **2026-12-25, [outfielders go down for a fly at a full run](calibration/2026-12-25-fly-dives.md) (#146, PR #858).** Runs per team-game 4.40 → 4.65 [4.41 → 4.50], K 19.6% [19.4%], BB 11.6% [11.9%], HR/PA 2.37% [2.35%], reached on BIP 31.6% [30.7%], GB hit .275 [.268] (MLB .242), FB hit .122 [.109] (MLB .129). Both versions have PR #850. Flies outfielders catch with a dive: 0.03 → 0.24 a game (MLB at least 0.27, and 0.20 with a slide); they hold 55% of those they dive for (MLB 54%). All dives 1.3 → 2.0 a game. No rules warnings. See §3.
 
 **2026-12-25, [an outfielder goes for a ball in the air that all three left](calibration/2026-12-25-left-fly.md) (#144, PR #850).** Runs per team-game 4.41 → 4.40 [4.43 → 4.41], K 19.6% [19.5%], BB 11.5% [11.9%], HR/PA 2.26% [2.34%], reached on BIP 30.9% [30.6%], GB hit .270 [.270] (MLB .242), FB hit .114 [.102] (MLB .129). Both versions have PR #845. Balls to the outfield left by all three outfielders for 1 s or more: 75 → 0 in 300 games. No rules warnings. See §3.
@@ -369,6 +371,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (a fielder who runs to a base with the ball finishes the play, #151, #362, PR #876)
+
+His estimate of the run is the run he makes (he came up to 0.26 s later than he thought), he runs across the bag when the race is close, and he gives up a run he has started only for a clearly better play ([note](calibration/2026-12-26-carry-to-a-bag.md)). Before is the row of PR #858 (PR #868 left every game of the standard sets as it was); 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.66 | 4.50 → 4.49 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.6 | 11.9 → 12.0 |
+| HR/PA | 2.37 → 2.38 | 2.35 → 2.34 |
+| Reached on BIP | 31.6 → 31.5 | 30.7 → 30.7 |
+| GB hit | .275 → .275 | .268 → .267 |
+| LD hit | .700 → .699 | .680 → .680 |
+| FB hit | .122 → .121 | .109 → .109 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .031 → .030 | .033 → .032 |
+| PA/team-game | 39.4 → 39.4 | 39.1 → 39.0 |
+| Pitches/game | 291 → 291 | 289 → 289 |
+
+Cause: none of the shifts is larger than what one changed play does to the games after it. The change is in what the plays look like.
 
 ### 2026-12-25 (outfielders go down for a fly at a full run, #146, PR #858)
 
