@@ -44,6 +44,8 @@ pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
 pub use sun_glare::lost_in_sun;
 pub use pivot_slide::PivotSlide;
+mod first_coach;
+pub use first_coach::{FirstCoach, FirstSign};
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
@@ -3452,6 +3454,7 @@ pub struct LiveOutput {
     /// Time, first baseman and position of his public “I got it” signal.
     pub first_base_call: Option<(f64, AgentId, Vec3)>,
     pub home_decisions: Vec<HomeDecision>,
+    pub first_coach: FirstCoach,
     pub pivot_slide: Option<PivotSlide>,
     pub scorer_carries: Vec<ScorerCarryFact>,
     /// Every ball a fielder got his glove to, or should have, and did not hold.
@@ -12316,6 +12319,9 @@ impl<'a> Sim<'a> {
         if self.inp.record && let Some(sign) = advice {
             self.out.home_decisions.push(HomeDecision { runner: r.id, advice: sign, margin_s: margin, own_go, go });
         }
+        if at_base == 1 {
+            self.first_coach_answer(k, go, margin);
+        }
         if runner_trace::enabled() {
             let mut d = self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false);
             d.own_go = own_go;
@@ -15549,6 +15555,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             runner_slips: 0,
             first_base_call: None,
             home_decisions: Vec::new(),
+            first_coach: FirstCoach::default(),
             pivot_slide: None,
             scorer_carries: Vec::new(),
             scorer_muffs: Vec::new(),
@@ -15652,6 +15659,7 @@ impl<'a> Sim<'a> {
                     fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
+                    first_coach: o.first_coach,
                     pivot_slide: o.pivot_slide,
                     scorer_carries: o.scorer_carries.clone(),
                     scorer_muffs: o.scorer_muffs.clone(),
@@ -15887,6 +15895,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             }
         } else {
             sim.move_runners();
+            sim.first_coach_look();
         }
         if sim.done {
             break;
@@ -16051,6 +16060,7 @@ mod tests {
     mod easy_fly_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_coach_tests;
     mod first_look_tests;
     mod fly_dive_tests;
     mod give_way_tests;

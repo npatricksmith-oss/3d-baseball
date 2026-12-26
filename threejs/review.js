@@ -48,6 +48,10 @@ export function review(play) {
     const until = signs[i + 1]?.at ?? play.duration
     cues.push({ t: sign.at + Math.min(0.2, (until - sign.at) / 2), name: 'Coach' })
   }
+  if (play.firstSign) {
+    const { at } = play.firstSign
+    cues.push({ t: at + Math.min(0.3, (play.duration - at) / 2), name: 'Coach at first' })
+  }
   // Receive or Touch already marks the force. Slide shows the heel arriving.
   if (play.pivotSlide) cues.push({ t: play.pivotSlide.end, name: 'Slide' })
   for (const [i, e] of events.entries()) {
