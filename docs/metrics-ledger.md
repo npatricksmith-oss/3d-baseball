@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, five changes in one merge (PR #972, `b1d94fb5`):** [throws low for a tag, and on one hop from far](calibration/2026-12-26-low-throws-for-tags.md) (#337), [the height a throw leaves the hand](calibration/2026-12-26-throw-release-height.md), [fewer errors for clubs](calibration/2026-12-26-club-errors.md) (#908, PR #915), [wider turns round the bases](calibration/2026-12-26-wider-turns.md) (#397), and [star hitters at MLB's level](calibration/2026-12-26-hitters-apart.md) (#909, PR #916). Runs per team-game 4.65 → 4.58 [4.57 → 4.65], K 20.8% [20.6%], BB 12.2% [12.4%], HR/PA 2.39% [2.50%], reached on BIP 31.3% [30.7%], GB hit .243 [.237] (MLB .242), LD hit .687 [.669], FB hit .107 [.110] (MLB .129), steal attempts 1.51 [1.50] a game, 83.4% [86.0%] safe. Before is PR #926 (`2d34892a`). No rules warnings. See §3.
+
 **2026-12-26, four changes in one merge (PR #926, `2d34892a`):** [backing up the ball](calibration/2026-12-26-behind-the-ball.md) (#160, #698), [steals and throws to hold runners](calibration/2026-12-26-picking-his-pitch.md) (#886), [double plays](calibration/2026-12-26-first-base-double-plays.md) (#159, PR #912), and [harder throws on triples](calibration/2026-12-26-hard-throw-on-triples.md) with [normal walls in Denver](calibration/2026-12-26-denver-walls.md) (PR #919). Runs per team-game 4.71 → 4.65 [4.66 → 4.57], K 20.7% [20.7%], BB 12.3% [12.2%], HR/PA 2.36% [2.40%], reached on BIP 31.8% [31.9%], GB hit .248 [.245] (MLB .242), LD hit .676 [.672], FB hit .104 [.111] (MLB .129), steal attempts 1.44 [1.50] a game, 82.4% [84.9%] safe. Before is main `81496e6f`. No rules warnings. See §3.
 
 **2026-12-26, [star hitters come down to MLB's level](calibration/2026-12-26-hitters-apart.md) (#909, PR #916, in main with PR #972).** Only leagues change, so it does not move the 300-game sets. One full season (30 clubs, league seed 2026, build `27507d0d`, without the other work in PRs #926 and #972), before → after, where before is the season of `ed0ab9d`, without PRs #884 and #887: runs per team-game 4.98 → 4.37 (MLB 4.40), HR 1.41 → 1.18 (MLB 1.12–1.21), K 21.8% → 24.3% (MLB 22.5%), BB 8.4% → 8.8%, average .249 → .234 (MLB .243). Men with 40 home runs 36 → 11 (MLB 4–7), spread of OPS .116 → .084 (MLB .079–.086). Open: this change alone gives about 1.5 points more strikeouts, and the clubs' spread of winning percentage fell .075 → .054 (MLB .071–.080), which is not explained.
@@ -395,6 +397,61 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (five changes in one merge, PR #972)
+
+[throws low for a tag, and on one hop from far](calibration/2026-12-26-low-throws-for-tags.md) (#337), [the height a throw leaves the hand](calibration/2026-12-26-throw-release-height.md), [fewer errors for clubs](calibration/2026-12-26-club-errors.md) (#908, PR #915), [wider turns round the bases](calibration/2026-12-26-wider-turns.md) (#397), and [star hitters at MLB's level](calibration/2026-12-26-hitters-apart.md) (#909, PR #916). Before is `2d34892a` (PR #926), after is `57400079`, the last commit of the branch, with the same game code as `b1d94fb5`; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.58 | 4.57 → 4.65 |
+| K% | 20.7 → 20.8 | 20.7 → 20.6 |
+| BB% | 12.3 → 12.2 | 12.2 → 12.4 |
+| HR/PA | 2.36 → 2.39 | 2.40 → 2.50 |
+| Reached on BIP | 31.8 → 31.3 | 31.9 → 30.7 |
+| GB hit | .248 → .243 | .245 → .237 |
+| LD hit | .676 → .687 | .672 → .669 |
+| FB hit | .104 → .107 | .111 → .110 |
+| PU hit | .002 → .003 | .003 → .005 |
+| GB fielder's choice | .028 → .032 | .032 → .029 |
+| GB with 2+ outs | .059 → .057 | .059 → .060 |
+| Steal attempts/game | 1.44 → 1.51 | 1.50 → 1.50 |
+| Safe steals | 82.4% → 83.4% | 84.9% → 86.0% |
+| Pickoff outs/game | 0.093 → 0.073 | 0.083 → 0.080 |
+| Pickoff throws/game | 3.75 → 3.80 | 3.63 → 3.59 |
+| PA/team-game | 39.5 → 39.2 | 39.6 → 39.8 |
+| Pitches/game | 297 → 295 | 297 → 299 |
+
+Cause: fewer ground balls become hits because hurried throws are less wild and the first baseman takes more of them. The other changes are inside the difference between two sets. A pair of sets at two other seeds (5000 and 6000) gave runs 4.68 → 4.71 and 4.47 → 4.82. Two sets of one version differ by about 0.2, so no change of runs is shown.
+
+What the parts do that these sets do not show:
+
+- **Clubs' errors** (#908, PR #915): 200 games between league-like clubs, 130 → 76 errors a club and season (MLB 88), alone. With PRs #884, #887 and #905 also in: 73. Average players make few errors, so the sets above hide this.
+- **Outs on the bases** in 100 games, on a ball to an outfielder: 6.3 at home (MLB 7.3), 5.0 at third (5.7), 6.7 at second (10.7). On a ball to an infielder: 0.3 at home (9.3); that is #910 and #490.
+
+Open: pitchers and catchers make almost no throwing errors, and outfielders too many (#873).
+
+### 2026-12-26 (runners go out wider round the bases, #397, PR #972)
+
+A runner who goes on takes a curve as wide as his speed needs, before and after the base: radius v²/5.1, up to 13 m (3.8 m outside the line). Before, every runner took a circle of 7.5 m, 2.2 m outside the line, and slowed down for it. A man who will stop at the base keeps the narrow turn ([note](calibration/2026-12-26-wider-turns.md)). Before is `6246edf4` (PR #887's branch), after is the same with only this change; both without the other changes that went into main with it in PR #972 (`b1d94fb5`); 300 games per set. No rules warnings.
+
+| | Seeds 0 | Seeds 1000 |
+|---|---|---|
+| Runs per team-game | 4.71 → 4.71 | 4.66 → 4.72 |
+| PA per team-game | 39.9 → 39.8 | 39.6 → 39.7 |
+| K | 20.7 → 20.6% | 20.6 → 20.5% |
+| BB | 12.2 → 12.2% | 12.3 → 12.3% |
+| HR/PA | 2.33 → 2.31% | 2.39 → 2.44% |
+| Reached on BIP | 32.4 → 32.3% | 32.0 → 31.8% |
+| GB hit | .256 → .257 | .249 → .247 |
+| LD hit | .681 → .682 | .671 → .671 |
+| FB hit | .109 → .110 | .113 → .114 |
+| PU hit | .002 → .002 | .003 → .003 |
+| Pitches per game | 300 → 299 | 296 → 297 |
+
+Speed as he goes through the base (40 games): second 6.76 → 7.42 m/s, third 7.05 → 7.92 m/s. Times (50 games): first to third 7.77 → 7.64 s (Statcast 7.92 s), second to home 7.08 → 7.00 s. Extra bases in 100 games a set show no clear change.
+
+**Open:** first to third is now 0.28 s quicker than Statcast. Batters who go for a double are 3.1 m wide before first; 15 measured college players were 2.1 m wide on average. Runners who learn less than about 7 m before the base that they go on still turn tight on it.
 
 ### 2026-12-26 (four changes in one merge, PR #926)
 
