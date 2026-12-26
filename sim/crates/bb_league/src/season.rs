@@ -312,6 +312,9 @@ pub struct League {
     /// Each club's field manager (league-spec §7.3 item 5). Empty when a day from before there
     /// were any is built again: both sides then use the common calls.
     pub managers: Vec<bb_game::style::Style>,
+    /// Do the computer clubs give regulars days off ([`crate::rest`])? `false` only while a day
+    /// from before they did is built again ([`crate::save::Save::restore_played`]).
+    pub days_off: bool,
     /// Who they are, and the managers with no club. A club's manager has its style of `managers`.
     pub skippers: crate::skipper::Skippers,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
@@ -912,6 +915,7 @@ impl League {
             gms,
             skippers: crate::skipper::Skippers::new(seeds.stream(), &managers, season),
             managers,
+            days_off: true,
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -1013,7 +1017,14 @@ impl League {
             if farm {
                 self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
-                let line = &self.lineups[club as usize];
+                // Days off are for the games of the schedule: not for a practice game or the playoffs.
+                let scheduled = !j.playoff
+                    && crate::schedule::game_n(j.game_id) != crate::schedule::PRACTICE_N;
+                let line = if scheduled {
+                    self.orders_today(club, j.day)
+                } else {
+                    self.lineups[club as usize].clone()
+                };
                 bb_game::spec::TeamSpec {
                     manager: self.managers.get(club as usize).copied(),
                     ..line.team_spec_full(&name, &self.people, starter, facing, &players, &load)
