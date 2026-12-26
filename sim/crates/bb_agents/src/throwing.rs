@@ -161,9 +161,12 @@ pub const PIVOT_SHARE: f64 = 0.96;
 pub const K_RUSH: f64 = 0.4;
 pub const K_OFF: f64 = 0.4;
 /// Fraction of his arm's speed lost at full hurry (no stride behind the ball), and lost in
-/// addition when off balance [E].
-pub const RUSH_SPEED_LOSS: f64 = 0.10;
-pub const OFF_SPEED_LOSS: f64 = 0.08;
+/// addition when off balance [S]: MLB's infielders throw to first at 0.95 to 0.99 of their
+/// usual speed when they are late, and at 0.98 or more on close plays (Statcast 2024, 18,500
+/// throws, each against its own thrower's middle one; `analysis/statcast/hurried_throw_speed.py`,
+/// docs/calibration/2026-12-26-arm-slot.md); how the two share it is [E].
+pub const RUSH_SPEED_LOSS: f64 = 0.03;
+pub const OFF_SPEED_LOSS: f64 = 0.02;
 /// Turning the body to throw: time per 90° of turn beyond (or short of) the turn a throw
 /// straight ahead needs, s [E].
 pub const TURN_S: f64 = 0.12;
@@ -185,7 +188,7 @@ pub const PLANT_OVERLAP_S: f64 = 3.2 / BRAKE_MPS2;
 /// 8% [E, unsourced] (1.2° becomes 1.3°), against the 100% that full hurry adds.
 pub const ACROSS_SIGMA: f64 = 0.08;
 /// Fraction of his arm's speed lost in the same throw [E, unsourced]: 1.5% (0.5 m/s of 37), a
-/// fifth of the 8% a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
+/// little less than a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
 pub const ACROSS_SPEED_LOSS: f64 = 0.015;
 /// Footwork to get up and balanced after taking the ball on the ground from a dive, s [E].
 pub const DIVE_FOOTWORK_S: f64 = 0.3;

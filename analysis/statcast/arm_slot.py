@@ -83,4 +83,5 @@ def main():
         heights("The game", rows)
 
 
-main()
+if __name__ == "__main__":
+    main()
