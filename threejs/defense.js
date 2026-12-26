@@ -21,7 +21,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, runningArm, runningTorso, WATCH_SINK } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, WATCH_SINK } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -1897,7 +1897,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const shoulder = shoulderAt(side)
     const action = whip && !glove ? throwAction() : null
     const stroke = runningArm(shoulder, heading, side, run, style)
-    if (!actor.fielding) return stroke
+    if (!actor.fielding) return passThigh(stroke, legs[side > 0 ? 1 : 0], hips, side, style)
     const swing = motion * (1 - catcher)
     const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
       stroke.hand,

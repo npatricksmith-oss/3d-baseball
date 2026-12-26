@@ -67,7 +67,6 @@ export const freeHand = (body, hard = 1) => reach(0, body, hard).hand
 export function throwingArm(release, body, atRelease, ball, hard = 1) {
   const now = reach(release, body, hard)
   const off = ball.clone().sub(freeHand(atRelease, hard))
-  globalThis.DBG?.push(off.x, off.y, off.z)
   const share = release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
   hand.addScaledVector(off, share)

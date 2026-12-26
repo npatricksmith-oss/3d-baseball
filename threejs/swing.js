@@ -8,7 +8,7 @@ import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { BOX_APART, BOX_OPEN, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
+import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 import { between as angleTo } from './crew-look.js'
@@ -700,7 +700,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       continue
     }
     if (!bat && !lead && top) {
-      arms.push(topArm())
+      const arm = topArm()
+      arms.push(passThigh(arm, leg, hips, side, style, exit * ease(arm.release, 0.15, 0.6)))
       continue
     }
     if (!bat) {
@@ -714,7 +715,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       arm.open = MathUtils.lerp(0.35, arm.open, ease(now - freed, 0.4, 0.76) * ease(run.speed, 4.8, 7.6)) +
         0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
       if (from && release < 1) letGo(from, torsoTurn, neck, arm, side)
-      arms.push(arm)
+      arms.push(passThigh(arm, leg, hips, side, style, from ? ease(release, 0.15, 0.6) : 1))
       continue
     }
     const hand = knob.clone().addScaledVector(grip, lead ? 0.077 : 0.177)

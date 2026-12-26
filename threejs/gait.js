@@ -603,6 +603,8 @@ const PUSH_HEEL = 0.92
 // heel comes up for that.
 const TOE_OFF_REACH = 0.862
 const TOE_OFF = 1.25
+// What is over a limit, with a soft start `soft` on either side of it.
+const excess = (over, soft) => over <= -soft ? 0 : over >= soft ? over : (over + soft) ** 2 / (4 * soft)
 // How much farther back the runner places and recovers his foot on
 // a steady trot, in metres at standard stature.
 const TROT_SHIFT = 0.03
@@ -1282,18 +1284,19 @@ export function gait(
     let ankle = shoe()
     // Off the toe with a little bend left in the knee, as a real leg does. The
     // heel comes up farther when the hips are farther past it.
-    if (past > 0.2 && !stays && free) {
+    const behind = stays ? 0 : free * ease(past, -0.05, 0.25) * ease(support, 0.1, 0.5)
+    if (behind) {
       const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + (at === t ? bob : 0))
       for (let i = 0; i < 3 && heel < TOE_OFF; i++) {
         const over = ankle.distanceTo(hip) / stature - TOE_OFF_REACH
-        heel = Math.min(TOE_OFF, heel + free * 0.012 * Math.log1p(Math.exp(over / 0.012)) * stature / 0.11)
+        heel = Math.min(TOE_OFF, heel + behind * excess(over, 0.024) * stature / 0.11)
         ankle = shoe()
       }
       // Right up on the toe, the shoe goes with the hip for the last few
       // hundredths. Held down, the leg would lock straight and then snap.
       const span = ankle.clone().sub(hip)
       const over = span.length() / stature - TOE_OFF_REACH - 0.004
-      ankle.addScaledVector(span.normalize(), -free * 0.006 * Math.log1p(Math.exp(Math.min(40, over / 0.006))) * stature)
+      ankle.addScaledVector(span.normalize(), -behind * excess(over, 0.012) * stature)
     }
     return { ankle, heel }
   }
@@ -1787,6 +1790,32 @@ export function runningArm(shoulder, heading, side, run, style) {
     shoulder, elbow, hand: free.hand.lerp(held.hand, own),
     open: lerp(free.open, held.open, own), roll: lerp(free.roll, held.roll, own), hinge: held.hinge * own,
   }
+}
+
+// A hand that swings past the thigh goes round the outside of it. `share` is how
+// much of the arm is this running arm.
+const PAST_THIGH = 0.2
+export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
+  const upper = knee.clone().sub(hip)
+  const gap = arm.hand.clone().sub(hip)
+  gap.addScaledVector(upper, -clamp(gap.dot(upper) / upper.lengthSq(), 0, 1))
+  const out = across(hips).multiplyScalar(side)
+  const beside = gap.dot(out)
+  const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
+  const least = margin - 1.3 * gap.addScaledVector(out, -beside).lengthSq() / margin
+  // A soft start, so that the hand does not turn a corner.
+  const short = least - beside
+  arm.hand.addScaledVector(out, share * 0.5 * (short + Math.hypot(short, 0.03)))
+  const length = arm.shoulder.distanceTo(arm.elbow)
+  const span = arm.hand.clone().sub(arm.shoulder)
+  arm.hand.copy(arm.shoulder).add(span.clampLength(0, 1.98 * length))
+  const axis = arm.hand.clone().sub(arm.shoulder)
+  const half = axis.length() / 2
+  axis.normalize()
+  const bend = arm.elbow.clone().sub(arm.shoulder)
+  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(length ** 2 - half ** 2))
+  arm.elbow.lerpVectors(arm.shoulder, arm.hand, 0.5).add(bend)
+  return arm
 }
 
 function ownArm(shoulder, heading, side, run, style) {
