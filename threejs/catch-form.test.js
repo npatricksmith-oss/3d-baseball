@@ -4,7 +4,7 @@ import { Vector3 } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { CATCH, catchForm } from './catch-form.js'
 import { playerPose } from './defense.js'
-import { angle, bagOffset, fitToBase, forward, turn } from './motion.js'
+import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './pool-games.js'
@@ -123,6 +123,18 @@ test('running speed, direction and height choose the kind of catch', () => {
   assert.equal(kind({ wide: 1 }).kind, 'one', 'outside his shoulders')
   assert.equal(kind({ height: 2.3 }).kind, 'one', 'over his head')
   assert.equal(kind({ velocity: [0, 6], height: 0.05, incoming: [0, -1, 0], air: false }).kind, 'chase', 'running a ball down')
+})
+
+test('on the run to his throwing side he takes a grounder backhand, with the bare hand behind him', () => {
+  for (const { name, event, pose, form } of find('backhand', ({ form }) => form.backhand > 0.9)) {
+    const side = event.throwingSide ?? 1
+    const out = across(pose.chest).multiplyScalar(side)
+    const glove = pose.arms[pose.gloveArm].hand.clone().sub(pose.neck)
+    const bare = pose.arms[1 - pose.gloveArm].hand.clone().sub(pose.neck)
+    assert.ok(glove.dot(out) > 0.1, `${name}: glove ${glove.dot(out).toFixed(2)} m over`)
+    assert.ok(bare.dot(forward(pose.chest)) < -0.1, `${name}: bare hand ${bare.dot(forward(pose.chest)).toFixed(2)} m ahead`)
+    assert.equal(form.kind, 'one')
+  }
 })
 
 test('a man on any base stretches off it with the throwing-side foot down', (t) => {

@@ -1044,6 +1044,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is

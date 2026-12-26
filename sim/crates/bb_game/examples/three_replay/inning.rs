@@ -267,7 +267,7 @@ fn pickoff_replay(
     if let Some(d) = pick.viz.runner_dives.first() {
         p["dive"] = json!({
             "runner": d.agent, "leave": d.t_leave as f32, "end": d.t_end as f32,
-            "up": d.t_up as f32, "touch": c.t_touch as f32,
+            "up": pick.back_up_at(d) as f32, "touch": c.t_touch as f32,
             "from": [d.hand_leave.x, d.hand_leave.y, d.hand_leave.z],
             "to": [d.hand_end.x, d.hand_end.y, d.hand_end.z]
         });

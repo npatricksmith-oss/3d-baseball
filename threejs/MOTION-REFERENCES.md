@@ -1325,13 +1325,16 @@ He dives off one foot with both arms out, and his legs swing up behind him as hi
 Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
 All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.
 
-## Tags on a man who slides, and the last changes from the checkers (December 26)
+## Tags on a man who slides, the backhand, and the last changes from the checkers (December 26)
 
 | Source | What it shows | In the viewer |
 | --- | --- | --- |
 | Rafaela's throw home, Jung is out (MLB 2024, slow replay from center field) | The catcher is down on his left knee before the ball comes and sits back over that heel. The right foot is flat, out to the side. Both arms reach out, the glove goes down to the shin and stays on the runner, who takes him round with him. | `low-tag.js`, `onLeg` in `body-tag.js` |
 | [Kiner-Falefa at second](https://bdata-producedclips.mlb.com/e218c2ea-6d6c-43e8-a5cc-d207d2cc6317.mp4), slow replay 0:18–0:21 | The throwing-side leg goes far out and that knee sinks to the dirt. He leans to the runner over the other knee, with the bare hand on his thigh. The glove stays on the runner. | `KNEEL` in `steal-cover.js` |
 | [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
+| Two third basemen take a grounder backhand on the run (the owner's reference films, not in the repository) | The legs stay long and the chest goes lower than the belt. The glove goes out beyond the throwing-side foot, fingers down. The bare arm stays back behind him until he has the ball. | `backhand` in `catch-form.js`, `HEAD_DOWN` in `fielding-body.js` |
+| A shortstop turns a double play (the same films) | He bends at the hips over the ball and stays bent until he throws. | `turnTwo` in `defense.js` |
+| Rollins takes a slow roller (the same films) | He stays bent as his arm goes back. He takes the ball with his bare hand and throws on the run, which the viewer does not draw: in the recording the man slows down first. | `fieldingBody` in `fielding-body.js` |
 
 He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
 from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the

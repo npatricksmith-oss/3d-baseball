@@ -143,7 +143,8 @@ function kneeling(pose, plan, t, style, room) {
   // The glove goes from the ball to a place low in front of the runner's shoe.
   const wait = shoe.clone().addScaledVector(forward(plan.facing), -0.26).setZ(0.26)
   const hand = caught.clone().lerp(wait, ease(t, at + 0.02, Math.max(at + 0.12, tag - 0.16)))
-  if (t < at) hand.copy(point(neck, chest, glove * 0.05, 0.42 * scale, -0.36)).lerp(caught, ease(t, at - 0.3, at - 0.03))
+  // Both arms are out for the throw well before it comes.
+  if (t < at) hand.copy(point(neck, chest, glove * 0.05, 0.5 * scale, -0.3)).lerp(caught, ease(t, at - 0.42, at - 0.14))
   hand.lerp(point(neck, chest, glove * 0.1, 0.36 * scale, -0.2), shown)
   const arms = pose.arms.map((arm, i) => {
     const side = i ? 1 : -1

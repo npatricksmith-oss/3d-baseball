@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, angle, clamp, ease, forward, turn } from './motion.js'
+import { across, angle, clamp, ease, forward, lerp, turn } from './motion.js'
 import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 
@@ -20,6 +20,7 @@ export const CATCH = {
   basketFall: 35, // and the ball dropping at least this steeply
   openRun: 50, // most his body stays turned along a run at the catch
   openReach: 40, // most he turns toward a ball wide of his shoulders
+  backhand: 0.42, // how far out on his throwing side a backhand catch is
   lineUp: 0.55, // most his last steps carry him sideways to get behind it
   easyFly: 1.2, // an outfielder takes a fly at or above this with the glove alone
   runningFly: 3.5, // and one below it when he runs at least this fast
@@ -67,7 +68,11 @@ export function catchForm(event) {
   const easy = twoHands && !!event.caughtInAir &&
     (height >= CATCH.easyFly || speed >= CATCH.runningFly) && gloveAlone(actor)
   const kind = special ? 'dive' : overShoulder ? 'shoulder' : basket ? 'basket' : chase ? 'chase' : twoHands && !easy ? 'two' : 'one'
-  return { kind, from, speed, away, sideways, side, offset, height, fall,
+  // A grounder he runs across to on his throwing side he takes backhand, out
+  // beyond that foot. See MOTION-REFERENCES.md.
+  const backhand = kind === 'one' && !event.bag && !event.caughtInAir && fingers < 0
+    ? ease(sideways * (event.throwingSide ?? 1), 2.8, 4) * (1 - ease(Math.abs(away), 2.2, 3.4)) : 0
+  return { kind, backhand, from, speed, away, sideways, side, offset, height, fall,
     fingers: basket ? -1 : fingers, facing: bodyFacing(event, kind, { from, velocity, speed, side, offset, sideways, away }) }
 }
 
@@ -108,7 +113,8 @@ export function lineUp(event) {
     return null
   const out = across(form.facing)
   const wide = form.offset.dot(out) + 0.08 * throwingSide
-  return out.multiplyScalar(stepAcross(wide))
+  const back = form.backhand ?? 0
+  return out.multiplyScalar(lerp(stepAcross(wide), wide - (CATCH.backhand + 0.08) * throwingSide, back))
 }
 
 // When he has reached the spot. A fielder waiting under a fly turns to
