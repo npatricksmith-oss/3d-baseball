@@ -753,13 +753,24 @@ test("the footer's hits and at-bats are the simulator's own", () => {
 })
 
 test('a saved play shows the pitch count that was kept with it, and no count without one (#735)', () => {
-  const play = wholeGame(1).plays.find((p) => p.pitch.before.inning > 1 && p.pitch.call !== 'Pickoff')
-  const count = (thrown) => {
-    const box = fakeBoard()
-    scoreboard([play], box.board, ['NYS', 'BOS'], undefined, { live: true, thrown })(0, true)
-    return box.text('.bug-pitches')
+  const { plays } = wholeGame(1)
+  const counts = pitchCounts(plays)
+  const box = fakeBoard()
+  const game = scoreboard(plays, box.board, ['NYS', 'BOS'])
+  const alone = (play, thrown) => {
+    const { board, text } = fakeBoard()
+    scoreboard([play], board, ['NYS', 'BOS'], undefined, { live: true, thrown })(0, true)
+    return text('.bug-pitches')
   }
-  assert.deepEqual([count([16]), count()], ['P: 17', 'P: –'])
+  let later = 0
+  plays.forEach((play, i) => {
+    game(i, true)
+    assert.equal(alone(play, [counts[i]]), box.text('.bug-pitches'), `play ${i}`)
+    if (play.pitch.before.inning === 1) return
+    later++
+    assert.equal(alone(play), 'P: –', `play ${i}`)
+  })
+  assert.ok(later)
 })
 
 test("the footer shows last names, the season average in a league game, and the pitcher's count and speed", () => {
