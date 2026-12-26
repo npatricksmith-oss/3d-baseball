@@ -1057,6 +1057,10 @@ whole game, play 55 with the Fielder close-up on the second baseman.
 With the ball he turns to his glove side, comes side-on and throws, all in one
 direction. His body goes back from the target and not round the ball.
 
+Every man who waits for a throw, at a base or not, holds the open glove and the
+bare hand up in front of his chest until the ball comes (`throw-target.js`,
+`throw-target.test.js`).
+
 A man who tags a runner leans out in time for the tag and comes back after it
 (`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
 (`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose

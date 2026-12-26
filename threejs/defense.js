@@ -44,6 +44,7 @@ import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
+import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
 import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
@@ -716,6 +717,7 @@ function upright(play, actor, t, contact, events, base) {
     ? pickoffEvent(play, actor)
     : eventFor(actor, events, t)
   relayPlan(actor, events)
+  targetPlan(actor, events)
   cutPlan(play, actor, events)
   if (actor.fielding) keepSight(play, actor, contact, events)
   const change = (popped.length ? afterPop(event, events) : null) ?? (actor.fielding
@@ -1115,6 +1117,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const cut = signal ? null : plannedCut(actor)
   const signs = signal ? relayHands(signal, t) : cut ? cutHands(cut, t) : null
   if (signs) ready = Math.max(ready, 0.3 * signs.weight * signs.drop)
+  // He shows the thrower his glove (throw-target.js).
+  const shown = plannedTarget(event)
+  const target = shown ? targetAt(shown, t) : 0
+  if (target) ready = Math.max(ready, 0.55 * target * (1 - field))
   // Carry the belt and shoulders with each step back from the lead.
   const stepTurn = 0.55 * run.walk + 0.45 * (run.lead?.back ?? 0)
   // Taking a feed at a base to throw it on, he holds his shoulders still.
@@ -1517,7 +1523,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const inside = pelvis.clone().sub(event.bag).dot(split.infield)
     const room = aside * Math.max(0, 0.42 - inside)
     const least = aside * (0.2 * ease(at, -0.4, 0) - inside)
-    const hipRoom = Math.min(room, Math.max(least, free / 0.8, 0))
+    const hipRoom = Math.min(room, Math.max(least, free / 0.8, 0)) * (1 - split.near)
     pelvis.addScaledVector(split.infield, hipRoom)
     neck.addScaledVector(split.infield, Math.min(0.8 * hipRoom, free))
   }
@@ -2088,6 +2094,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.addScaledVector(across(heading), side * 0.12 * rising).addScaledVector(front, 0.12 * rising)
       hand.addScaledVector(front, 0.12 * Math.sin(Math.PI * drop) * weight)
     }
+    if (target) {
+      const up = glove ? facing(neck, side * 0.15, 0.42, -0.2) : facing(neck, side * 0.13, 0.36, -0.25)
+      hand.lerp(up, target * (glove ? 1 : 0.85))
+    }
     if (present) {
       const height = clamp(event.height - neck.z - 0.14, -0.43, 0.018)
       const ready = glove
@@ -2351,7 +2361,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const pole = facing(new V(), side * 0.86, -0.75, -1)
     // Let go of the running stroke before the hands come up together.
     const raise = !glove && form?.kind === 'two' ? ease(dt, -0.78, -0.45) * (1 - ease(dt, 0.2, 0.5)) : 0
-    const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - raise)
+    const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - raise) * (1 - target)
     if (free) {
       const running = stroke.elbow.clone().sub(shoulder.clone().lerp(stroke.hand, 0.5))
       pole.lerp(running.setLength(1.51), free)
