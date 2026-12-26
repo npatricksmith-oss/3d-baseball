@@ -1,4 +1,5 @@
 import { loadBanks } from './sound-bank.js'
+import { ease } from './axes.js'
 import { listenTo, fieldMixer, standEffect } from './stands-sound.js'
 import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
 
@@ -39,6 +40,7 @@ export function stadiumSound(button, slider, kitButton, files) {
   let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
+  let chant
   const defaults = new Map()
   let local = new Map(), kit = defaults
   let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
@@ -200,7 +202,7 @@ export function stadiumSound(button, slider, kitButton, files) {
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
-    update(playing, strength, attendance, elapsed) {
+    update(playing, strength, attendance, elapsed, rate = 1) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -210,11 +212,15 @@ export function stadiumSound(button, slider, kitButton, files) {
       if (audible && (context.state === 'closed' ||
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
+      if (rate !== 1 && sources.delete(chant)) chant.stop()
       const skip = !audible || needsResume() || elapsed < from || elapsed - from > .5
       if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        // The words and responding claps must keep the same real-time
+        // rhythm and come to rest before the pitch leaves the hand.
+        if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue
         if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
         const plate = /^umpire\/(ball|strike)/.test(cue.kind)
         const key = plate ? callSeed :
@@ -223,7 +229,9 @@ export function stadiumSound(button, slider, kitButton, files) {
           announcement = standEffect(context, master, kit, cue, hashSeed(nextSeed, 0) + cue.message)
           track(announcement)
         } else if (cue.level != null) {
-          track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key))
+          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key)
+          if (cue.kind === 'chant') chant = source
+          track(source)
         } else {
           track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
         }
@@ -231,13 +239,18 @@ export function stadiumSound(button, slider, kitButton, files) {
       const levels = scene?.levels(elapsed, strength, attendance)
       if (!skip && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time
-      master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
+      // Let the last whistle and roar recede before the final card.
+      const fade = scene?.finalAt == null ? 1 : ease(scene.finalAt - elapsed, 0, .65)
+      master.gain.setTargetAtTime(audible ? Number(slider.value) * fade : 0, time, .012)
       for (const [name, { gain }] of layers) {
         const target = levels?.[name] ?? 0
         const swell = name === 'cheer' || name === 'applause' || name === 'roar'
-        const decay = swell && target < gain.value && !skip ? .46 : .1
+        // Release a pre-pitch swell quickly enough for the mitt. After
+        // a jump, replace the old play's residual roar immediately.
+        const decay = skip || from == null ? .012 : swell && target < gain.value && elapsed > .5 ? .37 : .1
         gain.setTargetAtTime(target, time, decay)
       }
     },
+    finalCardAt(t) { scene.finalAt = t },
   }
 }

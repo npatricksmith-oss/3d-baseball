@@ -1,4 +1,5 @@
 import { attendance, reaction } from './crowd.js'
+import { lastCallEnd } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
 import { stagedPlay } from './moment.js'
 import { scorersDone } from './scorer-finish.js'
@@ -875,6 +876,11 @@ async function start(initial = null) {
     startTime = playStart(play)
     maxTime = sideChange ? play.duration + sideChange.duration
       : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
+    // A final strike can leave only a fraction of a second after the call.
+    if (inning && !data.saved && !reel && play.pitch?.lineScore?.final) {
+      maxTime = Math.max(maxTime, lastCallEnd(play, signals))
+      sound.finalCardAt(maxTime)
+    }
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
@@ -1023,7 +1029,7 @@ async function start(initial = null) {
       again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: data.plays.length - 1,
     })
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {

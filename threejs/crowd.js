@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { crowdResponse } from './fan-reactions.js'
 
 function randomStream(seed) {
   let state = seed >>> 0
@@ -19,6 +20,9 @@ export function attendance(data) {
 // close game in the late innings draws a bigger reaction to an out.
 export function reaction(play, t, info, signals) {
   const before = play.pitch?.before
+  // A replay with both halves and the count uses the same timing as
+  // the sound mix. Old highlights may not identify the batting side.
+  if (before?.top != null) return crowdResponse(play, info, signals).at(t).energy
   const close = before && before.inning >= 7 && Math.abs(before.score[0] - before.score[1]) <= 2
   let level = 0
   function swell(at, size) {

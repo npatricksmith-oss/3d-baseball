@@ -34,11 +34,17 @@ export const standBank = {
   breeze: [7530, 19900, 1],
   cheer: [27530, 12100, 1],
   crowd: [39730, 29660, 1],
-  groan: [69490, 3610, 1],
-  rain: [73200, 14270, 1],
-  stands: [87570, 79120, 1],
-  roar: [166790, 18000, 1],
-  eruption: [184890, 7500, 1],
+  groan: [69490, 5260, 1],
+  rain: [74850, 14270, 1],
+  stands: [89220, 79120, 1],
+  roar: [168440, 18000, 1],
+  eruption: [186540, 7500, 1],
+  clapping: [194140, 1740, 4],
+  whoop: [201500, 1840, 3],
+  whistle: [207320, 1200, 3],
+  surge: [211220, 4470, 1],
+  chant: [215790, 1660, 8],
+  rallyClap: [229870, 560, 5],
 }
 
 export function unpack(context, audio, layout) {
