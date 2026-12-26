@@ -7,7 +7,8 @@ import { segmentDistance } from './arms.js'
 import { profile } from './profiles.js'
 import { carriedBat, swingBat, swingPose } from './swing.js'
 import { poseAt } from './tracks.js'
-import { wholeGame, reel } from './pool-games.js'
+import { gamesUntil } from './movement-fixtures.js'
+import { reel, wholeGame } from './pool-games.js'
 
 const X_AXIS = new V(1, 0, 0)
 
@@ -145,16 +146,17 @@ const counts = {
   swingBoxRight: 0,
 }
 
-for (const seed of [1, 2, 3]) {
-  test('released bats stay visible, land cleanly, and open the fingers in game ' + seed, () => {
-    const { park, plays } = wholeGame(seed)
+// A hit batter is rare: play on until there is one.
+const hitBatter = (p) => p.pitch?.call === 'HitByPitch' || p.pitch?.hitBatter
+for (const [i, { park, plays }] of (await gamesUntil([1, 2, 3], [({ plays }) => plays.some(hitBatter)])).entries()) {
+  test('released bats stay visible, land cleanly, and open the fingers in game ' + (i + 1), () => {
     for (const play of plays) {
       const { batting } = review(play)
       if (!batting) continue
       const hitter = play.actors.find((a) => a.id === play.batter)
       const [x0, y0] = hitter.track[0][1]
       const moved = hitter.track.some(([, p]) => p[0] !== x0 || p[1] !== y0)
-      const label = `seed ${seed} play ${play.index} (${play.summary})`
+      const label = `game ${i + 1} play ${play.index} (${play.summary})`
       if (!moved) {
         assert.equal(batDrop(play, hitter, batting, park.base), null, label + ' should keep bat in hand')
         counts.stationary++
@@ -164,7 +166,7 @@ for (const seed of [1, 2, 3]) {
       const drop = checkDrop(play, park.base, label)
       if (play.pitch.call === 'InPlay') counts.inPlay++
       else if (play.pitch.call === 'Foul') counts.foulRun++
-      else if (play.pitch.call === 'HitByPitch' || play.pitch.hitBatter) counts.hbp++
+      else if (hitBatter(play)) counts.hbp++
       else if (play.pitch.call === 'Ball' && play.pitch.before.balls === 3) counts.walk++
 
       if (drop.kind === 'walk') {

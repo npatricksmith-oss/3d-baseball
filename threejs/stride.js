@@ -7,7 +7,10 @@
 // project was obtained from mocap.cs.cmu.edu. The database was created with
 // funding from NSF EIA-0196217. The sprint follows published sprint
 // kinematics. See MOTION-REFERENCES.md.
+import { Vector3 } from 'three'
 import { clamp, ease, lerp } from './axes.js'
+
+const UP = new Vector3(0, 0, 1)
 
 const DEG = Math.PI / 180
 
@@ -159,7 +162,8 @@ export function bounce(age, hold, before, after) {
 // one it lands on, `time` seconds in the air. The hip carries the leg through
 // its cycle. What is left between that and the two prints is spread over the
 // step, so that the shoe leaves and lands with the speed it has there.
-// `hip(u)` gives the hip joint and the directions ahead and out at that moment.
+// `hip(u)` gives the hip joint and the directions ahead, out and up along the
+// body at that moment. He leans into a turn, and the leg swings in that plane.
 // `leave` and `land` are { ankle, heel, velocity } at the two ends. `keepLow` is how
 // much less the foot comes up, for a man who drives out of the box.
 // A difference in speed at either end is over within the first or last part of
@@ -176,13 +180,13 @@ export function swingShoe(u, time, speed, stature, hip, leave, land, keepLow = 0
   const [low, high] = [swingLeg(0, speed).up, swingLeg(1, speed).up]
   const rise = clamp(time / FULL_SWING_S, 0.5, 1) * (1 - keepLow)
   const at = (s) => {
-    const { joint, ahead, out } = hip(s)
+    const { joint, ahead, out, up = UP } = hip(s)
     const leg = swingLeg(s, speed)
     leg.up = lerp(lerp(low, high, s), leg.up, rise)
     return joint.clone()
       .addScaledVector(ahead, leg.ahead * stature)
       .addScaledVector(out, leg.wide * stature)
-      .setZ(joint.z + leg.up * stature)
+      .addScaledVector(up, leg.up * stature)
   }
   const h = 0.02
   const [start, end] = [at(0), at(1)]

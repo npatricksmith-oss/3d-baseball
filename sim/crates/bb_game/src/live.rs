@@ -17,9 +17,11 @@ use bb_agents::throwing::{self, SetUp};
 
 use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, held_tag_extra_at, tag_extra_at};
 
+mod behind_ball;
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
+mod back_to_first;
 mod bag_throw;
 mod close_in;
 mod come_in;
@@ -1008,7 +1010,7 @@ impl HolderLook {
         let feed = self.received_throw && !relay_seen;
         let pivot = feed && near(2) && base == 1;
         let transfer = if pivot {
-            throwing::pivot_s(mean.transfer_quick)
+            throwing::pivot_s(mean.transfer_quick, false)
         } else if relay_seen {
             // The relay man's exchange, his turn included (agent-models §5.5, §6.4).
             throwing::relay_s(mean.transfer_quick)
@@ -1144,6 +1146,8 @@ pub struct RunnerStartParams {
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
+    /// Ground past those leads, m (`bb_agents::running::LEAD_AFTER_THROWS_M`).
+    pub extra_lead_m: [f64; 4],
     pub shuffle: bb_agents::running::ShuffleParams,
     /// What each base's runner does on the pitch (shuffle or go); `None`: each decides from
     /// the rules state before the pitch (`pitch_moves`).
@@ -2955,6 +2959,8 @@ struct Fielder {
     /// How long he has before the play can need him at his spot, s (`Sim::time_in_hand`),
     /// worked out as he moves; `None`: it may need him now.
     in_hand: Option<f64>,
+    /// The spot behind the ball he worked out at his read of this time (`Sim::back_up_the_ball`).
+    behind: Option<(f64, Option<Vec3>)>,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -2968,6 +2974,9 @@ struct Fielder {
     pivot: bool,
     /// A pivot man who took the feed off the bag: his pivot starts when he reaches it.
     pivot_wait_bag: bool,
+    /// The feed he took for that pivot came up the runner's lane from the first-base side
+    /// (`throwing::lane_feed`): a slower pivot.
+    lane_feed: bool,
     /// He took a relay as the cutoff man (agent-models §5.5, the relay man's exchange): his
     /// set-up is `throwing::relay_s` from his catch, turn included, no early release.
     relayed: bool,
@@ -9190,15 +9199,20 @@ impl<'a> Sim<'a> {
         }
         for i in [0, 2, 3, 4, 5] {
             let fd = &self.f[i];
-            if fd.role == Role::Idle && fd.read_ball == self.ball_gen && fd.belief.is_some() && self.t >= fd.next_plan {
+            if self.free_to_help(i)
+                && fd.read_ball == self.ball_gen
+                && fd.belief.is_some()
+                && self.t >= fd.next_plan
+            {
                 self.read(i);
             }
         }
         for i in 0..6 {
-            if self.f[i].role == Role::Idle && self.home_cutoff_by_convention(i).is_some() {
+            if self.free_to_help(i) && self.home_cutoff_by_convention(i).is_some() {
                 self.take_own_job(i);
             }
         }
+        self.back_up_the_ball();
     }
 
     /// The outfielder who will field a ball the infielders take for a single (agent-models §5.7):
@@ -10160,6 +10174,7 @@ impl<'a> Sim<'a> {
 
     fn move_fielders(&mut self) {
         self.heed_first_base_call();
+        self.back_to_first();
         self.cover_feeds();
         // Once the ball is down he sees where it is and runs flat out to it.
         if !self.ball_still_up() {
@@ -10637,7 +10652,11 @@ impl<'a> Sim<'a> {
                         // the way he is moving, or the feed coming to him; his pivot starts
                         // when he has the bag.
                         fd.pivot = true;
-                        fd.set_base = throwing::pivot_s(fd.a.transfer_quick);
+                        fd.lane_feed = throwing::lane_feed(
+                            Vec3::new(-bv.x, -bv.y, 0.0),
+                            base_pos(1) - base_pos(2),
+                        );
+                        fd.set_base = throwing::pivot_s(fd.a.transfer_quick, fd.lane_feed);
                         fd.set_quick = fd.set_base;
                         let moving = (m::hypot(fd.vel.x, fd.vel.y) > PIVOT_FACE_MIN_MPS).then(|| Vec3::new(fd.vel.x, fd.vel.y, 0.0));
                         fd.face = Some(moving.unwrap_or(Vec3::new(-bv.x, -bv.y, 0.0)));
@@ -13700,7 +13719,7 @@ impl<'a> Sim<'a> {
                 f.face = moving.or(f.face);
                 f.catch_vel = f.vel;
                 f.took_diving = false;
-                f.set_base = throwing::pivot_s(f.a.transfer_quick);
+                f.set_base = throwing::pivot_s(f.a.transfer_quick, f.lane_feed);
                 f.set_quick = f.set_base;
                 f.up_at = f.up_at.max(t);
                 (f.pivot, f.pivot_wait_bag) = (true, false);
@@ -14682,7 +14701,7 @@ impl<'a> Sim<'a> {
             return Some(lead);
         }
         let avg = FielderAttrs::average(3);
-        let on = throwing::pivot_s(avg.transfer_quick)
+        let on = throwing::pivot_s(avg.transfer_quick, false)
             + throw_time(
                 THROW_EFFORT * avg.arm * throwing::PIVOT_SHARE,
                 (base_pos(1) - base_pos(b)).norm(),
@@ -15062,8 +15081,14 @@ impl<'a> Sim<'a> {
         let h = &self.f[by];
         let to = base_pos(b) - h.pos;
         let turn = h.catch_heading.filter(|_| !h.catch_received_throw).map(|f| throwing::turn_extra_s(f, to, h.a.throws)).unwrap_or(0.0);
-        let su = if h.pivot || h.pivot_wait_bag {
-            SetUp::pivot(throwing::pivot_s(h.a.transfer_quick), turn, throwing::exchange_footwork_s(h.catch_seen_vel, to, false))
+        // The pivot is his throw on to first only; to another base he throws as any receiver does.
+        let pivot = b == 1 && (h.pivot || h.pivot_wait_bag);
+        let su = if pivot {
+            SetUp::pivot(
+                throwing::pivot_s(h.a.transfer_quick, h.lane_feed),
+                turn,
+                throwing::exchange_footwork_s(h.catch_seen_vel, to, false),
+            )
         } else {
             let (base, quick) = if h.catch_received_throw {
                 (
@@ -15082,13 +15107,20 @@ impl<'a> Sim<'a> {
         };
         // Taken on the ground from a dive, or at full stretch, he is up first (both are seen).
         let up = self.secured_at + if h.took_diving { DIVE_GETUP_S } else if h.catch_stretched { STRETCH_COST_S } else { 0.0 };
+        // A pivot starts at the bag, not at the catch: at his touch of it, which all see, or
+        // when he will get there if he took the feed on his way (issue #159).
+        let up = match (pivot, h.pivot_wait_bag) {
+            (true, true) => up.max(self.cover_reach(by, 2, self.t, BAG_TOUCH_M).0),
+            (true, false) => up.max(h.up_at),
+            _ => up,
+        };
         // A feed with a double play on (fewer than two out, the force here, the batter visibly
         // running to first) comes as soon as the holder can let it go: he hurries a feed with
         // a force behind it (`holder_act`).
         let release = if self.dp_feed_seen(by, b) { su.earliest_s } else { su.set_s };
         let ready = match self.current_slide(by).filter(|_| b == 1) {
             Some(slide) if h.catch_received_throw => {
-                up.max(slide.at) + release + throwing::PIVOT_SLIDE_DELAY_S
+                up.max(slide.at) + release + self.slide_delay(by, base_pos(1))
             }
             Some(slide) => {
                 (up + release).max(slide.at + CARRY_THROW_S + throwing::PIVOT_SLIDE_DELAY_S)
@@ -15097,7 +15129,13 @@ impl<'a> Sim<'a> {
         };
         self.t.max(ready)
             + throw_time(
-                THROW_EFFORT * h.a.arm * infield_share(by, h.pos, b),
+                THROW_EFFORT
+                    * h.a.arm
+                    * if pivot {
+                        throwing::PIVOT_SHARE
+                    } else {
+                        infield_share(by, h.pos, b)
+                    },
                 to.norm(),
             )
     }
@@ -15224,7 +15262,8 @@ impl<'a> Sim<'a> {
             let on = going[r.start as usize];
             let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh.off(r.start) };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
-            let primary = primary_s(r.start, sizes[r.start as usize]);
+            let primary = primary_s(r.start, sizes[r.start as usize])
+                + self.inp.runner_start.extra_lead_m[r.start as usize];
             r.s = primary + gain;
             r.v = v.min(r.vmax);
             r.hold_s = None;
@@ -15421,10 +15460,12 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 carry_to: None,
                 carry_across: false,
                 in_hand: None,
+                behind: None,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
                 pivot_wait_bag: false,
+                lane_feed: false,
                 relayed: false,
                 deep_conv: 0,
                 feed_at: f64::INFINITY,
@@ -16025,6 +16066,8 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 
 #[cfg(test)]
 mod tests {
+    mod back_to_first_tests;
+    mod behind_ball_tests;
     mod bag_throw_tests;
     mod beside_fielder_tests;
     mod bounce_read_tests;
@@ -29205,6 +29248,17 @@ mod tests {
         batter_eta_s: f64,
         short_m: f64,
     ) -> (Sim<'static>, f64, f64, f64) {
+        feed_from(3, Vec3::new(12.0, 40.0, 0.0), at, batter_eta_s, short_m)
+    }
+
+    /// [`feed_to_shortstop`], the ball fielded and thrown by fielder `thrower` from `spot`.
+    fn feed_from(
+        thrower: usize,
+        spot: Vec3,
+        at: Vec3,
+        batter_eta_s: f64,
+        short_m: f64,
+    ) -> (Sim<'static>, f64, f64, f64) {
         const SS: usize = 5;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(5, 1)])));
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }])));
@@ -29220,12 +29274,22 @@ mod tests {
         let (b, r1) = (sim.r.iter().position(|r| r.start == 0).unwrap(), sim.r.iter().position(|r| r.start == 1).unwrap());
         (sim.r[b].s, sim.r[b].v, sim.r[b].goal, sim.r[b].direction) = (BASE_L - 8.2 * batter_eta_s, 8.2, 1, 1.0);
         (sim.r[r1].s, sim.r[r1].v, sim.r[r1].goal, sim.r[r1].direction) = (2.0 * BASE_L - short_m, 8.2, 2, 1.0);
-        // The second baseman fielded a ground ball at (12, 40) and throws to second.
-        let fielder_2b = sim.f[3].id;
+        // He fielded a ground ball there and throws to second.
+        let feeder = sim.f[thrower].id;
         sim.emit(Input::BallTouched { t: 1.2, what: Touch::Ground { x: 10.0, y: 36.0 } });
-        sim.emit(Input::GloveSecured { t: 1.7, fielder: fielder_2b, x: 12.0, y: 40.0 });
-        sim.emit(Input::BallReleasedFromGlove { t: 2.0, fielder: fielder_2b, kind: ReleaseKind::Throw, infielder: true });
-        let from = Vec3::new(12.0, 40.0, 1.5);
+        sim.emit(Input::GloveSecured {
+            t: 1.7,
+            fielder: feeder,
+            x: spot.x,
+            y: spot.y,
+        });
+        sim.emit(Input::BallReleasedFromGlove {
+            t: 2.0,
+            fielder: feeder,
+            kind: ReleaseKind::Throw,
+            infielder: true,
+        });
+        let from = Vec3::new(spot.x, spot.y, 1.5);
         let to = Vec3::new(at.x, at.y, 1.2);
         let h = Vec3::new(to.x - from.x, to.y - from.y, 0.0);
         let tf = h.norm() / 25.0;
@@ -29362,7 +29426,7 @@ mod tests {
             sim.secured_at = sim.t - held;
             let f = &mut sim.f[SS];
             f.up_at = sim.secured_at;
-            f.set_base = throwing::pivot_s(f.a.transfer_quick);
+            f.set_base = throwing::pivot_s(f.a.transfer_quick, false);
             f.set_quick = f.set_base;
             (f.pivot, f.pivot_wait_bag) = (true, true);
             let by = f.id;
@@ -29484,7 +29548,7 @@ mod tests {
         fd.catch_vel = Vec3::ZERO;
         fd.pivot = true;
         fd.pivot_wait_bag = true;
-        fd.set_base = throwing::pivot_s(fd.a.transfer_quick);
+        fd.set_base = throwing::pivot_s(fd.a.transfer_quick, false);
         fd.set_quick = fd.set_base;
         fd.face = Some(Vec3::new(-1.0, 1.0, 0.0).normalized());
         fd.target = base_pos(2);
@@ -29557,13 +29621,16 @@ mod tests {
         sim.f[B2].catch_vel = Vec3::ZERO;
         sim.f[B2].face = Some(Vec3::new(0.0, -1.0, 0.0)); // facing the feed, away from both targets' glove sides
         sim.f[B2].pivot = true;
-        sim.f[B2].set_base = throwing::pivot_s(sim.f[B2].a.transfer_quick);
+        sim.f[B2].set_base = throwing::pivot_s(sim.f[B2].a.transfer_quick, false);
         sim.f[B2].set_quick = sim.f[B2].set_base;
         let tr = sim.f[B2].a.transfer_quick;
         let first = sim.set_up_for(B2, base_pos(1)).set_s;
         let third = sim.set_up_for(B2, base_pos(3)).set_s;
         let home = sim.set_up_for(B2, base_pos(4)).set_s;
-        assert!(first >= throwing::pivot_s(tr) - 0.12 - 1e-9, "to first {first:.3}");
+        assert!(
+            first >= throwing::pivot_s(tr, false) - 0.12 - 1e-9,
+            "to first {first:.3}"
+        );
         for (name, s) in [("third", third), ("home", home)] {
             assert!(
                 s <= throwing::base_throw_s(tr) + 0.12 + 0.2 + 1e-9,
@@ -30481,9 +30548,10 @@ mod tests {
             carry3.ball_at - fd.up_at > fd.a.transfer + 0.2,
             "setup: he is set before the touch"
         );
+        // The first baseman is set on his bag: he takes the ball at the end of his stretch.
         let flight = throw_time(
             THROW_EFFORT * fd.a.arm * infield_share(B3, base_pos(3), 1),
-            (base_pos(1) - base_pos(3)).norm(),
+            (base_pos(1) - base_pos(3)).norm() - RECEIVE_REACH - BAG_STRETCH_GAIN_M,
         );
         let expect = carry3.ball_at + CARRY_THROW_S + flight + 0.05;
         assert!(

@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -1113,11 +1113,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const strideLift = 0.065 * moveWeight
 
   const legs = [-1, 1].map((side) => {
-    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
+    const hip = point(pelvis, hips, side * HIP_HALF * build, 0, 0)
     const phase = strideCycle + (side > 0 ? Math.PI : 0)
     const stepFwd = Math.sin(phase) * strideLen
     const stepUp = Math.max(0, Math.cos(phase)) * strideLift
-    const footSide = side * lerp(stanceWidth, 0.13, moveWeight)
+    const footSide = side * lerp(stanceWidth, 0.065, moveWeight)
     const toe = hips + side * lerp(0.18, 0.26, setWeight) * (1 - moveWeight)
     const heel = stepUp > 0.005 ? -0.14 * (stepUp / Math.max(strideLift, 0.01)) : 0
     return legTarget(
@@ -1127,7 +1127,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       heel,
       hips,
       0.443 * stature,
-      side * 0.12,
+      side * lerp(0.12, 0.04, moveWeight),
     )
   })
 

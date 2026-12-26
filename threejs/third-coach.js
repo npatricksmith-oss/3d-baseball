@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, joint, lerp, point } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { between, gazeAt, neckTurn } from './crew-look.js'
 import { turningPoint } from './dugouts.js'
 import { poseAt } from './tracks.js'
@@ -135,7 +135,7 @@ export function coachPose(play, actor, t, base, events = [], signals = []) {
   const far = Math.max(1.5, Math.hypot(gaze.point.x - spot.x, gaze.point.y - spot.y))
   const look = clamp(Math.atan2(gaze.point.z - neck.z - 0.16, far), -0.35, 0.45) * (1 - signing)
   const legs = [-1, 1].map((side) => legTarget(
-    point(pelvis, hips, side * 0.104 * build, 0, 0),
+    point(pelvis, hips, side * HIP_HALF * build, 0, 0),
     point(spot, hips, side * lerp(0.23, 0.27, Math.max(set, signing)), side * 0.05, 0.092),
     hips + side * 0.22, 0, hips, 0.443 * stature, side * 0.13,
   ))

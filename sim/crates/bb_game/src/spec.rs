@@ -250,6 +250,7 @@ impl Game {
             advance: Default::default(),
             checks: 0,
             disengagements: 0,
+            watch: Default::default(),
             play: 0,
             prev: None,
             last_v: None,

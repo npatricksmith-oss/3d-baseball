@@ -2,8 +2,8 @@
 // analytically so the body, step clock and animation all cover the same
 // distance, including a short trip that never reaches a cruise.
 import { CatmullRomCurve3 } from 'three'
-import { angle, clamp, ease, forward, lerp, point, turn } from './motion.js'
-import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
+import { across, angle, clamp, ease, forward, lerp, point, turn } from './motion.js'
+import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { PIT_STEPS, STEP_RISE, STEP_RUN, PIT_DEEP } from './dugouts.js'
 import { locomotion } from './locomotion.js'
 
@@ -204,7 +204,7 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
   )
   const place = (j) => placeAt(mover, course, stations[clamp(j, 0, last)])
   const mark = (j, side, toe = place(j).course) => {
-    const width = j <= 0 || j >= last ? 0.155 : 0.083
+    const width = j <= 0 || j >= last ? 0.155 : 0.055
     const { position: mid } = place(j)
     const foot = point(mid, toe, side * width, 0, 0)
     // Centre the whole sole, including the longer toe box, on the
@@ -238,6 +238,8 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
     // the heel behind the hip before reaching ahead for the next plant.
     const swing = ease(u, 0, 1) - 0.063 * run * arc * arc
     const ankle = a.clone().lerp(b, swing)
+    // The shoe goes round the planted one, which stands near the same line.
+    ankle.addScaledVector(across(course), side * 0.02 * arc)
     const rise = b.z - a.z
     // Lift early on ascent and clear the lip before descending.
     ankle.z = lerp(a.z, b.z, rise > 0 ? ease(u, 0, 0.54) : ease(u, 0.46, 1))
@@ -265,12 +267,12 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
   function solve(pelvis, hips) {
     return targets.map(({ ankle, heel, toe }, index) => {
       const side = index ? 1 : -1
-      const hip = point(pelvis, hips, side * 0.104 * build, 0, side * 0.014 * balance)
+      const hip = point(pelvis, hips, side * HIP_HALF * build, 0, side * 0.014 * balance)
       withinReach(hip, ankle, 0.443 * stature, 1, 1)
       const floor = surface(ankle, toe)
       ankle.z = Math.max(ankle.z, floor + soleHeight(heel))
       ankle.z -= floor
-      const leg = legTarget(hip.clone().setZ(hip.z - floor), ankle, toe, heel, hips, 0.443 * stature, side * 0.07)
+      const leg = legTarget(hip.clone().setZ(hip.z - floor), ankle, toe, heel, hips, 0.443 * stature, side * 0.03)
       for (const v of [leg.hip, leg.ankle, leg.knee, leg.print]) v.z += floor
       leg.floor = floor
       return leg

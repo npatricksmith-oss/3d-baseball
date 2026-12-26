@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { profile } from './profiles.js'
 import { gazeAt, neckTurn } from './crew-look.js'
 
@@ -701,7 +701,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
 
     const legs = [-1, 1].map((side) =>
       legTarget(
-        point(pelvis, hips, side * 0.104 * build, 0, 0),
+        point(pelvis, hips, side * HIP_HALF * build, 0, 0),
         point(localOrigin, hips, side * 0.21, side * 0.04, 0.092),
         hips + side * 0.2,
         0,
@@ -795,7 +795,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
   // Feet stay planted on the dugout floor in front of the bench.
   const footFwd = variant === 2 ? 0.42 : 0.35
   const legs = [-1, 1].map((side) => {
-    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
+    const hip = point(pelvis, hips, side * HIP_HALF * build, 0, 0)
     const footSide = side * lerp(0.16, 0.19, standUp)
     return legTarget(
       hip,

@@ -1,6 +1,6 @@
 import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 
 // How high the top of a bag stands above the dirt (field.js), in metres.
@@ -88,7 +88,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     arm.hinge = (leads ? 0.4 : 0.8) * weight
 
     const leg = pose.legs[i]
-    const hip = leg.hip.lerp(point(pelvis, heading, side * 0.11 * style.build, 0, 0), weight)
+    const hip = leg.hip.lerp(point(pelvis, heading, side * HIP_HALF * style.build, 0, 0), weight)
     // Swing the other foot wide of the knee. The trailing foot follows
     // after the lead foot is down. A runner tagged short stays off the bag.
     const step = leads ? ease(phase, 0.05, 1) : gather
@@ -224,7 +224,7 @@ export function feetFirst(pose, actor, slide, t, style) {
 
   for (const [i, side] of [-1, 1].entries()) {
     const leg = pose.legs[i]
-    const hip = leg.hip.lerp(point(seat, heading, side * 0.105 * build, 0, 0), weight)
+    const hip = leg.hip.lerp(point(seat, heading, side * HIP_HALF * build, 0, 0), weight)
     // Raise the heel on approach so it rides over the bag’s shoulder. With
     // a reach, the foot is there at the touch, before the body stops, and
     // comes down partway, then the rest as he gathers himself.
