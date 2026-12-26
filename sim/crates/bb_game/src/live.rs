@@ -26,6 +26,7 @@ mod backups;
 mod bag_throw;
 mod close_in;
 mod come_in;
+mod contact_play;
 pub mod cut_trace;
 mod dive_reach;
 mod easy_fly;
@@ -3155,6 +3156,8 @@ struct Runner {
     /// The bag he last looked on from before it (agent-models §6.2): coming round his goal
     /// to decide there, he looks at the play where he must start to slow for it.
     early_look: Option<u8>,
+    /// He broke for home on the contact play (`Sim::contact_play`).
+    on_contact: bool,
     /// The batter-runner's choice to come round first at the speed of his path (`Sim::hard_turn`).
     hard_turn: Option<bool>,
     /// How he comes into the base he is running to (agent-models §6.2, "Coming into a
@@ -3520,6 +3523,22 @@ fn fact_time(f: &Input) -> Option<f64> {
 /// (docs/calibration/2026-12-24-throw-speeds.md §6).
 const FIRST_OUT_W: [f64; 2] = [0.825 * 0.825, 0.859 * 0.859];
 
+/// The weight of the out at home with nobody out and with one out, on a tag and on a force
+/// (bases loaded), by the same rule: the square of what it saves over what the force at second
+/// saves. By run expectancy with runners on first and third and nobody out, all safe leaves
+/// 1 + 1.51 runs, the force at second 1 + 0.54, the out at home 0.94: (2.51 − 0.94) / (2.51 −
+/// 1.54) = 1.62; with one out (1.94 − 0.46) / (1.94 − 1.23) = 2.08; loaded 1.47 and 1.62.
+/// So he throws home rather than to a sure out at first from a 50% chance with nobody out and
+/// from 41% with one. Until 2026-12-26 it was 1.3 [E], which asked for 72% and 75%
+/// (docs/calibration/2026-12-26-infield-in.md §3).
+const HOME_OUT_W: [[f64; 2]; 2] = [[2.6, 4.3], [2.2, 2.6]];
+
+/// The weight of the second out of a double play that ends the inning with a runner on his way
+/// home, who then does not score. By the same rule the two outs together are worth
+/// (1.94 / 0.71)² = 7.5 with runners on first and third and (2.63 / 1.12)² = 5.5 with the bases
+/// loaded, where the first of them is worth 1.
+const RUN_SAVING_SECOND_OUT_W: f64 = 5.5;
+
 fn out_weight_at(goal: u8, outs: u8, force: bool) -> f64 {
     match (goal, outs) {
         (_, 2..) if force => 1.0,
@@ -3527,7 +3546,7 @@ fn out_weight_at(goal: u8, outs: u8, force: bool) -> f64 {
         (0 | 1, _) => FIRST_OUT_W[outs as usize],
         (2, _) => 1.0,
         (3, _) => 1.1,
-        _ => 1.3,
+        _ => HOME_OUT_W[usize::from(force)][outs as usize],
     }
 }
 
@@ -6770,7 +6789,9 @@ impl<'a> Sim<'a> {
             self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
         } else {
             let pred = look.project(self.inp.field, [0.0; 4]);
-            if !self.tag_up_worth_leaving(k, score, &paths, &pred) {
+            if self.contact_play(k, Some(&pred)).is_none()
+                && !self.tag_up_worth_leaving(k, score, &paths, &pred)
+            {
                 // He reads it dropping, but the tag-up he would give up is worth more than going
                 // now (agent-models §6.3, review P2-1): back to the bag, and he keeps watching.
                 self.r[k].tag_up = true;
@@ -6780,7 +6801,7 @@ impl<'a> Sim<'a> {
             self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
             if self.r[k].goal > self.r[k].start {
                 self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
-            } else {
+            } else if self.contact_play(k, Some(&pred)).is_none() {
                 // The decision keeps him at his base: he stays tagging and looks again, as at a
                 // relook (agent-models §6.3; Opus ground-bounce review P3-2).
                 self.r[k].tag_up = true;
@@ -8875,7 +8896,11 @@ impl<'a> Sim<'a> {
                 return false;
             }
             let force = self.forced(k) && base == r.start + 1;
-            let tag = if force { 0.0 } else { self.f[i].a.tag_apply_s + tag_extra_at(base) };
+            let tag = if force {
+                0.0
+            } else {
+                self.f[i].a.tag_apply_s + self.tag_extra(base)
+            };
             runner_eta_to(r.s, base, r.v) + RACE_SIGMA_S >= flight + tag
         })
     }
@@ -11754,7 +11779,7 @@ impl<'a> Sim<'a> {
         let tag = if force {
             0.0
         } else {
-            self.inp.tag_up.typical_tag_s + tag_extra_at(base)
+            self.inp.tag_up.typical_tag_s + self.tag_extra(base)
         };
         let p = phi((runner_at - ball_at - tag) / RACE_SIGMA_S);
         (
@@ -12342,10 +12367,15 @@ impl<'a> Sim<'a> {
             self.expected_out_at_first(k, next, 2 * n + 1, self.t + t_run, contact)
         };
         let values = self.advance_values_with(k, at_base, self.t + t_run, first);
-        let own_go = !blocked && (must || adv.goes(margin, &values));
+        let play = if at_base == 3 {
+            self.contact_play(k, contact)
+        } else {
+            None
+        };
+        let own_go = !blocked && (must || play.unwrap_or_else(|| adv.goes(margin, &values)));
         // A discretionary look approaching or holding third. Leave contact reads,
         // tag-ups, mandatory advances and between-base reversals alone.
-        let advice = (next == 4 && !blocked && !must && contact.is_none()
+        let advice = (next == 4 && !blocked && !must && contact.is_none() && play.is_none()
             && !r.tag_up && !r.retouch && r.set_start.is_none())
             .then(|| self.third_advice(k, adv));
         let go = advice.map_or(own_go, |a| third_coach::listen(adv, &values, margin, a.go));
@@ -12364,6 +12394,10 @@ impl<'a> Sim<'a> {
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         r.waiting = blocked;
+        r.on_contact = play == Some(true) && go;
+        if play == Some(false) {
+            r.loose_look_at = Some(self.t + RUNNER_CONTACT_REACT_S);
+        }
         if go {
             r.goal = next;
         } else {
@@ -12376,7 +12410,11 @@ impl<'a> Sim<'a> {
     /// to the base after his own: once there, every base on is a tag play (OBR 5.09(b)(6)),
     /// for the batter-runner too (review 2026-11-23, P2-2).
     fn race_tag_s(&self, k: usize, at_base: u8) -> f64 {
-        if self.runner_forced(k, k) && at_base == self.r[k].start { 0.0 } else { self.inp.tag_up.typical_tag_s + tag_extra_at(at_base + 1) }
+        if self.runner_forced(k, k) && at_base == self.r[k].start {
+            0.0
+        } else {
+            self.inp.tag_up.typical_tag_s + self.tag_extra(at_base + 1)
+        }
     }
 
     fn caught(&self) -> bool {
@@ -12569,6 +12607,14 @@ impl<'a> Sim<'a> {
         let (start, s_now) = (r.start, r.s);
         self.r[k].looked = seen;
         self.r[k].loose_look_at = None;
+        if self.contact_play(k, None) == Some(false) {
+            self.r[k].loose_look_at = Some(self.t + RUNNER_CONTACT_REACT_S);
+            return false;
+        }
+        // On the contact play an infielder's pickup does not stop him: only the throw does.
+        if self.r[k].on_contact && self.out.released.is_empty() {
+            return false;
+        }
         let from = (s_now / BASE_L).floor() as u8;
         let next = from + 1;
         // Forced to the next base, he has no choice (the force is on him as long as it is the
@@ -12613,7 +12659,10 @@ impl<'a> Sim<'a> {
         let draw = rr.truncated_normal(4.0);
         let noise = RUNNER_TIMING_SIGMA_S * draw;
         let margin = |t_ball: f64, t_self: f64| t_ball + tag_s - (self.t + t_self) + noise;
-        let (m_on, m_back) = (margin(ball_on, t_on) + tag_extra_at(next), margin(ball_back, t_back) + tag_extra_at(from));
+        let (m_on, m_back) = (
+            margin(ball_on, t_on) + self.tag_extra(next),
+            margin(ball_back, t_back) + self.tag_extra(from),
+        );
         // Whether he believes he makes each base at all (better than even), and which he
         // chooses by what each is worth (§6.3).
         // With two out the coach's send home has its own caution on the way home only; the way
@@ -12626,7 +12675,15 @@ impl<'a> Sim<'a> {
         let values = self.advance_values_with(k, from, self.t + t_on.min(t_back), first);
         let prefers_on = adv.chooses_between(m_on, m_back, &values, caution_on, adv.caution_z);
         if runner_trace::enabled() {
-            runner_trace::push_decision(self.trace_decision(k, next, ball_on + tag_s + tag_extra_at(next), self.t + t_on, noise, prefers_on, true));
+            runner_trace::push_decision(self.trace_decision(
+                k,
+                next,
+                ball_on + tag_s + self.tag_extra(next),
+                self.t + t_on,
+                noise,
+                prefers_on,
+                true,
+            ));
         }
         // Safe at neither: he goes for the base he has the better margin at, as he sees it,
         // however small, unless a fielder stands on it with the ball; if he is beaten there he
@@ -13893,10 +13950,11 @@ impl<'a> Sim<'a> {
             // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), or for a
             // throw as long as his glove takes from there to the runner (`catch_to_tag_s`), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86), except one caught in a
-            // rundown away from the plate.
+            // rundown away from the plate and on an infielder's throw (`Sim::tag_extra`).
             let tag_s = self.catch_to_tag_s(by, r)
                 + match (r.goal, r.rundown) {
                     (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
+                    (4, None) if fd.catch_received_throw => self.tag_extra(4),
                     (4, None) => held_tag_extra_at(4),
                     _ => 0.0,
                 };
@@ -14220,7 +14278,7 @@ impl<'a> Sim<'a> {
                 let tag = if o.force || appeal {
                     0.0
                 } else {
-                    self.f[receiver].a.tag_apply_s + tag_extra_at(b)
+                    self.f[receiver].a.tag_apply_s + self.tag_extra(b)
                 };
                 let bag_at = if appeal {
                     self.cover_reach(receiver, b, f64::INFINITY, BAG_TOUCH_M).0
@@ -14387,7 +14445,7 @@ impl<'a> Sim<'a> {
                 let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { runner_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
                 let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + held_tag_extra_at(b);
                 let race = self.throw_race(by, b);
-                let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
+                let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + self.tag_extra(b);
                 phi((self.t + t_run - carry.min(thrown)) / RACE_SIGMA_S)
             };
             // A runner running hard at the base ahead is a tag play there, not a rundown: the
@@ -15696,6 +15754,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             rundown_since: 0.0,
             rundown_ahead: None,
             early_look: None,
+            on_contact: false,
             hard_turn: None,
         })
         .collect();
@@ -16260,6 +16319,7 @@ mod tests {
     mod bounce_read_tests;
     mod carry_tests;
     mod close_in_tests;
+    mod contact_play_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod easy_fly_tests;
@@ -26315,7 +26375,7 @@ mod tests {
         let tag_away = tag + crate::play::THROWN_TAG_EXTRA_S;
         assert_eq!(sim.race_tag_s(0, 1), tag_away, "the batter-runner from first to second: a tag play");
         assert_eq!(sim.race_tag_s(1, 2), tag_away, "the runner from first, from second to third: a tag play");
-        assert_eq!(sim.race_tag_s(2, 3), tag + crate::play::HOME_TAG_EXTRA_S, "the runner from second, from third home: a tag play at home (owner Q86)");
+        assert_eq!(sim.race_tag_s(2, 3), tag + sim.tag_extra(4), "the runner from second, from third home: a tag play at home");
         sim.r[0].out = true;
         assert_eq!(sim.race_tag_s(1, 1), tag_away, "with the batter out nobody is forced");
     }
@@ -29369,8 +29429,8 @@ mod tests {
     /// loaded, one out, the first baseman 1 m from his bag with the batter 1.0 s away: the
     /// carry to first is sure, 1.0² × 0.74 = 0.74 (`FIRST_OUT_W`). The runners from first and second are 0.1 s
     /// from their bases (no play). The runner from third is placed so the force at home is
-    /// about 0.68 sure: 0.68² × 1.3 ≈ 0.60 < 0.74, so he takes first. Linear weighing would
-    /// give 0.68 × 1.3 = 0.88 > 0.74 and throw home.
+    /// about 0.45 sure: 0.45² × 2.6 ≈ 0.53 < 0.74 (`HOME_OUT_W`), so he takes first. Linear
+    /// weighing would give 0.45 × 2.6 = 1.17 > 0.74 and throw home.
     #[test]
     fn the_holder_weighs_p_squared_times_w() {
         const B1: usize = 2;
@@ -29390,11 +29450,11 @@ mod tests {
             let r = &mut sim.r[k];
             (r.s, r.v, r.goal) = ((r.start + 1) as f64 * BASE_L - 0.82, 8.2, r.start + 1);
         }
-        // Put the runner from third where the force at home has a 0.056 s margin (p ≈ 0.68).
+        // Put the runner from third where the force at home has a −0.015 s margin (p ≈ 0.45).
         (sim.r[3].s, sim.r[3].v, sim.r[3].goal) = (3.0 * BASE_L + 10.0, 8.2, 4);
         for _ in 0..6 {
             let home = *sim.holder_options(B1).iter().find(|o| !o.carry && o.base == 4).expect("a throw home");
-            sim.r[3].s -= 8.2 * (0.056 - (home.runner_at - home.ball_at));
+            sim.r[3].s -= 8.2 * (-0.015 - (home.runner_at - home.ball_at));
         }
         let opts = sim.holder_options(B1);
         let home = opts.iter().find(|o| !o.carry && o.base == 4).unwrap();
@@ -29403,7 +29463,7 @@ mod tests {
             .find(|o| o.carry && o.base == 1)
             .expect("a carry to first");
         assert!(
-            (0.63..0.73).contains(&home.p_out) && first.p_out > 0.999,
+            (0.4..0.5).contains(&home.p_out) && first.p_out > 0.999,
             "fixture: home {} first {}",
             home.p_out,
             first.p_out

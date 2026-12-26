@@ -446,6 +446,11 @@ impl Sim<'_> {
     pub(super) fn holder_options(&self, by: usize) -> Vec<HolderOption> {
         let fd = &self.f[by];
         let params = fd.a.throw_choice;
+        // Only the inning's end can keep a runner on his way home from scoring.
+        let run_coming = self
+            .r
+            .iter()
+            .any(|r| !r.out && !r.scored && visible_target(r, params) == Some(4));
         let mut options = Vec::new();
         for (k, r) in self.r.iter().enumerate() {
             if r.out || r.scored || r.overrun != OverrunPhase::None {
@@ -501,7 +506,11 @@ impl Sim<'_> {
                 // (Gemini A4 review P1-2).
                 let pivot_gate = if self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
                 if let Some((p_second, _)) = option.continuation.filter(|c| c.0 > pivot_gate) {
-                    let w_second = if self.st.outs + 1 >= 2 { 1.0 } else { 0.9 };
+                    let w_second = match self.st.outs {
+                        0 => 0.9,
+                        _ if run_coming => RUN_SAVING_SECOND_OUT_W,
+                        _ => 1.0,
+                    };
                     option.value += params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
                 }
                 option
@@ -522,7 +531,7 @@ impl Sim<'_> {
             let throw_tag = if touch {
                 0.0
             } else {
-                self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base)
+                self.f[race.receiver].a.tag_apply_s + self.tag_extra(base)
             };
             // The appeal is made at the touch too (`holder_act`), so like a force (`throw_race`)
             // it waits for a man who takes the throw short of the bag to get to it. Kept to

@@ -99,7 +99,7 @@ pub enum Infield {
     /// By the batter's side, the runners and the outs, as every club does by itself.
     #[default]
     Auto,
-    /// Everyone on the edge of the infield grass, to throw a runner out at home.
+    /// Everyone near the base paths, to throw a runner out at home.
     In,
     /// The first and third basemen only.
     Corners,
@@ -137,9 +137,11 @@ pub const SAVANT_SHIFT_LHB: [(f64, f64); 4] =
 pub const SAVANT_SHIFT_RHB: [(f64, f64); 4] =
     [(111.8, 27.7), (154.4, -6.1), (121.1, -38.2), (146.4, -23.2)];
 
-/// How far inside the base paths a drawn-in infielder stands, m [E]: on the edge of the infield
-/// grass. No measured depth is published (docs/calibration/2026-11-14-infield-alignment.md §1).
-const GRASS_EDGE_M: f64 = 1.0;
+/// How far from home a drawn-in infielder stands, ft, `(1B, 2B, 3B, SS)`: the mean of those who
+/// were in on ground balls with a runner on third in 2023 and 2024 (Savant gives where each
+/// responsible fielder started; `analysis/statcast/infield_in.py`; 1,269 men) [S]. Each keeps
+/// his usual direction.
+const IN_DEPTH_FT: [f64; 4] = [93.0, 109.0, 95.0, 108.0];
 /// How far from the foul line a man who guards it stands, m [E].
 const GUARD_LINE_M: f64 = 2.0;
 /// How much shallower or deeper than usual the outfield stands when told to, ft [E]. Regular
@@ -150,11 +152,8 @@ impl FieldCall {
     /// The spots this call gives in place of the usual `home` (`play::home_positions_for`).
     /// `holds_first`: the first baseman plays by the bag for a runner, and stays there.
     pub(crate) fn place(self, home: &mut [Vec3; 9], bats: Hand, holds_first: bool) {
-        let on_grass = |p: Vec3| {
-            // The base paths from first and third to second: |x| + y = 2 × 90 ft / √2.
-            let path = 27.432 * core::f64::consts::SQRT_2;
-            let r = p.norm();
-            p * ((path * r / (p.x.abs() + p.y) - GRASS_EDGE_M) / r).min(1.0)
+        let come_in = |home: &mut [Vec3; 9], i: usize| {
+            home[i] *= (IN_DEPTH_FT[i - 2] * 0.3048 / home[i].norm()).min(1.0);
         };
         let by_line = |p: Vec3| {
             let r = p.norm();
@@ -164,11 +163,11 @@ impl FieldCall {
         let first = if holds_first { 3 } else { 2 };
         match self.infield {
             Infield::Auto => {}
-            Infield::In => home[first..6].iter_mut().for_each(|p| *p = on_grass(*p)),
+            Infield::In => (first..6).for_each(|i| come_in(home, i)),
             Infield::Corners => {
-                home[4] = on_grass(home[4]);
+                come_in(home, 4);
                 if !holds_first {
-                    home[2] = on_grass(home[2]);
+                    come_in(home, 2);
                 }
             }
             Infield::Lines => {
@@ -637,7 +636,10 @@ mod tests {
                         }
                         continue;
                     }
-                    assert!(past_path(drawn[i]) < 0.0, "{i} is on the grass");
+                    // The men at the corners are at the edge of the grass, those in the middle on
+                    // the dirt near the base path.
+                    let limit = if i == 2 || i == 4 { 1.0 } else { 3.0 };
+                    assert!(past_path(drawn[i]) < limit, "{i} is in");
                     assert!(drawn[i].y > 0.0 && drawn[i].norm() <= usual[i].norm());
                 }
                 for home in [lines, drawn] {

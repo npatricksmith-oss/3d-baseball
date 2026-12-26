@@ -15,7 +15,7 @@ game without instructions does not change.
 | Take | No swing at the next pitch | |
 | Be patient, Protect | A swing must be worth 0.02 runs more, or less, than a take | [E], agent-models §3.5 |
 | Hit and run | The runners go and the batter swings at whatever comes | |
-| Infield in, Corners | On the edge of the infield grass, 1 m inside the base paths | [E]: no depth is published ([infield note §1](2026-11-14-infield-alignment.md)) |
+| Infield in, Corners | First to third base and shortstop 93, 109, 95 and 108 ft from home (until 2026-12-26 1 m inside the base paths) | Savant, men who were in, 2023-24 ([infield-in note §2](2026-12-26-infield-in.md)) |
 | Lines | First and third basemen 2 m from the foul lines | [E] |
 | Shift | Three men on the pull side | Measured: [Savant fielder positioning](https://baseballsavant.mlb.com/visuals/fielder-positioning), 2022, "Shaded: Yes", 25,248 plate appearances of left-handed and 14,601 of right-handed batters |
 | Outfield shallow, deep | 20 ft in or back | [E]: regular outfielders differ by about 10 ft either way |
