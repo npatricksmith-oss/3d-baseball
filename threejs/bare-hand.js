@@ -9,12 +9,12 @@ import { poseAt } from './tracks.js'
 // straight down to it, with that shoulder low. The glove stays out on the other side
 // for balance until he throws. See MOTION-REFERENCES.md. Times are seconds, sizes
 // metres, by eye.
-const DOWN = [-0.42, -0.05]
+const DOWN = [-0.34, -0.04]
 const OUT = [-0.5, -0.16]
-const BESIDE = 0.06 // the ball is this far outside his shoulder
-const MOST = 0.34 // how far his body goes over for that
-const HIPS = 0.6 // the share of it his hips go
-const TILT = 0.05
+const BESIDE = 0.12 // the ball is this far outside his shoulder
+const MOST = 0.4 // how far his body goes over for that
+const HIPS = 0.45 // the share of it his hips go
+const TILT = 0.085
 const ARM = 0.69 // his longest reach, by stature
 const PALM = 0.05 // his palm is this far above the middle of the ball
 
@@ -47,10 +47,15 @@ export function pickBare(pose, event, t) {
   pose.pelvis.addScaledVector(move, HIPS)
   pose.neck.add(move)
   for (const arm of pose.arms) for (const v of [arm.shoulder, arm.elbow, arm.hand]) v.add(move)
-  for (const leg of pose.legs) {
-    leg.hip.addScaledVector(move, HIPS)
-    solveLeg(leg)
+  for (const leg of pose.legs) leg.hip.addScaledVector(move, HIPS)
+  // As far as his planted feet let his hips go.
+  for (const leg of [...pose.legs, pose.legs[0]]) {
+    const way = leg.ankle.clone().sub(leg.hip)
+    const more = Math.max(0, way.length() - 2.015 * leg.length) * down
+    way.setLength(more)
+    for (const v of [pose.pelvis, ...pose.legs.map((l) => l.hip)]) v.add(way)
   }
+  pose.legs.forEach((leg) => solveLeg(leg))
   hand.shoulder.z -= TILT * stature * down
   mitt.shoulder.z += TILT * stature * down
 
