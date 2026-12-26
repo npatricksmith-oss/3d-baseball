@@ -7,7 +7,8 @@ import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
-import { umpirePose, umpireSignals, umpires } from './umpires.js'
+import { bubbleFrame, umpireBubble } from './umpire-bubble.js'
+import { activeCall, umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { deckPose } from './hitter-walk.js'
 import { breakPose, sideChangeState } from './side-change.js'
@@ -76,9 +77,9 @@ function createScene(renderer, canvas, data, athlete) {
   const scoreboard = document.getElementById('scoreboard')
   const panels = ['saved-note', 'ratings', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
   // Where they are in the picture. A hidden one has no size.
-  const panelBoxes = () => {
+  const panelBoxes = (items = panels) => {
     const view = renderer.domElement.getBoundingClientRect()
-    return panels.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({
+    return items.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({
       left: r.left - view.left, right: r.right - view.left, top: r.top - view.top, bottom: r.bottom - view.top,
     }))
   }
@@ -207,6 +208,8 @@ function createScene(renderer, canvas, data, athlete) {
   let lastPlays = data.plays
   let roster = dugoutRoster(data.plays)
   const crew = umpires()
+  const bubble = umpireBubble()
+  const overlays = [...panels, scoreboard, document.getElementById('home-run'), document.getElementById('line-score')].filter(Boolean)
   // Reserve contact shadow slots for active players, coaches, umpires, and side-change walks.
   const count = Math.max(30, ...data.plays.map((p) => p.actors.length))
   const shadows = contactShadows(world, count + 3 + crew.length)
@@ -330,6 +333,8 @@ function createScene(renderer, canvas, data, athlete) {
     shadows.begin()
     const visible = new Set()
     const signals = umpireSignals(play, sequence, data.park.base)
+    const call = !changing && activeCall(signals, t)
+    const frame = call && bubbleFrame(camera, width, height, call.umpire)
 
     function drawActor(actor, pose) {
       fitMound(pose, data.park, playTime)
@@ -366,6 +371,7 @@ function createScene(renderer, canvas, data, athlete) {
       // A pause changes render resolution, not the camera. Keep facial
       // features and fingers at the same LOD while playing and scrubbing.
       move(pose, t, pixels * maxRatio)
+      if (frame && inMain) frame.actor(actor, pose)
     }
 
     if (changing) {
@@ -438,6 +444,7 @@ function createScene(renderer, canvas, data, athlete) {
 
     if (extra?.spinCloseup && spinning && flight && ball.visible)
       spin.draw(renderer, camera, width, height, inset)
+    if (frame) bubble.draw(renderer, call, frame, width, height, ball, panelBoxes(overlays), inset, bats)
     insetFrame.hidden = !inset
     if (!inset) return
     const { x, y, w, h, start } = inset
@@ -463,7 +470,7 @@ function createScene(renderer, canvas, data, athlete) {
     for (const move of rigs.values()) move.dispose()
     lighting.dispose()
     const resources = new Set()
-    for (const root of [scene, far.scene, spin.scene]) root.traverse(obj => {
+    for (const root of [scene, far.scene, spin.scene, bubble.scene]) root.traverse(obj => {
       if (obj.isInstancedMesh) resources.add(obj)
       if (obj.geometry && !obj.isSprite) resources.add(obj.geometry)
       for (const m of [obj.material].flat()) {

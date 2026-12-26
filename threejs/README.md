@@ -1183,8 +1183,15 @@ umpire), **fair near the line** (within 4° of either foul line when decided
 under OBR, pointing the infield-side arm toward fair ground), **out** (fist
 punched forward by the base umpire or the umpire nearest a caught fly), and
 **safe** (both arms swept out flat horizontally on close plays at the bases and
-pickoffs, starting at the exact instant a runner reaches home plate). Active
-calls also show in the replay status bar.
+pickoffs, starting at the exact instant a runner reaches home plate).
+
+A speech bubble shows the current call next to the umpire making it. It moves
+with him as the camera follows the play. The viewer checks for room above
+his raised hands and on either side, keeping the players, bats, ball and
+runner inset clear. If the umpire is out of the picture or the view is too
+crowded, the call stays in the replay status bar. The words follow the same
+clock as the signal, even when you pause or wind back. They also appear in
+pictures you take with **Flag play**.
 
 While the teams change sides (`umpire-break.js`), each umpire finishes his call,
 lowers his arms and walks to a waiting spot: the plate umpire along a foul line
