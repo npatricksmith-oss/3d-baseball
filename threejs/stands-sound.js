@@ -108,19 +108,7 @@ export function standEffect(context, master, kit, cue, key) {
   const gain = context.createGain()
   gain.gain.value = cue.level
   source.connect(gain)
-  if (cue.kind === 'pa' && context.createBiquadFilter) {
-    // A distant horn and a quieter copy from the far end of the deck.
-    const horn = context.createBiquadFilter()
-    horn.type = 'bandpass'
-    horn.frequency.value = 1280
-    horn.Q.value = .64
-    const echo = context.createDelay()
-    echo.delayTime.value = .108
-    const far = context.createGain()
-    far.gain.value = .41
-    gain.connect(horn).connect(master)
-    horn.connect(echo).connect(far).connect(master)
-  } else if (cue.pan && context.createStereoPanner) {
+  if (cue.pan && context.createStereoPanner) {
     const panner = context.createStereoPanner()
     panner.pan.value = cue.pan
     gain.connect(panner).connect(master)
