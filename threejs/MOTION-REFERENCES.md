@@ -1238,3 +1238,14 @@ measurements.
 
 **Still different:** the game lets the ball go 1.80 m above the ground, which is high for an infielder. The hand must
 be on the ball, so his arm goes a little higher than in the films.
+
+## Funnel, long arm and loose walk
+
+Read frame by frame from video. The times are from the release.
+
+| Source | What it shows | Here |
+| --- | --- | --- |
+| Omar Vizquel takes ground balls (coaching film of the owner, not in the repository) | He lets the ball come in and takes it near the foot on his throwing side. Both arms are long, and his shoulders and hands make a triangle. The hands bring the ball to his body, and one step later he throws. | `besideBall` in `fielding-body.js`, `SET_BESIDE` and `onceUp` in `field-steps.js`, the funnel in `defense.js` |
+| [Santander throws home](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/14/5fee6a4e-2c8c7075-92384501-csvm-diamondx64-asset_1280x720_59_4000K.mp4), with [Soto](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/16/f31e6a14-be46a823-2c8f5352-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Rojas](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/1698df0b-7fdb7371-209f4a82-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The hands part 0.47 s before the release. The arm hangs straight down at 0.32 s, with the hand on top of the ball. It is level and almost straight behind him at 0.19 s, the forearm is up at 0.12 s. The glove arm points at the target until 0.17 s. | `LONG` in `throw-arm.js`, for an outfielder with 0.9 s or more; less than 0.62 s keeps the short way |
+| Nathan (the owner) | The palm faces behind the thrower at about the moment he is twisted the most, before he unwinds. | The palm and the extra 11 degrees of the chest (`wind` in `defense.js`) are at their most 0.2 to 0.16 s before the release. The 11 degrees are by eye. |
+| [Tylor Megill walks off the mound](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The shoulders are low and the arms hang beside him with a soft elbow. They swing from the shoulder. | `LOOSE_SHOULDER` in `defense.js` and `strideArm` in `gait.js`, now also for the men who walk between the innings and after an at-bat (`side-change.js`). The bat goes with the arm (`bat-hold.js`). |
