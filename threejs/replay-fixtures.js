@@ -71,3 +71,8 @@ export const pickedOff = JSON.parse(brotliDecompressSync(readFileSync('fixtures/
 // A center fielder lays out flat for a fly 1.9 m from him, from whole game 22
 // of average players at `741956f1`. Forty-eight games in a row can go by without one.
 export const fullDive = JSON.parse(brotliDecompressSync(readFileSync('fixtures/full-dive-741956f1.json.br')))
+
+// Four throws that a cutoff man lets go by him while he stays where he is, from
+// whole games 13, 25, 29 and 57 at `8d763f2e`. Now that he steps to the ball (#155)
+// more than a hundred games in a row can go by without one.
+export const letBy = JSON.parse(brotliDecompressSync(readFileSync('fixtures/let-by-8d763f2e.json.br')))
