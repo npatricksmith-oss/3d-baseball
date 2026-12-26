@@ -16,6 +16,7 @@ pub mod population;
 pub mod roster;
 pub mod running;
 pub mod scorekeeping;
+pub(crate) mod signs;
 pub mod spec;
 pub mod steal;
 pub mod style;

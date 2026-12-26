@@ -580,7 +580,9 @@ impl Game {
         if !self.manage || std::mem::replace(&mut self.called, true) {
             return None;
         }
-        crate::manager::manage(self)
+        let walked = crate::manager::manage(self);
+        crate::signs::give(self);
+        walked
     }
 
     fn act(&mut self) -> Option<crate::running::Action> {
