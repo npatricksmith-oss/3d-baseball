@@ -79,7 +79,8 @@ fn game(seed: u64) -> String {
             .find(|w| w[1][3] < 0.12 && w[1][3] <= w[0][3] && w[1][3] <= w[2][3])
             .map(|w| off(&w[1]));
         // A throw caught before the perimeter counts too (a pitcher or first baseman coming to it).
-        let near = off(&path[at]) <= NEAR || take.is_some_and(|s| s.0 <= t + 3.0 && wide.abs() < NEAR);
+        let near =
+            off(&path[at]) <= NEAR || take.is_some_and(|s| s.0 <= t + 3.0 && wide.abs() < NEAR);
         let z = path[at][3];
         let kind = match bounce {
             _ if !near => "Beyond",
@@ -95,7 +96,11 @@ fn game(seed: u64) -> String {
             .actors
             .iter()
             .find(|a| a.0 == step.batter)
-            .and_then(|a| a.1.iter().find(|p| (p.1.x - bag.x).hypot(p.1.y - bag.y) < 0.7 || p.1.x + p.1.y > bag.x + bag.y))
+            .and_then(|a| {
+                a.1.iter().find(|p| {
+                    (p.1.x - bag.x).hypot(p.1.y - bag.y) < 0.7 || p.1.x + p.1.y > bag.x + bag.y
+                })
+            })
             .map_or(9.0, |p| p.0);
         let (stood, by) = take.filter(|s| s.0 <= t + 3.0).map_or((-1.0, 0), |s| {
             let who = viz.actors.iter().find(|a| a.0 == s.1).unwrap();
