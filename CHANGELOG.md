@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #884 · Balls that only tip the bat now slide off it, so they leave faster and more of them go foul.
+- 2026-12-26 · #887 · Fast fielders no longer save far more runs than real ones, and slow fielders no longer cost far more.
 - 2026-12-26 · #927 · The metrics ledger now has the numbers for the cutoff man who steps to a throw.
 - 2026-12-26 · #905 · Cutoff men now step to an outfielder's throw that comes past them, so fewer throws go on to a base where there is nobody to put out.
 - 2026-12-26 · #925 · The metrics ledger now has the numbers for the pitcher who runs toward first with a ball hit back to him.
