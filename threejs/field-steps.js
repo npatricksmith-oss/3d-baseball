@@ -142,7 +142,7 @@ const HOP_PAST = 0.24
 const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
-const LEAST_STRIDE = 0.8
+const LEAST_STRIDE = 0.83
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
 // goes during it. A step into a throw, off a bag or in a deep crouch has a path
