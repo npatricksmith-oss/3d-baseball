@@ -90,7 +90,9 @@ impl League {
             if rested == MOST || dice >= chance {
                 continue;
             }
-            // The bench catcher is for catching only.
+            // The best man by his true skills: a manager sees his own bench every day. (The
+            // scouts' reports change when the day's games are in, so with them a game played again
+            // could get another nine.) The bench catcher is for catching only.
             let best = |fits: &dyn Fn(Role) -> bool, bat: bool| {
                 let score = |id: &PlayerId| {
                     let p = &self.people[id];
