@@ -22,6 +22,9 @@ const STEP_S = 1 / 30
 // lengths are our choice, with no source.
 const GLANCE_S = 0.5
 const AHEAD_S = 0.8
+// As he turns to go back for it a fielder keeps his eyes on the ball over his
+// shoulder first, and only then runs to where it comes down.
+const FIRST_LOOK_S = 1.1
 // Baserunning coaches: find the ball with a quick look on the third step out
 // of the box, then look at the base again (Horton, "Baserunning", JUGS).
 const PEEK_S = 0.45
@@ -83,8 +86,9 @@ function plan(play, actor, contact, base, facing) {
         if (!hard) glancing = null
         else {
           glancing ??= t
-          const turnOf = (t - glancing) % (GLANCE_S + AHEAD_S)
-          watch &&= turnOf < GLANCE_S && Math.abs(far) < 2.75
+          const since = t - glancing
+          const first = actor.fielding ? FIRST_LOOK_S : 0
+          if (since >= first) watch &&= (since - first + (first ? GLANCE_S : 0)) % (GLANCE_S + AHEAD_S) < GLANCE_S && Math.abs(far) < 2.75
         }
         if (!actor.fielding && base) {
           const next = nextBag(track, t, base)

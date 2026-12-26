@@ -21,7 +21,11 @@ export const CATCH = {
   openRun: 50, // most his body stays turned along a run at the catch
   openReach: 40, // most he turns toward a ball wide of his shoulders
   lineUp: 0.55, // most his last steps carry him sideways to get behind it
+  easyFly: 1.2, // an outfielder takes a fly at or above this with the glove alone
+  runningFly: 3.5, // and one below it when he runs at least this fast
 }
+// Most outfielders do. One in four still brings the other hand up beside it.
+const gloveAlone = (actor) => (actor.id & 127) >= 7 && (actor.playerId ?? actor.id) % 4 !== 3
 
 const deg = Math.PI / 180
 
@@ -60,7 +64,9 @@ export function catchForm(event) {
   const twoHands = !special && !overShoulder && !basket && !chase && square &&
     offCentre(event, side) <= CATCH.shoulderWidth && height <= CATCH.overhead &&
     !event.tags?.length && !(event.stretchDistance > CATCH.stretch)
-  const kind = special ? 'dive' : overShoulder ? 'shoulder' : basket ? 'basket' : chase ? 'chase' : twoHands ? 'two' : 'one'
+  const easy = twoHands && !!event.caughtInAir && 
+    (height >= CATCH.easyFly || speed >= CATCH.runningFly) && gloveAlone(actor)
+  const kind = special ? 'dive' : overShoulder ? 'shoulder' : basket ? 'basket' : chase ? 'chase' : twoHands && !easy ? 'two' : 'one'
   return { kind, from, speed, away, sideways, side, offset, height, fall,
     fingers: basket ? -1 : fingers, facing: bodyFacing(event, kind, { from, velocity, speed, side, offset, sideways, away }) }
 }
