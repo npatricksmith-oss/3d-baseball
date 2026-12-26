@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { readPitch } from './catcher.js'
 import { effect, impacts, isVoice, playEffect, readKit, resolveVoice, surface, voiceCues } from './impacts.js'
 import { pitchLocation } from './pitch-marker.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -49,6 +50,33 @@ test('cutouts, grass, track and wall use actual park geometry', () => {
   assert.deepEqual(kinds({ball:[[0,[0,-12,1],[0,-20,0]], [.1,[0,-14,1],[0,10,0]]]}), ['backstop'])
   const recorded = { ...bounce, groundContacts: [{at:.09, surface:'grass'}], wallContacts: [] }
   assert.deepEqual(impacts(recorded,info,park).map(c => [c.kind,c.at]), [['bounce_grass',.09]])
+})
+
+test('a pitch that hops into a block sounds once at the landing, before the catcher', () => {
+  let found = 0
+  for (let seed = 1; !found && seed <= 15; seed++) {
+    const game = wholeGame(seed)
+    for (const p of game.plays) {
+      const details = review(p)
+      if (details.events.length || p.groundContacts) continue
+      const hop = readPitch(p, null, p.pitch?.contact ?? 0).bounce
+      if (!hop) continue
+      found++
+      const bounces = (changes) => impacts({ ...p, ...changes }, details, game.park)
+        .filter(c => c.kind.startsWith('bounce_')).map(c => [c.kind, c.at])
+      assert.ok(hop.at < hop.meet)
+      assert.deepEqual(bounces(), [['bounce_dirt', hop.at]])
+      // An upward final velocity would also trip the usual reversal check.
+      const [at, point, [vx, vy]] = p.ball.at(-1)
+      const rising = p.ball.with(-1, [at, point, [vx, vy, 2]])
+      assert.deepEqual(bounces({ ball: rising }), [['bounce_dirt', hop.at]])
+      assert.deepEqual(bounces({ wallContacts: [] }), [['bounce_dirt', hop.at]])
+      assert.deepEqual(bounces({ groundContacts: [] }), [])
+      const recorded = { at: hop.at - .01, surface: 'grass' }
+      assert.deepEqual(bounces({ groundContacts: [recorded] }), [['bounce_grass', recorded.at]])
+    }
+  }
+  assert.ok(found, 'no pitches blocked after a bounce')
 })
 
 test('all missing recordings yield finite, bounded waves with quiet ends', () => {

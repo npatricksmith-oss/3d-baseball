@@ -143,7 +143,9 @@ produce no burst of missed effects.
 
 The current exporter gives ball paths and catch times. The viewer looks
 for reversals near the ground or stadium walls and distinguishes dirt,
-grass and the warning track. It estimates a routine return during the
+grass and the warning track. When a pitch skips into the catcher's block,
+the thud follows the landing shown on screen, even if the recording ends
+before the ball rises. The viewer estimates a routine return during the
 pause between pitches to the same batter. It does not assume an
 off-center hit broke a bat. The break sound needs a broken-bat description
 or a `brokenBat` flag on the pitch or play.

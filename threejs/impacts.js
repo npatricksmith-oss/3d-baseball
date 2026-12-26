@@ -1,6 +1,7 @@
 import { standSounds } from './stands-sound.js'
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { readPitch } from './catcher.js'
 import { homeThrow } from './cut-call.js'
 import { flyCallAt } from './events.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
@@ -83,13 +84,20 @@ export function impacts(play, info, park, nextPlay) {
   }
   for (const e of play.wallContacts ?? [])
     add(e.backstop ? 'backstop' : 'wall', e.at, e.speed ?? atSpeed(e.at), e.point)
+
+  // The pitch track stops at the dirt. Use the viewer's hop into the
+  // catcher's block instead of looking for a reversal on that pitch.
+  const hop = !play.groundContacts && pitch && !info.events.length
+    ? readPitch(play, null, contact ?? 0).bounce : null
+  if (hop) add('bounce_dirt', hop.at, atSpeed(hop.at), hop.from.toArray())
+
   let lastBounce = -Infinity, lastWall = -Infinity
   for (let i = 1; i < ball.length; i++) {
     const [at, point, outgoing] = ball[i], [prev, , incoming] = ball[i-1]
     if (at > info.ballEnd || at <= prev || Math.abs(at - contact) < .035 ||
         info.events.some(e => Math.abs(e.at - at) < .05)) continue
     const [x,y,z] = point
-    if (!play.groundContacts && at - lastBounce > .085 && incoming[2] < -.65 &&
+    if (!play.groundContacts && !hop && at - lastBounce > .085 && incoming[2] < -.65 &&
         outgoing[2] >= 0 && z < .135 + moundHeight(x,y,park)) {
       add('bounce_' + surface(point, park), at, -incoming[2] + .23 * Math.hypot(...incoming))
       lastBounce = at
