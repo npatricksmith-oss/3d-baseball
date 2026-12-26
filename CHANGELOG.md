@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #968 · The announcer skips hitters left out of condensed playback, and switching back to Every pitch restores the next walk-up.
 - 2026-12-26 · #955 · Walk-up songs and batter introductions carry on through speed changes, home entrances get priority over rallies, and pinch hitters get complete calls.
 - 2026-12-26 · #956 · Game sounds, music and introductions continue through slow frames without piling up after a long interruption.
 - 2026-12-26 · #946 · The plate umpire finishes the call as the next pitch sets up during continuous playback.
