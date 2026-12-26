@@ -1,6 +1,6 @@
 # Low throws for tags, and long throws on one hop (2026-12-26, #337)
 
-**In short.** RESULT
+**In short.** Fielders now throw low where a runner must be tagged, and outfielders bring a long throw in on one hop. The man at the bag takes such a ball at his knees and not at his chest, as in the major leagues. Outs on the bases after a ball to the outfield stay near MLB's number.
 
 ## 1. What real fielders do
 
@@ -30,3 +30,24 @@ The game's own flight, bounce and throwing errors (a set outfielder: 1.2° to th
 
 A hop costs 0.04 to 0.08 s and nearly doubles the good throws. Aiming farther out than 6 m gains a little more, but then more balls roll the last part of a long throw.
 
+## 4. What changed in the games
+
+200 games on the same seeds, before and after. The "after" games also have the other changes of the same pull request (errors, release heights, wider turns), so the last column of outs is the sum of them all.
+
+| Throw for a tag at | Middle height of the catch | Taken on a hop | Out / safe |
+| --- | ---: | ---: | ---: |
+| second | 1.24 → 1.00 m | 1 → 6% | 13/80 → 4/79 |
+| third | 1.37 → 0.23 m | 7 → 36% | 10/4 → 11/3 |
+| home | 1.14 → 0.46 m | 0 → 33% | 13/2 → 6/3 |
+
+**Outs on the bases** (300 games, tags on batted balls; MLB: Retrosheet 2024, 2,429 games, `analysis/retrosheet/outs_on_bases.py`), runners out in 100 games:
+
+| At | Outfielder had it first: before → after | MLB | Infielder had it first: before → after | MLB |
+| --- | ---: | ---: | ---: | ---: |
+| second | 8.3 → 6.7 | 10.7 | 5.0 → 4.7 | 4.5 |
+| third | 5.0 → 5.0 | 5.7 | 9.7 → 9.0 | 5.7 |
+| home | 8.3 → 6.3 | 7.3 | 2.3 → 0.3 | 9.3 |
+
+MLB's numbers hold some forced runners too.
+
+**Open.** Almost nobody is put out at home on a ball to an infielder. MLB has 9 in 100 games, most of them runners who broke from third on contact. That gap was there before (#910, #490).
