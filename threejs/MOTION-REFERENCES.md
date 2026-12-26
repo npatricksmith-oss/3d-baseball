@@ -370,17 +370,17 @@ compared with two lab studies already in
 [docs/research/swing](../docs/research/swing/swing-synthesis.md): Fortenbaugh
 2011 (33 professionals against live pitching) and
 [Welch et al. 1995](https://www.jospt.org/doi/pdf/10.2519/jospt.1995.22.5.193). The bat
-and both hands stay the simulation's. Hips and shoulders: 0° faces the plate
+and both hands are the simulation's around contact. Hips and shoulders: 0° faces the plate
 and 90° the pitcher.
 
 | Measure | Studies | Viewer before | Viewer now |
 | --- | --- | --- | --- |
 | Hips at contact | 77° | 87° | 76° |
-| Shoulders at contact | 75° | 39° | 64° |
+| Shoulders at contact | 75° | 39° | 63° |
 | Most the hips lead the shoulders | 18° to 22°, 0.10 s before contact | 54°, 0.03 s before | 24°, 0.07 s before |
 | Fastest hip turn | 581°/s, 0.07 s before contact | 853°/s, 0.03 s before | 632°/s, 0.05 s before |
 | Fastest shoulder turn | 766°/s, 0.06 s before contact | 1,094°/s, at contact | 850°/s, 0.03 s before |
-| Front knee bend at contact | 15° to 18° | 41° | 22° |
+| Front knee bend at contact | 15° to 18° | 41° | 18° |
 | Front knee bend 0.08 s after | 11° | not measured | 10° |
 | Head away from the pitcher at contact | 47° | 28° | 46° |
 
@@ -412,6 +412,35 @@ of the stance are estimates [E], kept to what leaves the barrel clear of his
 helmet. In the stance he is still almost motionless. He keeps his eyes on the
 spot where he met the ball for 0.08 s [E], from one slow-motion clip
 ([research note](../docs/research/swing/13-betts-clip-stance.md)).
+
+### The whole swing next to real hitters
+
+On December 26, 2026 fresh readers, who did not know what had changed, compared
+pictures of our swing with frames of nine MLB hitters, five times over. The
+frames are from MLB.com clips and are not kept here. They show four camera
+angles, both boxes and eight moments from the stance to the finish. Only what most
+of the real hitters do was changed. All of it is read by eye.
+
+| What the readers saw | Real hitters | In the viewer now |
+| --- | --- | --- |
+| Hands in the stance | Behind the back shoulder, barrel tipped over the head toward the pitcher | The same (`WAITS` in `bat-look.js`). The game holds them at the chest, barrel straight up |
+| Hands as the bat comes down | They drop 15 to 25 cm and go round clear of the body | Up to 10 cm lower and 10 cm farther out than in the game (`SWEEP`) |
+| Finish | Hands as high as the head, barrel up | The same (`ENDS`). In the game the barrel hangs behind his back |
+| Back foot | Up on the toe from contact on, sole to the catcher | The same. It rolls over the ball of the shoe and then its tip |
+| Trunk | Leans over the plate and away from the pitcher at contact | About 17° and 19° |
+
+The drawn bat is exactly the bat of the game from 0.03 s before contact to 0.09 s
+after it, so what he hits and misses does not change (`bat-look.test.js`).
+
+What is still different, largest first:
+
+- As the bat comes down the front elbow bends about 105°, and lab hitters bend it
+  58°. The game carries the hands too high and too close to the chest there
+  ([#971](https://github.com/npatricksmith-oss/3d-baseball/issues/971)).
+- At contact the front elbow is about as high as the shoulder. In most of the
+  frames it is lower.
+- The wrists bend more than in the photos, and the forearms make a wider V.
+- In the finish his feet are a little closer together than those of most hitters.
 
 ## A pitch he takes, and first base on balls
 
@@ -863,16 +892,46 @@ frame. `body-angles.js` says how each angle is counted.
 | [Boone and Azen 1979](https://doi.org/10.2106/00004623-197961050-00017), 109 men and boys | A standard set of active joint ranges. Only the abstract was read. | Not used for a number. |
 | [Manzi et al. 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9284251), 322 professional pitchers | The shoulder lies back to 165 ± 10° in the delivery. | Shoulder roll is measured but has no limit, because a shoulder does this only in a throw. |
 
-The sideways range of the wrist is about twice the published one. The drawn
-hand holds the bat square across the palm, and a real grip lies across the
-fingers at a slant. `bat-arm.js` had this range before, and a smaller one
-pulls the shoulders off the body in the swing (tried: 30° and 38°).
+The sideways range of the wrist is about twice the published one. `bat-arm.js`
+had this range before, and a smaller one pulls the shoulders off the body in the swing (tried: 30° and 38°).
 
 Not from a source: how long the arms, the trunk and the shoulder blade may
 draw longer or shorter than the man's own (10%), how deep a hand may press
 into the shirt or a leg, and the share of time allowed past each range. They
 were set from games 2 and 3 after the faults were corrected. Games 5, 6 and 8
 keep to them too.
+
+## The hands on the bat (#435)
+
+`grips.js` has where each hand is on the bat and how its fingers bend.
+`bat-arm.js` keeps the two hands from turning on the handle. The check is
+`batters-grip.test.js`.
+
+| Source | What it says | In the game |
+| --- | --- | --- |
+| [Pro Baseball Insider, bat angle and grip](https://probaseballinsider.com/baseball-instruction/fundamentals-of-hitting/bat-angle-and-grip/), [Oregon State, Hitting Absolutes](https://cdn4.sportngin.com/attachments/document/8610-3018087/Hitting_Absolutes_-_Oregon_State.pdf), [Twins camp tips](https://cdn3.sportngin.com/attachments/document/0151/2900/Twins_Camp_Hitting_Tips.pdf) | At contact the bottom palm faces down and the top palm faces up. The top hand does not roll over before the ball has gone. | At contact the back of the lead hand faces about 57° above the horizon, and the back of the top hand about 78° below it. Before, the lead hand faced the horizon (4°). |
+| Seven MLB.com photos at contact in 2026, three left-handed and four right-handed, each next to our hitter from the same camera angle. Read by eye. Not kept here. | The back of the lead hand faces 45° to 55° up, with the thumb side in view. | The same. Our lead forearm is still steeper than theirs. |
+| Pro Baseball Insider (above); [eFastball, knuckle alignment](https://efastball.com/hitting/how-to-grip-the-bat-knuckle-alignment); [Dan Blewett](https://www.youtube.com/watch?v=IdnTCVNbowo), from a written summary | The first lines up the middle ("door knocker") knuckles. The second says that most MLB hitters use a box grip. The third puts the top hand's middle knuckles between the bottom hand's middle and big knuckles. | Between the two: the top hand's middle knuckles are about 35° to 40° round the handle, where the big knuckles are at about 58°. The third source agrees with both others. |
+| 13 close MLB.com photos of hitters in 2026, from the stance to the finish. Read by eye. Not kept here. | The hands touch. The bottom hand is against the knob. The fingers lie side by side, all the way round the handle, and the thumb closes over the first two fingers. | The same. Before, there were 2 cm to the knob and 2 cm between the hands, and the fingers were half open. |
+| [OpenBiomechanics](../docs/research/body/11-hands-and-joint-ends.md), 677 swings, for comparison only | The top wrist is bent back 52° as the front foot lands and 47° at contact. | 11° to 39° before the swing, 54° as the bat comes down and 57° at contact. Before, 17° at contact. |
+| [Physics spec 6.1](../docs/physics-spec.md) | The handle of the bat is 0.93 inch thick. | The same, and 1 mm of tape round it. It was drawn 20% thicker. |
+
+The lead wrist bends about 42° towards the little finger at contact. The lab
+hitters bend it 16°. Ours needs more because the simulated bat turns past the
+line of the forearm early. In the stance the bat stands 57° above the ground,
+between the straight-up and the flat bat that Pro Baseball Insider names.
+Blewett teaches elbows about 45° down for both arms in the stance.
+
+While he waits, the bat lies across the fingers of both hands. The lead hand has
+it along the hand by contact (`settles` in `bat-arm.js`). With the bat along that
+hand in the stance, his front arm could not reach back to it and the shoulder
+came 0.3 m out of the shirt.
+
+Not from a source: the bends of the single finger joints. They were fitted so
+that the skin lies on the handle and the fingers do not go into each other. The
+fingers are drawn 25% larger while he holds the bat, because the hand of the
+model has short, thin fingers and he wears gloves. The thumb is not.
+Also by eye: from contact on, the hands may turn on the handle.
 
 ## The catcher's mask and signs (#233)
 
@@ -1358,7 +1417,7 @@ All angles and times are **by eye**. How soon he stops after the catch and gets 
 | [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
 | Two third basemen take a grounder backhand on the run (the owner's reference films, not in the repository) | The legs stay long and the chest goes lower than the belt. The glove goes out beyond the throwing-side foot, fingers down. The bare arm stays back behind him until he has the ball. | `backhand` in `catch-form.js`, `HEAD_DOWN` in `fielding-body.js` |
 | A shortstop turns a double play (the same films) | He bends at the hips over the ball and stays bent until he throws. | `turnTwo` in `defense.js` |
-| Rollins takes a slow roller (the same films) | He stays bent as his arm goes back. He takes the ball with his bare hand and throws on the run, which the viewer does not draw: in the recording the man slows down first. | `fieldingBody` in `fielding-body.js` |
+| Rollins takes a slow roller (the same films) | He takes the ball with his bare hand outside that foot, with the arm straight down and that shoulder low. The glove is out on the other side for balance. The arm goes back low and he stays bent. He throws on the run, which the viewer does not draw: in the recording the man slows down first. | `bare-hand.js` when the recording marks the catch, `fieldingBody` in `fielding-body.js` |
 
 He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
 from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the

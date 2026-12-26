@@ -196,14 +196,20 @@ function armModel(rig, style, kit, side, hitter, keypad) {
             ])
           }
           if (!hitter && !sleeve) return
-          // The cuff sits over the seam of the skinned palm.
-          loft(hitter ? ivory : style.pitcher ? undershirt : kit.primary, [
+          // The cuff sits over the seam of the skinned palm. A hitter has a
+          // sweatband there, above the strap of his batting glove.
+          loft(hitter ? ivory : style.pitcher ? undershirt : kit.primary, hitter ? [
+            [-0.004, 0.031, 0.029],
+            [0, 0.037, 0.035],
+            [0.05, 0.042, 0.0405],
+            [0.055, 0.039, 0.0375],
+          ] : [
             [-0.021, 0.037, 0.034],
             [-0.006, 0.041, 0.038],
             [0.052, 0.042, 0.041],
             [0.062, 0.04, 0.038],
           ])
-          loft(undershirt, [
+          if (!hitter) loft(undershirt, [
             [0.002, 0.042, 0.039],
             [0.043, 0.043, 0.042],
           ])
@@ -227,8 +233,25 @@ function armModel(rig, style, kit, side, hitter, keypad) {
           }
         })
       : null
+  // The strap of the batting glove, round the heel of the hand. It turns with
+  // the hand, as the glove does.
+  const strap = hitter ? part(rig, ({ loft }) => {
+    loft(kit.primary, [
+      [-0.034, 0.033, 0.02],
+      [-0.031, 0.0375, 0.0255],
+      [0.002, 0.036, 0.0315],
+      [0.012, 0.031, 0.0285],
+    ])
+  }) : null
   const sleeveWidth = sleeveScale(style.build, style.body)
   return (p, arm, cap, wrist) => {
+    if (strap) {
+      const [hand, across] = [0, 1].map((i) => new V().setFromMatrixColumn(arm.palm, i))
+      const z = hand.negate()
+      const y = z.clone().cross(across).normalize()
+      strap.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z))
+      strap.position.copy(wrist)
+    }
     align(upper, arm.elbow, cap, sideOf(p, p.chest), 0.34, sleeveWidth)
     if (fore) align(fore, wrist, arm.elbow, sideOf(p, p.chest), 0.31, sleeveWidth)
   }

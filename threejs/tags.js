@@ -2,6 +2,7 @@ import { canGather, gatherBall } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
+import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
@@ -22,6 +23,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   if (!event) return null
   const { actor, at, throwAt, tags } = event
   const pose = playerPose(play, actor, t, contact, events, base)
+  if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, ball: ballInHand(pose, event, t) }
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
   const catchWeight = pose.received || pose.prone ? 0 : 1 - ease(Math.abs(t - at), 0, gather)

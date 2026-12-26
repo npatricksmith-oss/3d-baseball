@@ -1,9 +1,10 @@
 import {
-  BufferGeometry,
   Color,
+  DataTexture,
   DoubleSide,
   Float32BufferAttribute,
   Group,
+  LinearFilter,
   Skeleton,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -11,7 +12,7 @@ import {
   Vector3,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { ease } from './axes.js'
+import { clamp, ease } from './axes.js'
 import { fieldKit } from './distance.js'
 import { undershirtColor } from './uniform.js'
 
@@ -85,15 +86,14 @@ function sleeveLight(geometry) {
 }
 
 // A batting glove is white leather in the palm and on the fingers, with the
-// club's colour across the back of the hand and a strap at the wrist. The two
-// colours follow the shape of the hand at rest. Everyone in the same colour
-// shares one mesh.
-const gloves = new WeakMap()
-function battingGlove(mesh, color) {
-  const { geometry, skeleton, name } = mesh
-  if (!gloves.has(geometry)) gloves.set(geometry, new Map())
-  const made = gloves.get(geometry)
-  if (made.has(color)) return made.get(color)
+// club's colour across the back of the hand and a strap at the wrist. The seam
+// follows the shape of the hand at rest: `u` of the mesh goes from the leather
+// (0) over the seam (0.5) to the back of the hand (1), and a narrow texture
+// makes one clean edge of it, also between two corners of the mesh.
+const gloves = new WeakSet()
+function battingGlove({ geometry, skeleton, name }) {
+  if (gloves.has(geometry)) return
+  gloves.add(geometry)
   const side = name.startsWith('Hand_l') ? '_l' : '_r'
   const rest = (joint) => {
     const i = skeleton.bones.findIndex((bone) => bone.name === joint + side)
@@ -106,21 +106,34 @@ function battingGlove(mesh, color) {
   const outward = along.clone().cross(rest('index_01').sub(rest('pinky_01'))).normalize()
     .multiplyScalar(side === '_l' ? -1 : 1)
   const { position, normal } = geometry.attributes
-  const colors = new Float32Array(position.count * 3)
+  const seam = new Float32Array(position.count * 2)
   const v = new Vector3()
-  const leather = new Color('#f2eee2')
-  const dyed = new Color(color)
-  const shade = new Color()
   for (let i = 0; i < position.count; i++) {
     const u = v.fromBufferAttribute(position, i).sub(wrist).dot(along) / length
     const back = v.fromBufferAttribute(normal, i).dot(outward)
-    const panel = ease(back, 0.2, 0.36) * ease(u, 0.2, 0.25) * (1 - ease(u, 0.93, 0.98))
-    shade.copy(leather).lerp(dyed, panel).toArray(colors, 3 * i)
+    seam[2 * i] = clamp(0.5 + Math.min(back - 0.28, 1.5 * (0.93 - u)), 0, 1)
   }
-  const glove = new BufferGeometry().copy(geometry)
-  glove.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  made.set(color, glove)
-  return glove
+  geometry.setAttribute('uv1', new Float32BufferAttribute(seam, 2))
+}
+
+const leather = new Color('#f2eee2')
+const seams = new Map()
+function gloveColors(color) {
+  if (!seams.has(color)) {
+    const width = 128
+    const data = new Uint8Array(width * 4)
+    for (let i = 0; i < width; i++) {
+      const { r, g, b } = (i < width / 2 ? leather : new Color(color)).clone().convertLinearToSRGB()
+      data.set([r, g, b, 1].map((c) => Math.round(255 * c)), 4 * i)
+    }
+    const map = new DataTexture(data, width, 1)
+    map.colorSpace = SRGBColorSpace
+    map.magFilter = map.minFilter = LinearFilter
+    map.channel = 1
+    map.needsUpdate = true
+    seams.set(color, map)
+  }
+  return seams.get(color)
 }
 
 export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
@@ -169,7 +182,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const plain = surface(tint)
   const undershirt = surface(undershirtColor(kit, style.pitcher), null, { vertexColors: true })
   const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
-  const batting = surface('#ffffff', null, { vertexColors: true })
+  const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
   const materials = {
     Face: surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }),
@@ -193,7 +206,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   if (hitter)
     for (const side of ['l', 'r'])
       for (const name of ['Hand_' + side, 'Hand_' + side + 'Low'])
-        pieces[name].geometry = battingGlove(pieces[name], kit.gear ?? kit.primary)
+        battingGlove(pieces[name])
   for (const part of Object.values(pieces)) {
     part.material = materials[part.name]
     part.castShadow = !['Hair', 'Eyes', 'Brows'].includes(part.name)

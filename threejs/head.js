@@ -10,7 +10,7 @@ export const headCentre = (pivot, turned) => new Vector3(-0.004, 0, 0.039).apply
 // clearance and the mask.
 export function helmetPivot(p) {
   const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
-  pivot.z += 0.052
+  pivot.z += 0.052 - (p.tuck ?? 0)
   return pivot
 }
 

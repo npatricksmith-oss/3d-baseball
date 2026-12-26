@@ -1760,7 +1760,17 @@ mod tests {
         for k in [0u32, 1, 37, 120, 10_000] {
             let mut b: BbBoxScore = unsafe { std::mem::zeroed() };
             assert_eq!(unsafe { bb_game_box_score(g, k, &mut b) }, 1);
-            let ended = view.plays.iter().take(k as usize).filter(|p| p.events().unwrap().iter().any(|e| e.body_as_plate_appearance_ended().is_some())).count();
+            // A throw to a base before a pitch, and a walk without pitches, are plays of the log
+            // too: take the first k pitches with what came before each.
+            let (mut pitches, mut ended) = (0, 0);
+            for p in &view.plays {
+                if pitches == k {
+                    break;
+                }
+                let events = p.events().unwrap();
+                pitches += u32::from(events.iter().any(|e| e.body_as_pitch_released().is_some()));
+                ended += usize::from(events.iter().any(|e| e.body_as_plate_appearance_ended().is_some()));
+            }
             let pa: usize = b.teams.iter().map(|t| t.totals.pa as usize).sum();
             assert_eq!(pa, ended, "through {k} pitches");
             assert!(b.teams[0].n_lines >= 9, "the lineups are there before a pitch");
