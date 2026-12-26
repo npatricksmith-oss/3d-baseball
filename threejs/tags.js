@@ -5,7 +5,7 @@ import { bodyTag, tagGlove } from './body-tag.js'
 import { carryHigh } from './chase.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
-import { solveLeg } from './legs.js'
+import { solveLeg, withinReach } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { keepsInGlove, wallPlan } from './wall-play.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
@@ -331,6 +331,9 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   }
   for (const leg of pose.legs) {
     leg.hip.add(shift)
+    // One who tags on the run comes to his landing no sooner than his hips allow,
+    // and his back foot comes off the ground when they have gone too far on.
+    if (stride) withinReach(leg.hip, leg.print, leg.length, 1, 1)
     solveLeg(leg)
   }
 }

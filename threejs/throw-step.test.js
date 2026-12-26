@@ -7,10 +7,10 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every overhand throw off the bags by an infielder on his feet, in four games.
+// Every overhand throw off the bags by an infielder on his feet, in eight games.
 const throws = []
 let recorded = 0
-for (const { park, plays } of await wholeGames([1, 2, 3, 6])) {
+for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8])) {
   for (const play of plays) {
     const { timing, events } = review(play)
     if (!timing) continue

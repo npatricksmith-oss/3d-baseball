@@ -69,9 +69,9 @@ test('a man who comes to a wall too fast goes into it with his hand out, and com
       if (gap > 0.42 || route[i - 1][1] <= 0.42 || speed < 2.6) continue
       // He has no time for it just before or after he takes or throws the ball.
       if (own.some((e) => [e.at, e.throwAt].some((s) => s != null && s > at - 0.55 && s < at + 1.6) || e.riseAt > at - 0.6)) continue
-      // Nor does he come back off it if he runs on along it.
+      // Nor does he come back off it if he goes on along it.
       const stops = [at + 0.2, at + 0.6].map((s) => poseAt(man.actor.track, s).position)
-      if (stops[0].distanceTo(stops[1]) > 0.8 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
+      if (stops[0].distanceTo(stops[1]) > 0.7 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
       hits++
       const neck = span(at, at + 0.9, 1 / 60).map((t) => man.gapAt(man.pose(t).neck))
       const deep = Math.min(...neck.slice(0, 18))
@@ -124,7 +124,9 @@ test('the ball, his legs and his arms are right while he is at the wall', () => 
           assert.ok(long < 1.08, `${name}: leg drawn at ${(100 * long).toFixed(1)}% of its length`)
         }
         const bare = pose.arms[1 - pose.gloveArm]
-        assert.ok(bare.hand.distanceTo(bare.shoulder) < 0.85, `${name}: his arm is too long`)
+        // As he lets a throw go his hand is where the recording has the ball, wall or no wall.
+        const throwing = own.some((e) => e.throwAt != null && Math.abs(t - e.throwAt) < 0.05)
+        assert.ok(throwing || bare.hand.distanceTo(bare.shoulder) < 0.85, `${name}: his arm is too long`)
         const mine = own.find((e) => t >= e.at && t < (e.throwAt ?? Infinity))
         // The ball is never in the hand that is on the wall.
         if (mine && gapAt(bare.hand) < 0.06 && bare.open > 0.9) {
