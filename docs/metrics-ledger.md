@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the first baseman leaves the second baseman his ball, and two outfielders do not run to one spot](calibration/2026-12-26-throws-and-covering.md) (#152, #359, PR #880).** Runs per team-game 4.65 → 4.74 [4.50 → 4.52], K 19.5% [19.3%], BB 11.6% [11.9%], HR/PA 2.39% [2.33%], reached on BIP 31.7% [30.7%], GB hit .245 [.236] (MLB .242), FB hit .126 [.109] (MLB .129). Before is PR #869, without PRs #867, #871 and #876. No rules warnings. See §3.
+
 **2026-12-25, [outfielders no longer loop under easy flies](calibration/2026-12-25-easy-flies.md) (#149, PR #871).** Runs per team-game 4.43 → 4.45 [4.50 → 4.52], K 19.7% [19.4%], BB 11.7% [12.0%], HR/PA 2.28% [2.41%], reached on BIP 31.1% [30.7%], GB hit .273 [.266] (MLB .242), FB hit .111 [.105] (MLB .129). Both versions have PR #867. Flies on which the outfielder runs more than 5 m too far: 7.4% → 1.5%. Measured without PR #869, so an error still counts as a hit here. No rules warnings. See §3.
 
 **2026-12-25, [a fielder trusts the speed he sees at his first look](calibration/2026-12-25-first-look.md) (#147, PR #867).** Runs per team-game 4.65 → 4.43 [4.50 → 4.50], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.27% [2.39%], reached on BIP 31.1% [30.7%], GB hit .271 [.267] (MLB .242), FB hit .113 [.106] (MLB .129). Both versions have PR #858. On the same 23,237 MLB balls the batter reaches 8,810 → 8,821 times, so the reads are better and play is the same. No rules warnings. See §3.
@@ -378,6 +380,37 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-26 (throws and covering, #152, #359, PR #880)
+
+The first baseman leaves a ground ball that he expects the second baseman to field in time, and goes to first; of two outfielders about to meet at a fly that neither has called, the later one turns off and backs up ([note](calibration/2026-12-26-throws-and-covering.md)). Before is the row of PR #869; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.65 → 4.74 | 4.50 → 4.52 |
+| K% | 19.6 → 19.5 | 19.4 → 19.3 |
+| BB% | 11.6 → 11.6 | 11.9 → 11.9 |
+| HR/PA | 2.37 → 2.39 | 2.35 → 2.33 |
+| Reached on BIP | 31.6 → 31.7 | 30.7 → 30.7 |
+| GB hit | .243 → .245 | .235 → .236 |
+| LD hit | .697 → .695 | .677 → .674 |
+| FB hit | .120 → .126 | .107 → .109 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .030 → .030 | .031 → .031 |
+| PA/team-game | 39.4 → 39.4 | 39.1 → 39.0 |
+| Pitches/game | 291 → 291 | 289 → 289 |
+
+With PRs #867, #871 and #876 in as well, seed 0 gives 4.50 runs, GB hit .242 and FB hit .113 (seed 1000 not run).
+
+Cause: nothing moves beyond chance. On 4,000 of MLB's own ground balls to the right side the batter is out as often as before; the first baseman fields 34% of them (was 39%, MLB 30%). Open: our second baseman reaches fewer of the balls far to his left than MLB's.
+
+### 2026-12-26 (the infield fly, #352, #261, PR #889)
+
+An umpire calls an infield fly at the top of a high fair fly that an infielder can catch without a hard run, with first and second occupied and fewer than two out: the batter is out, caught or not, and nobody is forced ([note](calibration/2026-12-26-infield-fly.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
+
+Every measure of that row is the same to its last printed digit in both sets: runs 4.66 [4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235], LD hit .696 [.677], FB hit .120 [.107], PU hit .003 [.003].
+
+Cause: the rule changes a result only when the ball is not caught, and in 440 games no infielder dropped one.
+
 ### 2026-12-26 (hitters read pitchers of their own hand better, #831, PR #866)
 
 A hitter now knows that a pitch whose spin differs from what he expects goes wrong across and in height together ([note](calibration/2026-12-25-same-side-reads.md)). No constant changed. Main `e010d126` with and without it, 300 games per set. No rules warnings.
@@ -389,13 +422,7 @@ A hitter now knows that a pitch whose spin differs from what he expects goes wro
 
 Three leagues (45 days each, main `2b779b43`), other hand minus same hand: strikeouts −4.0 → −2.4 points (majors −1.7), walks −0.5 → −0.6 (+1.6), BABIP −.020 → −.025 (+.007), wOBA +.002 → −.011 (+.029). Open: pop-ups are 3.4 points more common against the other hand (majors −0.5).
 
-### 2026-12-26 (the infield fly, #352, #261, PR #889)
-
-An umpire calls an infield fly at the top of a high fair fly that an infielder can catch without a hard run, with first and second occupied and fewer than two out: the batter is out, caught or not, and nobody is forced ([note](calibration/2026-12-26-infield-fly.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
-
-Every measure of that row is the same to its last printed digit in both sets: runs 4.66 [4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235], LD hit .696 [.677], FB hit .120 [.107], PU hit .003 [.003].
-
-Cause: the rule changes a result only when the ball is not caught, and in 440 games no infielder dropped one.
+Again on newer main (`0275193b`, with PRs #876 and #889; before is their row): runs 4.66 → 4.41 [4.49 → 4.61], K 19.6 → 19.0 [19.4 → 19.2], BB 11.6 → 11.8 [12.0 → 12.0], HR/PA 2.38 → 2.37 [2.34 → 2.43], reached on BIP 31.5 → 30.5 [30.7 → 30.8]. The leagues were not run again.
 
 ### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 

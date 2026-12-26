@@ -22,7 +22,7 @@ function untilContact(play, contact) {
   return {
     ...play,
     pitch: { ...pitch, after: pitch.before },
-    catches: [], slides: [], homeDecisions: [], pivotSlide: null, dive: null, missedDives: undefined,
+    catches: [], slides: [], homeDecisions: [], firstSign: null, pivotSlide: null, dive: null, missedDives: undefined,
     duration: contact + 3,
     ball: held(play.ball, (t) => [t, play.ball.findLast(([at]) => at <= contact + 1e-6)[1], [0, 0, 0]]),
     actors: play.actors.map((a) => {

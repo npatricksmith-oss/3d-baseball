@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #902 · The first-base coach now shows the batter with his arms whether to round first or go for second, and the viewer shows what the batter chose.
+- 2026-12-26 · #904 · The record of game numbers now has the results of the first baseman and outfielder change.
 - 2026-12-26 · #880 · The first baseman now leaves a ground ball to the second baseman when that man can make the play, and two outfielders no longer run into each other under a fly that nobody called.
 - 2026-12-26 · #889 · Umpires now call the infield fly rule on easy pop-ups with runners on first and second and fewer than two outs: the batter is out even if the ball drops.
 - 2026-12-25 · #867 · Fielders judge short ground balls and low liners better, because they now trust the speed they see at their first look.
