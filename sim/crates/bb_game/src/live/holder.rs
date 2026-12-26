@@ -149,7 +149,12 @@ impl Sim<'_> {
         // With a cutoff man in the throw it must pass him low enough to be cut (agent-models
         // §5.5): the cuttable throw, by the throw and bounce physics.
         let receiver = self.receiver_for(by, base);
-        let aim = self.feed_aim(by, base_pos(base), Some(receiver));
+        let mut aim = self.feed_aim(by, base_pos(base), Some(receiver));
+        if fd.pivot && base == 1 && self.force_pending_at(1) {
+            // The double play's throw on: he throws to the glove of a man stretched toward him.
+            let set_at = self.cover_reach(receiver, 1, self.t, BAG_TOUCH_M).0;
+            aim = aim + (fd.pos - aim).normalized() * self.stretch_lead(set_at, self.t + throw_time(THROW_EFFORT * fd.a.arm, (fd.pos - aim).norm()));
+        }
         let flip = self.flip_feed(by, base_pos(base));
         let direct = |at: f64| {
             if let Some((setup, flight)) = flip {
@@ -299,19 +304,20 @@ impl Sim<'_> {
             let pivot = if option.carry { by } else { option.receiver };
             let pf = &self.f[pivot];
             let bag = base_pos(2);
+            // (The out's margin, 0.05 s, is no part of his turn: that starts at the catch.)
+            let caught_at = option.ball_at - 0.05;
             // He gets the bag at the later of the feed's arrival and his own arrival there, by
             // the movement he will make (`cover_reach`, timed to this feed; `carry_run` for a
             // feed receiver stepping onto it).
             let (t_bag, arriving) = if (bag - pf.pos).norm() < BAG_TOUCH_M {
-                (option.ball_at, None)
+                (if option.carry { option.ball_at } else { caught_at }, None)
             } else if option.carry {
                 (option.ball_at, Some(option.bag_vel))
             } else {
-                let (t_touch, v_touch) =
-                    self.cover_reach(pivot, 2, option.ball_at - 0.05, BAG_TOUCH_M);
+                let (t_touch, v_touch) = self.cover_reach(pivot, 2, caught_at, BAG_TOUCH_M);
                 (
-                    option.ball_at.max(t_touch),
-                    (t_touch + 0.3 >= option.ball_at).then_some(v_touch),
+                    caught_at.max(t_touch),
+                    (t_touch + 0.3 >= caught_at).then_some(v_touch),
                 )
             };
             (
@@ -332,8 +338,34 @@ impl Sim<'_> {
         let receiver = self.receiver_for(next_holder, 1);
         let arrives = release_at + throw_time(speed, (base_pos(1) - base_pos(option.base)).norm());
         // The force at first is his touch of the bag with the ball (`throw_race`'s rule).
-        let ball_at = arrives.max(self.cover_reach(receiver, 1, arrives, BAG_TOUCH_M).0) + 0.05;
+        let mut there = self.cover_reach(receiver, 1, arrives, BAG_TOUCH_M).0;
+        // A first baseman who throws to second can go back and take the return throw himself.
+        if by == 2 && !option.carry {
+            there = there.min(self.cover_reach(by, 1, arrives, BAG_TOUCH_M).0);
+        }
+        let short = self.stretch_lead(there, arrives) / speed;
+        let ball_at = (arrives - short).max(there) + 0.05;
         Some((phi((runner_at - ball_at) / RACE_SIGMA_S), ball_at))
+    }
+
+    /// How far in front of first base the man taking the return throw of a double play has his
+    /// glove (agent-models §5.8), m: his full stretch if he can be set on the bag, from
+    /// `set_at`, a stretch's time before the ball gets there at `ball_at`; else nothing.
+    fn stretch_lead(&self, set_at: f64, ball_at: f64) -> f64 {
+        if set_at + BAG_STRETCH_S <= ball_at {
+            RECEIVE_REACH + BAG_STRETCH_GAIN_M
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether the feed to pivot man `pivot` comes up the runner's lane (agent-models §5.5): the
+    /// one he took, once he has it, else a throw from `feed_from`.
+    fn lane_feed_to(&self, pivot: usize, feed_from: Vec3) -> bool {
+        match self.ball {
+            Ball::Held { by } if by == pivot => self.f[pivot].lane_feed,
+            _ => throwing::lane_feed(feed_from - base_pos(2), base_pos(1) - base_pos(2)),
+        }
     }
 
     /// When the pivot man at second lets the ball go for first, as a teammate judges it
@@ -354,7 +386,7 @@ impl Sim<'_> {
             }
             None => (feed_face, Vec3::ZERO),
         };
-        let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer_quick), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
+        let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer_quick, self.lane_feed_to(pivot, feed_from)), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
         t_bag + su.set_s
     }
 

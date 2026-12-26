@@ -373,9 +373,34 @@ pub fn sliding_into_second(distance_m: f64, speed_mps: f64) -> bool {
     speed_mps >= 5.0 && distance_m >= 0.04 && distance_m <= speed_mps * 0.42
 }
 
+/// How much longer the pivot takes at a `Transfer` grade of 50 when the feed comes up the
+/// runner's lane from the first-base side, s (agent-models §5.5): on 2022–2026 MLB video, timed
+/// one way, 19 pivots after a first baseman's throw took 0.74 s in the middle and 13 after
+/// other infielders' throws 0.62 s (docs/calibration/2026-12-26-first-base-double-plays.md).
+/// The pivot man reaches toward first for the ball, with the runner between him and his target,
+/// and steps out of the lane before he throws back up it. Only the difference is used: by that
+/// clock [`PIVOT_S_50`] itself is short, and the game's feeds reach second late by as much.
+pub const LANE_PIVOT_EXTRA_S_50: f64 = 0.12;
+/// How far off the line from second to first a feed can come from and still come up the
+/// runner's lane, degrees [E]: a first baseman up to about 12 m from his bag; not a second
+/// baseman, nor a pitcher or catcher in front of the plate.
+pub const LANE_FEED_DEG: f64 = 25.0;
+
+/// Whether a feed from the direction `feed_from` comes up the lane of a runner from first, for a
+/// pivot man who throws on along `to_first` (both from second base; lengths do not matter).
+pub fn lane_feed(feed_from: Vec3, to_first: Vec3) -> bool {
+    let (fl, tl) = (m::hypot(feed_from.x, feed_from.y), m::hypot(to_first.x, to_first.y));
+    if fl < 1e-9 || tl < 1e-9 {
+        return false;
+    }
+    let cos = (feed_from.x * to_first.x + feed_from.y * to_first.y) / (fl * tl);
+    cos >= m::cos(LANE_FEED_DEG.to_radians())
+}
+
 /// A pivot man's own catch-to-release before turn and footwork, from his `Transfer` (s).
-pub fn pivot_s(transfer_s: f64) -> f64 {
-    PIVOT_S_50 * transfer_s / INFIELD_TRANSFER_50_S
+/// `lane`: the feed came up the runner's lane ([`lane_feed`]).
+pub fn pivot_s(transfer_s: f64, lane: bool) -> f64 {
+    (PIVOT_S_50 + if lane { LANE_PIVOT_EXTRA_S_50 } else { 0.0 }) * transfer_s / INFIELD_TRANSFER_50_S
 }
 
 /// The relay man's catch-to-release at a `Transfer` grade of 50, s (agent-models §5.5, the
@@ -499,14 +524,31 @@ mod tests {
     /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
     /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
+    fn a_first_basemans_feed_comes_up_the_runners_lane() {
+        let (home, first, second) = (Vec3::ZERO, Vec3::new(19.4, 19.4, 0.0), Vec3::new(0.0, 38.8, 0.0));
+        let up_the_lane = |from: Vec3| lane_feed(from - second, first - second);
+        // Within a few steps of his bag, in front of it or behind it.
+        for (x, y) in [(19.4, 19.4), (16.0, 16.0), (23.0, 24.0), (17.0, 25.0)] {
+            assert!(up_the_lane(Vec3::new(x, y, 0.0)), "first baseman at ({x}, {y})");
+        }
+        // Second baseman, pitcher, third baseman, shortstop, catcher.
+        for (x, y) in [(11.0, 42.0), (8.0, 36.0), (0.0, 17.0), (-17.0, 27.0), (-10.0, 44.0)] {
+            assert!(!up_the_lane(Vec3::new(x, y, 0.0)), "fielder at ({x}, {y})");
+        }
+        assert!(!up_the_lane(home));
+        assert!(!lane_feed(Vec3::ZERO, first - second));
+        assert!((pivot_s(0.65, true) - pivot_s(0.65, false) - LANE_PIVOT_EXTRA_S_50).abs() < 1e-12);
+    }
+
+    #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
-        let g70 = pivot_s(0.65 * transfer_scale(70.0));
+        assert!((pivot_s(0.65, false) - 0.45).abs() < 1e-12);
+        let g70 = pivot_s(0.65 * transfer_scale(70.0), false);
         assert!(
             (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
             "{g70}"
         );
-        assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
+        assert!(pivot_s(0.65 * transfer_scale(30.0), false) < 0.6);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for
