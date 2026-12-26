@@ -18,7 +18,7 @@
 //! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a
 //! penalty for a position he does not know.
 
-use crate::attr::{Attr, Attrs, Scale, scale};
+use crate::attr::{Attr, Attrs, Scale, scale, value_of};
 use crate::bootstrap::Person;
 use crate::generate::arm_anchor_mps;
 use crate::role::Role;
@@ -51,6 +51,26 @@ fn on_base(attrs: &Attrs, a: Attr, role: Role, base: f64) -> f64 {
     }
 }
 
+/// How much of the §10 step of a contact skill (`Vision`, `Timing`, `Adjustability`,
+/// `BatControl`) shows at the plate [S: fitted to how far the qualified hitters of 2023 to 2025
+/// truly are apart in strikeouts and misses, Baseball Savant]. The stored value keeps the §10
+/// scale, so the grades of a saved league stay as they are.
+/// docs/calibration/2026-12-26-hitters-apart.md.
+pub const CONTACT_STEP: f64 = 0.7;
+/// What a hard swing costs: for each grade of `BatSpeed` above 50 a hitter times, places and
+/// corrects his swing like a man with this many grades less, and a slow swing gains as much
+/// [S: the same hitters. Ten grades of bat speed (2.8 mph) go with 3.8 points more misses and
+/// 2.9 points more strikeouts].
+pub const HARD_SWING_COST: f64 = 0.4;
+
+/// A contact skill as it shows at the plate, in the unit of the attribute. A hard swing takes
+/// from the skills of the swing itself, not from his eyes.
+fn contact(attrs: &Attrs, a: Attr, role: Role) -> f64 {
+    let above = |a: Attr| attrs.grade(a, role) - 50.0;
+    let cost = if a == Attr::Vision { 0.0 } else { HARD_SWING_COST * above(Attr::BatSpeed) };
+    value_of(a, role, 50.0 + CONTACT_STEP * above(a) - cost)
+}
+
 /// His strike judgment (the cap is in the module header).
 pub fn discipline(attrs: &Attrs, role: Role) -> Discipline {
     let g = attrs.grade(Attr::Discipline, role).min(50.0);
@@ -67,9 +87,9 @@ pub fn batter(p: &Person) -> BatterAttrs {
         height: a.get(Attr::Height),
         bat_speed: a.get(Attr::BatSpeed),
         t_swing: a.get(Attr::QuickHands),
-        bat_control: a.get(Attr::BatControl),
-        timing: a.get(Attr::Timing),
-        adjustability: a.get(Attr::Adjustability).max(0.0),
+        bat_control: contact(a, Attr::BatControl, p.player.role),
+        timing: contact(a, Attr::Timing, p.player.role),
+        adjustability: contact(a, Attr::Adjustability, p.player.role),
         stance: p.player.stance,
     }
 }
@@ -78,9 +98,10 @@ pub fn batter(p: &Person) -> BatterAttrs {
 /// arrival; `SpinRecognition` is the spin-cue σ and, in the same ratio, its sharpening time.
 pub fn perception(attrs: &Attrs, role: Role) -> Perception {
     let d = Perception::default();
+    let eyes = contact(attrs, Attr::Vision, role) / anchor(Attr::Vision, role).0;
     Perception {
-        sigma_ang: on_base(attrs, Attr::Vision, role, d.sigma_ang),
-        weber: on_base(attrs, Attr::Vision, role, d.weber),
+        sigma_ang: d.sigma_ang * eyes,
+        weber: d.weber * eyes,
         sigma_s0: on_base(attrs, Attr::SpinRecognition, role, d.sigma_s0),
         tau_s: on_base(attrs, Attr::SpinRecognition, role, d.tau_s),
         ..d
@@ -170,7 +191,6 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::attr::value_of;
     use crate::generate::{GenConfig, generate};
     use crate::names::NameSet;
     use crate::stream::Seeds;
