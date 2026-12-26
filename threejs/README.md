@@ -1642,8 +1642,9 @@ Press Play to listen from a seat behind home plate. You can hear the fans
 near you, the crowd across the diamond, the fielders and umpires, and an
 occasional vendor in the aisle. Wind and rain follow the weather in the
 replay. On a foul ball you hear the bat and see the umpire signal.
-A caught foul tip still gets a strike call. Use Mute or the volume
-slider to adjust sound.
+A caught foul tip still gets a strike call. At 2× you may hear the umpire
+finish a call as the next pitch sets up. Pausing, jumping ahead or muting
+stops the call immediately. Use the volume slider to adjust sound.
 
 Choose **Every pitch** to hear the organ after a home out or during a
 rally. Each home lineup spot has its own walk-up song. Listen for applause

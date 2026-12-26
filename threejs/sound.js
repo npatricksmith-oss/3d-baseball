@@ -201,17 +201,18 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   }
   return {
     ready, enable, planMusic,
-    select(play, info, park, nextPlay, gameSeed, change, introductionsForPlay = {}) {
-      planMusic(play, nextPlay, change, gameSeed, introductionsForPlay)
+    select(play, info, park, nextPlay, gameSeed, change, options = {}) {
+      planMusic(play, nextPlay, change, gameSeed, options)
       const sfx = impacts(play, info, park, nextPlay)
       scene = listenTo(play, info, park)
       // A mid-count substitution keeps the count. Let the new introduction
       // take the place of any chant that was due during this windup.
-      const reactions = introductionsForPlay.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
+      const reactions = options.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
       cues = [...reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
-      // A call or a passing spectator can straddle consecutive pitches,
-      // especially at 2×. A jump to any other moment cuts off old sounds.
-      const follows = nextIndex != null && play.index === nextIndex && gameSeed === nextSeed && previous >= end - .05
+      // Only the viewer knows whether the player stepped ahead by hand.
+      // A live game may not have had the next pitch when we set up this one.
+      const follows = options.continuous && (nextIndex == null || play.index === nextIndex) &&
+        gameSeed === nextSeed && previous >= end - .05
       if (!follows) stopEffects()
       else if (sources.has(announcement)) announcement.stop()
       nextIndex = nextPlay?.index
