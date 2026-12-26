@@ -13,21 +13,9 @@ fn one_game(seed: u64, out: &mut String) {
         let (bases, outs) = (g.st.bases, g.st.outs);
         let Some(step) = g.step_pitch() else { break };
         let r = &step.record;
-        let on: String = (0..3)
-            .map(|i| {
-                if bases[i].is_some() {
-                    ['1', '2', '3'][i]
-                } else {
-                    '-'
-                }
-            })
-            .collect();
+        let on: String = (0..3).map(|i| if bases[i].is_some() { ['1', '2', '3'][i] } else { '-' }).collect();
         let end = *bb_world::pitch::pitch_flight(&env, r.release).last();
-        let at = if r.bounced {
-            end.s.r
-        } else {
-            r.plate.unwrap_or(end.s.r)
-        };
+        let at = if r.bounced { end.s.r } else { r.plate.unwrap_or(end.s.r) };
         let first = if r.bounced { "dirt" } else { "air" };
         writeln!(
             out,
@@ -46,15 +34,11 @@ fn main() {
             .map(|k| {
                 s.spawn(move || {
                     let mut out = String::new();
-                    (first..first + games)
-                        .filter(|x| x % 4 == k)
-                        .for_each(|seed| one_game(seed, &mut out));
+                    (first..first + games).filter(|x| x % 4 == k).for_each(|seed| one_game(seed, &mut out));
                     out
                 })
             })
             .collect();
-        parts
-            .into_iter()
-            .for_each(|p| print!("{}", p.join().unwrap()));
+        parts.into_iter().for_each(|p| print!("{}", p.join().unwrap()));
     });
 }

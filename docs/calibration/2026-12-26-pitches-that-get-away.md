@@ -105,3 +105,12 @@ in front of the plate, and the catcher throws to him or goes back for his own ta
 
 Still different from the clips: the hitter does not wave to the runners, and the pitcher steps back to the
 rubber after his pitch before he runs in.
+
+## 5. Open points
+
+- **Walks are still high:** 11.0%, big leagues 8.2%.
+- **Wild pitches are at two thirds of the big leagues.** Our pitchers do not bury breaking balls on
+  purpose (section 2).
+- Nothing was adjusted only to reach these two numbers. Both belong to where pitchers aim.
+- **The man on third** goes too seldom (section 1).
+- The catcher's `Blocking` rating changes nothing yet.

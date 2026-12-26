@@ -13,28 +13,11 @@ fn one_game(seed: u64, out: &mut String) {
         let (bases, outs) = (g.st.bases, g.st.outs);
         let Some(step) = g.step_pitch() else { break };
         let Some(l) = &step.viz.loose else { continue };
-        let on: String = (0..3)
-            .map(|i| {
-                if bases[i].is_some() {
-                    ['1', '2', '3'][i]
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        write!(
-            out,
-            "{seed} {} {on} {outs} {:?} {:.2}",
-            step.viz.play,
-            l.charged(),
-            l.t_got - l.t_loose
-        )
-        .unwrap();
+        let on: String = (0..3).map(|i| if bases[i].is_some() { ['1', '2', '3'][i] } else { '-' }).collect();
+        write!(out, "{seed} {} {on} {outs} {:?} {:.2}", step.viz.play, l.charged(), l.t_got - l.t_loose).unwrap();
         for e in &step.rules_events {
             match e {
-                Event::RunnerAdvanced {
-                    from, to, cause, ..
-                } => write!(out, " {from}>{to}:{cause:?}").unwrap(),
+                Event::RunnerAdvanced { from, to, cause, .. } => write!(out, " {from}>{to}:{cause:?}").unwrap(),
                 Event::RunnerOut { base, kind, .. } => write!(out, " out{base}:{kind:?}").unwrap(),
                 _ => {}
             }
@@ -51,9 +34,7 @@ fn main() {
             .map(|k| {
                 s.spawn(move || {
                     let mut out = String::new();
-                    (first..first + games)
-                        .filter(|x| x % 4 == k)
-                        .for_each(|seed| one_game(seed, &mut out));
+                    (first..first + games).filter(|x| x % 4 == k).for_each(|seed| one_game(seed, &mut out));
                     out
                 })
             })

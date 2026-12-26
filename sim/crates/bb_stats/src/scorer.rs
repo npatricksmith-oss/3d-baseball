@@ -513,16 +513,10 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         .filter(|&id| id != batter || outcome == Outcome::Hit(4))
         // 9.04: he scored on a wild pitch or a passed ball, not on what the batter did.
         .filter(|&id| {
-            !events
-                .iter()
-                .filter_map(|e| e.body_as_runner_advanced())
-                .any(|a| {
-                    a.runner() == id
-                        && matches!(
-                            a.cause(),
-                            ev::AdvanceCause::WildPitch | ev::AdvanceCause::PassedBall
-                        )
-                })
+            !events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| {
+                a.runner() == id
+                    && matches!(a.cause(), ev::AdvanceCause::WildPitch | ev::AdvanceCause::PassedBall)
+            })
         })
         .filter(|&id| !aided_by_error(id) || scores_anyway(id))
         .filter(|&id| !thrown_award || home_touch(id) || hit_bases.is_some_and(|k| start_of(id).is_some_and(|b| b >= 1 && b + k >= 4)))
