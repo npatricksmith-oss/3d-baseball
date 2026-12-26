@@ -2,7 +2,7 @@ import { HOP } from './crow-hop.js'
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { swingShoe } from './stride.js'
-import { setBase } from './fielding-body.js'
+import { setBase, throwsFromIt } from './fielding-body.js'
 import { groundDistance } from './tracks.js'
 
 // Keep alternating from the catch through the turn. Once the play is
@@ -142,7 +142,7 @@ const HOP_PAST = 0.24
 const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
-const LEAST_STRIDE = 0.83
+const LEAST_STRIDE = 0.8
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
 // goes during it. A step into a throw, off a bag or in a deep crouch has a path
@@ -176,6 +176,9 @@ function plainStride(a, b, side, sample) {
 // side, and ahead for the foot under the glove and for the other one.
 const SET_FEET = { first: [-0.25, 0.06], last: [-0.15, 0.15] }
 const SET_WIDE = 0.44
+// With a throw to make he is over the throwing-side foot, the other leg out wide.
+const SET_IN = 0.36
+const SET_OUT = 0.55
 const SET_AHEAD = 0.36
 const SET_BACK = 0.06
 
@@ -408,11 +411,18 @@ function plan(event, pose, base) {
     if (setting && (i === catching || i === catching - 1)) {
       const [down, up] = i === catching ? SET_FEET.last : SET_FEET.first
       const glove = side !== taken.throwingSide
-      ankle.lerp(point(taken.pelvis, taken.heading, side * SET_WIDE * taken.stature,
+      const wide = !throwsFromIt(event) ? SET_WIDE : glove ? SET_OUT : SET_IN
+      ankle.lerp(point(taken.pelvis, taken.heading, side * wide * taken.stature,
         (glove ? SET_AHEAD : SET_BACK) * taken.stature, 0).setZ(0.092), setting)
       toe = turn(toe, taken.heading + side * 0.35, setting)
       land = lerp(land, event.at + down, setting)
       off = lerp(off, event.at + up, setting)
+      // Hips that go on fast leave a foot behind: it comes up before the leg is stretched.
+      const span = (at) => {
+        const now = sample(at)
+        return now.pelvis.clone().addScaledVector(across(now.hips), side * HIP_HALF).distanceTo(ankle)
+      }
+      for (let at = event.at; at < off; at += 0.02) if (span(at) > 0.93 * taken.stature) off = Math.max(land + 0.05, at)
     }
     const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
     steps[side > 0 ? 1 : 0].push({

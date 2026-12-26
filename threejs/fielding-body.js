@@ -73,7 +73,7 @@ const SET_HIPS = 0.82
 // it between them while his hips go on slowly. How much of that he does, from the
 // height of the ball (`low`) and his recorded pace:
 export const setBase = (event, low, pace) =>
-  event.bag || event.touches?.length || event.diving || event.riseAt || event.form?.kind !== 'two' || (event.actor.id & 127) > 6
+  event.bag || event.touches?.length || event.diving || event.riseAt || event.form?.kind !== 'two' || ![3, 4, 5, 6].includes(event.actor.id & 127)
     ? 0 : low * (1 - ease(pace, 3.4, 5))
 // How fast his hips still go then, in metres a second, and how far they may be
 // from their recorded way for it.
@@ -113,6 +113,26 @@ function onTheRun(caught, pace, stature) {
 // a man of ordinary size.
 const FURTHEST = 0.85
 
+// Set in front of a ball he will throw, an infielder takes it just inside his
+// throwing-side foot, with his head over it and the other leg out to the side.
+// So his weight is already on the leg he pushes off, and his hands come straight
+// up that side into the throw. From the ball toward the glove side, by stature:
+const HIPS_ASIDE = 0.24
+const HEAD_ASIDE = 0.04
+export const throwsFromIt = (event) => event.throwAt != null && Boolean(event.target)
+function besideBall(caught, side, share, stature) {
+  if (!share || !caught.pocket) return caught
+  const glove = across(caught.heading).multiplyScalar(-side)
+  const [pelvis, neck] = [caught.pelvis.clone(), caught.neck.clone()]
+  const [hips, head] = [pelvis, neck].map((v) => v.clone().sub(caught.pocket).dot(glove))
+  const long = neck.distanceTo(pelvis)
+  pelvis.addScaledVector(glove, share * (HIPS_ASIDE * stature - hips))
+  neck.addScaledVector(glove, share * (HEAD_ASIDE * stature - head))
+  // His back keeps its length.
+  neck.sub(pelvis).setLength(long).add(pelvis)
+  return { ...caught, pelvis, neck }
+}
+
 const plans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
@@ -120,7 +140,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const { at, throwAt, target } = event
   const root = (t) => poseAt(track, t).position
   const pace = root(at + 0.05).sub(root(at - 0.05)).length() * 10
-  const caught = onTheRun(stretchDown(sample(at), stature), pace, stature)
+  const reached = onTheRun(stretchDown(sample(at), stature), pace, stature)
+  const setting = setBase(event, reached.low ?? 0, pace)
+  const caught = besideBall(reached, side, throws ? setting : 0, stature)
   const spine = caught.neck.clone().sub(caught.pelvis)
   const long = spine.length()
   const [ahead, aside] = [forward, across].map((way) => spine.dot(way(caught.heading)) / long)
@@ -133,7 +155,6 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const lean = (share) => lerp(0.2, ahead, share)
   const down = DESCENT.map(([s, share]) => [at + s * quick, share])
   const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
-  const setting = setBase(event, caught.low ?? 0, pace)
   const going = root(at + 0.05).sub(root(at - 0.05)).setLength(Math.min(pace, SET_PACE))
   // Where his hips are, from his recorded place, while his feet are set.
   const steady = (s) => {
@@ -225,10 +246,11 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   )
   trunk.push(
     [after(0.1, 0.12), lean(0.93), 0.8 * aside],
-    [after(0.27, 0.36), lerp(0.6, ahead, 0.4), 0.3 * aside],
+    // Over that foot until the ball is out of the glove.
+    [after(0.27, 0.36), lerp(0.6, ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
     [before(0.36, 0.38), infield ? 0.52 : 0.3, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush, beside: setting }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -261,5 +283,5 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
   const reached = ease(t, event.at - 0.45 * made.quick, event.at) * (1 - ease(t, event.at, event.at + 0.3))
   const length = lerp(0.515 * stature, long, reached)
   const neck = pelvis.clone().addScaledVector(lean.setZ(Math.sqrt(1 - lean.lengthSq())), length)
-  return { pelvis, neck, weight }
+  return { pelvis, neck, weight, beside: made.beside ?? 0 }
 }
