@@ -485,10 +485,12 @@ function throwForm(play, event) {
     const stray = Math.hypot(move.dot(across(angle(event.target))), Math.min(0, along), Math.max(0, along - 3))
     const time = throwAt - event.at
     const hurry = event.hurry ?? 1 - ease(time, 0.42, 0.72)
-    const planted = release.z < 1.25 ? 0 : (1 - ease(hurry, 0.15, 0.75)) * (1 - ease(stray, 0.5, 1.7))
+    // From low down he throws side-arm: only a flip from under his knees has no turn or stride.
+    const stands = ease(release.z, 0.85, 1.2)
+    const planted = stands * (1 - ease(hurry, 0.15, 0.75)) * (1 - ease(stray, 0.5, 1.7))
     // In a hurry he skips the shuffle, but with time for one step he still strides and
     // follows through, unless he is running somewhere else.
-    const strides = release.z < 1.25 ? 0 : Math.max(planted, ease(time, 0.5, 0.75) * (1 - ease(stray, 0.8, 2)),
+    const strides = stands * Math.max(planted, ease(time, 0.5, 0.75) * (1 - ease(stray, 0.8, 2)),
       // A catcher's whole throw is one jump into a long step.
       (actor.id & 127) === 2 ? ease(time, 0.38, 0.5) * (1 - ease(stray, 0.8, 2)) : 0)
     const pace = lerp(move.length(), stray, planted)
@@ -496,7 +498,7 @@ function throwForm(play, event) {
     const carry = planted * ease(along, 0.5, 2.2)
     // Metres per second off the hand.
     const effort = ease(ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04, 22, 33)
-    const sideOn = release.z < 1.25 ? 0 : ease(time, 0.4, 0.58) * (1 - 0.3 * hurry) *
+    const sideOn = stands * ease(time, 0.4, 0.58) * (1 - 0.3 * hurry) *
       (1 - lerp(0.6, 0.3, effort) * ease(pace, 2, 5)) * lerp(0.5, 1, effort)
     // An infielder with the ball in hand early turns as he comes out of the
     // pickup, not at the last moment, and shuffles at the target from there.
