@@ -62,9 +62,15 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
   ctx.diagnostic(`${stays} stay, ${stops} stop on the way`)
 })
 
-test('runners go back to their bases on a clear foul', (ctx) => {
+test('runners go back to their bases on a clear foul', async (ctx) => {
   let men = 0, flies = 0, back = 0
-  for (const foul of fouls) {
+  // A high foul with a runner on comes about twice a game: read on until there are enough.
+  const high = (foul) => foul.seen != null && since(foul) <= FOUL_READ.stays && foul.raw.pitch.before.outs < 2 &&
+    foul.raw.duration > foul.raw.pitch.contact + 3.8 && foul.raw.pitch.before.bases.some((id) => foul.play.actors.some((a) => id != null && a.id === id))
+  const pool = [...fouls]
+  for (let seed = 5; seed < 65 && pool.filter(high).length < 10; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])))
+  for (const foul of pool) {
     const { raw, play, seen, park } = foul
     if (seen == null || since(foul) > FOUL_READ.stays) continue
     const d = park.base / Math.SQRT2
@@ -74,9 +80,11 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      // Counted from where he is when he sees it: with the pitch he can be on his way already.
+      // With the pitch he can be on his way already. From where he sees it he goes on no farther
+      // than a second and a half at his speed, and a metre, and never as far as the next base.
+      const pace = Math.max(0, off(seen + 0.2) - off(seen)) / 0.2
       for (let t = 0; t <= play.duration; t += 0.1)
-        assert.ok(off(t) < off(seen) + 0.36 * park.base, `${raw.summary}: ${id} runs on`)
+        assert.ok(off(t) < Math.min(off(seen) + 1.5 * pace + 1, 0.9 * park.base), `${raw.summary}: ${id} runs on`)
       // He needs a second or two to stop and turn. From then on he only comes nearer.
       let turned = seen
       for (let t = seen; t <= play.duration; t += 0.05) if (off(t) > off(turned)) turned = t

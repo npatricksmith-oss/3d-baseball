@@ -1,6 +1,7 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { stagedPlay } from './moment.js'
+import { findRoomAhead } from './room-ahead.js'
 import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
@@ -326,6 +327,7 @@ async function start(initial = null) {
     gameNames = names
     render = loadScene(recording)
     data = recording
+    findRoomAhead(data)
     byId('seed').title = data.park.name ?? ''
     let seconds = 0
     skyStarts = data.plays.map(p => {

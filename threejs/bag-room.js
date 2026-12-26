@@ -323,6 +323,22 @@ export function leaveRoom(staged, park, recorded, show) {
   return best.play
 }
 
+// What `leaveRoom` changed, as plain data, and the same change made again.
+export const roomFound = (before, after) => ({
+  divesBack: after.divesBack === before.divesBack ? null : after.divesBack,
+  tracks: after.actors.filter((a, i) => a !== before.actors[i]).map(({ id, track }) => ({ id, track })),
+  offBag: (after.catches ?? []).flatMap((c, i) => (c === before.catches[i] ? [] : [i])),
+})
+export function useRoom(play, { divesBack, tracks, offBag }) {
+  if (!divesBack && !tracks.length && !offBag.length) return play
+  const found = new Map(tracks.map(({ id, track }) => [id, track]))
+  return {
+    ...play, ...(divesBack && { divesBack }),
+    actors: play.actors.map((a) => found.has(a.id) ? { ...a, track: found.get(a.id), beside: true, own: a.track } : a),
+    catches: offBag.length ? play.catches.map((c, i) => (offBag.includes(i) ? { ...c, base: null } : c)) : play.catches,
+  }
+}
+
 // How much they would touch in `play`, with the bodies as they are drawn in
 // `first`: the fielder's moved to where he is now, the runner's as he gets up later.
 // Also the moments when they come near each other.

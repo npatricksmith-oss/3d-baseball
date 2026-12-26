@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { segmentDistance } from './arms.js'
 import { bodyCapsules } from './body-tag.js'
 import { divesBack, slideIn } from './field-slide.js'
-import { momentAt, stagedPlay } from './moment.js'
+import { findRoom, knowRoom, momentAt, stagedPlay } from './moment.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -30,7 +30,7 @@ const few = async (seeds) => {
 const games = await gamesUntil(Array.from({ length: 60 }, (_, i) => i + 1), [-1, 1].map(hitterDives), 100, few)
 const plays = games.flatMap(({ kept }) => kept).map(({ recorded, park, next }) => {
   const play = stagedPlay(recorded, park, next)
-  return { recorded, play, park, info: review(play) }
+  return { recorded, play, park, next, info: review(play) }
 })
 const dives = plays.flatMap((p) => divesBack(p.play).map((dive) => ({ ...p, dive, label: `${p.play.index} (${p.play.summary}) runner ${dive.runner}` })))
 const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
@@ -123,6 +123,21 @@ test('a runner stays down until the man over him has the ball', () => {
     for (let t = dive.end; t <= taken.at; t += 0.05)
       assert.ok(bodyAt(example, dive.runner, t).pelvis.z < 0.45, `${label} gets up ${(taken.at - t).toFixed(2)} s before the ball is there`)
   }
+})
+
+test('a play whose room was found beforehand is drawn the same', () => {
+  let found = 0
+  for (const { recorded, play, park, next } of new Set(dives.map((example) => plays.find(({ play }) => play === example.play)))) {
+    // The worker gets a copy and sends its answer as a copy (room-ahead.js).
+    const room = structuredClone(findRoom(structuredClone(recorded), park, structuredClone(next ?? null)))
+    const copy = structuredClone(recorded)
+    const after = next ?? null
+    knowRoom(copy, after, room)
+    const again = stagedPlay(copy, park, after)
+    for (const key of ['actors', 'catches', 'divesBack']) assert.deepEqual(again[key], play[key], `${play.index} (${play.summary}): ${key}`)
+    if (room.tracks.length) found++
+  }
+  assert.ok(found >= 5, `${found} plays with a man who makes room`)
 })
 
 test('he is where the recording has him when he tags a man or makes an out', () => {
