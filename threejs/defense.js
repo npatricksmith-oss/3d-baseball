@@ -1113,7 +1113,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const turnAt = event ? squareFrom(event) : 0
   // Not before the ball is hit. A throw over to hold a runner has no hit: its catch stands
   // in for one, and he faces the throw before he takes it.
-  const hit = event ? Math.min(contact, event.at - 0.25) : contact
+  const hit = event ? Math.min(contact, event.at - 0.5) : contact
   const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, hit, hit + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))

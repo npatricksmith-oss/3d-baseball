@@ -158,7 +158,9 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     // A runner diving back reaches for the bag. The glove tags his outstretched arm,
     // which can be well away from his body, so measure to that elbow.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
-    assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+    // A mitt on the right hand lies further up the arm (TAG_ALONG in tags.js).
+    const { gloveArm } = fieldingAt(play, events, tag.at, timing?.contact ?? events[0].at).pose
+    assert.ok(point.distanceTo(dive.arms[1].elbow) < (gloveArm ? 0.3 : 0.24))
   } else if (stealSlide(play, runner)?.headFirst) {
     // Head first, he is tagged on the arm, or runs his hand into the glove.
     const [, arm] = playerPose(play, runner, tag.at, events[0].at, events).arms
