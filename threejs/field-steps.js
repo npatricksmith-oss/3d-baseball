@@ -303,7 +303,12 @@ function plan(event, pose, base) {
         ankle.addScaledVector(toward, Math.max(0, clamp(room, 0.05, HOP_PAST) - past))
       }
     }
-    if (prints[i].hops) off = throwAt + HOP.push
+    if (prints[i].hops) {
+      off = throwAt + HOP.push
+      // A man who comes to it fast leaves this foot sooner, before it drags behind him.
+      const far = (at) => Math.hypot(...['x', 'y'].map((k) => sample(at).pelvis[k] - ankle[k]))
+      while (off > land + 0.06 && off > throwAt + HOP.push - 0.06 && far(off) > 0.58) off -= 0.01
+    }
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
       // He holds it until his hips are leaving it behind, not for a set time: a man who is

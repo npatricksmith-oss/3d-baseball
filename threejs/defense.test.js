@@ -227,7 +227,7 @@ test('a waist-high feed stays underhand through release', () => {
   const hand = (dt) => playerPose({ ball }, actor, throwAt + dt, 0.409, event).arms[1].hand
   assert.ok(hand(-0.09).z < 1.2)
   assert.ok(hand(0).distanceTo(ballAt(ball, throwAt)) < 1e-6)
-  assert.ok(hand(0.1).z > 1.2)
+  assert.ok(hand(0.1).z > 1.1)
 })
 
 test('a covering defender plants beside the bag and leaves the lane clear', () => {

@@ -820,7 +820,12 @@ function playPose(play, actor, t, contact, event, base) {
     ? braceShift(play, actor, event.at, contact, event, base, stepsAt)
     : null
   const shiftAt = (time) => braceShift(play, actor, time, contact, event, base, stepsAt, caught)
-  let pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: event && shiftAt(event.at) })
+  const caughtAt = event && shiftAt(event.at)
+  const atRelease = () => {
+    const feet = stepsAt(event.throwAt)
+    return poseFor(play, actor, event.throwAt, contact, event, base, feet, feet?.rhythm, { now: shiftAt(event.throwAt), caught: caughtAt, body: true })
+  }
+  let pose = poseFor(play, actor, t, contact, event, base, steps, steps?.rhythm, { now: shiftAt(t), caught: caughtAt, atRelease })
   intoBase(pose, play, actor, t, (leave) => poseFor(play, actor, leave, contact, null, base))
   const covering = stealCover(play, actor, event, base)
   if (covering) straddle(pose, covering, t, profile(actor))
@@ -893,10 +898,10 @@ const FIRST_STEP_S = 0.2
 
 // How his body is at the release. The arm that throws is planned back from it.
 const releases = new WeakMap()
-function released(play, actor, contact, event, base) {
+function released(actor, event, base, body) {
   const made = releases.get(event)
-  if (made?.base === base && made.track === actor.track) return made.pose
-  const pose = poseFor(play, actor, event.throwAt, contact, event, base, null)
+  if (made && made.base === base && made.track === actor.track) return made.pose
+  const pose = body()
   releases.set(event, { base, track: actor.track, pose })
   return pose
 }
@@ -1499,8 +1504,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lowBall = event ? 1 - ease(event.height ?? 1, 0.35, 1.04) : 0
   if (freely && !weightShift?.raw) {
     const body = fieldingBody(event, t, {
-      root, heading, bob, stature: style.stature, contact, side: throwingSide, effort,
+      root, heading, bob, stature: style.stature, contact, side: throwingSide, effort, track: actor.track,
       key: base, throws: event.throwAt != null && Boolean(event.target) && !flip,
+      ball: event.throwAt == null ? null : ballAt(play.ball, event.throwAt),
       sample: (at) => poseFor(play, actor, at, contact, event, base, null, undefined, { raw: true }),
     })
     if (body) {
@@ -1800,7 +1806,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     withinReach(hip, ankle, 0.443 * style.stature, free, Math.min(1, 2 * run.walk))
     // The back leg gives a little before the foot leaves the ground. Straight
     // up to the last moment, the knee would fold in a single frame.
-    withinReach(hip, ankle, 0.43 * style.stature, pushed)
+    withinReach(hip, ankle, 0.435 * style.stature, pushed)
     // His shoes stay where they were at the catch, the back one until it
     // steps off. At full stretch the shifting hips would drag them along.
     if (planted) {
@@ -1857,11 +1863,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // sink into the stride. The shoulder would drop out of reach otherwise.
     if (throwMove) {
       const above = ballAt(play.ball, event.throwAt).z - neck.z
-      neck.z -= 0.8 * weightShift.now.z * throwMove * ease(above, 0.44 * style.stature, 0.54 * style.stature)
+      neck.z -= 0.8 * weightShift.now.z * throwMove * ease(above, 0.42 * style.stature, 0.52 * style.stature)
     }
     legs = stand()
   }
   neckFollows(pelvis, neck, style.stature, 0.57)
+  if (weightShift?.body) return { pelvis, neck, chest, shoulder: shoulderAt(throwingSide) }
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
@@ -1872,16 +1879,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
   function throwAction() {
-    const now = weightShift?.now ?? new V()
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
-    const then = released(play, actor, contact, event, base)
+    const then = released(actor, event, base, weightShift?.atRelease ?? (() => ({ pelvis, neck, chest, shoulder: shoulderAt(throwingSide) })))
     const length = 0.343 * style.stature
     const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length })
-    const last = then.shoulder.clone().addScaledVector(now, 0.8)
+    const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
     const far = releasePoint.clone().sub(last)
-    far.setLength(clamp(far.length() - 1.9 * length, 0, 0.1))
+    far.setLength(clamp(far.length() - 1.92 * length, 0, 0.3))
     last.add(far)
     own.addScaledVector(far, release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16))
     return { shoulder: own, ...throwingArm(release, arm(own, { pelvis, neck, chest }), arm(last, then), releasePoint, hard) }

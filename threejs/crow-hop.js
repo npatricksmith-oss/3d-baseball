@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './axes.js'
+import { profile } from './profiles.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // An outfielder with time to throw takes a crow hop: he pushes off his front
@@ -18,6 +19,8 @@ const TIME_S = 0.72 // from the catch to the throw, at the least
 const TRAVEL_M = [0.75, 1.15] // forward in the last 0.7 s, for a soft and for a hard throw
 const REACH_M = 0.25 // the ball leaves his hand about this far in front of the middle of his path
 const GOES_S = 0.72
+const LEAST_M = 0.5
+const HIGHEST = 2.17 // of his stature scale, above the ground
 const STOPS_S = 0.36 // after the release
 const NEAREST_M = 60 // from home: no hop near the infield
 const ACROSS_MPS = 2.6
@@ -77,10 +80,16 @@ function plan(play, actor, c) {
   // Let it go where the flight has it once he has gone that far.
   let later = 0
   for (let i = 0; i < 4; i++) later = clamp((wanted * ease(throwAt + later, from, to)) / ease(throwAt, from, to) / speed, 0, 0.06)
-  const next = play.ball.find(([t]) => Math.abs(t - throwAt - later) < 0.012)
+  // The ball climbs on its way. It must not leave his hand higher than he can reach.
+  const highest = Math.max(release.z, HIGHEST * profile(actor).stature)
+  const reached = (t) => ballAt(play.ball, t).z <= highest
+  while (later > 0 && !reached(throwAt + later)) later -= 0.005
+  const next = play.ball.find(([t]) => Math.abs(t - throwAt - later) < 0.012 && reached(t))
   const leaves = next?.[0] ?? throwAt + later
+  const gone = Math.max(0, leaves - throwAt) * speed
+  // Without the room to go forward it is an ordinary throw.
+  if (done + gone < LEAST_M) return null
   if (leaves <= throwAt) return {}
-  const gone = ballAt(play.ball, leaves).sub(release).setZ(0).length()
   return { released: throwAt, throwAt: leaves, from, to, on: toward.multiplyScalar(gone / ease(leaves, from, to)) }
 }
 

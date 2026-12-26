@@ -57,13 +57,17 @@ function reach(release, { shoulder, spine, chest, side, length }, hard) {
   return { elbow, hand: elbow.clone().addScaledVector(fore, length) }
 }
 
+// Where the hand is at the release if nothing corrects it.
+export const freeHand = (body, hard = 1) => reach(0, body, hard).hand
+
 // `body(at)` is { shoulder, spine, chest, side, length } at a time from the
 // release. The ball leaves the hand at `ball`: a small correction, gone soon
 // before and after, takes the hand there.
 // `hard` is 0 for a lob and 1 for a throw across the diamond.
 export function throwingArm(release, body, atRelease, ball, hard = 1) {
   const now = reach(release, body, hard)
-  const off = ball.clone().sub(reach(0, atRelease, hard).hand)
+  const off = ball.clone().sub(freeHand(atRelease, hard))
+  globalThis.DBG?.push(off.x, off.y, off.z)
   const share = release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
   hand.addScaledVector(off, share)

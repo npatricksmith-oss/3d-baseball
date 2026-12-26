@@ -194,7 +194,7 @@ export function swingShoe(u, time, speed, stature, hip, leave, land) {
   const long = at(u).distanceTo(joint)
   const from = Math.max(long, leave.ankle.distanceTo(hip(0).joint))
   // Nor does it get longer again once the shoe is off the ground.
-  const most = Math.min(from, lerp(from, long, ease(u, 0, 0.16))) + SLACK * stature
+  const most = Math.min(from, lerp(from, long, ease(u, 0, 0.2))) + SLACK * stature
   const over = span.length() - most
   if (over > 0 && u < 0.5)
     ankle.copy(joint).add(span.setLength(most + SLACK * stature * (1 - Math.exp(-over / (SLACK * stature)))))
