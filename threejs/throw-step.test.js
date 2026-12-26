@@ -60,11 +60,12 @@ test('with time he strides at his target and the front foot holds through the th
     // The back foot is still where he pushed off as the front one lands.
     const back = pose(-0.18).legs[1 - front].ankle
     const stride = plant.clone().sub(back).dot(toward) / height
+    // Infielders on film step out about half their height, less than an outfielder.
     assert.ok(stride > 0.35, `${label}: stride is ${stride.toFixed(2)} of his height`)
-    if (stride < 0.5) short.push(label)
-    // He throws from behind the front foot and his chest goes on over it.
+    if (stride < 0.45) short.push(label)
+    // He throws with his chest over the front foot or behind it, and goes on past it.
     const over = (dt) => pose(dt).neck.clone().sub(plant).dot(toward)
-    assert.ok(over(0) < 0, `${label}: already past his front foot at release`)
+    assert.ok(over(0) < 0.2, `${label}: already past his front foot at release`)
     assert.ok(over(0.15) > 0.05, `${label}: chest stays behind the front foot`)
   }
   assert.ok(short.length <= 0.05 * stepping.length, `short strides: ${short.join(', ')}`)

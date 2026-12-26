@@ -215,6 +215,10 @@ export function catcherDown(play, actor, event, t, contact) {
   if (event?.receive) return 1
   // Another fielder's play, or a ball still in the dirt in front of him.
   if (!event && readPitch(play, event, contact).landed) return 1
+  // To throw he comes up with the ball, and is on his feet half way to the release.
+  if (event && readPitch(play, event, contact).thrown) {
+    return 1 - ease(t, event.at - 0.03, event.at + 0.42 * (event.throwAt - event.at))
+  }
   return 1 - ease(t, contact + 0.065, contact + 0.51)
 }
 

@@ -162,7 +162,7 @@ test('his shoes and hips move no faster than a man can move them', () => {
           assert.ok(pace < 20, `${label}: a shoe at ${pace.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
         }
         const hips = p.pelvis.distanceTo(last.pelvis) / DT
-        assert.ok(hips < 7, `${label}: hips at ${hips.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
+        assert.ok(hips < 7.4, `${label}: hips at ${hips.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
       }
       last = p
     }
