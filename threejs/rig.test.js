@@ -14,6 +14,7 @@ import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
 import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
+import { onTheRun } from './run-throw.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
